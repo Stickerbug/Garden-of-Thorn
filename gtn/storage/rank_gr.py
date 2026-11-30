@@ -10,10 +10,11 @@ import json
 import math
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from sqlite3 import Connection
+from sqlite3 import Connection, Row
 from typing import Any
 
 from .match_account_rebuild import recorded_match_activity_rejection
@@ -269,6 +270,36 @@ def _gr_prepare_match_summary(conn, row, user_ids, username_key_to_id, *, _match
     return summary, recovered
 
 
+@contextmanager
+def _read_gr_match_history(conn: Connection) -> Iterator[Iterator[Row]]:
+    """Keep chronological keys and full match rows on one SQLite snapshot."""
+    conn.execute('SAVEPOINT gr_rebuild_history')
+    try:
+        with (
+            closing(conn.execute(
+                'SELECT id FROM matches ORDER BY COALESCE(ended_at, started_at), id'
+            )) as ordered_ids,
+            closing(conn.cursor()) as lookup,
+        ):
+            def read_batches() -> Iterator[Row]:
+                while batch := ordered_ids.fetchmany(256):
+                    ids = [row['id'] for row in batch]
+                    placeholders = ','.join('?' for _ in ids)
+                    by_id = {
+                        row['id']: row
+                        for row in lookup.execute(f'SELECT * FROM matches WHERE id IN ({placeholders})', ids)
+                    }
+                    for match_id in ids:
+                        yield by_id[match_id]
+
+            yield read_batches()
+    except BaseException:
+        conn.execute('ROLLBACK TO gr_rebuild_history')
+        raise
+    finally:
+        conn.execute('RELEASE gr_rebuild_history')
+
+
 def _simulate_gr_from_matches(conn, *, GR_2V2_FACTOR: float, GR_INITIAL: int, RANKING_MIN_ACTIONS_PER_SIDE: int, RANKING_MIN_DURATION_SECONDS: int, _gr_expected: _HostFn, _gr_k_factor: _HostFn, _gr_match_team_ids: _HostFn, _gr_participants_key: _HostFn, _gr_prepare_match_summary: _HostFn, _gr_repeat_factor: _HostFn, _gr_winner_side_from_summary: _HostFn, _match_has_action_counts_for_stats: _HostFn, _match_side_action_counts_for_stats: _HostFn, current_gr_season: _HostFn, normalize_username_key: _HostFn, utc_iso: _HostFn):
     user_columns = {row['name'] for row in conn.execute('PRAGMA table_info(users)').fetchall()}
     user_where = 'WHERE deleted_at IS NULL' if 'deleted_at' in user_columns else ''
@@ -298,131 +329,128 @@ def _simulate_gr_from_matches(conn, *, GR_2V2_FACTOR: float, GR_INITIAL: int, RA
     def skip(reason):
         skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
 
-    rows = conn.execute(
-        '''
-        SELECT * FROM matches
-        ORDER BY COALESCE(ended_at, started_at), id
-        '''
-    ).fetchall()
-    season = current_gr_season()
-    activity_rejection = partial(
-        recorded_match_activity_rejection,
-        get_min_duration_seconds=lambda: RANKING_MIN_DURATION_SECONDS,
-        get_min_actions_per_side=lambda: RANKING_MIN_ACTIONS_PER_SIDE,
-        has_action_counts=_match_has_action_counts_for_stats,
-        side_action_counts=_match_side_action_counts_for_stats,
-    )
-    for row in rows:
-        summary, recovered = _gr_prepare_match_summary(conn, row, user_ids, username_key_to_id)
-        recovered_player_refs += recovered
-        if str(summary.get('match_type') or '').lower() != 'ranked':
-            skip('casual_or_legacy_match')
-            continue
-        if str(summary.get('match_mode') or '').lower() != f"ranked_{str(summary.get('mode') or '').lower()}":
-            skip('invalid_match_mode')
-            continue
-        if summary.get('result') not in ('win', 'draw', 'finished'):
-            skip('abnormal_result')
-            continue
-        mode = str(summary.get('mode') or '').lower()
-        if mode not in ('1v1', '2v2'):
-            skip('unsupported_mode')
-            continue
-        rejection = activity_rejection(summary, mode=mode)
-        if rejection:
-            skip(rejection)
-            continue
-        team_a, team_b = _gr_match_team_ids(summary)
-        if not team_a or not team_b:
-            skip('missing_player_ids')
-            continue
-        if any(value is None or value not in user_ids for value in team_a + team_b):
-            skip('guest_or_unknown_player')
-            continue
-        all_ids = team_a + team_b
-        if len(set(all_ids)) != len(all_ids):
-            skip('duplicate_player')
-            continue
-        winner_side, is_draw = _gr_winner_side_from_summary(summary, team_a, team_b)
-        if winner_side is None and not is_draw:
-            skip('unknown_winner')
-            continue
-        try:
-            played_dt = datetime.fromisoformat(str(summary.get('ended_at') or '').replace('Z', '+00:00')).astimezone(timezone.utc)
-        except Exception:
-            played_dt = datetime.now(timezone.utc)
-        played_at = utc_iso(played_dt)
-        day_key = played_dt.date().isoformat()
-        participant_key = _gr_participants_key(mode, team_a, team_b)
-        repeat_key = (day_key, mode, participant_key)
-        repeat_count = repeat_counts.get(repeat_key, 0)
-        repeat_counts[repeat_key] = repeat_count + 1
-        repeat_factor = _gr_repeat_factor(repeat_count)
-        mode_factor = GR_2V2_FACTOR if mode == '2v2' else 1.0
-        team_a_season = sum(ratings[uid]['season_gr'] for uid in team_a) / len(team_a)
-        team_b_season = sum(ratings[uid]['season_gr'] for uid in team_b) / len(team_b)
-        team_a_total = sum(ratings[uid]['total_gr'] for uid in team_a) / len(team_a)
-        team_b_total = sum(ratings[uid]['total_gr'] for uid in team_b) / len(team_b)
-        before = {}
-        after = {}
-        season_deltas = {}
-        total_deltas = {}
-        for uid in all_ids:
-            on_a = uid in team_a
-            season_expected = _gr_expected(team_a_season if on_a else team_b_season, team_b_season if on_a else team_a_season)
-            total_expected = _gr_expected(team_a_total if on_a else team_b_total, team_b_total if on_a else team_a_total)
-            score = 0.5 if is_draw else (1.0 if (winner_side == 0 and on_a) or (winner_side == 1 and not on_a) else 0.0)
-            k = _gr_k_factor(ratings[uid]['total_ranked_games'])
-            season_delta = k * mode_factor * repeat_factor * (score - season_expected)
-            total_delta = k * mode_factor * repeat_factor * (score - total_expected)
-            # Historical rebuilds reuse the original protection decision, not
-            # today's account age or account-link state.
-            if score == 0 and uid in (summary.get('gr_result') or {}).get('newcomer_protected_user_ids', []):
-                season_delta = max(0,season_delta)
-                total_delta = max(0,total_delta)
-            before[str(uid)] = {
-                'season_gr': round(ratings[uid]['season_gr'], 1),
-                'total_gr': round(ratings[uid]['total_gr'], 1),
+    match_count = 0
+    with _read_gr_match_history(conn) as rows:
+        season = current_gr_season()
+        activity_rejection = partial(
+            recorded_match_activity_rejection,
+            get_min_duration_seconds=lambda: RANKING_MIN_DURATION_SECONDS,
+            get_min_actions_per_side=lambda: RANKING_MIN_ACTIONS_PER_SIDE,
+            has_action_counts=_match_has_action_counts_for_stats,
+            side_action_counts=_match_side_action_counts_for_stats,
+        )
+        for row in rows:
+            match_count += 1
+            summary, recovered = _gr_prepare_match_summary(conn, row, user_ids, username_key_to_id)
+            recovered_player_refs += recovered
+            if str(summary.get('match_type') or '').lower() != 'ranked':
+                skip('casual_or_legacy_match')
+                continue
+            if str(summary.get('match_mode') or '').lower() != f"ranked_{str(summary.get('mode') or '').lower()}":
+                skip('invalid_match_mode')
+                continue
+            if summary.get('result') not in ('win', 'draw', 'finished'):
+                skip('abnormal_result')
+                continue
+            mode = str(summary.get('mode') or '').lower()
+            if mode not in ('1v1', '2v2'):
+                skip('unsupported_mode')
+                continue
+            rejection = activity_rejection(summary, mode=mode)
+            if rejection:
+                skip(rejection)
+                continue
+            team_a, team_b = _gr_match_team_ids(summary)
+            if not team_a or not team_b:
+                skip('missing_player_ids')
+                continue
+            if any(value is None or value not in user_ids for value in team_a + team_b):
+                skip('guest_or_unknown_player')
+                continue
+            all_ids = team_a + team_b
+            if len(set(all_ids)) != len(all_ids):
+                skip('duplicate_player')
+                continue
+            winner_side, is_draw = _gr_winner_side_from_summary(summary, team_a, team_b)
+            if winner_side is None and not is_draw:
+                skip('unknown_winner')
+                continue
+            try:
+                played_dt = datetime.fromisoformat(str(summary.get('ended_at') or '').replace('Z', '+00:00')).astimezone(timezone.utc)
+            except Exception:
+                played_dt = datetime.now(timezone.utc)
+            played_at = utc_iso(played_dt)
+            day_key = played_dt.date().isoformat()
+            participant_key = _gr_participants_key(mode, team_a, team_b)
+            repeat_key = (day_key, mode, participant_key)
+            repeat_count = repeat_counts.get(repeat_key, 0)
+            repeat_counts[repeat_key] = repeat_count + 1
+            repeat_factor = _gr_repeat_factor(repeat_count)
+            mode_factor = GR_2V2_FACTOR if mode == '2v2' else 1.0
+            team_a_season = sum(ratings[uid]['season_gr'] for uid in team_a) / len(team_a)
+            team_b_season = sum(ratings[uid]['season_gr'] for uid in team_b) / len(team_b)
+            team_a_total = sum(ratings[uid]['total_gr'] for uid in team_a) / len(team_a)
+            team_b_total = sum(ratings[uid]['total_gr'] for uid in team_b) / len(team_b)
+            before = {}
+            after = {}
+            season_deltas = {}
+            total_deltas = {}
+            for uid in all_ids:
+                on_a = uid in team_a
+                season_expected = _gr_expected(team_a_season if on_a else team_b_season, team_b_season if on_a else team_a_season)
+                total_expected = _gr_expected(team_a_total if on_a else team_b_total, team_b_total if on_a else team_a_total)
+                score = 0.5 if is_draw else (1.0 if (winner_side == 0 and on_a) or (winner_side == 1 and not on_a) else 0.0)
+                k = _gr_k_factor(ratings[uid]['total_ranked_games'])
+                season_delta = k * mode_factor * repeat_factor * (score - season_expected)
+                total_delta = k * mode_factor * repeat_factor * (score - total_expected)
+                # Historical rebuilds reuse the original protection decision, not
+                # today's account age or account-link state.
+                if score == 0 and uid in (summary.get('gr_result') or {}).get('newcomer_protected_user_ids', []):
+                    season_delta = max(0,season_delta)
+                    total_delta = max(0,total_delta)
+                before[str(uid)] = {
+                    'season_gr': round(ratings[uid]['season_gr'], 1),
+                    'total_gr': round(ratings[uid]['total_gr'], 1),
+                }
+                ratings[uid]['season_gr'] = max(0.0, ratings[uid]['season_gr'] + season_delta)
+                ratings[uid]['total_gr'] = max(0.0, ratings[uid]['total_gr'] + total_delta)
+                ratings[uid]['season_ranked_games'] += 1
+                ratings[uid]['total_ranked_games'] += 1
+                ratings[uid]['highest_gr'] = max(ratings[uid]['highest_gr'], ratings[uid]['season_gr'], ratings[uid]['total_gr'])
+                after[str(uid)] = {
+                    'season_gr': round(ratings[uid]['season_gr'], 1),
+                    'total_gr': round(ratings[uid]['total_gr'], 1),
+                }
+                season_deltas[str(uid)] = round(season_delta, 1)
+                total_deltas[str(uid)] = round(total_delta, 1)
+            counted += 1
+            result_payload = {
+                'applied': True,
+                'season_id': season['id'],
+                'repeat_count': repeat_count,
+                'repeat_factor': repeat_factor,
+                'season_deltas': season_deltas,
+                'total_deltas': total_deltas,
+                'before': before,
+                'after': after,
             }
-            ratings[uid]['season_gr'] = max(0.0, ratings[uid]['season_gr'] + season_delta)
-            ratings[uid]['total_gr'] = max(0.0, ratings[uid]['total_gr'] + total_delta)
-            ratings[uid]['season_ranked_games'] += 1
-            ratings[uid]['total_ranked_games'] += 1
-            ratings[uid]['highest_gr'] = max(ratings[uid]['highest_gr'], ratings[uid]['season_gr'], ratings[uid]['total_gr'])
-            after[str(uid)] = {
-                'season_gr': round(ratings[uid]['season_gr'], 1),
-                'total_gr': round(ratings[uid]['total_gr'], 1),
-            }
-            season_deltas[str(uid)] = round(season_delta, 1)
-            total_deltas[str(uid)] = round(total_delta, 1)
-        counted += 1
-        result_payload = {
-            'applied': True,
-            'season_id': season['id'],
-            'repeat_count': repeat_count,
-            'repeat_factor': repeat_factor,
-            'season_deltas': season_deltas,
-            'total_deltas': total_deltas,
-            'before': before,
-            'after': after,
-        }
-        if 'newcomer_protected_user_ids' in (summary.get('gr_result') or {}):
-            result_payload['newcomer_protected_user_ids'] = list(summary['gr_result']['newcomer_protected_user_ids'])
-        match_results.append({
-            'match_id': int(row['id']),
-            'summary': summary,
-            'season_id': season['id'],
-            'mode': mode,
-            'played_at': played_at,
-            'participant_ids': all_ids,
-            'team_a': team_a,
-            'team_b': team_b,
-            'winner_side': winner_side,
-            'is_draw': is_draw,
-            'repeat_count': repeat_count,
-            'repeat_factor': repeat_factor,
-            'result_payload': result_payload,
-        })
+            if 'newcomer_protected_user_ids' in (summary.get('gr_result') or {}):
+                result_payload['newcomer_protected_user_ids'] = list(summary['gr_result']['newcomer_protected_user_ids'])
+            match_results.append({
+                'match_id': int(row['id']),
+                'summary': summary,
+                'season_id': season['id'],
+                'mode': mode,
+                'played_at': played_at,
+                'participant_ids': all_ids,
+                'team_a': team_a,
+                'team_b': team_b,
+                'winner_side': winner_side,
+                'is_draw': is_draw,
+                'repeat_count': repeat_count,
+                'repeat_factor': repeat_factor,
+                'result_payload': result_payload,
+            })
     changed = []
     for uid, values in ratings.items():
         if values['total_ranked_games'] <= 0:
@@ -435,9 +463,9 @@ def _simulate_gr_from_matches(conn, *, GR_2V2_FACTOR: float, GR_INITIAL: int, RA
     changed.sort(key=lambda item: abs(item['delta']), reverse=True)
     return {
         'users': len(user_ids),
-        'matches': len(rows),
+        'matches': match_count,
         'counted_matches': counted,
-        'skipped_matches': len(rows) - counted,
+        'skipped_matches': match_count - counted,
         'skip_reasons': skip_reasons,
         'recovered_player_refs': recovered_player_refs,
         'ratings': ratings,

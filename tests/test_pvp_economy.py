@@ -595,6 +595,49 @@ def test_rating_rebuild_keeps_original_newcomer_protection(accounts):
             assert stored['gr_result']['season_deltas']['2']==0
 
 
+def test_rating_rebuild_orders_history_and_defers_wal_append(accounts, monkeypatch):
+    late, _ = game(ranked=True, day=2, key='late')
+    early, _ = game(ranked=True, day=1, key='early')
+    tied, _ = game(ranked=True, day=1, key='tied')
+    fillers = [game(day=1, key=f'casual-{index}')[0] for index in range(256)]
+    with db.get_db_connection() as conn:
+        assert conn.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
+        conn.execute('UPDATE matches SET ended_at = NULL WHERE id = ?', (early,))
+        conn.commit()
+
+    prepare = db._gr_prepare_match_summary
+    seen = []
+    appended = []
+
+    def append_during_scan(conn, row, user_ids, username_keys):
+        if not seen:
+            match_id, _ = game(ranked=True, day=1, key='appended')
+            appended.append(match_id)
+            with db.get_db_connection() as writer:
+                writer.execute("UPDATE matches SET result = 'disconnect' WHERE id = ?", (late,))
+                writer.commit()
+        seen.append(row['id'])
+        return prepare(conn, row, user_ids, username_keys)
+
+    with monkeypatch.context() as context:
+        context.setattr(db, '_gr_prepare_match_summary', append_during_scan)
+        first = db.rebuild_gr_from_matches(dry_run=False)
+
+    def ordered_results():
+        with db.get_db_connection() as conn:
+            return [tuple(row) for row in conn.execute(
+                'SELECT match_id, repeat_count FROM gr_match_results ORDER BY id',
+            )]
+
+    assert first['counted_matches'] == 3 and first['matches'] == len(fillers) + 3
+    assert seen == [early, tied, *fillers, late]
+    assert ordered_results() == [(early, 0), (tied, 1), (late, 0)]
+    appended_id, = appended
+    second = db.rebuild_gr_from_matches(dry_run=False)
+    assert second['counted_matches'] == 3 and second['matches'] == len(fillers) + 4
+    assert ordered_results() == [(early, 0), (tied, 1), (appended_id, 2)]
+
+
 def _latest_reason(uid):
     with db.get_db_connection() as conn:
         return conn.execute("SELECT reason,free_delta FROM user_currency_transactions"
