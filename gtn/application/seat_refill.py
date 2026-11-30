@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
+from gtn.application.team_profiles import PlayerProfile, add_team_profile_fields
+
 
 State = dict[str, Any]
 Payload = Mapping[str, Any]
@@ -127,25 +129,19 @@ def send_game_state_to(
         ports.mark_player_defeated_state(room, pidx, state)
         if room.mode == '2v2':
             engine = cast(_TeamSeatEngine, room.engine)
-            teammate_id = engine.get_teammate(pidx)
-            enemy_ids = engine.get_all_enemies(pidx)
-            state['your_name'] = ports.room_player_nickname(room, sid)
-            state['your_is_admin_player'] = ports.player_is_admin(sid, room)
-            state['your_special'] = ports.player_special_fields(sid, room)
-            if teammate_id >= 0 and teammate_id < len(room.player_sids):
-                tm_sid = room.player_sids[teammate_id]
-                state['teammate_name'] = ports.room_player_nickname(room, tm_sid)
-                state['teammate_is_admin_player'] = ports.player_is_admin(tm_sid, room)
-                state['teammate_special'] = ports.player_special_fields(tm_sid, room)
-            state['opponent_names'] = []
-            state['opponent_admin_flags'] = []
-            state['opponent_specials'] = []
-            for eid in enemy_ids:
-                if eid < len(room.player_sids):
-                    e_sid = room.player_sids[eid]
-                    state['opponent_names'].append(ports.room_player_nickname(room, e_sid))
-                    state['opponent_admin_flags'].append(ports.player_is_admin(e_sid, room))
-                    state['opponent_specials'].append(ports.player_special_fields(e_sid, room))
+
+            def profile_for_sid(player_sid: str) -> PlayerProfile:
+                return (
+                    ports.room_player_nickname(room, player_sid),
+                    ports.player_is_admin(player_sid, room),
+                    ports.player_special_fields(player_sid, room),
+                )
+
+            add_team_profile_fields(
+                state, room.player_sids, sid,
+                engine.get_teammate(pidx), engine.get_all_enemies(pidx),
+                profile_for_sid,
+            )
         else:
             opp_pidx = 1 - pidx
             opp_sid = room.player_sids[opp_pidx]

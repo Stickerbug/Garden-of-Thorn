@@ -170,6 +170,7 @@ from gtn.application.mod_loadout_runtime import (
 from gtn.application.rematch import RematchPorts, RematchRejection, restart_voted_room_locked
 from gtn.application.room import GameRoom, RoomPorts
 from gtn.application.seat_refill import SeatRefillPorts, send_game_state_to as _send_game_state_to_with_ports
+from gtn.application.team_profiles import add_team_profile_fields
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DECK_SIZE, build_draft_pool, generate_draft_options,
     create_random_weighted_deck_def_ids, fixed_same_type_draw_ratio, same_type_draw_probabilities,
@@ -9462,15 +9463,13 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
             log_slice = _CASUAL_1V1_LOG_SLICE
         # 昵称和特殊资料也按座位复用，避免同一玩家的资料在一轮广播里
         # 因“自己／队友／对手／管理员标记”被重复展开十余次。
-        shared_player_names = {}
-        shared_player_specials = {}
-        shared_player_admins = {}
+        shared_profiles = {}
         for player_sid in room.player_sids:
             profile = room_player_profile(room, player_sid)
             special = special_public_fields(profile)
-            shared_player_names[player_sid] = profile.get('nickname') or '?'
-            shared_player_specials[player_sid] = special
-            shared_player_admins[player_sid] = bool(special.get('is_admin_player'))
+            shared_profiles[player_sid] = (
+                profile.get('nickname') or '?', bool(special.get('is_admin_player')), special,
+            )
     for pidx, sid in recipients:
         state = room.engine.get_public_state(pidx)
         state['your_id'] = pidx
@@ -9490,39 +9489,22 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
             state.update(room_rematch_payload(room, sid))
         _mark_player_defeated_state(room, pidx, state)
         if room.mode == '2v2':
-            engine = room.engine
-            teammate_id = engine.get_teammate(pidx)
-            enemy_ids = engine.get_all_enemies(pidx)
-            state['your_name'] = shared_player_names[sid]
-            state['your_is_admin_player'] = shared_player_admins[sid]
-            state['your_special'] = shared_player_specials[sid]
-            if teammate_id >= 0 and teammate_id < len(room.player_sids):
-                tm_sid = room.player_sids[teammate_id]
-                state['teammate_name'] = shared_player_names[tm_sid]
-                state['teammate_is_admin_player'] = shared_player_admins[tm_sid]
-                state['teammate_special'] = shared_player_specials[tm_sid]
-            state['opponent_names'] = []
-            state['opponent_admin_flags'] = []
-            state['opponent_specials'] = []
-            for eid in enemy_ids:
-                if eid < len(room.player_sids):
-                    e_sid = room.player_sids[eid]
-                    state['opponent_names'].append(shared_player_names[e_sid])
-                    state['opponent_admin_flags'].append(shared_player_admins[e_sid])
-                    state['opponent_specials'].append(shared_player_specials[e_sid])
+            add_team_profile_fields(
+                state, room.player_sids, sid,
+                room.engine.get_teammate(pidx), room.engine.get_all_enemies(pidx),
+                shared_profiles.__getitem__,
+            )
         else:
             opp_pidx = 1 - pidx
             opp_sid = room.player_sids[opp_pidx]
             state['enemy_ids'] = [opp_pidx]
-            state['opponent_name'] = shared_player_names[opp_sid]
-            state['opponent_is_admin_player'] = shared_player_admins[opp_sid]
-            state['opponent_special'] = shared_player_specials[opp_sid]
+            (
+                state['opponent_name'], state['opponent_is_admin_player'], state['opponent_special'],
+            ) = shared_profiles[opp_sid]
             state['opponent_names'] = [state['opponent_name']]
             state['opponent_admin_flags'] = [state['opponent_is_admin_player']]
             state['opponent_specials'] = [state['opponent_special']]
-            state['your_name'] = shared_player_names[sid]
-            state['your_is_admin_player'] = shared_player_admins[sid]
-            state['your_special'] = shared_player_specials[sid]
+            state['your_name'], state['your_is_admin_player'], state['your_special'] = shared_profiles[sid]
         inject_player_skins(state, room, pidx, shared_payload=shared_skin_payload)
         socketio.emit('state_update', state, room=sid)
         _broadcast_recipients += 1

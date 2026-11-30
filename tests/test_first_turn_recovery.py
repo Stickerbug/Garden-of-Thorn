@@ -255,6 +255,53 @@ class FirstTurnServerRecoveryTests(unittest.TestCase):
             gtn.send_game_state_to(room, 1, force_full_log=True)
             self.assertEqual(trace.mock_calls, [])
 
+    def test_team_broadcast_and_refill_keep_profile_fields_in_team_order(self):
+        sids = [f'team-profile-test-{seat}' for seat in range(4)]
+        room = gtn.GameRoom(778100, sids, {'Basic', 'Rose'}, mode='2v2')
+        room.engine.phase = 'action'
+        room.engine.teams = [[2, 0], [3, 1]]
+        room.engine.players[3].health = 0
+        live_rows = {
+            sid: {
+                'room_id': room.room_id,
+                'nickname': f'Player{seat}',
+                'is_admin_player': seat == 3,
+                'equipped_titles': [{'id': f'title{seat}', 'name': f'Title{seat}'}],
+            }
+            for seat, sid in enumerate(sids)
+        }
+        with (
+            mock.patch.dict(gtn.players, live_rows),
+            mock.patch.object(gtn.socketio, 'emit') as emitted,
+            mock.patch.object(gtn, 'check_live_achievements'),
+        ):
+            gtn._broadcast_game_state_now(room)
+            broadcast = [call for call in emitted.call_args_list if call.args[0] == 'state_update']
+            self.assertEqual([call.kwargs['room'] for call in broadcast], sids)
+
+            emitted.reset_mock()
+            gtn.send_game_state_to(room, 0)
+            refill = [call for call in emitted.call_args_list if call.args[0] == 'state_update']
+            self.assertEqual([call.kwargs['room'] for call in refill], [sids[0]])
+
+        fields = (
+            'your_name', 'your_is_admin_player', 'your_special',
+            'teammate_name', 'teammate_is_admin_player', 'teammate_special',
+            'opponent_names', 'opponent_admin_flags', 'opponent_specials',
+        )
+        broadcast_state, refill_state = broadcast[0].args[1], refill[0].args[1]
+        for state in (broadcast_state, refill_state):
+            self.assertEqual(tuple(key for key in state if key in fields), fields)
+            self.assertEqual((state['your_name'], state['teammate_name']), ('Player0', 'Player2'))
+            self.assertEqual(state['enemy_ids'], [3, 1])
+            self.assertEqual(state['opponent_names'], ['Player3', 'Player1'])
+            self.assertEqual(state['opponent_admin_flags'], [True, False])
+            self.assertEqual(
+                [special['equipped_titles'][0]['id'] for special in state['opponent_specials']],
+                ['title3', 'title1'],
+            )
+        self.assertEqual([broadcast_state[key] for key in fields], [refill_state[key] for key in fields])
+
     def test_direct_state_sync_uses_only_the_selected_pregame_or_mod_draw_seat(self):
         trace = mock.Mock()
         room = types.SimpleNamespace(

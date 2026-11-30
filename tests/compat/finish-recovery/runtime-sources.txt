@@ -51,6 +51,7 @@ gtn/application/story/story_admin.py
 gtn/application/story/story_discovery.py
 gtn/application/story/story_local.py
 gtn/application/story/story_score.py
+gtn/application/team_profiles.py
 gtn/content/achievement_catalog.py
 gtn/content/achievement_i18n.json
 gtn/content/card_i18n.py
