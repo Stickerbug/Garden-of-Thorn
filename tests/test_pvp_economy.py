@@ -644,9 +644,12 @@ def test_rating_rebuild_preview_preserves_changes_without_retaining_match_result
     simulate = db._simulate_gr_from_matches
     result_counts = []
 
-    def observe(conn, *, collect_match_results=True):
-        result = simulate(conn, collect_match_results=collect_match_results)
-        result_counts.append((collect_match_results, len(result['match_results'])))
+    with db.get_db_connection() as conn:
+        assert len(simulate(conn)['match_results']) == 2
+
+    def observe(conn, *, collect_match_results=True, store_match_result=None):
+        result = simulate(conn, collect_match_results=collect_match_results, store_match_result=store_match_result)
+        result_counts.append((collect_match_results, store_match_result is not None, len(result['match_results'])))
         return result
 
     monkeypatch.setattr(db, '_simulate_gr_from_matches', observe)
@@ -657,9 +660,46 @@ def test_rating_rebuild_preview_preserves_changes_without_retaining_match_result
 
     assert db.rebuild_gr_from_matches(dry_run=False) == preview
     assert preview['counted_matches'] == 2
-    assert result_counts == [(False, 0), (True, 2)]
+    assert result_counts == [(False, False, 0), (False, True, 0)]
     with db.get_db_connection() as conn:
         assert conn.execute('SELECT count(*) FROM gr_match_results').fetchone()[0] == 2
+
+
+def test_rating_writeback_rolls_back_if_decoding_a_later_receipt_fails(accounts, monkeypatch):
+    game(ranked=True, key='rebuild-first')
+    game(ranked=True, win=-1, key='rebuild-second')
+    db.rebuild_gr_from_matches(dry_run=False)
+
+    def stored_rows():
+        queries = (
+            'SELECT id, season_gr, total_gr, total_ranked_games FROM users ORDER BY id',
+            'SELECT id, summary_json FROM matches ORDER BY id',
+            'SELECT * FROM gr_match_results ORDER BY id',
+            'SELECT * FROM gr_daily_snapshots ORDER BY user_id, snapshot_date',
+            'SELECT name, seq FROM sqlite_sequence ORDER BY name',
+        )
+        with db.get_db_connection() as conn:
+            return [[tuple(row) for row in conn.execute(sql)] for sql in queries]
+
+    before = stored_rows()
+    codec = db._rank_gr_storage.marshal
+    decoded = 0
+
+    def fail_second(blob):
+        nonlocal decoded
+        decoded += 1
+        if decoded == 2:
+            raise ValueError('receipt interrupted')
+        return codec.loads(blob)
+
+    with monkeypatch.context() as context:
+        context.setattr(db._rank_gr_storage, 'marshal', SimpleNamespace(dumps=codec.dumps, loads=fail_second))
+        with pytest.raises(ValueError, match='receipt interrupted'):
+            db.rebuild_gr_from_matches(dry_run=False)
+
+    assert decoded == 2
+    assert stored_rows() == before
+    assert db.rebuild_gr_from_matches(dry_run=False)['counted_matches'] == 2
 
 
 def _latest_reason(uid):

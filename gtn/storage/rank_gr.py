@@ -7,9 +7,11 @@ db.py 实现逐字一致。宿主连接、时钟、规则常量与辅助函数�
 
 import hashlib
 import json
+import marshal
 import math
 import re
 import sqlite3
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
@@ -320,6 +322,7 @@ def _simulate_gr_from_matches(
     normalize_username_key: _HostFn,
     utc_iso: _HostFn,
     collect_match_results: bool = True,
+    store_match_result: Callable[[dict[str, Any]], None] | None = None,
 ):
     user_columns = {row['name'] for row in conn.execute('PRAGMA table_info(users)').fetchall()}
     user_where = 'WHERE deleted_at IS NULL' if 'deleted_at' in user_columns else ''
@@ -344,6 +347,8 @@ def _simulate_gr_from_matches(
     recovered_player_refs = 0
     counted = 0
     match_results = []
+    if store_match_result is None and collect_match_results:
+        store_match_result = match_results.append
     repeat_counts = {}
 
     def skip(reason):
@@ -456,8 +461,8 @@ def _simulate_gr_from_matches(
             }
             if 'newcomer_protected_user_ids' in (summary.get('gr_result') or {}):
                 result_payload['newcomer_protected_user_ids'] = list(summary['gr_result']['newcomer_protected_user_ids'])
-            if collect_match_results:
-                match_results.append({
+            if store_match_result is not None:
+                store_match_result({
                     'match_id': int(row['id']),
                     'summary': summary,
                     'season_id': season['id'],
@@ -498,12 +503,19 @@ def _simulate_gr_from_matches(
 
 def rebuild_gr_from_matches(dry_run=True, *, GR_INITIAL: int, _simulate_gr_from_matches: _HostFn, get_db_connection: _Connect, utc_now: _HostFn):
     with get_db_connection() as conn:
-        result = _simulate_gr_from_matches(conn, collect_match_results=not dry_run)
         if dry_run:
+            result = _simulate_gr_from_matches(conn, collect_match_results=False)
             preview = dict(result)
             preview.pop('ratings', None)
             preview.pop('match_results', None)
             return preview
+        # Compact receipts are produced and consumed by this rebuild in memory.
+        pending_results: deque[bytes] = deque()
+        result = _simulate_gr_from_matches(
+            conn,
+            collect_match_results=False,
+            store_match_result=lambda item: pending_results.append(marshal.dumps(item)),
+        )
         season = result['season']
         conn.execute(f'''
             UPDATE users
@@ -539,7 +551,8 @@ def rebuild_gr_from_matches(dry_run=True, *, GR_INITIAL: int, _simulate_gr_from_
                     uid,
                 ),
             )
-        for item in result['match_results']:
+        while pending_results:
+            item = marshal.loads(pending_results.popleft())
             payload = item['result_payload']
             conn.execute(
                 '''
