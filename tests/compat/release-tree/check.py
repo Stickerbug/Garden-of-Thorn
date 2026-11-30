@@ -128,6 +128,7 @@ TRACKED = frozenset({
     'tests/test_invite_accept_feedback.py', 'tests/test_mod_cache_perf.py',
     'tests/test_rank_guardian_exemption.py', 'tests/test_rank_system.py', 'tests/test_rank_system_2026_10_02.py',
     'tests/test_ranked_mode_contract.py',
+    'tests/test_gr_season_activity_reward.py',
     'tests/test_season_settlement_animation.py', 'tests/test_story_clear_settlement.py', 'tests/test_story_history.py',
     'tests/test_story_check_monitor.py', 'tests/test_api_documentation.py',
     'tests/test_story_admin_console.py', 'tests/test_story_discovery.py', 'tests/test_story_progress.py',
@@ -2614,6 +2615,8 @@ def batch49_runtime_contract(svc, db, tree: Path) -> dict:
     assert Path(rebuild.__file__).resolve() == tree / BATCH49_REBUILD_SOURCE
     assert 'reconnect_candidates' not in sys.modules and 'match_account_rebuild' not in sys.modules
     assert db._match_account_rebuild_storage is rebuild
+    assert db._economy_ops.recorded_match_activity_rejection is rebuild.recorded_match_activity_rejection
+    assert db._rank_gr_storage.recorded_match_activity_rejection is rebuild.recorded_match_activity_rejection
 
     composition = svc._reconnect_candidates
     assert type(composition) is reconnect.ReconnectCandidates

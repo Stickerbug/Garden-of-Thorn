@@ -2,7 +2,7 @@
 
 SQL 文本、事务边界与隔离级别、返回结构、异常、排序与备份语义与迁移前
 db.py 实现逐字一致。宿主连接、时钟、规则常量与辅助函数全部由调用方以
-关键字端口注入；本模块只依赖标准库，不 import db/app。
+关键字端口注入；历史活动判定由同层存储模块提供。
 """
 
 import hashlib
@@ -12,8 +12,11 @@ import re
 import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from sqlite3 import Connection
 from typing import Any
+
+from .match_account_rebuild import recorded_match_activity_rejection
 
 
 _Connect = Callable[[], Connection]
@@ -302,6 +305,13 @@ def _simulate_gr_from_matches(conn, *, GR_2V2_FACTOR: float, GR_INITIAL: int, RA
         '''
     ).fetchall()
     season = current_gr_season()
+    activity_rejection = partial(
+        recorded_match_activity_rejection,
+        get_min_duration_seconds=lambda: RANKING_MIN_DURATION_SECONDS,
+        get_min_actions_per_side=lambda: RANKING_MIN_ACTIONS_PER_SIDE,
+        has_action_counts=_match_has_action_counts_for_stats,
+        side_action_counts=_match_side_action_counts_for_stats,
+    )
     for row in rows:
         summary, recovered = _gr_prepare_match_summary(conn, row, user_ids, username_key_to_id)
         recovered_player_refs += recovered
@@ -318,18 +328,10 @@ def _simulate_gr_from_matches(conn, *, GR_2V2_FACTOR: float, GR_INITIAL: int, RA
         if mode not in ('1v1', '2v2'):
             skip('unsupported_mode')
             continue
-        try:
-            duration = int(summary.get('duration_seconds') or 0)
-        except (TypeError, ValueError):
-            duration = 0
-        if duration < RANKING_MIN_DURATION_SECONDS:
-            skip('too_short')
+        rejection = activity_rejection(summary, mode=mode)
+        if rejection:
+            skip(rejection)
             continue
-        if _match_has_action_counts_for_stats(summary):
-            side_counts = _match_side_action_counts_for_stats(summary, mode)
-            if len(side_counts) < 2 or any(int(value or 0) < RANKING_MIN_ACTIONS_PER_SIDE for value in side_counts[:2]):
-                skip('not_enough_actions')
-                continue
         team_a, team_b = _gr_match_team_ids(summary)
         if not team_a or not team_b:
             skip('missing_player_ids')

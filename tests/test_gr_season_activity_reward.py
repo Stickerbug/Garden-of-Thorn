@@ -240,6 +240,59 @@ class GrSeasonActivityRewardTests(unittest.TestCase):
 
         self.assertEqual(counts[self.user['id']], 2)
 
+    def test_archived_activity_rules_across_rebuilds_and_season_counts(self):
+        other, error = db.create_user('SeasonGRSecond', 'Aa1!bbbb')
+        self.assertIsNone(error)
+        players = [self.user, other]
+        ids = [player['id'] for player in players]
+        common = {
+            'mode': '1v1',
+            'match_type': 'ranked',
+            'match_mode': 'ranked_1v1',
+            'started_at': '2099-01-10T00:00:00Z',
+            'ended_at': '2099-01-10T00:00:20Z',
+            'duration_seconds': 20,
+            'players': [player['username'] for player in players],
+            'player_ids': ids,
+            'winner_index': 0,
+            'result': 'win',
+        }
+        db.save_match_summary(common)
+        fallback_id = db.save_match_summary({
+            **common,
+            'valid_action_counts_by_side': ['invalid', 1],
+            'valid_action_counts': {'0': '1', '1': 1},
+        })
+        db.save_match_summary({**common, 'valid_action_counts': {}})
+        db.save_match_summary({
+            **common, 'duration_seconds': 'invalid',
+            'valid_action_counts': {'0': 'invalid', '1': 1},
+        })
+        short_id = db.save_match_summary(common)
+        with db.get_db_connection() as conn:
+            conn.execute('UPDATE matches SET duration_seconds = 0 WHERE id = ?', (fallback_id,))
+            conn.execute('UPDATE matches SET duration_seconds = 19 WHERE id = ?', (short_id,))
+            conn.commit()
+
+        with (
+            patch.object(db, 'RANKING_MIN_DURATION_SECONDS', 20),
+            patch.object(db, 'RANKING_MIN_ACTIONS_PER_SIDE', 1),
+        ):
+            rating = db.rebuild_gr_from_matches(dry_run=True)
+            account = db.rebuild_user_stats_from_matches()
+            with db.get_db_connection() as conn:
+                counts = db._gr_season_valid_match_counts_for_conn(conn, ids, OLD_SEASON_ID)
+                totals = [tuple(row) for row in conn.execute(
+                    'SELECT games_played, wins, losses FROM users ORDER BY id',
+                )]
+
+        self.assertEqual(rating['counted_matches'], 2)
+        self.assertEqual(rating['skip_reasons'], {'not_enough_actions': 1, 'too_short': 2})
+        self.assertEqual(account['counted_matches'], 2)
+        self.assertEqual(account['skipped_matches'], 3)
+        self.assertEqual(counts, {uid: 2 for uid in ids})
+        self.assertEqual(totals, [(2, 2, 0), (2, 0, 2)])
+
     def test_s1_period_is_preserved_as_july_2026(self):
         self.assertEqual(
             db._gr_season_period('S1'),

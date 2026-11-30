@@ -1,7 +1,8 @@
-"""Rebuild account W/L/D and play time from permanent match history."""
+"""Read activity from permanent match history and rebuild account statistics."""
 
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from functools import partial
 from sqlite3 import Connection, Row
 from typing import Any
 
@@ -42,6 +43,31 @@ def _match_has_action_counts_for_stats(summary: _Summary) -> bool:
         return True
     counts = summary.get('valid_action_counts')
     return isinstance(counts, dict)
+
+
+def recorded_match_activity_rejection(
+    summary: _Summary,
+    *,
+    row: Row | None = None,
+    mode: object = '',
+    get_min_duration_seconds: Callable[[], float],
+    get_min_actions_per_side: Callable[[], int],
+    has_action_counts: Callable[[_Summary], bool],
+    side_action_counts: Callable[[_Summary, object], list[int]],
+) -> str:
+    """Return a rejection reason for archived activity, or an empty string."""
+    try:
+        stored_duration = row['duration_seconds'] if row is not None else None
+        duration = int(stored_duration or summary.get('duration_seconds') or 0)
+    except (TypeError, ValueError):
+        duration = 0
+    if duration < get_min_duration_seconds():
+        return 'too_short'
+    if has_action_counts(summary):
+        side_counts = side_action_counts(summary, row['mode'] if row is not None else mode)
+        if len(side_counts) < 2 or any(int(value or 0) < get_min_actions_per_side() for value in side_counts[:2]):
+            return 'not_enough_actions'
+    return ''
 
 
 def _match_winner_user_ids_for_stats(
@@ -162,23 +188,21 @@ def rebuild_user_stats_from_matches(
         counted_matches = 0
         skipped_matches = 0
         recovered_player_refs = 0
+        activity_rejection = partial(
+            recorded_match_activity_rejection,
+            get_min_duration_seconds=get_min_duration_seconds,
+            get_min_actions_per_side=get_min_actions_per_side,
+            has_action_counts=has_action_counts,
+            side_action_counts=side_action_counts,
+        )
         for row in rows:
             summary = load_json(row['summary_json'], {})
             if str(row['result'] or summary.get('result') or '').lower() not in ('win', 'draw', 'finished'):
                 skipped_matches += 1
                 continue
-            try:
-                duration = int(row['duration_seconds'] or summary.get('duration_seconds') or 0)
-            except (TypeError, ValueError):
-                duration = 0
-            if duration < get_min_duration_seconds():
+            if activity_rejection(summary, row=row):
                 skipped_matches += 1
                 continue
-            if has_action_counts(summary):
-                side_counts = side_action_counts(summary, row['mode'])
-                if len(side_counts) < 2 or any(int(value or 0) < get_min_actions_per_side() for value in side_counts[:2]):
-                    skipped_matches += 1
-                    continue
             normalized_player_ids, recovered = resolve_player_ids(conn, row, user_ids, username_key_to_id)
             recovered_player_refs += recovered
             participants = [uid for uid in normalized_player_ids if uid in user_ids]

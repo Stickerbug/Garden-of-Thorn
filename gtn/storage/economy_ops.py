@@ -1,4 +1,4 @@
-"""Extracted from db.py in batch 36; standard library only, host calls injected by keyword."""
+"""Economy storage operations with host dependencies supplied by keyword."""
 
 LEGACY_RANKED_SPLIT_CUTOFF_ISO = '2026-09-01T13:56:28Z'  # mirrored from db.py; callers inject the live value
 
@@ -8,6 +8,9 @@ import re
 import secrets
 
 from datetime import datetime, timezone
+from functools import partial
+
+from .match_account_rebuild import recorded_match_activity_rejection
 
 
 def _thorn_dew_payload(row_or_user):
@@ -601,6 +604,13 @@ def _gr_season_valid_match_counts_for_conn(
         ''',
         (start_at, end_at, start_at, end_at),
     ).fetchall()
+    activity_rejection = partial(
+        recorded_match_activity_rejection,
+        get_min_duration_seconds=lambda: RANKING_MIN_DURATION_SECONDS,
+        get_min_actions_per_side=lambda: RANKING_MIN_ACTIONS_PER_SIDE,
+        has_action_counts=_match_has_action_counts_for_stats,
+        side_action_counts=_match_side_action_counts_for_stats,
+    )
     for row in rows:
         summary = _safe_json_loads(row['summary_json'], {})
         if str(season_id or '').startswith(f'{GR_RANKED_ERA}-'):
@@ -609,22 +619,8 @@ def _gr_season_valid_match_counts_for_conn(
         result = str(row['result'] or summary.get('result') or '').lower()
         if result not in ('win', 'draw', 'finished'):
             continue
-        try:
-            duration = int(row['duration_seconds'] or summary.get('duration_seconds') or 0)
-        except (TypeError, ValueError):
-            duration = 0
-        if duration < RANKING_MIN_DURATION_SECONDS:
+        if activity_rejection(summary, row=row):
             continue
-        if _match_has_action_counts_for_stats(summary):
-            side_counts = _match_side_action_counts_for_stats(summary, row['mode'])
-            if (
-                len(side_counts) < 2
-                or any(
-                    int(value or 0) < RANKING_MIN_ACTIONS_PER_SIDE
-                    for value in side_counts[:2]
-                )
-            ):
-                continue
         player_ids, _ = _match_player_ids_for_stats(
             conn,
             row,
