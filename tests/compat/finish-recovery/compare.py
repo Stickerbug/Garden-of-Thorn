@@ -116,6 +116,7 @@ ACTIVE_CODE = (
     'gtn/application/chat_input_runtime.py',
     'gtn/application/spectator_projection.py', 'gtn/storage/client_settings.py',
     'gtn/application/reconnect_candidates.py', 'gtn/storage/match_account_rebuild.py',
+    'gtn/storage/match_records.py',
 )
 
 

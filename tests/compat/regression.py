@@ -199,6 +199,12 @@ SUITES = {
         'test_pregame_disconnect_timeout.py::PregameDisconnectTimeoutTests::test_reconnect_timeout_schedules_normal_start_after_auto_draft',
         'test_admin_console.py::AdminConsoleCommandTests::test_structured_commands_translate_to_existing_handlers',
     ),
+    'batch52-match-records': (
+        'test_match_participants_index.py', 'test_pvp_economy.py', 'test_gr_season_activity_reward.py',
+        'test_replay_card_play_recovery.py', 'test_replay_external_storage.py',
+        'test_ai_local_session.py::test_ai_match_finalizer_saves_a_private_phelren_replay_without_rank_stats',
+        'test_ai_local_session.py::test_replay_api_accepts_phelren_prefixed_references',
+    ),
     'batch48-runtime': (
         'test_client_settings.py', 'test_spectator_presence.py',
         'test_ai_local_session.py::test_live_ai_room_can_be_spectated_and_closes_spectators_with_owner',
@@ -484,6 +490,7 @@ def main() -> int:
     selection.add_argument('--batch47-runtime', dest='suite', action='store_const', const='batch47-runtime')
     selection.add_argument('--batch48-runtime', dest='suite', action='store_const', const='batch48-runtime')
     selection.add_argument('--batch49-runtime', dest='suite', action='store_const', const='batch49-runtime')
+    selection.add_argument('--batch52-match-records', dest='suite', action='store_const', const='batch52-match-records')
     selection.add_argument('--batch35-runtime', dest='suite', action='store_const', const='batch35-runtime')
     selection.add_argument('--dew-story', dest='suite', action='store_const', const='dew-story')
     parser.set_defaults(suite='battle-story')

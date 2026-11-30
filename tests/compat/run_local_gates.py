@@ -106,6 +106,7 @@ FINISH_RECOVERY_SOURCES = (
     'gtn/application/chat_input_runtime.py',
     'gtn/application/spectator_projection.py', 'gtn/storage/client_settings.py',
     'gtn/application/reconnect_candidates.py', 'gtn/storage/match_account_rebuild.py',
+    'gtn/storage/match_records.py',
 )
 COMPAT = ROOT / 'tests' / 'compat'
 SYSTEM_KEYS = {
@@ -209,6 +210,7 @@ def gates(args: argparse.Namespace) -> list[Gate]:
         Gate('batch47-runtime-regression', python(audit, prefix + 'regression.py', '--batch47-runtime')),
         Gate('batch48-runtime-regression', python(audit, prefix + 'regression.py', '--batch48-runtime')),
         Gate('batch49-runtime-regression', python(audit, prefix + 'regression.py', '--batch49-runtime')),
+        Gate('batch52-match-records', python(audit, prefix + 'regression.py', '--batch52-match-records')),
         Gate('story-content-scenarios', python(audit, prefix + 'content/compare_content.py',
                                              '--scenario', 'story-solo', '--scenario', 'coop-public', '--scenario', 'coop-engine')),
         Gate('content-oracle', python(audit, prefix + 'content/compare_content.py')),

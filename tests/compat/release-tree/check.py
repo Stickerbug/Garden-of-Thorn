@@ -348,6 +348,7 @@ BATCH48_SPECTATOR_SOURCE = 'gtn/application/spectator_projection.py'
 BATCH48_SETTINGS_SOURCE = 'gtn/storage/client_settings.py'
 BATCH49_RECONNECT_SOURCE = 'gtn/application/reconnect_candidates.py'
 BATCH49_REBUILD_SOURCE = 'gtn/storage/match_account_rebuild.py'
+MATCH_RECORDS_SOURCE = 'gtn/storage/match_records.py'
 BATCH42_WRAP_STYLE = 'static/css/story.css'
 BATCH42_WRAP_PREIMAGE = '4c8df93ad16ae3d5d616e1f7021c6fe812f5bca8394cfb918e47eef17e649a85'
 BATCH42_WRAP_FIXED = 'abd5f4e9bb320781ccd73aa198f6b13dbe07e9cf9b4afe433c120c7d9cfa4112'
@@ -401,6 +402,7 @@ NEW_SOURCE = frozenset({
     BATCH47_CHAT_INPUT_SOURCE,
     BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE,
     BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE,
+    MATCH_RECORDS_SOURCE,
     'tests/test_achievement_flag_projection.py',
     'gtn/application/__init__.py', 'gtn/application/community_ops.py', 'gtn/application/maintenance_notice.py',
     'gtn/application/match_mode.py', 'gtn/application/replay_capture.py', 'gtn/application/room.py',
@@ -3027,6 +3029,13 @@ def worker(tree: Path, enabled: bool) -> None:
         assert coop_combat.validate_story_state_v10 is coop_schema.validate_story_state_v10
         assert all(Path(root_name).stem not in sys.modules for root_name in COOP_RULE_LEAVES)
         assert db._match_projection is sys.modules['gtn.storage.match_projection']
+        assert db._match_records is sys.modules['gtn.storage.match_records']
+        match_records_path = tree / MATCH_RECORDS_SOURCE
+        assert Path(db._match_records.__file__).resolve() == match_records_path
+        assert svc.save_match_summary is db.save_match_summary
+        assert str(inspect.signature(db.save_match_summary)) == '(summary)'
+        assert str(inspect.signature(db._backfill_match_participants_conn)) == '(conn)'
+        receipt['gtn.storage.match_records'] = hashlib.sha256(match_records_path.read_bytes()).hexdigest()
         coop_content = sys.modules[COOP_LEAVES['story_coop_content.py']]
         coop_live = sys.modules[COOP_LEAVES['story_coop_live.py']]
         assert coop_content.COOP_STORY_CONTENT is coop_live.COOP_STORY_CONTENT
@@ -3119,6 +3128,7 @@ def worker(tree: Path, enabled: bool) -> None:
                      | {BATCH46_CHAT_RECALL_SOURCE, BATCH46_SOCIAL_IDENTITY_SOURCE, BATCH47_CHAT_INPUT_SOURCE}
                      | {BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE}
                      | {BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE}
+                     | {MATCH_RECORDS_SOURCE}
                      | {'battle_pass.py', 'story_local.py', 'subset_fonts.py', 'solo_local_bundle.py',
                          TRAINING_BUNDLE_PATH, 'gtn/content/worker_bundle.py',
                          'gtn/transport/game_action_socket.py', 'gtn/storage/user_accounts.py'})

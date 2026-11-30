@@ -71,6 +71,40 @@ class MatchParticipantsIndexTests(unittest.TestCase):
             )
             self.assertEqual([int(row['id']) for row in recent], [match_id])
 
+    def test_write_preserves_raw_player_slots_and_indexes_only_positive_ids(self):
+        positive_id = self.alice['id']
+        player_ids = [None, str(positive_id), positive_id, 0, -3, 'bad', 9000]
+        players = ['训练访客', self.alice['username'], self.bob['username']]
+        match_id = self.save_match(player_ids, players)
+
+        with db.get_db_connection() as conn:
+            match = conn.execute('SELECT * FROM matches WHERE id = ?', (match_id,)).fetchone()
+            self.assertEqual(match['player_names_json'], json.dumps(players, ensure_ascii=False))
+            self.assertEqual(match['player_ids_json'], json.dumps(player_ids, ensure_ascii=False))
+            self.assertEqual(json.loads(match['summary_json'])['player_ids'], player_ids)
+            indexed = conn.execute(
+                'SELECT user_id FROM match_participants WHERE match_id = ? ORDER BY user_id', (match_id,),
+            ).fetchall()
+            self.assertEqual([row['user_id'] for row in indexed], [positive_id, 9000])
+
+    def test_index_failure_rolls_back_match_and_earlier_participant(self):
+        with db.get_db_connection() as conn:
+            conn.execute('''
+                CREATE TRIGGER fail_index_write BEFORE INSERT ON match_participants
+                WHEN NEW.user_id = 9000
+                BEGIN
+                    SELECT RAISE(ABORT, 'test index failure');
+                END
+            ''')
+            conn.commit()
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, 'test index failure'):
+            self.save_match([self.alice['id'], 9000], [self.alice['username'], 'FixtureUser'])
+
+        with db.get_db_connection() as conn:
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM matches').fetchone()[0], 0)
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM match_participants').fetchone()[0], 0)
+
     def test_recent_matches_are_not_limited_to_the_newest_forty_rows(self):
         # 旧实现只扫最近 40 场，对局被挤出去就查不到，还会退化成整表 LIKE。
         old_match_id = self.save_match(

@@ -22,6 +22,7 @@ from gtn.storage import chat_messages as _chat_messages
 from gtn.storage import leaderboard as _leaderboard_storage
 from gtn.storage import legacy_feedback as _legacy_feedback
 from gtn.storage import match_projection as _match_projection
+from gtn.storage import match_records as _match_records
 from gtn.storage import story_coop as _story_coop_storage
 from gtn.storage import story_progress as _story_progress_storage
 from gtn.storage import story_runs as _story_runs_storage
@@ -1002,65 +1003,9 @@ def _migrate_story_data_for_contract_if_needed_conn(
 
 
 def _backfill_match_participants_conn(conn):
-    """Fill ``match_participants`` for matches recorded before it existed.
-
-    Idempotent and incremental: only rows newer than the highest ``match_id``
-    already indexed are scanned, so the first startup pays one pass over the
-    existing matches table and later startups scan nothing.
-    """
-
-    row = conn.execute(
-        'SELECT MAX(match_id) AS last_match FROM match_participants'
-    ).fetchone()
-    try:
-        last_match = int(row['last_match'] or 0)
-    except (TypeError, ValueError):
-        last_match = 0
-    rows = conn.execute(
-        '''
-        SELECT id, player_ids_json, player_names_json FROM matches
-        WHERE id > ?
-        ORDER BY id
-        ''',
-        (last_match,),
-    ).fetchall()
-    entries = []
-    resolved_names = {}
-    for match_row in rows:
-        match_id = int(match_row['id'])
-        user_ids = []
-        for raw_user_id in _safe_json_loads(match_row['player_ids_json'], []):
-            try:
-                user_id = int(raw_user_id)
-            except (TypeError, ValueError):
-                continue
-            if user_id > 0:
-                user_ids.append(user_id)
-        if not user_ids:
-            # 更老的对局只存了名字（player_ids_json 为空），按 username_lower
-            # 解析一次；这些行以后不会再被扫到（回填游标是 MAX(match_id)）。
-            for raw_name in _safe_json_loads(match_row['player_names_json'], []):
-                key = str(raw_name or '').strip().lower()
-                if not key:
-                    continue
-                if key not in resolved_names:
-                    found = conn.execute(
-                        'SELECT id FROM users WHERE username_lower = ?',
-                        (key,),
-                    ).fetchone()
-                    resolved_names[key] = int(found['id']) if found is not None else None
-                user_id = resolved_names[key]
-                if user_id:
-                    user_ids.append(int(user_id))
-        for user_id in dict.fromkeys(user_ids):
-            entries.append((match_id, user_id))
-    if entries:
-        conn.executemany(
-            'INSERT OR IGNORE INTO match_participants(match_id, user_id) VALUES (?, ?)',
-            entries,
-        )
-        conn.commit()
-    return len(entries)
+    return _match_records.backfill_match_participants_conn(
+        conn, load_json=lambda value, fallback: _safe_json_loads(value, fallback),
+    )
 
 
 def init_db(
@@ -4709,48 +4654,9 @@ def update_feedback_status(user_id, thread_id, status):
 
 
 def save_match_summary(summary):
-    data = dict(summary or {})
-    with get_db_connection() as conn:
-        cur = conn.execute(
-            '''
-            INSERT INTO matches (
-                mode, started_at, ended_at, duration_seconds, player_names_json, player_ids_json,
-                winner_name, winner_index, rounds, mod_source, mod_hash, result, summary_json
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ''',
-            (
-                data.get('mode'),
-                data.get('started_at'),
-                data.get('ended_at'),
-                data.get('duration_seconds'),
-                json.dumps(data.get('players') or [], ensure_ascii=False),
-                json.dumps(data.get('player_ids') or [], ensure_ascii=False),
-                data.get('winner_name'),
-                data.get('winner_index'),
-                data.get('rounds'),
-                data.get('mod_source'),
-                data.get('mod_hash'),
-                data.get('result'),
-                json.dumps(data, ensure_ascii=False),
-            ),
-        )
-        match_id = int(cur.lastrowid or 0)
-        participants = []
-        for raw_user_id in data.get('player_ids') or []:
-            try:
-                user_id = int(raw_user_id)
-            except (TypeError, ValueError):
-                continue
-            if user_id > 0:
-                participants.append((match_id, user_id))
-        if participants:
-            conn.executemany(
-                'INSERT OR IGNORE INTO match_participants(match_id, user_id) VALUES (?, ?)',
-                participants,
-            )
-        conn.commit()
-        return match_id
+    return _match_records.save_match_summary(
+        summary, connect=lambda: get_db_connection(), resolve_json=lambda: json,
+    )
 
 
 def _resolve_user_ids_for_stats(conn, values):
