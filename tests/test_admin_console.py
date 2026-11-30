@@ -175,6 +175,43 @@ class AdminSurfaceAuthenticationTests(unittest.TestCase):
                         read()
                     self.assertFalse(lock.locked())
 
+    def test_status_and_console_report_live_counts_when_metrics_collection_fails(self):
+        admin = self.client.post('/api/admin/login', json={'password': 'shared-admin-password'})
+        self.assertEqual(admin.status_code, 200)
+        console = self.client.post('/api/adminconsole/login', json={'password': 'shared-admin-password'})
+        self.assertEqual(console.status_code, 200)
+        with (
+            mock.patch.object(app, 'get_runtime_metrics', side_effect=RuntimeError('fixture collector failure')),
+            mock.patch.object(app, 'build_admin_players', return_value=[{'status': 'lobby'}]),
+            mock.patch.object(app, 'build_admin_rooms', side_effect=RuntimeError('fixture room listing failure')),
+            mock.patch.object(app, 'rooms', {}),
+            mock.patch.object(app, '_ADMIN_STATUS_CACHE', {'ts': 0.0, 'data': None}),
+        ):
+            path = '/api/admin/status'
+            full = self.client.get(path + '?full=1').get_json()
+            light = self.client.get(path).get_json()
+            diagnose = self.client.post(
+                '/api/adminconsole/command',
+                json={'line': 'server diagnose server', 'request_id': 'status-failure-fixture'},
+                headers={'X-Admin-Console-CSRF': console.get_json()['csrf_token']},
+            )
+
+        for view in (full, light):
+            self.assertTrue(view['success'])
+            self.assertEqual(view['summary']['lobby_players'], 1)
+            self.assertEqual(view['metrics']['metrics_error'], 'fixture collector failure')
+            self.assertIsInstance(view['metrics']['uptime_seconds'], int)
+            self.assertTrue(view['metrics']['time'].endswith('Z'))
+        self.assertEqual(full['metrics']['status_errors'], [
+            'metrics: fixture collector failure', 'rooms: fixture room listing failure',
+        ])
+        self.assertEqual(light['metrics']['status_errors'], ['metrics: fixture collector failure'])
+        self.assertEqual(full['rooms'], [])
+        self.assertEqual(diagnose.status_code, 200)
+        self.assertTrue(diagnose.get_json()['success'])
+        self.assertIn('players=1 lobby=1', diagnose.get_json()['output'])
+        app.admin_event.assert_any_call('error', 'admin status failed: metrics collector raised RuntimeError')
+
     def test_replay_reads_keep_admin_guard_and_original_output(self):
         list_path = '/api/adminconsole/command'
         list_line = 'replay list player="Fixture One" mode=1v1 limit=105'

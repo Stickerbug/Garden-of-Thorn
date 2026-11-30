@@ -8247,9 +8247,10 @@ def _admin_status_instance():
 
 
 def _admin_status_metrics_failure(error):
+    admin_event('error', f'admin status failed: metrics collector raised {type(error).__name__}')
     return {
-        'time': now_iso_z(),
-        'uptime_seconds': int(time.time() - SERVER_START_TIME),
+        'time': iso_now(),
+        'uptime_seconds': int(time.time() - SERVER_STARTED_AT),
         'process': {},
         'system': {},
         'disk': {},

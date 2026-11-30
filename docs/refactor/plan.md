@@ -101,6 +101,12 @@
 
 工作基线为 `9c731bf081450ced44d22aaf108646d828e29b6c`。原版和结构候选各通过 33 项测试及 9 个子测试，覆盖管理页与控制台会话独立、Beta 与故事在线计数、缓存返回副本和刷新争用。运行 `python -B -X utf8 tests/compat/run_local_gates.py --only admin-replay-coop-regression --only admin-jobs-pass-regression --only release-tree`。发行树首次发现组合入口的模块名与旧路由处理器名冲突，改用私有导入名后复验原注册契约。此切片按行为和结构验收。使用隔离账号和内存对象，未测真实管理员会话与线上压力。可单独撤销结构提交。
 
+### 独立修复指标采集失败后的状态回退
+
+原版与结构提交 `d4e46e5` 的隔离请求中，主动让指标采集抛错，详细和轻量状态均以 HTTP 200 返回 `success=false`，错误为未定义的 `now_iso_z`。回退同时引用了未定义的 `SERVER_START_TIME`。修复改用宿主已有的 `iso_now` 和 `SERVER_STARTED_AT`。两种状态继续汇总能读取的字段，将指标错误放在已认证响应的 `metrics` 内，并将异常类型记到既有错误日志。房间读取单独出错时保留在线计数。控制台 `server diagnose server` 走同一轻量构建路径并继续输出服务器摘要。
+
+同一合成故障的修正版 HTTP 响应为 `success=true`，管理页／控制台权限及 CSRF 继续由原入口校验。故障回归使用本机 Flask 客户端、隔离账号及替代采集器。修正版复跑上述三门均通过，管理员定向回归 34 项和 9 个子测试，后台任务套件 6 项。隔离复现记录在 `scratch/work/gtn-status58.IfPlBL` 的 `probe-failure.py` 与三组 `*-failure-v2.log`。回退故障修复只需撤销修复提交，结构提交可独立保留。两提交均无数据迁移。
+
 ## 未决条件
 
 1. 休闲观战和历史回放的合法可见字段/分享策略未确定，保持现行入口和策略，不扩大公开。
