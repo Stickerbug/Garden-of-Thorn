@@ -14,6 +14,7 @@ from contextlib import closing
 
 import db
 from gtn.rules import story_engine
+from gtn.rules.story_mode import generate_boss_rush_map, generate_story_map
 from gtn.storage import story_history
 
 
@@ -242,6 +243,35 @@ class StoryHistoryServiceTests(_TempDbCase):
         self.assertEqual([section['stage'] for section in detail['maps']], [1, 2, 3])
         self.assertEqual(detail['maps'][0]['biome'], 'garden')
         self.assertEqual(detail['maps'][1]['biome'], 'desert')
+
+    def test_detail_preserves_map_labels_in_old_archives(self):
+        biomes = ('garden', 'jungle', 'factory')
+        for mode, generate_map in (('standard', generate_story_map), ('boss_rush', generate_boss_rush_map)):
+            with self.subTest(mode=mode):
+                seed = f'old-stage-archive-{mode}'
+                state = _make_state(phase='game_over')
+                state.update(stage=3, biome=biomes[2], journey_mode=mode, current_node_id='')
+                state['map'] = generate_map(seed, 3, biomes[2])
+                # The old writer stamped the next stage and biome on the previous map.
+                state['past_maps'] = [
+                    {'stage': stage + 1, 'biome': biomes[stage], 'map': generate_map(seed, stage, biomes[stage - 1])}
+                    for stage in (1, 2)
+                ]
+                run, _ = db.create_story_run(self.uid_a, seed, state['content_version'], state)
+                self.assertTrue(db.abandon_story_run(self.uid_a, run['id']))
+                with closing(db.get_db_connection()) as conn:
+                    saved = conn.execute('SELECT state_json FROM story_runs WHERE id = ?', (run['id'],)).fetchone()[0]
+                    detail = story_history.get_history_detail(conn, self.uid_a, run['id'])
+                    self.assertIsNone(story_history.get_history_detail(conn, self.uid_b, run['id']))
+                    self.assertEqual(
+                        conn.execute('SELECT state_json FROM story_runs WHERE id = ?', (run['id'],)).fetchone()[0],
+                        saved,
+                    )
+                self.assertEqual(detail['summary']['stage_reached'], 3)
+                self.assertEqual([(item['stage'], item['biome']) for item in detail['maps']],
+                                 list(enumerate(biomes, start=1)))
+                self.assertEqual([item['map'] for item in detail['maps'][:2]],
+                                 [item['map'] for item in state['past_maps']])
 
 
 if __name__ == '__main__':

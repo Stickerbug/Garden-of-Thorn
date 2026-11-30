@@ -735,7 +735,29 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                 'batch36 feedback leaf digest changed', name)
         elif name == 'story_history.py':
             assert hashlib.sha256(source).hexdigest() == BATCH39_HISTORY_PREIMAGE
-            assert hashlib.sha256(migrated.read_bytes()).hexdigest() == BATCH39_HISTORY_PROJECTED, (
+            projected = migrated.read_bytes()
+            old_labels = (
+                b"        maps.append({\n"
+                b"            'stage': int(archived.get('stage') or 1),\n"
+                b"            'biome': str(archived.get('biome') or ''),\n"
+                b"            'map': archived['map'],\n"
+            )
+            fixed_labels = (
+                b"        archived_map = archived['map']\n"
+                b"        map_stage = archived_map.get('stage')\n"
+                b"        map_biome = archived_map.get('biome')\n"
+                b"        # Older writers stamped the next stage on the envelope, but kept the map itself intact.\n"
+                b"        if type(map_stage) is not int or map_stage < 1:\n"
+                b"            map_stage = int(archived.get('stage') or 1)\n"
+                b"        if not isinstance(map_biome, str) or not map_biome:\n"
+                b"            map_biome = str(archived.get('biome') or '')\n"
+                b"        maps.append({\n"
+                b"            'stage': map_stage,\n"
+                b"            'biome': map_biome,\n"
+                b"            'map': archived_map,\n"
+            )
+            assert projected.count(fixed_labels) == 1, ('unreviewed story archive labels', name)
+            assert hashlib.sha256(projected.replace(fixed_labels, old_labels)).hexdigest() == BATCH39_HISTORY_PROJECTED, (
                 'unreviewed story history projection', name)
         else:
             assert migrated.read_bytes() == source, ('relocated host leaf bytes differ', name)

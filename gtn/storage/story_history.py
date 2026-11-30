@@ -298,10 +298,18 @@ def get_history_detail(conn, user_id, run_id) -> Optional[Dict[str, object]]:
     for archived in past_maps:
         if not isinstance(archived, dict) or not isinstance(archived.get('map'), dict):
             continue
+        archived_map = archived['map']
+        map_stage = archived_map.get('stage')
+        map_biome = archived_map.get('biome')
+        # Older writers stamped the next stage on the envelope, but kept the map itself intact.
+        if type(map_stage) is not int or map_stage < 1:
+            map_stage = int(archived.get('stage') or 1)
+        if not isinstance(map_biome, str) or not map_biome:
+            map_biome = str(archived.get('biome') or '')
         maps.append({
-            'stage': int(archived.get('stage') or 1),
-            'biome': str(archived.get('biome') or ''),
-            'map': archived['map'],
+            'stage': map_stage,
+            'biome': map_biome,
+            'map': archived_map,
         })
     maps.append({
         'stage': int(state.get('stage') or 1),
