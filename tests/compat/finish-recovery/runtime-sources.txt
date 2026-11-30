@@ -173,6 +173,7 @@ gtn/transport/keybindings_http.py
 gtn/transport/leaderboard_http.py
 gtn/transport/legacy_feedback_http.py
 gtn/transport/leisure_ticket_http.py
+gtn/transport/log_delivery.py
 gtn/transport/minigame_http.py
 gtn/transport/public_feedback_http.py
 gtn/transport/rank_http.py

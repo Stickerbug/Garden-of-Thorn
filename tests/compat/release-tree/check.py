@@ -2876,6 +2876,10 @@ def worker(tree: Path, enabled: bool) -> None:
         assert coop_engine_name not in sys.modules, 'cooperative orchestration ceased to be lazy'
         importlib.import_module(coop_engine_name)  # provenance only; runtime call remains lazy
         assert bool(svc._CASUAL_1V1_LOG_SLICE) == enabled
+        from gtn.transport.log_delivery import slice_state_log_for_recipient
+        assert svc._slice_state_log_for_recipient is slice_state_log_for_recipient
+        if enabled:
+            assert svc._CASUAL_1V1_LOG_SLICE is slice_state_log_for_recipient
         http, _ = host.http_routes(svc, enabled)
         wire, _ = host.wire(svc)
         importlib.import_module(LEISURE_LEAVES['leisure_sessions.py'])  # storage helper remains lazy in the host
@@ -2935,7 +2939,7 @@ def worker(tree: Path, enabled: bool) -> None:
             path = (module_path / '__init__.py' if name in {'gtn', 'gtn.application.feedback', 'gtn.application.story', 'gtn.content.story'}
                     else module_path.with_suffix('.py'))
             assert path.is_file(), name
-            assert (name in sys.modules) == (enabled or not name.startswith(('gtn.transport.http_', 'gtn.transport.log_')))
+            assert (name in sys.modules) == (enabled or name != 'gtn.transport.http_timing')
             if name in sys.modules:
                 assert Path(sys.modules[name].__file__).resolve() == path, name
             receipt[name] = hashlib.sha256(path.read_bytes()).hexdigest()

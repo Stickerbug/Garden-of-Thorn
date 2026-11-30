@@ -114,6 +114,7 @@ from gtn.application.maintenance_notice import build_maintenance_notice_payload
 from gtn.application.replay_capture import ReplayCapture, ReplayLimits, replay_json_safe as _replay_json_safe
 from gtn.application.spectator_projection import project_spectator_state
 from gtn.transport.latency_pong import build_latency_pong
+from gtn.transport.log_delivery import slice_state_log_for_recipient as _slice_state_log_for_recipient
 from gtn.transport.leisure_ticket_http import install_leisure_ticket_api
 from gtn.minigames import leisure_ticket, leisure_ticket_settlement
 from gtn.storage.cosmetics import card_skins
@@ -9358,9 +9359,9 @@ def send_event_reveal_state(room, pidx):
 
 
 ROOM_STATE_BROADCAST_DELAY_SECONDS = _env_float('GTN_ROOM_STATE_BROADCAST_DELAY_SECONDS', 0.06)
-_CASUAL_1V1_LOG_SLICE = None
-if os.environ.get('GTN_CASUAL_1V1_LOG_ADAPTER') == '1':
-    from gtn.transport.log_delivery import slice_state_log_for_recipient as _CASUAL_1V1_LOG_SLICE
+_CASUAL_1V1_LOG_SLICE = (
+    _slice_state_log_for_recipient if os.environ.get('GTN_CASUAL_1V1_LOG_ADAPTER') == '1' else None
+)
 
 
 def room_spectator_count(room):
@@ -11603,45 +11604,6 @@ def _solo_view_perspective(sid, engine):
 def _ai_test_pending_is_human(sid, engine):
     human_player = _ai_test_human_player(sid)
     return human_player is None or _solo_decision_player(engine) == human_player
-
-
-def _slice_state_log_for_recipient(state, engine, recipient_key, *, force_full=False):
-    """状态日志增量下发：只发该接收方尚未收到的行。
-
-    长对局日志（含每张牌的 base64 快照）可达数百 KB，此前每次操作/
-    每个 AI 动作都全量重发给玩家和每名观战者——高血量 Phelren 与观战
-    卡顿的主要来源。客户端本就按 log_start/log_total 做差量合并
-    （getNewBattleLogLines / mergeIncomingBattleLog），这里按接收方
-    记账剪掉已发部分；窗口对不上（首发/重连/换对局/主动请求）时回退
-    全量并重置记账。"""
-    log = state.get('log')
-    if not isinstance(log, list) or not log:
-        return
-    start = max(0, int(state.get('log_start') or 0))
-    total = start + len(log)
-    # GB-387/392：日志重写代数——压缩/并入会重写同位置的行（行数可能不变），
-    # 仅按行数切片会把内容替换当成“无新行”。代数变化时整体重发并重置记账。
-    generation = int(getattr(engine, '_log_rewrite_generation', 0) or 0)
-    state['log_gen'] = generation
-    sent = getattr(engine, '_log_sent_totals', None)
-    if not isinstance(sent, dict):
-        sent = {}
-        try:
-            engine._log_sent_totals = sent
-        except Exception:
-            return
-    last = sent.get(recipient_key)
-    if (
-        not force_full
-        and isinstance(last, dict)
-        and start <= int(last.get('total') or 0) <= total
-        and int(last.get('gen') or 0) == generation
-    ):
-        skip = int(last.get('total') or 0) - start
-        if skip:
-            state['log'] = log[skip:]
-            state['log_start'] = int(last.get('total') or 0)
-    sent[recipient_key] = {'total': total, 'gen': generation}
 
 
 def send_solo_state(sid, perspective=None, *, broadcast_spectators=True, force_full_log=False):

@@ -417,13 +417,13 @@ def worker(tree):
     special = urf.get_public_state(1)
     assert special['you']['deck_count'] == special['opponent']['deck_count'] == '∞'
     assert special['mode'] == 'urf' and special['you']['player_id'] == 1
-    legacy = named_function(tree / 'app.py', '_slice_state_log_for_recipient')
-    cursors = cursor_trace(GameEngine, legacy)
-    log_entries = log_copy_counts(GameEngine2v2, legacy)
-    adapter_exists = (tree / 'gtn' / 'transport' / 'log_delivery.py').is_file()
+    adapter_exists = (tree / 'gtn/transport/log_delivery.py').is_file()
     if adapter_exists:
         from gtn.transport.log_delivery import slice_state_log_for_recipient
-        assert cursors == cursor_trace(GameEngine, slice_state_log_for_recipient)
+    else:
+        slice_state_log_for_recipient = named_function(tree / 'app.py', '_slice_state_log_for_recipient')
+    cursors = cursor_trace(GameEngine, slice_state_log_for_recipient)
+    log_entries = log_copy_counts(GameEngine2v2, slice_state_log_for_recipient)
 
     duel = make_engine(GameEngine, cards, scale=True)
     scale = make_engine(GameEngine2v2, cards, scale=True)
