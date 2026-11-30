@@ -1,11 +1,14 @@
 """Pending response and replay interaction payloads, without host orchestration."""
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cards import CARD_DEFS, CardInstance
 
 from .replay_capture import replay_json_safe as _replay_json_safe
+
+if TYPE_CHECKING:
+    from game_engine import GameEngine
 
 
 def _response_destroy_target_equipments(engine, played_card, pending, responder_id):
@@ -113,6 +116,22 @@ def _response_trigger_types_for_card(engine, played_card):
     return trigger_types
 
 
+def collect_response_counter_cards(
+    engine: 'GameEngine', responder_id: int, played_card: dict[str, Any] | None,
+) -> list[CardInstance]:
+    """Collect the engine's eligible counters in trigger order, keeping the first occurrence."""
+    counter_cards = []
+    seen_instances = set()
+    for trigger_type in _response_trigger_types_for_card(engine, played_card):
+        for counter_card in engine.get_counter_cards(responder_id, trigger_type):
+            key = getattr(counter_card, 'instance_id', None)
+            if key in seen_instances:
+                continue
+            seen_instances.add(key)
+            counter_cards.append(counter_card)
+    return counter_cards
+
+
 @dataclass(frozen=True)
 class PendingResponseProjection:
     """Use the host's existing pending-seat, choice and diagnostic callbacks.
@@ -217,15 +236,7 @@ class PendingResponseProjection:
         responder_id = 1 - player_id
         if responder_id < 0:
             return []
-        counter_cards = []
-        seen_instances = set()
-        for trigger_type in _response_trigger_types_for_card(engine, played_card):
-            for counter_card in engine.get_counter_cards(responder_id, trigger_type):
-                key = getattr(counter_card, 'instance_id', None)
-                if key in seen_instances:
-                    continue
-                seen_instances.add(key)
-                counter_cards.append(counter_card)
+        counter_cards = collect_response_counter_cards(engine, responder_id, played_card)
         requests.append({
             'responder_id': responder_id,
             'data': self.build_response_request_payload(

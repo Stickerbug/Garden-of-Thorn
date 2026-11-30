@@ -1,5 +1,6 @@
 import copy
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import app
@@ -73,6 +74,63 @@ class SoloIsolationTests(unittest.TestCase):
         self.assertIs(self.engine._solo_undo_stack, undo)
         self.assertIs(self.engine._solo_redo_stack, redo)
         self.assertIs(self.engine.players[0]._draw_callback.__self__, self.engine)
+
+    def test_pending_counter_projection_agrees_across_training_room_and_replay(self):
+        engine = self.engine
+        game_card = engine.players[0].hand[0]
+        counters = [app.CardInstance('Nazar'), app.CardInstance('Bubble')]
+        engine.players[1].hand = counters
+        for player in engine.players:
+            player.elixir = 10
+        choice = {'target_player': 1, 'target_player_id': 1, 'target_id': 1}
+        result = engine.play_card(0, game_card.instance_id, choice)
+        self.assertTrue(result['success'])
+        original_pending = copy.deepcopy(engine.pending_response)
+        played_card = engine.pending_response['card']
+        room = SimpleNamespace(
+            room_id='counter-projection',
+            mode='1v1',
+            engine=engine,
+            player_sids=['source-sid', 'responder-sid'],
+        )
+        lookup = type(engine).get_counter_cards
+        queries = []
+
+        def enumerate_counters(owner, seat, trigger):
+            cards = lookup(owner, seat, trigger)
+            if owner is engine:
+                queries.append((seat, trigger))
+                if trigger == 'targeted':
+                    return [counters[0], *cards]
+            return cards
+
+        with (
+            patch.object(type(engine), 'get_counter_cards', autospec=True, side_effect=enumerate_counters),
+            patch.object(app.socketio, 'emit') as emit,
+            patch.dict(app.players, {'responder-sid': {'room_id': room.room_id}}),
+        ):
+            prepared = app._build_solo_pending_response_payload(engine)
+            self.assertEqual([card['instance_id'] for card in prepared['counter_cards']],
+                             [card.instance_id for card in counters])
+            self.assertEqual(list(prepared['damage_prediction']['counters']),
+                             [str(card.instance_id) for card in counters])
+
+            app.emit_solo_response_request(self.sid, engine, 0, played_card)
+            emit.assert_called_once_with('response_request', prepared, room=self.sid)
+            emit.reset_mock()
+
+            self.assertEqual(app.emit_pending_response_requests(room, only_player_index=0), 0)
+            self.assertEqual(app.emit_pending_response_requests(room, only_player_index=1), 1)
+            emit.assert_called_once_with(
+                'response_request', {**prepared, **app.room_event_context(room)}, room='responder-sid',
+            )
+            self.assertEqual(app.build_replay_pending_response_requests(room),
+                             [{'responder_id': 1, 'data': prepared}])
+            self.assertEqual(emit.call_count, 1)
+
+        self.assertEqual(queries, [(1, trigger) for trigger in ('thorn', 'targeted', 'any')] * 4)
+        self.assertEqual(engine.pending_response, original_pending)
+
 
     def test_budget_overflow_rolls_back_without_enabling_budget_globally(self):
         original_budget = app.SOLO_ACTION_WORK_BUDGET

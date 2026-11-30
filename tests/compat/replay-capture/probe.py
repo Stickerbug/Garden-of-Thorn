@@ -41,6 +41,9 @@ def exercise_mode(svc, training, replay_core, mode, seat_count):
         player_names=[f'Fixture {i}' for i in range(seat_count)],
         players=[Seat(i) for i in range(seat_count)],
         get_public_state=lambda perspective: deepcopy(projected),
+        _redact_error_cards_from_payload=lambda payload: svc.GameEngine._redact_error_cards_from_payload(
+            room.engine, payload,
+        ),
     )
     now = [1024.0]
     clock = Mock(side_effect=lambda: now[0])

@@ -10946,15 +10946,7 @@ def _build_solo_pending_response_payload(engine):
         source_id = int(getattr(engine, 'current_player', 0) or 0)
     responder_id = 1 - source_id
     played_card = pending.get('card') or {}
-    counter_cards = []
-    seen_instances = set()
-    for trigger_type in _response_trigger_types_for_card(engine, played_card):
-        for counter_card in engine.get_counter_cards(responder_id, trigger_type):
-            key = getattr(counter_card, 'instance_id', None)
-            if key in seen_instances:
-                continue
-            seen_instances.add(key)
-            counter_cards.append(counter_card)
+    counter_cards = collect_response_counter_cards(engine, responder_id, played_card)
     engine._consume_action_work(250)
     return build_response_request_payload(
         engine,
@@ -11292,6 +11284,7 @@ from gtn.application.pending_response_projection import (
     PendingResponseProjection,
     _response_destroy_target_equipments,
     _response_trigger_types_for_card,
+    collect_response_counter_cards,
 )
 
 
@@ -11356,16 +11349,7 @@ def emit_pending_response_requests(room, only_player_index=None):
         return 0
     if not (0 <= responder_id < len(room.player_sids)):
         return 0
-    trigger_types = _response_trigger_types_for_card(engine, played_card)
-    counter_cards = []
-    seen_instances = set()
-    for trigger_type in trigger_types:
-        for counter_card in engine.get_counter_cards(responder_id, trigger_type):
-            key = getattr(counter_card, 'instance_id', None)
-            if key in seen_instances:
-                continue
-            seen_instances.add(key)
-            counter_cards.append(counter_card)
+    counter_cards = collect_response_counter_cards(engine, responder_id, played_card)
     responder_sid = room.player_sids[responder_id]
     if room_player_session_is_current(room, responder_sid) and responder_sid not in getattr(room, 'disconnected_players', {}):
         payload = build_response_request_payload(
@@ -11745,16 +11729,7 @@ def emit_solo_response_request(sid, engine, pidx, played_card, payload=None):
         socketio.emit('response_request', payload, room=sid)
         return
     opp_pidx = 1 - pidx
-    trigger_types = _response_trigger_types_for_card(engine, played_card)
-    counter_cards = []
-    seen_instances = set()
-    for tt in trigger_types:
-        for counter_card in engine.get_counter_cards(opp_pidx, tt):
-            key = getattr(counter_card, 'instance_id', None)
-            if key in seen_instances:
-                continue
-            seen_instances.add(key)
-            counter_cards.append(counter_card)
+    counter_cards = collect_response_counter_cards(engine, opp_pidx, played_card)
     socketio.emit('response_request', build_response_request_payload(
         engine,
         opp_pidx,
