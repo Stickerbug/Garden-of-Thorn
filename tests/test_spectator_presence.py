@@ -4,9 +4,48 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import app
+from cards import ERROR_CARD_ID, CardInstance
 
 
 class SpectatorPresenceTests(unittest.TestCase):
+    def test_spectator_views_strip_error_cards_without_mutating_engine_piles(self):
+        zones = ('hand', 'deck', 'discard', 'exile')
+        for mode, count in (('1v1', 2), ('2v2', 4), ('urf', 2)):
+            with self.subTest(mode=mode):
+                sids = [f'spec-error-{mode}-{seat}' for seat in range(count)]
+                room = app.GameRoom(778166, sids, None, mode=mode)
+                room.engine.phase = 'action'
+                for seat, player in enumerate(room.engine.players):
+                    for index, zone in enumerate(zones):
+                        first_id = 1000 * (seat + 1) + index * 10
+                        pile = [
+                            CardInstance(def_id, first_id + offset)
+                            for offset, def_id in enumerate(('Basic', ERROR_CARD_ID, 'Rose'))
+                        ]
+                        setattr(player, zone, pile)
+
+                frame = app._build_spectate_frame(room)
+                for seat in range(count):
+                    visible = app._project_spectate_frame(room, frame, seat)
+                    self.assertEqual(visible['spectate_perspective'], seat)
+                    self.assertEqual(visible['you']['player_id'], seat)
+                    self.assertEqual(len(visible['spectate_players']), count)
+                    for owner, owner_state in enumerate(visible['spectate_players']):
+                        for index, zone in enumerate(zones):
+                            first_id = 1000 * (owner + 1) + index * 10
+                            self.assertEqual(owner_state[f'{zone}_count'], 2)
+                            self.assertEqual(
+                                [(card['def_id'], card['instance_id']) for card in owner_state[zone]],
+                                [('Basic', first_id), ('Rose', first_id + 2)],
+                            )
+
+                for player in room.engine.players:
+                    for zone in zones:
+                        self.assertEqual(
+                            [card.def_id for card in getattr(player, zone)],
+                            ['Basic', ERROR_CARD_ID, 'Rose'],
+                        )
+
     def test_game_over_cleanup_returns_current_spectator_to_lobby(self):
         spectator_sid = f'spectator-cleanup-{id(self)}'
         room_id = 890_000 + (id(self) % 10_000)

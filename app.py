@@ -12339,20 +12339,6 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
     return True
 
 
-def redact_error_cards_from_player_payload(payload):
-    if not isinstance(payload, dict):
-        return payload
-    for zone in ('hand', 'deck', 'discard', 'exile'):
-        cards = payload.get(zone)
-        if isinstance(cards, list):
-            payload[zone] = [
-                card for card in cards
-                if not (isinstance(card, dict) and card.get('def_id') == ERROR_CARD_ID)
-            ]
-            payload[f'{zone}_count'] = len(payload[zone])
-    return payload
-
-
 def _build_spectate_frame(room):
     engine = room.engine
     base = engine.get_public_state(0)
@@ -12362,7 +12348,7 @@ def _build_spectate_frame(room):
             break
         psid = room.player_sids[i]
         pdata = ps.to_dict(include_private=True)
-        redact_error_cards_from_player_payload(pdata)
+        engine._redact_error_cards_from_payload(pdata)
         pdata['player_id'] = i
         pdata['name'] = room_player_nickname(room, psid, f'P{i + 1}')
         pdata['skin'] = player_skin_for_sid(psid, room)

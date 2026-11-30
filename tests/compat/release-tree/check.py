@@ -114,7 +114,7 @@ TRACKED = frozenset({
     'tests/test_minigame_lobby_return.py', 'tests/test_minigame_mode_split.py',
     'tests/test_minigame_suika_core.py', 'tests/test_minigame_suika_gate.py',
     'tests/test_minigame_suika_service.py',
-    'tests/test_first_turn_recovery.py', 'tests/test_maintenance_banner.py',
+    'tests/test_first_turn_recovery.py', 'tests/test_maintenance_banner.py', 'tests/test_spectator_presence.py',
     'tests/test_ordered_mode.py', 'tests/test_ranked_availability.py', 'tests/test_rematch_mod_snapshot.py',
     'scripts/dump_story_replay_corpus.py', 'tests/test_story_dev_no_dew_331.py',
     'tests/test_story_verify.py', 'scripts/backfill_pass_cosmetics.py', 'tests/test_battle_pass_console.py',
