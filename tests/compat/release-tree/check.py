@@ -31,7 +31,12 @@ from story_source_layout import (
     checked_candidate_story_sources,
 )
 
+ATOM_TOOL_NAMES = ('dump_mod_card.py', 'find_dead_atoms.py', 'find_op_calls.py', 'list_atoms.py', 'show_atom.py')
+RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
+
 TRACKED = frozenset({
+    *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
+    'docs/交接-卡专用原子重构.md', 'docs/引擎原子与数据步骤清单.md',
     'tests/local_e2e_coop_playable.py', 'tests/test_effect_choice_cards.py',
     'tests/test_feedback_173_blind_after_combat.py', 'tests/test_feedback_60_brutal_repeat_card_selection.py',
     'tests/test_feedback_batch6_followups.py', 'tests/test_forge_and_real_status_stacks.py',
@@ -473,8 +478,9 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     assert not git(ROOT, 'diff', '--cached', '--name-only', '-z', 'HEAD', '--'), 'real index changed; no staging expected'
     modified = utf8z(git(ROOT, 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '--'))
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
-    assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in REMOVED_ROOT}), (
-        'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(REMOVED_ROOT))
+    removed = REMOVED_ROOT | RETIRED_ATOM_TOOLS
+    assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
+        'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:
         path = ROOT / name
         assert not path.exists() and not path.is_symlink(), ('old package remains', name)
@@ -482,7 +488,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     new = set(utf8z(git(ROOT, 'ls-files', '--others', '--exclude-standard', '-z')))
     assert NEW_SOURCE | REQUIRED_PROBES <= new, ('missing required path', sorted((NEW_SOURCE | REQUIRED_PROBES) - new))
     assert all(allowed(name) for name in new), ('unreviewed new scope', sorted(n for n in new if not allowed(n)))
-    return set(TRACKED), new, set(REMOVED_ROOT)
+    return set(TRACKED), new, set(removed)
 
 
 def git_local(where: Path, *argv: str, payload: bytes | None = None) -> bytes:
@@ -536,7 +542,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     git_local(tree, 'checkout-index', '--all')
     base_count = len(utf8z(git(ORACLE, 'ls-tree', '-r', '--name-only', '-z', PIN)))
     assert len(utf8z(git_local(tree, 'ls-files', '-z'))) == base_count + len(new) - len(removed)
-    assert all(not (tree / name).exists() for name in removed), 'retired root path was resurrected'
+    assert all(not (tree / name).exists() for name in removed), 'retired path was resurrected'
     assert all(hashlib.sha256((tree / name).read_bytes()).hexdigest() == hexdigest
                for name, hexdigest in inventory.items()), 'materialization changed blob bytes'
     assert_no_retired_archive(tree)
@@ -3242,7 +3248,9 @@ def main() -> None:
         off['zip'] = off_zip
     assert check_git() == state and checked_names() == (tracked, new, removed), 'real worktree or index changed'
     print(json.dumps({'base': PIN, 'temporary_git_tree': oid, 'modified': len(tracked), 'added': len(new),
-                      'removed_root_files': sorted(removed), 'http_cases': len(off['http']), 'wire_cases': sorted(off['wire']), 'zip': off['zip'],
+                      'removed_root_files': sorted(removed & REMOVED_ROOT),
+                      'removed_tool_copies': sorted(removed & RETIRED_ATOM_TOOLS),
+                      'http_cases': len(off['http']), 'wire_cases': sorted(off['wire']), 'zip': off['zip'],
                       'required_sources': off['modules'], 'banner_sha256': off['banner_sha256'],
                       'community_routes': off['community_routes'], 'minigame_routes': off['minigame_routes'],
                       'minigame_api_routes': off['minigame_api_http']['rules'],

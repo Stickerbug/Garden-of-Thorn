@@ -3,7 +3,7 @@
 
 import io, json, pathlib, re, sys, zipfile
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 PREFIXES = ("arctic", "bio", "desert", "garden", "jungle", "jurassic",

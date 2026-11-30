@@ -6,7 +6,7 @@ import sys
 import pathlib
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 FILES = ("game_engine.py", "game_engine_2v2.py", "game_engine_urf.py")
 
@@ -15,7 +15,7 @@ def show(name):
     print("=" * 78)
     print("ATOM", name)
     for filename in FILES:
-        src = open(filename, encoding="utf-8").read()
+        src = (ROOT / filename).read_text(encoding="utf-8")
         lines = src.splitlines()
         for index, line in enumerate(lines):
             if line.strip().startswith("def _atomic_%s(" % name):
