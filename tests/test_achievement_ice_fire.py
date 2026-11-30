@@ -1,12 +1,12 @@
 """冰火两重天：10 层灼烧 + 30 层霜冻（同一名敌方玩家）。"""
 
-from pathlib import Path
+from types import SimpleNamespace
 
 import db
-from game_engine import GameEngine
-
-
-ROOT = Path(__file__).resolve().parents[1]
+from game_engine import GameEngine, qualifies_backwater_achievement
+from gtn.application.achievement_flags import (
+    achievement_duel_double_resources, build_live_achievement_flags, build_match_achievement_flags,
+)
 
 
 def make_engine():
@@ -58,7 +58,23 @@ def test_metric_stays_below_threshold_when_either_side_is_short():
 
 
 def test_flag_is_emitted_by_live_and_match_end_builders():
-    helper = (ROOT / 'gtn' / 'application' / 'achievement_flags.py').read_text(encoding='utf-8')
-    source = (ROOT / 'app.py').read_text(encoding='utf-8')
-    assert "flags.append('flag_fire_frost_dual')" in helper
-    assert source.count('append_match_progress_flags(') == 2
+    engine = make_engine()
+    engine.players[1].fire = 10
+    engine.players[1].custom_statuses['arctic:frost'] = 30
+    # Exercise both collectors with the tracked damage/status value from the engine.
+    engine._note_achievement_status_peak(1)
+    room = SimpleNamespace(engine=engine, mode='1v1', player_sids=['registered', 'guest'])
+
+    def unexpected_log(*args, **kwargs):
+        raise AssertionError((args, kwargs))
+
+    live = build_live_achievement_flags(
+        room, room_player_profile=lambda _, sid: {'user_id': 15 if sid == 'registered' else None},
+        duel_double_resources=achievement_duel_double_resources, admin_event=unexpected_log,
+    )
+    final = build_match_achievement_flags(
+        room, [15, None], [0], qualifies_backwater_achievement=qualifies_backwater_achievement,
+        duel_double_resources=achievement_duel_double_resources, admin_event=unexpected_log,
+    )
+    assert 'flag_fire_frost_dual' in live['15']
+    assert 'flag_fire_frost_dual' in final['15']

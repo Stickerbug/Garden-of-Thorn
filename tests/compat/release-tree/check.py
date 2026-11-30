@@ -2878,6 +2878,11 @@ def worker(tree: Path, enabled: bool) -> None:
         assert coop_engine_name not in sys.modules, 'cooperative orchestration ceased to be lazy'
         importlib.import_module(coop_engine_name)  # provenance only; runtime call remains lazy
         assert bool(svc._CASUAL_1V1_LOG_SLICE) == enabled
+        achievement_flags = importlib.import_module('gtn.application.achievement_flags')
+        assert svc._build_live_achievement_flags is achievement_flags.build_live_achievement_flags
+        assert svc._build_match_achievement_flags is achievement_flags.build_match_achievement_flags
+        assert svc._achievement_duel_double_resources is achievement_flags.achievement_duel_double_resources
+        assert svc.LIVE_ACHIEVEMENT_FLAGS is achievement_flags.LIVE_ACHIEVEMENT_FLAGS
         from gtn.transport.log_delivery import slice_state_log_for_recipient
         assert svc._slice_state_log_for_recipient is slice_state_log_for_recipient
         if enabled:

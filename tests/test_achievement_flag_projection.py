@@ -3,7 +3,9 @@
 from types import SimpleNamespace
 from unittest import TestCase
 
-from gtn.application.achievement_flags import append_match_progress_flags
+from gtn.application.achievement_flags import (
+    append_match_progress_flags, build_live_achievement_flags, build_match_achievement_flags,
+)
 
 
 class MatchProgressFlagsTests(TestCase):
@@ -66,3 +68,50 @@ class MatchProgressFlagsTests(TestCase):
         with self.assertRaises(ValueError):
             append_match_progress_flags(flags, ps, None, 0, get_mode=unexpected, duel_double_resources=unexpected)
         self.assertEqual(flags, ['flag_one_hit_60'])
+
+    def test_collector_error_keeps_prior_users_and_uses_the_original_audit_context(self):
+        peak_reads = []
+
+        def read_peak(seat):
+            peak_reads.append(seat)
+            if seat == 1:
+                raise RuntimeError('synthetic peak error')
+
+        players = [
+            SimpleNamespace(achievement_max_cards_played_turn=15),
+            SimpleNamespace(achievement_min_enemy_card_total='bad-total'),
+            SimpleNamespace(achievement_max_single_damage_dealt=60),
+        ]
+        engine = SimpleNamespace(players=players, _note_achievement_status_peak=read_peak)
+        room = SimpleNamespace(engine=engine, mode='2v2', room_id=171, player_sids=['a', 'b', 'c'])
+        audit = []
+
+        def log(level, message, **metadata):
+            audit.append((level, message, metadata))
+
+        def unexpected_duel(*_):
+            self.fail('2v2 must skip the duel resource check')
+
+        final = build_match_achievement_flags(
+            room, ['0042', 43, 44], [], qualifies_backwater_achievement=lambda *_: False,
+            duel_double_resources=unexpected_duel, admin_event=log,
+        )
+        self.assertEqual(final, {'0042': ['flag_15_cards_turn']})
+        self.assertEqual(peak_reads, [0, 1])
+        self.assertEqual(len(audit), 1)
+        self.assertEqual((audit[0][0], audit[0][2]), ('error', {}))
+        self.assertIn("achievement flag collection failed", audit[0][1])
+        self.assertIn("'bad-total'", audit[0][1])
+
+        peak_reads.clear()
+        audit.clear()
+        live = build_live_achievement_flags(
+            room, room_player_profile=lambda _, sid: {'user_id': {'a': '0042', 'b': 43, 'c': 44}[sid]},
+            duel_double_resources=unexpected_duel, admin_event=log,
+        )
+        self.assertEqual(live, {'42': ['flag_15_cards_turn']})
+        self.assertEqual(peak_reads, [0, 1])
+        self.assertEqual(len(audit), 1)
+        self.assertEqual((audit[0][0], audit[0][2]), ('error', {'room_id': 171}))
+        self.assertIn("live achievement flag collection failed", audit[0][1])
+        self.assertIn("'bad-total'", audit[0][1])

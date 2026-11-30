@@ -59,7 +59,13 @@ except Exception:
 from flask import Flask, render_template, jsonify, request, send_from_directory, send_file, session, g, redirect
 from flask_socketio import SocketIO, emit, join_room, leave_room
 from werkzeug.security import check_password_hash, generate_password_hash
-from gtn.application.achievement_flags import append_match_progress_flags
+from gtn.application.achievement_flags import (
+    LIVE_ACHIEVEMENT_FLAGS,
+    achievement_duel_double_resources as _achievement_duel_double_resources,
+    append_match_progress_flags as append_match_progress_flags,
+    build_live_achievement_flags as _build_live_achievement_flags,
+    build_match_achievement_flags as _build_match_achievement_flags,
+)
 from gtn.application.admin_community import AdminCommunityPorts, execute_admin_community_command
 from gtn.application.admin_console_aux import (
     AdminConsoleAuxPorts,
@@ -1770,191 +1776,21 @@ def _run_training_prediction(prepare):
 
 
 def build_match_achievement_flags(room, player_user_ids, winner_player_indices):
-    flags = {}
-    try:
-        engine = getattr(room, 'engine', None)
-        if engine is None:
-            return flags
-        mode = getattr(room, 'mode', '')
-        winner_set = {int(v) for v in (winner_player_indices or [])}
-        for pidx in range(len(player_user_ids or [])):
-            if not (0 <= pidx < len(player_user_ids)):
-                continue
-            uid = player_user_ids[pidx]
-            if uid is None:
-                continue
-            user_flags = []
-            ps = engine.players[pidx] if hasattr(engine, 'players') and pidx < len(engine.players) else None
-            is_winner = pidx in winner_set
-            if qualifies_backwater_achievement(mode, is_winner, ps):
-                user_flags.append('flag_backwater_win')
-            if ps is not None:
-                try:
-                    engine._note_achievement_status_peak(pidx)
-                except Exception:
-                    pass
-                try:
-                    min_health = int(getattr(ps, 'achievement_min_health', getattr(ps, 'health', 999)) or 999)
-                except (TypeError, ValueError):
-                    min_health = 999
-                try:
-                    start_health = int((getattr(ps, 'match_start_snapshot', {}) or {}).get('health', getattr(ps, 'max_health', 0)) or 0)
-                except (TypeError, ValueError):
-                    start_health = 0
-                try:
-                    final_health = int(getattr(ps, 'health', 0) or 0)
-                except (TypeError, ValueError):
-                    final_health = 0
-                if is_winner and min_health <= 5 and not bool(getattr(ps, 'achievement_invincible_triggered', False)):
-                    user_flags.append('flag_one_hp_win')
-                if is_winner and bool(getattr(ps, 'achievement_yggdrasil_revived', False)):
-                    user_flags.append('flag_revive_leaf_win')
-                enemy_defeated_for_win = False
-                try:
-                    if mode == '2v2' and hasattr(engine, 'team_of'):
-                        own_team = engine.team_of(pidx)
-                        enemy_indices = [
-                            idx for idx in range(len(engine.players))
-                            if idx != pidx and engine.team_of(idx) != own_team
-                        ]
-                    else:
-                        enemy_indices = [idx for idx in range(len(engine.players)) if idx != pidx]
-                    enemy_defeated_for_win = any(
-                        int(getattr(engine.players[idx], 'health', 1) or 0) <= 0
-                        for idx in enemy_indices
-                    )
-                except Exception:
-                    enemy_defeated_for_win = False
-                if is_winner and enemy_defeated_for_win and not bool(getattr(ps, 'achievement_played_thorn', False)):
-                    user_flags.append('flag_no_thorn_win')
-                if is_winner and final_health >= start_health > 0:
-                    user_flags.append('flag_a_plus_win')
-                if is_winner and min_health >= start_health > 0 and int(getattr(engine, 'round_num', 0) or 0) >= 5:
-                    user_flags.append('flag_first_five_rounds_clean')
-                if is_winner and int(getattr(engine, 'round_num', 0) or 0) <= 4:
-                    user_flags.append('flag_blitz_win')
-                append_match_progress_flags(
-                    user_flags,
-                    ps,
-                    engine,
-                    pidx,
-                    get_mode=lambda: mode,
-                    duel_double_resources=_achievement_duel_double_resources,
-                )
-                if is_winner and mode == '1v1':
-                    enemies = [eid for eid in range(len(engine.players)) if eid != pidx]
-                    if any(int(getattr(engine.players[eid], 'health', 1) or 0) == 0 for eid in enemies):
-                        user_flags.append('flag_perfect_zero_win')
-                    if (
-                        any(int(getattr(engine.players[eid], 'health', 1) or 0) <= 0 for eid in enemies)
-                        and int(getattr(ps, 'elixir', 0) or 0) == 0
-                        and int(getattr(ps, 'magic', 0) or 0) == 0
-                    ):
-                        user_flags.append('flag_1v1_zero_resources_win')
-                if is_winner and mode == '2v2' and hasattr(engine, 'teams') and hasattr(engine, 'team_of'):
-                    try:
-                        team = engine.teams[engine.team_of(pidx)]
-                        if any(
-                            mate != pidx
-                            and getattr(engine.players[mate], 'achievement_death_round', None) is not None
-                            and int(getattr(engine.players[mate], 'achievement_death_round')) <= 6
-                            for mate in team
-                        ):
-                            user_flags.append('flag_last_one_win')
-                    except Exception:
-                        pass
-            flags[str(uid)] = user_flags
-    except Exception as exc:
-        admin_event('error', f'achievement flag collection failed: {exc}')
-    return flags
-
-
-def _achievement_duel_double_resources(engine, pidx):
-    try:
-        if engine is None or len(getattr(engine, 'players', []) or []) != 2:
-            return False
-        if pidx not in (0, 1):
-            return False
-        enemy_idx = 1 - int(pidx)
-
-        def _stat(idx, attr):
-            try:
-                return max(0, int(getattr(engine.players[idx], attr, 0) or 0))
-            except (TypeError, ValueError):
-                return 0
-
-        achieved = (
-            _stat(pidx, 'health') >= 2 * _stat(enemy_idx, 'health')
-            and _stat(pidx, 'elixir') >= 2 * _stat(enemy_idx, 'elixir')
-            and _stat(pidx, 'magic') >= 2 * _stat(enemy_idx, 'magic')
-        )
-        if achieved:
-            try:
-                engine.players[pidx].achievement_team_double_resources = True
-            except Exception:
-                pass
-        return achieved
-    except Exception:
-        return False
-
-
-LIVE_ACHIEVEMENT_FLAGS = {
-    'flag_one_hit_60',
-    'flag_15_cards_turn',
-    'flag_15e_turn',
-    'flag_heal_100',
-    'flag_same_card_10',
-    'flag_same_name_streak_5',
-    'flag_fire_30',
-    'flag_poison_30',
-    'flag_enemy_6_statuses',
-    'flag_equipment_destroy_7',
-    'flag_counter_6',
-    'flag_poison_fire_dual_15',
-    'flag_fire_frost_dual',
-    'flag_enemy_cards_10',
-    'flag_team_double_resources',
-    'flag_enemy_attack_blocked_5',
-    'flag_untargetable_3',
-    'flag_max_equipment_5',
-    'flag_armor_20',
-    'flag_self_caused_death',
-    'flag_creative_mode_mana_pool',
-}
+    return _build_match_achievement_flags(
+        room, player_user_ids, winner_player_indices,
+        qualifies_backwater_achievement=qualifies_backwater_achievement,
+        duel_double_resources=_achievement_duel_double_resources,
+        admin_event=admin_event,
+    )
 
 
 def build_live_achievement_flags(room):
-    flags = {}
-    try:
-        engine = getattr(room, 'engine', None)
-        if engine is None or getattr(engine, 'game_over', False):
-            return flags
-        for pidx, psid in enumerate(getattr(room, 'player_sids', []) or []):
-            profile = room_player_profile(room, psid)
-            uid = profile.get('user_id')
-            if uid is None:
-                continue
-            ps = engine.players[pidx] if hasattr(engine, 'players') and pidx < len(engine.players) else None
-            if ps is None:
-                continue
-            try:
-                engine._note_achievement_status_peak(pidx)
-            except Exception:
-                pass
-            user_flags = []
-            append_match_progress_flags(
-                user_flags,
-                ps,
-                engine,
-                pidx,
-                get_mode=lambda: getattr(room, 'mode', ''),
-                duel_double_resources=_achievement_duel_double_resources,
-            )
-            if user_flags:
-                flags[str(int(uid))] = user_flags
-    except Exception as exc:
-        admin_event('error', f'live achievement flag collection failed: {exc}', room_id=getattr(room, 'room_id', None))
-    return flags
+    return _build_live_achievement_flags(
+        room,
+        room_player_profile=room_player_profile,
+        duel_double_resources=_achievement_duel_double_resources,
+        admin_event=admin_event,
+    )
 
 
 def check_live_achievements(room):
