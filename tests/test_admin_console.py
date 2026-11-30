@@ -103,6 +103,77 @@ class AdminSurfaceAuthenticationTests(unittest.TestCase):
         self.assertEqual(console_command.status_code, 200)
         self.assertTrue(console_command.get_json()['success'])
 
+    def test_status_views_keep_distinct_counts_and_require_admin_session(self):
+        path = '/api/admin/status'
+        self.assertEqual(self.client.get(path).status_code, 401)
+        console_login = self.client.post('/api/adminconsole/login', json={'password': 'shared-admin-password'})
+        self.assertEqual(console_login.status_code, 200)
+        self.assertEqual(self.client.get(path).status_code, 401)
+        admin_login = self.client.post('/api/admin/login', json={'password': 'shared-admin-password'})
+        self.assertEqual(admin_login.status_code, 200)
+
+        lobby_players = {
+            'release': {'status': 'lobby', 'user_id': 4},
+            'beta': {'status': 'spectating', 'user_id': 8, 'beta_mode': True},
+        }
+        presences = [{'user_id': 4, 'last_seen': 100}, {'user_id': 99, 'last_seen': 99}]
+        with (
+            mock.patch.object(app, 'is_beta_instance', return_value=False),
+            mock.patch.object(app, 'players', lobby_players),
+            mock.patch.object(app, 'rooms', {1: object(), 2: object()}),
+            mock.patch.object(app, '_active_story_presences', return_value=presences),
+            mock.patch.object(app, 'build_admin_rooms', return_value=[{'room_id': 1}]),
+            mock.patch.object(app, 'MATCH_HISTORY', [{'match_id': i} for i in range(85)]),
+            mock.patch.object(app, 'ADMIN_EVENTS', [{'kind': 'fixture'}] * 125),
+            mock.patch.object(app, 'recent_suspicious_events', return_value=[]),
+            mock.patch.object(app, 'get_runtime_metrics', return_value={'time': 'fixture'}),
+            mock.patch.object(app, '_ADMIN_STATUS_CACHE', {'ts': 0.0, 'data': None}),
+        ):
+            full = self.client.get(path + '?full=1').get_json()
+            light = self.client.get(path).get_json()
+
+        self.assertEqual(full['instance'], light['instance'])
+        self.assertEqual(full['metrics'], {'time': 'fixture'})
+        self.assertEqual(light['metrics'], full['metrics'])
+        common = {'online_players': 2, 'lobby_players': 1, 'story_players': 2}
+        self.assertEqual(full['summary'], {**common, 'rooms': 1, 'spectators': 1, 'history_count': 80})
+        self.assertEqual(light['summary'], {**common, 'rooms': 2, 'spectators': 0, 'history_count': 85})
+        self.assertEqual(set(light), {'success', 'light', 'instance', 'metrics', 'summary'})
+        self.assertEqual([player['sid'] for player in full['players']], ['release', 'story:99'])
+        self.assertEqual(len(full['events']), 120)
+
+    def test_status_caches_share_refresh_semantics_and_keep_returned_values_isolated(self):
+        entries = (
+            ('_RUNTIME_METRICS', '_collect_runtime_metrics', app.get_runtime_metrics),
+            ('_ADMIN_STATUS', 'get_admin_status_payload', app.get_admin_status_payload_cached),
+        )
+        for prefix, loader_name, read in entries:
+            with self.subTest(cache=prefix):
+                lock = app.threading.Lock()
+                now = [20.0]
+                loader = mock.Mock(side_effect=[
+                    {'nested': ['first']},
+                    {'nested': ['second']},
+                    RuntimeError('fixture refresh failed'),
+                ])
+                bindings = {
+                    prefix + '_CACHE': {'data': None, 'ts': 0.0},
+                    prefix + '_LOCK': lock,
+                    prefix + '_CACHE_SECONDS': 5,
+                    loader_name: loader,
+                }
+                with mock.patch.multiple(app, **bindings), mock.patch.object(app.time, 'time', side_effect=lambda: now[0]):
+                    read()['nested'].append('changed')
+                    self.assertEqual(read(), {'nested': ['first'], 'cached': True})
+                    now[0] += 6
+                    with lock:
+                        self.assertEqual(read(), {'nested': ['first'], 'cached': True, 'stale': True})
+                    loader.assert_called_once()
+                    self.assertEqual(read(), {'nested': ['second']})
+                    now[0] += 6
+                    with self.assertRaisesRegex(RuntimeError, 'fixture refresh failed'):
+                        read()
+                    self.assertFalse(lock.locked())
 
     def test_replay_reads_keep_admin_guard_and_original_output(self):
         list_path = '/api/adminconsole/command'

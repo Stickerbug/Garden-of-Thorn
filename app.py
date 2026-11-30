@@ -31,6 +31,7 @@ mimetypes.add_type('text/javascript', '.mjs')
 mimetypes.add_type('application/wasm', '.wasm')
 
 from gtn.rules import rank_system
+from gtn.application import admin_status as _admin_status
 from gtn.application import ranked_availability
 from gtn.storage import fancy_decks, ordered_decks
 import db as db_module
@@ -8223,175 +8224,60 @@ def _collect_runtime_metrics():
 
 
 def get_runtime_metrics():
-    now = time.time()
-    cached = _RUNTIME_METRICS_CACHE.get('data')
-    cache_ts = float(_RUNTIME_METRICS_CACHE.get('ts') or 0)
-    if cached is not None and now - cache_ts < _RUNTIME_METRICS_CACHE_SECONDS:
-        payload = copy.deepcopy(cached)
-        payload['cached'] = True
-        return payload
-    acquired = _RUNTIME_METRICS_LOCK.acquire(blocking=False)
-    if not acquired:
-        if cached is not None:
-            payload = copy.deepcopy(cached)
-            payload['cached'] = True
-            payload['stale'] = True
-            return payload
-        _RUNTIME_METRICS_LOCK.acquire()
-        acquired = True
-    try:
-        now = time.time()
-        cached = _RUNTIME_METRICS_CACHE.get('data')
-        cache_ts = float(_RUNTIME_METRICS_CACHE.get('ts') or 0)
-        if cached is not None and now - cache_ts < _RUNTIME_METRICS_CACHE_SECONDS:
-            payload = copy.deepcopy(cached)
-            payload['cached'] = True
-            return payload
-        metrics = _collect_runtime_metrics()
-        _RUNTIME_METRICS_CACHE['ts'] = now
-        _RUNTIME_METRICS_CACHE['data'] = copy.deepcopy(metrics)
-        return metrics
-    finally:
-        if acquired:
-            _RUNTIME_METRICS_LOCK.release()
+    return _admin_status.cached_snapshot(
+        _RUNTIME_METRICS_CACHE, _RUNTIME_METRICS_LOCK, _RUNTIME_METRICS_CACHE_SECONDS,
+        _collect_runtime_metrics, time.time,
+    )
+
+
+def _admin_status_instance():
+    return {
+        'name': GTN_INSTANCE,
+        'id': GTN_INSTANCE_ID,
+        'version': GTN_VERSION,
+        'git_sha': GTN_GIT_SHA,
+        'port': GTN_PORT,
+        'bind_host': GTN_BIND_HOST,
+        'draining': is_instance_draining(),
+        'drain_file': GTN_DRAIN_FILE,
+        'git_branch': os.environ.get('GTN_GIT_BRANCH', 'main').strip() or 'main',
+        'service_name': os.environ.get('GTN_SYSTEMD_SERVICE', '').strip(),
+        'base_dir': os.path.dirname(os.path.abspath(__file__)),
+    }
+
+
+def _admin_status_metrics_failure(error):
+    return {
+        'time': now_iso_z(),
+        'uptime_seconds': int(time.time() - SERVER_START_TIME),
+        'process': {},
+        'system': {},
+        'disk': {},
+        'metrics_error': str(error),
+    }
+
+
+_admin_status_ports = _admin_status.AdminStatusPorts(
+    lock=lambda: _lock,
+    metrics=lambda: get_runtime_metrics(),
+    failed_metrics=_admin_status_metrics_failure,
+    instance=_admin_status_instance,
+    build_players=lambda: build_admin_players(),
+    build_rooms=lambda: build_admin_rooms(),
+    players=lambda: players,
+    room_count=lambda: len(rooms),
+    events=lambda: ADMIN_EVENTS,
+    suspicious_events=lambda limit: recent_suspicious_events(limit),
+    history=lambda: MATCH_HISTORY,
+)
 
 
 def get_admin_status_payload():
-    status_errors = []
-    try:
-        metrics = get_runtime_metrics()
-    except Exception as exc:
-        status_errors.append(f'metrics: {exc}')
-        metrics = {
-            'time': now_iso_z(),
-            'uptime_seconds': int(time.time() - SERVER_START_TIME),
-            'process': {},
-            'system': {},
-            'disk': {},
-            'metrics_error': str(exc),
-        }
-    with _lock:
-        try:
-            player_list = build_admin_players()
-        except Exception as exc:
-            status_errors.append(f'players: {exc}')
-            player_list = []
-        try:
-            room_list = build_admin_rooms()
-        except Exception as exc:
-            status_errors.append(f'rooms: {exc}')
-            room_list = []
-        try:
-            spectator_count = sum(1 for p in players.values() if p.get('status') == 'spectating')
-        except Exception as exc:
-            status_errors.append(f'spectators: {exc}')
-            spectator_count = 0
-        try:
-            events = list(ADMIN_EVENTS)[:120]
-        except Exception as exc:
-            status_errors.append(f'events: {exc}')
-            events = []
-        try:
-            suspicious = recent_suspicious_events(120)
-        except Exception as exc:
-            status_errors.append(f'suspicious: {exc}')
-            suspicious = []
-        try:
-            history = list(MATCH_HISTORY)[:80]
-        except Exception as exc:
-            status_errors.append(f'history: {exc}')
-            history = []
-    if status_errors:
-        metrics['status_errors'] = status_errors
-    return {
-        'success': True,
-        'instance': {
-            'name': GTN_INSTANCE,
-            'id': GTN_INSTANCE_ID,
-            'version': GTN_VERSION,
-            'git_sha': GTN_GIT_SHA,
-            'port': GTN_PORT,
-            'bind_host': GTN_BIND_HOST,
-            'draining': is_instance_draining(),
-            'drain_file': GTN_DRAIN_FILE,
-            'git_branch': os.environ.get('GTN_GIT_BRANCH', 'main').strip() or 'main',
-            'service_name': os.environ.get('GTN_SYSTEMD_SERVICE', '').strip(),
-            'base_dir': os.path.dirname(os.path.abspath(__file__)),
-        },
-        'metrics': metrics,
-        'summary': {
-            'online_players': len(player_list),
-            'lobby_players': sum(1 for p in player_list if p.get('status') == 'lobby'),
-            'story_players': sum(1 for p in player_list if p.get('story_online')),
-            'rooms': len(room_list),
-            'spectators': spectator_count,
-            'history_count': len(history),
-        },
-        'players': player_list,
-        'rooms': room_list,
-        'events': events,
-        'suspicious_events': suspicious,
-        'history': history,
-    }
+    return _admin_status.build_full_status(_admin_status_ports)
 
 
 def get_admin_status_payload_light():
-    status_errors = []
-    try:
-        metrics = get_runtime_metrics()
-    except Exception as exc:
-        status_errors.append(f'metrics: {exc}')
-        metrics = {
-            'time': now_iso_z(),
-            'uptime_seconds': int(time.time() - SERVER_START_TIME),
-            'process': {},
-            'system': {},
-            'disk': {},
-            'metrics_error': str(exc),
-        }
-    with _lock:
-        try:
-            player_list = build_admin_players()
-            online_players = len(player_list)
-            lobby_players = sum(1 for p in player_list if p.get('status') == 'lobby')
-            story_players = sum(1 for p in player_list if p.get('story_online'))
-            spectator_count = sum(1 for p in player_list if p.get('status') == 'spectating')
-            room_count = len(rooms)
-        except Exception as exc:
-            status_errors.append(f'summary: {exc}')
-            online_players = lobby_players = story_players = spectator_count = room_count = 0
-        try:
-            history_count = len(MATCH_HISTORY)
-        except Exception:
-            history_count = 0
-    if status_errors:
-        metrics['status_errors'] = status_errors
-    return {
-        'success': True,
-        'light': True,
-        'instance': {
-            'name': GTN_INSTANCE,
-            'id': GTN_INSTANCE_ID,
-            'version': GTN_VERSION,
-            'git_sha': GTN_GIT_SHA,
-            'port': GTN_PORT,
-            'bind_host': GTN_BIND_HOST,
-            'draining': is_instance_draining(),
-            'drain_file': GTN_DRAIN_FILE,
-            'git_branch': os.environ.get('GTN_GIT_BRANCH', 'main').strip() or 'main',
-            'service_name': os.environ.get('GTN_SYSTEMD_SERVICE', '').strip(),
-            'base_dir': os.path.dirname(os.path.abspath(__file__)),
-        },
-        'metrics': metrics,
-        'summary': {
-            'online_players': online_players,
-            'lobby_players': lobby_players,
-            'story_players': story_players,
-            'rooms': room_count,
-            'spectators': spectator_count,
-            'history_count': history_count,
-        },
-    }
+    return _admin_status.build_light_status(_admin_status_ports)
 
 
 def room_rematch_payload(room, sid=None):
@@ -8412,39 +8298,10 @@ def room_rematch_payload(room, sid=None):
 
 
 def get_admin_status_payload_cached():
-    now = time.time()
-    cached = _ADMIN_STATUS_CACHE.get('data')
-    cache_ts = float(_ADMIN_STATUS_CACHE.get('ts') or 0)
-    if cached is not None and now - cache_ts < _ADMIN_STATUS_CACHE_SECONDS:
-        payload = copy.deepcopy(cached)
-        payload['cached'] = True
-        return payload
-    acquired = _ADMIN_STATUS_LOCK.acquire(blocking=False)
-    if not acquired:
-        if cached is not None:
-            payload = copy.deepcopy(cached)
-            payload['cached'] = True
-            payload['stale'] = True
-            return payload
-        _ADMIN_STATUS_LOCK.acquire()
-        acquired = True
-    try:
-        now = time.time()
-        cached = _ADMIN_STATUS_CACHE.get('data')
-        cache_ts = float(_ADMIN_STATUS_CACHE.get('ts') or 0)
-        if cached is not None and now - cache_ts < _ADMIN_STATUS_CACHE_SECONDS:
-            payload = copy.deepcopy(cached)
-            payload['cached'] = True
-            return payload
-        payload = get_admin_status_payload()
-        _ADMIN_STATUS_CACHE['ts'] = now
-        _ADMIN_STATUS_CACHE['data'] = copy.deepcopy(payload)
-        return payload
-    finally:
-        if acquired:
-            _ADMIN_STATUS_LOCK.release()
-
-
+    return _admin_status.cached_snapshot(
+        _ADMIN_STATUS_CACHE, _ADMIN_STATUS_LOCK, _ADMIN_STATUS_CACHE_SECONDS,
+        get_admin_status_payload, time.time,
+    )
 
 
 def format_gr_delta_value(value):

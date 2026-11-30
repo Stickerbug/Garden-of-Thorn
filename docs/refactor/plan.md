@@ -95,6 +95,12 @@
 
 `python -B -X utf8 tests/compat/run_local_gates.py --only admin-replay-coop-regression --only replay-capture --only replay-errors --only release-tree` 在独立物料运行。定向回归通过 31 项和 7 个子测试，包含逆序翻页、旧格式缺帧、紧凑和增量状态、回放内容换代引出的旧前缀解析错误。复跑材料位于云端隔离目录 `scratch/work/gtn-replay57.2jCoZS`，使用 `bash run-pair.sh <新样本名> base candidate` 或交换两臂顺序。未测生产回放、同时间多用户并发、公网和浏览器渲染。
 
+## 第 58 批管理状态和缓存
+
+[管理状态](<../../gtn/application/admin_status.py>)负责详细与轻量视图、运行指标回退和快照读取。两种视图共用实例字段及玩家计数，保留原房间、观战和历史统计口径。运行指标与详细状态共用刷新流程，各自保留原数据、锁和 TTL。命中时复制内容，刷新被占用时返回标记过期的旧副本，首次填充后再核对缓存，刷新失败后释放锁。宿主继续持有身份、路由、日志和状态来源。
+
+工作基线为 `9c731bf081450ced44d22aaf108646d828e29b6c`。原版和结构候选各通过 33 项测试及 9 个子测试，覆盖管理页与控制台会话独立、Beta 与故事在线计数、缓存返回副本和刷新争用。运行 `python -B -X utf8 tests/compat/run_local_gates.py --only admin-replay-coop-regression --only admin-jobs-pass-regression --only release-tree`。发行树首次发现组合入口的模块名与旧路由处理器名冲突，改用私有导入名后复验原注册契约。此切片按行为和结构验收。使用隔离账号和内存对象，未测真实管理员会话与线上压力。可单独撤销结构提交。
+
 ## 未决条件
 
 1. 休闲观战和历史回放的合法可见字段/分享策略未确定，保持现行入口和策略，不扩大公开。

@@ -70,6 +70,7 @@ FINISH_RECOVERY_SOURCES = (
     'atomic_registry.py', 'gtn/rules/atomic_catalog.py', 'gtn/rules/attack_hit_scaling.py',
     'gtn/transport/minigame_http.py',
     'gtn/application/match_mode.py', 'gtn/application/room.py', 'gtn/application/ranked_availability.py',
+    'gtn/application/admin_status.py',
     'gtn/rules/battle_log.py', 'gtn/rules/damage_log.py',
     'gtn/application/rematch.py', 'gtn/application/solo_history.py',
     'gtn/rules/infinite_pool.py', 'gtn/rules/team_projection.py',
