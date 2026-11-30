@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 import app
-import battle_pass as bp
+from gtn.application import battle_pass as bp
 import db
 
 

@@ -6,7 +6,7 @@ the three "Resolve" (决意) moves must grant one round of Invincible first, and
 minion cycles/health must stay on the workbook values.
 """
 
-from story_content import STORY_ENEMIES
+from gtn.content.story.story_content import STORY_ENEMIES
 
 
 def _move(definition, index):

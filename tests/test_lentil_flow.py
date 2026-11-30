@@ -3,8 +3,8 @@
 
 import pytest
 
-from story_engine import _new_card, _start_combat, apply_story_action
-from story_mode import build_initial_story_state
+from gtn.rules.story_engine import _new_card, _start_combat, apply_story_action
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _orbiter_combat(seed='lentil-test'):

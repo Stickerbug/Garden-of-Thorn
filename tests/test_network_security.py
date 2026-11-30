@@ -7,7 +7,8 @@ from unittest import mock
 
 import app as gtn
 import db
-import security
+from gtn.infrastructure import security
+from gtn.storage import user_accounts as user_accounts
 
 
 def _clear_security_buckets():
@@ -158,7 +159,7 @@ def test_database_connections_do_not_renegotiate_wal_mode():
 
 
 def test_session_identity_lookup_is_read_only():
-    source = inspect.getsource(db.get_user_by_id_for_session)
+    source = inspect.getsource(user_accounts.get_user_by_id_for_session)
     assert "SELECT * FROM users WHERE id = ?" in source
     assert 'ensure_current_gr_season_for_conn' not in source
     assert '.commit()' not in source
@@ -486,7 +487,7 @@ def test_feedback_handling_mutations_require_page_csrf_token():
 
 
 def test_soft_delete_verifies_current_password_before_mutation():
-    source = inspect.getsource(db.soft_delete_user)
+    source = inspect.getsource(user_accounts.soft_delete_user)
     assert 'check_password_hash' in source
     assert source.index('check_password_hash') < source.index('UPDATE users')
 

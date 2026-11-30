@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import unittest
 
-import minigame_2048_service as svc
+from gtn.minigames import minigame_2048_service as svc
 
 
 class _FakeDb:

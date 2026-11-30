@@ -2,8 +2,8 @@ import random
 
 import pytest
 
-from story_content import STORY_ENCHANTMENT_BOOKS, STORY_ENEMIES, STORY_RULES
-from story_engine import (
+from gtn.content.story.story_content import STORY_ENCHANTMENT_BOOKS, STORY_ENEMIES, STORY_RULES
+from gtn.rules.story_engine import (
     StoryActionError,
     _card_values,
     _gain_enchantment_book,
@@ -17,7 +17,7 @@ from story_engine import (
     _turn_boundary,
     apply_story_action,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _combat_state(seed='enchantment-books', enemies=None):

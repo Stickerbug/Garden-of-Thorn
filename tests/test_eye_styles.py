@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import app
 import db
-import eye_styles
+from gtn.storage.cosmetics import eye_styles
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,14 +142,19 @@ class EyeStyleFrontendContractTests(unittest.TestCase):
     def test_shop_inventory_form_and_api_routes_exist(self):
         index = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
         game = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
-        source = (ROOT / 'app.py').read_text(encoding='utf-8')
+        routes = {
+            (rule.rule, method)
+            for rule in app.app.url_map.iter_rules()
+            for method in (rule.methods or ())
+        }
         for marker in ('data-shop-tab="eye-styles"', 'id="eye-style-shop-panel"', 'id="eye-style-shop-grid"'):
             self.assertIn(marker, index)
         for eye_shape in ('angry', 'coin', 'dizzy'):
             self.assertIn(f'value="{eye_shape}"', index)
             self.assertIn(f"/static/assets/eye-styles/{eye_shape}.svg", (ROOT / 'static/js/eye-styles.js').read_text(encoding='utf-8'))
         for route in ('/api/eye-styles', '/api/eye-styles/refresh', '/api/eye-styles/purchase', '/api/eye-styles/equip'):
-            self.assertIn(route, source)
+            method = 'GET' if route == '/api/eye-styles' else 'POST'
+            self.assertIn((route, method), routes)
             self.assertIn(route, game)
         for marker in ('loadEyeStyleOwnership', 'updateSkinEyeShapeOptions', 'activePlayerShopKind', 'eyeStyleShopActive', 'eyeStyleOwnershipUserId'):
             self.assertIn(marker, game)

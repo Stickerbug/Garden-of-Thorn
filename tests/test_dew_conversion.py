@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import gc
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest import mock
@@ -127,6 +128,45 @@ class DewConversionTests(unittest.TestCase):
             })
             self.assertEqual(fractional.status_code, 400)
         self.assertEqual(self.balances(), (4000, 0, 4))
+
+    def test_dew_http_keeps_shared_guard_and_distinct_failure_contracts(self):
+        client = app.app.test_client()
+        cases = (
+            ('GET', '/api/thorn-dew', {}, app, 'get_user_thorn_dew_center', 'center', '荆露信息加载失败'),
+            ('POST', '/api/thorn-dew/convert', {'json': {'direction': 'dew_to_golden', 'amount': 1000}},
+             db, 'convert_user_dew', 'conversion', '兑换失败，请稍后再试'),
+            ('POST', '/api/thorn-dew/checkin', {}, app, 'claim_user_daily_checkin', 'checkin', '签到失败'),
+        )
+        with mock.patch.multiple(app, DB_AVAILABLE=False, DB_INIT_ERROR='暂不可用'), \
+                mock.patch.object(app, '_current_account_user') as account:
+            for method, path, body, *_ in cases:
+                res = client.open(path, method=method, **body)
+                self.assertEqual((res.status_code, res.get_json()), (503, {'success': False, 'error': '暂不可用'}))
+            account.assert_not_called()
+
+        with mock.patch.object(app, 'DB_AVAILABLE', True), \
+                mock.patch.object(app, '_current_account_user', return_value=self.user), \
+                mock.patch.object(app, '_set_account_session') as session, \
+                mock.patch.object(app, 'admin_event') as audit:
+            for method, path, body, service, name, operation, fallback in cases:
+                for failure, status, error in (
+                    (sqlite3.OperationalError('synthetic busy'), 503, '后台暂时不可用，请稍后再试'),
+                    (RuntimeError('synthetic failure'), 500, fallback),
+                ):
+                    with self.subTest(operation=operation, status=status), \
+                            mock.patch.object(service, name, side_effect=failure):
+                        res = client.open(path, method=method, **body)
+                        self.assertEqual((res.status_code, res.get_json()), (status, {'success': False, 'error': error}))
+                        audit.assert_called_once_with('error', f'thorn dew {operation} failed: {failure}')
+                        audit.reset_mock()
+            with mock.patch.object(db, 'convert_user_dew', return_value=(None, '余额不足')):
+                res = client.post('/api/thorn-dew/convert', json={'direction': 'dew_to_golden', 'amount': 1000})
+                self.assertEqual((res.status_code, res.get_json()), (400, {'success': False, 'error': '余额不足'}))
+            with mock.patch.object(app, 'claim_user_daily_checkin', return_value=({'checked_in': True}, '今日已签到')):
+                res = client.post('/api/thorn-dew/checkin')
+                self.assertEqual((res.status_code, res.get_json()),
+                                 (200, {'success': False, 'error': '今日已签到', 'checked_in': True}))
+            session.assert_not_called()
 
     def test_frontend_conversion_controls_and_version_are_registered(self):
         root = Path(__file__).resolve().parents[1]

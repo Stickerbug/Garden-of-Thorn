@@ -15,8 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import app as app_module  # noqa: E402
 from app import _COOP_DEMO_RUNS  # noqa: E402
-import story_mode  # noqa: E402
-from story_engine import (  # noqa: E402
+from gtn.rules import story_mode  # noqa: E402
+from gtn.rules.story_engine import (  # noqa: E402
     _is_card_playable,
     _mount_seat,
     _refresh_combat_projections,

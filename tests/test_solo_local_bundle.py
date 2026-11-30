@@ -10,7 +10,7 @@ import tempfile
 import unittest
 import zipfile
 
-import solo_local_bundle
+from gtn.content import solo_local_bundle
 
 
 class SoloLocalBundleTests(unittest.TestCase):

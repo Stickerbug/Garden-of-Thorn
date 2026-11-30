@@ -6,7 +6,7 @@ import unittest
 
 import app
 import db
-import public_feedback as feedback
+from gtn.application.feedback import public_feedback as feedback
 
 
 class PublicFeedbackConsoleCommandTests(unittest.TestCase):

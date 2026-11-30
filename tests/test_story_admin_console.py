@@ -1,10 +1,10 @@
 import re
 
 import db
-from story_admin import execute_story_admin_command, validate_story_run_state
-from story_engine import apply_story_action
-from story_mode import STORY_CONTENT_VERSION, build_initial_story_state
-from story_content import (
+from gtn.application.story.story_admin import execute_story_admin_command, validate_story_run_state
+from gtn.rules.story_engine import apply_story_action
+from gtn.rules.story_mode import STORY_CONTENT_VERSION, build_initial_story_state
+from gtn.content.story.story_content import (
     STORY_BLESSINGS,
     STORY_CARDS,
     STORY_ENCHANTMENT_BOOKS,
@@ -23,13 +23,15 @@ def _token(result):
     return match.group(1)
 
 
-def _story_account(tmp_path, monkeypatch, username='StoryAdminTester'):
+def _story_account(tmp_path, monkeypatch, username='StoryAdminTester', *, dev_mode=False):
     monkeypatch.setattr(db, 'DB_PATH', str(tmp_path / f'{username}.sqlite3'))
     db.init_db()
     user, error = db.create_user(username, 'Aa1!aaaa')
     assert error is None
     seed = f'admin-console-{username}'
     state = build_initial_story_state(seed)
+    if dev_mode:
+        state['dev_mode'] = True
     state, _ = apply_story_action(
         state,
         'start_journey',
@@ -115,8 +117,20 @@ def test_cards_relics_and_books_preserve_valid_save_and_checkpoint_values(tmp_pa
     assert validate_story_run_state(state) == []
 
 
+def test_jump_to_a_room_rejects_a_regular_journey(tmp_path, monkeypatch):
+    user, run = _story_account(tmp_path, monkeypatch, 'StoryAdminNormal')
+    result = execute_story_admin_command(
+        ['jump', 'stage', user['username'], '2', 'floor=5', 'node=1', 'preview'],
+        actor='test-admin',
+    )
+    assert result['success'] is False
+    assert result['output'].startswith('DEV_TOOLS_DISABLED:')
+    assert db.get_active_story_run(user['id'])['state'] == run['state']
+
+
 def test_jump_can_rebuild_stage_and_enter_floor_or_stage_blessing(tmp_path, monkeypatch):
-    user, _run = _story_account(tmp_path, monkeypatch, 'StoryAdminJump')
+    # Synthetic persisted developer fixture for the admin command; no HTTP guard is changed.
+    user, _run = _story_account(tmp_path, monkeypatch, 'StoryAdminJump', dev_mode=True)
     _preview_confirm([
         'jump', 'stage', user['username'], '2', 'floor=5', 'node=1',
     ])
@@ -129,13 +143,29 @@ def test_jump_can_rebuild_stage_and_enter_floor_or_stage_blessing(tmp_path, monk
     assert jumped['floor_entry_checkpoint']['node_id'] == jumped['current_node_id']
     assert validate_story_run_state(jumped) == []
 
-    _preview_confirm(['jump', 'stage', user['username'], '3'])
+    # Only stage one opens with a blessing. Later stages have ordinary rooms
+    # on floor one, where the existing developer room-jump guard still applies.
+    blocked = execute_story_admin_command(
+        ['jump', 'stage', user['username'], '3', 'preview'], actor='test-admin',
+    )
+    assert blocked['success'] is False
+    assert blocked['output'].startswith('DEV_BLESSING_JUMP_UNSUPPORTED:')
+    assert db.get_active_story_run(user['id'])['state'] == jumped
+
+    _preview_confirm(['jump', 'stage', user['username'], '3', 'floor=2'])
     stage_three = db.get_active_story_run(user['id'])['state']
     assert stage_three['stage'] == 3
     assert stage_three['biome'] == 'factory'
-    assert stage_three['current_floor'] == 1
-    assert stage_three['phase'] == 'blessing'
-    assert stage_three['blessing_options']
+    assert stage_three['current_floor'] == 2
+    assert stage_three['current_node_id'] == 's3-f02-n0'
+    assert stage_three['phase'] == 'combat'
+
+    _preview_confirm(['jump', 'stage', user['username'], '1'])
+    blessing = db.get_active_story_run(user['id'])['state']
+    assert blessing['stage'] == 1
+    assert blessing['current_floor'] == 1
+    assert blessing['phase'] == 'blessing'
+    assert blessing['blessing_options']
 
     _preview_confirm([
         'jump', 'node', user['username'], 's2-f06-n0',

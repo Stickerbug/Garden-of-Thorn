@@ -3,15 +3,11 @@
 
 import gc
 import os
-from pathlib import Path
 import tempfile
 import unittest
 
-import backgrounds
+from gtn.storage.cosmetics import backgrounds
 import db
-
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 class BackgroundInventoryTests(unittest.TestCase):
@@ -144,9 +140,16 @@ class BackgroundInventoryTests(unittest.TestCase):
 
 class BackgroundFrontendContractTests(unittest.TestCase):
     def test_api_routes_exist(self):
-        source = (ROOT / 'app.py').read_text(encoding='utf-8')
+        from app import app as flask_app
+
+        routes = {
+            (rule.rule, method)
+            for rule in flask_app.url_map.iter_rules()
+            for method in (rule.methods or ())
+        }
         for route in ('/api/backgrounds', '/api/backgrounds/purchase', '/api/backgrounds/refresh', '/api/backgrounds/equip'):
-            self.assertIn(route, source)
+            method = 'GET' if route == '/api/backgrounds' else 'POST'
+            self.assertIn((route, method), routes)
 
 
 if __name__ == '__main__':

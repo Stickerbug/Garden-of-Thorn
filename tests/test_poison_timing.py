@@ -7,8 +7,8 @@
 
 import pytest
 
-from story_engine import _start_combat, _apply_status, apply_story_action
-from story_mode import build_initial_story_state
+from gtn.rules.story_engine import _start_combat, _apply_status, apply_story_action
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _combat_state(seed='poison-timing-test'):

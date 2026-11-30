@@ -2,7 +2,9 @@
 """#235/#242 冒烟测试：附件校验 + 触控双击设置。"""
 import os
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, '.')
 
@@ -11,18 +13,12 @@ import db
 
 class FeedbackAttachmentTests(unittest.TestCase):
     def setUp(self):
-        import feedback_attachments as fa
+        from gtn.application.feedback import feedback_attachments as fa
         self.fa = fa
-        self.temp_dir = os.environ.get('GTN_FEEDBACK_ATTACHMENTS_DIR') or ''
-        test_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tmp_att')
-        os.environ['GTN_FEEDBACK_ATTACHMENTS_DIR'] = test_dir
-        os.makedirs(test_dir, exist_ok=True)
-
-    def tearDown(self):
-        import shutil
-        test_dir = os.environ.get('GTN_FEEDBACK_ATTACHMENTS_DIR', '')
-        if 'tmp_att' in test_dir:
-            shutil.rmtree(test_dir, ignore_errors=True)
+        scratch = tempfile.TemporaryDirectory(prefix='gtn-test-feedback-')
+        self.addCleanup(scratch.cleanup)
+        self.enterContext(patch.dict(os.environ, GTN_FEEDBACK_ATTACHMENTS_DIR=os.path.join(scratch.name, 'objects')))
+        self.enterContext(patch.object(db, 'DB_PATH', os.path.join(scratch.name, 'feedback.sqlite3')))
 
     def test_sniff_and_size_limit(self):
         png = b'\x89PNG\r\n\x1a\n' + b'\x00' * 100

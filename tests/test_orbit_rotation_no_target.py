@@ -13,15 +13,15 @@ orbit_petal_skipped 后结束该花瓣的触发，不再向上传播。
 
 import pytest
 
-from story_content import STORY_CARDS
-from story_engine import (
+from gtn.content.story.story_content import STORY_CARDS
+from gtn.rules.story_engine import (
     _card_values,
     _new_card,
     _orbit_new_petal,
     _start_combat,
     apply_story_action,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _turn_end_with_petals(petal_ids, enemy_hp, seed, with_gear=True):

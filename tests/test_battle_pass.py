@@ -7,11 +7,11 @@ import tempfile
 import unittest
 from datetime import datetime
 
-import battle_pass as bp
-import backgrounds
+from gtn.application import battle_pass as bp
+from gtn.storage.cosmetics import backgrounds
 import db
-import leisure_ticket
-import player_skins
+from gtn.minigames import leisure_ticket
+from gtn.storage.cosmetics import player_skins
 
 
 class BattlePassTests(unittest.TestCase):
@@ -385,10 +385,10 @@ class BattlePassTests(unittest.TestCase):
 
     def test_milestone_cosmetics_resolve_to_real_catalogs(self):
         """里程碑只能发真实存在的皮肤/背景/称号，否则玩家领到的是空气。"""
-        from backgrounds import get_background_definition
-        from card_skins import SKIN_BY_ID
+        from gtn.storage.cosmetics.backgrounds import get_background_definition
+        from gtn.storage.cosmetics.card_skins import SKIN_BY_ID
 
-        from player_skins import PLAYER_SKIN_BY_ID
+        from gtn.storage.cosmetics.player_skins import PLAYER_SKIN_BY_ID
 
         for level, tracks in bp.MILESTONES.items():
             for track_key, reward in tracks.items():
@@ -416,7 +416,7 @@ class BattlePassTests(unittest.TestCase):
 
     def test_pass_titles_share_the_season_name_and_differ_by_paint(self):
         """10 级与 20 级都叫「塔之诅咒」，只是灰色 / 彩色两种样式。"""
-        import title_styles
+        from gtn.content import title_styles
 
         free = bp.PASS_TITLES[bp._TITLE_FREE]
         golden = bp.PASS_TITLES[bp._TITLE_GOLDEN]

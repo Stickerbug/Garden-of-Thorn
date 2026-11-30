@@ -117,13 +117,7 @@ def test_announcement_panel_is_a_single_collapsible_list():
     assert 'changelog-popover-body' not in game
 
 
-def test_changelog_api_includes_announcements_and_scoped_read():
-    app_source = (ROOT / 'app.py').read_text(encoding='utf-8')
-    assert "'announcements': feed.get('announcements') or []" in app_source
-    assert 'mark_community_feed_read(user_id, content_types=content_types)' in app_source
-    ops_source = (ROOT / 'community_ops.py').read_text(encoding='utf-8')
-    assert 'def mark_community_feed_read(user_id, content_types=None):' in ops_source
-    assert "if 'announcement' in requested:" in ops_source
-    assert "if 'poll' in requested:" in ops_source
-    assert "if 'chain' in requested:" in ops_source
+def test_announcement_merge_keeps_static_version():
+    # Content and scoped reads are exercised against the real HTTP routes.
+
     assert 'community-announcements-merged-1' in (ROOT / 'static_version.txt').read_text(encoding='utf-8')

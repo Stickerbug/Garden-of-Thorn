@@ -15,8 +15,8 @@ from cards import (
     clamp_card_power,
     clamp_damage_hits,
 )
-from damage_types import DAMAGE_TYPE_PHYSICAL
-from runtime_budget import ActionWorkBudgetExceeded
+from gtn.rules.damage_types import DAMAGE_TYPE_PHYSICAL
+from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from mod_spec_v2 import ATOMIC_OP_MACROS, REMOVED_ATOMIC_OPS, RENAMED_ATOMIC_OPS
 
 
@@ -3370,7 +3370,7 @@ def _moderate_ui_text(value: str, policy: str):
     if policy == "off" or not value:
         return True, value
     try:
-        from moderation import check_message_risk  # 懒加载：避免运行时与 app 的导入环
+        from gtn.content.text_moderation import check_message_risk  # 懒加载：避免运行时与 app 的导入环
     except Exception:  # noqa: BLE001 — 过滤模块不可用时放行，不因基础设施问题卡玩家
         return True, value
     risk = check_message_risk(value)

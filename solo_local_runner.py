@@ -21,7 +21,7 @@ from cards import (
     INITIAL_HEALTH, SECOND_PLAYER_HEALTH, CardDef, CardInstance,
     normalize_card_flag, normalize_card_flags,
 )
-from card_i18n import apply_card_i18n_defaults
+from gtn.content.card_i18n import apply_card_i18n_defaults
 from game_engine import GameEngine
 from mod_loadout_v2 import build_v2_loadout
 from mod_loader import load_all_mods, load_mod_from_data, merge_mod_cards_to_card_defs

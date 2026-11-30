@@ -4,7 +4,7 @@ import time
 import unittest
 
 import db
-import story_local
+from gtn.application.story import story_local
 
 
 class RolloutModeTests(unittest.TestCase):

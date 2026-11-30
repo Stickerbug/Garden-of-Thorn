@@ -7,8 +7,8 @@
 修复：机械轨道对玩家施加状态时来源记为执行敌人。
 """
 
-import story_mode
-from story_engine import (
+from gtn.rules import story_mode
+from gtn.rules.story_engine import (
     _apply_status,
     _end_turn,
     _start_combat,
@@ -84,7 +84,7 @@ def test_flower_track_poison_sting_lands_without_pill():
 def test_player_own_poison_sting_not_affected_by_pill_relic_presence():
     """玩家自己打毒刺（上敌人）不受影响：药丸只挡敌方来源。"""
     state = _combat('pill-own', True)
-    from story_engine import _new_card
+    from gtn.rules.story_engine import _new_card
     sting = _new_card(state, 'poison_sting', False)
     state['combat']['hand'] = [sting]
     state['combat']['elixir'] = 9

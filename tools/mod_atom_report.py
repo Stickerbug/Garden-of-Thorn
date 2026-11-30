@@ -56,7 +56,7 @@ if str(TOOLS_DIR) not in sys.path:
 import atomic_registry  # noqa: E402
 import mod_runtime_v2  # noqa: E402
 import mod_spec_v2  # noqa: E402
-import official_statuses  # noqa: E402
+from gtn.rules import official_statuses  # noqa: E402
 import step_op_catalog  # noqa: E402
 
 # 运行时执行 / 校验器检查的嵌套步骤容器。

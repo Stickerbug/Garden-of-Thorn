@@ -9,8 +9,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import db  # noqa: E402
-import minigame_2048_service as svc  # noqa: E402
-import minigame_suika_service as suika  # noqa: E402
+from gtn.minigames import minigame_2048_service as svc  # noqa: E402
+from gtn.minigames import minigame_suika_service as suika  # noqa: E402
 
 
 class _TempDbCase(unittest.TestCase):

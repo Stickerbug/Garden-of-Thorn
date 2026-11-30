@@ -18,9 +18,9 @@ from cards import (
     clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
     card_trigger_ready_turns, YGGDRASIL_HEAL,
 )
-from runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-import official_statuses
-import reality_events
+from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
+from gtn.rules import official_statuses
+from gtn.rules import reality_events
 from mod_runtime_v2 import (
     ATOMIC_OP_MACROS,
     apply_param_synonyms,
@@ -56,19 +56,38 @@ from mod_runtime_v2 import (
     step_gate_conditions,
     validate_v2_ui_response,
 )
-from damage_types import (
+from gtn.rules.damage_types import (
     DAMAGE_TAG_BATTERY, DAMAGE_TAG_BLEED, DAMAGE_TAG_DIRECT, DAMAGE_TAG_FIRE, DAMAGE_TAG_FRACTURE,
     DAMAGE_TAG_PHYSICAL, DAMAGE_TAG_POISON,
     DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, damage_type_tag, infer_damage_type,
     is_status_damage_tag, status_damage_tag,
 )
-from runtime_budget import ActionWorkBudgetExceeded
+from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
+from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
+from gtn.rules.counter_resolution import resolve_accepted_counter
+from gtn.rules.turn_start import apply_common_turn_start
+from gtn.rules.game_engine_state import (
+    EquipmentInstance,
+    ModLoopBreak,
+    ModLoopContinue,
+    PlayerState,
+    SPIKEBALL_ADDED_PRECISION_FLAG,
+    SPIKEBALL_ADDED_WIDE_STRIKE_FLAG,
+    SPIKEBALL_BOOSTED_FLAG,
+    apply_card_fission_level,
+    apply_card_power_value,
+    card_flag_active,
+    clear_spikeball_play_flags,
+    fresh_card_copy_from_dict,
+    qualifies_backwater_achievement,
+    reset_card_after_play,
+    reset_card_for_discard,
+)
+
+from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 
 CORRUPTION_DAMAGE_MULTIPLIER = 1.5
 LATE_ROUND_FIRE_START = 10
-SPIKEBALL_BOOSTED_FLAG = 'ocean_spikeball_boosted'
-SPIKEBALL_ADDED_PRECISION_FLAG = 'ocean_spikeball_added_precision'
-SPIKEBALL_ADDED_WIDE_STRIKE_FLAG = 'ocean_spikeball_added_wide_strike'
 # Round 2 / Batch C generic registries (``custom_vars`` keys on the engine).
 ABSORB_ATTACK_DAMAGE_KEY = 'absorb_attack_damage_events'
 PLAY_LISTENERS_KEY = 'play_listeners'
@@ -168,852 +187,6 @@ STATUS_FIELD_ALIASES = {
     '装备保护': 'equipment_protection', '装备摧毁保护': 'equipment_protection',
     'nazar': 'nazar', '邪眼': 'nazar',
 }
-
-
-class ModLoopBreak(LoopBreak):
-    """Engine-path ``break`` (shared loop signal, see ``mod_runtime_v2``)."""
-
-
-class ModLoopContinue(LoopContinue):
-    """Engine-path ``continue`` (shared loop signal, see ``mod_runtime_v2``)."""
-
-
-class EquipmentInstance:
-    def __init__(self, card_instance: CardInstance, owner: int):
-        self.card_instance = card_instance
-        self.owner = owner
-        self.effect_target: int = owner
-        self.turns_equipped: int = 0
-        self.uses_this_turn: int = 0
-        self.corruption_active: bool = False
-        self.armor: int = 0
-        self.custom_vars: Dict[str, int] = {}
-
-    @property
-    def def_id(self) -> str:
-        return self.card_instance.def_id
-
-    @property
-    def card_def(self) -> CardDef:
-        return self.card_instance.card_def
-
-    def to_dict(self) -> dict:
-        return {
-            'card_instance': self.card_instance.to_dict(),
-            'owner': self.owner,
-            'effect_target': self.effect_target,
-            'turns_equipped': self.turns_equipped,
-            'uses_this_turn': self.uses_this_turn,
-            'corruption_active': self.corruption_active,
-            'armor': self.armor,
-            'custom_vars': dict(self.custom_vars),
-        }
-
-    @staticmethod
-    def from_dict(d: dict) -> 'EquipmentInstance':
-        ei = EquipmentInstance(
-            CardInstance.from_dict(d['card_instance']),
-            d['owner']
-        )
-        ei.turns_equipped = d.get('turns_equipped', 0)
-        ei.uses_this_turn = d.get('uses_this_turn', 0)
-        ei.effect_target = d.get('effect_target', ei.owner)
-        ei.corruption_active = d.get('corruption_active', False)
-        ei.armor = max(0, int(d.get('armor', 0) or 0))
-        ei.custom_vars = dict(d.get('custom_vars', {}) or {})
-        return ei
-
-
-def clear_spikeball_play_flags(card: CardInstance):
-    flags = getattr(card, 'instance_flags', set())
-    was_legacy_boost = (
-        SPIKEBALL_BOOSTED_FLAG in flags
-        and SPIKEBALL_ADDED_PRECISION_FLAG not in flags
-        and SPIKEBALL_ADDED_WIDE_STRIKE_FLAG not in flags
-    )
-    if SPIKEBALL_ADDED_PRECISION_FLAG in flags or was_legacy_boost:
-        flags.discard('precision')
-    if SPIKEBALL_ADDED_WIDE_STRIKE_FLAG in flags or was_legacy_boost:
-        flags.discard('wide_strike')
-    flags.discard(SPIKEBALL_BOOSTED_FLAG)
-    flags.discard(SPIKEBALL_ADDED_PRECISION_FLAG)
-    flags.discard(SPIKEBALL_ADDED_WIDE_STRIKE_FLAG)
-
-
-def card_flag_active(card: Optional[CardInstance], flag: str) -> bool:
-    """卡级 flag 判定（卡面 flags ∪ 实例获得 − 禁用）。"""
-    if card is None:
-        return False
-    return (
-        flag in normalize_card_flags(getattr(card, 'instance_flags', set()) or set())
-        or flag in normalize_card_flags(getattr(getattr(card, 'card_def', None), 'flags', set()) or set())
-    )
-
-
-def apply_card_power_value(card: Optional[CardInstance], new_value, *, sync_flag: bool = True):
-    """双加数体系（设计 2026-10-01）威力写入路由。
-
-    威力增量默认写暂时位（打出后清零）；带「不灭:威力」（unfading_power，
-    旧名 amplify 仅作输入别名）的卡对威力暂时位的一切写操作改为对留存位——
-    增量在同一写入里记入永久基线 power_base，因此打出后由 reset_card_after_play
-    回落基线时天然保留——与旧版 "amplify 在 reset 时豁免清零"对外行为一致
-    （任何来源的威力增量都保留）。一切"威力获得/设置"写入必须经过本函数。
-    """
-    if card is None:
-        return
-    prev = int(getattr(card, 'power_value', 0) or 0)
-    card.power_value = clamp_card_power(new_value)
-    if sync_flag:
-        card.instance_flags.add('power')
-        card.disabled_flags.discard('power')
-    if card_flag_active(card, 'unfading_power'):
-        card.power_base = clamp_card_power(int(getattr(card, 'power_base', 0) or 0) + (card.power_value - prev))
-
-
-def apply_card_fission_level(card: Optional[CardInstance], new_value):
-    """裂变写入路由：「不灭:裂变」（preserve_fission，别名 unfading_fission）卡对裂变
-    暂时位的一切写操作改为对留存位——层数增量记入永久基线 fission_base。"""
-    if card is None:
-        return
-    prev = int(getattr(card, 'fission_level', 1) or 1)
-    card.fission_level = clamp_card_layer(new_value)
-    card.fission_count = max(0, card.fission_level - 1)
-    if card_flag_active(card, 'unfading_fission'):
-        card.fission_base = clamp_card_layer(int(getattr(card, 'fission_base', 1) or 1) + (card.fission_level - prev))
-
-
-def reset_card_after_play(card: CardInstance):
-    # 双加数体系（设计 2026-10-01）：打出后各属性只保留留存位 N——
-    # 威力回落 power_base、裂变/聚变回落 fission_base / fusion_base（留存位 = 卡面
-    # 数值，或经「不灭:属性」写入路由累积的量，见 apply_card_power_value /
-    # apply_card_fission_level）。「不灭」标签（unfading_power / unfading_fission，
-    # 旧名 amplify / preserve_fission 仅作输入别名）不再在 reset 里做卡级豁免：
-    # 它们的增量已在写入时进留存位。
-    # 注：此前普通裂变卡打出后被重置为 1（9.27 的"回落原卡数值"从未生效），
-    # 现统一回落留存位——锯片类卡打出后回到卡面 2 层。
-    card.cost_e_override = None
-    card.cost_m_override = None
-    card.mimic_discount = 0
-    card.power_value = clamp_card_power(getattr(card, 'power_base', 0) or 0)
-    card.temp_swift_value = 0
-    card.temp_heavy_value = 0
-    card.temp_magic_heavy_value = 0
-    card.hand_blind_turns = 0
-    if (getattr(card, 'power_base', 0) or 0) <= 0:
-        card.instance_flags.discard('power')
-    card.instance_flags.discard('temp_swift')
-    card.instance_flags.discard('temp_heavy')
-    card.instance_flags.discard('temp_magic_heavy')
-    clear_spikeball_play_flags(card)
-    card.instance_flags.discard('wide_strike')
-    card.setup_modifiers.discard('desert_citron_precision_play')
-    card.setup_modifiers.discard('desert_citron_stealth_play')
-    for attr in (
-        '_desert_marble_bounce_cursor',
-        '_desert_marble_previous_target',
-        '_arctic_ricochet_cursor',
-        '_arctic_ricochet_previous_target',
-    ):
-        if hasattr(card, attr):
-            delattr(card, attr)
-    for countered_attr in ('_play_was_countered_this_play', '_sewers_was_countered_this_play'):
-        if hasattr(card, countered_attr):
-            delattr(card, countered_attr)
-    if isinstance(getattr(card, 'custom_vars', None), dict):
-        card.custom_vars.pop('sewers_toilet_paper_power', None)
-        card.custom_vars.pop('_ocean_charge_resolved_this_play', None)
-        card.custom_vars.pop('_once_per_play', None)
-    if card.card_type == 'thorn':
-        card.fission_level = clamp_card_layer(
-            getattr(card, 'fission_base', None) or getattr(card.card_def, 'fission_level', 1) or 1
-        )
-        card.fusion_level = clamp_card_layer(
-            getattr(card, 'fusion_base', None) or getattr(card.card_def, 'fusion_level', 1) or 1
-        )
-        card.fission_count = max(0, card.fission_level - 1)
-        card.fusion_multiplier = float(card.fission_level)
-        card.fission_hit = 0
-        # Round 10: the properties zeroed on leaving play come from the card data
-        # (``reset_properties``); the built-in fallback in engine_runtime_support
-        # covers card definitions that never load a data resource (unit tests,
-        # legacy saves).  See docs §13.1.
-        from engine_runtime_support import card_reset_properties
-        for reset_prop in card_reset_properties(card):
-            if hasattr(card, reset_prop):
-                setattr(card, reset_prop, 0)
-    if getattr(card, '_mimic_copy', False):
-        try:
-            delattr(card, '_mimic_copy')
-        except Exception:
-            pass
-
-
-def reset_card_for_discard(card: CardInstance):
-    # GB-299/384/333：清掉可能残留的「本回合打出中自毁」标记——该标记只应
-    # 在出牌结算内消费；跟着实例进弃牌堆会让下次打出被误判成已自毁。
-    if card is not None:
-        card.__dict__.pop('_equipment_destroyed_this_play', None)
-    return
-
-
-def fresh_card_copy_from_dict(data: dict, fallback_def_id: str = '') -> CardInstance:
-    """Recreate a card snapshot as a new physical card instance."""
-    if isinstance(data, dict):
-        snapshot = dict(data)
-        snapshot['instance_id'] = _new_instance_id()
-        return CardInstance.from_dict(snapshot)
-    return CardInstance(fallback_def_id or ERROR_CARD_ID)
-
-
-def qualifies_backwater_achievement(mode, is_winner, player_state):
-    """Require invincibility to be active at the instant a 1v1 is won."""
-    return bool(
-        is_winner
-        and mode == '1v1'
-        and player_state is not None
-        and getattr(player_state, 'invincible', False)
-    )
-
-
-class PlayerState:
-    def __init__(self, player_id: int):
-        self.player_id = player_id
-        self.health: int = INITIAL_HEALTH
-        self.max_health: int = BASE_MAX_HEALTH
-        self.base_max_health: int = BASE_MAX_HEALTH
-        self.elixir: int = INITIAL_ELIXIR
-        self.max_elixir: int = BASE_MAX_ELIXIR
-        self.magic: int = INITIAL_MAGIC
-        self.max_magic: int = BASE_MAX_MAGIC
-        self.armor: int = 0
-        self.poison: int = 0
-        self.fire: int = 0
-        self.toxic: int = 0
-        self.triangle_stacks: int = 0
-        self.dodge: int = 0
-        self.nazar_active: bool = False
-        self.nazar_big_hits: int = 0
-        self.equipment_protection: int = 0
-        self.magic_battery_m_this_turn: int = 0
-        self.coffee_first_use: bool = True
-        self.invincible: bool = False
-        self.invincible_until_player: Optional[int] = None
-        self.invincible_granted_round: int = -1
-        self.invincible_granted_turn_marker: int = -1
-        # 无敌是否在 until_player 的下个回合开始时到期（世界树型专用；
-        # R-29467：随授予/清除一起维护，防止残留污染后续"到回合结束"型无敌）
-        self.invincible_expire_on_turn_start: bool = False
-        # 2v2 血盾（设计 9.29 / 调整 2026-10-12）：开局 3/4×最大生命，
-        # 每个自己回合开始统一减一档：3/4 → 2/4 → 1/4 → 0。
-        self.blood_shield: int = 0
-        self.skip_turn: int = 0
-        self.forced_skip_turn: int = 0
-        self.damage_multiplier: float = 1.0
-        self.bandage_active: bool = False
-        self.bandage_death_pending: bool = False
-        self.bandage_trigger_boundary_id: int = -1
-        self.bandage_death_action_player_id: int = -1
-        self.attack_blocked: int = 0
-        self.untargetable: int = 0
-        self.sponge_active: bool = False
-        self.shovel_active: bool = False
-        self.sluggish: int = 0
-        self.enemy_draw_reduction: int = 0
-        self.enemy_e_reduction: int = 0
-        self.overload: int = 0
-        self.foresight: int = 0
-        self.fracture: int = 0
-        self.stagnation: int = 0
-        self.blind: int = 0
-        self.heal_block: int = 0
-        self.weakness: int = 0
-        self.bleed: int = 0
-        self.fragment_stacks: int = 0
-        self.m_gained_this_turn: bool = False
-        self.m_gained_last_turn: bool = False
-        self.cogwheel_pending_return: list = []
-        self.attack_only: int = 0
-        self.honey_control_turns: int = 0
-        self.hand: List[CardInstance] = []
-        self.deck: List[CardInstance] = []
-        self.discard: List[CardInstance] = []
-        self.exile: List[CardInstance] = []
-        self.equipment: List[EquipmentInstance] = []
-        self.extra_hand_limit_bonus: int = 0
-        self.external_zero_e_ignore_hand_limit: bool = False
-        self.external_m_cost_ignore_hand_limit: bool = False
-        self.cards_played_this_turn: Dict[str, int] = {}
-        self.cards_played_this_turn_instance_ids: List[int] = []
-        self.turn_damage_taken: int = 0
-        self.turn_damage_dealt: int = 0
-        self.last_turn_damage_taken: int = 0
-        self.last_turn_damage_dealt: int = 0
-        self.total_damage_taken: int = 0
-        self.total_damage_dealt: int = 0
-        self.achievement_min_health: int = self.health
-        self.achievement_invincible_triggered: bool = False
-        self.achievement_played_thorn: bool = False
-        self.achievement_yggdrasil_revived: bool = False
-        self.achievement_total_healed: int = 0
-        self.achievement_max_single_damage_dealt: int = 0
-        self.achievement_max_cards_played_turn: int = 0
-        self.achievement_turn_elixir_gained: int = 0
-        self.achievement_max_turn_elixir_gained: int = 0
-        self.achievement_same_instance_play_counts: Dict[int, int] = {}
-        self.achievement_max_same_instance_plays: int = 0
-        self.achievement_last_played_def_id: str = ''
-        self.achievement_last_played_def_count: int = 0
-        self.achievement_max_same_name_streak: int = 0
-        self.achievement_max_enemy_poison: int = 0
-        self.achievement_max_enemy_fire: int = 0
-        self.achievement_max_enemy_poison_fire_min: int = 0
-        self.achievement_max_enemy_frost: int = 0
-        self.achievement_max_enemy_fire_frost_dual: int = 0
-        self.achievement_max_enemy_status_types: int = 0
-        self.achievement_attack_blocked_received: int = 0
-        self.achievement_last_attack_blocked_value: int = int(self.attack_blocked)
-        self.achievement_max_enemy_attack_blocked: int = 0
-        self.achievement_untargetable_received: int = 0
-        self.achievement_last_untargetable_value: int = int(self.untargetable)
-        self.achievement_max_untargetable: int = int(self.untargetable)
-        self.achievement_team_double_resources: bool = False
-        self.achievement_min_enemy_card_total: int = 999999
-        self.achievement_counter_successes: int = 0
-        self.achievement_equipment_destroyed: int = 0
-        self.achievement_max_equipment_count: int = 0
-        self.achievement_max_armor: int = self.armor
-        self.achievement_total_card_plays: int = 0
-        self.achievement_dodge_damage_prevented: int = 0
-        self.achievement_total_damage_output: int = 0
-        self.achievement_death_round = None
-        self.achievement_self_caused_death: bool = False
-        self.turn_start_snapshot: Dict[str, int] = {
-            'health': self.health,
-            'elixir': self.elixir,
-            'magic': self.magic,
-        }
-        # 安卡修复（2026-10-12）：自己回合内回退要回到「上个」自己回合开始，
-        # 因此每次回合开始存快照时把旧快照挪到这里。
-        self.prev_turn_start_snapshot: Optional[Dict[str, int]] = None
-        self.prev_turn_start_statuses: Optional[Dict[str, int]] = None
-        # 安卡（平衡 2026-10-07）：状态也要能随快照回退——回合开始时的
-        # 状态标签存这里。None = 本局还没存过快照（回退时不碰状态）。
-        self.turn_start_statuses: Optional[Dict[str, int]] = None
-        self.match_start_snapshot: Dict[str, int] = {
-            'health': self.health,
-            'elixir': self.elixir,
-            'magic': self.magic,
-        }
-        self.custom_vars: Dict[str, int] = {
-            '\u5496\u5561\u9996\u6b21\u4f7f\u7528': 1,
-            '\u4e09\u89d2\u5f62\u5c42\u6570': 0,
-            '\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54': 0,
-        }
-        self.custom_statuses: Dict[str, int] = {}
-        self.negate_next_skill: bool = False
-        self.is_first_player: bool = False
-        self._enter_hand_callback = None
-        self._draw_callback = None
-
-    def to_dict(self, include_private: bool = True) -> dict:
-        d = {
-            'player_id': self.player_id,
-            'health': self.health,
-            'max_health': self.max_health,
-            'base_max_health': self.base_max_health,
-            'elixir': self.elixir,
-            'max_elixir': self.max_elixir,
-            'magic': self.magic,
-            'max_magic': self.max_magic,
-            'armor': self.armor,
-            'poison': self.poison,
-            'fire': self.fire,
-            'toxic': self.toxic,
-            'triangle_stacks': self.triangle_stacks,
-            'dodge': self.dodge,
-            'nazar_active': self.nazar_active,
-            'nazar_big_hits': self.nazar_big_hits,
-            'equipment_protection': self.equipment_protection,
-            'invincible': self.invincible,
-            'invincible_until_player': self.invincible_until_player,
-            'invincible_granted_round': self.invincible_granted_round,
-            'invincible_granted_turn_marker': self.invincible_granted_turn_marker,
-            'invincible_expire_on_turn_start': bool(getattr(self, 'invincible_expire_on_turn_start', False)),
-            'blood_shield': self.blood_shield,
-            'skip_turn': self.skip_turn,
-            'forced_skip_turn': self.forced_skip_turn,
-            'damage_multiplier': self.damage_multiplier,
-            'bandage_active': self.bandage_active,
-            'bandage_death_pending': self.bandage_death_pending,
-            'bandage_trigger_boundary_id': self.bandage_trigger_boundary_id,
-            'bandage_death_action_player_id': self.bandage_death_action_player_id,
-            'attack_blocked': self.attack_blocked,
-            'untargetable': self.untargetable,
-            'sponge_active': self.sponge_active,
-            'shovel_active': self.shovel_active,
-            'sluggish': self.sluggish,
-            'enemy_draw_reduction': self.enemy_draw_reduction,
-            'enemy_e_reduction': self.enemy_e_reduction,
-            'overload': self.overload,
-            'foresight': self.foresight,
-            'fracture': self.fracture,
-            'stagnation': self.stagnation,
-            'blind': self.blind,
-            'heal_block': self.heal_block,
-            'weakness': self.weakness,
-            'bleed': self.bleed,
-            'fragment_stacks': self.fragment_stacks,
-            'm_gained_last_turn': self.m_gained_last_turn,
-            'attack_only': self.attack_only,
-            'honey_control_turns': self.honey_control_turns,
-            'extra_hand_limit_bonus': self.extra_hand_limit_bonus,
-            'negate_next_skill': self.negate_next_skill,
-            'is_first_player': self.is_first_player,
-            'coffee_first_use': self.coffee_first_use,
-            'equipment': [e.to_dict() for e in self.equipment],
-            'deck_count': len(self.deck),
-            'discard_count': len(self.discard),
-            'exile_count': len(self.exile),
-            'hand_count': len(self.hand),
-            'hand_limit': self.hand_limit(),
-            'turn_damage_taken': self.turn_damage_taken,
-            'turn_damage_dealt': self.turn_damage_dealt,
-            'last_turn_damage_taken': self.last_turn_damage_taken,
-            'last_turn_damage_dealt': self.last_turn_damage_dealt,
-            'total_damage_taken': self.total_damage_taken,
-            'total_damage_dealt': self.total_damage_dealt,
-            'achievement_min_health': self.achievement_min_health,
-            'achievement_invincible_triggered': self.achievement_invincible_triggered,
-            'achievement_played_thorn': self.achievement_played_thorn,
-            'achievement_yggdrasil_revived': self.achievement_yggdrasil_revived,
-            'achievement_total_healed': self.achievement_total_healed,
-            'achievement_max_single_damage_dealt': self.achievement_max_single_damage_dealt,
-            'achievement_max_cards_played_turn': self.achievement_max_cards_played_turn,
-            'achievement_turn_elixir_gained': self.achievement_turn_elixir_gained,
-            'achievement_max_turn_elixir_gained': self.achievement_max_turn_elixir_gained,
-            'achievement_same_instance_play_counts': dict(self.achievement_same_instance_play_counts),
-            'achievement_max_same_instance_plays': self.achievement_max_same_instance_plays,
-            'achievement_last_played_def_id': self.achievement_last_played_def_id,
-            'achievement_last_played_def_count': self.achievement_last_played_def_count,
-            'achievement_max_same_name_streak': self.achievement_max_same_name_streak,
-            'achievement_max_enemy_poison': self.achievement_max_enemy_poison,
-            'achievement_max_enemy_fire': self.achievement_max_enemy_fire,
-            'achievement_max_enemy_poison_fire_min': self.achievement_max_enemy_poison_fire_min,
-            'achievement_max_enemy_frost': self.achievement_max_enemy_frost,
-            'achievement_max_enemy_fire_frost_dual': self.achievement_max_enemy_fire_frost_dual,
-            'achievement_max_enemy_status_types': self.achievement_max_enemy_status_types,
-            'achievement_attack_blocked_received': self.achievement_attack_blocked_received,
-            'achievement_last_attack_blocked_value': self.achievement_last_attack_blocked_value,
-            'achievement_max_enemy_attack_blocked': self.achievement_max_enemy_attack_blocked,
-            'achievement_untargetable_received': self.achievement_untargetable_received,
-            'achievement_last_untargetable_value': self.achievement_last_untargetable_value,
-            'achievement_max_untargetable': self.achievement_max_untargetable,
-            'achievement_team_double_resources': self.achievement_team_double_resources,
-            'achievement_min_enemy_card_total': self.achievement_min_enemy_card_total,
-            'achievement_counter_successes': self.achievement_counter_successes,
-            'achievement_equipment_destroyed': self.achievement_equipment_destroyed,
-            'achievement_max_equipment_count': self.achievement_max_equipment_count,
-            'achievement_max_armor': self.achievement_max_armor,
-            'achievement_total_card_plays': self.achievement_total_card_plays,
-            'achievement_dodge_damage_prevented': self.achievement_dodge_damage_prevented,
-            'achievement_total_damage_output': self.achievement_total_damage_output,
-            'achievement_death_round': self.achievement_death_round,
-            'achievement_self_caused_death': self.achievement_self_caused_death,
-            'turn_start_snapshot': dict(self.turn_start_snapshot),
-            'prev_turn_start_snapshot': (
-                dict(self.prev_turn_start_snapshot)
-                if isinstance(self.prev_turn_start_snapshot, dict)
-                else None
-            ),
-            'prev_turn_start_statuses': (
-                dict(self.prev_turn_start_statuses)
-                if isinstance(self.prev_turn_start_statuses, dict)
-                else None
-            ),
-            'turn_start_statuses': (
-                dict(self.turn_start_statuses)
-                if isinstance(self.turn_start_statuses, dict)
-                else None
-            ),
-            'match_start_snapshot': dict(self.match_start_snapshot),
-            'custom_statuses': dict(self.custom_statuses),
-        }
-        if include_private:
-            # 手牌卡带 owner_id：客户端按卡归属解析装备皮肤（GS-272 自己
-            # 手牌此前缺 owner_id，playerCardSkinAt 解析不到→无皮肤）
-            d['hand'] = [{**c.to_dict(), 'owner_id': self.player_id} for c in self.hand]
-            d['deck'] = [c.to_dict() for c in self.deck]
-            d['discard'] = [{**c.to_dict(), 'owner_id': self.player_id} for c in self.discard]
-            d['exile'] = [{**c.to_dict(), 'owner_id': self.player_id} for c in self.exile]
-            d['cards_played_this_turn'] = dict(self.cards_played_this_turn)
-            d['cards_played_this_turn_instance_ids'] = list(self.cards_played_this_turn_instance_ids)
-            d['custom_vars'] = dict(self.custom_vars)
-        return d
-
-    @staticmethod
-    def from_dict(d: dict) -> 'PlayerState':
-        ps = PlayerState(d['player_id'])
-        ps.health = d['health']
-        ps.max_health = d['max_health']
-        ps.base_max_health = d['base_max_health']
-        ps.elixir = d['elixir']
-        ps.max_elixir = d['max_elixir']
-        ps.magic = d['magic']
-        ps.max_magic = d['max_magic']
-        ps.armor = d['armor']
-        ps.poison = d['poison']
-        ps.fire = d['fire']
-        ps.toxic = d.get('toxic', 0)
-        ps.triangle_stacks = d.get('triangle_stacks', 0)
-        ps.dodge = d.get('dodge', 0)
-        ps.nazar_active = d.get('nazar_active', False)
-        ps.nazar_big_hits = d.get('nazar_big_hits', 0)
-        ps.equipment_protection = d.get('equipment_protection', 0)
-        ps.invincible = d.get('invincible', False)
-        ps.invincible_until_player = d.get('invincible_until_player', None)
-        ps.invincible_granted_round = int(d.get('invincible_granted_round', -1) if d.get('invincible_granted_round', -1) is not None else -1)
-        ps.invincible_granted_turn_marker = int(d.get('invincible_granted_turn_marker', -1) if d.get('invincible_granted_turn_marker', -1) is not None else -1)
-        ps.invincible_expire_on_turn_start = bool(d.get('invincible_expire_on_turn_start', False))
-        ps.skip_turn = int(d.get('skip_turn', 0))
-        ps.forced_skip_turn = int(d.get('forced_skip_turn', 0))
-        ps.damage_multiplier = d.get('damage_multiplier', 1.0)
-        ps.bandage_active = d.get('bandage_active', False)
-        ps.bandage_death_pending = d.get('bandage_death_pending', False)
-        ps.bandage_trigger_boundary_id = int(d.get('bandage_trigger_boundary_id', -1) or -1)
-        raw_bandage_action_player = d.get('bandage_death_action_player_id', -1)
-        ps.bandage_death_action_player_id = int(
-            raw_bandage_action_player if raw_bandage_action_player is not None else -1
-        )
-        ps.attack_blocked = d.get('attack_blocked', 0)
-        raw_untargetable = d.get('untargetable', 0)
-        if isinstance(raw_untargetable, bool):
-            ps.untargetable = 1 if raw_untargetable else 0
-        else:
-            try:
-                ps.untargetable = max(0, int(raw_untargetable or 0))
-            except (TypeError, ValueError):
-                ps.untargetable = 0
-        ps.sponge_active = d.get('sponge_active', False)
-        ps.shovel_active = d.get('shovel_active', False)
-        ps.blood_shield = max(0, int(d.get('blood_shield', 0) or 0))
-        ps.sluggish = d.get('sluggish', 0)
-        ps.enemy_draw_reduction = int(d.get('enemy_draw_reduction', 0) or 0)
-        ps.enemy_e_reduction = int(d.get('enemy_e_reduction', 0) or 0)
-        ps.overload = d.get('overload', 0)
-        ps.foresight = d.get('foresight', 0)
-        ps.fracture = d.get('fracture', 0)
-        ps.stagnation = d.get('stagnation', 0)
-        ps.blind = d.get('blind', 0)
-        ps.heal_block = d.get('heal_block', 0)
-        ps.weakness = d.get('weakness', 0)
-        ps.bleed = d.get('bleed', 0)
-        ps.fragment_stacks = d.get('fragment_stacks', 0)
-        ps.m_gained_last_turn = d.get('m_gained_last_turn', False)
-        ps.attack_only = d.get('attack_only', 0)
-        ps.honey_control_turns = int(d.get('honey_control_turns', 0) or 0)
-        ps.extra_hand_limit_bonus = d.get('extra_hand_limit_bonus', 0)
-        ps.negate_next_skill = d.get('negate_next_skill', False)
-        ps.is_first_player = d.get('is_first_player', False)
-        ps.coffee_first_use = d.get('coffee_first_use', True)
-        if 'hand' in d:
-            ps.hand = [CardInstance.from_dict(c) for c in d['hand']]
-        if 'deck' in d:
-            ps.deck = [CardInstance.from_dict(c) for c in d['deck']]
-        if 'discard' in d:
-            ps.discard = [CardInstance.from_dict(c) for c in d['discard']]
-        if 'exile' in d:
-            ps.exile = [CardInstance.from_dict(c) for c in d['exile']]
-        if 'equipment' in d:
-            ps.equipment = [EquipmentInstance.from_dict(e) for e in d['equipment']]
-        if 'cards_played_this_turn' in d:
-            ps.cards_played_this_turn = d['cards_played_this_turn']
-        if 'cards_played_this_turn_instance_ids' in d:
-            ps.cards_played_this_turn_instance_ids = list(d.get('cards_played_this_turn_instance_ids') or [])
-        ps.turn_damage_taken = int(d.get('turn_damage_taken', 0))
-        ps.turn_damage_dealt = int(d.get('turn_damage_dealt', 0))
-        ps.last_turn_damage_taken = int(d.get('last_turn_damage_taken', 0))
-        ps.last_turn_damage_dealt = int(d.get('last_turn_damage_dealt', 0))
-        ps.total_damage_taken = int(d.get('total_damage_taken', 0))
-        ps.total_damage_dealt = int(d.get('total_damage_dealt', 0))
-        ps.achievement_min_health = int(d.get('achievement_min_health', ps.health))
-        ps.achievement_invincible_triggered = bool(d.get('achievement_invincible_triggered', False))
-        ps.achievement_played_thorn = bool(d.get('achievement_played_thorn', False))
-        ps.achievement_yggdrasil_revived = bool(d.get('achievement_yggdrasil_revived', False))
-        ps.achievement_total_healed = int(d.get('achievement_total_healed', 0) or 0)
-        ps.achievement_max_single_damage_dealt = int(d.get('achievement_max_single_damage_dealt', 0) or 0)
-        ps.achievement_max_cards_played_turn = int(d.get('achievement_max_cards_played_turn', 0) or 0)
-        ps.achievement_turn_elixir_gained = int(d.get('achievement_turn_elixir_gained', 0) or 0)
-        ps.achievement_max_turn_elixir_gained = int(d.get('achievement_max_turn_elixir_gained', 0) or 0)
-        ps.achievement_same_instance_play_counts = {
-            int(k): int(v)
-            for k, v in (d.get('achievement_same_instance_play_counts') or {}).items()
-            if str(k).lstrip('-').isdigit()
-        }
-        ps.achievement_max_same_instance_plays = int(d.get('achievement_max_same_instance_plays', 0) or 0)
-        ps.achievement_last_played_def_id = str(d.get('achievement_last_played_def_id', '') or '')
-        ps.achievement_last_played_def_count = int(d.get('achievement_last_played_def_count', 0) or 0)
-        ps.achievement_max_same_name_streak = int(d.get('achievement_max_same_name_streak', 0) or 0)
-        ps.achievement_max_enemy_poison = int(d.get('achievement_max_enemy_poison', 0) or 0)
-        ps.achievement_max_enemy_fire = int(d.get('achievement_max_enemy_fire', 0) or 0)
-        ps.achievement_max_enemy_poison_fire_min = int(d.get('achievement_max_enemy_poison_fire_min', 0) or 0)
-        ps.achievement_max_enemy_frost = int(d.get('achievement_max_enemy_frost', 0) or 0)
-        ps.achievement_max_enemy_fire_frost_dual = int(d.get('achievement_max_enemy_fire_frost_dual', 0) or 0)
-        ps.achievement_max_enemy_status_types = int(d.get('achievement_max_enemy_status_types', 0) or 0)
-        ps.achievement_attack_blocked_received = int(d.get('achievement_attack_blocked_received', 0) or 0)
-        ps.achievement_last_attack_blocked_value = int(d.get('achievement_last_attack_blocked_value', getattr(ps, 'attack_blocked', 0)) or 0)
-        ps.achievement_max_enemy_attack_blocked = int(d.get('achievement_max_enemy_attack_blocked', 0) or 0)
-        ps.achievement_untargetable_received = int(d.get('achievement_untargetable_received', 0) or 0)
-        ps.achievement_last_untargetable_value = int(d.get('achievement_last_untargetable_value', getattr(ps, 'untargetable', 0)) or 0)
-        ps.achievement_max_untargetable = int(d.get('achievement_max_untargetable', getattr(ps, 'untargetable', 0)) or 0)
-        ps.achievement_team_double_resources = bool(d.get('achievement_team_double_resources', False))
-        ps.achievement_min_enemy_card_total = int(d.get('achievement_min_enemy_card_total', 999999) or 999999)
-        ps.achievement_counter_successes = int(d.get('achievement_counter_successes', 0) or 0)
-        ps.achievement_equipment_destroyed = int(d.get('achievement_equipment_destroyed', 0) or 0)
-        ps.achievement_max_equipment_count = int(d.get('achievement_max_equipment_count', 0) or 0)
-        ps.achievement_max_armor = int(d.get('achievement_max_armor', getattr(ps, 'armor', 0)) or 0)
-        ps.achievement_total_card_plays = int(d.get('achievement_total_card_plays', 0) or 0)
-        ps.achievement_dodge_damage_prevented = int(d.get('achievement_dodge_damage_prevented', 0) or 0)
-        ps.achievement_total_damage_output = int(d.get('achievement_total_damage_output', 0) or 0)
-        death_round = d.get('achievement_death_round', None)
-        ps.achievement_death_round = None if death_round is None else int(death_round)
-        ps.achievement_self_caused_death = bool(d.get('achievement_self_caused_death', False))
-        ps.turn_start_snapshot = dict(d.get('turn_start_snapshot') or {
-            'health': ps.health,
-            'elixir': ps.elixir,
-            'magic': ps.magic,
-        })
-        prev_snap = d.get('prev_turn_start_snapshot')
-        ps.prev_turn_start_snapshot = dict(prev_snap) if isinstance(prev_snap, dict) else None
-        prev_statuses = d.get('prev_turn_start_statuses')
-        ps.prev_turn_start_statuses = dict(prev_statuses) if isinstance(prev_statuses, dict) else None
-        saved_turn_statuses = d.get('turn_start_statuses')
-        ps.turn_start_statuses = (
-            dict(saved_turn_statuses)
-            if isinstance(saved_turn_statuses, dict)
-            else None
-        )
-        ps.match_start_snapshot = dict(d.get('match_start_snapshot') or {
-            'health': ps.health,
-            'elixir': ps.elixir,
-            'magic': ps.magic,
-        })
-        if 'custom_vars' in d:
-            ps.custom_vars = d.get('custom_vars', {})
-        if 'custom_statuses' in d:
-            ps.custom_statuses = d.get('custom_statuses', {})
-        ps.custom_vars.setdefault('\u5496\u5561\u9996\u6b21\u4f7f\u7528', 1 if ps.coffee_first_use else 0)
-        ps.custom_vars.setdefault('\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54', int(ps.magic_battery_m_this_turn))
-        return ps
-
-    def find_hand_card(self, instance_id: int) -> Optional[CardInstance]:
-        for c in self.hand:
-            if c.instance_id == instance_id:
-                return c
-        return None
-
-    def remove_hand_card(self, instance_id: int) -> Optional[CardInstance]:
-        for i, c in enumerate(self.hand):
-            if c.instance_id == instance_id:
-                return self.hand.pop(i)
-        return None
-
-    def find_equipment(self, instance_id: int) -> Optional[EquipmentInstance]:
-        for e in self.equipment:
-            if e.card_instance.instance_id == instance_id:
-                return e
-        return None
-
-    def hand_limit(self) -> int:
-        from engine_runtime_support import card_has_flag
-        own_golden_leaf = sum(
-            1
-            for e in self.equipment
-            if card_has_flag(getattr(e, 'card_instance', None), 'hand_limit_bonus')
-            and getattr(e, 'effect_target', self.player_id) == self.player_id
-            and max(0, int((getattr(e, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0)) <= 0
-        )
-        air_penalty = sum(
-            1
-            for c in getattr(self, 'hand', []) or []
-            if card_has_flag(c, 'hand_penalty')
-        )
-        return max(0, HAND_LIMIT + own_golden_leaf + int(getattr(self, 'extra_hand_limit_bonus', 0) or 0) - air_penalty)
-
-    def zero_e_cards_ignore_hand_limit(self) -> bool:
-        from engine_runtime_support import card_has_flag
-        return bool(getattr(self, 'external_zero_e_ignore_hand_limit', False)) or any(
-            card_has_flag(getattr(e, 'card_instance', None), 'zero_e_ignore_hand_limit')
-            and getattr(e, 'effect_target', self.player_id) == self.player_id
-            and max(0, int((getattr(e, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0)) <= 0
-            for e in self.equipment
-        )
-
-    def m_cost_cards_ignore_hand_limit(self) -> bool:
-        """魔法黄金叶（2026-10-02 平衡）：带 M 消耗的牌不占手牌上限。"""
-        from engine_runtime_support import card_has_flag
-        return bool(getattr(self, 'external_m_cost_ignore_hand_limit', False)) or any(
-            card_has_flag(getattr(e, 'card_instance', None), 'm_cost_ignore_hand_limit')
-            and getattr(e, 'effect_target', self.player_id) == self.player_id
-            and max(0, int((getattr(e, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0)) <= 0
-            for e in self.equipment
-        )
-
-    def rule_hand_size(self) -> int:
-        ignore_zero_e = self.zero_e_cards_ignore_hand_limit()
-        ignore_m_cost = self.m_cost_cards_ignore_hand_limit()
-        total = 0
-        for c in self.hand:
-            if c.def_id == ERROR_CARD_ID:
-                continue
-            if ignore_zero_e and int(getattr(c, 'cost_e', 0) or 0) == 0:
-                continue
-            if ignore_m_cost and int(getattr(c, 'cost_m', 0) or 0) > 0:
-                continue
-            total += 1
-        return total
-
-    def can_add_to_hand(self) -> bool:
-        return self.rule_hand_size() < self.hand_limit()
-
-    def add_to_hand(self, card: CardInstance, trigger_enter_hand: bool = True):
-        self.hand.append(card)
-        callback = getattr(self, '_enter_hand_callback', None)
-        if trigger_enter_hand and callback:
-            callback(self.player_id, card)
-        while self.rule_hand_size() > self.hand_limit() and self.hand:
-            attract_new = 'attract' in getattr(card, 'flags', set())
-            non_attract = [c for c in self.hand if c is not card and 'attract' not in getattr(c, 'flags', set())]
-            if attract_new and non_attract:
-                overflow_card = non_attract[0]
-            else:
-                overflow_card = card if card in self.hand else self.hand[0]
-            if overflow_card in self.hand:
-                self.hand.remove(overflow_card)
-                reset_card_for_discard(overflow_card)
-                self.discard.append(overflow_card)
-            else:
-                break
-
-    def enforce_hand_limit(self) -> List[CardInstance]:
-        """Discard existing overflow after a persistent hand-limit rule changes."""
-        overflow = []
-        while self.rule_hand_size() > self.hand_limit() and self.hand:
-            non_attract = [c for c in self.hand if 'attract' not in getattr(c, 'flags', set())]
-            overflow_card = non_attract[-1] if non_attract else self.hand[-1]
-            self.hand.remove(overflow_card)
-            reset_card_for_discard(overflow_card)
-            self.discard.append(overflow_card)
-            overflow.append(overflow_card)
-        return overflow
-
-    def draw_cards(self, count: int) -> List[CardInstance]:
-        drawn = []
-        sprout_queue = []
-        for _ in range(count):
-            if not self.deck:
-                if not self.discard:
-                    break
-                self.deck = self.discard[:]
-                self.discard = []
-                random.shuffle(self.deck)
-            card = self.deck.pop(0)
-            if card.def_id == ERROR_CARD_ID:
-                self.add_to_hand(card)
-                drawn.append(card)
-                continue
-            if not self.can_add_to_hand():
-                attract_cards = [c for c in self.hand if 'attract' in c.flags]
-                non_attract_cards = [c for c in self.hand if 'attract' not in c.flags]
-                if 'attract' in card.flags and non_attract_cards:
-                    discard_card = non_attract_cards[0]
-                    self.hand.remove(discard_card)
-                    reset_card_for_discard(discard_card)
-                    self.discard.append(discard_card)
-                    self.add_to_hand(card)
-                    drawn.append(card)
-                else:
-                    reset_card_for_discard(card)
-                    self.discard.append(card)
-            else:
-                self.add_to_hand(card)
-                drawn.append(card)
-            if 'sprout' in card.flags and card in self.hand:
-                sprout_queue.append(card)
-        while sprout_queue:
-            trigger = sprout_queue.pop(0)
-            if not self.deck:
-                if not self.discard:
-                    break
-                self.deck = self.discard[:]
-                self.discard = []
-                random.shuffle(self.deck)
-            if self.deck:
-                extra = self.deck.pop(0)
-                if extra.def_id == ERROR_CARD_ID:
-                    self.add_to_hand(extra)
-                    drawn.append(extra)
-                    continue
-                if self.can_add_to_hand():
-                    self.add_to_hand(extra)
-                    drawn.append(extra)
-                    if 'sprout' in extra.flags:
-                        sprout_queue.append(extra)
-                else:
-                    reset_card_for_discard(extra)
-                    self.discard.append(extra)
-        # Electric Web callback: damage per card drawn
-        draw_cb = getattr(self, '_draw_callback', None)
-        if draw_cb and drawn:
-            for c in drawn:
-                draw_cb(self.player_id, c)
-        return drawn
-
-    def heal(self, amount: int):
-        before = self.health
-        if amount > 0 and self.heal_block > 0:
-            if not self._is_status_immune_internal():
-                reduction = min(1.0, 0.5 * self.heal_block)
-                amount = max(0, int(amount * (1.0 - reduction)))
-            self.heal_block = max(0, self.heal_block - 1)
-        callback = getattr(self, '_heal_callback', None)
-        if amount > 0 and callable(callback):
-            try:
-                amount = max(0, int(callback(self.player_id, amount)))
-            except Exception:
-                amount = max(0, int(amount))
-        self.health = min(self.health + amount, self.base_max_health)
-        try:
-            self.achievement_total_healed += max(0, int(self.health) - int(before))
-        except Exception:
-            pass
-
-    def _is_status_immune_internal(self) -> bool:
-        custom = getattr(self, 'custom_statuses', {}) or {}
-        return any(int(custom.get(key, 0) or 0) > 0 for key in ('status_immune', 'immune', '状态免疫'))
-
-    def gain_elixir(self, amount: int):
-        before = self.elixir
-        self.elixir = min(self.elixir + amount, self.max_elixir)
-        try:
-            gained = max(0, int(self.elixir) - int(before))
-            self.achievement_turn_elixir_gained += gained
-            self.achievement_max_turn_elixir_gained = max(
-                int(getattr(self, 'achievement_max_turn_elixir_gained', 0) or 0),
-                int(getattr(self, 'achievement_turn_elixir_gained', 0) or 0),
-            )
-        except Exception:
-            pass
-
-    def gain_magic(self, amount: int):
-        callback = getattr(self, '_magic_gain_callback', None)
-        if amount > 0 and callable(callback):
-            try:
-                amount = max(0, int(callback(self.player_id, amount)))
-            except Exception:
-                amount = max(0, int(amount))
-        self.magic = min(self.magic + amount, self.max_magic)
-        if amount > 0:
-            self.m_gained_this_turn = True
 
 
 class GameEngine(reality_events.RealityEngineMixin):
@@ -4110,18 +3283,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return self._UNRESOLVED_LOG_PLACEHOLDER_RE.sub('', text).strip()
 
     def _is_log_compaction_boundary(self, text: str) -> bool:
-        if not text:
-            return False
-        return bool(
-            re.fullmatch(r'=+\s*第\d+回合\s*=+', text)
-            or '游戏开始' in text
-            or '配装' in text and ('选择' in text or '公开' in text)
-            or '开始选牌' in text
-            or '抽牌阶段' in text
-            or '事件选择' in text
-            or '获胜' in text
-            or '平局' in text
-        )
+        return _battle_log.is_log_compaction_boundary(text)
 
     def _clear_hand_reveal_for_player(self, player_id: int):
         if hasattr(self, '_antennae_reveal') and 0 <= player_id < len(self._antennae_reveal):
@@ -4137,810 +3299,48 @@ class GameEngine(reality_events.RealityEngineMixin):
         return bool(self.log) and len(self.log) > int(getattr(self, '_log_compaction_floor', 0) or 0)
 
     def _is_response_detail_log(self, text: str) -> bool:
-        clean = self._strip_card_log_markers(text)
-        return bool(
-            re.fullmatch(r'.+使用泡泡(?:进行反制！?|，.*)', clean)
-            or re.fullmatch(r'.+精准牌被闪避反制.*', clean)
-            or clean == '精准牌被闪避反制，伤害减半！'
-        )
+        return _battle_log.is_response_detail_log(self, text)
 
     def _move_use_log_before_response_detail(self, text: str) -> bool:
-        if not re.fullmatch(r'.+使用了.+', text) or not self._can_merge_last_log():
-            return False
-        floor = int(getattr(self, '_log_compaction_floor', 0) or 0)
-        insert_at = len(self.log)
-        while insert_at > floor and self._is_response_detail_log(self.log[insert_at - 1]):
-            insert_at -= 1
-        if insert_at == len(self.log):
-            return False
-        self.log.insert(insert_at, text)
-        return True
+        return _battle_log.move_use_log_before_response_detail(self, text)
 
     def _normalize_log_text(self, text: str) -> str:
-        text = text.strip()
-        if not text:
-            return ''
-        text = self._normalize_damage_log_text(text)
-        m = re.fullmatch(r'(.+)触发(.+)！(.+)', text)
-        if m:
-            return f'{m.group(1)}触发{m.group(2)}，{m.group(3)}'
-        m = re.fullmatch(r'(.+)的([^：]+)效果：\+(\d+)([HME])', text)
-        if m:
-            return f'{m.group(2)}：{m.group(1)} +{m.group(3)}{m.group(4)}'
-        m = re.fullmatch(r'(.+)效果：(.+)\+(\d+)([HME])', text)
-        if m:
-            return f'{m.group(1)}：{m.group(2)} +{m.group(3)}{m.group(4)}'
-        m = re.fullmatch(r'(.+)的([^：]+)效果：多抽(\d+)张牌', text)
-        if m:
-            return f'{m.group(2)}：{m.group(1)} 多抽{m.group(3)}张'
-        m = re.fullmatch(r'(.+)效果：(.+)多抽(\d+)张牌', text)
-        if m:
-            return f'{m.group(1)}：{m.group(2)} 多抽{m.group(3)}张'
-        return text
+        return _battle_log.normalize_log_text(self, text)
 
     def _merge_log_text(self, text: str) -> bool:
-        if not self._can_merge_last_log():
-            return False
-        last = self.log[-1]
-        last_clean = self._strip_card_log_markers(last)
-
-        if self._merge_repeated_use_before_damage(text):
-            return True
-        if self._merge_post_use_detail(text, last):
-            return True
-
-        m = re.fullmatch(r'(.+)的电池效果：对(.+)造成(\d+)(?:D|电伤|点电击魔法伤害)', text)
-        if m:
-            owner, target, damage = m.group(1), m.group(2), int(m.group(3))
-            taken = re.fullmatch(rf'{re.escape(target)}受到(\d+)点电池(?:电击)?伤害（H=(.+)）', last)
-            if taken:
-                self.log[-1] = f'{owner}的电池反伤{target}：{damage}电伤（H={taken.group(2)}）'
-                return True
-
-        m = re.fullmatch(r'(.+)闪避了攻击！?', text)
-        if m:
-            responder = m.group(1)
-            if re.fullmatch(rf'{re.escape(responder)}使用泡泡进行反制！?', last_clean):
-                self.log[-1] = f'{responder}使用泡泡，闪避了攻击'
-                return True
-
-        if text == '精准牌被闪避反制，伤害减半！':
-            m = re.fullmatch(r'(.+)使用泡泡进行反制！?', last_clean)
-            if m:
-                self.log[-1] = f'{m.group(1)}使用泡泡，精准攻击伤害减半'
-                return True
-        m = re.fullmatch(r'(.+)的精准牌被闪避反制，伤害减半！?', text)
-        if m:
-            bubble = re.fullmatch(r'(.+)使用泡泡进行反制！?', last_clean)
-            if bubble:
-                self.log[-1] = f'{bubble.group(1)}使用泡泡，{m.group(1)}的精准攻击伤害减半'
-                return True
-
-        m = re.fullmatch(r'(.+)装备了(.+)', text)
-        if m:
-            owner, card_name = m.group(1), m.group(2)
-            simple_use = re.fullmatch(r'(.+)使用了(.+)', last)
-            if simple_use and self._clean_log_card_name(simple_use.group(2)) == card_name:
-                actor = simple_use.group(1)
-                self.log[-1] = (
-                    f'{actor}使用并装备了{card_name}'
-                    if actor == owner
-                    else f'{actor}使用并给{owner}装备了{card_name}'
-                )
-                return True
-            combined_use = re.fullmatch(rf'(.+)使用{re.escape(card_name)}，(.+)', last)
-            if combined_use:
-                actor, detail = combined_use.group(1), combined_use.group(2)
-                self.log[-1] = (
-                    f'{actor}使用并装备了{card_name}，{detail}'
-                    if actor == owner
-                    else f'{actor}使用并给{owner}装备了{card_name}，{detail}'
-                )
-                return True
-            combined_equipped = re.fullmatch(rf'(.+)使用并装备了{re.escape(card_name)}，(.+)', last)
-            if combined_equipped and combined_equipped.group(1) == owner:
-                detail = combined_equipped.group(2)
-                self.log[-1] = f'{owner}使用并装备了{card_name}，{detail}'
-                return True
-            marker = f'使用{card_name}，'
-            if last.startswith(f'{owner}{marker}'):
-                detail = last[len(owner + marker):]
-                self.log[-1] = f'{owner}使用并装备了{card_name}，{detail}'
-                return True
-
-        if self._merge_chinese_use_equipment(text, last):
-            return True
-        if self._merge_chinese_use_destination(text, last):
-            return True
-        if self._merge_simple_use_detail(text, last):
-            return True
-        if self._merge_legacy_use_damage_log(text, last):
-            return True
-        if self._merge_damage_taken_log(text, last):
-            return True
-        return self._merge_counted_log(text, last)
-
-    def _parse_plain_use_count_log(self, text: str):
-        m = re.fullmatch(r'(.+)使用了?([^，]+?)(?:\s*×(\d+))?', text)
-        if not m:
-            return None
-        return {
-            'actor': m.group(1),
-            'card': self._clean_log_card_name(m.group(2)),
-            'card_raw': m.group(2),
-            'count': int(m.group(3) or 1),
-        }
-
-    def _format_plain_use_count_log(self, actor: str, card: str, count: int) -> str:
-        return f'{actor}使用了{card}' + (f'×{count}' if int(count or 1) > 1 else '')
+        return _battle_log.merge_log_text(self, text)
 
     def _strip_card_log_markers(self, text: str) -> str:
-        return re.sub(r'\u2063CARD:[A-Za-z0-9_-]+\u2063', '', str(text or ''))
+        return _battle_log.strip_card_log_markers(text)
 
     def _clean_log_card_name(self, text: str) -> str:
         return self._strip_card_log_markers(text).strip()
 
-    def _parse_post_use_detail_count_log(self, text: str):
-        patterns = [
-            r'(.+)的唯一牌(.+?)多余副本被放逐(?: ×(\d+))?',
-            r'(.+)的(.+?)(因回转回到手中|立即回到手中|因虚无被放逐|因队伍独一被放逐|因漂浮洗入抽牌堆|被放逐|移入弃牌堆)(?: ×(\d+))?',
-            r'(.+?)(被放逐|移入弃牌堆)(?: ×(\d+))?',
-            r'(.+)放逐了(.+?)(?: ×(\d+))?',
-        ]
-        m = re.fullmatch(patterns[0], text)
-        if m:
-            return {
-                'actor': m.group(1),
-                'card': m.group(2),
-                'action': '唯一牌多余副本被放逐',
-                'count': int(m.group(3) or 1),
-            }
-        m = re.fullmatch(patterns[1], text)
-        if m:
-            return {
-                'actor': m.group(1),
-                'card': m.group(2),
-                'action': m.group(3),
-                'count': int(m.group(4) or 1),
-            }
-        m = re.fullmatch(patterns[2], text)
-        if m:
-            return {
-                'actor': '',
-                'card': m.group(1),
-                'action': m.group(2),
-                'count': int(m.group(3) or 1),
-            }
-        m = re.fullmatch(patterns[3], text)
-        if m:
-            return {
-                'actor': m.group(1),
-                'card': m.group(2),
-                'action': '放逐了',
-                'count': int(m.group(3) or 1),
-            }
-        return None
-
-    def _format_post_use_detail_count_log(self, detail) -> str:
-        actor = detail.get('actor') or ''
-        card = detail.get('card') or ''
-        action = detail.get('action') or ''
-        count = int(detail.get('count') or 1)
-        if action == '唯一牌多余副本被放逐':
-            text = f'{actor}的唯一牌{card}多余副本被放逐'
-            return text + (f' ×{count}' if count > 1 else '')
-        if action == '放逐了':
-            text = f'{actor}放逐了{card}'
-            return text + (f' ×{count}' if count > 1 else '')
-        prefix = f'{actor}的' if actor else ''
-        return f'{prefix}{card}{action}' + (f' ×{count}' if count > 1 else '')
-
-    def _merge_post_use_detail(self, text: str, last: str) -> bool:
-        current = self._parse_post_use_detail_count_log(text)
-        previous = self._parse_post_use_detail_count_log(last)
-        if not current or not previous:
-            return False
-        same_actor = (not current['actor'] or not previous['actor'] or current['actor'] == previous['actor'])
-        if not same_actor or current['card'] != previous['card'] or current['action'] != previous['action']:
-            return False
-        previous['actor'] = previous['actor'] or current['actor']
-        previous['count'] += current['count']
-        self.log[-1] = self._format_post_use_detail_count_log(previous)
-        return True
-
-    def _merge_repeated_use_before_damage(self, text: str) -> bool:
-        current = self._parse_plain_use_count_log(text)
-        if not current:
-            return False
-        if len(self.log) >= 1:
-            last_use = self._parse_plain_use_count_log(self.log[-1])
-            if last_use and last_use['actor'] == current['actor'] and last_use['card'] == current['card']:
-                count = last_use['count'] + current['count']
-                self.log[-1] = f"{current['actor']}使用了{last_use.get('card_raw') or current.get('card_raw') or current['card']}×{count}"
-                return True
-        return False
-
     def _normalize_damage_log_text(self, text: str) -> str:
-        parsed = self._parse_damage_taken_log(text)
-        if not parsed:
-            return text
-        return (
-            f"{parsed['prefix']}{parsed['target']}受到"
-            f"{self._format_damage_units(parsed['units'])}"
-            f"（H={'→'.join(parsed['hp_chain'])}）"
+        return _damage_log.normalize_damage_log_text(
+            text,
+            parse_damage=self._parse_damage_taken_log,
+            format_units=self._format_damage_units,
         )
 
     def _parse_damage_taken_log(self, text: str):
-        m = re.fullmatch(r'(.+)受到(\d+(?:\+\d+)*)点伤害[（(]H=([^）)]+)[）)]', text)
-        if m:
-            before, raw_damage, hp_text = m.group(1), m.group(2), m.group(3)
-            parts = [int(p) for p in raw_damage.split('+')]
-            unit_expr = self._format_damage_parts(parts)
-        else:
-            m = re.fullmatch(r'(.+)受到(\d+)D(?:×(\d+))?(?:×(\d+))?[（(]H=([^）)]+)[）)]', text)
-            if m:
-                before = m.group(1)
-                raw_damage = m.group(2)
-                inner_times = max(1, int(m.group(3) or 1))
-                outer_times = max(1, int(m.group(4) or 1))
-                hp_text = m.group(5)
-                parts = [int(raw_damage)] * inner_times
-                unit_expr = f'{raw_damage}D' + (f'×{inner_times}' if inner_times > 1 else '')
-                if outer_times > 1:
-                    return self._build_damage_parse_result(before, hp_text, [
-                        {'expr': unit_expr, 'parts': parts[:]} for _ in range(outer_times)
-                    ])
-            else:
-                m = re.fullmatch(r'(.+)受到[（(](\d+(?:\+\d+)*)[）)]D[（(]H=([^）)]+)[）)]', text)
-                if not m:
-                    return None
-                before, raw_damage, hp_text = m.group(1), m.group(2), m.group(3)
-                parts = [int(p) for p in raw_damage.split('+')]
-                unit_expr = self._format_damage_parts(parts)
-        return self._build_damage_parse_result(before, hp_text, [{'expr': unit_expr, 'parts': parts}])
+        return _damage_log.parse_damage_taken_log(
+            text,
+            format_parts=self._format_damage_parts,
+            build_result=self._build_damage_parse_result,
+        )
 
     def _build_damage_parse_result(self, before: str, hp_text: str, units):
-        comma_idx = before.rfind('，')
-        prefix = before[:comma_idx + 1] if comma_idx >= 0 else ''
-        target = before[comma_idx + 1:] if comma_idx >= 0 else before
-        hp_chain = [part for part in hp_text.split('→') if part != '']
-        if len(hp_chain) >= 2:
-            start_hp, end_hp = hp_chain[0], hp_chain[-1]
-        else:
-            end_hp = hp_text
-            try:
-                total = sum(sum(int(p) for p in unit.get('parts', [])) for unit in units)
-                start_hp = str(int(end_hp) + total)
-                hp_chain = [start_hp, end_hp]
-            except Exception:
-                start_hp = ''
-                hp_chain = [end_hp] if end_hp else []
-        return {
-            'prefix': prefix,
-            'target': target,
-            'parts': [p for unit in units for p in unit.get('parts', [])],
-            'units': units,
-            'start_hp': start_hp,
-            'end_hp': end_hp,
-            'hp_chain': hp_chain,
-        }
+        return _damage_log.build_damage_parse_result(before, hp_text, units)
 
     def _format_damage_parts(self, parts) -> str:
-        values = [int(p) for p in (parts or [])]
-        if not values:
-            return '0D'
-        if len(values) == 1:
-            return f'{values[0]}D'
-        if all(v == values[0] for v in values):
-            return f'{values[0]}D×{len(values)}'
-        return f"({'+'.join(str(v) for v in values)})D"
+        return _damage_log.format_damage_parts(parts)
 
     def _format_damage_units(self, units) -> str:
-        clean_units = [
-            {
-                'expr': str(unit.get('expr') or self._format_damage_parts(unit.get('parts', []))),
-                'parts': [int(p) for p in unit.get('parts', [])],
-            }
-            for unit in (units or [])
-        ]
-        if not clean_units:
-            return '0D'
-        expressions = [unit['expr'] for unit in clean_units]
-        if len(set(expressions)) == 1:
-            expr = expressions[0]
-            return expr if len(expressions) == 1 else f'{expr}×{len(expressions)}'
-        flat_parts = [p for unit in clean_units for p in unit['parts']]
-        return self._format_damage_parts(flat_parts)
-
-    def _parse_chinese_use_log(self, text: str):
-        m = re.fullmatch(r'(.+)使用(?!并)(?:了)?([^，！!:：]+)(?:，(.+))?', text)
-        if not m:
-            return None
-        return {
-            'actor': m.group(1),
-            'card': self._clean_log_card_name(m.group(2)),
-            'card_raw': m.group(2),
-            'detail': m.group(3) or '',
-        }
-
-    def _merge_chinese_use_equipment(self, text: str, last: str) -> bool:
-        m = re.fullmatch(r'(.+)装备了(.+)', text)
-        if not m:
-            return False
-        owner, card_name = m.group(1), m.group(2)
-        used = self._parse_chinese_use_log(last)
-        if not used or used['card'] != card_name:
-            return False
-        actor = used['actor']
-        card_raw = used.get('card_raw') or card_name
-        detail = f'，{used["detail"]}' if used['detail'] else ''
-        if actor == owner:
-            self.log[-1] = f'{actor}使用并装备了{card_raw}{detail}'
-        else:
-            self.log[-1] = f'{actor}使用并给{owner}装备了{card_raw}{detail}'
-        return True
-
-    def _merge_chinese_use_destination(self, text: str, last: str) -> bool:
-        used = self._parse_chinese_use_log(last)
-        if not used:
-            return False
-        actor = used['actor']
-        card_name = used['card']
-        escaped_actor = re.escape(actor)
-        escaped_card = re.escape(card_name)
-        destination = None
-        if re.fullmatch(rf'{escaped_actor}的{escaped_card}被放逐', text) or re.fullmatch(rf'{escaped_card}被放逐', text):
-            destination = f'{card_name}被放逐'
-        elif re.fullmatch(rf'{escaped_actor}的{escaped_card}移入弃牌堆', text) or re.fullmatch(rf'{escaped_card}移入弃牌堆', text):
-            destination = f'{card_name}移入弃牌堆'
-        elif re.fullmatch(rf'{escaped_actor}的{escaped_card}被魔法泡泡反制，失效！?', text):
-            destination = f'{card_name}被魔法泡泡反制，失效'
-        if not destination:
-            return False
-        self.log[-1] = f'{last}，{destination}'
-        return True
-
-    def _merge_damage_taken_log(self, text: str, last: str) -> bool:
-        current = self._parse_damage_taken_log(text)
-        previous = self._parse_damage_taken_log(last)
-        if current and not previous and self._parse_post_use_detail_count_log(last) and len(self.log) >= 2:
-            previous = self._parse_damage_taken_log(self.log[-2])
-            if previous and self._merge_damage_taken_log_at_index(-2, previous, current):
-                return True
-        if not current or not previous:
-            return False
-        return self._merge_damage_taken_log_at_index(-1, previous, current)
-
-    def _merge_damage_taken_log_at_index(self, index: int, previous: dict, current: dict) -> bool:
-        if current['target'] != previous['target']:
-            return False
-        start_hp = previous['start_hp']
-        if not start_hp:
-            return False
-        hp_chain = previous.get('hp_chain') or [previous['start_hp'], previous['end_hp']]
-        current_chain = current.get('hp_chain') or [current['start_hp'], current['end_hp']]
-        if hp_chain and current_chain and hp_chain[-1] == current_chain[0]:
-            hp_chain = hp_chain + current_chain[1:]
-        else:
-            hp_chain = hp_chain + [current['end_hp']]
-        units = (previous.get('units') or [{'expr': self._format_damage_parts(previous['parts']), 'parts': previous['parts']}]) + (
-            current.get('units') or [{'expr': self._format_damage_parts(current['parts']), 'parts': current['parts']}]
-        )
-        self.log[index] = (
-            f"{previous['prefix']}{previous['target']}受到"
-            f"{self._format_damage_units(units)}"
-            f"（H={'→'.join(hp_chain)}）"
-        )
-        return True
-
-    def _merge_legacy_use_damage_log(self, text: str, last: str) -> bool:
-        if not self._parse_damage_taken_log(text):
-            return False
-        m = re.fullmatch(r'(.+)使用(.+)！(?:对.+)?造成.+伤害', last)
-        if not m:
-            return False
-        self.log[-1] = f'{m.group(1)}使用{m.group(2)}，{text}'
-        return True
-
-    def _merge_simple_use_detail(self, text: str, last: str) -> bool:
-        m = re.fullmatch(r'(.+)使用了(.+)', last)
-        if not m:
-            return False
-        actor, card_name = m.group(1), m.group(2)
-        detail = ''
-        no_heal = bool(re.fullmatch(r'.+未回复生命', text))
-        if text.startswith(actor):
-            detail = text[len(actor):]
-        allowed_starts = (
-            '对', '回复', '获得', '抽', '+', '聚变', '裂变', '血量',
-            '无法', '仅可', '消耗', '每回合', '丢弃', '窥探',
-            '查看', '摧毁', '从',
-        )
-        if not detail.startswith(allowed_starts):
-            if self._parse_damage_taken_log(text):
-                return False
-            result_patterns = (
-                r'.+回复\d+[HE]',
-                r'.+获得\d+(E|M|护甲|闪避)',
-                r'.+\+\d+(中毒|灼烧|淬毒|易伤)',
-                r'.+抽\d+张牌',
-                r'.+消耗\d+[EM]',
-                r'.+每回合.+[+-]\d+',
-                r'.+未回复生命',
-            )
-            if not any(re.fullmatch(pattern, text) for pattern in result_patterns):
-                return False
-            detail = text
-        connector = '，但' if no_heal else '，'
-        self.log[-1] = f'{actor}使用{card_name}{connector}{detail}'
-        return True
-
-    def _merge_counted_log(self, text: str, last: str) -> bool:
-        counted_patterns = [
-            (r'^(.+)抽(\d+)张牌$', lambda g, total: f'{g[0]}抽{total}张牌'),
-            (r'^(.+)抽(\d+)张至手牌满$', lambda g, total: f'{g[0]}抽{total}张至手牌满'),
-            (r'^(.+)补充(\d+)张(.+)牌$', lambda g, total: f'{g[0]}补充{total}张{g[2]}牌'),
-            (r'^(.+)获得(\d+)(E|M|护甲|闪避)$', lambda g, total: f'{g[0]}获得{total}{g[2]}'),
-            (r'^(.+)回复(\d+)(E|H)$', lambda g, total: f'{g[0]}回复{total}{g[2]}'),
-            (r'^(.+)\+(\d+)(中毒|灼烧|淬毒|易伤)$', lambda g, total: f'{g[0]}+{total}{g[2]}'),
-        ]
-        for pattern, formatter in counted_patterns:
-            current = re.fullmatch(pattern, text)
-            previous = re.fullmatch(pattern, last)
-            if not current or not previous:
-                continue
-            current_groups = current.groups()
-            previous_groups = previous.groups()
-            if current_groups[0] != previous_groups[0] or current_groups[2:] != previous_groups[2:]:
-                continue
-            total = int(previous_groups[1]) + int(current_groups[1])
-            self.log[-1] = formatter(current_groups, total)
-            return True
-        return False
-
-    def _parse_use_for_action_block(self, text: str):
-        m = re.fullmatch(r'(.+)使用了([^，]+?)(?:\s*×(\d+))?', text)
-        if not m:
-            return None
-        return {'actor': m.group(1), 'card': self._clean_log_card_name(m.group(2)), 'count': int(m.group(3) or 1)}
-
-    def _parse_gain_for_action_block(self, text: str):
-        m = re.fullmatch(r'(.+)获得(\d+)(E|M|护甲|闪避)(?: ×(\d+))?', text)
-        if not m:
-            return None
-        return {
-            'target': m.group(1),
-            'amount': int(m.group(2)),
-            'kind': m.group(3),
-            'count': int(m.group(4) or 1),
-        }
-
-    def _format_use_action_block(self, uses) -> str:
-        actor = uses[0]['actor']
-        parts = []
-        for use in uses:
-            card = use['card']
-            count = int(use.get('count') or 1)
-            parts.append(f'{card}×{count}' if count > 1 else card)
-        return f"{actor}使用了{'、'.join(parts)}"
-
-    def _format_gain_action_block(self, gain) -> str:
-        count = int(gain.get('count') or 1)
-        text = f"{gain['target']}获得{gain['amount']}{gain.get('resource') or gain.get('kind')}"
-        return text + (f' ×{count}' if count > 1 else '')
-
-    def _parse_repeatable_effect_log(self, text: str):
-        if not text:
-            return None
-        if self._parse_use_for_action_block(text) or self._parse_damage_taken_log(text):
-            return None
-        if self._parse_post_use_detail_count_log(text):
-            return None
-        m = re.fullmatch(r'(.+?)(?:\s*×(\d+))?', text)
-        if not m:
-            return None
-        base = m.group(1).strip()
-        if not base:
-            return None
-        if re.fullmatch(r'.+使用了?.+', base):
-            return None
-        return {'base': base, 'count': int(m.group(2) or 1)}
-
-    def _format_repeatable_effect_log(self, effect) -> str:
-        count = int(effect.get('count') or 1)
-        text = str(effect.get('base') or '')
-        return text + (f' ×{count}' if count > 1 else '')
-
-    def _parse_log_block_item(self, text: str):
-        use = self._parse_use_for_action_block(text)
-        if use:
-            return {'kind': 'use', **use}
-        damage = self._parse_damage_taken_log(text)
-        if damage:
-            return {'kind': 'damage', **damage}
-        gain = self._parse_gain_for_action_block(text)
-        if gain:
-            return {
-                'kind': 'gain',
-                'target': gain.get('target'),
-                'amount': gain.get('amount'),
-                'resource': gain.get('kind'),
-                'count': gain.get('count', 1),
-            }
-        post = self._parse_post_use_detail_count_log(text)
-        if post:
-            return {'kind': 'post', **post}
-        repeat = self._parse_repeatable_effect_log(text)
-        if repeat:
-            return {'kind': 'repeat', **repeat}
-        return None
-
-    def _are_log_block_items_compatible(self, previous: dict, current: dict) -> bool:
-        if not previous or not current or previous.get('kind') != current.get('kind'):
-            return False
-        kind = previous.get('kind')
-        if kind == 'use':
-            return previous.get('actor') == current.get('actor') and previous.get('card') == current.get('card')
-        if kind == 'damage':
-            return previous.get('prefix') == current.get('prefix') and previous.get('target') == current.get('target')
-        if kind == 'gain':
-            return (
-                previous.get('target') == current.get('target')
-                and previous.get('amount') == current.get('amount')
-                and previous.get('resource') == current.get('resource')
-            )
-        if kind == 'post':
-            same_actor = (
-                not previous.get('actor')
-                or not current.get('actor')
-                or previous.get('actor') == current.get('actor')
-            )
-            return same_actor and previous.get('card') == current.get('card') and previous.get('action') == current.get('action')
-        if kind == 'repeat':
-            return previous.get('base') == current.get('base')
-        return False
-
-    def _merge_log_block_items(self, previous: dict, current: dict) -> dict:
-        kind = previous.get('kind')
-        merged = dict(previous)
-        if kind in ('use', 'gain', 'post', 'repeat'):
-            merged['count'] = int(previous.get('count') or 1) + int(current.get('count') or 1)
-            if kind == 'post' and not merged.get('actor'):
-                merged['actor'] = current.get('actor') or ''
-            return merged
-        if kind == 'damage':
-            hp_chain = list(previous.get('hp_chain') or [previous.get('start_hp'), previous.get('end_hp')])
-            hp_chain = [part for part in hp_chain if part not in (None, '')]
-            current_chain = list(current.get('hp_chain') or [current.get('start_hp'), current.get('end_hp')])
-            current_chain = [part for part in current_chain if part not in (None, '')]
-            if not hp_chain:
-                hp_chain = current_chain
-            elif current_chain:
-                hp_chain.extend(current_chain[1:] if hp_chain[-1] == current_chain[0] else current_chain)
-            units = (previous.get('units') or [{'expr': self._format_damage_parts(previous.get('parts', [])), 'parts': previous.get('parts', [])}])
-            units += (current.get('units') or [{'expr': self._format_damage_parts(current.get('parts', [])), 'parts': current.get('parts', [])}])
-            merged['units'] = units
-            merged['parts'] = [p for unit in units for p in unit.get('parts', [])]
-            merged['hp_chain'] = hp_chain
-            if hp_chain:
-                merged['start_hp'] = hp_chain[0]
-                merged['end_hp'] = hp_chain[-1]
-            return merged
-        return merged
-
-    def _format_log_block_item(self, item: dict) -> str:
-        kind = item.get('kind')
-        if kind == 'use':
-            return self._format_plain_use_count_log(item.get('actor') or '', item.get('card') or '', int(item.get('count') or 1))
-        if kind == 'damage':
-            return (
-                f"{item.get('prefix') or ''}{item.get('target') or ''}受到"
-                f"{self._format_damage_units(item.get('units') or [])}"
-                f"（H={'→'.join(item.get('hp_chain') or [])}）"
-            )
-        if kind == 'gain':
-            return self._format_gain_action_block(item)
-        if kind == 'post':
-            return self._format_post_use_detail_count_log(item)
-        if kind == 'repeat':
-            return self._format_repeatable_effect_log(item)
-        return ''
-
-    def _compact_recent_repeated_generic_block(self) -> bool:
-        if len(self.log) < 4:
-            return False
-        floor = int(getattr(self, '_log_compaction_floor', 0) or 0)
-        end = len(self.log)
-        use_indices = [
-            idx for idx in range(floor, end)
-            if self._parse_use_for_action_block(self.log[idx])
-        ]
-        if len(use_indices) < 2:
-            return False
-        last_start = use_indices[-1]
-        prev_start = use_indices[-2]
-        block_len = end - last_start
-        if block_len < 2 or prev_start + block_len != last_start:
-            return False
-        prev_items = [self._parse_log_block_item(self.log[idx]) for idx in range(prev_start, last_start)]
-        curr_items = [self._parse_log_block_item(self.log[idx]) for idx in range(last_start, end)]
-        if any(item is None for item in prev_items + curr_items):
-            return False
-        for prev_item, curr_item in zip(prev_items, curr_items):
-            if not self._are_log_block_items_compatible(prev_item, curr_item):
-                return False
-        merged_items = [
-            self._merge_log_block_items(prev_item, curr_item)
-            for prev_item, curr_item in zip(prev_items, curr_items)
-        ]
-        formatted = [self._format_log_block_item(item) for item in merged_items]
-        if not all(formatted):
-            return False
-        self.log[prev_start:end] = formatted
-        return True
-
-    def _compact_recent_repeated_use_effect_block(self) -> bool:
-        """Compact repeated two-line blocks: use card + identical non-damage effect line."""
-        if len(self.log) < 4:
-            return False
-        floor = int(getattr(self, '_log_compaction_floor', 0) or 0)
-        end = len(self.log)
-        pairs = []
-        idx = end - 2
-        while idx >= floor and len(pairs) < 12:
-            use = self._parse_use_for_action_block(self.log[idx])
-            effect = self._parse_repeatable_effect_log(self.log[idx + 1]) if idx + 1 < end else None
-            if not use or not effect:
-                break
-            pairs.append((idx, use, effect))
-            idx -= 2
-        if len(pairs) < 2:
-            return False
-        pairs.reverse()
-        actor = pairs[0][1]['actor']
-        card = pairs[0][1]['card']
-        effect_base = pairs[0][2]['base']
-        compatible = []
-        for pair in pairs:
-            _, use, effect = pair
-            if use['actor'] != actor or use['card'] != card or effect['base'] != effect_base:
-                break
-            compatible.append(pair)
-        if len(compatible) < 2:
-            return False
-        start = compatible[0][0]
-        if compatible[-1][0] + 2 != end:
-            return False
-        total_use = sum(int(use.get('count') or 1) for _, use, _ in compatible)
-        total_effect = sum(int(effect.get('count') or 1) for _, _, effect in compatible)
-        self.log[start:end] = [
-            f'{actor}使用了{card}' + (f' ×{total_use}' if total_use > 1 else ''),
-            self._format_repeatable_effect_log({'base': effect_base, 'count': total_effect}),
-        ]
-        return True
-
-    def _compact_recent_repeated_effect_pair_block(self) -> bool:
-        """Compact repeated effect pairs after one card use.
-
-        Magic Coral, for example, emits damage + identical skip-turn text for
-        each petal.  There is only one use line, so the normal repeated-use
-        compactor cannot see it.  This keeps the timeline intact while merging
-        the repeated tail into: damage×N / effect ×N.
-        """
-        if len(self.log) < 4:
-            return False
-        floor = int(getattr(self, '_log_compaction_floor', 0) or 0)
-        end = len(self.log)
-        if end - 4 < floor:
-            return False
-        prev_first = self._parse_log_block_item(self.log[end - 4])
-        prev_second = self._parse_log_block_item(self.log[end - 3])
-        curr_first = self._parse_log_block_item(self.log[end - 2])
-        curr_second = self._parse_log_block_item(self.log[end - 1])
-        if not all([prev_first, prev_second, curr_first, curr_second]):
-            return False
-        if prev_first.get('kind') == 'use' or curr_first.get('kind') == 'use':
-            return False
-        if not self._are_log_block_items_compatible(prev_first, curr_first):
-            return False
-        if not self._are_log_block_items_compatible(prev_second, curr_second):
-            return False
-        merged_first = self._merge_log_block_items(prev_first, curr_first)
-        merged_second = self._merge_log_block_items(prev_second, curr_second)
-        formatted = [
-            self._format_log_block_item(merged_first),
-            self._format_log_block_item(merged_second),
-        ]
-        if not all(formatted):
-            return False
-        self.log[end - 4:end] = formatted
-        return True
+        return _damage_log.format_damage_units(units, format_parts=self._format_damage_parts)
 
     def _compact_recent_repeated_action_block(self):
-        """Compact repeated card-use blocks even when identical side-effect lines sit between them.
-
-        Example:
-          A使用了骨头 / B受到12D / B获得1M repeated
-        becomes:
-          A使用了骨头×2 / B受到12D×2 / B获得1M ×2
-        """
-        if self._compact_recent_repeated_generic_block():
-            return
-        if self._compact_recent_repeated_use_effect_block():
-            return
-        if self._compact_recent_repeated_effect_pair_block():
-            return
-        if len(self.log) < 6:
-            return
-        floor = int(getattr(self, '_log_compaction_floor', 0) or 0)
-        end = len(self.log)
-        triples = []
-        idx = end - 3
-        while idx >= floor and len(triples) < 8:
-            use = self._parse_use_for_action_block(self.log[idx])
-            damage = self._parse_damage_taken_log(self.log[idx + 1]) if idx + 1 < end else None
-            gain = self._parse_gain_for_action_block(self.log[idx + 2]) if idx + 2 < end else None
-            if not use or not damage or not gain:
-                break
-            triples.append((idx, use, damage, gain))
-            idx -= 3
-        if len(triples) < 2:
-            return
-        triples.reverse()
-        actor = triples[0][1]['actor']
-        damage_target = triples[0][2]['target']
-        damage_prefix = triples[0][2]['prefix']
-        gain_target = triples[0][3]['target']
-        gain_amount = triples[0][3]['amount']
-        gain_kind = triples[0][3]['kind']
-        compatible = []
-        for triple in triples:
-            _, use, damage, gain = triple
-            if use['actor'] != actor:
-                break
-            if damage['target'] != damage_target or damage['prefix'] != damage_prefix:
-                break
-            if gain['target'] != gain_target or gain['amount'] != gain_amount or gain['kind'] != gain_kind:
-                break
-            hp_chain = damage.get('hp_chain') or []
-            if compatible:
-                prev_hp = compatible[-1][2].get('hp_chain') or []
-                if prev_hp and hp_chain and prev_hp[-1] != hp_chain[0]:
-                    break
-            compatible.append(triple)
-        if len(compatible) < 2:
-            return
-        start = compatible[0][0]
-        if compatible[-1][0] + 3 != end:
-            return
-        uses = []
-        for _, use, _, _ in compatible:
-            if uses and uses[-1]['card'] == use['card']:
-                uses[-1]['count'] += int(use.get('count') or 1)
-            else:
-                uses.append(dict(use))
-        units = []
-        hp_chain = []
-        for _, _, damage, _ in compatible:
-            units.extend(damage.get('units') or [{'expr': self._format_damage_parts(damage['parts']), 'parts': damage['parts']}])
-            chain = damage.get('hp_chain') or [damage.get('start_hp'), damage.get('end_hp')]
-            chain = [part for part in chain if part not in (None, '')]
-            if not hp_chain:
-                hp_chain = chain
-            elif chain:
-                hp_chain.extend(chain[1:] if hp_chain[-1] == chain[0] else chain)
-        merged_gain = dict(compatible[0][3])
-        merged_gain['count'] = sum(int(gain.get('count') or 1) for _, _, _, gain in compatible)
-        damage_line = (
-            f"{damage_prefix}{damage_target}受到"
-            f"{self._format_damage_units(units)}"
-            f"（H={'→'.join(hp_chain)}）"
-        )
-        self.log[start:end] = [
-            self._format_use_action_block(uses),
-            damage_line,
-            self._format_gain_action_block(merged_gain),
-        ]
+        return _battle_log.compact_recent_repeated_action_block(self)
 
     def _bind_player_callbacks(self):
         for ps in getattr(self, 'players', []):
@@ -5037,7 +3437,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 'target_id': player_id,
                 'zone': 'hand',
             })
-        from formal_logic_runtime import on_card_enter_hand as formal_logic_card_enter_hand
+        from gtn.rules.formal_logic_runtime import on_card_enter_hand as formal_logic_card_enter_hand
         formal_logic_card_enter_hand(self, player_id, card)
 
     def _ocean_spikeball_should_boost(self, player_id: int, card: Optional[CardInstance]) -> bool:
@@ -5358,7 +3758,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         draft_index = len(self.draft_picks[player_id])
         card_type = self.draft_type_order[draft_index]
-        from formal_logic_runtime import boosted_draft_pool
+        from gtn.rules.formal_logic_runtime import boosted_draft_pool
         player_pool = boosted_draft_pool(self, player_id, self.draft_pool)
         unique_owned = self._draft_unique_def_ids_for_player(player_id)
         options = generate_draft_options(
@@ -5432,7 +3832,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         old_ids = [c.def_id for c in self.draft_options[player_id]]
         self.draft_rerolls[player_id] -= 1
         card_type = self.draft_type_order[len(self.draft_picks[player_id])]
-        from formal_logic_runtime import boosted_draft_pool
+        from gtn.rules.formal_logic_runtime import boosted_draft_pool
         player_pool = boosted_draft_pool(self, player_id, self.draft_pool)
         options = generate_draft_options(
             player_pool,
@@ -6553,7 +4953,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _start_player_turn(self, player_id: int):
         self._ensure_turn_boundary()
         self.current_player = player_id
-        from formal_logic_runtime import maybe_prompt_great_mathematician
+        from gtn.rules.formal_logic_runtime import maybe_prompt_great_mathematician
         if maybe_prompt_great_mathematician(self, player_id):
             return
         self._reset_achievement_turn_stats(player_id)
@@ -8458,7 +6858,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             fallback_reason = self._builtin_play_requirement_failure(player_id, card)
             if fallback_reason:
                 return False, fallback_reason
-        from formal_logic_runtime import can_play_formal_card
+        from gtn.rules.formal_logic_runtime import can_play_formal_card
         formal_allowed, formal_reason = can_play_formal_card(self, player_id, card)
         if not formal_allowed:
             return False, formal_reason
@@ -10438,91 +8838,13 @@ class GameEngine(reality_events.RealityEngineMixin):
             counter_removed = responder.remove_hand_card(card_instance_id)
             if counter_removed is None:
                 return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
-            # Generic response bookkeeping: every card that gets countered can
-            # read the state back through the ``play_was_countered`` op; card
-            # data decides whether that changes its effect.
-            card._play_was_countered_this_play = True
-            self.log_msg(f"{self.pn(responder_id)}使用{counter_removed.name_cn}{self._card_log_marker(counter_removed)}进行反制！")
-            self._note_achievement_counter_success(responder_id)
-            self._dispatch_own_card_countered(player_id, responder_id, card)
-            from engine_runtime_support import (response_resolution_declaration,
-                                                run_response_after_resolution)
-            resolution = response_resolution_declaration(counter_removed)
-            clamped_props = [
-                str(prop) for prop in (resolution.get('clamp_responder_props') or [])
-                if isinstance(prop, str)
-            ]
-            responder_prop_snapshot = {
-                prop: int(getattr(responder, prop, 0) or 0) for prop in clamped_props
-            }
-            self._game_over_defer_depth += 1
-            try:
-                self._prepare_ocean_charge_for_play(counter_removed)
-                self._atomic_charge_self_damage(
-                    responder_id,
-                    counter_removed,
-                    {},
-                    '',
-                    None,
-                    {'target_id': responder_id},
-                )
-                self._execute_counter_effect(responder_id, counter_removed, card, player_id, pending_damage_prediction)
-                is_precision = pending.get('is_precision', False)
-                if resolution.get('halve_precision'):
-                    # 黄瓜修复（设计 9.22）：减半/无效分支补跑 after_resolution。
-                    # 反制授予的闪避在被反制牌结算期间生效（设计：泡泡挡下它所
-                    # 反制的那张攻击、消耗该层闪避；精准牌只减半），结算后由
-                    # clamp_responder_props 夹回。
-                    if self._is_status_immune(responder_id):
-                        result = self._execute_card_effect(player_id, card, choice)
-                        run_response_after_resolution(
-                            self, responder_id, counter_removed, card,
-                            resolution.get('after_resolution'),
-                        )
-                        self._counter_card_after_resolution(responder_id, counter_removed)
-                        return self._after_response_result(player_id, result)
-                    if is_precision:
-                        self._execute_card_effect_half_damage(
-                            player_id, card, choice, dodge_target_id=responder_id
-                        )
-                        self._clamp_response_props(responder_id, responder_prop_snapshot)
-                        run_response_after_resolution(
-                            self, responder_id, counter_removed, card,
-                            resolution.get('after_resolution'),
-                        )
-                        self._counter_card_after_resolution(responder_id, counter_removed)
-                        return self._after_response_result(player_id, {'success': True, 'countered': True, 'precision_halved': True, 'card': card.to_dict()})
-                    # 非精准：被反制的牌照常走完整结算管线（修复 2026-10-12：此前
-                    # 这段在 return 之后是死代码——被反制的牌效果不结算、也从不进
-                    # 弃牌堆，凭空消失）；伤害被反制时已获得的闪避挡下。
-                    self._execute_card_effect(player_id, card, choice)
-                    self._clamp_response_props(responder_id, responder_prop_snapshot)
-                    run_response_after_resolution(
-                        self, responder_id, counter_removed, card,
-                        resolution.get('after_resolution'),
-                    )
-                    self._counter_card_after_resolution(responder_id, counter_removed)
-                    return self._after_response_result(player_id, {'success': True, 'countered': True, 'card': card.to_dict()})
-                if resolution.get('negate_bloom'):
-                    self.negated_card = True
-                if resolution.get('suppress_responder_untargetable'):
-                    old_untargetable = max(0, int(getattr(responder, 'untargetable', 0) or 0))
-                    responder.untargetable = 0
-                    try:
-                        result = self._execute_card_effect(player_id, card, choice)
-                    finally:
-                        responder.untargetable = old_untargetable
-                else:
-                    result = self._execute_card_effect(player_id, card, choice)
-                run_response_after_resolution(
-                    self, responder_id, counter_removed, card,
-                    resolution.get('after_resolution'),
-                )
-                self._counter_card_after_resolution(responder_id, counter_removed)
-                return self._after_response_result(player_id, result)
-            finally:
-                self._game_over_defer_depth -= 1
-                self._check_game_over()
+            return resolve_accepted_counter(
+                self,
+                player_id=player_id, responder_id=responder_id, responder=responder,
+                card=card, counter=counter_removed, pending=pending, choice=choice,
+                pending_damage_prediction=pending_damage_prediction,
+                after_counter_card=self._counter_card_after_resolution,
+            )
         return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
 
     def _counter_card_after_resolution(self, responder_id: int, counter_removed) -> None:
@@ -11049,7 +9371,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 },
                 getattr(card, 'def_id', ''),
             )
-        from formal_logic_runtime import on_card_discarded as formal_logic_card_discarded
+        from gtn.rules.formal_logic_runtime import on_card_discarded as formal_logic_card_discarded
         formal_logic_card_discarded(
             self,
             ps.player_id,
@@ -15059,7 +13381,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.log_msg(f"{self.pn(player_id)}的无敌效果结束")
         self._decay_ocean_card_charge_turn_end(player_id)
         self._bio_turn_end_cleanup(player_id)
-        from formal_logic_runtime import on_turn_end as formal_logic_turn_end
+        from gtn.rules.formal_logic_runtime import on_turn_end as formal_logic_turn_end
         formal_logic_turn_end(self, player_id)
         self._save_last_turn_damage_snapshot(player_id)
         self._expire_bandages_after_action(player_id)
@@ -17794,7 +16116,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         previous_card = getattr(self, '_active_v2_card', None)
         self._active_v2_card = card
         try:
-            from formal_logic_runtime import formal_proxy_suppresses_effect
+            from gtn.rules.formal_logic_runtime import formal_proxy_suppresses_effect
             if formal_proxy_suppresses_effect(card):
                 self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}（宏定义代理）")
                 return
@@ -18206,7 +16528,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             button = clean.get('button')
             button_role = self._v2_button_role(component, button)
             if pending.get('resume_kind') == 'formal_logic':
-                from formal_logic_runtime import resume_formal_logic_actions
+                from gtn.rules.formal_logic_runtime import resume_formal_logic_actions
                 result = resume_formal_logic_actions(
                     self,
                     pending.get('resume_state') or {},
@@ -18841,10 +17163,10 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._arctic_trigger_snowballs_after_play(card_user_id, event_card)
             self._run_play_listeners(card_user_id, event_card)
             self._bio_after_card_used(card_user_id, event_card, int(context.get('target_id', card_user_id)), choice)
-            from formal_logic_runtime import finalize_card_used as formal_logic_finalize_card_used
+            from gtn.rules.formal_logic_runtime import finalize_card_used as formal_logic_finalize_card_used
             formal_logic_finalize_card_used(self, card_user_id, event_card)
         elif event_name == 'equipment_triggered' and event_card is not None:
-            from formal_logic_runtime import on_equipment_triggered as formal_logic_equipment_triggered
+            from gtn.rules.formal_logic_runtime import on_equipment_triggered as formal_logic_equipment_triggered
             formal_logic_equipment_triggered(self, card_user_id, event_card)
         # Round 67 / 批次 BE：四个有真实汇聚点的卡级事件镜像成包级钩子。
         if event_name == 'resource_spent':
@@ -19521,16 +17843,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._trigger_v2_status_events_for_player(player_id, 'on_turn_start', {'player_id': player_id})
         if self.game_over or getattr(self, 'pending_v2_ui', None):
             return
-        self._apply_jungle_turn_start_statuses(player_id)
-        # 声明式状态的「自己回合开始」衰减（事件与引擎状态结算之后）
-        self._apply_declared_status_decay(player_id, 'turn_start')
-        self._run_zone_owner_turn_start_events(player_id)
-        self._run_timed_effects_for_turn(player_id)
-        untargetable_layers = max(0, int(getattr(ps, 'untargetable', 0) or 0))
-        if untargetable_layers > 0:
-            ps.untargetable = max(0, untargetable_layers - 1)
-            if ps.untargetable <= 0:
-                self.log_msg(f"{self.pn(player_id)}的不可选中效果结束")
+        apply_common_turn_start(self, player_id, ps)
         if ps.shovel_active:
             ps.shovel_active = False
         self._clear_turn_start_action_statuses(player_id)
@@ -19549,7 +17862,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._defer_turn_start_death_checks = True
         if self.round_num > 1 and not skip_draw_recovery:
             sluggish_reduction = ps.sluggish if not self._is_status_immune(player_id) else 0
-            from formal_logic_runtime import consume_draw_reduction
+            from gtn.rules.formal_logic_runtime import consume_draw_reduction
             draw_count = max(0, DRAW_PER_TURN - sluggish_reduction - consume_draw_reduction(self, player_id))
             # 操纵现实：事件2/5 每回合多抽；事件7 抽牌改为三选一窗口。
             draw_count += self.reality_extra_draw_count(player_id)
@@ -19746,7 +18059,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
         if self.round_num > 1 and not skip_draw:
-            from formal_logic_runtime import consume_draw_reduction
+            from gtn.rules.formal_logic_runtime import consume_draw_reduction
             draw_count = max(
                 0,
                 int((foresight_result or {}).get('draw_count', 0) or 0)
@@ -19984,19 +18297,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 dmg += int(power)
                 power_first_hit_applied = True
                 dmg = max(0, dmg)
-            if 0 <= attacker_id < len(self.players):
-                multiplier = float(getattr(self.players[attacker_id], 'damage_multiplier', 1.0) or 1.0)
-                if multiplier != 1.0:
-                    dmg = int(math.ceil(dmg * multiplier))
-                    self.players[attacker_id].damage_multiplier = 1.0
-                try:
-                    puppeteer_multiplier = float((getattr(self.players[attacker_id], 'custom_vars', {}) or {}).get('void_puppeteer_damage_multiplier', 1.0) or 1.0)
-                except Exception:
-                    puppeteer_multiplier = 1.0
-                if puppeteer_multiplier != 1.0:
-                    dmg = int(math.ceil(dmg * puppeteer_multiplier))
-            dmg = self._apply_corruption_multiplier_to_damage(dmg, log=False)
-            dmg = self._apply_damage_dealt_equipment_multiplier(dmg, attacker_id)
+            dmg = scale_outgoing_attack_hit_after_power(self, dmg, attacker_id)
             if plank_blocks_attack:
                 self._record_achievement_damage_output(attacker_id, dmg)
                 dmg = 0
@@ -20313,7 +18614,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             and self.pending_choice is None
             and getattr(self, 'pending_v2_ui', None) is None
         ):
-            from formal_logic_runtime import consume_double_resolution
+            from gtn.rules.formal_logic_runtime import consume_double_resolution
             if consume_double_resolution(self, player_id):
                 self.log_msg(f"{card.name_cn}因登场效果额外结算1次")
                 if card.card_type == 'thorn':
@@ -20357,7 +18658,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     'max_replace': pending.get('max_replace'),
                     'message': pending.get('message', ''),
                 }
-        from formal_logic_runtime import on_card_resolved_before_disposition
+        from gtn.rules.formal_logic_runtime import on_card_resolved_before_disposition
         formal_target_id = self._choice_target_from_choice(choice, player_id)
         on_card_resolved_before_disposition(self, player_id, card, formal_target_id, choice)
         # Fracture: take damage when playing a card
@@ -20371,7 +18672,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._deal_direct_damage(player_id, bleed_dmg, '流血', player_id,
                                      damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_BLEED)
         placed_as_equipment = bool(getattr(card, '_placed_as_equipment', False))
-        from formal_logic_runtime import formal_proxy_suppresses_effect
+        from gtn.rules.formal_logic_runtime import formal_proxy_suppresses_effect
         script_controls_play = self._card_has_script(card.card_def) or formal_proxy_suppresses_effect(card)
         explicit_equip_owner = hasattr(card, '_placed_as_equipment_owner')
         equip_owner_id = int(getattr(card, '_placed_as_equipment_owner', player_id))

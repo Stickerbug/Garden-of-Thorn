@@ -5,7 +5,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STORY_JS = (ROOT / 'static' / 'js' / 'story.js').read_text(encoding='utf-8')
 STORY_CSS = (ROOT / 'static' / 'css' / 'story.css').read_text(encoding='utf-8')
-STORY_ENGINE = (ROOT / 'story_engine.py').read_text(encoding='utf-8')
+STORY_ENGINE = (ROOT / 'gtn' / 'rules' / 'story_engine.py').read_text(encoding='utf-8')
+STORY_JOURNAL = (ROOT / 'gtn' / 'rules' / 'story_journal.py').read_text(encoding='utf-8')
 SHARED_AFK_CSS = (ROOT / 'static' / 'css' / 'shared-afk.css').read_text(encoding='utf-8')
 STORY_TEMPLATE = (ROOT / 'templates' / 'story.html').read_text(encoding='utf-8')
 INDEX_TEMPLATE = (ROOT / 'templates' / 'index.html').read_text(encoding='utf-8')
@@ -1041,9 +1042,9 @@ def test_story_card_zone_events_have_distinct_play_draw_discard_and_insert_motio
     assert '@keyframes storyCardPlayFlight {' in STORY_CSS
     assert '@keyframes storyCardInsertFlight {' in STORY_CSS
     assert '@keyframes storyCardDiscardFlight {' in STORY_CSS
-    assert "'card_created': {'motion': 'insert'}" in STORY_ENGINE
-    assert "'cards_created': {'motion': 'insert'}" in STORY_ENGINE
-    assert "'enemy_card_added': {'motion': 'insert'}" in STORY_ENGINE
+    assert "'card_created': {'motion': 'insert'}" in STORY_JOURNAL
+    assert "'cards_created': {'motion': 'insert'}" in STORY_JOURNAL
+    assert "'enemy_card_added': {'motion': 'insert'}" in STORY_JOURNAL
     assert "'destination': 'hand'" in STORY_ENGINE
     assert "'actor_id': enemy['id']" in STORY_ENGINE
 

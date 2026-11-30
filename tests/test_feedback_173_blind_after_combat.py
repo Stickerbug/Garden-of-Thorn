@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from story_engine import _finish_combat, _start_combat, apply_story_action
-from story_mode import build_initial_story_state
+from gtn.rules.story_engine import _finish_combat, _start_combat, apply_story_action
+from gtn.rules.story_mode import build_initial_story_state
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = 'feedback-173-blind'

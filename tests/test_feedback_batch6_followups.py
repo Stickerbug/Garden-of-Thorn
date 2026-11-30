@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import story_engine  # noqa: E402
+from gtn.rules import story_engine  # noqa: E402
 
 
 class DeckLogCombatScopeTest(unittest.TestCase):
@@ -49,7 +49,7 @@ class TitanFallbackCardDefTest(unittest.TestCase):
         self.assertEqual(definition['name']['zh'], '结合卡')
 
     def test_unknown_real_card_still_fails(self):
-        from story_engine import StoryActionError
+        from gtn.rules.story_engine import StoryActionError
         with self.assertRaises(StoryActionError):
             story_engine._card_def({'def_id': 'no_such_card', 'instance_id': 'x'})
 

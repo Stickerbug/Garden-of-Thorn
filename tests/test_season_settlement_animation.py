@@ -13,7 +13,7 @@ from unittest import mock
 
 import app
 import db
-import rank_system
+from gtn.rules import rank_system
 
 
 ROOT = Path(__file__).resolve().parents[1]

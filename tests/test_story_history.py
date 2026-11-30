@@ -10,9 +10,11 @@ import gc
 import os
 import tempfile
 import unittest
+from contextlib import closing
 
 import db
-import story_history
+from gtn.rules import story_engine
+from gtn.storage import story_history
 
 
 def _make_state(phase='journey_setup', character_id='orbiter', floor=12, gold=233):
@@ -71,7 +73,7 @@ class StageArchiveTests(unittest.TestCase):
     """换幕归档必须记「旧幕」的幕号（2026-11-10 修复的 off-by-one）。"""
 
     def test_stage_switch_archives_the_map_under_its_own_stage(self):
-        import story_engine
+        from gtn.rules import story_engine
 
         state = {
             'stage': 1,
@@ -173,6 +175,34 @@ class StoryHistoryServiceTests(_TempDbCase):
             {'stage': 2, 'floor': 1, 'type': 'combat', 'final': False,
              'enemies': [], 'event_id': None, 'cards_gained': []},
         ])
+
+    def test_detail_preserves_card_display_fields_from_the_saved_snapshot(self):
+        state = _make_state(phase='game_over')
+        hammer = {'instance_id': 'sc-00001', 'def_id': 'mjolnir', 'upgraded': True, 'upgrade_level': 16}
+        first = {'instance_id': 'sc-00002', 'def_id': 'mjolnir', 'upgraded': False}
+        second = {'instance_id': 'sc-00003', 'def_id': 'mjolnir', 'upgraded': False}
+        state['player']['deck'] = [hammer, first, second, {'def_id': 'web', 'upgraded': True}]
+        state['player']['next_card_serial'] = 4
+        forged = story_engine._forge_story_cards(state, first, second, [], 'titan')
+        forged['generated']['non_display_fixture'] = 'must not leave the snapshot'
+        run, _ = db.create_story_run(self.uid_a, 'seed-card-history', 'story-redesign-10-test', state)
+        db.abandon_story_run(self.uid_a, run['id'])
+
+        with closing(db.get_db_connection()) as conn:
+            detail = story_history.get_history_detail(conn, self.uid_a, run['id'])
+            self.assertIsNone(story_history.get_history_detail(conn, self.uid_b, run['id']))
+
+        self.assertEqual(detail['deck'][0], {
+            'def_id': 'mjolnir', 'upgraded': True, 'modifiers': {}, 'upgrade_level': 16,
+        })
+        self.assertEqual(detail['deck'][1], {'def_id': 'web', 'upgraded': True, 'modifiers': {}})
+        self.assertEqual(detail['deck'][2]['def_id'], forged['def_id'])
+        definition = detail['deck'][2]['generated']
+        for key in ('name', 'description', 'image_halves', 'source_card_defs'):
+            self.assertEqual(definition[key], forged['generated'][key])
+        self.assertEqual(definition['effects'], list(forged['generated']['effects']))
+        self.assertNotIn('non_display_fixture', definition)
+        self.assertNotIn('instance_id', detail['deck'][2])
 
     def test_detail_appends_unfinished_final_node(self):
         state = _make_state(phase='game_over')

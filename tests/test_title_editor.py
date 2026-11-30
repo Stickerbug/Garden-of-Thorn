@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 import db
-from title_styles import parse_title_style
+from gtn.content.title_styles import parse_title_style
 
 
 class TitleEditorTests(unittest.TestCase):

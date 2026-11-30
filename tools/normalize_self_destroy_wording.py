@@ -23,7 +23,7 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODS = ROOT / "mods"
 # 内置兜底牌表与其多语言表也带着同一段旧文案（mod 数据缺失时的回退用）
-SOURCE_FILES = ("cards.py", "card_i18n.py")
+SOURCE_FILES = ("cards.py", "gtn/content/card_i18n.py")
 
 TEXT_FIELDS = ("effect_text", "trigger_effect_text")
 REPLACEMENTS = (

@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
-import reality_events
+from gtn.rules import reality_events
 
 
 def make_engine(events, cls=GameEngine):

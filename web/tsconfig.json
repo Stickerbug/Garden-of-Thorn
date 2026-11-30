@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES5",
+    "module": "none",
+    "lib": ["ES5", "DOM"],
+    "types": [],
+    "strict": true,
+    "alwaysStrict": false,
+    "noEmitOnError": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "newLine": "lf"
+  },
+  "files": ["src/maintenance-banner.ts"]
+}

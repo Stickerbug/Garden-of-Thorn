@@ -32,7 +32,7 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
-import official_statuses  # noqa: E402
+from gtn.rules import official_statuses  # noqa: E402
 import mod_atom_report  # noqa: E402
 
 MODS = ROOT / "mods"

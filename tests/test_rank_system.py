@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import rank_system as rs
+from gtn.rules import rank_system as rs
 
 
 class RankMathTests(unittest.TestCase):

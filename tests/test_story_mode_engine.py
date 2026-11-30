@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from story_content import (
+from gtn.content.story.story_content import (
     STORY_BLESSINGS,
     STORY_CARD_IMAGE_URLS,
     STORY_CARDS,
@@ -22,7 +22,7 @@ from story_content import (
     initial_story_player,
     validate_story_content,
 )
-from story_engine import (
+from gtn.rules.story_engine import (
     StoryActionError,
     _card_values,
     _draw_cards,
@@ -41,7 +41,7 @@ from story_engine import (
     _start_combat,
     apply_story_action,
 )
-from story_mode import (
+from gtn.rules.story_mode import (
     STORY_FLOOR_COUNT,
     build_initial_story_state,
     generate_boss_rush_map,
@@ -2693,7 +2693,7 @@ def test_midas_coin_can_be_touched_repeatedly_with_increasing_max_health_loss():
 
 
 def test_midas_coin_only_appears_when_current_health_is_above_six():
-    from story_engine import _new_event_eligible
+    from gtn.rules.story_engine import _new_event_eligible
 
     state = _journey_state('midas-eligible')
     state['player']['health'] = 6
@@ -2748,7 +2748,7 @@ def test_crusher_machine_copies_preserve_added_tags_and_modifiers():
 
 
 def test_secret_passage_offers_rest_and_leave_choices():
-    import story_events_12 as events12
+    from gtn.content.story import story_events_12 as events12
 
     definition = events12.STORY_EVENTS_12['secret_passage']
     option_ids = {option['id'] for option in definition['options']}

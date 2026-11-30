@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import account_integrity as integrity
+from gtn.application import account_integrity as integrity
 import db
 
 
@@ -285,7 +285,7 @@ def test_network_suspicion_escalates_through_signals_to_confirmed(accounts):
         conn.execute('UPDATE users SET total_ranked_games=1 WHERE id=1')
         conn.execute('UPDATE users SET total_ranked_games=20 WHERE id=2')
         conn.commit()
-    from public_feedback import create_public_issue
+    from gtn.application.feedback.public_feedback import create_public_issue
     for index in range(3):
         issue = create_public_issue(10, kind='bug', title=f'linked votes {index}', body='x')
         with db.get_db_connection() as conn:
@@ -447,6 +447,7 @@ def test_ranked_gate_reads_database_not_client_reputation(accounts,monkeypatch):
     import app as gtn
     monkeypatch.setattr(gtn,'DB_AVAILABLE',True)
     integrity.change_reputation(1,-46,'test','below40',now=NOW)
+    monkeypatch.setattr(gtn.ranked_availability,'ranked_is_open',lambda: True)
     metadata={'user_id':1,'is_registered_user':True,'reputation':100,'mod_source':'official'}
     assert gtn.ranked_match_eligibility([metadata])==(False,'low_reputation')
 

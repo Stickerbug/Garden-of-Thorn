@@ -3,15 +3,15 @@ from unittest import mock
 import pytest
 
 import app as gtn
-from story_content import (
+from gtn.content.story.story_content import (
     STORY_CARDS,
     STORY_CHARACTERS,
     STORY_CHARACTER_NOT_READY_MESSAGE,
     STORY_RELICS,
     story_content_payload,
 )
-from story_engine import _start_combat, apply_story_action
-from story_mode import build_initial_story_state
+from gtn.rules.story_engine import _start_combat, apply_story_action
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def test_all_sheet_characters_are_projected_with_a_stable_unavailable_message():
@@ -249,7 +249,7 @@ def test_audited_simple_mage_cards_compile_without_entering_other_character_pool
             (),
         ),
     }
-    from story_content import STORY_REWARD_CARD_IDS, STORY_SHOP_CARD_IDS
+    from gtn.content.story.story_content import STORY_REWARD_CARD_IDS, STORY_SHOP_CARD_IDS
 
     for card_id, (effects, upgraded_effects, tags) in expected.items():
         card = STORY_CARDS[card_id]

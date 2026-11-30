@@ -9,13 +9,13 @@ import copy
 
 import pytest
 
-from story_engine import (
+from gtn.rules.story_engine import (
     _mount_seat,
     _seat_count,
     _start_combat,
     apply_story_action,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _dual_state(seed='coop-core', enemy='soldier_ant'):
@@ -128,8 +128,8 @@ def test_enemy_attack_hits_all_living_seats():
 
 def test_coop_enemies_get_double_health_and_shield():
     """合作（多席）：敌人血量与护盾获取量翻倍；单人口径不变。"""
-    import story_mode
-    from story_content import STORY_ENEMIES
+    from gtn.rules import story_mode
+    from gtn.content.story.story_content import STORY_ENEMIES
 
     dual = _dual_state('coop-scale', enemy='chimney')
     solo = build_initial_story_state('coop-scale', 'common_flower')
@@ -146,7 +146,7 @@ def test_coop_enemies_get_double_health_and_shield():
     assert dual_hp == base_hp * 2, f'双席敌人血量应翻倍：{dual_hp} vs {base_hp * 2}'
 
     # 护盾获取：走 _gain_shield 的敌方通道
-    from story_engine import _gain_shield
+    from gtn.rules.story_engine import _gain_shield
     enemy_dual = dual['combat']['enemies'][0]
     _gain_shield(dual, 3, [], source='enemy', enemy=enemy_dual)
     assert int(enemy_dual['shield']) == 6, '双席敌方获得的护盾量应翻倍'
@@ -159,7 +159,7 @@ def test_single_seat_downed_combat_continues_and_revives_on_victory():
     state = _dual_state('coop-down', enemy='soldier_ant')
     combat = state['combat']
     # 席位1压到1血，敌方锁定它打死（用直接管线模拟受击）
-    from story_engine import _player_raw_damage
+    from gtn.rules.story_engine import _player_raw_damage
     _mount_seat(state, 1)
     _player_raw_damage(state, 999, [], 'test')
     assert _health(state, 1) <= 0
@@ -184,7 +184,7 @@ def test_single_seat_downed_combat_continues_and_revives_on_victory():
 
 def test_all_seats_downed_loses():
     state = _dual_state('coop-wipe')
-    from story_engine import _check_combat_end, _player_raw_damage
+    from gtn.rules.story_engine import _check_combat_end, _player_raw_damage
     events = []
     for seat in (0, 1):
         _mount_seat(state, seat)

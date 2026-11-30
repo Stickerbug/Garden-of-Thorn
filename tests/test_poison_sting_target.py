@@ -8,9 +8,9 @@ thorn/guard 判为 enemy，bloom 缺省 self，导致中毒结算到玩家自己
 
 import pytest
 
-from story_content import STORY_CARDS
-from story_engine import _new_card, _start_combat, apply_story_action
-from story_mode import build_initial_story_state
+from gtn.content.story.story_content import STORY_CARDS
+from gtn.rules.story_engine import _new_card, _start_combat, apply_story_action
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _orbiter_combat(seed='poison-sting-test'):

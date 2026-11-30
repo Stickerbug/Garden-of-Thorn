@@ -6,7 +6,7 @@
 """
 
 import mod_loader
-import mod_unlocks
+from gtn.application import mod_unlocks
 
 
 def test_load_all_mods_returns_shared_cache():

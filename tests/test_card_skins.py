@@ -5,8 +5,11 @@ import gc
 import os
 import tempfile
 import unittest
+from contextlib import closing
+from datetime import datetime, timedelta
+from unittest.mock import patch
 
-import card_skins
+from gtn.storage.cosmetics import card_skins
 import db
 
 
@@ -89,29 +92,38 @@ class CardSkinTests(unittest.TestCase):
 
     def test_cross_day_duplicate_skin_purchase_blocked(self):
         """跨天刷新后同一皮肤再次上架：已拥有 → 禁止购买，文案「你已经拥有这个卡牌皮肤了！」"""
-        shop, _ = db.get_card_skin_shop(self.user['id'])
-        target = shop['offers'][0]
-        result, error = db.purchase_card_skin_offer(self.user['id'], shop['set_id'], target['slot'])
-        self.assertIsNone(error)
-        # 模拟跨天：新建下一日的全局 set 并把用户 active_set 切过去（等价于每日 rollover）
-        with db.get_db_connection() as conn:
-            card_skins.ensure_card_skin_schema(conn)
-            import secrets as _secrets
-            new_set = f'daily:next-day:{_secrets.token_hex(4)}'
+        user_id = self.user['id']
+        day = datetime(2026, 11, 2, 12, tzinfo=db.THORN_DEW_TIMEZONE)
+        with patch.object(db, '_title_shop_now', return_value=day):
+            shop, error = db.get_card_skin_shop(user_id)
+            self.assertIsNone(error)
+            target = shop['offers'][0]
+            _, error = db.purchase_card_skin_offer(user_id, shop['set_id'], target['slot'])
+            self.assertIsNone(error)
+
+        # 给次日预置合法三槽，再让真实跨日逻辑切换，避免抽签和 SQLite UTC 日期影响用例。
+        tomorrow = day + timedelta(days=1)
+        next_date = tomorrow.date().isoformat()
+        new_set = f'daily:{next_date}:fixture'
+        with closing(db.get_db_connection()) as conn, conn:
             conn.execute(
-                "INSERT INTO card_skin_shop_sets (set_id, shop_date, scope_key, kind, created_at) VALUES (?, date('now'), 'global', 'daily', datetime('now'))",
-                (new_set,),
+                "INSERT INTO card_skin_shop_sets (set_id, shop_date, scope_key, kind, created_at) VALUES (?, ?, 'global', 'daily', ?)",
+                (new_set, next_date, tomorrow.isoformat()),
             )
-            conn.execute(
-                'INSERT INTO card_skin_shop_offers (set_id, slot, skin_id, price) VALUES (?, 1, ?, ?)',
-                (new_set, target['skin_id'], 10000),
+            conn.executemany(
+                'INSERT INTO card_skin_shop_offers (set_id, slot, skin_id, price) VALUES (?, ?, ?, ?)',
+                [(new_set, offer['slot'], offer['skin_id'], offer['price']) for offer in shop['offers']],
             )
-            conn.execute(
-                "UPDATE card_skin_shop_user_state SET active_set_id = ? WHERE user_id = ?",
-                (new_set, self.user['id']),
-            )
-            conn.commit()
-        _, error = db.purchase_card_skin_offer(self.user['id'], new_set, 1)
+
+        with patch.object(db, '_title_shop_now', return_value=tomorrow):
+            refreshed, error = db.get_card_skin_shop(user_id)
+            self.assertIsNone(error)
+            self.assertNotEqual(shop['set_id'], new_set)
+            self.assertEqual(refreshed['set_id'], new_set)
+            self.assertEqual(refreshed['offers'][0]['skin_id'], target['skin_id'])
+            self.assertTrue(refreshed['offers'][0]['owned'])
+            result, error = db.purchase_card_skin_offer(user_id, new_set, target['slot'])
+        self.assertIsNone(result)
         self.assertEqual(error, '你已经拥有这个卡牌皮肤了！')
 
     def test_refresh_cost_increments(self):

@@ -8,9 +8,9 @@ import copy
 
 import pytest
 
-import story_mode as sm
-from story_coop_engine import apply_coop_action, mount_coop_deck_ops_view
-from story_engine import StoryActionError
+from gtn.rules import story_mode as sm
+from gtn.rules.story_coop_engine import apply_coop_action, mount_coop_deck_ops_view
+from gtn.rules.story_engine import StoryActionError
 
 
 def _dual(seed):

@@ -7,8 +7,8 @@
 
 import pytest
 
-from story_content import STORY_CARDS, STORY_SUMMONS
-from story_engine import (
+from gtn.content.story.story_content import STORY_CARDS, STORY_SUMMONS
+from gtn.rules.story_engine import (
     _card_values,
     _new_card,
     _start_combat,
@@ -21,7 +21,7 @@ from story_engine import (
     _order_summons,
     SUMMON_SLOT_LIMIT,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _orbiter_combat(seed='orbit-test'):
@@ -125,7 +125,7 @@ class TestOrbit:
 
     def test_orbital_surround_rotates_once(self):
         """表15 天赋表：环绕轨道=回合结束时轨道旋转一次（不是一圈）。"""
-        from story_engine import _prepare_player_turn_end
+        from gtn.rules.story_engine import _prepare_player_turn_end
 
         state = _orbiter_combat('orbit-surround')
         assert 'orbital_surround' in state['player']['relics']

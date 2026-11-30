@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import font_subsets
+from gtn.content import font_subsets
 
 
 def test_font_subset_rejects_excessive_unique_characters(monkeypatch):

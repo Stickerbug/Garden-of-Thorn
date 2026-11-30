@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """段位结算 2026-10-02 平衡：上限/段位减免/保分卡/双倍卡/共存3倍。"""
 import unittest
-import rank_system as rs
+from gtn.rules import rank_system as rs
 
 
 class RankSettlementTests(unittest.TestCase):

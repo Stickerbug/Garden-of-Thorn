@@ -6,9 +6,9 @@
 （shield_with_power）与冰（decaying_shield）同样吃不到。
 """
 
-from story_content import STORY_ENCHANTMENT_BOOKS
+from gtn.content.story.story_content import STORY_ENCHANTMENT_BOOKS
 import math
-from story_engine import (
+from gtn.rules.story_engine import (
     _card_values,
     _gain_enchantment_book,
     _new_card,
@@ -16,7 +16,7 @@ from story_engine import (
     _start_combat,
     apply_story_action,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 SHARP_BONUS = next(
     int(definition.get('amount') or 0)

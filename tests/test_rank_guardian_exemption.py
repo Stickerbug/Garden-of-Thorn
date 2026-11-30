@@ -7,7 +7,7 @@
 
 import app as gtn
 
-import rank_system
+from gtn.rules import rank_system
 
 
 def _player(user_id, tier, points):

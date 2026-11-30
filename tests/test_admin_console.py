@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import app
-import account_integrity
+from gtn.application import account_integrity
 import db
 
 
@@ -103,6 +103,51 @@ class AdminSurfaceAuthenticationTests(unittest.TestCase):
         self.assertEqual(console_command.status_code, 200)
         self.assertTrue(console_command.get_json()['success'])
 
+
+    def test_replay_reads_keep_admin_guard_and_original_output(self):
+        list_path = '/api/adminconsole/command'
+        list_line = 'replay list player="Fixture One" mode=1v1 limit=105'
+        detail = {
+            'id': 42, 'replay_prefix': 'P', 'match_id': 12, 'mode': '1v1',
+            'created_at': '2026-11-01T00:00:00Z', 'players': ['Fixture One', 'Fixture Two'],
+            'player_ids': [101], 'result': 'complete', 'winner_name': 'Fixture One',
+            'round_num': 4, 'duration_ms': 1300, 'replay_size': 7,
+        }
+        with mock.patch.multiple(
+            app, DB_AVAILABLE=True, list_replays=mock.DEFAULT, get_replay_admin_detail=mock.DEFAULT,
+        ) as replay:
+            replay['list_replays'].return_value = {'items': [detail], 'has_more': True}
+            replay['get_replay_admin_detail'].return_value = detail
+            guest = self.client.post(list_path, json={'line': list_line})
+            self.assertEqual(guest.status_code, 401)
+            login = self.client.post('/api/adminconsole/login', json={'password': 'shared-admin-password'})
+            self.assertEqual(login.status_code, 200)
+            missing_csrf = self.client.post(list_path, json={'line': list_line})
+            self.assertEqual(missing_csrf.status_code, 403)
+            replay['list_replays'].assert_not_called()
+            replay['get_replay_admin_detail'].assert_not_called()
+
+            headers = {'X-Admin-Console-CSRF': login.get_json()['csrf_token']}
+            listed = self.client.post(list_path, json={'line': list_line}, headers=headers)
+            self.assertEqual(listed.status_code, 200)
+            self.assertTrue(listed.get_json()['success'])
+            self.assertEqual(
+                listed.get_json()['output'],
+                '回放：1 条，还有更多\nP-42  1v1  Fixture One / Fixture Two  2026-11-01T00:00:00Z',
+            )
+            replay['list_replays'].assert_called_once_with(limit=100, offset=0, mode='1v1', player='Fixture One')
+
+            opened = self.client.post(list_path, json={'line': 'replay open p-42'}, headers=headers)
+            self.assertEqual(opened.status_code, 200)
+            self.assertTrue(opened.get_json()['success'])
+            self.assertEqual(opened.get_json()['output'].splitlines(), [
+                'P-42 | match=12 | 1v1 | 2026-11-01T00:00:00Z',
+                '玩家：Fixture One (uid=101) / Fixture Two',
+                '结果：complete | 胜者=Fixture One | 回合=4 | 时长=1.3s',
+                '模组：official', '大小：7 bytes | 保留：无',
+                '摘要接口：/api/replays/P-42?admin=1', '时间线接口：/api/replays/P-42/timeline?admin=1',
+            ])
+            replay['get_replay_admin_detail'].assert_called_once_with(42)
 
 class AdminConsoleCommandTests(unittest.TestCase):
     def test_every_visible_leaf_has_an_execution_mapping(self):
@@ -341,6 +386,18 @@ class AdminConsoleRouteTests(unittest.TestCase):
         starter.assert_called_once()
 
         job_id = payload['job_id']
+        other = app.app.test_client()
+        with other.session_transaction() as session:
+            now = time.time()
+            session['admin_console_authenticated'] = True
+            session['admin_console_login_time'] = now
+            session['admin_console_last_seen'] = now
+            session['admin_console_session_id'] = f'{self.console_session_id}-other'
+            session['admin_console_csrf'] = self.csrf
+        self.assertEqual(other.get(f'/api/adminconsole/jobs/{job_id}').status_code, 404)
+        denied = other.post(f'/api/adminconsole/jobs/{job_id}/cancel', json={},
+                            headers={'X-Admin-Console-CSRF': self.csrf})
+        self.assertEqual(denied.status_code, 404)
         status = self.client.get(f'/api/adminconsole/jobs/{job_id}')
         self.assertEqual(status.status_code, 200)
         self.assertEqual(status.get_json()['status'], 'queued')

@@ -14,7 +14,7 @@ from cards import (
 )
 from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
-from formal_logic_runtime import start_formal_logic_actions
+from gtn.rules.formal_logic_runtime import start_formal_logic_actions
 from mod_runtime_v2 import run_v2_event
 
 

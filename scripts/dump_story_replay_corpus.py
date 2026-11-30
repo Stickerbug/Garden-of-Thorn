@@ -30,9 +30,9 @@ def main():
     os.environ['GTN_DB_PATH'] = os.path.abspath(args.db)
 
     import db  # noqa: E402
-    import story_mode  # noqa: E402
-    import story_verify  # noqa: E402
-    from story_engine import apply_story_action  # noqa: E402
+    from gtn.rules import story_mode  # noqa: E402
+    from gtn.rules import story_verify  # noqa: E402
+    from gtn.rules.story_engine import apply_story_action  # noqa: E402
 
     os.makedirs(args.out, exist_ok=True)
     conn = db.get_db_connection()

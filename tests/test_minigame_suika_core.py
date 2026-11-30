@@ -15,7 +15,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-import minigame_2048_service as svc
+from gtn.minigames import minigame_2048_service as svc
 
 try:
     import app as gtn

@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from story_content import (
+from gtn.content.story.story_content import (
     _cn_cardinal_to_arabic,
     STORY_BLESSINGS,
     STORY_CARDS,
@@ -63,7 +63,7 @@ def test_story_damage_type_words_use_explicit_icon_markers():
             walk(definition, [content_id])
 
     assert found == []
-from story_content_model import (
+from gtn.content.story.story_content_model import (
     STORY_CONTENT_FINGERPRINT,
     STORY_CONTENT_REGISTRY,
     STORY_WORKBOOK_FILE,
@@ -74,7 +74,7 @@ from story_content_model import (
     build_story_content_registry,
     validate_story_content_model,
 )
-from story_character_content import (
+from gtn.content.story.story_character_content import (
     STORY_CHARACTER_CARD_DESIGNS,
     STORY_CHARACTER_RELIC_DESIGNS,
     STORY_CHARACTER_TERMS,

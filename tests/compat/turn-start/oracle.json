@@ -1,0 +1,94 @@
+{
+  "pin": "0e233ac09f5f1802488981a897b0900b59b7fc7d",
+  "sha256": "194c0e4cd70bb0b8efb86996527a657b21daba6681392c61e4c3aaa2fe3e19bc",
+  "cases": 21,
+  "event_calls": 115,
+  "rng_calls": 0,
+  "clock_reads": 0,
+  "profiles": [
+    {
+      "name": "duel/end-turn",
+      "sha256": "898e467cb0d399b9ff2546b6e1e44c0c64245196d06da05c9dca96da27075814"
+    },
+    {
+      "name": "duel/empty-layer",
+      "sha256": "a4d605ddd54ed2d2b9537489dd6f90fd4fa1abe4145a5dba9d80faea326c885b"
+    },
+    {
+      "name": "duel/keep-layer",
+      "sha256": "4d80b38545cb2fbe17dddeb29e75e1e48f28d7b9fe9f4c3680645cd583ec3dbe"
+    },
+    {
+      "name": "duel/shovel",
+      "sha256": "77f3a24b5dee00737d042a4ae13a09ae6f0760be528177c674ea03676f72a86b"
+    },
+    {
+      "name": "duel/hook-pending",
+      "sha256": "c02575653a735975403ef0746cee3f372a9b32bd93fd64d7a49395989437e98b"
+    },
+    {
+      "name": "duel/status-terminal",
+      "sha256": "cac68c0183b453638f07184427c6d5ba2bdd3f9dc0360e6192eb01b80a1189b9"
+    },
+    {
+      "name": "duel/zone-pending",
+      "sha256": "40fa5857c889789c3eab3f198aa6bb16eb21ccf211b01cc14e28fd3bbba0b1ea"
+    },
+    {
+      "name": "team/end-turn",
+      "sha256": "a6fed275929aae77947bd4d5c55a3ce5d642529f7e65dd4ec485864503746703"
+    },
+    {
+      "name": "team/empty-layer",
+      "sha256": "5f039065e1945fa34ad88ac1dbe828a6570ef5fbf63a42521519885aa6a4d298"
+    },
+    {
+      "name": "team/keep-layer",
+      "sha256": "3ee62edf341f37f5c68ae864a68a399aa58ce1fa905feaab1b7a145bf4ae6533"
+    },
+    {
+      "name": "team/shovel",
+      "sha256": "63d95c4a32c0d7939d16ca45f4b03d079a6aad49f9f70a6a673e56b127a035a1"
+    },
+    {
+      "name": "team/hook-pending",
+      "sha256": "d809600b215a0165d4786e0bfb82f78e10f92098e52f548ecca200ca1ca4f722"
+    },
+    {
+      "name": "team/status-terminal",
+      "sha256": "659619c2b4810eb5342a4b800293930961c05e792afb0ce9135bd56037cf32e5"
+    },
+    {
+      "name": "team/zone-pending",
+      "sha256": "559ad3ab355af2d617a2bccd85ce22be028328b494beffa173390064e6bd71e0"
+    },
+    {
+      "name": "urf/end-turn",
+      "sha256": "e7fcba2ca1f487aa19fe84aa59fabfe551ac7a725814292488e7e2555503cd14"
+    },
+    {
+      "name": "urf/empty-layer",
+      "sha256": "b59b33cb5d5eeeaf0cfd4ccc7edd7e7994d761e7f0b3be8c48e9c5b99245e444"
+    },
+    {
+      "name": "urf/keep-layer",
+      "sha256": "cf3641298a55eefd5df39dce9041b3a435c6046b556014830ad17c57351178e7"
+    },
+    {
+      "name": "urf/shovel",
+      "sha256": "940cd38c88842b1aa14377e1689ad21b29f57a198d6a7fd5034f67c22179e3e0"
+    },
+    {
+      "name": "urf/hook-pending",
+      "sha256": "18177984fad49a4641598a7a998fb4292b4cc9b1dce7dba0baeeaee3e8da2837"
+    },
+    {
+      "name": "urf/status-terminal",
+      "sha256": "7a2ffd8bb7ac6a052eedff996f1c72753c2e78a41de58f22fc9024e105807909"
+    },
+    {
+      "name": "urf/zone-pending",
+      "sha256": "06984dd156719ec99bc3b3fdcd7842a168334bcdaab7314fa3f4d94ea6161a86"
+    }
+  ]
+}

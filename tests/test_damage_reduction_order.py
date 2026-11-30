@@ -1,21 +1,19 @@
-import pathlib
+from contextlib import ExitStack
 import unittest
 
+from compat.prediction.scenario import load_shipped_rules, sand_prediction_trace
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-GAME_JS = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
-
-
-def source_between(source, start, end):
-    start_index = source.index(start)
-    end_index = source.index(end, start_index)
-    return source[start_index:end_index]
-
-
 class DamageReductionOrderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The existing Nazar tests also depend on the shipped status aliases.
+        stack = ExitStack()
+        cls.addClassCleanup(stack.close)
+        load_shipped_rules(stack)
+
     def build_engine(self, *, armor=0, fragile=0, nazar=1):
         engine = GameEngine()
         target = engine.players[1]
@@ -114,15 +112,9 @@ class DamageReductionOrderTests(unittest.TestCase):
         self.assertEqual(engine.players[1].health, 90)
         self.assertEqual(engine.players[1].dodge, 0)
 
-    def test_client_prediction_applies_armor_before_nazar(self):
-        section = source_between(
-            GAME_JS,
-            'function simulatePredictionAttackRawHits(',
-            'function simulateNoCounterAttackHits(',
-        )
-        armor_index = section.index('dmg = Math.max(0, dmg - target.armor - target.rootArmor + target.fragile);')
-        nazar_index = section.index('if (dmg > 0 && target.nazarStacks > 0)')
-        self.assertLess(armor_index, nazar_index)
+    def test_server_sand_prediction_matches_no_counter_settlement(self):
+        sand_prediction_trace(self)
+
 
 if __name__ == '__main__':
     unittest.main()

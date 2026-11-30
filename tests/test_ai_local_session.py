@@ -939,6 +939,25 @@ def test_live_ai_room_can_be_spectated_and_closes_spectators_with_owner():
         assert spectate_state["spectator_count"] == 1
         assert spectate_state["spectator_players"][0]["nickname"] == "Watching Human"
 
+        # The next room update must preserve the viewpoint chosen by the spectator.
+        spectator_client.emit("switch_spectate_perspective", {"perspective": 1})
+        switched_state = next(
+            event["args"][0]
+            for event in spectator_client.get_received()
+            if event["name"] == "state_update" and event["args"][0].get("spectating")
+        )
+        assert switched_state["spectate_perspective"] == 1
+
+        gtn.broadcast_spectate_state(room)
+        fanout_state = next(
+            event["args"][0]
+            for event in spectator_client.get_received()
+            if event["name"] == "state_update" and event["args"][0].get("spectating")
+        )
+        assert fanout_state["spectate_perspective"] == 1
+        assert fanout_state["you"]["avatar_kind"] == ""
+        assert fanout_state["opponent"]["avatar_kind"] == "phelren"
+
         gtn.send_solo_state(owner_sid, 1)
         owner_state = next(
             event["args"][0]

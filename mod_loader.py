@@ -9,7 +9,7 @@ import posixpath
 import zipfile
 from typing import Dict, List, Optional, Any
 from mod_validator_v2 import validate_mod_v2
-from mod_i18n import SUPPORTED_LANGUAGES, apply_mod_locales, normalize_locale_code
+from gtn.content.mod_i18n import SUPPORTED_LANGUAGES, apply_mod_locales, normalize_locale_code
 from cards import normalize_card_flag, normalize_card_flags
 
 def _get_base_dir():

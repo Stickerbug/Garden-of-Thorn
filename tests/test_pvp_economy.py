@@ -5,9 +5,9 @@ import json
 import pytest
 
 import db
-import account_integrity as integrity
-import pvp_economy as economy
-import battle_pass
+from gtn.application import account_integrity as integrity
+from gtn.application import pvp_economy as economy
+from gtn.application import battle_pass
 
 
 NOW=datetime(2026,9,1,4,tzinfo=timezone.utc)
@@ -71,7 +71,7 @@ def test_newcomer_base_rewards_and_no_title_double_multiplier(accounts,ids,ranke
 
 def test_settlement_awards_battle_pass_xp(accounts):
     # 通行证经验（2026-11-11）：Min{40, ceil(秒/10), 回合×5}，胜方 ×1.5。
-    result=award(rounds=4)  # 300 秒 → 30，回合 4×5=20 → 取 20；胜方 30
+    result=award(rounds=4, day=(battle_pass.PASS_SEASON_START.date() - NOW.date()).days)  # 300 秒 → 30，回合 4×5=20 → 取 20；胜方 30
     by_uid={row['user_id']:row['xp'] for row in result['xp_awarded']}
     assert by_uid=={1:30,2:20}
     # base_xp 记的是「本局基准经验」，胜方的 1.5 倍已折进基准（普通账号倍率为 1）。

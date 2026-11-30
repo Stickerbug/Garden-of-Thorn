@@ -93,7 +93,9 @@ class RematchModSnapshotTests(unittest.TestCase):
 
             original_allowed = {'Basic', 'Rose'}
             with gtn._lock:
-                room = gtn.GameRoom(room_id, sids, original_allowed, mode='1v1', match_mode='ranked_1v1')
+                # Ranked rematches redraw mods. Casual rematches use the saved pool.
+                room = gtn.GameRoom(room_id, sids, original_allowed, mode='1v1', match_mode='casual_1v1')
+                previous_engine = room.engine
                 room.engine.player_names = ['RematchSnapshot0', 'RematchSnapshot1']
                 room.engine.phase = 'game_over'
                 room.engine.game_over = True
@@ -114,7 +116,10 @@ class RematchModSnapshotTests(unittest.TestCase):
                 clients[0].emit('rematch', {})
                 clients[1].emit('rematch', {})
 
-            self.assertEqual(gtn.rooms[room_id].engine.allowed_card_ids, original_allowed)
+            self.assertIs(gtn.rooms[room_id], room)
+            self.assertIsNot(room.engine, previous_engine)
+            self.assertEqual(room.match_seq, 2)
+            self.assertEqual(room.engine.allowed_card_ids, original_allowed)
             self.assertEqual(
                 gtn.rooms[room_id].match_allowed_card_ids,
                 frozenset(original_allowed),

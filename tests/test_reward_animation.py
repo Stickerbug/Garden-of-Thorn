@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 
 import app
 import db
-import leisure_ticket
+from gtn.minigames import leisure_ticket
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,10 +68,13 @@ class RewardAnimationContractTests(unittest.TestCase):
         self.assertIn("pass_xp: 'pass_xp'", REWARD_JS)
         self.assertIn('xp_after=', REWARD_JS)
         self.assertIn("source_type || '') === 'match'", REWARD_JS)
-        app_source = (ROOT / 'app.py').read_text(encoding='utf-8')
-        self.assertIn('battle_pass.xp_reward_updates', app_source)
-        self.assertIn("'xp_rewards'", app_source)
-        self.assertIn("'xp_cursor'", app_source)
+        reward_source = (ROOT / 'gtn' / 'application' / 'reward_status.py').read_text(encoding='utf-8')
+        self.assertIn("'xp_rewards'", reward_source)
+        self.assertIn("'xp_cursor'", reward_source)
+        reward_http_source = (
+            ROOT / 'gtn' / 'transport' / 'account_progression_http.py'
+        ).read_text(encoding='utf-8')
+        self.assertIn('battle_pass().xp_reward_updates', reward_http_source)
 
     def test_gameover_panel_shows_pass_xp_even_without_thorn_dew(self):
         start = GAME_JS.index('function renderGameOverDew(gs = {}) {')
@@ -105,12 +108,13 @@ class RewardAnimationContractTests(unittest.TestCase):
         self.assertIn('window.GtnRewardAnimation.refresh()', LEISURE_JS)
         self.assertNotIn('GtnRewardAnimation.show', GAME_JS)
         self.assertNotIn('GtnRewardAnimation.show', LEISURE_JS)
-        pvp_source = (ROOT / 'pvp_economy.py').read_text(encoding='utf-8')
+        pvp_source = (ROOT / 'gtn' / 'application' / 'pvp_economy.py').read_text(encoding='utf-8')
         self.assertIn("'leisure_ticket_awarded': ticket_awards", pvp_source)
-        app_source = (ROOT / 'app.py').read_text(encoding='utf-8')
-        self.assertIn("/api/rewards/status", app_source)
+        reward_http_source = (ROOT / 'gtn' / 'transport' / 'account_progression_http.py').read_text(encoding='utf-8')
+        self.assertIn('/api/rewards/status', reward_http_source)
+        reward_app_source = (ROOT / 'gtn' / 'application' / 'reward_status.py').read_text(encoding='utf-8')
         for key in ("'titles'", "'skins'", "'mods'", "'characters'"):
-            self.assertIn(key, app_source)
+            self.assertIn(key, reward_app_source)
 
 
 @unittest.skipIf(NODE is None, '需要 Node.js 检查奖励载荷整理')
@@ -265,7 +269,16 @@ class CheckinRewardPayloadTests(unittest.TestCase):
 
     def test_successful_checkin_returns_actual_xp_and_ticket_count(self):
         # 2026-11-11 通行证：签到奖励改为等额通行证经验（XP），不再发荆露。
-        center, error = db.claim_user_daily_checkin(self.user['id'])
+        from datetime import timedelta
+        from gtn.application import battle_pass
+
+        now = battle_pass.PASS_SEASON_START + timedelta(days=1)
+        with (
+            mock.patch.object(db, '_thorn_dew_now', return_value=now),
+            mock.patch.object(db, 'utc_now', return_value=db.utc_iso(now)),
+            mock.patch.object(db.time, 'time', return_value=now.timestamp()),
+        ):
+            center, error = db.claim_user_daily_checkin(self.user['id'])
         self.assertIsNone(error)
         granted = center.get('checkin_granted') or {}
         self.assertEqual(granted.get('dew', 0), 0)
@@ -359,7 +372,7 @@ class RewardStatusApiTests(unittest.TestCase):
 
     def test_status_baseline_never_replays_old_xp_rewards(self):
         """刚打开页面（没有游标）不能把历史经验记录当新奖励播动画。"""
-        import battle_pass as bp_module
+        from gtn.application import battle_pass as bp_module
         with db.get_db_connection() as conn:
             for index in range(25):
                 bp_module._apply_xp(

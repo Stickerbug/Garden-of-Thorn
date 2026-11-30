@@ -1,6 +1,6 @@
-from story_events_12 import STORY_EVENTS_12, event_12_action_hint
-from story_engine import _resolve_new_event_12
-from story_mode import build_initial_story_state
+from gtn.content.story.story_events_12 import STORY_EVENTS_12, event_12_action_hint
+from gtn.rules.story_engine import _resolve_new_event_12
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _scale_run(deck_size=2, health=40):

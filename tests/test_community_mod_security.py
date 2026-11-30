@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-import r2_mods
+from gtn.infrastructure import r2_mods
 
 
 class _PresignClient:
@@ -193,9 +193,13 @@ def test_poisoned_index_key_cannot_be_deleted_with_server_credentials(monkeypatc
 
 
 def test_public_community_index_does_not_expose_storage_key():
-    app_source = Path(__file__).resolve().parents[1].joinpath('app.py').read_text(encoding='utf-8')
-    route_source = app_source.split("@app.route('/api/community-mods')", 1)[1].split(
-        "@app.route('/api/community-mods/upload-url'", 1
+    module_source = (
+        Path(__file__).resolve().parents[1]
+        .joinpath('gtn/transport/content_http.py')
+        .read_text(encoding='utf-8')
+    )
+    route_source = module_source.split('def api_community_mods(', 1)[1].split(
+        'def api_community_mod_upload_url(', 1
     )[0]
     assert "row.pop('key', None)" in route_source
 

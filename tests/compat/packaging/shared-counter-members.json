@@ -1,0 +1,20 @@
+{
+  "oracle_sha": "0e233ac09f5f1802488981a897b0900b59b7fc7d",
+  "sources": [
+    {
+      "name": "game_engine.py",
+      "bytes": 1339017,
+      "sha256": "d9f87a4e37da2d65e283538bc20f00048857a9778f6936b9a2508d14cc3c1b04"
+    },
+    {
+      "name": "gtn_rules/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "gtn_rules/counter_resolution.py",
+      "bytes": 6496,
+      "sha256": "797b3b110645400e438428f2c531385bce2f307ccb50a7fc1d16bfed43aaf372"
+    }
+  ]
+}

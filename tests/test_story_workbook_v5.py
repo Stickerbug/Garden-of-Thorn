@@ -2,12 +2,12 @@ import re
 import zipfile
 from pathlib import Path
 
-from story_content import (
+from gtn.content.story.story_content import (
     STORY_CARDS,
     STORY_ENEMIES,
     STORY_ENEMY_IMAGE_URLS,
 )
-from story_engine import (
+from gtn.rules.story_engine import (
     _advance_enemy_move,
     _enemy_turn,
     _enemy_intent,
@@ -17,7 +17,7 @@ from story_engine import (
     _turn_boundary,
     apply_story_action,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 
 ROOT = Path(__file__).resolve().parents[1]

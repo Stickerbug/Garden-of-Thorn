@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 import db
-from community_ops import (
+from gtn.application.community_ops import (
     CommunityOpsError,
     cast_community_poll_vote,
     create_community_announcement,

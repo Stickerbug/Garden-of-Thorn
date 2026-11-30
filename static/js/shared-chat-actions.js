@@ -234,7 +234,7 @@ async function openChatReportDialog(entry = {}, labels = {}) {
   overlay.innerHTML = `
     <div class="gtn-chat-report-modal" role="dialog" aria-modal="true" aria-label="${text.reportTitle}">
       <h3>${text.reportTitle}</h3>
-      <p class="gtn-chat-report-target">${text.reportObject}：<strong>${(entry.text || '').slice(0, 60)}</strong></p>
+      <p class="gtn-chat-report-target">${text.reportObject}：<strong></strong></p>
       <label class="gtn-chat-report-field">
         <span>${text.reportCategory}</span>
         <select class="gtn-chat-report-category">
@@ -251,6 +251,8 @@ async function openChatReportDialog(entry = {}, labels = {}) {
         <button type="button" class="gtn-chat-report-submit">${text.reportSubmit}</button>
       </div>
     </div>`;
+  // 消息摘要仅写入文本节点，不参与上面的 HTML 解析。
+  overlay.querySelector('.gtn-chat-report-target > strong').textContent = (entry.text || '').slice(0, 60);
   document.body.appendChild(overlay);
   const close = () => overlay.remove();
   overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });

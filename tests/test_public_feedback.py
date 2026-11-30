@@ -2,9 +2,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import account_integrity as integrity
+from gtn.application import account_integrity as integrity
 import db
-import public_feedback as feedback
+from gtn.application.feedback import public_feedback as feedback
 
 
 NOW = datetime(2026, 9, 5, 4, tzinfo=timezone.utc)

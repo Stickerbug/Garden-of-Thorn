@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from cards import CARD_DEFS, CardInstance
-from damage_types import (
+from gtn.rules.damage_types import (
     DAMAGE_TAG_FIRE,
     DAMAGE_TAG_FRACTURE,
     DAMAGE_TAG_PHYSICAL,

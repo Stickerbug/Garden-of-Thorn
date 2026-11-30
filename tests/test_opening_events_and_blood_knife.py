@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 from cards import CARD_DEFS, CardDef, CardInstance
-from card_i18n import CARD_I18N, OPENING_EVENT_I18N
+from gtn.content.card_i18n import CARD_I18N, OPENING_EVENT_I18N
 from game_engine import GameEngine, PlayerState
 from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod

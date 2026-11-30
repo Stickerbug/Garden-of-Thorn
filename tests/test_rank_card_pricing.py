@@ -5,6 +5,7 @@ import gc
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import db
 
@@ -98,6 +99,56 @@ class RankCardPricingTests(unittest.TestCase):
         self.assertEqual(payload['price_today_currency'], 'golden_dew')
         self.assertEqual(payload['price_today'], 5)
         self.assertEqual(payload['price_next_currency'], 'golden_dew')
+
+    def test_cards_http_uses_account_inventory_and_preserves_switch_refunds(self):
+        import app as host
+
+        with mock.patch.object(host, '_current_account_user', return_value=self.user):
+            client = host.app.test_client()
+            initial = client.get('/api/rank/cards')
+            self.assertEqual(initial.status_code, 200)
+            self.assertEqual(initial.get_json()['cards']['shield'], {'owned': 0, 'armed': False})
+            invalid = client.post('/api/rank/cards/purchase', json=['shield'])
+            self.assertEqual(invalid.status_code, 400)
+            self.assertEqual(invalid.get_json(), {'success': False, 'error': '卡类型无效'})
+
+            def change(action, card_type):
+                response = client.post(f'/api/rank/cards/{action}', json={'card_type': card_type})
+                self.assertEqual(response.status_code, 200, response.get_json())
+                return response.get_json()['cards']
+
+            change('purchase', 'shield')
+            change('purchase', 'double')
+            armed = change('use', 'shield')
+            self.assertEqual(armed['shield'], {'owned': 0, 'armed': True})
+            switched = change('use', 'double')
+            self.assertEqual(switched['shield'], {'owned': 1, 'armed': False})
+            self.assertEqual(switched['double'], {'owned': 0, 'armed': True})
+            returned = change('disarm', 'double')
+            self.assertEqual(returned['double'], {'owned': 1, 'armed': False})
+            again = client.post('/api/rank/cards/disarm', json={'card_type': 'double'})
+            self.assertEqual(again.status_code, 400)
+            self.assertEqual(again.get_json(), {'success': False, 'error': '该卡未激活'})
+            self.assertEqual(client.get('/api/rank/cards').get_json()['cards'], returned)
+
+    def test_purchase_reverts_grant_and_shared_counter_when_charge_fails(self):
+        before = db.rank_cards_payload(self.uid)
+        balances = self._balances()
+
+        def reject_charge(user_id, amount, *, reason, source_type, source_id):
+            # The real grant commits first. Check it from a different connection.
+            after_grant = db.rank_cards_payload(user_id)
+            self.assertEqual((user_id, amount, source_type), (self.uid, 300, 'rank_card'))
+            self.assertEqual(source_id, f"buy:shield:{after_grant['day_key']}:1")
+            self.assertEqual(reason, '购买段位保分卡（今日第1张）')
+            self.assertEqual((after_grant['buys_today'], after_grant['shield']['owned']), (1, 1))
+            return None, '夹具拒绝扣费'
+
+        with mock.patch.object(db, 'spend_user_thorn_dew', side_effect=reject_charge) as charge:
+            self.assertEqual(db.purchase_rank_card(self.uid, 'shield'), (None, '夹具拒绝扣费'))
+        charge.assert_called_once()
+        self.assertEqual(db.rank_cards_payload(self.uid), before)
+        self.assertEqual(self._balances(), balances)
 
 
 if __name__ == '__main__':

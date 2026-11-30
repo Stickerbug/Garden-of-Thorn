@@ -9,7 +9,7 @@ from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
 
-import official_statuses
+from gtn.rules import official_statuses
 
 
 ROOT = Path(__file__).resolve().parents[1]

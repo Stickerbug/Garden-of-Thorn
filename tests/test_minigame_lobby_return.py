@@ -12,8 +12,8 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-import minigame_2048_service as svc
-import minigame_registry as reg
+from gtn.minigames import minigame_2048_service as svc
+from gtn.minigames import minigame_registry as reg
 
 try:
     import app as gtn

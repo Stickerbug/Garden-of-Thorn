@@ -2,8 +2,8 @@ import json
 from pathlib import Path
 
 from cards import CARD_DEFS, CardInstance
-from formal_logic import parse_formula
-from formal_logic_runtime import (
+from gtn.rules.formal_logic import parse_formula
+from gtn.rules.formal_logic_runtime import (
     GREAT_MATHEMATICIAN_ID,
     INFERENCE_STATUS,
     MACRO_EQUIPMENT_ID,

@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 import db
-import leisure_ticket_settlement
-import story_score
+from gtn.minigames import leisure_ticket_settlement
+from gtn.application.story import story_score
 
 
 def _completed_state():

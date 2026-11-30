@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import app
 import db
-import mouth_styles
+from gtn.storage.cosmetics import mouth_styles
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -149,7 +149,11 @@ class MouthStyleFrontendContractTests(unittest.TestCase):
     def test_shop_inventory_form_and_api_routes_exist(self):
         index = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
         game = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
-        source = (ROOT / 'app.py').read_text(encoding='utf-8')
+        routes = {
+            (rule.rule, method)
+            for rule in app.app.url_map.iter_rules()
+            for method in (rule.methods or ())
+        }
         for marker in ('data-shop-tab="mouth-styles"', 'id="mouth-style-shop-panel"', 'id="mouth-style-shop-grid"'):
             self.assertIn(marker, index)
         self.assertLess(index.index('id="skin-eye-shape"'), index.index('id="skin-mouth-shape"'))
@@ -158,7 +162,8 @@ class MouthStyleFrontendContractTests(unittest.TestCase):
         for mouth_shape in ('cat', 'smirk', 'open', 'angry'):
             self.assertIn(f"/static/assets/mouth-styles/{mouth_shape}.svg", (ROOT / 'static/js/mouth-styles.js').read_text(encoding='utf-8'))
         for route in ('/api/mouth-styles', '/api/mouth-styles/refresh', '/api/mouth-styles/purchase', '/api/mouth-styles/equip'):
-            self.assertIn(route, source)
+            method = 'GET' if route == '/api/mouth-styles' else 'POST'
+            self.assertIn((route, method), routes)
             self.assertIn(route, game)
         for marker in ('loadMouthStyleOwnership', 'updateSkinMouthShapeOptions', 'activePlayerShopKind', 'mouthStyleShopActive', 'mouthStyleOwnershipUserId'):
             self.assertIn(marker, game)

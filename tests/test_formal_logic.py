@@ -1,6 +1,6 @@
 import pytest
 
-from formal_logic import (
+from gtn.rules.formal_logic import (
     FormalLogicError,
     LogicExpr,
     ProofFormula,

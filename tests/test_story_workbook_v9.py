@@ -1,6 +1,6 @@
-from story_content import STORY_ENEMIES, STORY_RELICS
-from story_mode import _HARD_ROOM_WEIGHTS, _NORMAL_ROOM_WEIGHTS
-from title_shop_catalog import TITLE_SHOP_CATALOG
+from gtn.content.story.story_content import STORY_ENEMIES, STORY_RELICS
+from gtn.rules.story_mode import _HARD_ROOM_WEIGHTS, _NORMAL_ROOM_WEIGHTS
+from gtn.content.title_shop_catalog import TITLE_SHOP_CATALOG
 
 
 def test_data9_room_and_talent_rarity_weights_are_frozen():

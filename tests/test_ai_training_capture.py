@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import ai_training_capture as capture
+import gtn.application.ai_training_capture as capture
 import app as gtn
 
 
@@ -58,6 +59,7 @@ def test_capture_embeds_only_builder_output_and_updates_counts(monkeypatch, tmp_
     monkeypatch.setattr(capture, "CAPTURE_ENABLED", True)
     monkeypatch.setattr(capture, "CAPTURE_MATCH_RATE", 1.0)
     monkeypatch.setattr(capture, "_CAPTURE_BUILDER", builder)
+    monkeypatch.setattr(capture, "CAPTURE_MIN_INTERVAL", 0.0)
 
     result = capture.capture_decision(
         room,
@@ -81,6 +83,7 @@ def test_capture_embeds_only_builder_output_and_updates_counts(monkeypatch, tmp_
         "captured": 1,
         "failed": 0,
         "skipped_limit": 0,
+        "skipped_busy": 0,
         "failure_reasons": {},
     }
 
@@ -141,9 +144,11 @@ def test_replay_action_keeps_decision_snapshot_outside_public_action_payload():
         "legal_actions": [{"schema_version": 3, "kind": "end_turn", "payload": {}}],
         "selected_action": {"schema_version": 3, "kind": "end_turn", "payload": {}},
     }
+    project = mock.Mock(return_value={"ok": True})
+    recorder = replace(gtn._REPLAY_CAPTURE, project=lambda: project)
     with (
-        mock.patch.object(gtn, "ensure_room_replay_keyframe"),
-        mock.patch.object(gtn, "_replay_capture_budgeted_state", return_value={"ok": True}),
+        mock.patch.object(gtn, "_REPLAY_CAPTURE", recorder),
+        mock.patch.object(gtn, "ensure_room_replay_keyframe") as ensure,
     ):
         gtn.record_room_replay_action(
             room,
@@ -153,7 +158,10 @@ def test_replay_action_keeps_decision_snapshot_outside_public_action_payload():
             ai_decision=decision,
         )
 
+    ensure.assert_called_once_with(room)
+    project.assert_called_once_with(room, perspective=0)
     recorded = room._replay_actions[0]
+    assert recorded["state"]["perspectives"] == [{"ok": True, "spectating": True, "replay_mode": True}]
     assert recorded["payload"] == {"auto": False}
     assert recorded["ai_decision"] == decision
     assert "ai_decision" not in recorded["payload"]

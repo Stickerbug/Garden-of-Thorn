@@ -2,7 +2,7 @@ import pytest
 
 import app as gtn
 import db
-import mod_unlocks
+from gtn.application import mod_unlocks
 
 
 @pytest.mark.skip(reason="2026-10-02 官方包改为段位驱动解锁，自选体系退役")

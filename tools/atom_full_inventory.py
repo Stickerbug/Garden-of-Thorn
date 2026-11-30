@@ -30,7 +30,7 @@ if str(ROOT) not in sys.path:
 
 import atomic_registry  # noqa: E402
 import mod_spec_v2  # noqa: E402
-import official_statuses  # noqa: E402
+from gtn.rules import official_statuses  # noqa: E402
 
 DEFAULT_OUT = ROOT / "docs" / "原子全量清单.md"
 MODS_DIR = ROOT / "mods"
@@ -1280,7 +1280,7 @@ def preservation_rows() -> list:
         + " | 只在编辑器/旧工程里出现，运行时侧是显式报错，不属于引擎原子 |"
     )
     logic_ops = sorted(set(re.findall(
-        r'if op == "([a-z_]+)"', (ROOT / "formal_logic_runtime.py").read_text(encoding="utf-8")
+        r'if op == "([a-z_]+)"', (ROOT / "gtn" / "rules" / "formal_logic_runtime.py").read_text(encoding="utf-8")
     )))
     rows.append(
         f"| 「形式逻辑」动作词表（`formal_logic_runtime`） | {len(logic_ops)} | "

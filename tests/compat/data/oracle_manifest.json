@@ -1,0 +1,588 @@
+{
+  "oracle_commit": "0e233ac09f5f1802488981a897b0900b59b7fc7d",
+  "reference_runtime": {
+    "python": "3.12.0",
+    "sqlite": "3.42.0"
+  },
+  "manifest": {
+    "database": {
+      "foreign_key_errors": 0,
+      "pragma": {
+        "application_id": 0,
+        "foreign_keys": 1,
+        "journal_mode": "wal",
+        "user_version": 0
+      },
+      "quick_check": [
+        "ok"
+      ],
+      "row_counts": {
+        "feedback_attachments": 1,
+        "golden_dew_migration": 1,
+        "match_participants": 4,
+        "match_replays": 2,
+        "matches": 2,
+        "public_issue_status_history": 1,
+        "public_issues": 1,
+        "pvp_economy_accounts": 2,
+        "replay_card_def_snapshots": 1,
+        "replay_dependencies": 3,
+        "replay_holds": 1,
+        "replay_mod_blobs": 1,
+        "reputation_ledger": 2,
+        "story_bank_accounts": 1,
+        "story_data_contract_state": 1,
+        "story_manual_saves": 1,
+        "story_progress": 1,
+        "story_progress_completions": 1,
+        "story_run_actions": 1,
+        "story_run_summaries": 1,
+        "story_runs": 2,
+        "title_catalog": 76,
+        "title_catalog_audit": 1,
+        "title_catalog_revisions": 2,
+        "title_catalog_state": 1,
+        "user_currency_transactions": 5,
+        "user_title_equipment": 1,
+        "user_titles": 1,
+        "users": 2
+      },
+      "row_sha256": {
+        "feedback_attachments": "8478ab955f1a832796355246839932adfed2af68f1a9e8acee7864921b003186",
+        "golden_dew_migration": "278878c8e2b16d0892ebfec3efb17c4137e2274b0615755e8afa91d2b8607aca",
+        "match_participants": "824d03bf28309eefd78300a70a875fdbd6f39cbadca915332496cd43d567bb66",
+        "match_replays": "bc6a9cd627d8ab71a51022526850209125db6b7c7a7246cdf947c6ac589908e7",
+        "matches": "402e82220e224978c1886884ca446a8bcb88546f28e1d877a8a237036005a6bc",
+        "public_issue_status_history": "91afc593298e4a999203976e953258797f445b60dc223be9fe73ee125bf6909c",
+        "public_issues": "27aa2359eceacd4016f4b8bb2662b3d1bfa3fcd6fbacb7529a61b605619e522c",
+        "pvp_economy_accounts": "f93687fe91237402fad04dc827dc54c43f30275fb897c849534233506335e9f0",
+        "replay_card_def_snapshots": "dae16ea50cad65a5b5f6976fd6bfdd44503e30c0194c9880f7ae4d443a2166c9",
+        "replay_dependencies": "c1d8f29451731c8c16048f2f6409c346fee6309ddce00f8dd6b88c5b00653b27",
+        "replay_holds": "edad97921baaddab40bf8702f8f39460a334a023b5bfa82a45a5585ebac702eb",
+        "replay_mod_blobs": "8ad4a6c24780c6e0ea8b75b8653faf1670a67ea153a004a14dcc7f516d3a8fc3",
+        "reputation_ledger": "1d2825bb33ee947f86d8cf009dd772cad3dc1ac5cc5fcee3bf88f1741e781dcf",
+        "story_bank_accounts": "924faa67c1d3a8d1d842e945b90272cbc0fffa7527b0e784906392a8592dd8cd",
+        "story_data_contract_state": "ce287a233bc8c10cc6461dfe045bb3de4ef81883af642f78e7ca55e007d9f9c2",
+        "story_manual_saves": "715d936a55b1d450015c9d26eb66d2262438e374e403c91bbeb6b59d1fcbec73",
+        "story_progress": "491048aa74a1c3779db489978090108a9a2a50ef224ae325148671f7587bfd64",
+        "story_progress_completions": "4a3febdb77118dae884fe31f730d6b1fb0bad0012f6725a1b1b48bc158ed51b6",
+        "story_run_actions": "df8ec35ee7d10f113719673d085eada14962d3517ff54e50f02614552cda63e9",
+        "story_run_summaries": "4105b9f53388c753325db1c0cce9fe500c41747814ca9bf2c817e7ce250f5fb3",
+        "story_runs": "a2c7fd9ef0dfb5adcc56cad4a634975115e3ca2a821b90a8f3f66338ddd6e838",
+        "title_catalog": "b507c47a771d6657c0e60d7db31481c38f55cfc62634c1f33d6b1614a58ae513",
+        "title_catalog_audit": "184bab58d3f7de4171e66f65cf7b51a3542d443de2dfa8c7b0d838f5fb02aa77",
+        "title_catalog_revisions": "fe42fd72980e0de5913e00499fc7272718db370f5e30474ebe04282fde70a16c",
+        "title_catalog_state": "9693884ae39f466c155bd74b065a3c45c14f336c44443ac70299f719b5dd9c9a",
+        "user_currency_transactions": "d956cd292926fc2e1f30bfff0fcfe412d83a60ee3910e62606b7e069bc414e71",
+        "user_title_equipment": "47368216ba199330a097720712beeeafa7b02f11b9112a0f3ca93399bbaae62f",
+        "user_titles": "7cb978c1b5cf08fe750e5e0c7a48275ef681306ed624db0eb2108873f32e7e3a",
+        "users": "9aab4b69d369482f731ca1e179af8e943c236b36215001a80e608c26798b4ae4"
+      },
+      "schema_counts": {
+        "autoindex": 79,
+        "index": 149,
+        "table": 120,
+        "trigger": 0,
+        "view": 0
+      },
+      "schema_sha256": "4c311b84f0f0230310cd1cf38240d019266ce35c390bdb77c6a1dfcb9742f033",
+      "sequence": {
+        "feedback_attachments": 1,
+        "match_replays": 2,
+        "matches": 3,
+        "public_issue_status_history": 1,
+        "public_issues": 1,
+        "replay_dependencies": 3,
+        "reputation_ledger": 4,
+        "story_manual_saves": 1,
+        "story_run_actions": 1,
+        "title_catalog_audit": 1,
+        "title_catalog_revisions": 2,
+        "user_currency_transactions": 5,
+        "users": 2
+      }
+    },
+    "isolation": {
+      "filesystem": "blocked",
+      "network": "blocked",
+      "process": "blocked",
+      "sqlite": "blocked"
+    },
+    "readers": {
+      "accounts": [
+        {
+          "id": 1,
+          "password_hash_sha256": "42eea0219e1fcdf9c5515767522aeebd7869f1af9787874b010fbc640e7a6cdd",
+          "player_id": "704A82",
+          "scheme": "scrypt:32768:8:1"
+        },
+        {
+          "id": 2,
+          "password_hash_sha256": "7a149c65ba5c8c05c6c0afb7efc63c0b4dfb266a83db9d729f0928480c079721",
+          "player_id": "704A83",
+          "scheme": "pbkdf2:sha256:600000"
+        }
+      ],
+      "assets": {
+        "dew": {
+          "free": 37,
+          "paid": 0,
+          "total": 37
+        },
+        "dew_transaction_ids": [
+          4,
+          2,
+          1
+        ],
+        "gold_transaction_ids": [
+          5,
+          3
+        ],
+        "golden": 11,
+        "migration": [
+          250,
+          2
+        ],
+        "title": {
+          "acquired_at": "2026-11-26T04:34:56Z",
+          "acquired_ref": "s0",
+          "acquired_source": "admin",
+          "active": true,
+          "color": "#3F78AA",
+          "equipped_count": 1,
+          "equipped_slot": 1,
+          "equipped_slots": [
+            1
+          ],
+          "id": "s0.snapshot.title",
+          "name": "S0 Snapshot",
+          "owned": true,
+          "price_free": 0,
+          "price_paid": 0,
+          "purchasable": false,
+          "quantity": 2,
+          "shop_weight": 0,
+          "source_ref": "s0",
+          "source_type": "admin",
+          "style": {
+            "segments": [
+              {
+                "id": "s1-d7ef2211",
+                "paint": {
+                  "color": "#3F78AA",
+                  "kind": "solid"
+                },
+                "text": "S0 Snapshot"
+              }
+            ],
+            "version": 1
+          },
+          "style_markup": "{color:#3F78AA|id=s1-d7ef2211}S0 Snapshot{/}"
+        }
+      },
+      "attachment": {
+        "bytes": 68,
+        "id": 1,
+        "issue": 1,
+        "key": "S0SnapshotAttch0000001.png",
+        "owner": 1,
+        "sha256": "9415e46de451e21f5e2ab75d7700267c24cb851e97851a5fc00b883b1fbc5722"
+      },
+      "hold": {
+        "created_at": "2026-11-26T04:34:56Z",
+        "created_by": "s0",
+        "expires_at": null,
+        "reason": "s0 recovery hold",
+        "replay_id": 1
+      },
+      "replays": {
+        "1": {
+          "compressed": {
+            "bytes": 428,
+            "sha256": "85829ef7376f73f00e1901d73a2ad26ab6dfe600509c02e83396043b34bceda8"
+          },
+          "dependencies": {
+            "card_defs": "42263f3449cfe696f721619a88eac1a21588db5dbe479c6eaf87a4282944ebdc",
+            "community_mod": "9830652c1804ae3b34efeb605c1dadd0a98f3d4c59c9c4b01947737eba662b92"
+          },
+          "match_id": 1,
+          "object": "85/829ef7376f73-00000000000000000000000000000001.zlib",
+          "owners": [
+            1,
+            2
+          ],
+          "raw_sha256": "452221c3af185e009ebcd5aad2fb956ad3529b442fcfe4250f3e59a8cefce05f"
+        },
+        "2": {
+          "compressed": {
+            "bytes": 436,
+            "sha256": "5e613cf4f1c34ff8ec877b66c8bb7213f47e1b7746791d3fda9434411212e9e5"
+          },
+          "dependencies": {
+            "community_mod": "9830652c1804ae3b34efeb605c1dadd0a98f3d4c59c9c4b01947737eba662b92"
+          },
+          "match_id": 2,
+          "object": null,
+          "owners": [
+            1,
+            2
+          ],
+          "raw_sha256": "356b2e46c72680e7ecbd876110fc694b5cca8073498aee62a8ed0848354fb7c6"
+        }
+      },
+      "story": {
+        "action": {
+          "action_id": "s0-action-1",
+          "action_type": "move",
+          "created_at": "2026-11-26T04:34:56Z",
+          "id": 1,
+          "payload_json": "{\"slot\":1}",
+          "run_id": "11111111111111111111111111111111",
+          "sequence": 1
+        },
+        "bank": 29,
+        "history": {
+          "deck": [
+            {
+              "def_id": "s0_card",
+              "modifiers": {},
+              "upgraded": true
+            }
+          ],
+          "map": {
+            "current_node_id": "s0_node",
+            "edges": [],
+            "floors": []
+          },
+          "maps": [
+            {
+              "biome": "garden",
+              "map": {
+                "current_node_id": "s0_node",
+                "edges": [],
+                "floors": []
+              },
+              "stage": 1
+            }
+          ],
+          "relics": [
+            "s0_relic"
+          ],
+          "route": {
+            "completed_nodes": 1,
+            "visited": [
+              {
+                "cards_gained": [],
+                "enemies": [],
+                "event_id": "s0_event",
+                "final": false,
+                "floor": 2,
+                "stage": 1,
+                "type": "event"
+              }
+            ]
+          },
+          "settlement": null,
+          "summary": {
+            "biome": "garden",
+            "character_id": "common_flower",
+            "content_version": "s0-prior-content-v1",
+            "deck_size": 1,
+            "difficulty": "easy",
+            "duration_seconds": 0,
+            "ended_at": "2026-11-26T04:34:56Z",
+            "floor_reached": 2,
+            "gold": 19,
+            "health": 20,
+            "journey_mode": "standard",
+            "max_health": 40,
+            "relic_count": 1,
+            "result": "abandoned",
+            "run_id": "22222222222222222222222222222222",
+            "seed": "s0-old-history",
+            "stage_reached": 1,
+            "started_at": "2026-11-26T04:34:56Z",
+            "upgrade_count": 1,
+            "user_id": 2
+          }
+        },
+        "progress": {
+          "characters": {
+            "common_flower": {
+              "clears": {
+                "easy": {
+                  "boss_rush": 0,
+                  "standard": 1
+                },
+                "hard": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "lunatic": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "normal": {
+                  "boss_rush": 0,
+                  "standard": 0
+                }
+              },
+              "completed_any_difficulty": true,
+              "difficulties": {
+                "easy": true,
+                "hard": false,
+                "lunatic": false,
+                "normal": true
+              },
+              "modes": {
+                "boss_rush": false,
+                "standard": true
+              },
+              "played": false,
+              "unlock_character_id": null,
+              "unlocked": true
+            },
+            "mage": {
+              "clears": {
+                "easy": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "hard": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "lunatic": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "normal": {
+                  "boss_rush": 0,
+                  "standard": 0
+                }
+              },
+              "completed_any_difficulty": false,
+              "difficulties": {
+                "easy": true,
+                "hard": false,
+                "lunatic": false,
+                "normal": true
+              },
+              "modes": {
+                "boss_rush": false,
+                "standard": true
+              },
+              "played": false,
+              "unlock_character_id": "orbiter",
+              "unlocked": false
+            },
+            "occultist": {
+              "clears": {
+                "easy": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "hard": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "lunatic": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "normal": {
+                  "boss_rush": 0,
+                  "standard": 0
+                }
+              },
+              "completed_any_difficulty": false,
+              "difficulties": {
+                "easy": true,
+                "hard": false,
+                "lunatic": false,
+                "normal": true
+              },
+              "modes": {
+                "boss_rush": false,
+                "standard": true
+              },
+              "played": false,
+              "unlock_character_id": "summoner",
+              "unlocked": false
+            },
+            "orbiter": {
+              "clears": {
+                "easy": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "hard": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "lunatic": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "normal": {
+                  "boss_rush": 0,
+                  "standard": 0
+                }
+              },
+              "completed_any_difficulty": false,
+              "difficulties": {
+                "easy": true,
+                "hard": false,
+                "lunatic": false,
+                "normal": true
+              },
+              "modes": {
+                "boss_rush": false,
+                "standard": true
+              },
+              "played": false,
+              "unlock_character_id": "common_flower",
+              "unlocked": true
+            },
+            "summoner": {
+              "clears": {
+                "easy": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "hard": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "lunatic": {
+                  "boss_rush": 0,
+                  "standard": 0
+                },
+                "normal": {
+                  "boss_rush": 0,
+                  "standard": 0
+                }
+              },
+              "completed_any_difficulty": false,
+              "difficulties": {
+                "easy": true,
+                "hard": false,
+                "lunatic": false,
+                "normal": true
+              },
+              "modes": {
+                "boss_rush": false,
+                "standard": true
+              },
+              "played": false,
+              "unlock_character_id": "mage",
+              "unlocked": false
+            }
+          },
+          "schema_version": 1
+        },
+        "run": {
+          "completed_at": null,
+          "content_version": "story-redesign-10-4debdf6ac928",
+          "created_at": "2026-11-26T04:34:56Z",
+          "id": "11111111111111111111111111111111",
+          "manual_load_count": 0,
+          "manual_save_count": 1,
+          "seed": "s0-active",
+          "state": {
+            "biome": "garden",
+            "character_id": "common_flower",
+            "content_version": "story-redesign-10-4debdf6ac928",
+            "current_floor": 3,
+            "current_node_id": "s0_node_next",
+            "difficulty": "easy",
+            "journey_mode": "standard",
+            "journey_route": [
+              {
+                "event_id": "s0_event",
+                "floor": 2,
+                "stage": 1,
+                "type": "event"
+              }
+            ],
+            "journey_seed": "s0-active",
+            "map": {
+              "edges": [],
+              "floors": []
+            },
+            "phase": "map",
+            "player": {
+              "deck": [
+                {
+                  "def_id": "s0_card",
+                  "upgraded": true
+                }
+              ],
+              "gold": 19,
+              "health": 20,
+              "max_health": 40,
+              "relics": [
+                "s0_relic"
+              ]
+            },
+            "rules_version": 1,
+            "stage": 1
+          },
+          "state_version": 2,
+          "status": "active",
+          "updated_at": "2026-11-26T04:34:56Z",
+          "user_id": 1
+        },
+        "saves": [
+          {
+            "created_at": "2026-11-26T04:34:56Z",
+            "floor": 3,
+            "id": 1,
+            "node_id": "s0_node_next",
+            "phase": "map",
+            "run_id": "11111111111111111111111111111111",
+            "slot_index": 0,
+            "source_state_version": 2,
+            "stage": 1,
+            "user_id": 1
+          }
+        ]
+      },
+      "title_current_revision": 2,
+      "title_files": {
+        "daily-2026-11-26.json.gz": {
+          "payload_sha256": "12ac7ff633b14517588644bc621c252585af60a4b338a5e9f03bedea01af3326",
+          "revision": 2
+        },
+        "revision-00000001-20261126T043456Z.json.gz": {
+          "payload_sha256": "177dfe9ebe454b3307fe29000e898ea697ff5d874faf56412ebaf8ebc09a94d2",
+          "revision": 1
+        },
+        "revision-00000002-20261126T043456Z.json.gz": {
+          "payload_sha256": "12ac7ff633b14517588644bc621c252585af60a4b338a5e9f03bedea01af3326",
+          "revision": 2
+        }
+      }
+    },
+    "recovery": {
+      "archive_matches_copy_at_open": true,
+      "bank_after_snapshot": 31,
+      "bank_in_wal_snapshot": 29,
+      "bank_main_only": 23,
+      "late_db_and_object_write_excluded": true,
+      "match_high_water_mark": 3,
+      "max_existing_match_id": 2,
+      "next_match_id_after_restore": 4
+    },
+    "snapshot_files": {
+      "attachments": 1,
+      "external_replays": 1,
+      "title_backups": 3
+    },
+    "versions": {
+      "coop_story_content": "story-redesign-10-4debdf6ac928-coop-full-journey-1-a9692b92a081",
+      "story_content": "story-redesign-10-4debdf6ac928",
+      "story_rules": 1
+    }
+  }
+}

@@ -118,15 +118,5 @@ class ChangelogStateTests(unittest.TestCase):
         refresh = section.index('loadChangelog(true, { silent: true })')
         self.assertLess(marker_write, refresh)
 
-    def test_changelog_api_disables_http_caching(self):
-        section = source_between(
-            APP_PY,
-            "@app.route('/api/changelog')",
-            "@app.route('/api/report'",
-        )
-        self.assertIn("response.headers['Cache-Control'] = 'private, no-store, max-age=0'", section)
-        self.assertIn("response.headers['X-GTN-Changelog-Version'] = version", section)
-
-
 if __name__ == '__main__':
     unittest.main()

@@ -4,13 +4,13 @@ from unittest import mock
 
 import app as gtn
 import db
-from story_mode import (
+from gtn.rules.story_mode import (
     STORY_CONTENT_VERSION,
     STORY_RULES_CHANGELOG,
     STORY_RULES_VERSION,
     build_initial_story_state,
 )
-from story_content_model import STORY_CONTENT_FINGERPRINT
+from gtn.content.story.story_content_model import STORY_CONTENT_FINGERPRINT
 
 
 def _legacy_run():
@@ -366,11 +366,11 @@ def test_manual_save_endpoints_are_removed_without_db_mutation():
     )
     with (
         mock.patch.object(gtn, '_require_account_json', return_value=(41, 'StoryTester', None)),
-        mock.patch.object(gtn, '_current_story_run', return_value=run),
-        mock.patch.object(gtn, 'create_story_manual_save') as create_save,
-        mock.patch.object(gtn, 'load_story_manual_save') as load_save,
-        mock.patch.object(gtn, 'delete_story_manual_save') as delete_save,
-        mock.patch.object(gtn, 'list_story_manual_saves') as list_saves,
+        mock.patch.object(gtn, '_current_story_run') as current_run,
+        mock.patch.object(db, 'create_story_manual_save') as create_save,
+        mock.patch.object(db, 'load_story_manual_save') as load_save,
+        mock.patch.object(db, 'delete_story_manual_save') as delete_save,
+        mock.patch.object(db, 'list_story_manual_saves') as list_saves,
     ):
         responses = [client.open(path, method=method, json=body) for method, path, body in requests]
 
@@ -379,6 +379,7 @@ def test_manual_save_endpoints_are_removed_without_db_mutation():
         response.get_json()['code'] == 'STORY_MANUAL_SAVES_REMOVED'
         for response in responses
     )
+    current_run.assert_not_called()
     create_save.assert_not_called()
     load_save.assert_not_called()
     delete_save.assert_not_called()

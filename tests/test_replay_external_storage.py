@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 import db
-import replay_core
+from gtn.storage import replay_core
 from scripts import migrate_replay_blobs
 
 

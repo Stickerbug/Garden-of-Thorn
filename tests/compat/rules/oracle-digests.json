@@ -1,0 +1,47 @@
+{
+  "oracle": "0e233ac09f5f1802488981a897b0900b59b7fc7d",
+  "scenarios": {
+    "duel_to_lethal": {
+      "steps": 49,
+      "rng_calls": 140,
+      "clock_reads": 0,
+      "events": 603,
+      "sha256": "423ef0a6105685067bb08a0d06ec5142c2cd7fae215ecccf82bf0829dee07afd"
+    },
+    "duel_armor_and_privacy": {
+      "steps": 2,
+      "rng_calls": 0,
+      "clock_reads": 1,
+      "events": 46,
+      "sha256": "32b23648a87d8744cc012547f08be72b34f28ae361ba9c25ec22684096a2bea0"
+    },
+    "team_rounds": {
+      "steps": 18,
+      "rng_calls": 112,
+      "clock_reads": 0,
+      "events": 122,
+      "sha256": "6f6510f374952e9218460d4c48934e014df52c17ab2aafc9f62ce55e4162649c"
+    },
+    "team_responders": {
+      "steps": 4,
+      "rng_calls": 0,
+      "clock_reads": 2,
+      "events": 38,
+      "sha256": "59cf94a03acb3e05e7bd5c8cbb6991b78314c93f5c241a353f8322987f61f4f3"
+    },
+    "urf_native": {
+      "steps": 6,
+      "rng_calls": 21,
+      "clock_reads": 0,
+      "events": 62,
+      "sha256": "11bb899d5df7432afa4e30753f1dacfb4eecc8d5d18b804be31581c92f03c3da"
+    },
+    "training_dispatch": {
+      "steps": 8,
+      "rng_calls": 0,
+      "clock_reads": 0,
+      "events": 163,
+      "sha256": "7cd53d699ced4d3526ab5c936389decf8d06ae195541031ff38de24596597aaf"
+    }
+  }
+}

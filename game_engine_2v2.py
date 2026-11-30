@@ -1,10 +1,13 @@
 import random
 import math
-import copy
 import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
-from damage_types import (
+from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
+from gtn.rules.counter_resolution import resolve_accepted_counter
+from gtn.rules.team_projection import project_team_state, public_ally_request
+from gtn.rules.turn_start import apply_common_turn_start
+from gtn.rules.damage_types import (
     DAMAGE_TAG_BATTERY, DAMAGE_TAG_DIRECT, DAMAGE_TAG_FIRE, DAMAGE_TAG_PHYSICAL, DAMAGE_TAG_POISON,
     DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, infer_damage_type, is_status_damage_tag, status_damage_tag,
 )
@@ -18,6 +21,33 @@ from cards import (
     create_deck_from_draft, ERROR_CARD_ID, clamp_card_power, clamp_damage_hits,
     card_trigger_ready_turns,
 )
+
+
+class _TeamCounterDeaths:
+    """Track only health losses from the counter itself, before a possible reopen."""
+
+    def __init__(self, engine: 'GameEngine2v2') -> None:
+        self.engine = engine
+        self.alive_before = [player.health > 0 for player in engine.players]
+        self.dead_ids: list[int] = []
+
+    def effect_resolved(self) -> None:
+        self.dead_ids = [
+            candidate
+            for candidate, was_alive in enumerate(self.alive_before)
+            if was_alive and self.engine.players[candidate].health <= 0
+        ]
+
+    def finalize(self) -> None:
+        if not self.dead_ids:
+            return
+        engine = self.engine
+        counter_death_mask = [candidate in self.dead_ids for candidate in range(len(engine.players))]
+        engine._game_over_defer_depth += 1
+        try:
+            engine._finalize_deferred_card_deaths(counter_death_mask)
+        finally:
+            engine._game_over_defer_depth -= 1
 
 
 class GameEngine2v2(GameEngine):
@@ -154,183 +184,10 @@ class GameEngine2v2(GameEngine):
 
 
     def _public_ally_request(self, for_player: int) -> Optional[dict]:
-        req = getattr(self, 'pending_ally_request', None)
-        if not isinstance(req, dict):
-            return req
-        caster_id = req.get('player_id')
-        try:
-            caster_id = int(caster_id)
-        except (TypeError, ValueError):
-            return req
-        from engine_runtime_support import effective_blind
-        caster_blind = 0
-        if 0 <= caster_id < len(self.players) and not self._is_status_immune(caster_id):
-            caster_blind = effective_blind(self, caster_id)
-        if caster_blind <= 0 or caster_id == for_player:
-            return req
-        # 设计 9.22：失明的玩家对队友出牌时，队友看不到这张牌（含牌型）。
-        masked = dict(req)
-        masked['card'] = {'def_id': '', '__blind_hidden': True}
-        return masked
+        return public_ally_request(self, for_player)
 
     def get_public_state(self, for_player: int) -> dict:
-        from engine_runtime_support import effective_blind, project_effective_mask_statuses, refresh_dynamic_costs
-        refresh_dynamic_costs(self)
-        self._refresh_equipment_derived_player_flags()
-        self._refresh_hand_limit_bonuses()
-        teammate_id = self.get_teammate(for_player)
-        enemy_ids = self.get_all_enemies(for_player)
-        goggles_targets = self._goggles_view_targets_for(for_player)
-        antennae_targets = self._antennae_view_targets_for(for_player)
-        # 2026-10-12：观察类卡（触角/护目镜）的情报同步给队友——队友
-        # 持续揭示的敌方手牌/牌堆对本视图同样可见。
-        teammate_goggles_targets = set()
-        teammate_antennae_targets = set()
-        teammate_antennae_reveal = None
-        teammate_reveal_target = None
-        if teammate_id is not None and teammate_id >= 0:
-            teammate_goggles_targets = self._goggles_view_targets_for(teammate_id)
-            teammate_antennae_targets = self._antennae_view_targets_for(teammate_id)
-            if 0 <= teammate_id < len(self._antennae_reveal or []):
-                teammate_antennae_reveal = self._antennae_reveal[teammate_id]
-            reveal_targets = getattr(self, '_antennae_reveal_targets', None)
-            if reveal_targets and 0 <= teammate_id < len(reveal_targets):
-                teammate_reveal_target = reveal_targets[teammate_id]
-
-        opp_data_list = []
-        for eid in enemy_ids:
-            ed = self.players[eid].to_dict(include_private=False)
-            project_effective_mask_statuses(self, eid, ed)
-            ed['hand_count'] = len([c for c in self.players[eid].hand if c.def_id != ERROR_CARD_ID])
-            ed['deck_count'] = len([c for c in self.players[eid].deck if c.def_id != ERROR_CARD_ID])
-            ed['discard_count'] = len([c for c in self.players[eid].discard if c.def_id != ERROR_CARD_ID])
-            ed['exile_count'] = len([c for c in self.players[eid].exile if c.def_id != ERROR_CARD_ID])
-            reveal_target = getattr(self, '_antennae_reveal_targets', [None] * self.num_players)[for_player]
-            if (
-                eid in antennae_targets
-                or eid in teammate_antennae_targets
-                or (self._antennae_reveal[for_player] and reveal_target == eid)
-                or (teammate_antennae_reveal and teammate_reveal_target == eid)
-            ):
-                ed['revealed_hand'] = self._visible_card_dicts(self.players[eid].hand, for_player, eid)
-            revealed_tag_cards = [
-                c.to_dict()
-                for c in self.players[eid].hand
-                if c.def_id != ERROR_CARD_ID and 'revealed' in getattr(c, 'flags', set()) and not self._card_is_sublime(c)
-            ]
-            if revealed_tag_cards:
-                ed['revealed_tag_cards'] = revealed_tag_cards
-            if eid in goggles_targets or eid in teammate_goggles_targets:
-                ed['deck_ordered'] = [c.to_dict() for c in self.players[eid].deck]
-                ed['discard_ordered'] = [c.to_dict() for c in self.players[eid].discard]
-            opp_data_list.append(ed)
-
-        teammate_data = None
-        if teammate_id >= 0:
-            teammate_data = self.players[teammate_id].to_dict(include_private=True)
-            project_effective_mask_statuses(self, teammate_id, teammate_data)
-            self._redact_error_cards_from_payload(teammate_data)
-            for zone in ('hand', 'deck', 'discard', 'exile'):
-                teammate_data[zone] = self._visible_card_dicts(
-                    getattr(self.players[teammate_id], zone, []),
-                    for_player,
-                    teammate_id,
-                )
-            # 2026-10-12：队友抽牌堆只显示内容、不显示顺序（按 def_id 排序下发，
-            # 与本人"抽牌堆顺序常驻可见"区分）；标记供前端展示"乱序"提示。
-            if isinstance(teammate_data.get('deck'), list):
-                teammate_data['deck'] = sorted(
-                    teammate_data['deck'],
-                    key=lambda card: str((card or {}).get('def_id') or ''),
-                )
-                teammate_data['deck_order_hidden'] = True
-            teammate_blind = 0
-            if not self._is_status_immune(teammate_id):
-                teammate_blind = effective_blind(self, teammate_id)
-            if teammate_blind > 0:
-                # 设计 9.22：失明任意层下队友都只能看到问号（连牌型也不可见）。
-                teammate_data['hand'] = [
-                    {
-                        'card_type': '',
-                        '__blind_for_teammate': True,
-                        '__blind_level': teammate_blind,
-                    }
-                    for card in self.players[teammate_id].hand
-                    if card.def_id != ERROR_CARD_ID
-                ]
-                teammate_data['hand_hidden_by_blind'] = True
-            if teammate_id in antennae_targets:
-                revealed_hand = self._visible_card_dicts(
-                    self.players[teammate_id].hand,
-                    for_player,
-                    teammate_id,
-                )
-                teammate_data['hand'] = revealed_hand
-                teammate_data['revealed_hand'] = revealed_hand
-                teammate_data.pop('hand_hidden_by_blind', None)
-            if self.pending_choice and self.pending_choice.get('player_id') == for_player:
-                ct = self.pending_choice.get('choice_type', '')
-                target_id = self.pending_choice.get('target_player_id')
-                if ct in ('choose_from_enemy_hand',):
-                    if target_id in enemy_ids:
-                        opp_data_list[enemy_ids.index(target_id)]['hand'] = self._visible_card_dicts(self.players[target_id].hand, for_player, target_id, choice_list=True)
-                params = self.pending_choice.get('choice_params', {}) or {}
-                if target_id in enemy_ids and ct in ('choose_card_from_hand', 'choose_from_deck', 'choose_from_discard', 'choose_from_exile', 'choose_equipment'):
-                    ed = opp_data_list[enemy_ids.index(target_id)]
-                    zone = params.get('zone', '')
-                    if ct == 'choose_card_from_hand' or zone == 'hand':
-                        ed['hand'] = self._visible_card_dicts(self.players[target_id].hand, for_player, target_id, choice_list=True)
-                    if ct == 'choose_from_deck' or zone == 'deck':
-                        ed['deck'] = self._visible_card_dicts(self.players[target_id].deck, for_player, target_id, choice_list=True)
-                    if ct == 'choose_from_discard' or zone == 'discard':
-                        ed['discard'] = self._visible_card_dicts(self.players[target_id].discard, for_player, target_id, choice_list=True)
-                    if ct == 'choose_from_exile' or zone == 'exile':
-                        ed['exile'] = self._visible_card_dicts(self.players[target_id].exile, for_player, target_id, choice_list=True)
-            if teammate_id in goggles_targets:
-                teammate_data['deck_ordered'] = [c.to_dict() for c in self.players[teammate_id].deck]
-                teammate_data['discard_ordered'] = [c.to_dict() for c in self.players[teammate_id].discard]
-
-        log_start = 0
-        self._mark_log_visible()
-        you_data = self.players[for_player].to_dict(include_private=True)
-        project_effective_mask_statuses(self, for_player, you_data)
-        if for_player in goggles_targets:
-            you_data['deck_ordered'] = [c.to_dict() for c in self.players[for_player].deck]
-            you_data['discard_ordered'] = [c.to_dict() for c in self.players[for_player].discard]
-        # 花序编排（事件 11）：本局始终可见自己的抽牌堆顺序（复用 you.deck）。
-        if self._player_has_own_deck_order_visibility(for_player):
-            you_data['deck_order_visible'] = True
-        self._ensure_garden_initial_deck_storage()
-        return {
-            'phase': self.phase,
-            'current_player': self.current_player,
-            'round_num': self.round_num,
-            'game_over': self.game_over,
-            'winner': self.winner,
-            'winning_team': self.winning_team,
-            'you': you_data,
-            'opponent': opp_data_list[0] if len(opp_data_list) > 0 else {},
-            'opponent2': opp_data_list[1] if len(opp_data_list) > 1 else {},
-            'teammate': teammate_data,
-            'teammate_id': teammate_id,
-            'enemy_ids': enemy_ids,
-            'team_id': self.team_of(for_player),
-            'teams': self.teams,
-            'log': list(self.log),
-            'log_start': log_start,
-            'log_total': len(self.log),
-            'pending_response': self._public_pending_response(for_player),
-            'pending_choice': self._public_pending_choice(for_player),
-            'pending_v2_ui': self._public_v2_ui(for_player),
-            'pending_ally_request': self._public_ally_request(for_player),
-            'opening_event_picks': self.opening_event_picks,
-            'mulligan': self._public_mulligan_state(for_player),
-            'blood_shield': self._blood_shield_health_floor(for_player),
-            'antennae_reveal': self._antennae_reveal[for_player],
-            'garden_initial_deck_reveal': copy.deepcopy(self._garden_initial_deck_reveal[for_player]),
-            'mode': '2v2',
-            'forced_target_player_id': self._forced_target_for_player(for_player),
-        }
+        return project_team_state(self, for_player)
 
     def start_event_select_first(self):
         """Start event_select phase before draft. Called after matching."""
@@ -954,109 +811,15 @@ class GameEngine2v2(GameEngine):
             if counter_removed is None:
                 self.pending_response = pending
                 return {'success': False, 'error': '反制牌已不在手牌中'}
-            card._play_was_countered_this_play = True
-            self.log_msg(f"{self.pn(responder_id)}使用{counter_removed.name_cn}{self._card_log_marker(counter_removed)}进行反制！")
-            self._note_achievement_counter_success(responder_id)
-            self._dispatch_own_card_countered(player_id, responder_id, card)
-            from engine_runtime_support import (response_resolution_declaration,
-                                                run_response_after_resolution)
-            resolution = response_resolution_declaration(counter_removed)
-            clamped_props = [
-                str(prop) for prop in (resolution.get('clamp_responder_props') or [])
-                if isinstance(prop, str)
-            ]
-            responder_prop_snapshot = {
-                prop: int(getattr(responder, prop, 0) or 0) for prop in clamped_props
-            }
-            alive_before_counter = [player.health > 0 for player in self.players]
-            counter_dead_ids = []
-            self._game_over_defer_depth += 1
-            try:
-                self._prepare_ocean_charge_for_play(counter_removed)
-                self._atomic_charge_self_damage(
-                    responder_id,
-                    counter_removed,
-                    {},
-                    '',
-                    None,
-                    {'target_id': responder_id},
-                )
-                self._execute_counter_effect(responder_id, counter_removed, card, player_id, pending_damage_prediction)
-                counter_dead_ids = [
-                    candidate
-                    for candidate, was_alive in enumerate(alive_before_counter)
-                    if was_alive and self.players[candidate].health <= 0
-                ]
-                is_precision = pending.get('is_precision', False)
-                reopened_result = self._reopen_response_for_others(pending, responder_id)
-                if reopened_result is not None:
-                    # 其他被打击目标还有反制机会：先结算这张反制牌的后续，
-                    # 被打出的牌等窗口内所有人行动完再结算。
-                    run_response_after_resolution(
-                        self, responder_id, counter_removed, card,
-                        resolution.get('after_resolution'),
-                    )
-                    return self._after_response_result(player_id, reopened_result)
-                if resolution.get('halve_precision'):
-                    # 黄瓜修复（设计 9.22）：减半/无效分支此前漏跑 after_resolution，
-                    # 导致「反制结算后获得无法选中」有时不生效。
-                    # 反制授予的闪避在被反制牌结算期间生效（设计：泡泡挡下它所
-                    # 反制的那张攻击、消耗该层闪避；精准牌只减半），结算后由
-                    # clamp_responder_props 夹回。
-                    if self._is_status_immune(responder_id):
-                        result = self._execute_card_effect(player_id, card, choice)
-                        run_response_after_resolution(
-                            self, responder_id, counter_removed, card,
-                            resolution.get('after_resolution'),
-                        )
-                        return self._after_response_result(player_id, result)
-                    if is_precision:
-                        self._execute_card_effect_half_damage(
-                            player_id, card, choice, dodge_target_id=responder_id
-                        )
-                        self._clamp_response_props(responder_id, responder_prop_snapshot)
-                        run_response_after_resolution(
-                            self, responder_id, counter_removed, card,
-                            resolution.get('after_resolution'),
-                        )
-                        return self._after_response_result(player_id, {'success': True, 'countered': True, 'precision_halved': True, 'card': card.to_dict()})
-                    self._execute_card_effect(player_id, card, choice)
-                    self._clamp_response_props(responder_id, responder_prop_snapshot)
-                    run_response_after_resolution(
-                        self, responder_id, counter_removed, card,
-                        resolution.get('after_resolution'),
-                    )
-                    return self._after_response_result(player_id, {'success': True, 'countered': True, 'card': card.to_dict()})
-                if resolution.get('negate_bloom'):
-                    self.negated_card = True
-                if resolution.get('suppress_responder_untargetable'):
-                    old_untargetable = max(0, int(getattr(responder, 'untargetable', 0) or 0))
-                    responder.untargetable = 0
-                    try:
-                        result = self._execute_card_effect(player_id, card, choice)
-                    finally:
-                        responder.untargetable = old_untargetable
-                else:
-                    result = self._execute_card_effect(player_id, card, choice)
-                run_response_after_resolution(
-                    self, responder_id, counter_removed, card,
-                    resolution.get('after_resolution'),
-                )
-                return self._after_response_result(player_id, result)
-            finally:
-                self._game_over_defer_depth -= 1
-                if counter_dead_ids:
-                    counter_death_mask = [
-                        candidate in counter_dead_ids
-                        for candidate in range(len(self.players))
-                    ]
-                    self._game_over_defer_depth += 1
-                    try:
-                        self._finalize_deferred_card_deaths(counter_death_mask)
-                    finally:
-                        self._game_over_defer_depth -= 1
-                self._check_game_over()
-                self._advance_dead_current_player_if_ready()
+            return resolve_accepted_counter(
+                self,
+                player_id=player_id, responder_id=responder_id, responder=responder,
+                card=card, counter=counter_removed, pending=pending, choice=choice,
+                pending_damage_prediction=pending_damage_prediction,
+                watch_effect=lambda: _TeamCounterDeaths(self),
+                reopen_window=self._reopen_response_for_others,
+                advance_turn=self._advance_dead_current_player_if_ready,
+            )
         return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
 
 
@@ -2157,15 +1920,7 @@ class GameEngine2v2(GameEngine):
         self._trigger_v2_status_events_for_player(player_id, 'on_turn_start', {'player_id': player_id})
         if self.game_over or getattr(self, 'pending_v2_ui', None):
             return
-        self._apply_jungle_turn_start_statuses(player_id)
-        self._apply_declared_status_decay(player_id, 'turn_start')
-        self._run_zone_owner_turn_start_events(player_id)
-        self._run_timed_effects_for_turn(player_id)
-        untargetable_layers = max(0, int(getattr(ps, 'untargetable', 0) or 0))
-        if untargetable_layers > 0:
-            ps.untargetable = max(0, untargetable_layers - 1)
-            if ps.untargetable <= 0:
-                self.log_msg(f"{self.pn(player_id)}的不可选中效果结束")
+        apply_common_turn_start(self, player_id, ps)
         if ps.shovel_active:
             ps.shovel_active = False
         self._clear_turn_start_action_statuses(player_id)
@@ -2566,19 +2321,7 @@ class GameEngine2v2(GameEngine):
             ):
                 dmg = max(0, dmg + int(power))
                 power_first_hit_applied = True
-            if 0 <= attacker_id < len(self.players):
-                multiplier = float(getattr(self.players[attacker_id], 'damage_multiplier', 1.0) or 1.0)
-                if multiplier != 1.0:
-                    dmg = int(math.ceil(dmg * multiplier))
-                    self.players[attacker_id].damage_multiplier = 1.0
-                try:
-                    puppeteer_multiplier = float((getattr(self.players[attacker_id], 'custom_vars', {}) or {}).get('void_puppeteer_damage_multiplier', 1.0) or 1.0)
-                except Exception:
-                    puppeteer_multiplier = 1.0
-                if puppeteer_multiplier != 1.0:
-                    dmg = int(math.ceil(dmg * puppeteer_multiplier))
-            dmg = self._apply_corruption_multiplier_to_damage(dmg, log=False)
-            dmg = self._apply_damage_dealt_equipment_multiplier(dmg, attacker_id)
+            dmg = scale_outgoing_attack_hit_after_power(self, dmg, attacker_id)
             if plank_blocks_attack:
                 dmg = 0
             damage_context = self._v2_damage_context(

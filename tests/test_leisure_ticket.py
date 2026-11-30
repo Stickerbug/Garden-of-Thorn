@@ -8,9 +8,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 import db
-import leisure_ticket
-import leisure_ticket_settlement
-import story_score
+from gtn.minigames import leisure_ticket
+from gtn.minigames import leisure_ticket_settlement
+from gtn.application.story import story_score
 
 
 class _TempDbCase(unittest.TestCase):
@@ -252,7 +252,7 @@ class LeaderboardPlayModeTests(_TempDbCase):
         )
 
     def test_windows_filter_by_play_mode(self):
-        import minigame_2048_service as svc
+        from gtn.minigames import minigame_2048_service as svc
         with db.get_db_connection() as conn:
             svc.ensure_schema(conn)
             self._insert_record(conn, 3000, 'normal')
@@ -266,7 +266,7 @@ class LeaderboardPlayModeTests(_TempDbCase):
         self.assertEqual([e['score'] for e in all_table['entries']], [5000])
 
     def test_two_players_across_modes(self):
-        import minigame_2048_service as svc
+        from gtn.minigames import minigame_2048_service as svc
         other, _ = db.create_user('OtherPlayer', 'Passw0rd!xyz')
         with db.get_db_connection() as conn:
             svc.ensure_schema(conn)
@@ -288,7 +288,7 @@ class LeaderboardPlayModeTests(_TempDbCase):
         self.assertEqual([e['score'] for e in all_table['entries']], [9000, 3000])
 
     def test_legacy_records_count_as_normal(self):
-        import minigame_2048_service as svc
+        from gtn.minigames import minigame_2048_service as svc
         with db.get_db_connection() as conn:
             svc.ensure_schema(conn)
             # 老记录（补列前的行）play_mode 默认 'normal'

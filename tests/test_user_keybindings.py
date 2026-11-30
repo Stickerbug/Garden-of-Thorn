@@ -17,6 +17,7 @@ class UserKeybindingsTests(unittest.TestCase):
         self.assertIsNotNone(self.user)
 
     def tearDown(self):
+        db.release_wal_keeper()
         db.DB_PATH = self.old_db_path
         gc.collect()
         self.temp_dir.cleanup()
@@ -86,6 +87,40 @@ class UserKeybindingsTests(unittest.TestCase):
         self.assertEqual(conflict, 'revision_conflict')
         self.assertEqual(latest['revision'], 1)
         self.assertEqual(latest['overrides']['end_turn'], 'KeyG')
+
+
+    def test_account_route_persists_update_and_rejects_stale_revision(self):
+        import app as gtn
+
+        client = gtn.app.test_client()
+        base_url = 'http://localhost'
+        origin = {'Origin': base_url}
+        login = client.post('/api/auth/login', base_url=base_url, headers=origin,
+                            json={'username': 'ShortcutTester', 'password': 'Aa1!aaaa'})
+        self.assertEqual(login.status_code, 200)
+        path = '/api/account/keybindings'
+        before = client.get(path, base_url=base_url)
+        self.assertEqual(before.status_code, 200)
+        self.assertEqual(before.get_json()['keybindings']['revision'], 0)
+
+        changed = client.post(path, base_url=base_url, headers=origin, json={
+            'keybindings': {'overrides': {'end_turn': 'KeyG'}}, 'expected_revision': 0,
+        })
+        self.assertEqual(changed.status_code, 200)
+        config = changed.get_json()['keybindings']
+        self.assertEqual(config['revision'], 1)
+        self.assertEqual(config['overrides'], {'end_turn': 'KeyG'})
+        self.assertEqual(changed.get_json()['user']['keybindings'], config)
+
+        stale = client.post(path, base_url=base_url, headers=origin, json={
+            'keybindings': {'overrides': {'end_turn': 'KeyH'}}, 'expected_revision': 0,
+        })
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(stale.get_json(), {
+            'success': False, 'code': 'KEYBINDINGS_REVISION_CONFLICT',
+            'error': '快捷键已在其他页面更新', 'keybindings': config,
+        })
+        self.assertEqual(db.get_user_keybindings(self.user['id']), config)
 
 
 if __name__ == '__main__':

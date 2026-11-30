@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import unittest
 
-import minigame_2048 as g
+from gtn.minigames import minigame_2048 as g
 
 SIZE = g.BOARD_SIZE
 

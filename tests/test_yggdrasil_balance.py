@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from card_i18n import CARD_I18N
+from gtn.content.card_i18n import CARD_I18N
 from cards import CARD_DEFS, CardInstance, YGGDRASIL_HEAL
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
-from story_content import STORY_RELICS
+from gtn.content.story.story_content import STORY_RELICS
 
 
 ROOT = Path(__file__).resolve().parents[1]

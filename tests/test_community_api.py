@@ -115,6 +115,60 @@ class CommunityApiTests(unittest.TestCase):
         self.assertNotIn('created_by', feed['announcements'][0])
         self.assertNotIn('audit', feed)
 
+    def test_changelog_api_disables_http_caching(self):
+        response = self.client.get('/api/changelog')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['Cache-Control'], 'private, no-store, max-age=0')
+        self.assertEqual(response.headers['Pragma'], 'no-cache')
+        expected_version = gtn.changelog_version()
+        self.assertEqual(response.headers['X-GTN-Changelog-Version'], expected_version)
+        self.assertEqual(response.get_json()['version'], expected_version)
+
+    def test_changelog_contains_public_announcements_and_reads_are_scoped(self):
+        poll = self.create_poll()
+        token = self.ops_token()
+        with mock.patch.object(gtn, 'title_editor_actor', return_value=self.actor):
+            news = self.client.post('/api/community/ops/announcements',
+                headers={'X-Community-Ops-CSRF': token},
+                json={'title': '社区公告', 'body': '公告出现在更新日志。', 'publish': True})
+            signup = self.client.post('/api/community/ops/chains',
+                headers={'X-Community-Ops-CSRF': token},
+                json={'title': '周末签到', 'description': '一起玩。',
+                      'ends_at': self.iso_after(2), 'publish': True})
+        self.assertEqual(news.status_code, 201)
+        self.assertEqual(signup.status_code, 201)
+        announcement_id = news.get_json()['announcement']['id']
+        chain_id = signup.get_json()['chain']['id']
+
+        voter = {'id': self.voter['id'], 'username': self.voter['username']}
+        account = (voter['id'], voter['username'], None)
+        with mock.patch.object(gtn, '_current_account_user', return_value=voter):
+            log = self.client.get('/api/changelog')
+            feed = self.client.get('/api/community/feed').get_json()
+        self.assertEqual(log.status_code, 200)
+        self.assertEqual(log.headers['Cache-Control'], 'private, no-store, max-age=0')
+        body = log.get_json()
+        self.assertEqual(log.headers['X-GTN-Changelog-Version'], body['version'])
+        self.assertEqual(body['announcements'], feed['announcements'])
+        self.assertIn(announcement_id, [item['id'] for item in body['announcements']])
+        self.assertEqual(body['csrf_token'], feed['csrf_token'])
+        self.assertEqual(body['viewer']['read'], {'announcements': [], 'polls': [], 'chains': []})
+
+        headers = {'X-Community-CSRF': body['csrf_token']}
+        with mock.patch.object(gtn, '_require_account_json', return_value=account):
+            announcement = self.client.post('/api/community/read', headers=headers,
+                                            json={'types': ['announcement']})
+            marks = self.client.post('/api/community/read', headers=headers,
+                                     json={'types': ['poll', 'chain']})
+        self.assertEqual(announcement.status_code, 200)
+        self.assertEqual(announcement.get_json()['viewer']['read'],
+                         {'announcements': [announcement_id], 'polls': [], 'chains': []})
+        self.assertEqual(marks.status_code, 200)
+        expected = {'announcements': [announcement_id], 'polls': [poll['id']], 'chains': [chain_id]}
+        self.assertEqual(marks.get_json()['viewer']['read'], expected)
+        with mock.patch.object(gtn, '_current_account_user', return_value=voter):
+            self.assertEqual(self.client.get('/api/changelog').get_json()['viewer']['read'], expected)
+
     def test_account_read_marker_persists_in_feed(self):
         poll = self.create_poll()
         with mock.patch.object(gtn, 'title_editor_actor', return_value=self.actor):

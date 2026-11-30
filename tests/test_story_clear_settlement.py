@@ -9,8 +9,8 @@ import tempfile
 import unittest
 
 import db
-import story_history
-import story_score
+from gtn.storage import story_history
+from gtn.application.story import story_score
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,7 +145,7 @@ class StoryClearSettlementTests(unittest.TestCase):
                 conn, user_id=self.user['id'], run_id=run['id'], state=state,
             )
             conn.commit()
-        import battle_pass
+        from gtn.application import battle_pass
         self.assertGreater(result['xp_gain'], 0)
         self.assertEqual(result['xp_gain'], min(1000, -(-result['total'] // 5)) * 3)
         with db.get_db_connection() as conn:
@@ -338,7 +338,7 @@ class StoryClearSettlementTests(unittest.TestCase):
         )
 
     def test_mysterious_person_damage_uses_sl_flag(self):
-        import story_engine
+        from gtn.rules import story_engine
 
         state = completed_state()
         no_sl = story_engine._mysterious_person_damage(state)
@@ -351,7 +351,6 @@ class StoryClearSettlementTests(unittest.TestCase):
         component = (ROOT / 'static/js/story-clear-settlement.js').read_text(encoding='utf-8')
         story = (ROOT / 'static/js/story.js').read_text(encoding='utf-8')
         template = (ROOT / 'templates/story.html').read_text(encoding='utf-8')
-        app = (ROOT / 'app.py').read_text(encoding='utf-8')
         for title in ('通关分数', '通关得分', '通关路线', '最终牌组'):
             self.assertIn(title, component)
         for marker in ('scs-score-ledger', 'scs-dew-result', 'scs-golden-result', 'scs-route-map', 'scs-deck-grid'):
@@ -370,7 +369,6 @@ class StoryClearSettlementTests(unittest.TestCase):
         self.assertIn('maybeAutoStoryClearSettlement', story)
         self.assertIn('story-history-settlement', story)
         self.assertIn('/api/story/runs/clear-settlement/seen', story)
-        self.assertIn('/api/story/runs/clear-settlement/seen', app)
         self.assertIn('/static/js/story-clear-settlement.js', template)
         self.assertIn('/static/css/story-clear-settlement.css', template)
         self.assertIn('isDefeat', component)

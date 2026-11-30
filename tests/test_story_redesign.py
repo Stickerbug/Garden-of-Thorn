@@ -2,8 +2,8 @@ import copy
 
 import pytest
 
-import story_engine
-from story_content import (
+from gtn.rules import story_engine
+from gtn.content.story.story_content import (
     STORY_BLESSINGS,
     STORY_BOSS_RELIC_IDS,
     STORY_CARDS,
@@ -18,7 +18,7 @@ from story_content import (
     STORY_SHOP_CARD_IDS,
     STORY_STATUSES,
 )
-from story_engine import (
+from gtn.rules.story_engine import (
     StoryActionError,
     _activate_player_blind,
     _boss_relic_choices,
@@ -42,7 +42,7 @@ from story_engine import (
     _turn_boundary,
     apply_story_action,
 )
-from story_mode import build_initial_story_state, generate_story_map
+from gtn.rules.story_mode import build_initial_story_state, generate_story_map
 
 
 def _started_state(seed='story-redesign', difficulty='normal', biome='garden'):
@@ -1510,7 +1510,7 @@ def test_exact_active_discard_auto_discards_all_when_hand_insufficient_or_exact(
     """2026-10-24：固定张数的主动丢弃（exact=True，如火把）在剩余手牌不足或刚好
     等于丢弃数时直接打出、不弹选择窗，结算时丢弃剩余手牌。
     2026-11-14：可选张数（exact=False，如附魔护身符/魔法酸）不再走这条快捷路径。"""
-    from story_content import STORY_CARDS
+    from gtn.content.story.story_content import STORY_CARDS
 
     torch_effects = [
         effect for effect in STORY_CARDS['torch'].get('effects') or ()
@@ -1662,8 +1662,8 @@ def test_optional_active_discard_keeps_its_selection_window_with_a_small_hand():
 def test_single_biome_stage_boss_goes_straight_to_next_map():
     """2026-10-24：一/二层Boss完成+奖励选完后直接进入下一层地图，
     不再经过 stage_choice 中转界面（二/三层各只有一个群系）。"""
-    from story_mode import generate_story_map
-    from story_engine import _complete_current_node, _prepare_boss_node_encounters
+    from gtn.rules.story_mode import generate_story_map
+    from gtn.rules.story_engine import _complete_current_node, _prepare_boss_node_encounters
 
     for from_stage, next_biome in ((1, 'jungle'), (2, 'factory')):
         state = _started_state(f'stage-skip-{from_stage}')

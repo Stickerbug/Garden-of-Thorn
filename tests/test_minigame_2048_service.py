@@ -10,8 +10,8 @@ import sqlite3
 import unittest
 import json
 
-import minigame_2048 as g
-import minigame_2048_service as svc
+from gtn.minigames import minigame_2048 as g
+from gtn.minigames import minigame_2048_service as svc
 
 
 def make_conn() -> sqlite3.Connection:

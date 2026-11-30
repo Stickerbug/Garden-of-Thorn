@@ -11,9 +11,9 @@ import random
 import sqlite3
 import unittest
 
-import minigame_2048 as g
-import minigame_2048_service as svc
-import minigame_suika_service as suika
+from gtn.minigames import minigame_2048 as g
+from gtn.minigames import minigame_2048_service as svc
+from gtn.minigames import minigame_suika_service as suika
 
 
 def make_conn() -> sqlite3.Connection:

@@ -7,7 +7,7 @@
 
 import time
 
-import leisure_sessions as ls
+from gtn.minigames import leisure_sessions as ls
 
 
 def _clear_all():

@@ -58,6 +58,7 @@ def test_metric_stays_below_threshold_when_either_side_is_short():
 
 
 def test_flag_is_emitted_by_live_and_match_end_builders():
+    helper = (ROOT / 'gtn' / 'application' / 'achievement_flags.py').read_text(encoding='utf-8')
     source = (ROOT / 'app.py').read_text(encoding='utf-8')
-    assert "user_flags.append('flag_fire_frost_dual')" in source
-    assert "'flag_fire_frost_dual'," in source
+    assert "flags.append('flag_fire_frost_dual')" in helper
+    assert source.count('append_match_progress_flags(') == 2

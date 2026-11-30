@@ -3,10 +3,10 @@ from unittest import mock
 
 import app as gtn
 import db
-from story_coop import build_initial_coop_story_state
-from story_coop_live import prepare_coop_stage1_setup, validate_coop_live_state
-from story_mode import STORY_CONTENT_VERSION, build_initial_story_state
-from story_progress import (
+from gtn.rules.story_coop import build_initial_coop_story_state
+from gtn.rules.story_coop_live import prepare_coop_stage1_setup, validate_coop_live_state
+from gtn.rules.story_mode import STORY_CONTENT_VERSION, build_initial_story_state
+from gtn.rules.story_progress import (
     build_story_progress_payload,
     story_character_is_unlocked,
     story_coop_unlock_intersection,

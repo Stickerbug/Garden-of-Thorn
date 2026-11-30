@@ -10,7 +10,7 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-import minigame_2048_service as svc
+from gtn.minigames import minigame_2048_service as svc
 
 try:
     import app as gtn
@@ -53,7 +53,7 @@ class SuikaGateTests(unittest.TestCase):
 
         svc.db_module = _Roles()
         # 2026-10-14 门票门：进度接口（restart/sync）要求有效门票会话。
-        import leisure_ticket
+        from gtn.minigames import leisure_ticket
         from db import get_db_connection, utc_now
         with get_db_connection() as conn:
             leisure_ticket._session_table(conn)

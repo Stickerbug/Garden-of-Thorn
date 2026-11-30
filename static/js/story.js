@@ -6137,6 +6137,8 @@
                             def_id: card.def_id,
                             instance_id: `h-${card.def_id}`,
                             upgraded: card.upgraded,
+                            upgrade_level: card.upgrade_level,
+                            generated: card.generated,
                             modifiers: card.modifiers || {},
                         },
                         { interactive: false, compact: true },
@@ -7632,10 +7634,15 @@
         return urls.length >= 2 ? urls.slice(0, 2) : [];
     }
 
+    function storyCardUsesInfiniteUpgrade(upgrade) {
+        return Boolean(upgrade?.infinite || upgrade?.infinite_formula);
+    }
+
     function storyCardUpgradePrefix(card) {
         const level = Math.max(Number(card?.upgrade_level || 0), card?.upgraded ? 1 : 0);
         if (!level) return '';
-        return storyContent?.cards?.[card?.def_id]?.upgrade?.infinite && level > 1
+        const upgrade = storyContent?.cards?.[card?.def_id]?.upgrade;
+        return storyCardUsesInfiniteUpgrade(upgrade) && level > 1
             ? `+${level} `
             : '+';
     }
@@ -7658,11 +7665,12 @@
             return Boolean(own && (own.infinite || !card?.upgraded));
         }
         const upgrade = storyContent?.cards?.[card?.def_id]?.upgrade;
-        return Boolean(upgrade && (upgrade.infinite || !card?.upgraded));
+        return Boolean(upgrade && (storyCardUsesInfiniteUpgrade(upgrade) || !card?.upgraded));
     }
 
     function storyCardAtUpgradeState(card, upgraded) {
-        if (upgraded && storyContent?.cards?.[card?.def_id]?.upgrade?.infinite) {
+        const upgrade = storyContent?.cards?.[card?.def_id]?.upgrade;
+        if (upgraded && storyCardUsesInfiniteUpgrade(upgrade)) {
             const currentLevel = Math.max(
                 Number(card?.upgrade_level || 0),
                 card?.upgraded ? 1 : 0,

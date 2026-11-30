@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from story_content import STORY_CARDS, STORY_ENCOUNTERS, STORY_ENEMIES, STORY_TRAITS
-from story_engine import (
+from gtn.content.story.story_content import STORY_CARDS, STORY_ENCOUNTERS, STORY_ENEMIES, STORY_TRAITS
+from gtn.rules.story_engine import (
     StoryActionError,
     _check_combat_end,
     _draw_cards,
@@ -18,7 +18,7 @@ from story_engine import (
     _start_combat,
     apply_story_action,
 )
-from story_mode import build_initial_story_state, generate_boss_rush_map
+from gtn.rules.story_mode import build_initial_story_state, generate_boss_rush_map
 
 
 def _factory_combat(enemy_ids, seed='factory-v6'):

@@ -7,8 +7,8 @@ from pathlib import Path
 
 from game_engine import GameEngine
 from mod_runtime_v2 import eval_v2_value
-from story_mode import build_initial_story_state
-import story_engine as se
+from gtn.rules.story_mode import build_initial_story_state
+from gtn.rules import story_engine as se
 
 
 ROOT = Path(__file__).resolve().parents[1]

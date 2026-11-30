@@ -77,8 +77,10 @@ class ApiSecurityBoundaryTests(unittest.TestCase):
         self.client = gtn.app.test_client()
 
     def test_sensitive_content_mutations_have_server_side_guards(self):
-        self.assertIn("_require_staff_account_json", inspect.getsource(gtn.api_mods_save))
-        self.assertIn("_require_account_json", inspect.getsource(gtn.api_community_mod_validate_url))
+        self.assertIn("_require_staff_account_json",
+                      inspect.getsource(gtn.app.view_functions["api_mods_save"]))
+        self.assertIn("_require_account_json",
+                      inspect.getsource(gtn.app.view_functions["api_community_mod_validate_url"]))
 
     def test_anonymous_content_mutations_are_rejected(self):
         save_response = self.client.post("/api/mods/save", json={"format_version": 2})

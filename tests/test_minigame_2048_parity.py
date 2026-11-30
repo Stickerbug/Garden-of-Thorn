@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import unittest
 
-import minigame_2048 as g
+from gtn.minigames import minigame_2048 as g
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CORE_JS = ROOT / "static" / "js" / "minigame_2048_core.js"

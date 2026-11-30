@@ -36,11 +36,13 @@ class SoloLocalFrontendTests(unittest.TestCase):
         self.assertLess(source.index('localStart'), source.index('socket.emit(eventName, payload)', start))
 
     def test_runtime_endpoints_do_not_run_game_actions(self):
-        source = (ROOT / 'app.py').read_text(encoding='utf-8')
+        source = (ROOT / 'gtn' / 'transport' / 'solo_local_http.py').read_text(encoding='utf-8')
+        app_source = (ROOT / 'app.py').read_text(encoding='utf-8')
+        self.assertIn('from gtn.content import solo_local_bundle', app_source)
         for route in ('/api/solo-local-runtime', '/api/solo-local-community', '/api/solo-local-achievement'):
             self.assertIn(route, source)
-        runtime = source[source.index("def api_solo_local_runtime("):source.index("@app.route('/api/solo-local-community'")]
-        self.assertIn('solo_local_bundle.runtime_bundle', runtime)
+        runtime = source[source.index("def api_solo_local_runtime("):source.index("def api_solo_local_community(")]
+        self.assertIn('solo_local_bundle().runtime_bundle', runtime)
         self.assertNotIn('create_solo_engine', runtime)
         self.assertNotIn('play_card(', runtime)
         self.assertNotIn('end_turn(', runtime)

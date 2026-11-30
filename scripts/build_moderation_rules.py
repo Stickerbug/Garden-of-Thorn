@@ -129,7 +129,7 @@ def card_allowlist() -> list[str]:
     }
     sys.path.insert(0, str(ROOT))
     try:
-        from card_i18n import CARD_I18N, LANGS, card_id_to_english  # type: ignore
+        from gtn.content.card_i18n import CARD_I18N, LANGS, card_id_to_english  # type: ignore
 
         for card_id, entry in CARD_I18N.items():
             values.add(str(card_id))

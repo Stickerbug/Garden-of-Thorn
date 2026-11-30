@@ -15,6 +15,9 @@ import app
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_SOURCE = (ROOT / 'app.py').read_text(encoding='utf-8')
+ROOM_TIMING_SOURCE = (
+    ROOT / 'gtn' / 'application' / 'room_timing.py'
+).read_text(encoding='utf-8')
 
 
 class _FakeEngine:
@@ -97,8 +100,8 @@ class PendingResponseTimeoutTests(unittest.TestCase):
 
     def test_room_timer_worker_expires_pending_responses(self):
         self.assertIn("RESPONSE_WINDOW_SECONDS = _env_float('GTN_RESPONSE_WINDOW_SECONDS'", APP_SOURCE)
-        self.assertIn('if _expire_pending_response_locked(room, now):', APP_SOURCE)
-        self.assertIn("emit_pending_interaction_after_state_change(room, reason='response_expired')", APP_SOURCE)
+        self.assertIn('if _PORTS._expire_pending_response_locked()(room, now):', ROOM_TIMING_SOURCE)
+        self.assertIn("_PORTS.emit_pending_interaction_after_state_change()(room, reason='response_expired')", ROOM_TIMING_SOURCE)
 
 
 class ResponderReachabilityTests(unittest.TestCase):

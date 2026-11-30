@@ -9,7 +9,7 @@ import os
 import time
 from pathlib import Path
 
-import moderation
+from gtn.content import text_moderation as moderation
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -24,8 +24,10 @@ consume v10 safely.
 ## Shared content compilation
 
 - `story_content.py` is the canonical catalog for both solo and cooperative
-  story data. `story_coop_content.py` compiles only definitions that the current
-  cooperative reducer can execute without changing their meaning.
+  story data. [`gtn/content/story_coop_content.py`](../gtn/content/story_coop_content.py)
+  compiles only definitions that the current cooperative reducer in
+  [`gtn/rules/story_coop_live.py`](../gtn/rules/story_coop_live.py) can execute
+  without changing their meaning.
 - Compatible card costs, names, descriptions, images, upgrades and basic
   `damage`/`shield`/`active_discard` effects flow into cooperative play without
   a second value table. Reward and shop membership are derived from the solo

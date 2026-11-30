@@ -14,15 +14,15 @@
 
 import pytest
 
-import story_content as sc
-from story_engine import (
+from gtn.content.story import story_content as sc
+from gtn.rules.story_engine import (
     _card_values,
     _new_card,
     _orbit_new_petal,
     _rotate_orbit,
     _start_combat,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _petal_card_ids():

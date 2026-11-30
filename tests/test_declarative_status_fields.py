@@ -14,7 +14,7 @@ import re
 
 from pathlib import Path
 
-import official_statuses
+from gtn.rules import official_statuses
 from cards import CARD_DEFS, CardInstance
 from game_engine import ELIXIR_RECOVERY, GameEngine
 from game_engine_2v2 import GameEngine2v2

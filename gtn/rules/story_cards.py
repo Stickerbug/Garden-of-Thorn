@@ -1,0 +1,295 @@
+"""Story card instances, values, and the relic reads used to build them."""
+
+import copy
+import math
+
+from gtn.content.story.story_content import (
+    STORY_CARDS,
+    STORY_PLAYER_ATTACK_EFFECT_TYPES,
+    STORY_RELICS,
+)
+from gtn.rules.story_errors import _fail
+
+
+# 反馈 #116：保护附魔书给的「坚毅」要覆盖所有护盾类效果——蜂蜡
+# （shield_with_power）与冰（decaying_shield）都是护盾效果，之前只有 shield 吃加成。
+_STORY_SHIELD_EFFECT_TYPES = frozenset({
+    'shield', 'decaying_shield', 'shield_with_power',
+})
+
+
+def _copy_card_instance(state, card):
+    """按原卡复制新实例（反馈 #368 根因：锻造卡 def_id 是 titan:XXXX 且依赖
+    generated 字段，走 _new_card 会报「未知故事卡牌」把对局卡死——generated
+    卡直接深拷贝原卡并换新 instance_id；普通卡维持旧行为按 def_id 重建）。"""
+    if isinstance((card or {}).get('generated'), dict):
+        copied = copy.deepcopy(card)
+        serial = int(state['player'].get('next_card_serial') or 1)
+        state['player']['next_card_serial'] = serial + 1
+        copied['instance_id'] = f'sc-{serial:05d}'
+        copied.pop('track_persistent', None)
+        copied.pop('track_captured', None)
+        return copied
+    return _new_card(
+        state,
+        str((card or {}).get('def_id') or ''),
+        bool((card or {}).get('upgraded')),
+    )
+
+
+def _new_card(state, def_id, upgraded=False, modifiers=None):
+    if def_id not in STORY_CARDS:
+        _fail('UNKNOWN_CARD', '未知故事卡牌')
+    player = state['player']
+    serial = int(player.get('next_card_serial') or 1)
+    player['next_card_serial'] = serial + 1
+    card = {
+        'instance_id': f'sc-{serial:05d}',
+        'def_id': def_id,
+        'upgraded': bool(upgraded),
+    }
+    if (STORY_CARDS[def_id].get('upgrade') or {}).get('infinite'):
+        card['upgrade_level'] = 1 if upgraded else 0
+    if modifiers:
+        card['modifiers'] = copy.deepcopy(modifiers)
+    if (
+        state.get('phase') == 'combat'
+        and _has_relic(state, 'steady')
+        and STORY_CARDS[def_id].get('rarity') == 'primary'
+    ):
+        card.setdefault('modifiers', {})['primary_bonus'] = int(
+            _relic_amount(state, 'steady')
+        )
+    if (
+        _has_relic(state, 'return_to_origin')
+        and STORY_CARDS[def_id].get('rarity') == 'primary'
+    ):
+        card.setdefault('modifiers', {})['primary_multiplier'] = _relic_multiplier(
+            state,
+            'return_to_origin',
+        )
+    return card
+
+
+def _card_def(card):
+    generated = card.get('generated') if isinstance(card, dict) else None
+    if isinstance(generated, dict):
+        return copy.deepcopy(generated)
+    definition = STORY_CARDS.get(str(card.get('def_id') or ''))
+    if not definition:
+        # 反馈 #368：泰坦锻造卡（titan:XXXX 依赖 generated 字段）在个别流转
+        # 路径丢掉 generated 后，硬报 UNKNOWN_CARD 会把对局卡死。退化为一张
+        # 无效果占位牌，对局可以继续。
+        if str(card.get('def_id') or '').startswith('titan:'):
+            return {
+                'name': {'zh': '残缺的锻造卡', 'en': 'Damaged Forged Card'},
+                'effects': (),
+                'tags': (),
+                'description': {
+                    'zh': '锻造数据受损的卡牌，效果无法读取。',
+                    'en': 'A forged card with damaged data; its effects are unreadable.',
+                },
+            }
+        _fail('UNKNOWN_CARD', '未知故事卡牌')
+    return definition
+
+
+def _is_story_primary_card(card):
+    if isinstance(card, dict) and isinstance(card.get('generated'), dict):
+        return False
+    return (
+        STORY_CARDS.get(str(card.get('def_id') or ''), {}).get('rarity')
+        == 'primary'
+    )
+
+
+def _enchantment_damage_effect(effect, damage_bonus):
+    """把附魔书给的「伤害+D」挂到攻击效果上（反馈 #103，GB-206 改口径）。
+
+    加成**不再直接折进 amount**：每段基础伤害在运行期才知道段数（damage 的
+    hits、damage_per_status 的层数、damage_per_elixir 的 X 消耗），折进 amount
+    会让每一段都吃满 D（3 段 +15 变 +45）。这里只挂 ``enchantment_damage_bonus``
+    字段，由 ``_player_attack_effect_segment`` 按当次段数 ceil(D/段数) 分摊——
+    与多人模式 ``ceil(power/hits)`` 同口径。``damage_from_shield`` 的 ``bonus``
+    是一次性平添（段数为 1），同样走新字段。
+    """
+    effect_type = str(effect.get('type') or '')
+    if effect_type == 'damage_from_shield' or effect_type in STORY_PLAYER_ATTACK_EFFECT_TYPES:
+        bonus = max(0, int(damage_bonus or 0))
+        if not bonus:
+            return effect
+        return {
+            **effect,
+            'enchantment_damage_bonus': max(0, int(effect.get('enchantment_damage_bonus') or 0)) + bonus,
+        }
+    return effect
+
+
+def _card_values(card):
+    definition = _card_def(card)
+    values = copy.deepcopy(definition)
+    upgrade_level = max(
+        int(card.get('upgrade_level') or 0),
+        1 if card.get('upgraded') else 0,
+    )
+    if upgrade_level:
+        values.update(copy.deepcopy(definition.get('upgrade') or {}))
+    if (definition.get('upgrade') or {}).get('infinite'):
+        damage = 18 + 6 * upgrade_level
+        values['effects'] = tuple(
+            {**effect, 'amount': damage}
+            if effect.get('type') == 'damage'
+            else effect
+            for effect in values.get('effects') or ()
+        )
+        values['description'] = {
+            'zh': f'对目标造成{damage}D；此牌可无限升级。',
+            'en': f'Deal {damage} D. This card can be upgraded indefinitely.',
+        }
+    # 表15 轨道使（正方形）：参数化无限升级——基础+每级增量作用于指定效果类型。
+    infinite_formula = (definition.get('upgrade') or {}).get('infinite_formula')
+    if isinstance(infinite_formula, dict):
+        kind = str(infinite_formula.get('kind') or 'damage')
+        total = int(infinite_formula.get('base') or 0) + int(infinite_formula.get('per') or 0) * upgrade_level
+        values['effects'] = tuple(
+            {**effect, 'amount': total}
+            if effect.get('type') == kind
+            else effect
+            for effect in values.get('effects') or ()
+        )
+        template = infinite_formula.get('description') or {'zh': f'获得{total}层护盾；此牌可无限升级。', 'en': f'Gain {total} S. This card can be upgraded indefinitely.'}
+        values['description'] = {
+            'zh': str(template.get('zh') or '').format(n=total),
+            'en': str(template.get('en') or '').format(n=total),
+        }
+    modifiers = card.get('modifiers') if isinstance(card.get('modifiers'), dict) else {}
+    if modifiers:
+        extra_tags = tuple(str(tag) for tag in modifiers.get('extra_tags') or ())
+        if extra_tags:
+            values['tags'] = tuple(dict.fromkeys(
+                tuple(values.get('tags') or ()) + extra_tags
+            ))
+        if modifiers.get('remove_exile'):
+            values['tags'] = tuple(
+                tag for tag in values.get('tags') or ()
+                if str(tag) not in ('exile', 'void')
+            )
+        if isinstance(values.get('cost_e'), (int, float)):
+            values['cost_e'] = max(0, int(values['cost_e']) + int(modifiers.get('cost_e_delta') or 0))
+        if isinstance(values.get('cost_m'), (int, float)):
+            values['cost_m'] = max(
+                0,
+                int(values['cost_m'])
+                + int(modifiers.get('cost_m_delta') or 0)
+                + int(modifiers.get('temporary_cost_m_delta') or 0),
+            )
+        if int(modifiers.get('swift') or 0) > 0 and isinstance(values.get('cost_e'), (int, float)):
+            values['cost_e'] = max(0, int(values['cost_e']) - int(modifiers['swift']))
+        if int(modifiers.get('magic_swift') or 0) > 0 and isinstance(values.get('cost_m'), (int, float)):
+            values['cost_m'] = max(0, int(values['cost_m']) - int(modifiers['magic_swift']))
+        if modifiers.get('free_play'):
+            values['cost_e'] = 0
+            values['cost_m'] = 0
+        if modifiers.get('temporary_free_e'):
+            values['cost_e'] = 0
+        if modifiers.get('temporary_swap_costs'):
+            current_e = values.get('cost_e')
+            current_m = values.get('cost_m')
+            if isinstance(current_e, (int, float)) and isinstance(current_m, (int, float)):
+                values['cost_e'], values['cost_m'] = int(current_m), int(current_e)
+        primary_bonus = int(modifiers.get('primary_bonus') or 0)
+        if primary_bonus:
+            boosted_effects = []
+            for effect in values.get('effects') or ():
+                boosted = copy.deepcopy(effect)
+                if boosted.get('type') in ('damage', 'shield'):
+                    boosted['amount'] = max(
+                        0,
+                        int(boosted.get('amount') or 0) + primary_bonus,
+                    )
+                boosted_effects.append(boosted)
+            values['effects'] = tuple(boosted_effects)
+        damage_bonus = int(modifiers.get('damage_bonus') or 0)
+        if damage_bonus:
+            # 只挂字段，不折 amount：段数在运行期才知道，分摊在
+            # _player_attack_effect_segment 里按 ceil(D/段数) 做（GB-206）。
+            values['effects'] = tuple(
+                _enchantment_damage_effect(effect, damage_bonus)
+                for effect in values.get('effects') or ()
+            )
+        shield_bonus = int(modifiers.get('enchantment_shield_bonus_once') or 0)
+        if shield_bonus:
+            values['effects'] = tuple(
+                {
+                    **effect,
+                    'amount': max(0, int(effect.get('amount') or 0) + shield_bonus),
+                }
+                if effect.get('type') in _STORY_SHIELD_EFFECT_TYPES
+                else effect
+                for effect in values.get('effects') or ()
+            )
+    if (
+        values.get('rarity') == 'primary'
+        and modifiers.get('primary_multiplier')
+    ):
+        multiplier = max(1.0, float(modifiers.get('primary_multiplier') or 1))
+        multiplied_effects = []
+        for effect in values.get('effects') or ():
+            multiplied = copy.deepcopy(effect)
+            if multiplied.get('type') in ('damage', 'shield'):
+                multiplied['amount'] = max(
+                    0,
+                    math.floor(int(multiplied.get('amount') or 0) * multiplier),
+                )
+            multiplied_effects.append(multiplied)
+        values['effects'] = tuple(multiplied_effects)
+    return values
+
+
+def _card_tags(values):
+    return set(str(tag) for tag in values.get('tags', ()))
+
+
+def _card_has_tag(card, tag):
+    return str(tag) in _card_tags(_card_values(card))
+
+
+def _card_is_upgradable(card):
+    if isinstance(card.get('generated'), dict):
+        return False
+    upgrade = STORY_CARDS.get(str(card.get('def_id') or ''), {}).get('upgrade')
+    if not upgrade:
+        return False
+    # 无限升级两式：旧式 upgrade.infinite 与表15参数化 upgrade.infinite_formula
+    if upgrade.get('infinite') or upgrade.get('infinite_formula'):
+        return True
+    return not bool(card.get('upgraded'))
+
+
+def _ensure_card_removable(card):
+    if _card_has_tag(card, 'eternal'):
+        _fail('CARD_ETERNAL', '带有永恒的牌无法从牌组中删除')
+
+
+def _has_relic(state, relic_id):
+    return relic_id in state.get('player', {}).get('relics', [])
+
+
+def _relic_count(state, relic_id):
+    return sum(
+        1 for item in state.get('player', {}).get('relics', [])
+        if item == relic_id
+    )
+
+
+def _relic_amount(state, relic_id):
+    relic = STORY_RELICS.get(relic_id) or {}
+    return int(relic.get('amount') or 0) * _relic_count(state, relic_id)
+
+
+def _relic_multiplier(state, relic_id):
+    relic = STORY_RELICS.get(relic_id) or {}
+    count = _relic_count(state, relic_id)
+    if count <= 0:
+        return 1.0
+    return max(1.0, float(relic.get('amount') or 1)) ** count

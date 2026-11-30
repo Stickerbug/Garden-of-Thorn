@@ -2,7 +2,7 @@ import json
 import zipfile
 from pathlib import Path
 
-import official_statuses
+from gtn.rules import official_statuses
 
 
 ROOT = Path(__file__).resolve().parents[1]

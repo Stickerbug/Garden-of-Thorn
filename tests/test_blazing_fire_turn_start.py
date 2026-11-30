@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import official_statuses
+from gtn.rules import official_statuses
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 from game_engine_urf import GameEngineInfiniteFire

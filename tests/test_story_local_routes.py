@@ -1,4 +1,5 @@
 import app
+from gtn.application.story import story_local
 
 
 def test_local_mode_routes_are_registered():
@@ -16,6 +17,6 @@ def test_local_mode_routes_are_registered():
 
 
 def test_local_mode_service_is_wired_into_app():
-    assert app.story_local is not None
+    assert app.story_local is story_local
     for name in ('start_run', 'submit_checkpoint', 'resume_run', 'finish_run', 'metrics_snapshot'):
         assert callable(getattr(app.story_local, name)), name

@@ -9,6 +9,7 @@ now resolves through ``match_participants(user_id, match_id DESC)``.
 import gc
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 
@@ -168,6 +169,58 @@ class MatchParticipantsIndexTests(unittest.TestCase):
             ).fetchall()
         details = ' '.join(str(row['detail']) for row in plan)
         self.assertIn('idx_match_participants_user', details)
+
+
+class MatchSummaryProjectionTests(unittest.TestCase):
+    def setUp(self):
+        self.row = {
+            'id': 17, 'mode': '1v1', 'started_at': '2026-09-11T00:00:00Z',
+            'ended_at': '2026-09-11T00:05:00Z', 'duration_seconds': 300,
+            'player_names_json': json.dumps(['Index-Alice', 'IndexBob']),
+            'player_ids_json': '[10,11]', 'winner_name': 'Index-Alice', 'winner_index': 0,
+            'rounds': 5, 'mod_source': 'official', 'mod_hash': 'fixture',
+            'result': 'finished', 'summary_json': '{"valid_for_ranking":false,"room_id":"R-1"}',
+        }
+
+    def test_legacy_row_without_ids_uses_normalized_username(self):
+        del self.row['player_ids_json']
+        conn = sqlite3.connect(':memory:')
+        try:
+            conn.row_factory = sqlite3.Row
+            columns = ', '.join(f'? AS {column}' for column in self.row)
+            row = conn.execute('SELECT ' + columns, tuple(self.row.values())).fetchone()
+        finally:
+            conn.close()
+        result = db._row_to_match_summary(row, perspective_username=' index_ALICE ', perspective_user_id=10)
+        self.assertEqual(list(result.items()), list({
+            'id': 17, 'mode': '1v1', 'started_at': '2026-09-11T00:00:00Z',
+            'ended_at': '2026-09-11T00:05:00Z', 'duration_seconds': 300,
+            'players': ['Index-Alice', 'IndexBob'], 'player_ids': [],
+            'winner_name': 'Index-Alice', 'winner_index': 0, 'rounds': 5,
+            'mod_source': 'official', 'mod_hash': 'fixture', 'result': 'win',
+            'result_raw': 'finished', 'valid_for_ranking': False,
+            'ranking_invalid_reason': '', 'gr_result': None, 'room_id': 'R-1',
+        }.items()))
+        self.assertEqual(db._row_to_match_summary(row, 'IndexBob')['result'], 'loss')
+
+    def test_winner_ids_precede_legacy_names_and_team_index(self):
+        self.row.update(mode='2v2', player_ids_json='[10,11,12,13]', winner_index=1,
+                        summary_json='{"winner_user_ids":[10,"11","invalid"]}')
+        project = db._row_to_match_summary
+        self.assertEqual(project(self.row, 'IndexBob', '10')['result'], 'win')
+        self.assertEqual(project(self.row, 'Index-Alice', 12)['result'], 'loss')
+        self.row['summary_json'] = '{}'
+        self.assertEqual(project(self.row, 'Index-Alice', 12)['result'], 'win')
+        self.assertEqual(project(self.row, 'Index-Alice', 10)['result'], 'loss')
+
+    def test_draw_and_invalid_json_keep_the_original_defaults(self):
+        self.row.update(winner_index=-1, player_names_json='{', summary_json='{')
+        result = db._row_to_match_summary(self.row, perspective_user_id=11)
+        self.assertEqual((result['result'], result['result_raw']), ('draw', 'finished'))
+        self.assertEqual((result['players'], result['player_ids']), ([], [10, 11]))
+        self.assertIs(result['valid_for_ranking'], True)
+        self.assertEqual(db._row_to_match_summary(self.row)['result'], 'finished')
+        self.assertIsNone(db._row_to_match_summary(None))
 
 
 if __name__ == '__main__':

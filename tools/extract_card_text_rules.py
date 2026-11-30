@@ -37,7 +37,7 @@ MODS = ROOT / "mods"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import official_statuses  # noqa: E402
+from gtn.rules import official_statuses  # noqa: E402
 
 
 def extract_card_index() -> dict:

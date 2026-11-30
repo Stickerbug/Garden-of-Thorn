@@ -1,0 +1,13 @@
+{
+  "name": "gtn-classic-web",
+  "private": true,
+  "packageManager": "pnpm@11.28.5",
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "check": "tsc --project tsconfig.json && node static-artifact.cjs",
+    "update:static": "tsc --project tsconfig.json && node static-artifact.cjs --update"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,54 @@
+"""An in-memory exercise of the recording use case's explicit ports."""
+from types import SimpleNamespace
+
+from gtn.application.replay_capture import ReplayCapture, ReplayLimits
+
+
+def test_public_projection_fallback_and_expensive_delta_use_a_full_frame():
+    calls = []
+    board = {f'removed-token-{index:02d}': index for index in range(40)}
+
+    def engine_projection(perspective):
+        calls.append(('project', perspective))
+        return {'board': dict(board)}
+
+    room = SimpleNamespace(mode='1v1', player_sids=['p0', 'p1'], engine=SimpleNamespace(
+        phase='action', round_num=1, get_public_state=engine_projection,
+    ))
+    clock = iter((10.0, 10.125, 10.25))
+    payload = {'auto': False}
+
+    def history(target, actor, kind, raw, *, ai_decision):
+        assert target is room and raw is payload and ai_decision is None
+        calls.append(('history', target._replay_actions[-1]['seq'], actor, kind))
+
+    def summary(target):
+        assert target is room
+        calls.append(('summary',))
+        return {'captured': 0}
+
+    def metadata(target):
+        assert target is room
+        calls.append(('metadata',))
+        return {'match_mode': 'casual_1v1'}
+
+    recorder = ReplayCapture(
+        project=lambda: None, match_metadata=metadata, record_public_history=history,
+        capture_summary=summary, report_event=lambda *event: calls.append(event),
+        clock=clock.__next__, limits=ReplayLimits(max_actions=1, max_state_bytes=8, full_state_interval=20),
+    )
+    recorder.reset(room)
+    recorder.ensure_keyframe(room)
+    board.clear()
+    recorder.record_action(room, 'end_turn', 0, payload)
+    recorder.record_action(room, 'end_turn', 1, payload)
+    replay = recorder.data(room)
+
+    first, = replay['keyframes']
+    action, = replay['actions']
+    assert (first['seq'], first['t'], action['seq'], action['t']) == (0, 125, 1, 250)
+    assert len(first['state']['perspectives'][0]['board']) == 40
+    assert action['state']['perspectives'] == [{'board': {}, 'your_id': 0, 'mode': '1v1'}]
+    assert replay['full_state_frames'] == 2 and replay['truncated'] is True
+    assert replay['match_mode'] == 'casual_1v1' and replay['ai_training_capture'] == {'captured': 0}
+    assert calls == [('project', 0), ('project', 0), ('history', 1, 0, 'end_turn'), ('summary',), ('metadata',)]

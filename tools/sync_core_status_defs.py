@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import official_statuses  # noqa: E402
+from gtn.rules import official_statuses  # noqa: E402
 
 GAME_JS = ROOT / "static" / "js" / "game.js"
 BEGIN_MARKER = "// ==== CORE_STATUS_DEFS BEGIN（由 tools/sync_core_status_defs.py 生成，勿手改）===="

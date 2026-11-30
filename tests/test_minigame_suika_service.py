@@ -9,8 +9,8 @@ import unittest
 from datetime import timedelta
 from unittest import mock
 
-import minigame_2048_service as base
-import minigame_suika_service as suika
+from gtn.minigames import minigame_2048_service as base
+from gtn.minigames import minigame_suika_service as suika
 
 
 def _conn():

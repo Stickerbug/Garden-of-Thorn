@@ -8,11 +8,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-import backgrounds
-import battle_pass as bp
+from gtn.storage.cosmetics import backgrounds
+from gtn.application import battle_pass as bp
 import db
-import leisure_ticket
-import player_skins
+from gtn.minigames import leisure_ticket
+from gtn.storage.cosmetics import player_skins
 
 
 class BuyPassXpTests(unittest.TestCase):

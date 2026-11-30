@@ -8,8 +8,8 @@ import unittest
 from unittest import mock
 
 import app
-import ranked_availability
-import rank_system
+from gtn.application import ranked_availability
+from gtn.rules import rank_system
 
 
 UTC = timezone.utc

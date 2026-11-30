@@ -6,8 +6,8 @@ import unittest
 import zlib
 
 import db
-import replay_core
-from replay_core import recover_cards_played_from_replay_blob
+from gtn.storage import replay_core
+from gtn.storage.replay_core import recover_cards_played_from_replay_blob
 
 
 def encode_replay(replay):

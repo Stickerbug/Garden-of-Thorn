@@ -4,7 +4,7 @@ from unittest import mock
 
 import app as gtn
 import db
-from story_content import (
+from gtn.content.story.story_content import (
     STORY_BLESSINGS,
     STORY_CARDS,
     STORY_ENEMIES,
@@ -12,8 +12,8 @@ from story_content import (
     STORY_STATUSES,
     story_content_payload,
 )
-from story_discovery import collect_story_discoveries
-from story_mode import build_initial_story_state
+from gtn.application.story.story_discovery import collect_story_discoveries
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _keys(discoveries):

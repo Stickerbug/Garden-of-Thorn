@@ -13,7 +13,7 @@ import app
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME_JS = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
-APP_PY = (ROOT / 'app.py').read_text(encoding='utf-8')
+STORY_HTTP = (ROOT / 'gtn' / 'transport' / 'story_http.py').read_text(encoding='utf-8')
 
 
 def test_story_content_json_is_cached_per_version():
@@ -37,8 +37,8 @@ def test_story_content_cache_key_follows_content_version():
 
 
 def test_story_content_route_uses_cache_resync_and_etag():
-    route = APP_PY.split("def api_story_content_get():", 1)[1].split('@app.route', 1)[0]
-    assert 'content_json, etag = run_off_event_loop(_story_content_cached_json)' in route
+    route = STORY_HTTP.split("def api_story_content_get():", 1)[1]
+    assert 'content_json, etag = ports.run_off_event_loop(ports.story_content_cached_json)' in route
     assert "request.if_none_match.contains(etag)" in route
     assert "response.headers['Cache-Control'] = 'private, no-cache'" in route
     assert '"content":' in route and '+ content_json' in route

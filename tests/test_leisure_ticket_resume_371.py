@@ -8,7 +8,7 @@ from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import leisure_ticket  # noqa: E402
+from gtn.minigames import leisure_ticket  # noqa: E402
 
 try:
     from test_leisure_ticket import _TempDbCase  # 复用临时库基类

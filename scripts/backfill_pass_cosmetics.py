@@ -19,10 +19,10 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import backgrounds  # noqa: E402
-import battle_pass as bp  # noqa: E402
+from gtn.storage.cosmetics import backgrounds  # noqa: E402
+from gtn.application import battle_pass as bp  # noqa: E402
 import db  # noqa: E402
-import player_skins  # noqa: E402
+from gtn.storage.cosmetics import player_skins  # noqa: E402
 
 
 DARK_HARBOR = 'tower_curse_dark_harbor'

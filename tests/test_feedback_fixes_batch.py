@@ -9,7 +9,7 @@ from pathlib import Path
 from game_engine import GameEngine
 from mod_loader import load_mod
 
-import official_statuses
+from gtn.rules import official_statuses
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from mod_loader import load_all_mods
-from story_character_content import STORY_CHARACTER_CARD_DESIGNS
-from story_content import (
+from gtn.content.story.story_character_content import STORY_CHARACTER_CARD_DESIGNS
+from gtn.content.story.story_content import (
     STORY_CARDS,
     STORY_CARD_IMAGE_URLS,
     STORY_CARD_UPGRADED_IMAGE_URLS,
@@ -15,13 +15,13 @@ from story_content import (
     story_reward_card_ids,
     story_shop_card_ids,
 )
-from story_engine import (
+from gtn.rules.story_engine import (
     _player_damage,
     _player_raw_damage,
     _start_combat,
     apply_story_action,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 
 MAGE_CARD_IDS = tuple(STORY_CHARACTER_CARD_DESIGNS)

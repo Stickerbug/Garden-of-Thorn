@@ -1,5 +1,5 @@
-from story_content import STORY_CARDS, STORY_ENCOUNTERS, STORY_ENEMIES, STORY_TRAITS
-from story_engine import (
+from gtn.content.story.story_content import STORY_CARDS, STORY_ENCOUNTERS, STORY_ENEMIES, STORY_TRAITS
+from gtn.rules.story_engine import (
     apply_story_action,
     _advance_enemy_move,
     _encounter_specs,
@@ -13,7 +13,7 @@ from story_engine import (
     _start_combat,
     _turn_elixir_baseline,
 )
-from story_mode import build_initial_story_state
+from gtn.rules.story_mode import build_initial_story_state
 
 
 def _combat(seed, *enemy_ids):

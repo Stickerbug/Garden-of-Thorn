@@ -6,10 +6,10 @@ import os
 import tempfile
 import unittest
 
-import battle_pass as bp
-import backgrounds
+from gtn.application import battle_pass as bp
+from gtn.storage.cosmetics import backgrounds
 import db
-import player_skins
+from gtn.storage.cosmetics import player_skins
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPEC = importlib.util.spec_from_file_location(

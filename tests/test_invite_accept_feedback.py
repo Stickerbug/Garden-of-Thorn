@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import app as gtn
-import mod_unlocks
+from gtn.application import mod_unlocks
 
 ROOT = Path(__file__).resolve().parents[1]
 

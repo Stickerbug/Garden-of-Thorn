@@ -135,67 +135,27 @@
 | POST | <code>/api/story/run</code> | 创建旅程 |
 | GET | <code>/api/story/content</code> | 当前故事内容与版本 |
 | POST | <code>/api/story/run/action</code> | 提交原子操作；<code>run_id</code>、<code>action_id</code>、<code>action_type</code>、<code>state_version</code>、<code>payload</code>、<code>client_id</code> |
+| POST | <code>/api/story/run/abandon</code> | 放弃当前旅程；返回是否实际放弃 |
+| POST | <code>/api/story/run/reset-map</code> | 开发工具需已启用、账号有权且当前为开发局；否则返回 404 |
 
 故事内容的两个实现细节（客户端可以依赖）：
 
 - <code>GET /api/story/content</code> 带 <code>ETag</code> 与
-  <code>Cache-Control: private, no-cache</code>：内容只跟内容版本、静态资源版本和模组签名
-  有关，浏览器下次带 <code>If-None-Match</code> 会拿到 304（内容约 2.8MB，不必重复下载）。
-- <code>POST /api/story/run/action</code> 的引擎结算与存档写入在线程池执行，返回顺序不变
-  （先回新 <code>run</code> 状态，再播 <code>events</code>），客户端不需要改动。
-| POST | <code>/api/story/run/abandon</code> | 放弃当前 <code>run_id</code> |
-| GET | <code>/api/story/run/saves</code> | 列出 <code>run_id</code> 的手动存档 |
-| POST | <code>/api/story/run/save</code> | 保存 <code>run_id</code> 与 <code>state_version</code> |
-| POST | <code>/api/story/run/save/delete</code> | 删除 <code>save_id</code> |
-| POST | <code>/api/story/run/load</code> | 读取 <code>save_id</code>；同时校验 <code>run_id</code> 与 <code>state_version</code> |
-| POST | <code>/api/story/run/reset-map</code> | Staff 开发工具；普通账号得到 404 |
+  <code>Cache-Control: private, no-cache</code>；下次发送匹配的 <code>If-None-Match</code>
+  可收到 304，不必重复下载内容。
+- <code>POST /api/story/run/action</code> 在线程池完成引擎结算与存档写入；
+  客户端仍按新 <code>run</code> 状态、再按 <code>events</code> 播放。
 
-### 双人协作故事实验
+### 已退役的故事接口
 
-以下接口全部要求已登录的 Staff/Admin 账号；普通账号统一得到 404。响应均使用
-<code>Cache-Control: private, no-store</code>。当前接口开放队伍大厅、独立存档和
-花园、丛林与工厂三阶段实验：队长选择普通/困难/疯狂难度，双方在每阶段分别完成私密开局赐福，
-随后进行服务器权威战斗、个人奖励/休息/宝箱/商店（含当前兼容的个人遗物）、共享事件与路线投票。每阶段 Boss 后
-双方分别提交继续确认；第一、二阶段保持活动旅程并进入下一张地图，第三阶段双方确认后才完成整段旅程。最终动作会在
-同一事务中分别记录两名成员的角色与难度通关进度，动作重试不会重复累计。简单难度的个人天赋尚未接入，因此当前拒绝选择 Easy；
-该实验也不等同于单人故事全部内容。协作奖励与商店会从单人故事权威牌池编译当前执行器能够精确结算的卡牌；
-伤害、护盾、主动丢弃、抽牌、灵药与放逐等已接入语义会随单人内容和内容指纹更新，未知脚本或效果默认拒绝进入协作存档。
-园丁车等兼容共享事件也来自同一权威事件定义；快照只投影本地化选项说明与提交状态，不公开服务端效果表或未结算的具体投票。
+以下旧路径仍保留响应契约：未登录返回 401；登录后（包括管理员）返回 410，不执行原操作。
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | <code>/api/story/coop/bootstrap</code> | 获取实验功能版本、人数与规则摘要 |
-| GET | <code>/api/story/coop/party</code> | 获取当前账号所在队伍、本人席位与活动旅程摘要 |
-| POST | <code>/api/story/coop/party</code> | 创建双人队伍并返回一次性邀请码 |
-| POST | <code>/api/story/coop/party/join</code> | 使用邀请码加入尚未开始的队伍 |
-| POST | <code>/api/story/coop/party/invite</code> | 队长按 <code>party_revision</code> 轮换一次性邀请码 |
-| POST | <code>/api/story/coop/party/leave</code> | 按 <code>party_revision</code> 离开或解散组队中的队伍 |
-| POST | <code>/api/story/coop/party/start</code> | 队长在两席就绪后按 <code>party_revision</code> 创建独立 v10 旅程；新旅程先停在队长设置阶段 |
-| POST | <code>/api/story/coop/party/abandon</code> | 任一成员确认后按 <code>party_revision</code> 放弃活动旅程并解散队伍 |
-| GET | <code>/api/story/coop/run/&lt;run_id&gt;</code> | 当前或历史成员读取按本人投影的公开旅程快照；个人奖励、遗物、宝箱与商店内容仅对本人展开，不返回 seed、RNG、抽牌顺序或内部回执表 |
-| POST | <code>/api/story/coop/run/&lt;run_id&gt;/action</code> | 提交 <code>run_revision</code>、<code>action_id</code>、<code>expected_sequence</code> 及战斗/奖励/路线/房间/商店/阶段确认意图；仅战斗动作携带 <code>combat_id/combat_round</code>，行动席位由登录账号决定 |
+| 原接口 | 410 错误码 |
+| --- | --- |
+| <code>GET /api/story/run/saves</code>；<code>POST /api/story/run/save</code>、<code>/api/story/run/save/delete</code>、<code>/api/story/run/load</code> | <code>STORY_MANUAL_SAVES_REMOVED</code> |
+| 原有的 <code>/api/story/coop/*</code> 接口 | <code>COOP_STORY_REMOVED</code>，并保留 <code>Cache-Control: private, no-store</code> |
 
-<code>action_id</code> 用于幂等与重放保护，<code>run_revision</code> 与
-<code>expected_sequence</code> 用于拒绝过期页面覆盖新状态。网络结果不确定时，客户端必须以完全相同的请求体和同一 <code>action_id</code> 重试。
-
-动作类型与最小 <code>payload</code>：
-
-- <code>setup_start</code>：仅队长可提交，payload 仅含服务端公开的
-  <code>difficulty</code>（<code>normal</code> / <code>hard</code> / <code>lunatic</code>）。
-- <code>opening_choose</code>：<code>room_id</code>、本人公开选项中的
-  <code>option_id</code>；另一席只能看见是否完成，不能读取选项或选择。
-- <code>play_card</code> / <code>combat_ready</code>：必须携带当前
-  <code>combat_id</code> 与 <code>combat_round</code>；后者的 payload 必须为空。
-- <code>reward_choose</code>：<code>reward_id</code>、<code>card_id</code>，空 card 表示跳过。
-- <code>map_vote</code>：<code>vote_id</code>、服务端当前公开的 <code>node_id</code>。
-- <code>room_choose</code>：<code>room_id</code>、<code>choice</code>；仅休息升级可额外携带
-  <code>card_instance_id</code>。宝箱、事件和离开商店均只提交标识与选择。
-- <code>shop_buy</code>：<code>room_id</code>、<code>offer_id</code>。
-- <code>stage_ready</code>：仅在 <code>stage_complete</code> 提交当前 <code>room_id</code>；
-  两名成员都确认后才进入下一阶段或完成最终通关。
-
-客户端不得提交 <code>actor_user_id</code>、<code>actor_seat</code>、price、gold、damage、
-healing、事件效果、下一状态、回执、事件或 seed；这些值均由服务器按当前阶段重新计算。
+退役未删除历史存档。经原有权限控制的管理员工具仍可处理历史数据；独立的网页合作演示不属于已退役接口。
 
 ## 社交、私信、反馈与举报
 

@@ -3946,6 +3946,12 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   flex-wrap: wrap;
   align-content: center;
   row-gap: 2px;
+  /* Leave empty space over the hand transparent, not enemy hit targets. */
+  pointer-events: none;
+}
+/* Direct children are actors; keep later defeat-state pointer rules authoritative. */
+.story-enemy-group.is-wrapped > * {
+  pointer-events: auto;
 }
 .story-actor-name {
   padding: 4px 12px;

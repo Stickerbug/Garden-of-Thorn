@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 import db
-from title_styles import parse_title_style, title_style_plain_text
+from gtn.content.title_styles import parse_title_style, title_style_plain_text
 
 
 BEIJING = timezone(timedelta(hours=8))

@@ -30,7 +30,7 @@ from mod_spec_v2 import (
     sha256_json,
     split_resource_id,
 )
-from mod_i18n import locale_validation_warnings, normalize_locales, placeholder_mismatches
+from gtn.content.mod_i18n import locale_validation_warnings, normalize_locales, placeholder_mismatches
 # Round 94 / 批次 CQ：**发布期**校验直接复用运行时的词表，避免再抄一份。
 # ``mod_runtime_v2`` 只依赖 cards / damage_types / runtime_budget / mod_spec_v2，
 # 不反向依赖本模块，静态导入不会成环（见 tools/mod_atom_report 的 ui 参数对拍）。
@@ -41,7 +41,7 @@ from mod_runtime_v2 import (
     TEXT_INPUT_MODERATIONS,
     TEXT_INPUT_NORMALIZES,
 )
-import official_statuses
+from gtn.rules import official_statuses
 
 
 MAX_CARDS = 300

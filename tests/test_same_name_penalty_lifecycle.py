@@ -1,14 +1,15 @@
+import inspect
 import pathlib
 import unittest
 
 from cards import CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
+from gtn.application import room_disconnect
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GAME_JS = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
-APP_PY = (ROOT / 'app.py').read_text(encoding='utf-8')
 
 
 def source_between(source, start, end):
@@ -96,21 +97,9 @@ class SameNamePenaltyLifecycleTests(unittest.TestCase):
         self.assertIn('ownerId === currentPlayerId', section)
 
     def test_forced_server_end_paths_clear_penalty(self):
-        draw = source_between(
-            APP_PY,
-            'def _set_room_draw(',
-            'def _finish_room_by_health_tiebreak(',
-        )
-        health_tiebreak = source_between(
-            APP_PY,
-            'def _finish_room_by_health_tiebreak(',
-            'def _finish_room_by_forfeit(',
-        )
-        forfeit = source_between(
-            APP_PY,
-            'def _finish_room_by_forfeit(',
-            'def _display_width(',
-        )
+        draw = inspect.getsource(room_disconnect._set_room_draw)
+        health_tiebreak = inspect.getsource(room_disconnect._finish_room_by_health_tiebreak)
+        forfeit = inspect.getsource(room_disconnect._finish_room_by_forfeit)
         self.assertIn('_clear_engine_turn_card_tracking(e)', draw)
         self.assertGreaterEqual(health_tiebreak.count('_clear_engine_turn_card_tracking(e)'), 2)
         self.assertGreaterEqual(forfeit.count('_clear_engine_turn_card_tracking(e)'), 2)

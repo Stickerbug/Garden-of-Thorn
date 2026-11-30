@@ -201,7 +201,7 @@ def main(argv=None) -> int:
         sys.path.insert(0, str(ROOT))
     import atomic_registry
     import mod_spec_v2
-    import official_statuses
+    from gtn.rules import official_statuses
 
     runtime_ops = set(mod_spec_v2.VALID_LOGIC_OPS)
     curated_ops = set(getattr(mod_spec_v2, "_CORE_LOGIC_OPS", set()) or set())

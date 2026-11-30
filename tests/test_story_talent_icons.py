@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import story_content  # noqa: E402
-from story_content import STORY_RELICS  # noqa: E402
+from gtn.content.story import story_content  # noqa: E402
+from gtn.content.story.story_content import STORY_RELICS  # noqa: E402
 
 ASSET_DIR = ROOT / 'static' / 'assets' / 'talents'
 EXPECTED_IMAGE_PREFIX = '/static/assets/talents/'

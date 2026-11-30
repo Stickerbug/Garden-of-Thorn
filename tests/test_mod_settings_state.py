@@ -6,6 +6,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GAME_JS = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
 APP_PY = (ROOT / 'app.py').read_text(encoding='utf-8')
+SESSION_PY = (ROOT / 'gtn' / 'transport' / 'app_session_socket.py').read_text(encoding='utf-8')
 
 
 def source_between(source, start, end):
@@ -198,9 +199,10 @@ class ModSettingsStateTests(unittest.TestCase):
         self.assertIn('disabledModsStorageKey(', section)
 
     def test_server_rejects_out_of_order_mod_setting_revisions(self):
-        self.assertIn('MOD_SETTINGS_STALE_REQUEST', APP_PY)
-        self.assertIn('_mod_settings_latest_requested_revision', APP_PY)
-        self.assertIn("client_revision < int(player.get('_mod_settings_latest_requested_revision', -1))", APP_PY)
+        source = APP_PY + SESSION_PY
+        self.assertIn('MOD_SETTINGS_STALE_REQUEST', source)
+        self.assertIn('_mod_settings_latest_requested_revision', source)
+        self.assertIn("client_revision < int(player.get('_mod_settings_latest_requested_revision', -1))", source)
 
     def test_client_revision_validation(self):
         normalize = load_standalone_python_function(

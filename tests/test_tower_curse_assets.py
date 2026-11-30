@@ -5,10 +5,10 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import backgrounds
-import card_skins
+from gtn.storage.cosmetics import backgrounds
+from gtn.storage.cosmetics import card_skins
 import db
-import player_skins
+from gtn.storage.cosmetics import player_skins
 
 
 ROOT = Path(__file__).resolve().parents[1]

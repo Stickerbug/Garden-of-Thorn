@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import currency_risk
+from gtn.application import currency_risk
 
 
 def tx(tx_id, user_id=1, currency='thorn_dew', free_delta=0, paid_delta=0, created_at='2026-11-12T01:00:00Z', reason='', source_type='pvp'):

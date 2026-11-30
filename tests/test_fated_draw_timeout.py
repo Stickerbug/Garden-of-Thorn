@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 import app as gtn
+from gtn.application import room_timing
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 
@@ -67,8 +68,8 @@ class FatedDrawTimeoutTests(unittest.TestCase):
             'pregame_timer_paused': False,
         }
         with (
-            mock.patch.object(gtn, '_pregame_timer_payload', return_value=timer_payload) as timer,
-            mock.patch.object(gtn, '_watched_pregame_timer_payload', return_value={}),
+            mock.patch.object(room_timing, '_pregame_timer_payload', return_value=timer_payload) as timer,
+            mock.patch.object(room_timing, '_watched_pregame_timer_payload', return_value={}),
             mock.patch.object(gtn, 'room_match_key', return_value='702:1'),
             mock.patch.object(gtn.socketio, 'emit') as emit,
         ):

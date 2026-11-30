@@ -1,5 +1,5 @@
-from story_content import STORY_CARDS, STORY_ENEMIES, STORY_RELICS, STORY_TRAITS
-from story_engine import (
+from gtn.content.story.story_content import STORY_CARDS, STORY_ENEMIES, STORY_RELICS, STORY_TRAITS
+from gtn.rules.story_engine import (
     _card_values,
     _complete_current_node,
     _gain_relic,
@@ -10,7 +10,7 @@ from story_engine import (
     _start_combat,
     _turn_boundary,
 )
-from story_mode import (
+from gtn.rules.story_mode import (
     STORY_STAGES,
     _HARD_ROOM_WEIGHTS,
     _NORMAL_ROOM_WEIGHTS,

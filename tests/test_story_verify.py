@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import story_verify
+from gtn.rules import story_verify
 
 
 class CanonicalJsonTests(unittest.TestCase):
@@ -96,7 +96,7 @@ class ReplayCheckpointTests(unittest.TestCase):
     ]
 
     def _initial(self):
-        import story_mode
+        from gtn.rules import story_mode
         return story_mode.build_initial_story_state(self.SEED, character_id='common_flower')
 
     def test_a_valid_log_replays_to_the_client_digest(self):

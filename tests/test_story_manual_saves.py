@@ -1,8 +1,8 @@
 import copy
 
 import db
-from story_engine import apply_story_action
-from story_mode import STORY_CONTENT_VERSION, build_initial_story_state
+from gtn.rules.story_engine import apply_story_action
+from gtn.rules.story_mode import STORY_CONTENT_VERSION, build_initial_story_state
 
 
 def _map_state(seed):

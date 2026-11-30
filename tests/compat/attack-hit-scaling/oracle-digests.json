@@ -1,0 +1,118 @@
+{
+  "action_events": 1483,
+  "cases": 17,
+  "clock_calls": 2,
+  "metrics": {
+    "1v1 budget": {
+      "error": "isolated action work budget exceeded",
+      "error_type": "ActionWorkBudgetExceeded",
+      "remaining": -4,
+      "used": 8
+    },
+    "1v1 death": {
+      "dealt": 5,
+      "ended": true,
+      "equipment_remains": true
+    },
+    "1v1 dodge": {
+      "achievement": 11,
+      "dealt": 4,
+      "dodge_prevented": 7
+    },
+    "1v1 pause": {
+      "had_stash": true,
+      "hp_after_confirm": 88
+    },
+    "1v1 plank": {
+      "achievement": 7,
+      "dealt": 0
+    },
+    "1v1 reality6": {
+      "dealt": 6
+    },
+    "1v1 sand": {
+      "hp": 99,
+      "nazar": 3
+    },
+    "1v1 scale": {
+      "achievement": 36,
+      "dealt": 23,
+      "hp": 77,
+      "v2": [
+        25,
+        11
+      ]
+    },
+    "2v2 blood-shield": {
+      "dealt": 8,
+      "health_lost": 1,
+      "raw_taken": 8
+    },
+    "2v2 budget": {
+      "dealt": 15,
+      "remaining": 4,
+      "used": 0
+    },
+    "2v2 death": {
+      "dealt": 5,
+      "ended": false,
+      "equipment_remains": false
+    },
+    "2v2 dodge": {
+      "achievement": 4,
+      "dealt": 4,
+      "dodge_prevented": 3
+    },
+    "2v2 pause": {
+      "had_stash": false,
+      "hp_after_confirm": 100
+    },
+    "2v2 plank": {
+      "achievement": 0,
+      "dealt": 0
+    },
+    "2v2 reality6": {
+      "dealt": 3
+    },
+    "2v2 sand": {
+      "hp": 99,
+      "nazar": 3
+    },
+    "2v2 scale": {
+      "achievement": 23,
+      "dealt": 23,
+      "hp": 77,
+      "v2": [
+        25,
+        11
+      ]
+    }
+  },
+  "oracle": "0e233ac09f5f1802488981a897b0900b59b7fc7d",
+  "rng_calls": 0,
+  "sha256": "82790c82326691315465cecf0a05279b42d0b499a5d2b2c7281bb881e79be618",
+  "step_sha256": {
+    "1v1 budget:three hits, budget 4": "be6c8379a5a1cce76834334859237da48c74875cecda423c9cdb2be6470522b8",
+    "1v1 death:lethal with equipment": "3e12ae6ea9292da12f10468b161614593d7f5266737bb1c704b61b673bc5cb10",
+    "1v1 dodge:first missed": "967721e834be2267472ea5c2344e37fe876446758b182d4c5e7880b3bd1f7265",
+    "1v1 pause:pause before hp": "89071713ae58757fdfb46d0fab132fa0165ee3aca9711a5ce927ca5a9c65c831",
+    "1v1 pause:real confirm handler": "95a2af501e64fe9a50a2da210105fbed6cf48c94a0322d0a771ed2db3899ae18",
+    "1v1 plank:block after scale": "459595991798cc327c6f06cd6f39d60a6f523243aedc9a04b8f4833bb2271e86",
+    "1v1 reality6:explicit attacker": "4939fbaf76d153b7020d9cf41a2e00c21ccca23c03741a40db539b5bffb3d96b",
+    "1v1 sand:forced at +2000ms": "a3f3eb292963128c6c3fb111ea966692bcbcc68ca6111243e95696b2152b4294",
+    "1v1 sand:play": "8a9e629d274c41f428665049c1b30563ad358b7c3838b75c10afdc4051207f42",
+    "1v1 scale:two hits": "2d4c6d214ef0a7c8e0a7423bfffdf43f4c5acd5e5a5d23f8c949e9aacae116be",
+    "2v2 blood-shield:record raw but clamp health": "6edabc394718b4a0f03b0d5e5b7c8c02d679fa3bf58d33c064c97b6b9700ac5b",
+    "2v2 budget:three hits, budget 4": "a33991ad942141ac738f857b7c62c4886ff7db99ee0775d48139f8cafbd86b04",
+    "2v2 death:lethal with equipment": "3a32efd8865615bc51079d9604d62848b267d119ccdbcdfdb2055d2635b16616",
+    "2v2 dodge:first missed": "c30e70eca7b55eba1c45607cccb25c8409f811a2b4d7382ead32a01d709a48d1",
+    "2v2 pause:pause before hp": "16d86bf3e9eabea714f2974c0db3c86f3b2eb59a705bfb1954055e236183712c",
+    "2v2 pause:real confirm handler": "4dd4dd52b4e9fcea4b5af91ee19c841fe6b8b0bc99c5f4b9ad29e5a5e6ccb95d",
+    "2v2 plank:block after scale": "3479d2b24a3938a697af20ccd9e428d4f8d0155154dff69672b51eb4a929bc33",
+    "2v2 reality6:explicit attacker": "585def34ae665ed6aa8e285e11a4992a3b19b8bb4326e8937f46944bf05fc117",
+    "2v2 sand:forced at +2000ms": "5451767980123cdbcd7742c81518f24560a8941c1d08a7e1e91018f010342983",
+    "2v2 sand:play": "6c35982126498b32bb678757d991c702ec1f13f1fd158d0f365bf413462965a2",
+    "2v2 scale:two hits": "293c930de01c793c0d50bbfe1741b88ce9314f628cd6c5c531a307e95590b91c"
+  },
+  "steps": 21
+}

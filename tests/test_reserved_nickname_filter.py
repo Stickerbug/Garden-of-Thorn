@@ -1,6 +1,6 @@
 import pytest
 
-from moderation import check_nickname_risk, match_reserved_nickname
+from gtn.content.text_moderation import check_nickname_risk, match_reserved_nickname
 
 
 @pytest.mark.parametrize(

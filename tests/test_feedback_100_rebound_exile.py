@@ -82,7 +82,7 @@ def test_rebound_only_card_still_returns_to_hand():
 
 def test_rebound_description_mentions_exile_priority_in_both_modes():
     game_js = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
-    story_content = (ROOT / 'story_content.py').read_text(encoding='utf-8')
+    story_content = (ROOT / 'gtn' / 'content' / 'story' / 'story_content.py').read_text(encoding='utf-8')
     for source in (game_js, story_content):
         assert '若同时带有放逐，则放逐优先。' in source
         assert 'Exile takes priority' in source

@@ -1,0 +1,657 @@
+{
+  "oracle_sha": "0e233ac09f5f1802488981a897b0900b59b7fc7d",
+  "dependencies": [
+    "atomic_registry.py",
+    "card_i18n.py",
+    "cards.py",
+    "damage_types.py",
+    "engine_runtime_support.py",
+    "formal_logic.py",
+    "formal_logic_runtime.py",
+    "game_engine.py",
+    "mod_i18n.py",
+    "mod_loader.py",
+    "mod_loadout_v2.py",
+    "mod_runtime_v2.py",
+    "mod_spec_v2.py",
+    "mod_validator_v2.py",
+    "moderation.py",
+    "official_statuses.py",
+    "reality_events.py",
+    "runtime_budget.py",
+    "runtime_errors.py",
+    "solo_local_runner.py"
+  ],
+  "cases": {
+    "official": {
+      "manifest": {
+        "format": 1,
+        "disabled_card_ids": [],
+        "disabled_mod_files": []
+      },
+      "members": [
+        {
+          "name": "atomic_registry.py",
+          "bytes": 3080,
+          "sha256": "d86be52d2ebd2c326832b9eef63fefdfeede8f8ef7b6de7064e00df180aa4b30",
+          "compression": 8
+        },
+        {
+          "name": "card_i18n.py",
+          "bytes": 55874,
+          "sha256": "6b32d45f33aea30819c9365bb1b625d491d9be555556888daafc85024fc15588",
+          "compression": 8
+        },
+        {
+          "name": "cards.py",
+          "bytes": 41311,
+          "sha256": "0ae827588f590d7fa18aa7ad0d385f86201ac85673dd3e7877b0891cdc7b0ddc",
+          "compression": 8
+        },
+        {
+          "name": "damage_types.py",
+          "bytes": 3611,
+          "sha256": "4496e0a2da41f2cacda8eca342c132ea535e55a107e8029429ba21af4e1839ca",
+          "compression": 8
+        },
+        {
+          "name": "engine_runtime_support.py",
+          "bytes": 82868,
+          "sha256": "199d9f93cfabfa11cba657c0ae9036708af1bddaee39c69d48478d46c9d7f9fd",
+          "compression": 8
+        },
+        {
+          "name": "formal_logic.py",
+          "bytes": 28452,
+          "sha256": "8229430804fbc0bfcdbc0193575b920c2998570570f74c90386e29ca3ca5dd09",
+          "compression": 8
+        },
+        {
+          "name": "formal_logic_runtime.py",
+          "bytes": 102678,
+          "sha256": "e801ccf5ff68c4d45c39d45d6c3aeec0d502e594c55b5be50d8cfa1beac858ba",
+          "compression": 8
+        },
+        {
+          "name": "game_engine.py",
+          "bytes": 1343893,
+          "sha256": "b1f4bf965b9139381525212502eb9dbc35d33a2d3373f2e987569c7da6f7d679",
+          "compression": 8
+        },
+        {
+          "name": "mod_i18n.py",
+          "bytes": 8968,
+          "sha256": "e71977428577a0099f9096c6db7c3fb615ae028becf0c050e0a548b69217719b",
+          "compression": 8
+        },
+        {
+          "name": "mod_loader.py",
+          "bytes": 43659,
+          "sha256": "dc598754110b8e7a30f761b77c59ef017979412c1117cc7667276e794d3c3077",
+          "compression": 8
+        },
+        {
+          "name": "mod_loadout_v2.py",
+          "bytes": 22734,
+          "sha256": "45e7c900ba589013174422f81b6ac46016699f9651cdc74f0cbc2bdda68aaca2",
+          "compression": 8
+        },
+        {
+          "name": "mod_runtime_v2.py",
+          "bytes": 227895,
+          "sha256": "475cfee91258c4d04336123ac99a13530d7b85c0650eeda612f421ac3caef124",
+          "compression": 8
+        },
+        {
+          "name": "mod_spec_v2.py",
+          "bytes": 137500,
+          "sha256": "036a7df7fbf8e5d307703d214a04065c3b0e74a959021170cf2f4b5e723641e3",
+          "compression": 8
+        },
+        {
+          "name": "mod_validator_v2.py",
+          "bytes": 39209,
+          "sha256": "5045a9debb782cfe01159fdb6a46d1fd9a67044b647db8482b587fec44b599bb",
+          "compression": 8
+        },
+        {
+          "name": "moderation.py",
+          "bytes": 21584,
+          "sha256": "bc356592769a99d28d27dc89c62b6273fa0a335cd6ebb2a59917d6ccf9054d9e",
+          "compression": 8
+        },
+        {
+          "name": "official_statuses.py",
+          "bytes": 57726,
+          "sha256": "aa8b49ab76f791d4c6c6aeadf14d57c836aa9da3734867417d9ff0f3cd004519",
+          "compression": 8
+        },
+        {
+          "name": "reality_events.py",
+          "bytes": 20718,
+          "sha256": "e8bafb62d4099a92e0301505d6278eea2c340963e525dc11583bd7ac0cd8d0e2",
+          "compression": 8
+        },
+        {
+          "name": "runtime_budget.py",
+          "bytes": 125,
+          "sha256": "60306054cac87fecbb621843140c0a1a5bac1140f6817e05e70020057044712f",
+          "compression": 8
+        },
+        {
+          "name": "runtime_errors.py",
+          "bytes": 630,
+          "sha256": "e2c955457353e2e3e8667079e1ef40520f4a89cdf7e330c48cfe4ce4b23573ce",
+          "compression": 8
+        },
+        {
+          "name": "solo_local_runner.py",
+          "bytes": 39460,
+          "sha256": "c34d5f32169e03ccd6ebc2e3df2bc3655b9eff921c3e1d1aeba1f07ec81cce62",
+          "compression": 8
+        },
+        {
+          "name": "solo_local_manifest.json",
+          "bytes": 59,
+          "sha256": "07f792a59e4b097b5a468b926acae6fb87945795e0d96dc3b56d0ba2d462ae0d",
+          "compression": 8
+        },
+        {
+          "name": "mods/Arctic Cards Addition.gtnmod",
+          "bytes": 21541,
+          "sha256": "a5d0f79a89060dd2e078d69791261c3c013025d02ac253e3553508aa03ff92fe",
+          "compression": 8
+        },
+        {
+          "name": "mods/Bio Cards Addition.gtnmod",
+          "bytes": 29248,
+          "sha256": "6f0f6ae9756de906bd99a20747bbff22eacaa646b8ab99e0298def42bccc4f23",
+          "compression": 8
+        },
+        {
+          "name": "mods/Bio Cards DLC.gtnmod",
+          "bytes": 17912,
+          "sha256": "fd5bd530d287797cda16301cd54740b57455545f4f3623f4b2e19ce137e622af",
+          "compression": 8
+        },
+        {
+          "name": "mods/Desert Cards Addition.gtnmod",
+          "bytes": 18828,
+          "sha256": "bbad364eeb09666bcea98c97fa4aa81488282ebc756561bede89ab105d0fde8c",
+          "compression": 8
+        },
+        {
+          "name": "mods/Desert Cards DLC.gtnmod",
+          "bytes": 9396,
+          "sha256": "fde6742c6ba2d8beb315e6de5a7ad752707f269a1a7ae21d146cc1a496d7acc2",
+          "compression": 8
+        },
+        {
+          "name": "mods/Factory Cards Addition.gtnmod",
+          "bytes": 22795,
+          "sha256": "97ebc08dedbc49e2bf8ef5e2ec7a89df6fa71648c28e9820891315c30628390f",
+          "compression": 8
+        },
+        {
+          "name": "mods/Factory Cards DLC.gtnmod",
+          "bytes": 12453,
+          "sha256": "cbf1fc60c99772d52bb39f79676ab2e89041c3233bd9077f2e862ae5de16c6d9",
+          "compression": 8
+        },
+        {
+          "name": "mods/Formal Logic Reasoning.gtnmod",
+          "bytes": 13556,
+          "sha256": "a863f982208ed15cb0cf3011f70e1899711b2fc49f6f9d50f77c9e87ddc856b9",
+          "compression": 8
+        },
+        {
+          "name": "mods/Garden Cards Addition.gtnmod",
+          "bytes": 21615,
+          "sha256": "cdd9f85be23ad63e51f8abdb3ba9e493ffc6d02aa5a81e4cb3a56586fb1ac3c6",
+          "compression": 8
+        },
+        {
+          "name": "mods/Garden Cards DLC.gtnmod",
+          "bytes": 56871,
+          "sha256": "a52f6c0e8f9d0bf65e7cf9f7a4a23bce014d4ec05cced4f67647859e95561c48",
+          "compression": 8
+        },
+        {
+          "name": "mods/Hel Cards Addition.gtnmod",
+          "bytes": 29223,
+          "sha256": "45f0b8c0d9e9b481625da59c0c9b9df99aa6618908c61df77b2862c9d0d9be85",
+          "compression": 8
+        },
+        {
+          "name": "mods/Jungle Cards Addition.gtnmod",
+          "bytes": 35422,
+          "sha256": "df43c71057e91a7701810e3d1c231b7545e9471d1b5b21986f71e92145d1b0cf",
+          "compression": 8
+        },
+        {
+          "name": "mods/Jungle Cards DLC.gtnmod",
+          "bytes": 8809,
+          "sha256": "0ee4c15168d81c559ae43406cf770500c6b638193303e03b75136003d27999f8",
+          "compression": 8
+        },
+        {
+          "name": "mods/Jurassic Cards Addition.gtnmod",
+          "bytes": 28866,
+          "sha256": "7fa27959c1b56fd0364c59c8754944d73879fc13187c859875e263d7aa34f11a",
+          "compression": 8
+        },
+        {
+          "name": "mods/Ocean Cards Addition.gtnmod",
+          "bytes": 29133,
+          "sha256": "aa8524c89a74061959b9104ab868d695f127f0c7cee3f0746dd6518cdb7f2bbb",
+          "compression": 8
+        },
+        {
+          "name": "mods/Sewers Cards Addition.gtnmod",
+          "bytes": 13457,
+          "sha256": "27214978d659412e82334c1120f6176cdfdd0e8eef6633361c33d29dd5d9de1f",
+          "compression": 8
+        },
+        {
+          "name": "mods/Sewers Cards DLC.gtnmod",
+          "bytes": 38848,
+          "sha256": "a07a97a7c5967bac10bf97d5054fc468fb4ec448d1a8877c93d40b537d4d512d",
+          "compression": 8
+        },
+        {
+          "name": "mods/Vanilla Cards.gtnmod",
+          "bytes": 62747,
+          "sha256": "ef1e8b17a8141bac80e8a08d338806e9ded366f48c9ebd549b7d510c2ca62107",
+          "compression": 8
+        },
+        {
+          "name": "mods/Void Card Addition.gtnmod",
+          "bytes": 46004,
+          "sha256": "51570347e5a3f979c9b4cd404c3595a7a99d9f6aac86b5ce3d4911c88ae78796",
+          "compression": 8
+        },
+        {
+          "name": "mods/Void Cards DLC.gtnmod",
+          "bytes": 50966,
+          "sha256": "c73fe3f6a116c5b6fdfac98900c05e22f7b8c0a020938f7594cf774a07b4c059",
+          "compression": 8
+        }
+      ],
+      "registration": {
+        "init": {
+          "success": true,
+          "card_count": 353,
+          "allowed_count": 353,
+          "manifest": {
+            "format": 1,
+            "disabled_card_ids": [],
+            "disabled_mod_files": []
+          }
+        },
+        "mod_load_order": [
+          "arctic",
+          "bio",
+          "bio_dlc",
+          "desert_cards_addition",
+          "desert_dlc",
+          "factory",
+          "factory_dlc",
+          "formal_logic",
+          "garden",
+          "garden_dlc",
+          "hel",
+          "jungle",
+          "jungle_dlc",
+          "jurassic",
+          "ocean",
+          "sewers",
+          "sewers_dlc",
+          "vanilla",
+          "void",
+          "void_dlc"
+        ],
+        "mod_files": [
+          "Vanilla Cards.gtnmod",
+          "Garden Cards Addition.gtnmod",
+          "Garden Cards DLC.gtnmod",
+          "Factory Cards Addition.gtnmod",
+          "Factory Cards DLC.gtnmod",
+          "Desert Cards Addition.gtnmod",
+          "Desert Cards DLC.gtnmod",
+          "Jungle Cards Addition.gtnmod",
+          "Jungle Cards DLC.gtnmod",
+          "Ocean Cards Addition.gtnmod",
+          "Void Card Addition.gtnmod",
+          "Void Cards DLC.gtnmod",
+          "Hel Cards Addition.gtnmod",
+          "Sewers Cards Addition.gtnmod",
+          "Sewers Cards DLC.gtnmod",
+          "Arctic Cards Addition.gtnmod",
+          "Jurassic Cards Addition.gtnmod",
+          "Bio Cards Addition.gtnmod",
+          "Bio Cards DLC.gtnmod",
+          "Formal Logic Reasoning.gtnmod"
+        ],
+        "atomic_source_files": [
+          [
+            "game_engine.py",
+            true
+          ],
+          [
+            "game_engine_2v2.py",
+            false
+          ],
+          [
+            "game_engine_urf.py",
+            false
+          ]
+        ],
+        "engine_atoms": 46,
+        "engine_atoms_sha256": "2677b2df25521bd603565616322a6a8bac4ea4b5885ca2196ddc1cbaee6f5eb7",
+        "valid_logic": 183,
+        "valid_logic_sha256": "857f4ba1771dce1fb7096a5acaffd60bc02988cec78c40466de4cdf016fa1045",
+        "loadout_sha256": "c54d782d7b05af587497eb5c5dbe73e8df176fb713575e5d418fc7eb515753d2",
+        "allowed_sha256": "26d572cb7f2a05c0c563850ef00403d1a0eba6e2612adc41e80f48e53e793bfe",
+        "ordered_registries_sha256": "86c67b5bc69fa155697d9897cb8b969f7a0681a46545bd3fbc4f3de2bfcdd25b",
+        "ordered_card_defs_sha256": "afe9fadb45bdb11615b9604a020dc65c3b128070e927d79ba2dcdb070bea5af5",
+        "start_event_names": [
+          "game_phase",
+          "solo_state"
+        ]
+      },
+      "observed_runtime_modules": {
+        "cpython": [
+          "cards",
+          "card_i18n",
+          "runtime_errors",
+          "official_statuses",
+          "reality_events",
+          "damage_types",
+          "runtime_budget",
+          "atomic_registry",
+          "mod_spec_v2",
+          "mod_runtime_v2",
+          "game_engine",
+          "mod_loadout_v2",
+          "mod_i18n",
+          "mod_validator_v2",
+          "mod_loader",
+          "solo_local_runner"
+        ],
+        "pyodide": [
+          "cards",
+          "card_i18n",
+          "runtime_errors",
+          "official_statuses",
+          "reality_events",
+          "damage_types",
+          "runtime_budget",
+          "atomic_registry",
+          "mod_spec_v2",
+          "mod_runtime_v2",
+          "game_engine",
+          "mod_loadout_v2",
+          "mod_i18n",
+          "mod_validator_v2",
+          "mod_loader",
+          "solo_local_runner",
+          "engine_runtime_support",
+          "formal_logic",
+          "formal_logic_runtime"
+        ]
+      }
+    },
+    "synthetic": {
+      "manifest": {
+        "format": 1,
+        "disabled_card_ids": [
+          "fixture_base:blocked",
+          "文字夹具:不存在"
+        ],
+        "disabled_mod_files": [
+          "A Package.gtnmod",
+          "找不到.json"
+        ]
+      },
+      "members": [
+        {
+          "name": "atomic_registry.py",
+          "bytes": 3080,
+          "sha256": "d86be52d2ebd2c326832b9eef63fefdfeede8f8ef7b6de7064e00df180aa4b30",
+          "compression": 8
+        },
+        {
+          "name": "card_i18n.py",
+          "bytes": 55874,
+          "sha256": "6b32d45f33aea30819c9365bb1b625d491d9be555556888daafc85024fc15588",
+          "compression": 8
+        },
+        {
+          "name": "cards.py",
+          "bytes": 41311,
+          "sha256": "0ae827588f590d7fa18aa7ad0d385f86201ac85673dd3e7877b0891cdc7b0ddc",
+          "compression": 8
+        },
+        {
+          "name": "damage_types.py",
+          "bytes": 3611,
+          "sha256": "4496e0a2da41f2cacda8eca342c132ea535e55a107e8029429ba21af4e1839ca",
+          "compression": 8
+        },
+        {
+          "name": "engine_runtime_support.py",
+          "bytes": 82868,
+          "sha256": "199d9f93cfabfa11cba657c0ae9036708af1bddaee39c69d48478d46c9d7f9fd",
+          "compression": 8
+        },
+        {
+          "name": "formal_logic.py",
+          "bytes": 28452,
+          "sha256": "8229430804fbc0bfcdbc0193575b920c2998570570f74c90386e29ca3ca5dd09",
+          "compression": 8
+        },
+        {
+          "name": "formal_logic_runtime.py",
+          "bytes": 102678,
+          "sha256": "e801ccf5ff68c4d45c39d45d6c3aeec0d502e594c55b5be50d8cfa1beac858ba",
+          "compression": 8
+        },
+        {
+          "name": "game_engine.py",
+          "bytes": 1343893,
+          "sha256": "b1f4bf965b9139381525212502eb9dbc35d33a2d3373f2e987569c7da6f7d679",
+          "compression": 8
+        },
+        {
+          "name": "mod_i18n.py",
+          "bytes": 8968,
+          "sha256": "e71977428577a0099f9096c6db7c3fb615ae028becf0c050e0a548b69217719b",
+          "compression": 8
+        },
+        {
+          "name": "mod_loader.py",
+          "bytes": 43659,
+          "sha256": "dc598754110b8e7a30f761b77c59ef017979412c1117cc7667276e794d3c3077",
+          "compression": 8
+        },
+        {
+          "name": "mod_loadout_v2.py",
+          "bytes": 22734,
+          "sha256": "45e7c900ba589013174422f81b6ac46016699f9651cdc74f0cbc2bdda68aaca2",
+          "compression": 8
+        },
+        {
+          "name": "mod_runtime_v2.py",
+          "bytes": 227895,
+          "sha256": "475cfee91258c4d04336123ac99a13530d7b85c0650eeda612f421ac3caef124",
+          "compression": 8
+        },
+        {
+          "name": "mod_spec_v2.py",
+          "bytes": 137500,
+          "sha256": "036a7df7fbf8e5d307703d214a04065c3b0e74a959021170cf2f4b5e723641e3",
+          "compression": 8
+        },
+        {
+          "name": "mod_validator_v2.py",
+          "bytes": 39209,
+          "sha256": "5045a9debb782cfe01159fdb6a46d1fd9a67044b647db8482b587fec44b599bb",
+          "compression": 8
+        },
+        {
+          "name": "moderation.py",
+          "bytes": 21584,
+          "sha256": "bc356592769a99d28d27dc89c62b6273fa0a335cd6ebb2a59917d6ccf9054d9e",
+          "compression": 8
+        },
+        {
+          "name": "official_statuses.py",
+          "bytes": 57726,
+          "sha256": "aa8b49ab76f791d4c6c6aeadf14d57c836aa9da3734867417d9ff0f3cd004519",
+          "compression": 8
+        },
+        {
+          "name": "reality_events.py",
+          "bytes": 20718,
+          "sha256": "e8bafb62d4099a92e0301505d6278eea2c340963e525dc11583bd7ac0cd8d0e2",
+          "compression": 8
+        },
+        {
+          "name": "runtime_budget.py",
+          "bytes": 125,
+          "sha256": "60306054cac87fecbb621843140c0a1a5bac1140f6817e05e70020057044712f",
+          "compression": 8
+        },
+        {
+          "name": "runtime_errors.py",
+          "bytes": 630,
+          "sha256": "e2c955457353e2e3e8667079e1ef40520f4a89cdf7e330c48cfe4ce4b23573ce",
+          "compression": 8
+        },
+        {
+          "name": "solo_local_runner.py",
+          "bytes": 39460,
+          "sha256": "c34d5f32169e03ccd6ebc2e3df2bc3655b9eff921c3e1d1aeba1f07ec81cce62",
+          "compression": 8
+        },
+        {
+          "name": "solo_local_manifest.json",
+          "bytes": 141,
+          "sha256": "bacd7eb71f3f1e6b87a4e235b97636b3569bcfc7ef19c8cc11ca45d69ae8dc18",
+          "compression": 8
+        },
+        {
+          "name": "mods/A Package.gtnmod",
+          "bytes": 441,
+          "sha256": "408f84505195755cd6271a0b343ff985bf436500924834e84baf469e34e5f90b",
+          "compression": 8
+        },
+        {
+          "name": "mods/Upper.JSON",
+          "bytes": 302,
+          "sha256": "905ce5e9bec79dc54074b0f009ec63d250f8d6f2471434f903dc4487e8edb94a",
+          "compression": 8
+        },
+        {
+          "name": "mods/Z Base.json",
+          "bytes": 377,
+          "sha256": "fcae6554a4980df45df04b6a8bec014ae8941d9f929ad7f0d4b687f72a9902d3",
+          "compression": 8
+        }
+      ],
+      "registration": {
+        "init": {
+          "success": true,
+          "card_count": 49,
+          "allowed_count": 7,
+          "manifest": {
+            "format": 1,
+            "disabled_card_ids": [
+              "fixture_base:blocked",
+              "文字夹具:不存在"
+            ],
+            "disabled_mod_files": [
+              "A Package.gtnmod",
+              "找不到.json"
+            ]
+          }
+        },
+        "mod_load_order": [
+          "fixture_base",
+          "fixture_package"
+        ],
+        "mod_files": [
+          "A Package.gtnmod",
+          "Z Base.json"
+        ],
+        "atomic_source_files": [
+          [
+            "game_engine.py",
+            true
+          ],
+          [
+            "game_engine_2v2.py",
+            false
+          ],
+          [
+            "game_engine_urf.py",
+            false
+          ]
+        ],
+        "engine_atoms": 46,
+        "engine_atoms_sha256": "2677b2df25521bd603565616322a6a8bac4ea4b5885ca2196ddc1cbaee6f5eb7",
+        "valid_logic": 183,
+        "valid_logic_sha256": "857f4ba1771dce1fb7096a5acaffd60bc02988cec78c40466de4cdf016fa1045",
+        "loadout_sha256": "ab4608029d77fba68a67d9a59a3ba2ebb109fb475f1fd1c15da829718a1d60de",
+        "allowed_sha256": "df43f861bd33777bbcd1d2c097506ff3a4aa84e52b711ec1e85e303d4416ee3c",
+        "ordered_registries_sha256": "5efcc5822805bb0d19896d7fa6104e131f470f6d1c995b8ba854775754e78335",
+        "ordered_card_defs_sha256": "e7b36f56eef26039c1587e409ce9dd41d7b003016270babc525f6203f849209a",
+        "start_event_names": [
+          "game_phase",
+          "solo_state"
+        ]
+      },
+      "observed_runtime_modules": {
+        "cpython": [
+          "cards",
+          "card_i18n",
+          "runtime_errors",
+          "official_statuses",
+          "reality_events",
+          "damage_types",
+          "runtime_budget",
+          "atomic_registry",
+          "mod_spec_v2",
+          "mod_runtime_v2",
+          "game_engine",
+          "mod_loadout_v2",
+          "mod_i18n",
+          "mod_validator_v2",
+          "mod_loader",
+          "solo_local_runner"
+        ],
+        "pyodide": [
+          "cards",
+          "card_i18n",
+          "runtime_errors",
+          "official_statuses",
+          "reality_events",
+          "damage_types",
+          "runtime_budget",
+          "atomic_registry",
+          "mod_spec_v2",
+          "mod_runtime_v2",
+          "game_engine",
+          "mod_loadout_v2",
+          "mod_i18n",
+          "mod_validator_v2",
+          "mod_loader",
+          "solo_local_runner",
+          "engine_runtime_support",
+          "formal_logic",
+          "formal_logic_runtime"
+        ]
+      }
+    }
+  }
+}

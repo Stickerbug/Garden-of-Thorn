@@ -6,7 +6,7 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-import minigame_2048_service as svc
+from gtn.minigames import minigame_2048_service as svc
 
 try:
     import app as gtn
@@ -53,7 +53,7 @@ class RouteAccessTests(unittest.TestCase):
             self.skipTest("当前环境没有可用数据库：接口部分跳过")
         # 2026-10-14 门票门：进度接口（sync/restart）要求有效门票会话。
         # 无票 → 403 LEISURE_TICKET_REQUIRED；用票进入后 → 200。
-        import leisure_ticket
+        from gtn.minigames import leisure_ticket
         from db import get_db_connection, utc_now
         with get_db_connection() as conn:
             leisure_ticket._session_table(conn)
@@ -85,7 +85,7 @@ class RouteAccessTests(unittest.TestCase):
 
         svc.db_module = _Roles()
         # 2026-10-14 门票门：进度接口同样要求门票会话（staff 不豁免）。
-        import leisure_ticket
+        from gtn.minigames import leisure_ticket
         from db import get_db_connection, utc_now
         with get_db_connection() as conn:
             leisure_ticket._session_table(conn)

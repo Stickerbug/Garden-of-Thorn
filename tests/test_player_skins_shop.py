@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 import db
-import player_skins
+from gtn.storage.cosmetics import player_skins
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -194,22 +194,30 @@ class PlayerSkinShopTests(unittest.TestCase):
 
 class PlayerSkinShopFrontendContractTests(unittest.TestCase):
     def test_shop_tab_panel_routes_and_actions_exist(self):
+        from app import app as flask_app
+
+        routes = {
+            (rule.rule, method)
+            for rule in flask_app.url_map.iter_rules()
+            for method in (rule.methods or ())
+        }
         index = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
         game = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
-        app = (ROOT / 'app.py').read_text(encoding='utf-8')
         css = (ROOT / 'static/css/player-skins.css').read_text(encoding='utf-8')
         self.assertIn('data-shop-tab="player-skins"', index)
         self.assertIn('id="player-skin-shop-panel"', index)
         self.assertIn('id="player-skin-shop-grid"', index)
         for route in ('/api/player-skins', '/api/player-skins/refresh', '/api/player-skins/purchase', '/api/player-skins/equip'):
-            self.assertIn(route, app)
+            method = 'GET' if route == '/api/player-skins' else 'POST'
+            self.assertIn((route, method), routes)
             self.assertIn(route, game)
         for marker in ('loadPlayerSkinShop', 'refreshPlayerSkinShop', 'purchasePlayerSkinFromShop', 'equipPlayerSkinFromShop'):
             self.assertIn(marker, game)
         self.assertIn('loadPlayerSkinOwnership', game)
         self.assertIn('availableDefinitions', game)
         self.assertIn('owned_skin_ids', game)
-        self.assertIn('owned_skin_ids', (ROOT / 'player_skins.py').read_text(encoding='utf-8'))
+        skin_module = ROOT / 'gtn/storage/cosmetics/player_skins.py'
+        self.assertIn('owned_skin_ids', skin_module.read_text(encoding='utf-8'))
         self.assertIn('.player-skin-shop-item', css)
         self.assertIn("skin_id !== 'classic'", game)
 

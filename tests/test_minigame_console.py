@@ -8,8 +8,8 @@ import unittest
 
 import app
 import db
-import minigame_2048_service as base2048
-import minigame_suika_service as suika_svc
+from gtn.minigames import minigame_2048_service as base2048
+from gtn.minigames import minigame_suika_service as suika_svc
 
 
 class MinigameConsoleCommandTests(unittest.TestCase):

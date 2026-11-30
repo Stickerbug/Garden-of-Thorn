@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import app
-from runtime_budget import ActionWorkBudgetExceeded
+from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 
 
 class SoloIsolationTests(unittest.TestCase):

@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-import story_engine as engine
+from gtn.rules import story_engine as engine
 
 
 class StoryPerformanceHotspotTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         expected.pop('floor_entry_checkpoint', None)
         expected['last_events'] = []
 
-        with patch('story_engine.copy.deepcopy', wraps=copy.deepcopy) as deepcopy_mock:
+        with patch('gtn.rules.story_engine.copy.deepcopy', wraps=copy.deepcopy) as deepcopy_mock:
             snapshot = engine._checkpoint_snapshot(state)
 
         copied_input = deepcopy_mock.call_args_list[0].args[0]
@@ -42,7 +42,7 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         }
         card = {'def_id': 'basic', 'instance_id': 'card-basic', 'upgraded': False}
         enemy = {'id': 'enemy-1', 'health': 30, 'shield': 0}
-        with patch('story_engine._player_attack_hit_amount', wraps=engine._player_attack_hit_amount) as hit_mock:
+        with patch('gtn.rules.story_engine._player_attack_hit_amount', wraps=engine._player_attack_hit_amount) as hit_mock:
             prediction = engine._card_damage_prediction(state, card, enemy)
         self.assertIsNotNone(prediction)
         self.assertEqual(hit_mock.call_count, 2)
@@ -65,7 +65,7 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
                 }],
             },
         }
-        with patch('story_engine._card_values', wraps=engine._card_values) as values_mock:
+        with patch('gtn.rules.story_engine._card_values', wraps=engine._card_values) as values_mock:
             engine._refresh_combat_projections(state)
         self.assertEqual(values_mock.call_count, 2)
         self.assertIn('card-1', state['combat']['damage_predictions'])

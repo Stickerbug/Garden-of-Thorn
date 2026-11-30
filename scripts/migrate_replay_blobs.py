@@ -11,7 +11,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import db
-from replay_core import (
+from gtn.storage.replay_core import (
     load_replay_blob,
     remove_replay_blob_external,
     replay_blob_root,

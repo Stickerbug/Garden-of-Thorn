@@ -9,6 +9,9 @@ from pathlib import Path
 import app as gtn
 
 ROOT = Path(__file__).resolve().parent.parent
+ROOM_TIMING_SOURCE = (
+    ROOT / 'gtn' / 'application' / 'room_timing.py'
+).read_text(encoding='utf-8')
 
 
 def _room(disconnected=None, deadline=1000.0):
@@ -45,7 +48,7 @@ class MulliganDisconnectPauseTests(unittest.TestCase):
         self.assertIsNone(getattr(room, '_mulligan_pause_last_tick', None))
 
     def test_watchdog_uses_the_pause_aware_check(self):
-        source = (ROOT / 'app.py').read_text(encoding='utf-8')
+        source = ROOM_TIMING_SOURCE
         self.assertIn('if _mulligan_force_due_locked(room, now):', source)
         self.assertIn('def _pause_mulligan_deadline_locked(', source)
         self.assertIn('def _clear_mulligan_deadline_pause(', source)

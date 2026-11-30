@@ -3,8 +3,8 @@ import json
 import pytest
 
 import db
-import story_local
-import story_verify
+from gtn.rules import story_verify
+from gtn.application.story import story_local
 
 def _start_action(state):
     room = state.get('room') or {}

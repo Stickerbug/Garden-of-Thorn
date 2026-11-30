@@ -247,6 +247,8 @@
         def_id: card.def_id,
         instance_id: `settlement-${index}-${card.def_id}`,
         upgraded: card.upgraded,
+        upgrade_level: card.upgrade_level,
+        generated: card.generated,
         modifiers: card.modifiers || {},
       }, { interactive: false, compact: true }) : fallbackCard(card);
       item.classList.add('scs-deck-card');

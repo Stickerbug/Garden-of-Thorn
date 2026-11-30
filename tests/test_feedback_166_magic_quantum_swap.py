@@ -11,8 +11,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from story_content import STORY_CARDS
-from story_engine import _card_values
+from gtn.content.story.story_content import STORY_CARDS
+from gtn.rules.story_engine import _card_values
 
 ROOT = Path(__file__).resolve().parents[1]
 STORY_JS = (ROOT / 'static' / 'js' / 'story.js').read_text(encoding='utf-8')

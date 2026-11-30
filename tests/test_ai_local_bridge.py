@@ -4,7 +4,7 @@ from unittest import mock
 
 import pytest
 
-from ai_local_bridge import LocalAiBridgeTimeout, LocalAiWorkerClient
+from gtn.infrastructure.ai_local_bridge import LocalAiBridgeTimeout, LocalAiWorkerClient
 from game_engine import GameEngine
 
 
@@ -22,11 +22,13 @@ def test_local_ai_bridge_command_is_loopback_and_uses_isolated_python(tmp_path) 
     ai_root = tmp_path / "GTN-AI"
     game_root.mkdir()
     client = LocalAiWorkerClient(game_root=game_root, ai_root=ai_root)
+    client._token = "-fixture-local-token"
     command = client._command()
 
-    assert command[0].endswith("GTN-AI\\.venv\\Scripts\\python.exe")
+    entry = Path("Scripts", "python.exe") if os.name == "nt" else Path("bin", "python")
+    assert Path(command[0]) == ai_root.resolve() / ".venv" / entry
     assert command[command.index("--host") + 1] == "127.0.0.1"
-    assert "--token" in command
+    assert [arg for arg in command if arg.startswith("--token")] == ["--token=-fixture-local-token"]
     assert command[command.index("--max-sessions") + 1] == "8"
     assert command[command.index("--retention-days") + 1] == "14.0"
 

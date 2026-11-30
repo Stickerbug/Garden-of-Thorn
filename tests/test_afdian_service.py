@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import afdian_service
+from gtn.application import afdian_service
 import db
 
 

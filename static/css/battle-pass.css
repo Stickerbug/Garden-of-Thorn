@@ -534,3 +534,28 @@
 #pass-popover .pass-panel-host {
   min-height: 140px;
 }
+
+@media (max-width: 480px) {
+    #pass-popover {
+        max-width: calc(100vw - 28px);
+    }
+
+    #pass-panel .bp-bar {
+        min-width: 56px;
+    }
+
+    #pass-panel .bp-head-xp {
+        flex: 0 1 auto;
+        min-width: 0;
+        text-align: right;
+        white-space: normal;
+    }
+
+    #pass-panel .bp-head-xp small {
+        overflow-wrap: anywhere;
+    }
+
+    #pass-panel .bp-xp-value {
+        white-space: nowrap;
+    }
+}

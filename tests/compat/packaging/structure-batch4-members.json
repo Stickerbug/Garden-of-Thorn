@@ -1,0 +1,22 @@
+{
+  "oracle_sha": "0e233ac09f5f1802488981a897b0900b59b7fc7d",
+  "base_layout": "structure-batch3",
+  "base_overlay_sha256": "5920916b982b3019440b22b3833899d0bd736db9aa9eb2d0abe909cdb79efffa",
+  "sources": [
+    {
+      "name": "game_engine.py",
+      "bytes": 1303070,
+      "sha256": "dfb911e3cd1da67bbb1fe6389c3969e95b358f50fb198149affefc102663d05e"
+    },
+    {
+      "name": "gtn_rules/battle_log.py",
+      "bytes": 31471,
+      "sha256": "fb2b233c28165d1734413c2fb0f8bb882d6d9067ea192cc44f3a0213065cb65b"
+    },
+    {
+      "name": "gtn_rules/damage_log.py",
+      "bytes": 4235,
+      "sha256": "c0138f69fe635e7ebda3542df64ed4f33694f99c755cdec0db2ecedec2a117e4"
+    }
+  ]
+}

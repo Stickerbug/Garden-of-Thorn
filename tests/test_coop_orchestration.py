@@ -9,10 +9,10 @@ import copy
 
 import pytest
 
-import story_mode
-from story_content import STORY_BLESSINGS
-from story_engine import StoryActionError, _prepare_blessing
-from story_coop_engine import apply_coop_action
+from gtn.rules import story_mode
+from gtn.content.story.story_content import STORY_BLESSINGS
+from gtn.rules.story_engine import StoryActionError, _prepare_blessing
+from gtn.rules.story_coop_engine import apply_coop_action
 
 
 def _dual_state(seed):
@@ -150,7 +150,7 @@ def test_reward_per_seat_and_completion():
 
 def test_reward_view_projection_for_waiting_seat():
     """一席完成奖励后，另一席读视角（GET/响应投影）必须能看到自己的待选奖励。"""
-    from story_coop_engine import mount_coop_reward_view
+    from gtn.rules.story_coop_engine import mount_coop_reward_view
     state = _dual_state('orch-t6')
     state['phase'] = 'reward'
     state['reward'] = {

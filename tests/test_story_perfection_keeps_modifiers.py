@@ -5,8 +5,8 @@
 
 from pathlib import Path
 
-from story_engine import _queue_deck_operation, apply_story_action
-from story_mode import build_initial_story_state
+from gtn.rules.story_engine import _queue_deck_operation, apply_story_action
+from gtn.rules.story_mode import build_initial_story_state
 
 SEED = 'feedback-183-perfection'
 
@@ -72,8 +72,8 @@ def test_perfection_transform_still_rejects_non_starter():
 
 def test_perfection_enchants_starter_per_character():
     """2026-10-26改版：护身符/魔法基本/更快按角色各自转为附魔版。"""
-    from story_content import STORY_CARDS
-    from story_engine import _gain_relic
+    from gtn.content.story.story_content import STORY_CARDS
+    from gtn.rules.story_engine import _gain_relic
 
     cases = {
         'common_flower': 'enchanted_amulet',
@@ -124,7 +124,7 @@ def _resolve_perfection(state, amulet):
 
 def test_perfection_keeps_the_upgrade_of_the_starter_card():
     """2026-11-15：升级过的护身符附魔后仍是升级版（25 伤害），不能掉回未升级。"""
-    from story_engine import _card_values
+    from gtn.rules.story_engine import _card_values
 
     state, amulet = _state_with_amulet()
     amulet['upgraded'] = True
@@ -138,8 +138,8 @@ def test_perfection_keeps_the_upgrade_of_the_starter_card():
 
 def test_perfection_keeps_tags_the_card_already_carried(monkeypatch):
     """2026-11-15：附魔只是换定义，牌上已有的【永恒】等标签必须保留。"""
-    from story_content import STORY_CARDS
-    from story_engine import _card_has_tag
+    from gtn.content.story.story_content import STORY_CARDS
+    from gtn.rules.story_engine import _card_has_tag
 
     monkeypatch.setitem(STORY_CARDS['amulet'], 'tags', ('eternal',))
     state, amulet = _state_with_amulet()

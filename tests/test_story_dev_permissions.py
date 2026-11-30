@@ -1,3 +1,4 @@
+import sqlite3
 import unittest
 from unittest import mock
 
@@ -157,6 +158,22 @@ class StoryDeveloperPermissionTests(unittest.TestCase):
         self.assertFalse(state["dev_mode"])
         self.assertEqual(state["event_bank"], 777)
         record_play.assert_called_once_with(41, "common_flower")
+
+    def test_abandon_missing_run_and_locked_storage_keep_distinct_responses(self):
+        with (
+            mock.patch.object(gtn, '_require_account_json', return_value=(41, 'StoryTester', None)),
+            mock.patch.object(gtn, 'abandon_story_run', side_effect=(
+                False, sqlite3.OperationalError('database is locked'),
+            )) as abandon,
+        ):
+            missing = self.client.post('/api/story/run/abandon', json={'run_id': 'test-run'})
+            busy = self.client.post('/api/story/run/abandon', json={'run_id': 'test-run'})
+
+        self.assertEqual(missing.status_code, 200)
+        self.assertEqual(missing.get_json(), {'success': True, 'abandoned': False})
+        self.assertEqual(busy.status_code, 503)
+        self.assertEqual(busy.get_json(), {'success': False, 'error': '故事记录暂时不可用，请稍后重试'})
+        self.assertEqual(abandon.call_args_list, [mock.call(41, 'test-run')] * 2)
 
     def test_staff_reset_abandons_the_run_and_returns_to_character_selection(self):
         with (

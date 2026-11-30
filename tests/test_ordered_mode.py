@@ -13,7 +13,7 @@ import app
 from cards import CARD_DEFS, CardInstance
 import db
 from game_engine import EquipmentInstance, GameEngine
-import ordered_decks
+from gtn.storage import fancy_decks, ordered_decks
 
 
 POSITIVE_IDS = [
@@ -58,7 +58,7 @@ class OrderedDeckRuleTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(decoded['cards'], VALID_DECK)
         self.assertIsNone(decoded['opening_event_id'])
-        fancy_code = __import__('fancy_decks').encode_fancy_deck('旧模式', [POSITIVE_ID] * 15, None)
+        fancy_code = fancy_decks.encode_fancy_deck('旧模式', [POSITIVE_ID] * 15, None)
         decoded, error = ordered_decks.decode_ordered_deck(fancy_code)
         self.assertIsNone(decoded)
         self.assertIn('无效', error)
