@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
+from types import SimpleNamespace
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -8,9 +10,75 @@ import db
 from gtn.application import account_integrity as integrity
 from gtn.application import pvp_economy as economy
 from gtn.application import battle_pass
+from gtn.application.match_outcome import MatchOutcome, MatchParticipants
+from gtn.application.match_results import MatchResultPorts, apply_recorded_match_results
 
 
 NOW=datetime(2026,9,1,4,tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize('recoverable_errors', [False, True])
+def test_recorded_match_results_keep_effect_order_and_receipts(recoverable_errors):
+    effects = Mock()
+    effects.apply_gr_match_result.return_value = {'applied': True}
+    effects.process_match_achievements.return_value = {'unlocks': []}
+    effects.player_rank_tiers.return_value = [3, 5]
+    effects.draft_stats_mode.return_value = '1v1:ranked'
+    if recoverable_errors:
+        effects.apply_gr_match_result.side_effect = RuntimeError('rank unavailable')
+        effects.emit_achievement_unlocks.side_effect = RuntimeError('delivery unavailable')
+    ports = MatchResultPorts(
+        increment_user_stats=effects.increment_user_stats,
+        notify_mod_unlocks=effects.notify_mod_unlocks,
+        apply_gr_match_result=effects.apply_gr_match_result,
+        process_match_achievements=effects.process_match_achievements,
+        emit_achievement_unlocks=effects.emit_achievement_unlocks,
+        add_user_play_seconds=effects.add_user_play_seconds,
+        draft_stats_mode=effects.draft_stats_mode,
+        player_rank_tiers=effects.player_rank_tiers,
+        record_card_draft_win_result=effects.record_card_draft_win_result,
+        record_opening_event_win_result=effects.record_opening_event_win_result,
+        admin_event=effects.admin_event,
+    )
+    room = SimpleNamespace(mode='1v1')
+    engine = SimpleNamespace(game_over=True)
+    participants = MatchParticipants(['One', 'Two'], [11, 22], [11, 22], [])
+    outcome = MatchOutcome('draw', None, [], [], 'draw')
+    summary = {'match_id': 91, 'replay_id': 101, 'opening_event_ids_by_player': ['2', '3']}
+    drafts = [['A'], ['B']]
+
+    apply_recorded_match_results(
+        room, engine, 91, summary, participants, outcome, drafts,
+        result='finished', duration_seconds=240, valid_for_stats=True,
+        valid_for_ranking=True, ranking_invalid_reason='', ports=ports,
+    )
+
+    expected = [
+        call.increment_user_stats([11, 22], [], 'draw'),
+        call.notify_mod_unlocks(room),
+        call.apply_gr_match_result(91, summary),
+    ]
+    if recoverable_errors:
+        expected.append(call.admin_event('error', 'failed to apply GR result: rank unavailable'))
+        assert 'gr_result' not in summary
+    else:
+        assert summary['gr_result'] == {'applied': True}
+    expected.extend([
+        call.process_match_achievements(91, summary),
+        call.emit_achievement_unlocks(room, {'unlocks': []}),
+    ])
+    if recoverable_errors:
+        expected.append(call.admin_event('error', 'failed to process achievements: delivery unavailable'))
+    expected.extend([
+        call.add_user_play_seconds([11, 22], 240),
+        call.draft_stats_mode(room),
+        call.player_rank_tiers(room),
+        call.record_card_draft_win_result('1v1:ranked', drafts, [], 'draw', player_rank_tiers=[3, 5]),
+        call.draft_stats_mode(room),
+        call.record_opening_event_win_result('1v1:ranked', ['2', '3'], [], 'draw'),
+    ])
+    assert effects.mock_calls == expected
+    assert summary['achievement_result'] == {'unlocks': []}
 
 
 @pytest.fixture

@@ -176,6 +176,7 @@ from gtn.application.mod_loadout_runtime import (
     has_mod_loadout_payload,
 )
 from gtn.application.match_outcome import collect_match_participants, resolve_match_outcome
+from gtn.application.match_results import MatchResultPorts, apply_recorded_match_results
 from gtn.application.match_summary import add_match_summary_stats, collect_opening_event_ids
 from gtn.application.rematch import RematchPorts, RematchRejection, restart_voted_room_locked
 from gtn.application.room import GameRoom, RoomPorts
@@ -1953,6 +1954,19 @@ def check_solo_achievements(sid, engine):
         admin_event('error', f'solo achievement check failed: {exc}')
 
 
+def _notify_match_mod_unlocks(room):
+    for stats_sid in room.player_sids:
+        if stats_sid in players:
+            stats_state = refresh_player_mod_unlock_state(players[stats_sid], force=True)
+            if stats_state.get('has_pending_choice'):
+                socketio.emit('mod_unlock_required', {
+                    'match_mode': room_match_mode(room),
+                    **stats_state,
+                }, room=stats_sid)
+            else:
+                socketio.emit('mod_unlock_updated', stats_state, room=stats_sid)
+
+
 def admin_match_record(room, result='finished'):
     try:
         if getattr(room, '_history_recorded', False):
@@ -2093,54 +2107,27 @@ def admin_match_record(room, result='finished'):
                 summary['replay_id'] = int(replay_id)
                 history_entry['match_id'] = int(match_id)
                 history_entry['replay_id'] = int(replay_id)
-                should_update_stats = bool(valid_for_stats and getattr(e, 'game_over', False) and room.mode in ('1v1', '2v2'))
-                if should_update_stats:
-                    increment_user_stats(participants.registered_user_ids, outcome.winner_user_ids, outcome.result)
-                    for stats_sid in room.player_sids:
-                        if stats_sid in players:
-                            stats_state = refresh_player_mod_unlock_state(players[stats_sid], force=True)
-                            if stats_state.get('has_pending_choice'):
-                                socketio.emit('mod_unlock_required', {
-                                    'match_mode': room_match_mode(room),
-                                    **stats_state,
-                                }, room=stats_sid)
-                            else:
-                                socketio.emit('mod_unlock_updated', stats_state, room=stats_sid)
-                should_score_gr = bool(valid_for_ranking and getattr(e, 'game_over', False) and room.mode in ('1v1', '2v2'))
-                if should_score_gr:
-                    try:
-                        gr_result = apply_gr_match_result(match_id, summary)
-                        summary['gr_result'] = gr_result
-                    except Exception as gr_exc:
-                        admin_event('error', f'failed to apply GR result: {gr_exc}')
-                elif getattr(e, 'game_over', False) and room.mode in ('1v1', '2v2'):
-                    summary['gr_result'] = {
-                        'applied': False,
-                        'reason': ranking_invalid_reason or 'not_valid_for_ranking',
-                    }
-                if result == 'finished' and getattr(e, 'game_over', False):
-                    try:
-                        achievement_result = process_match_achievements(match_id, summary)
-                        summary['achievement_result'] = achievement_result
-                        emit_achievement_unlocks(room, achievement_result)
-                    except Exception as ach_exc:
-                        admin_event('error', f'failed to process achievements: {ach_exc}')
-                if result == 'finished' and getattr(e, 'game_over', False):
-                    add_user_play_seconds(participants.registered_user_ids, duration_seconds)
-                if result == 'finished' and getattr(e, 'game_over', False) and room.mode in ('1v1', '2v2'):
-                    record_card_draft_win_result(
-                        room_card_draft_stats_mode(room),
-                        player_draft_cards,
-                        outcome.winner_player_indices,
-                        'draw' if outcome.result == 'draw' else 'finished',
-                        player_rank_tiers=_room_player_rank_tiers(room),
-                    )
-                    record_opening_event_win_result(
-                        room_card_draft_stats_mode(room),
-                        summary.get('opening_event_ids_by_player') or [],
-                        outcome.winner_player_indices,
-                        'draw' if outcome.result == 'draw' else 'finished',
-                    )
+                apply_recorded_match_results(
+                    room, e, match_id, summary, participants, outcome, player_draft_cards,
+                    result=result,
+                    duration_seconds=duration_seconds,
+                    valid_for_stats=valid_for_stats,
+                    valid_for_ranking=valid_for_ranking,
+                    ranking_invalid_reason=ranking_invalid_reason,
+                    ports=MatchResultPorts(
+                        increment_user_stats=increment_user_stats,
+                        notify_mod_unlocks=_notify_match_mod_unlocks,
+                        apply_gr_match_result=apply_gr_match_result,
+                        process_match_achievements=process_match_achievements,
+                        emit_achievement_unlocks=emit_achievement_unlocks,
+                        add_user_play_seconds=add_user_play_seconds,
+                        draft_stats_mode=room_card_draft_stats_mode,
+                        player_rank_tiers=_room_player_rank_tiers,
+                        record_card_draft_win_result=record_card_draft_win_result,
+                        record_opening_event_win_result=record_opening_event_win_result,
+                        admin_event=admin_event,
+                    ),
+                )
             except Exception as db_exc:
                 admin_event('error', f'failed to persist match summary: {db_exc}')
         room._match_summary = summary

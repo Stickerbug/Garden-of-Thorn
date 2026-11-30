@@ -428,6 +428,7 @@ NEW_SOURCE = frozenset({
     BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE,
     MATCH_RECORDS_SOURCE, 'gtn/application/solo_history.py', 'gtn/storage/replay_timeline.py',
     'gtn/application/match_outcome.py',
+    'gtn/application/match_results.py',
     'gtn/application/match_summary.py',
     'gtn/application/admin_status.py', 'gtn/application/team_profiles.py',
     ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE,
@@ -3085,6 +3086,9 @@ def worker(tree: Path, enabled: bool) -> None:
         assert Path(match_outcome.__file__).resolve() == tree / 'gtn/application/match_outcome.py'
         assert svc.collect_match_participants is match_outcome.collect_match_participants
         assert svc.resolve_match_outcome is match_outcome.resolve_match_outcome
+        match_results = importlib.import_module('gtn.application.match_results')
+        assert Path(match_results.__file__).resolve() == tree / 'gtn/application/match_results.py'
+        assert svc.apply_recorded_match_results is match_results.apply_recorded_match_results
         match_summary = importlib.import_module('gtn.application.match_summary')
         assert Path(match_summary.__file__).resolve() == tree / 'gtn/application/match_summary.py'
         assert svc.add_match_summary_stats is match_summary.add_match_summary_stats
