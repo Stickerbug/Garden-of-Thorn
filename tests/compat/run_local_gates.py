@@ -107,6 +107,7 @@ FINISH_RECOVERY_SOURCES = (
     'gtn/application/spectator_projection.py', 'gtn/storage/client_settings.py',
     'gtn/application/reconnect_candidates.py', 'gtn/storage/match_account_rebuild.py',
     'gtn/storage/match_records.py',
+    'gtn/content/achievement_catalog.py', 'gtn/content/achievement_i18n.json',
 )
 COMPAT = ROOT / 'tests' / 'compat'
 SYSTEM_KEYS = {

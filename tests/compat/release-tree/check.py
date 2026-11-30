@@ -37,6 +37,7 @@ RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
 TRACKED = frozenset({
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
     'docs/交接-卡专用原子重构.md', 'docs/引擎原子与数据步骤清单.md',
+    'tools/sync_achievement_locales.py',
     'tests/local_e2e_coop_playable.py', 'tests/test_effect_choice_cards.py',
     'tests/test_feedback_173_blind_after_combat.py', 'tests/test_feedback_60_brutal_repeat_card_selection.py',
     'tests/test_feedback_batch6_followups.py', 'tests/test_forge_and_real_status_stacks.py',
@@ -354,6 +355,8 @@ BATCH48_SETTINGS_SOURCE = 'gtn/storage/client_settings.py'
 BATCH49_RECONNECT_SOURCE = 'gtn/application/reconnect_candidates.py'
 BATCH49_REBUILD_SOURCE = 'gtn/storage/match_account_rebuild.py'
 MATCH_RECORDS_SOURCE = 'gtn/storage/match_records.py'
+ACHIEVEMENT_CATALOG_SOURCE = 'gtn/content/achievement_catalog.py'
+ACHIEVEMENT_LOCALES_SOURCE = 'gtn/content/achievement_i18n.json'
 BATCH42_WRAP_STYLE = 'static/css/story.css'
 BATCH42_WRAP_PREIMAGE = '4c8df93ad16ae3d5d616e1f7021c6fe812f5bca8394cfb918e47eef17e649a85'
 BATCH42_WRAP_FIXED = 'abd5f4e9bb320781ccd73aa198f6b13dbe07e9cf9b4afe433c120c7d9cfa4112'
@@ -382,6 +385,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                 | STORY_RULE_ROOTS | {'community_ops.py', 'battle_pass.py', 'story_local.py', 'subset_fonts.py',
                                        'solo_local_bundle.py'} | set(ROOT_LEAF_MOVES)
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
+                   'achievement_i18n.json',
                    'official_statuses.py', 'moderation.py'})
 LEGACY_PACKAGE_DIRS = tuple(f'gtn_{name}' for name in (
     'application', 'content', 'infrastructure', 'minigames', 'rules', 'storage', 'transport',
@@ -408,6 +412,7 @@ NEW_SOURCE = frozenset({
     BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE,
     BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE,
     MATCH_RECORDS_SOURCE,
+    ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE,
     'tests/test_achievement_flag_projection.py',
     'gtn/application/__init__.py', 'gtn/application/community_ops.py', 'gtn/application/maintenance_notice.py',
     'gtn/application/match_mode.py', 'gtn/application/replay_capture.py', 'gtn/application/room.py',
@@ -3042,6 +3047,14 @@ def worker(tree: Path, enabled: bool) -> None:
         assert str(inspect.signature(db.save_match_summary)) == '(summary)'
         assert str(inspect.signature(db._backfill_match_participants_conn)) == '(conn)'
         receipt['gtn.storage.match_records'] = hashlib.sha256(match_records_path.read_bytes()).hexdigest()
+        catalog = sys.modules['gtn.content.achievement_catalog']
+        catalog_path = tree / ACHIEVEMENT_CATALOG_SOURCE
+        assert Path(catalog.__file__).resolve() == catalog_path
+        assert db.ACHIEVEMENT_DEFS is catalog.ACHIEVEMENT_DEFS
+        assert db.ACHIEVEMENT_DEF_MAP is catalog.ACHIEVEMENT_DEF_MAP
+        assert db.ACHIEVEMENT_DEF_MAP['first_win']['name_i18n']['fr']
+        receipt['gtn.content.achievement_catalog'] = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+        receipt[ACHIEVEMENT_LOCALES_SOURCE] = hashlib.sha256((tree / ACHIEVEMENT_LOCALES_SOURCE).read_bytes()).hexdigest()
         coop_content = sys.modules[COOP_LEAVES['story_coop_content.py']]
         coop_live = sys.modules[COOP_LEAVES['story_coop_live.py']]
         assert coop_content.COOP_STORY_CONTENT is coop_live.COOP_STORY_CONTENT
@@ -3134,7 +3147,7 @@ def worker(tree: Path, enabled: bool) -> None:
                      | {BATCH46_CHAT_RECALL_SOURCE, BATCH46_SOCIAL_IDENTITY_SOURCE, BATCH47_CHAT_INPUT_SOURCE}
                      | {BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE}
                      | {BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE}
-                     | {MATCH_RECORDS_SOURCE}
+                     | {MATCH_RECORDS_SOURCE, ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE}
                      | {'battle_pass.py', 'story_local.py', 'subset_fonts.py', 'solo_local_bundle.py',
                          TRAINING_BUNDLE_PATH, 'gtn/content/worker_bundle.py',
                          'gtn/transport/game_action_socket.py', 'gtn/storage/user_accounts.py'})

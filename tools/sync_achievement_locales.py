@@ -10,8 +10,9 @@ from sync_mod_locales import _google_translate
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-DB_FILE = ROOT / "db.py"
-OUTPUT_FILE = ROOT / "achievement_i18n.json"
+CONTENT_DIR = ROOT / "gtn" / "content"
+CATALOG_FILE = CONTENT_DIR / "achievement_catalog.py"
+OUTPUT_FILE = CONTENT_DIR / "achievement_i18n.json"
 LOCALE_OVERRIDES = {
     "creative_mode_mana_pool": {
         "name": {
@@ -23,7 +24,7 @@ LOCALE_OVERRIDES = {
 
 
 def read_definitions():
-    tree = ast.parse(DB_FILE.read_text(encoding="utf-8"), filename=str(DB_FILE))
+    tree = ast.parse(CATALOG_FILE.read_text(encoding="utf-8"), filename=str(CATALOG_FILE))
     for node in tree.body:
         if not isinstance(node, ast.Assign):
             continue
