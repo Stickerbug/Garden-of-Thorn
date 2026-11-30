@@ -2,6 +2,7 @@ import gc
 import os
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -292,6 +293,59 @@ class GrSeasonActivityRewardTests(unittest.TestCase):
         self.assertEqual(account['skipped_matches'], 3)
         self.assertEqual(counts, {uid: 2 for uid in ids})
         self.assertEqual(totals, [(2, 2, 0), (2, 0, 2)])
+
+    def test_interrupted_scan_releases_cursor_and_rolls_back_outer_transaction(self):
+        uid = self.user['id']
+        self.set_old_season(1400, thorn_dew=25)
+        summary = {
+            'mode': '1v1',
+            'started_at': '2099-01-10T00:00:00Z',
+            'ended_at': '2099-01-10T00:01:00Z',
+            'duration_seconds': 60,
+            'players': [self.user['username'], 'GuestOpponent'],
+            'player_ids': [uid, None],
+            'winner_index': 0,
+            'result': 'win',
+        }
+        for _ in range(20):
+            db.save_match_summary(summary)
+
+        with (
+            patch.object(db, 'current_gr_season', return_value=NEXT_SEASON),
+            patch.object(db, '_gr_season_activity_random', return_value=0.5),
+        ):
+            with (
+                closing(db.get_db_connection()) as conn,
+                patch.object(db, '_match_player_ids_for_stats', side_effect=RuntimeError('scan interrupted')),
+            ):
+                try:
+                    with conn:
+                        conn.execute('BEGIN IMMEDIATE')
+                        conn.execute('UPDATE users SET thorn_dew_free = 99 WHERE id = ?', (uid,))
+                        db.ensure_current_gr_season_for_conn(conn, [uid])
+                except RuntimeError as exc:
+                    self.assertEqual(str(exc), 'scan interrupted')
+                    self.assertFalse(conn.in_transaction)
+                    with closing(db.get_db_connection()) as check:
+                        check.execute('PRAGMA busy_timeout=0')
+                        checkpoint = check.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
+                        self.assertEqual(tuple(checkpoint), (0, 0, 0))
+                else:
+                    self.fail('the scan exception did not propagate')
+
+            user, transactions, rewards = self.read_settlement()
+            self.assertEqual(user['gr_season_id'], OLD_SEASON_ID)
+            self.assertEqual(user['thorn_dew_free'], 25)
+            self.assertEqual((transactions, rewards), ([], []))
+
+            db.ensure_current_gr_season([uid])
+            db.ensure_current_gr_season([uid])
+        user, transactions, rewards = self.read_settlement()
+        self.assertEqual(user['gr_season_id'], NEXT_SEASON['id'])
+        self.assertEqual(user['thorn_dew_free'], 31425)
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(len(rewards), 1)
+        self.assertEqual(rewards[0]['valid_matches'], 20)
 
     def test_s1_period_is_preserved_as_july_2026(self):
         self.assertEqual(

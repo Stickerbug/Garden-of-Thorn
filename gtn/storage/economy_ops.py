@@ -7,6 +7,7 @@ import math
 import re
 import secrets
 
+from contextlib import closing
 from datetime import datetime, timezone
 from functools import partial
 
@@ -590,20 +591,6 @@ def _gr_season_valid_match_counts_for_conn(
         key = normalize_username_key(row['username'])
         if key and key not in username_key_to_id:
             username_key_to_id[key] = int(row['id'])
-    rows = conn.execute(
-        '''
-        SELECT *
-        FROM matches
-        WHERE (
-            ended_at >= ? AND ended_at < ?
-        ) OR (
-            (ended_at IS NULL OR ended_at = '')
-            AND started_at >= ? AND started_at < ?
-        )
-        ORDER BY id ASC
-        ''',
-        (start_at, end_at, start_at, end_at),
-    ).fetchall()
     activity_rejection = partial(
         recorded_match_activity_rejection,
         get_min_duration_seconds=lambda: RANKING_MIN_DURATION_SECONDS,
@@ -611,24 +598,44 @@ def _gr_season_valid_match_counts_for_conn(
         has_action_counts=_match_has_action_counts_for_stats,
         side_action_counts=_match_side_action_counts_for_stats,
     )
-    for row in rows:
-        summary = _safe_json_loads(row['summary_json'], {})
-        if str(season_id or '').startswith(f'{GR_RANKED_ERA}-'):
-            if str(summary.get('match_type') or '').lower() != 'ranked':
-                continue
-        result = str(row['result'] or summary.get('result') or '').lower()
-        if result not in ('win', 'draw', 'finished'):
-            continue
-        if activity_rejection(summary, row=row):
-            continue
-        player_ids, _ = _match_player_ids_for_stats(
-            conn,
-            row,
-            all_user_ids,
-            username_key_to_id,
+    # Select eligible row IDs before reading the larger match summaries.
+    rows = conn.execute(
+        '''
+        SELECT *
+        FROM matches
+        WHERE id IN (
+            SELECT id
+            FROM matches
+            WHERE (
+                ended_at >= ? AND ended_at < ?
+            ) OR (
+                (ended_at IS NULL OR ended_at = '')
+                AND started_at >= ? AND started_at < ?
+            )
         )
-        for uid in set(player_ids) & target_ids:
-            counts[uid] += 1
+        ORDER BY id ASC
+        ''',
+        (start_at, end_at, start_at, end_at),
+    )
+    with closing(rows):
+        for row in rows:
+            summary = _safe_json_loads(row['summary_json'], {})
+            if str(season_id or '').startswith(f'{GR_RANKED_ERA}-'):
+                if str(summary.get('match_type') or '').lower() != 'ranked':
+                    continue
+            result = str(row['result'] or summary.get('result') or '').lower()
+            if result not in ('win', 'draw', 'finished'):
+                continue
+            if activity_rejection(summary, row=row):
+                continue
+            player_ids, _ = _match_player_ids_for_stats(
+                conn,
+                row,
+                all_user_ids,
+                username_key_to_id,
+            )
+            for uid in set(player_ids) & target_ids:
+                counts[uid] += 1
     return counts
 
 
