@@ -26,7 +26,7 @@
 
 `python -X utf8 -B tests/compat/regression.py --batch52-match-records` 在迁移前、迁移后各通过 74 项及 5 个子测试。合成样本覆盖老库回填、重复和无效席位、原始字段 JSON、第二位写入失败后的完整事务回滚、PvP 奖励和统计、回放与 Phelren 私有回放协议。Phelren 使用测试替身，真实模型、线上玩家数据和非本机运行环境未纳入。
 
-第 51 批前置数据见[训练 Worker 首帧](<worker-browser.md>)和[并发房间基线](<match-wire-baseline.md>)。由独立 Git 物料运行的终局、干净发行树、终局恢复离线护栏均通过。原生 `finish-recovery` 在生成临时 TLS 证书时因缺少 PowerShell 7.4+ 停止。
+第 51 批前置数据见[训练 Worker 首帧](<worker-browser.md>)、[训练包端点](<worker-import-cache.md>)和[并发房间基线](<match-wire-baseline.md>)。由独立 Git 物料运行的终局、干净发行树、终局恢复离线护栏均通过。原生 `finish-recovery` 在生成临时 TLS 证书时因缺少 PowerShell 7.4+ 停止。同一候选指纹以 OpenSSL 替代临时签发，保留主机名校验、原验证器和全部断言后，三臂对照通过。两席可经 HTTPS 读取恢复后的记录，SQLite 对局 ID 和回放 ID 均为 1，恢复后的下一局 ID 为 2。
 
 ## 未决条件
 
