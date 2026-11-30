@@ -64,6 +64,52 @@ def test_ranked_eligibility_is_fail_closed_for_guests_and_mods():
     ])[1] == 'community_mod'
 
 
+def test_terminal_eligibility_checks_exact_thresholds_by_team(monkeypatch):
+    profiles = {sid: _registered_player(idx) for idx, sid in enumerate('abcd', 1)}
+    room = SimpleNamespace(
+        mode='2v2', match_type='ranked', player_sids=list(profiles), started_at=81,
+        engine=SimpleNamespace(game_over=True, teams=[[0, 2], [1, 3]]),
+        _valid_action_counts={0: 2, 1: 1, 2: 1, 3: 2},
+    )
+    monkeypatch.setattr(gtn.time, 'time', lambda: 100)
+    monkeypatch.setattr(gtn, 'RANKING_MIN_DURATION_SECONDS', 20)
+    monkeypatch.setattr(gtn, 'RANKING_MIN_ACTIONS_PER_SIDE', 3)
+    monkeypatch.setattr(gtn, 'room_player_profile', lambda room, sid: profiles[sid])
+    with patch.object(gtn, 'room_valid_actions_by_side', wraps=gtn.room_valid_actions_by_side) as counts:
+        assert gtn.is_room_valid_for_ranking(room) == (False, 'too_short')
+        assert gtn.is_room_valid_for_stats(room) is False
+        counts.assert_not_called()
+        room.started_at = 80
+        assert gtn.is_room_valid_for_ranking(room) == (True, '')
+        assert gtn.is_room_valid_for_stats(room) is True
+        assert counts.call_count == 2
+        room._valid_action_counts[3] = 1
+        assert gtn.is_room_valid_for_ranking(room) == (False, 'not_enough_actions')
+        assert gtn.is_room_valid_for_stats(room) is False
+
+
+def test_surrender_preserves_separate_participant_rules_and_skips_activity(monkeypatch):
+    profiles = {'a': _registered_player(1), 'b': {'nickname': 'guest'}}
+    room = SimpleNamespace(
+        mode='1v1', match_type='ranked', player_sids=list(profiles),
+        engine=SimpleNamespace(game_over=True), _ended_by_surrender=True,
+    )
+    monkeypatch.setattr(gtn, 'room_player_profile', lambda room, sid: profiles[sid])
+    with (
+        patch.object(gtn.time, 'time', side_effect=AssertionError('surrender read the clock')),
+        patch.object(gtn, 'room_valid_actions_by_side', side_effect=AssertionError('surrender read the counts')),
+        patch.object(gtn.ranked_availability, 'ranked_is_open') as availability,
+        patch.object(gtn.account_integrity, 'get_reputation_profile') as reputation,
+    ):
+        assert gtn.is_room_valid_for_ranking(room) == (False, 'guest_participant')
+        assert gtn.is_room_valid_for_stats(room) is True
+        profiles['b'] = _registered_player(2)
+        assert gtn.is_room_valid_for_ranking(room) == (True, '')
+        assert gtn.is_room_valid_for_stats(room) is True
+        availability.assert_not_called()
+        reputation.assert_not_called()
+
+
 @patch.object(gtn.ranked_availability, 'ranked_is_open', lambda: True)
 def test_guest_cannot_switch_into_ranked_lobby():
     client = gtn.socketio.test_client(gtn.app)

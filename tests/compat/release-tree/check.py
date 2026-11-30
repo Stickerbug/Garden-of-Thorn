@@ -127,6 +127,7 @@ TRACKED = frozenset({
     'tests/test_afdian_service.py', 'tests/test_currency_risk.py', 'tests/test_mod_unlocks.py',
     'tests/test_invite_accept_feedback.py', 'tests/test_mod_cache_perf.py',
     'tests/test_rank_guardian_exemption.py', 'tests/test_rank_system.py', 'tests/test_rank_system_2026_10_02.py',
+    'tests/test_ranked_mode_contract.py',
     'tests/test_season_settlement_animation.py', 'tests/test_story_clear_settlement.py', 'tests/test_story_history.py',
     'tests/test_story_check_monitor.py', 'tests/test_api_documentation.py',
     'tests/test_story_admin_console.py', 'tests/test_story_discovery.py', 'tests/test_story_progress.py',
@@ -427,6 +428,7 @@ NEW_SOURCE = frozenset({
     BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE,
     BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE,
     MATCH_RECORDS_SOURCE, 'gtn/application/solo_history.py', 'gtn/storage/replay_timeline.py',
+    'gtn/application/match_eligibility.py',
     'gtn/application/match_outcome.py',
     'gtn/application/match_results.py',
     'gtn/application/match_summary.py',
@@ -3086,6 +3088,10 @@ def worker(tree: Path, enabled: bool) -> None:
         assert Path(match_outcome.__file__).resolve() == tree / 'gtn/application/match_outcome.py'
         assert svc.collect_match_participants is match_outcome.collect_match_participants
         assert svc.resolve_match_outcome is match_outcome.resolve_match_outcome
+        match_eligibility = importlib.import_module('gtn.application.match_eligibility')
+        assert Path(match_eligibility.__file__).resolve() == tree / 'gtn/application/match_eligibility.py'
+        assert svc._match_eligibility is match_eligibility
+        assert svc.room_valid_actions_by_side is match_eligibility.room_valid_actions_by_side
         match_results = importlib.import_module('gtn.application.match_results')
         assert Path(match_results.__file__).resolve() == tree / 'gtn/application/match_results.py'
         assert svc.persist_match_settlement is match_results.persist_match_settlement
