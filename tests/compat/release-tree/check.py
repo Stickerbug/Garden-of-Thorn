@@ -29,8 +29,14 @@ from story_source_layout import (
     checked_candidate_story_sources,
 )
 
-ATOM_TOOL_NAMES = ('dump_mod_card.py', 'find_dead_atoms.py', 'find_op_calls.py', 'list_atoms.py', 'show_atom.py')
+ATOM_TOOL_NAMES = (
+    'dump_mod_card.py', 'find_dead_atoms.py', 'find_op_calls.py', 'list_atoms.py', 'show_atom.py',
+    'smoke_all_cards.py',
+)
 RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
+RETIRED_VOID_TOOLS = frozenset('.codex-tmp/' + name for name in (
+    'check_void_actions.py', 'list_void_actions.py', 'prune_void_actions.py', 'show_action_branch.py',
+))
 RETIRED_SOLO_ASSETS = frozenset({
     'static/js/solo-local.js', 'static/js/solo-local-worker.js',
     'tests/test_solo_local_api.py', 'tests/test_solo_local_bundle.py',
@@ -44,6 +50,8 @@ RETIRED_SOLO_ENDPOINTS = (
 TRACKED = frozenset({
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
     'docs/交接-卡专用原子重构.md', 'docs/引擎原子与数据步骤清单.md',
+    'docs/交接-总览.md', 'docs/原子参数表.md', 'docs/原子收敛与扩展计划.md',
+    'docs/合成大花花-移植方案.md', 'docs/默认值差异判定清单.md', 'tools/atom_parameter_table.py',
     'tools/sync_achievement_locales.py',
     'static/js/game.js', 'templates/index.html', 'tests/local_solo_browser_check.js',
     'tests/test_solo_isolation.py',
@@ -487,7 +495,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     assert not git(ROOT, 'diff', '--cached', '--name-only', '-z', 'HEAD', '--'), 'real index changed; no staging expected'
     modified = utf8z(git(ROOT, 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '--'))
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
-    removed = REMOVED_ROOT | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS
+    removed = REMOVED_ROOT | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS | RETIRED_VOID_TOOLS
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:
@@ -627,6 +635,13 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     assert hashlib.sha256(v2_loadout).hexdigest() == BATCH45_V2_LOADOUT_SHA256
     # The sibling AI worker fingerprints and imports this root module.
     assert (tree / 'mod_loadout_v2.py').read_bytes() == v2_loadout, 'AI loadout root ABI bytes differ'
+    smoke_source = (ORACLE / '.codex-tmp/smoke_all_cards.py').read_bytes()
+    old_smoke_root = b'ROOT = pathlib.Path(__file__).resolve().parents[1]'
+    new_smoke_root = b'ROOT = pathlib.Path(__file__).resolve().parents[2]'
+    assert smoke_source.count(old_smoke_root) == 1
+    assert (tree / 'tools/atom_tools/smoke_all_cards.py').read_bytes() == smoke_source.replace(
+        old_smoke_root, new_smoke_root,
+    ), 'unreviewed card smoke changes'
     story_style = (ORACLE / BATCH42_WRAP_STYLE).read_bytes()
     assert hashlib.sha256(story_style).hexdigest() == BATCH42_WRAP_PREIMAGE
     wrap_rule = b'.story-enemy-group.is-wrapped {\n  flex-wrap: wrap;\n  align-content: center;\n  row-gap: 2px;\n}'

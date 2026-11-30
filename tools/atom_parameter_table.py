@@ -1798,7 +1798,7 @@ def render(model: dict) -> str:
     lines.append("   目标必须是真实实现；删除的名字进 `mod_spec_v2.REMOVED_ATOMIC_OPS` 并给显式报错（§5.4）。")
     lines.append("6. **登记与验收**：op 进 `mod_spec_v2._CORE_LOGIC_OPS`；跑")
     lines.append("   `python tools\\mod_atom_report.py --check --strict`、`python tools\\atom_parameter_table.py --check`、")
-    lines.append("   `python tools\\op_long_tail_report.py`、`python .codex-tmp\\smoke_all_cards.py`，")
+    lines.append("   `python tools\\op_long_tail_report.py`、`python tools\\atom_tools\\smoke_all_cards.py`，")
     lines.append("   并在 `.codex-tmp/roundNN/rdNN.md` 写报告（§8.3 的六步流程）。")
     lines.append("")
 
