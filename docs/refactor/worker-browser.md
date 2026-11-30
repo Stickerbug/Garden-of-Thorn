@@ -84,3 +84,16 @@ python -BI -X utf8 tests/compat/worker-browser/run.py \
 页面 `performance.now()` 从 Worker 创建记录收到 `python → bundle → bundle_response → bundle_buffer → bundle_unpack → bundle_import → ready` 的时间。相邻阶段能分别观测解释器加载、请求到响应头、读 ZIP buffer、解包、运行器 import；包括 Worker→页消息排队，不是内部 CPU 分段。初始化、实际动作、同 Worker 重复 `boot` 单独量页→Worker→页往返。Flask 的空/热缓存样本是**事先**在子进程的请求时间，不含浏览器下载，也不能加总估算线上 RTT。各路新 profile 的单次冷 Worker 加载与同 Worker 的 readyPromise 复用不是浏览器 HTTP 缓存冷暖 AB；没有新页/重载 200/304 判定、OS 缓存清空、并发或稳定重复样本，不计算 P50/P95/P99、不做性能上线结论。
 
 本差分只覆盖 Windows 11 上的单一 headless Edge、指定官方牌的这段普通训练轨迹，并非 GUI 显示、输入节奏、完整对局、动态/社区 Mod、资源故障回退、最老浏览器/低端设备或生产测量。[打包/ETag/回退门槛](<runtime-bundle.md>)仍保持；这不是启用旗标的授权，未改变默认，遇语义失配先保留旧路径由维护者审查。
+
+## 第 51 批训练场首帧与并行下载试验
+
+以第 50 批 `0b2be4f6fdf69b3e9d99529b039345724e9dc75d` 为对照。正式 Flask 路由在隔离夹具中生成同一份 52 成员 ZIP（1,079,360 字节）。Linux x86-64 容器中用 Chromium 156.0.8078.79、仓内 Pyodide 314.0.7 与新浏览器配置，守卫只放行本机白名单。回环不额外限速，限速链路对每个资源响应加入 125 ms 延迟，所有请求共享 1.5 MB/s。两次 A/A 与三次 A/B 配对每种链路分别测量，轮换先跑哪一臂。开发夹具是 `tests/compat/worker-browser/run.py`，本轮额外计时脚本和原始 A/A、A/B 记录位于工作区 `scratch/work/gtn-batch51/worker-profile/`。
+
+| A/B 中位耗时 | 回环基线 → 并行请求 | 限速基线 → 并行请求 |
+|---|---:|---:|
+| Pyodide 就绪到收到 ZIP 响应头 | 27.2 → 4.5 ms | 865.3 → 1.4 ms |
+| 创建 Worker 到首个合法 `solo_state` | 8.08 → 9.43 s | 16.27 → 16.34 s |
+
+限速首帧的 A/A 差幅为 0.24 s 和 2.15 s，A/B 三个配对的差为 −1.70 s 至 +0.57 s。候选未达到预定的限速收益及回环防退门槛。提前发送请求还会提前读取[训练运行包路由](<../../gtn/transport/solo_local_http.py>)当时生效的禁用牌和模组列表，固定 ZIP 的计时夹具无法约束这项差异。Worker 已逐字节恢复原实现。早期网络拒绝、HTTP 503 和 Pyodide 失败的报告次序经过定向检查，候选的完整多步轨迹未运行。
+
+这里的首帧指 Worker 收到开局状态，尚未测 DOM 上屏、首次进入训练界面时重叠的预热、真实用户网络或低端设备。样本用于核查 GB-610 在本机的冷链路，尚缺反馈场景的修复证据。
