@@ -136,6 +136,10 @@ def fixed_inputs(app: App):
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(app.db, "datetime", FrozenDateTime))
+        title_storage = getattr(app.db, "_titles_storage", None)
+        if title_storage is not None:
+            # The relocated backup writer reads its own module's clock.
+            stack.enter_context(patch.object(title_storage, "datetime", FrozenDateTime))
         stack.enter_context(patch.object(app.feedback, "_utc_now", lambda: NOW))
         stack.enter_context(patch.object(app.db, "_make_player_id_candidate", lambda: next(candidates)))
         stack.enter_context(patch.object(app.db.secrets, "token_hex", token_hex))
