@@ -62,6 +62,7 @@ TRACKED = frozenset({
     'tests/test_story_manual_saves.py', 'tests/test_story_performance_hotspots.py', 'tests/test_story_ui_contract.py',
     'tests/test_dew_conversion.py',
     'tests/test_coop_engine_seats.py',
+    'tests/test_counter_window_timing.py',
     'tests/test_feedback_100_rebound_exile.py',
     'tests/test_feedback_166_magic_quantum_swap.py',
     'tests/test_feedback_gb396_406.py',

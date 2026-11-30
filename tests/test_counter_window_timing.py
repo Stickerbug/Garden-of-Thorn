@@ -8,6 +8,7 @@
 """
 
 import unittest
+from unittest.mock import patch
 
 import app  # noqa: F401  装载模组（2v2 声明式反制需要）
 from game_engine import CardInstance, GameEngine
@@ -86,6 +87,51 @@ class CounterWindowTimingTests(unittest.TestCase):
         self.assertTrue(result.get('success'))
         self.assertIsNone(engine.pending_response)
         self.assertLess(target.health, health_before)
+
+
+class PendingPlayRestorationTests(unittest.TestCase):
+    def test_forced_wait_and_pass_restore_original_play_metadata(self):
+        for engine_type, target_id in ((GameEngine, 1), (GameEngine2v2, 2)):
+            for forced in (True, False):
+                for paid_costs in ({}, {'paid_e': -5, 'paid_m': '3'}):
+                    with self.subTest(mode=engine_type.__name__, forced=forced, paid_costs=paid_costs):
+                        engine = engine_type()
+                        engine.response_pacing = True
+                        engine.phase = 'action'
+                        engine.current_player = 0
+                        for player in engine.players:
+                            player.health = 100
+                            player.elixir = player.magic = 10
+                            player.hand = []
+                        attack = CardInstance('Basic')
+                        engine.players[0].hand = [attack]
+                        if not forced:
+                            engine.players[target_id].hand = [CardInstance('Bubble')]
+                        choice = target_choice(target_id)
+                        if engine_type is GameEngine:
+                            engine.play_card(0, attack.instance_id, choice)
+                        else:
+                            engine.play_card(0, attack.instance_id, target_id, choice)
+                        pending = engine.pending_response
+                        self.assertEqual(bool(pending.get('forced_wait')), forced)
+                        for key in ('paid_e', 'paid_m'):
+                            pending.pop(key, None)
+                        snapshot = {'health': 100}
+                        pending.update(paid_costs, bio_pre_play_snapshot=snapshot)
+                        with patch.object(engine, '_execute_card_effect', wraps=engine._execute_card_effect) as execute:
+                            result = engine.resolve_forced_response() if forced else engine.handle_response(target_id, None)
+                        self.assertTrue(result['success'])
+                        self.assertIsNone(engine.pending_response)
+                        execute.assert_called_once()
+                        actor, restored, original_choice = execute.call_args.args
+                        self.assertEqual((actor, restored.instance_id, original_choice), (0, attack.instance_id, choice))
+                        expected_paid = (0, 3) if paid_costs else (attack.cost_e, attack.cost_m)
+                        self.assertEqual((restored._paid_e_this_play, restored._paid_m_this_play), expected_paid)
+                        if engine_type is GameEngine:
+                            self.assertEqual(restored._bio_pre_play_snapshot, snapshot)
+                            self.assertIsNot(restored._bio_pre_play_snapshot, snapshot)
+                        else:
+                            self.assertFalse(hasattr(restored, '_bio_pre_play_snapshot'))
 
 
 class EquipmentNoWaitTests(unittest.TestCase):

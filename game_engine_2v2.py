@@ -4,7 +4,7 @@ import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
-from gtn.rules.counter_resolution import resolve_accepted_counter
+from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.team_projection import project_team_state, public_ally_request
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.damage_types import (
@@ -769,15 +769,7 @@ class GameEngine2v2(GameEngine):
         pending_damage_prediction = self._simulate_pending_response_damage(responder_id, None) if card_instance_id is not None else {'total': 0, 'parts': []}
         self.pending_response = None
         player_id = pending['player_id']
-        card = CardInstance.from_dict(pending['card'])
-        card._paid_e_this_play = max(
-            0,
-            int(pending.get('paid_e', getattr(card, 'cost_e', 0)) or 0),
-        )
-        card._paid_m_this_play = max(
-            0,
-            int(pending.get('paid_m', getattr(card, 'cost_m', 0)) or 0),
-        )
+        card = restore_pending_play_card(pending, restore_bio_snapshot=False)
         choice = pending.get('original_choice')
         if card_instance_id is not None:
             responder = self.players[responder_id]
@@ -856,15 +848,7 @@ class GameEngine2v2(GameEngine):
             return {'success': False, 'error': '没有待结算的强制反制窗口'}
         self.pending_response = None
         player_id = int(pending['player_id'])
-        card = CardInstance.from_dict(pending['card'])
-        card._paid_e_this_play = max(
-            0,
-            int(pending.get('paid_e', getattr(card, 'cost_e', 0)) or 0),
-        )
-        card._paid_m_this_play = max(
-            0,
-            int(pending.get('paid_m', getattr(card, 'cost_m', 0)) or 0),
-        )
+        card = restore_pending_play_card(pending, restore_bio_snapshot=False)
         choice = pending.get('original_choice')
         result = self._execute_card_effect(player_id, card, choice)
         return self._after_response_result(player_id, result)

@@ -64,7 +64,7 @@ from gtn.rules.damage_types import (
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
-from gtn.rules.counter_resolution import resolve_accepted_counter
+from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
@@ -8388,17 +8388,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return {'success': False, 'error': '没有待结算的强制反制窗口'}
         self.pending_response = None
         player_id = int(pending['player_id'])
-        card = CardInstance.from_dict(pending['card'])
-        card._paid_e_this_play = max(
-            0,
-            int(pending.get('paid_e', getattr(card, 'cost_e', 0)) or 0),
-        )
-        card._paid_m_this_play = max(
-            0,
-            int(pending.get('paid_m', getattr(card, 'cost_m', 0)) or 0),
-        )
-        if isinstance(pending.get('bio_pre_play_snapshot'), dict):
-            card._bio_pre_play_snapshot = dict(pending.get('bio_pre_play_snapshot') or {})
+        card = restore_pending_play_card(pending, restore_bio_snapshot=True)
         choice = pending.get('original_choice')
         result = self._execute_card_effect(player_id, card, choice)
         return self._after_response_result(player_id, result)
@@ -8792,17 +8782,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         pending_damage_prediction = self._simulate_pending_response_damage(responder_id, None) if card_instance_id is not None else {'total': 0, 'parts': []}
         self.pending_response = None
         player_id = pending['player_id']
-        card = CardInstance.from_dict(pending['card'])
-        card._paid_e_this_play = max(
-            0,
-            int(pending.get('paid_e', getattr(card, 'cost_e', 0)) or 0),
-        )
-        card._paid_m_this_play = max(
-            0,
-            int(pending.get('paid_m', getattr(card, 'cost_m', 0)) or 0),
-        )
-        if isinstance(pending.get('bio_pre_play_snapshot'), dict):
-            card._bio_pre_play_snapshot = dict(pending.get('bio_pre_play_snapshot') or {})
+        card = restore_pending_play_card(pending, restore_bio_snapshot=True)
         choice = pending.get('original_choice')
         if card_instance_id is not None:
             responder = self.players[responder_id]

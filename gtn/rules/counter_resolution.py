@@ -1,11 +1,26 @@
-"""Ordered rule settlement after a mode has spent and removed a counter card."""
+"""Restore pending plays and settle accepted counter effects in order."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, Protocol
+from typing import Callable, Protocol
 
-if TYPE_CHECKING:
-    from cards import CardInstance
+from cards import CardInstance
+
+
+def restore_pending_play_card(pending: dict, *, restore_bio_snapshot: bool) -> CardInstance:
+    """Rebuild the source card with the costs recorded when the window opened."""
+    card = CardInstance.from_dict(pending['card'])
+    card._paid_e_this_play = max(
+        0,
+        int(pending.get('paid_e', getattr(card, 'cost_e', 0)) or 0),
+    )
+    card._paid_m_this_play = max(
+        0,
+        int(pending.get('paid_m', getattr(card, 'cost_m', 0)) or 0),
+    )
+    if restore_bio_snapshot and isinstance(pending.get('bio_pre_play_snapshot'), dict):
+        card._bio_pre_play_snapshot = dict(pending.get('bio_pre_play_snapshot') or {})
+    return card
 
 
 class _Responder(Protocol):
