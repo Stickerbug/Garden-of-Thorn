@@ -4724,7 +4724,7 @@ def _gr_prepare_match_summary(conn, row, user_ids, username_key_to_id):
     )
 
 
-def _simulate_gr_from_matches(conn):
+def _simulate_gr_from_matches(conn, *, collect_match_results=True):
     return _rank_gr_storage._simulate_gr_from_matches(
         conn,
         GR_2V2_FACTOR=GR_2V2_FACTOR,
@@ -4743,6 +4743,7 @@ def _simulate_gr_from_matches(conn):
         current_gr_season=current_gr_season,
         normalize_username_key=normalize_username_key,
         utc_iso=utc_iso,
+        collect_match_results=collect_match_results,
     )
 
 

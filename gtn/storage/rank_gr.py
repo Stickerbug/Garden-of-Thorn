@@ -300,7 +300,27 @@ def _read_gr_match_history(conn: Connection) -> Iterator[Iterator[Row]]:
         conn.execute('RELEASE gr_rebuild_history')
 
 
-def _simulate_gr_from_matches(conn, *, GR_2V2_FACTOR: float, GR_INITIAL: int, RANKING_MIN_ACTIONS_PER_SIDE: int, RANKING_MIN_DURATION_SECONDS: int, _gr_expected: _HostFn, _gr_k_factor: _HostFn, _gr_match_team_ids: _HostFn, _gr_participants_key: _HostFn, _gr_prepare_match_summary: _HostFn, _gr_repeat_factor: _HostFn, _gr_winner_side_from_summary: _HostFn, _match_has_action_counts_for_stats: _HostFn, _match_side_action_counts_for_stats: _HostFn, current_gr_season: _HostFn, normalize_username_key: _HostFn, utc_iso: _HostFn):
+def _simulate_gr_from_matches(
+    conn: Connection,
+    *,
+    GR_2V2_FACTOR: float,
+    GR_INITIAL: int,
+    RANKING_MIN_ACTIONS_PER_SIDE: int,
+    RANKING_MIN_DURATION_SECONDS: int,
+    _gr_expected: _HostFn,
+    _gr_k_factor: _HostFn,
+    _gr_match_team_ids: _HostFn,
+    _gr_participants_key: _HostFn,
+    _gr_prepare_match_summary: _HostFn,
+    _gr_repeat_factor: _HostFn,
+    _gr_winner_side_from_summary: _HostFn,
+    _match_has_action_counts_for_stats: _HostFn,
+    _match_side_action_counts_for_stats: _HostFn,
+    current_gr_season: _HostFn,
+    normalize_username_key: _HostFn,
+    utc_iso: _HostFn,
+    collect_match_results: bool = True,
+):
     user_columns = {row['name'] for row in conn.execute('PRAGMA table_info(users)').fetchall()}
     user_where = 'WHERE deleted_at IS NULL' if 'deleted_at' in user_columns else ''
     user_rows = conn.execute(f'SELECT id, username FROM users {user_where}').fetchall()
@@ -436,21 +456,22 @@ def _simulate_gr_from_matches(conn, *, GR_2V2_FACTOR: float, GR_INITIAL: int, RA
             }
             if 'newcomer_protected_user_ids' in (summary.get('gr_result') or {}):
                 result_payload['newcomer_protected_user_ids'] = list(summary['gr_result']['newcomer_protected_user_ids'])
-            match_results.append({
-                'match_id': int(row['id']),
-                'summary': summary,
-                'season_id': season['id'],
-                'mode': mode,
-                'played_at': played_at,
-                'participant_ids': all_ids,
-                'team_a': team_a,
-                'team_b': team_b,
-                'winner_side': winner_side,
-                'is_draw': is_draw,
-                'repeat_count': repeat_count,
-                'repeat_factor': repeat_factor,
-                'result_payload': result_payload,
-            })
+            if collect_match_results:
+                match_results.append({
+                    'match_id': int(row['id']),
+                    'summary': summary,
+                    'season_id': season['id'],
+                    'mode': mode,
+                    'played_at': played_at,
+                    'participant_ids': all_ids,
+                    'team_a': team_a,
+                    'team_b': team_b,
+                    'winner_side': winner_side,
+                    'is_draw': is_draw,
+                    'repeat_count': repeat_count,
+                    'repeat_factor': repeat_factor,
+                    'result_payload': result_payload,
+                })
     changed = []
     for uid, values in ratings.items():
         if values['total_ranked_games'] <= 0:
@@ -477,7 +498,7 @@ def _simulate_gr_from_matches(conn, *, GR_2V2_FACTOR: float, GR_INITIAL: int, RA
 
 def rebuild_gr_from_matches(dry_run=True, *, GR_INITIAL: int, _simulate_gr_from_matches: _HostFn, get_db_connection: _Connect, utc_now: _HostFn):
     with get_db_connection() as conn:
-        result = _simulate_gr_from_matches(conn)
+        result = _simulate_gr_from_matches(conn, collect_match_results=not dry_run)
         if dry_run:
             preview = dict(result)
             preview.pop('ratings', None)

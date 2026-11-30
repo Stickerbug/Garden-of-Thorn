@@ -638,6 +638,30 @@ def test_rating_rebuild_orders_history_and_defers_wal_append(accounts, monkeypat
     assert ordered_results() == [(early, 0), (tied, 1), (appended_id, 2)]
 
 
+def test_rating_rebuild_preview_preserves_changes_without_retaining_match_results(accounts, monkeypatch):
+    game(ranked=True, key='preview-win')
+    game(ranked=True, win=-1, key='preview-draw')
+    simulate = db._simulate_gr_from_matches
+    result_counts = []
+
+    def observe(conn, *, collect_match_results=True):
+        result = simulate(conn, collect_match_results=collect_match_results)
+        result_counts.append((collect_match_results, len(result['match_results'])))
+        return result
+
+    monkeypatch.setattr(db, '_simulate_gr_from_matches', observe)
+    preview = db.rebuild_gr_from_matches()
+    assert 'ratings' not in preview and 'match_results' not in preview
+    with db.get_db_connection() as conn:
+        assert conn.execute('SELECT count(*) FROM gr_match_results').fetchone()[0] == 0
+
+    assert db.rebuild_gr_from_matches(dry_run=False) == preview
+    assert preview['counted_matches'] == 2
+    assert result_counts == [(False, 0), (True, 2)]
+    with db.get_db_connection() as conn:
+        assert conn.execute('SELECT count(*) FROM gr_match_results').fetchone()[0] == 2
+
+
 def _latest_reason(uid):
     with db.get_db_connection() as conn:
         return conn.execute("SELECT reason,free_delta FROM user_currency_transactions"
