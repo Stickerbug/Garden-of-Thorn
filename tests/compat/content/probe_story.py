@@ -180,24 +180,32 @@ def _solo_journey(trace: Trace, gtn: Any, db: Any, client: Any, user_id: int) ->
     end = action('end_turn', {})
     synced, _ = _request(trace, client, 'reload-checkpoint', 'GET', '/api/story/run')
     assert synced['run'] == run and run['state']['recovery_checkpoint']['kind'] == 'combat_progress'
+    receipt_query = (
+        'SELECT sequence, action_id, action_type, payload_json, created_at '
+        'FROM story_run_actions WHERE run_id = ? ORDER BY sequence'
+    )
+    run_query = 'SELECT * FROM story_runs WHERE id = ?'
+    bank = db.get_story_bank(user_id)
     with closing(db.get_db_connection()) as conn:
-        rows = [dict(row) for row in conn.execute(
-            'SELECT sequence, action_id, action_type, payload_json, created_at '
-            'FROM story_run_actions WHERE run_id = ? ORDER BY sequence', (SOLO_ID,),
-        )]
+        rows = [dict(row) for row in conn.execute(receipt_query, (SOLO_ID,))]
         assert [row['action_id'] for row in rows] == action_ids
-        trace.add('sqlite-receipts', {'run_id': SOLO_ID}, actions=rows, event_bank=db.get_story_bank(user_id))
+        trace.add('sqlite-receipts', {'run_id': SOLO_ID}, actions=rows, event_bank=bank)
         # 启动后放入合成旧标记，仅测读/动作兼容分支；不是启动迁移用例。
         legacy_state = {**run['state'], 'content_version': LEGACY_CONTENT}
         cursor = conn.execute('UPDATE story_runs SET content_version = ?, state_json = ? WHERE id = ?',
                               (LEGACY_CONTENT, json.dumps(legacy_state), SOLO_ID))
         assert cursor.rowcount == 1
         conn.commit()
+        legacy_row = tuple(conn.execute(run_query, (SOLO_ID,)).fetchone())
     legacy, _ = _request(trace, client, 'read-legacy-version', 'GET', '/api/story/run')
     assert legacy['run']['compatible'] is False and legacy['run']['content_version'] == LEGACY_CONTENT
     assert legacy['run']['expected_content_version'] == catalog['content_version']
     action('end_turn', {}, step='reject-legacy-version', expected=409, code='STORY_CONTENT_VERSION_OLD')
     assert db.get_story_run_action(user_id, SOLO_ID, 's0-solo-reject-legacy-version') is None
+    with closing(db.get_db_connection()) as conn:
+        assert tuple(conn.execute(run_query, (SOLO_ID,)).fetchone()) == legacy_row
+        assert [dict(row) for row in conn.execute(receipt_query, (SOLO_ID,))] == rows
+    assert db.get_story_bank(user_id) == bank
     return {
         'content_version': catalog['content_version'], 'schema_version': run['state']['schema_version'],
         'rules_version': run['state']['rules_version'], 'blessing': blessing, 'node': node_id, 'play_events': [e['type'] for e in hit['events']],

@@ -196,6 +196,33 @@ def compare(old: dict[str, Any], new: dict[str, Any]) -> str | None:
     return first_difference(old['summary'], new['summary'], '$.summary')
 
 
+def expected_candidate_trace(frozen: dict[str, Any], scenario: str) -> dict[str, Any]:
+    if scenario != 'story-solo':
+        return frozen
+
+    # The accepted batch-49 response drops the promise of automatic cleanup.
+    # Keep both complete strings pinned, and compare every other field as before.
+    current = '检测到未完成迁移的旧版故事数据，请刷新页面'
+    old = current + '；服务器会在版本迁移时自动清理旧旅程和进度'
+    steps = frozen['steps']
+    matches = [(i, step) for i, step in enumerate(steps) if step['step'] == 'reject-legacy-version']
+    if len(matches) != 1:
+        raise RuntimeError('冻结故事轨迹必须包含一次旧版本动作拒绝')
+    index, step = matches[0]
+    command, body = step['command'], step['body']
+    if (
+        command['method'] != 'POST'
+        or command['path'] != '/api/story/run/action'
+        or step['status'] != 409
+        or body['code'] != 'STORY_CONTENT_VERSION_OLD'
+        or body['success'] is not False
+        or body['error'] != old
+    ):
+        raise RuntimeError('冻结故事旧版本拒绝响应不符')
+    expected_step = {**step, 'body': {**body, 'error': current}}
+    return {**frozen, 'steps': [*steps[:index], expected_step, *steps[index + 1:]]}
+
+
 def _verify_oracle(root: Path) -> None:
     def git(*args: str) -> str:
         return subprocess.check_output(
@@ -234,7 +261,7 @@ def main() -> int:
             try:
                 frozen = _execute(reference, scenario, Path(tmp, f'{scenario}-oracle'))
                 current = _execute(candidate, scenario, Path(tmp, f'{scenario}-next'))
-                if delta := compare(frozen, current):
+                if delta := compare(expected_candidate_trace(frozen, scenario), current):
                     raise RuntimeError(delta)
             except (RuntimeError, subprocess.TimeoutExpired) as exc:
                 print(f'FAIL {scenario}: {exc}', file=sys.stderr, flush=True)

@@ -121,6 +121,14 @@
 
 阶段回执见 `scratch/work/gtn-smoke59.Z6fHIH` 的 `checks/phase-v2.json`、`before-cleanup/phase.json`、`checks/clock-release.json` 和 `browser/receipt.log`。阶段命令使用 `tests/compat/run_local_gates.py --with-reconnect` 及回执中的门禁选择。单独撤销夹具提交可恢复原有测试时钟绑定。测试范围为回环、合成对象和本地 Chromium；真实历史、最低支持设备和生产并发暂缓。
 
+## 第 60 批故事旧版本提示验收
+
+工作基线为 `d5d43ffef984b21f6193c70aed848e7e3a22c5f2`。从第 49 批延续的 409 短文案已核对到 `a3d43a46964d185fe1c6ecc895e993ec5d052d01` 的故事路由。冻结源保持 `0e233ac09f5f1802488981a897b0900b59b7fc7d`。现在比较器在唯一的 `POST /api/story/run/action` 旧版本拒绝步骤分别校验两侧完整文案、状态码和错误码，再逐字段比较其余内容。只改测试和文档，游戏规则和存储实现沿用原代码。
+
+双侧使用临时 SQLite，旧旅程仍可读取并标记不兼容。请求返回 409 后，存档行、动作收据及银行余额均与请求前一致。一次独立检查确认六种单字段改动仍被拒绝，改动冻结原文也会触发失败。四个内容场景共 77 步通过，11 项故事回归及 2 个子测试通过。SQLite 冻结源与候选金样和发行树也通过。原第 59 批红灯保留在历史回执。
+
+复跑命令为 `python -B -X utf8 tests/compat/run_local_gates.py --only content-oracle --only data-oracle --only data-candidate --only release-tree`，完整内容包含故事子集。隔离回执位于 `scratch/work/gtn-story60.VxuT0R/checks/gates.json`。合成旧版本标记只验证线上动作入口的拒绝与保存边界。真实历史库、启动迁移和最低支持设备仍有各自的验证条件。回退本提交只恢复原测试预期与文档。
+
 ## 未决条件
 
 1. 休闲观战和历史回放的合法可见字段/分享策略未确定，保持现行入口和策略，不扩大公开。
