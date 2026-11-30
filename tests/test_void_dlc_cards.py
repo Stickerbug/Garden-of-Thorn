@@ -302,6 +302,16 @@ class VoidDlcCardTests(unittest.TestCase):
         result = engine.play_card(2, attack.instance_id, self.target_choice(1))
 
         self.assertTrue(result.get("success"), result)
+        self.assertTrue(result.get("needs_response"), result)
+        self.assertIsNotNone(engine.pending_response)
+        self.assertTrue(engine.pending_response["forced_wait"])
+        self.assertEqual(engine.pending_response["target_player_id"], 0)
+        self.assertEqual(engine.players[0].health, 100)
+
+        resolved = engine.resolve_forced_response()
+
+        self.assertTrue(resolved.get("success"), resolved)
+        self.assertIsNone(engine.pending_response)
         self.assertEqual(engine.players[0].health, 92)
         self.assertEqual(engine.players[1].health, 100)
 

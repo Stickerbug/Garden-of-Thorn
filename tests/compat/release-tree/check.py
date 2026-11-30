@@ -148,7 +148,7 @@ TRACKED = frozenset({
     'tools/normalize_self_destroy_wording.py', 'tests/test_opening_events_and_blood_knife.py',
     'tests/test_bio_new_cards.py', 'tests/test_blazing_fire_turn_start.py',
     'tests/test_custom_status_coloring.py', 'tests/test_declarative_status_fields.py',
-    'tests/test_feedback_fixes_batch.py',
+    'tests/test_feedback_fixes_batch.py', 'tests/test_void_dlc_cards.py',
     'tools/extract_card_text_rules.py', 'tools/extract_op_schema.py', 'tools/migrate_builtin_statuses.py',
     'tools/mod_atom_report.py', 'tools/status_table.py', 'tools/sync_core_status_defs.py',
 })
