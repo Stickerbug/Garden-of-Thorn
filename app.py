@@ -175,6 +175,7 @@ from gtn.application.mod_loadout_runtime import (
     _v2_card_name_from_id,
     has_mod_loadout_payload,
 )
+from gtn.application.match_outcome import collect_match_participants, resolve_match_outcome
 from gtn.application.rematch import RematchPorts, RematchRejection, restart_voted_room_locked
 from gtn.application.room import GameRoom, RoomPorts
 from gtn.application.seat_refill import SeatRefillPorts, send_game_state_to as _send_game_state_to_with_ports
@@ -1956,58 +1957,18 @@ def admin_match_record(room, result='finished'):
         if getattr(room, '_history_recorded', False):
             return
         e = room.engine
-        names = []
-        player_user_ids = []
-        registered_user_ids = []
-        participant_meta = []
-        for psid in room.player_sids:
-            p = room_player_profile(room, psid)
-            names.append(p.get('nickname', '?'))
-            participant_meta.append(p)
-            uid = p.get('user_id')
-            player_user_ids.append(uid if uid is not None else None)
-        for meta in participant_meta:
-            if meta.get('user_id'):
-                registered_user_ids.append(meta['user_id'])
-        winner = getattr(e, 'winner', None)
-        winner_index = None
-        stats_winners = []
-        stats_winner_user_ids = []
-        stats_winner_player_indices = []
-        stats_result = 'draw'
-        if getattr(e, 'winning_team', None) is not None and int(getattr(e, 'winning_team', -1)) >= 0:
-            winner_index = int(e.winning_team)
-            team_members = []
-            try:
-                team_members = list(e.teams[winner_index])
-            except Exception:
-                team_members = []
-            stats_winners = [names[i] for i in team_members if 0 <= i < len(names)]
-            stats_winner_player_indices = [i for i in team_members if 0 <= i < len(names)]
-            stats_winner_user_ids = [player_user_ids[i] for i in team_members if 0 <= i < len(player_user_ids) and player_user_ids[i] is not None]
-            winner_label = ' / '.join(stats_winners) or f"team {winner_index + 1}"
-            stats_result = 'win'
-        elif winner is None or winner == -1:
-            winner_label = 'draw'
-            stats_result = 'draw'
-        elif isinstance(winner, int) and 0 <= winner < len(names):
-            winner_index = winner
-            winner_label = names[winner]
-            stats_winners = [winner_label]
-            stats_winner_player_indices = [winner]
-            if 0 <= winner < len(player_user_ids) and player_user_ids[winner] is not None:
-                stats_winner_user_ids = [player_user_ids[winner]]
-            stats_result = 'win'
-        else:
-            winner_label = str(winner)
-            stats_winners = [winner_label]
-            stats_result = 'win'
+        participants = collect_match_participants(
+            room.player_sids, profile_for_sid=lambda sid: room_player_profile(room, sid),
+        )
+        outcome = resolve_match_outcome(e, participants)
+        names = participants.names
+        player_user_ids = participants.user_ids
         started_ts = getattr(room, 'started_at', None) or getattr(room, 'created_at', time.time())
         created_at = datetime.fromtimestamp(getattr(room, 'created_at', time.time()), timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
         started_at = datetime.fromtimestamp(started_ts, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
         ended_at = iso_now()
         duration_seconds = int(time.time() - started_ts)
-        first_meta = participant_meta[0] if participant_meta else {}
+        first_meta = participants.profiles[0] if participants.profiles else {}
         room_match_profile = getattr(room, 'match_mod_profile', {}) or {}
         if room_match_profile:
             first_meta = {
@@ -2038,7 +1999,7 @@ def admin_match_record(room, result='finished'):
             **room_match_payload(room),
             'special_modes': [mode for mode in ('reality', 'fancy', 'ordered') if bool(getattr(room, f'{mode}_mode', False))],
             'players': names,
-            'winner': winner_label,
+            'winner': outcome.winner_name,
             'round': getattr(e, 'round_num', 0),
             'phase': getattr(e, 'phase', ''),
             'result': result,
@@ -2064,12 +2025,12 @@ def admin_match_record(room, result='finished'):
             'player_ids': player_user_ids,
             'teams': copy.deepcopy(getattr(e, 'teams', [[0], [1]])),
             'surrender_player_indices': list(getattr(room, '_surrender_player_indices', []) or []),
-            'winner_name': winner_label,
-            'winner_user_ids': stats_winner_user_ids,
-            'winner_index': winner_index,
+            'winner_name': outcome.winner_name,
+            'winner_user_ids': outcome.winner_user_ids,
+            'winner_index': outcome.winner_index,
             'rounds': getattr(e, 'round_num', 0),
             'phase': getattr(e, 'phase', ''),
-            'result': stats_result if result == 'finished' else result,
+            'result': outcome.result if result == 'finished' else result,
             'started_at': started_at,
             'ended_at': ended_at,
             'duration_seconds': duration_seconds,
@@ -2145,17 +2106,17 @@ def admin_match_record(room, result='finished'):
             str(event_id) if event_id is not None else ''
             for event_id in (getattr(e, 'opening_event_picks', []) or [])[:len(names)]
         ]
-        summary['winner_player_indices'] = stats_winner_player_indices
+        summary['winner_player_indices'] = outcome.winner_player_indices
         # 保存对局时段位快照，历史统计重建可保持与实时写入相同的段位维度。
         summary['player_rank_tiers'] = _room_player_rank_tiers(room)
-        summary['achievement_flags_by_user'] = build_match_achievement_flags(room, player_user_ids, stats_winner_player_indices)
+        summary['achievement_flags_by_user'] = build_match_achievement_flags(room, player_user_ids, outcome.winner_player_indices)
         if getattr(e, 'game_over', False):
             replay_actions = getattr(room, '_replay_actions', []) or []
             if not replay_actions or replay_actions[-1].get('type') != 'game_over':
                 record_room_replay_action(room, 'game_over', None, {
                     'result': result,
-                    'winner_name': winner_label,
-                    'winner_index': winner_index,
+                    'winner_name': outcome.winner_name,
+                    'winner_index': outcome.winner_index,
                 })
         replay_data = room_replay_data(room)
         community_snapshots = build_community_replay_snapshots(community_mods) if mod_source == 'community' else []
@@ -2190,7 +2151,7 @@ def admin_match_record(room, result='finished'):
                 history_entry['replay_id'] = int(replay_id)
                 should_update_stats = bool(valid_for_stats and getattr(e, 'game_over', False) and room.mode in ('1v1', '2v2'))
                 if should_update_stats:
-                    increment_user_stats(registered_user_ids, stats_winner_user_ids, stats_result)
+                    increment_user_stats(participants.registered_user_ids, outcome.winner_user_ids, outcome.result)
                     for stats_sid in room.player_sids:
                         if stats_sid in players:
                             stats_state = refresh_player_mod_unlock_state(players[stats_sid], force=True)
@@ -2221,27 +2182,27 @@ def admin_match_record(room, result='finished'):
                     except Exception as ach_exc:
                         admin_event('error', f'failed to process achievements: {ach_exc}')
                 if result == 'finished' and getattr(e, 'game_over', False):
-                    add_user_play_seconds(registered_user_ids, duration_seconds)
+                    add_user_play_seconds(participants.registered_user_ids, duration_seconds)
                 if result == 'finished' and getattr(e, 'game_over', False) and room.mode in ('1v1', '2v2'):
                     record_card_draft_win_result(
                         room_card_draft_stats_mode(room),
                         player_draft_cards,
-                        stats_winner_player_indices,
-                        'draw' if stats_result == 'draw' else 'finished',
+                        outcome.winner_player_indices,
+                        'draw' if outcome.result == 'draw' else 'finished',
                         player_rank_tiers=_room_player_rank_tiers(room),
                     )
                     record_opening_event_win_result(
                         room_card_draft_stats_mode(room),
                         summary.get('opening_event_ids_by_player') or [],
-                        stats_winner_player_indices,
-                        'draw' if stats_result == 'draw' else 'finished',
+                        outcome.winner_player_indices,
+                        'draw' if outcome.result == 'draw' else 'finished',
                     )
             except Exception as db_exc:
                 admin_event('error', f'failed to persist match summary: {db_exc}')
         room._match_summary = summary
         room._history_recorded = True
-        if DB_AVAILABLE and registered_user_ids:
-            socketio.start_background_task(refresh_online_reputation, registered_user_ids)
+        if DB_AVAILABLE and participants.registered_user_ids:
+            socketio.start_background_task(refresh_online_reputation, participants.registered_user_ids)
     except Exception as exc:
         admin_event('error', f'failed to record match history: {exc}')
 

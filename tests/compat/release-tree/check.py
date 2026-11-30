@@ -427,6 +427,7 @@ NEW_SOURCE = frozenset({
     BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE,
     BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE,
     MATCH_RECORDS_SOURCE, 'gtn/application/solo_history.py', 'gtn/storage/replay_timeline.py',
+    'gtn/application/match_outcome.py',
     'gtn/application/admin_status.py', 'gtn/application/team_profiles.py',
     ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE,
     'tests/test_achievement_flag_projection.py',
@@ -3079,6 +3080,10 @@ def worker(tree: Path, enabled: bool) -> None:
         assert all(Path(root_name).stem not in sys.modules for root_name in COOP_RULE_LEAVES)
         assert db._match_projection is sys.modules['gtn.storage.match_projection']
         assert db._match_records is sys.modules['gtn.storage.match_records']
+        match_outcome = importlib.import_module('gtn.application.match_outcome')
+        assert Path(match_outcome.__file__).resolve() == tree / 'gtn/application/match_outcome.py'
+        assert svc.collect_match_participants is match_outcome.collect_match_participants
+        assert svc.resolve_match_outcome is match_outcome.resolve_match_outcome
         match_records_path = tree / MATCH_RECORDS_SOURCE
         assert Path(db._match_records.__file__).resolve() == match_records_path
         assert svc.save_match_summary is db.save_match_summary

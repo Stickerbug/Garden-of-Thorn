@@ -231,6 +231,12 @@ Linux 门禁保留 `--asgi-python` 与 `--browser-python` 的虚拟环境入口�
 
 未修正的原版和候选都在 `test_status_baseline_never_replays_old_xp_rewards` 失败。测试用日期已超过赛季终点，25 次 `_apply_xp` 均走 `season_closed`，台账没有预期历史行。夹具使用该赛季起点写入历史经验并逐次核验发放成功，随后用原 HTTP 请求和游标断言核对首次访问与后续读取。只调整测试时间和准备断言，生产发放与查询原样保留。可单独撤销本提交。复验材料见同一目录的 `baseline-account.log`、`base-clock.log` 与 `checks-clock/gates.json`。
 
+## 第 70 批终局参赛者和胜方资料
+
+工作基线为 `fb5b63c05563bf1459c8b78042eef6fef1e6486a`。[`gtn.application.match_outcome`](<../../gtn/application/match_outcome.py>) 读取参赛席位的资料，按原规则解析胜方显示、索引、用户 ID 和统计结果。保留队伍优先级、队员次序、访客的空用户 ID、旧字符串结果及找不到队伍时的标签。宿主保持终局入口和资格校验，继续负责汇总、回放、发奖、统计、战绩和日志。宿主由 19,863 行减为 19,824 行。
+
+定向通过 16 项测试与 10 个子测试。实际宿主合成场景比较战绩字典、席位资料、回放动作、统计和审计的调用顺序。另用仓库隔离门禁验证战绩、数据、终局 WAL／HTTPS 恢复和发行树。材料在 `scratch/work/gtn-outcome70.44TqvE`。按行为与结构验收，未测生产数据、压力和已部署 AI。可单独撤销本提交，无需迁库。
+
 ## 未决条件
 
 1. 休闲观战和历史回放的合法可见字段/分享策略未确定，保持现行入口和策略，不扩大公开。

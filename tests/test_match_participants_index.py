@@ -12,8 +12,59 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 import db
+from gtn.application.match_outcome import MatchOutcome, collect_match_participants, resolve_match_outcome
+
+
+class MatchOutcomeTests(unittest.TestCase):
+    def setUp(self):
+        self.profiles = {
+            'a': {'nickname': 'Alpha', 'user_id': 17},
+            'b': {},
+            'c': {'nickname': 'Gamma', 'user_id': '0042'},
+            'd': {'nickname': 'Zero', 'user_id': 0},
+        }
+
+    def test_profiles_and_indexed_users_keep_seat_order(self):
+        reads = []
+
+        def lookup(sid):
+            reads.append(sid)
+            return self.profiles[sid]
+
+        participants = collect_match_participants(['d', 'a', 'b', 'c'], profile_for_sid=lookup)
+        self.assertEqual(reads, ['d', 'a', 'b', 'c'])
+        self.assertEqual(participants.names, ['Zero', 'Alpha', '?', 'Gamma'])
+        self.assertEqual(participants.user_ids, [0, 17, None, '0042'])
+        self.assertEqual(participants.registered_user_ids, [17, '0042'])
+        self.assertIs(participants.profiles[0], self.profiles['d'])
+
+    def test_result_keeps_legacy_team_precedence_and_winner_shapes(self):
+        participants = collect_match_participants(self.profiles, profile_for_sid=self.profiles.__getitem__)
+        cases = (
+            (SimpleNamespace(winner=2), MatchOutcome('Gamma', 2, [2], ['0042'], 'win')),
+            (SimpleNamespace(winner=1), MatchOutcome('?', 1, [1], [], 'win')),
+            (SimpleNamespace(winner=-1), MatchOutcome('draw', None, [], [], 'draw')),
+            (SimpleNamespace(winner=None), MatchOutcome('draw', None, [], [], 'draw')),
+            (SimpleNamespace(winner='2'), MatchOutcome('2', None, [], [], 'win')),
+            (SimpleNamespace(winner=8), MatchOutcome('8', None, [], [], 'win')),
+            (
+                SimpleNamespace(winner=2, winning_team='0', teams=[[3, 0, 8, -1, 3], [2, 1]]),
+                MatchOutcome('Zero / Alpha / Zero', 0, [3, 0, 3], [0, 17, 0], 'win'),
+            ),
+            (
+                SimpleNamespace(winner=2, winning_team=4, teams=[]),
+                MatchOutcome('team 5', 4, [], [], 'win'),
+            ),
+        )
+        for engine, expected in cases:
+            with self.subTest(engine=engine):
+                self.assertEqual(resolve_match_outcome(engine, participants), expected)
+
+        with self.assertRaises(ValueError):
+            resolve_match_outcome(SimpleNamespace(winner=2, winning_team='invalid'), participants)
 
 
 class MatchParticipantsIndexTests(unittest.TestCase):
