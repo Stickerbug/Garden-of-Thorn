@@ -59,7 +59,7 @@ def compile_function(node, filename, globals_):
     return namespace[node.name]
 
 
-def prototype(base_cls, team_cls):
+def prototype(base_cls, team_method):
     # Keep the real visibility predicate; only replace the value calculation
     # after that predicate. Refuse to run when the expected source shape drifts.
     visibility = modified_method(base_cls._visible_card_dicts)
@@ -78,14 +78,17 @@ def prototype(base_cls, team_cls):
     consume = compile_function(visibility, '<projection visibility experiment>',
                                base_cls._visible_card_dicts.__globals__)
 
-    method = modified_method(team_cls.get_public_state)
-    old = "self._visible_card_dicts(getattr(self.players[teammate_id], zone, []), for_player, teammate_id)"
+    method = modified_method(team_method)
+    engine = method.args.args[0].arg
+    old = (f"{engine}._visible_card_dicts(getattr({engine}.players[teammate_id], zone, []), "
+           "for_player, teammate_id)")
+    redact = f'{engine}._redact_error_cards_from_payload(teammate_data)'
     replacements = 0
     captured = 0
     for node in ast.walk(method):
         if isinstance(node, ast.If):
             for index, statement in enumerate(node.body[:]):
-                if isinstance(statement, ast.Expr) and ast.unparse(statement.value) == 'self._redact_error_cards_from_payload(teammate_data)':
+                if isinstance(statement, ast.Expr) and ast.unparse(statement.value) == redact:
                     node.body.insert(index, ast.parse(
                         "serialized_zones = {z: teammate_data[z] for z in ('hand', 'deck', 'discard', 'exile')}",
                     ).body[0])
@@ -94,13 +97,14 @@ def prototype(base_cls, team_cls):
         if isinstance(node, ast.Assign) and ast.unparse(node.value) == old:
             assert len(node.targets) == 1 and ast.unparse(node.targets[0]) == 'teammate_data[zone]'
             node.value = ast.parse(
-                '_visible_cards_from_this_teammate_payload(self, getattr(self.players[teammate_id], zone, []), '
-                'for_player, teammate_id, serialized=serialized_zones[zone])', mode='eval',
+                f'_visible_cards_from_this_teammate_payload({engine}, '
+                f'getattr({engine}.players[teammate_id], zone, []), for_player, teammate_id, '
+                'serialized=serialized_zones[zone])', mode='eval',
             ).body
             replacements += 1
     assert replacements == captured == 1
     return compile_function(method, '<projection teammate experiment>', {
-        **team_cls.get_public_state.__globals__, consume.__name__: consume,
+        **team_method.__globals__, consume.__name__: consume,
     })
 
 
@@ -400,7 +404,13 @@ def worker(tree):
 
     random.seed(SEED)
     register(cards)
-    trial = prototype(GameEngine, GameEngine2v2)
+    if (tree / 'gtn/rules/team_projection.py').is_file():
+        from gtn.rules.team_projection import project_team_state
+
+        team_method = project_team_state
+    else:
+        team_method = GameEngine2v2.get_public_state
+    trial = prototype(GameEngine, team_method)
     effects = cost_and_effects(GameEngine, cards)
     team = team_comparison(GameEngine2v2, cards, trial)
     urf = make_engine(GameEngineInfiniteFire, cards)
