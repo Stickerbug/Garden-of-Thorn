@@ -11,10 +11,18 @@ import unittest
 from unittest.mock import patch
 
 from run_local_gates import FINISH_RECOVERY_SOURCES, PIN, PROXY_CONTRACT, TEAM_WIRE_CONTRACT
-from run_local_gates import Gate, candidate_fingerprint, git, main, run, run_in_order
+from run_local_gates import Gate, candidate_fingerprint, existing_python, git, main, run, run_in_order
 
 
 class SchedulerTests(unittest.TestCase):
+    def test_python_entry_point_does_not_resolve_symlinks(self):
+        with TemporaryDirectory(prefix='gtn-python-path-') as temp:
+            executable = Path(temp) / 'venv-python'
+            executable.touch()
+            expected = executable.absolute()
+            with patch.object(Path, 'resolve', side_effect=AssertionError('interpreter path was resolved')):
+                self.assertEqual(existing_python(str(executable)), expected)
+
     def test_frozen_failure_does_not_start_candidate_or_skip_independent_gate(self):
         gates = [Gate('aa', ('aa',)), Gate('ab', ('ab',), dependencies=('aa',)), Gate('unit', ('unit',))]
         def observed(gate, verbose):

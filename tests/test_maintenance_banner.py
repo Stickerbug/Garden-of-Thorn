@@ -120,7 +120,7 @@ class BannerFrontendContractTests(unittest.TestCase):
         self.assertIn('cache: \'no-store\'', self.js)
         self.assertIn('window.setInterval(poll, POLL_INTERVAL_MS);', self.js)
         self.assertIn('function formatClock(', self.js)
-        self.assertIn("clockNode.textContent = '剩余 ' + formatClock(remaining);", self.js)
+        self.assertIn("banner.clock.textContent = '剩余 ' + formatClock(remaining);", self.js)
         self.assertIn('window.GtnMaintenanceBanner', self.js)
 
     def test_both_pages_load_the_banner(self):

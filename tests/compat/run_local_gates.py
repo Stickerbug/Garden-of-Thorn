@@ -403,18 +403,24 @@ def run_in_order(checks: list[Gate], verbose: bool) -> list[dict]:
     return list(results.values())
 
 
-def existing_file(value: str) -> Path:
-    path = Path(value).resolve()
+def existing_file(value: str, *, resolve_links: bool = True) -> Path:
+    path = Path(value)
+    path = path.resolve() if resolve_links else path.absolute()
     if not path.is_file():
         raise argparse.ArgumentTypeError(f'Expected an installed executable, got {value!r}')
     return path
+
+
+def existing_python(value: str) -> Path:
+    # A venv's Python symlink must be invoked next to its pyvenv.cfg.
+    return existing_file(value, resolve_links=False)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--list', action='store_true', help='list available gates without running them')
     parser.add_argument('--only', action='append', metavar='GATE', help='repeat to run a subset; omitted gates are not covered')
-    parser.add_argument('--browser-python', type=existing_file, help='existing Python with Playwright, Jinja2, Pillow')
+    parser.add_argument('--browser-python', type=existing_python, help='existing Python with Playwright, Jinja2, Pillow')
     parser.add_argument('--edge', type=existing_file, help='installed Edge for UI probes (same as their default otherwise)')
     parser.add_argument('--node', type=existing_file, help='installed Node for Worker and classic script checks')
     parser.add_argument('--pnpm', type=existing_file, help='installed pnpm script; web dev dependencies already installed offline')
@@ -422,7 +428,7 @@ def main() -> int:
                         help='include four-seat WS, direct and one-hop verified local TLS (PowerShell 7.4+ for TLS)')
     parser.add_argument('--with-finish-recovery', action='store_true',
                          help='include the separate three-arm WAL/ordinary HTTPS recovery (PowerShell 7.4+)')
-    parser.add_argument('--asgi-python', type=existing_file, help='separate Python with the pinned ASGI transport-probe deps')
+    parser.add_argument('--asgi-python', type=existing_python, help='separate Python with the pinned ASGI transport-probe deps')
     parser.add_argument('--verbose', action='store_true', help='show complete sanitized synthetic probe output')
     parser.add_argument('--report', type=Path, help='optional new JSON receipt outside both checked trees')
     args = parser.parse_args()

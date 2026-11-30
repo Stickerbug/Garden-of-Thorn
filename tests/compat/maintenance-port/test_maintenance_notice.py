@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[3]
 ORACLE = ROOT.with_name("GTN-audit-source")
 PIN = "0e233ac09f5f1802488981a897b0900b59b7fc7d"
 PORT = ROOT / "gtn" / "application" / "maintenance_notice.py"
+ADMIN_RUNTIME = ROOT / "gtn" / "application" / "admin_command_runtime.py"
+SITE_SHELL = ROOT / "gtn" / "transport" / "site_shell_http.py"
 NAME = "maintenance_notice_payload"
 ENDPOINT = "api_maintenance_notice"
 PATH = "/api/maintenance/notice"
@@ -62,6 +64,44 @@ def keep_offline() -> None:
     sys.addaudithook(guard)  # Applies after reading local Git objects, until script exit.
 
 
+def verify_current_setter(host: ast.Module, frozen: ast.Module) -> None:
+    name = "set_maintenance_notice"
+    owner = "gtn.application.admin_command_runtime"
+    imports = [alias for node in host.body if isinstance(node, ast.ImportFrom)
+               and node.level == 0 and node.module == owner for alias in node.names if alias.name == name]
+    if len(imports) != 1 or imports[0].asname not in (None, name):
+        raise AssertionError("maintenance setter must bind to its current command owner")
+
+    # These late-bound ports supply the same host values as the frozen function's globals.
+    port_names = {
+        "_MAINTENANCE_NOTICE_LOCK", "_MAINTENANCE_NOTICE", "maintenance_notice_payload",
+        "socketio", "send_system_broadcast", "admin_event",
+    }
+    bindings = next(node.value for node in host.body if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == "_ADMIN_COMMAND_RUNTIME_PORTS"
+                            for target in node.targets))
+    assert isinstance(bindings, ast.Call)
+    callbacks = {keyword.arg: keyword.value for keyword in bindings.keywords}
+    for port_name in port_names:
+        expected = ast.parse(f"lambda: {port_name}", mode="eval").body
+        if ast.dump(callbacks[port_name]) != ast.dump(expected):
+            raise AssertionError(f"unexpected maintenance command port binding: {port_name}")
+
+    class UnwrapPorts(ast.NodeTransformer):
+        def visit_Call(self, node: ast.Call) -> ast.AST:
+            callee = node.func
+            if (not node.args and not node.keywords and isinstance(callee, ast.Attribute)
+                    and isinstance(callee.value, ast.Name) and callee.value.id == "_PORTS"
+                    and callee.attr in port_names):
+                return ast.Name(id=callee.attr, ctx=ast.Load())
+            return self.generic_visit(node)
+
+    runtime = ast.parse(ADMIN_RUNTIME.read_bytes(), filename=str(ADMIN_RUNTIME))
+    current = UnwrapPorts().visit(function(runtime, name))
+    if ast.dump(current) != ast.dump(function(frozen, name)):
+        raise AssertionError("maintenance command behavior changed beyond resolving host ports")
+
+
 def setUpModule() -> None:
     global FROZEN, CANDIDATE, ROUTE, BUILD
     if not (sys.flags.isolated and sys.dont_write_bytecode):
@@ -94,9 +134,10 @@ def setUpModule() -> None:
         candidate = function(current, NAME)
         if ast.dump(candidate) != ast.dump(splice):
             raise AssertionError("current wrapper must keep its signature and original clock resolution")
-        for name in ("current_maintenance_notice", "set_maintenance_notice", "send_system_broadcast", ENDPOINT):
+        for name in ("current_maintenance_notice", "send_system_broadcast"):
             if ast.dump(function(current, name)) != ast.dump(function(tree, name)):
-                raise AssertionError(f"maintenance ownership or HTTP route changed: {name}")
+                raise AssertionError(f"maintenance host behavior changed: {name}")
+        verify_current_setter(current, tree)
         splice = candidate
 
     keep_offline()
@@ -263,6 +304,7 @@ class HttpFixtureContract(unittest.TestCase):
         from starlette.responses import Response
         from starlette.routing import Route
 
+        current_shell = run_path(str(SITE_SHELL)) if VERIFY_CURRENT else None
         cases = (
             ("blank", None, 1000.0,
              b'{"active":false,"expires_at":0.0,"message":"","seconds_remaining":0,"sequence":0,"started_at":0.0}\n'),
@@ -286,6 +328,20 @@ class HttpFixtureContract(unittest.TestCase):
             exec(ROUTE, namespace)
             flask_app.add_url_rule(PATH, view_func=namespace[ENDPOINT], methods=["GET"])
             client = flask_app.test_client(use_cookies=False)
+            current_client = None
+            if current_shell is not None:
+                def current_snapshot():
+                    reads.append("current")
+                    return project(CANDIDATE, snapshot, now)
+
+                current_app = Flask("__current_maintenance_fixture__", static_folder=None)
+                ports = current_shell["MaintenanceNoticeHttpPorts"](current_maintenance_notice=current_snapshot)
+                current_shell["install_maintenance_notice_api"](current_app, ports=ports)
+                self.assertEqual(
+                    [(rule.rule, rule.endpoint, rule.methods) for rule in current_app.url_map.iter_rules()],
+                    [(PATH, ENDPOINT, {"GET", "HEAD", "OPTIONS"})],
+                )
+                current_client = current_app.test_client(use_cookies=False)
 
             async def notice(request: Request) -> Response:
                 reads.append("asgi")
@@ -305,13 +361,20 @@ class HttpFixtureContract(unittest.TestCase):
                     want_headers = {"cache-control": "no-store", "content-type": "application/json",
                                     "content-length": str(len(expected))}
                     want_body = b"" if method == "HEAD" else expected
-                    for status, headers, body in ((old.status_code, old_headers, old.data),
-                                                    (new_status, new_headers, new_body)):
+                    responses = [(old.status_code, old_headers, old.data), (new_status, new_headers, new_body)]
+                    if current_client is not None:
+                        current_response = current_client.open(PATH, method=method)
+                        headers = {key.lower(): value for key, value in current_response.headers}
+                        responses.append((current_response.status_code, headers, current_response.data))
+                    for status, headers, body in responses:
                         self.assertEqual(status, 200)
                         self.assertEqual({key: headers.get(key) for key in want_headers}, want_headers)
                         self.assertNotIn("set-cookie", headers)
                         self.assertEqual(body, want_body)
-            self.assertEqual(reads, ["wsgi", "asgi", "wsgi", "asgi"])
+            expected_reads = ["wsgi", "asgi"]
+            if current_client is not None:
+                expected_reads.append("current")
+            self.assertEqual(reads, expected_reads * 2)
             self.assertEqual(snapshot, before)
 
 
