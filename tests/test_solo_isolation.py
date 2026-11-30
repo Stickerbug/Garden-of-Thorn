@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import app
+from gtn.application import solo_history
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 
 
@@ -25,13 +26,13 @@ class SoloIsolationTests(unittest.TestCase):
         self.engine.v2_loadout = shared_loadout
         original_health = self.engine.players[0].health
 
-        snapshot = app._solo_engine_snapshot(self.engine)
+        snapshot = solo_history.capture_snapshot(self.engine)
 
         self.assertIsInstance(snapshot, bytes)
         self.assertLess(len(snapshot), 32_000)
         self.engine.players[0].health = 1
         self.engine.log.append('mutated')
-        self.assertTrue(app._solo_restore_snapshot(self.engine, snapshot))
+        self.assertTrue(solo_history.restore_snapshot(self.engine, snapshot, log_event=app.admin_event))
         self.assertEqual(self.engine.players[0].health, original_health)
         self.assertNotIn('mutated', self.engine.log)
         self.assertIs(self.engine.v2_loadout, shared_loadout)
@@ -43,15 +44,35 @@ class SoloIsolationTests(unittest.TestCase):
         self.assertIs(simulation.players[0]._draw_callback.__self__, simulation)
 
     def test_history_is_bounded_and_compact(self):
-        for index in range(app.SOLO_HISTORY_LIMIT + 5):
-            snapshot = app._solo_engine_snapshot(self.engine)
-            app._solo_commit_undo_snapshot(self.engine, snapshot)
+        for index in range(solo_history.HISTORY_LIMIT + 5):
+            snapshot = solo_history.capture_snapshot(self.engine)
+            solo_history.commit_undo(self.engine, snapshot)
             self.engine.players[0].health = 100 - (index % 50)
 
         snapshots = list(self.engine._solo_undo_stack)
-        self.assertEqual(len(snapshots), app.SOLO_HISTORY_LIMIT)
+        self.assertEqual(len(snapshots), solo_history.HISTORY_LIMIT)
         self.assertTrue(all(isinstance(item, bytes) for item in snapshots))
         self.assertLess(sum(len(item) for item in snapshots), 2_000_000)
+
+    def test_unpicklable_snapshot_resumes_with_the_current_engine_and_history(self):
+        self.engine._test_unpicklable_hook = lambda: 'alive'
+        self.engine._solo_training_revision = 7
+        undo, redo = self.engine._solo_undo_stack, self.engine._solo_redo_stack
+        shared_loadout = self.engine.v2_loadout
+        initial_health = self.engine.players[0].health
+        snapshot = solo_history.capture_snapshot(self.engine)
+
+        self.assertEqual(snapshot['kind'], 'deepcopy')
+        self.engine.players[0].health = 1
+        self.engine._solo_training_revision += 1
+        self.assertTrue(solo_history.restore_snapshot(self.engine, snapshot, log_event=app.admin_event))
+        self.assertEqual(self.engine.players[0].health, initial_health)
+        self.assertEqual(self.engine._test_unpicklable_hook(), 'alive')
+        self.assertEqual(self.engine._solo_training_revision, 9)
+        self.assertIs(self.engine.v2_loadout, shared_loadout)
+        self.assertIs(self.engine._solo_undo_stack, undo)
+        self.assertIs(self.engine._solo_redo_stack, redo)
+        self.assertIs(self.engine.players[0]._draw_callback.__self__, self.engine)
 
     def test_budget_overflow_rolls_back_without_enabling_budget_globally(self):
         original_budget = app.SOLO_ACTION_WORK_BUDGET
@@ -1569,6 +1590,17 @@ class SoloSocketFlowTests(unittest.TestCase):
             events = client.get_received()
             state = next(event['args'][0] for event in events if event['name'] == 'solo_state')
             self.assertEqual(state['opponent']['health'], health_after_play)
+
+            client.emit('solo_undo', {})
+            client.get_received()
+            client.emit('solo_end_turn', {})
+            state = next(event['args'][0] for event in client.get_received()
+                         if event['name'] == 'solo_state')
+            self.assertEqual(state['your_id'], 1)
+            client.emit('solo_redo', {})
+            events = client.get_received()
+            self.assertEqual([event['name'] for event in events], ['server_error'])
+            self.assertEqual(events[0]['args'][0]['message'], '没有可重做操作')
         finally:
             client.disconnect()
 

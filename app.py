@@ -14,8 +14,6 @@ import math
 import random
 import threading
 import copy
-import pickle
-import zlib
 import shutil
 import shlex
 import hashlib
@@ -140,6 +138,7 @@ from gtn.application.ai_training_capture import (
 from game_engine import GameEngine, qualifies_backwater_achievement
 from game_engine_2v2 import GameEngine2v2
 from game_engine_urf import GameEngineInfiniteFire
+from gtn.application import solo_history
 from gtn.application import match_launch as _match_launch
 from gtn.application.match_mode import (
     DUEL_INVITE_MODES,
@@ -1589,7 +1588,6 @@ ai_test_starting = set()
 GTN_AI_1V1_MAX_ACTIVE = max(1, _env_int('GTN_AI_1V1_MAX_ACTIVE', 5))
 _STORY_PRESENCE_LOCK = threading.Lock()
 _STORY_PRESENCES = {}
-SOLO_HISTORY_LIMIT = 100
 SOLO_MAX_CONCURRENT_ACTIONS = max(1, _env_int('GTN_SOLO_MAX_CONCURRENT_ACTIONS', 1))
 SOLO_ACTION_QUEUE_WAIT_SECONDS = max(0.0, _env_float('GTN_SOLO_ACTION_QUEUE_WAIT_SECONDS', 0.2))
 PHELREN_MAX_CONCURRENT_ACTIONS = max(
@@ -10311,7 +10309,7 @@ def create_solo_engine(deck0, deck1, event0=None, event1=None, sub0=None, sub1=N
     engine.log_msg(f"=== 第{engine.round_num}回合 ===")
     engine.phase = 'action'
     engine._start_player_turn(engine.first_player)
-    init_solo_history(engine)
+    solo_history.initialize(engine)
     return engine
 
 
@@ -10335,28 +10333,12 @@ def _cached_official_solo_loadout(disabled_mods):
     return loadout
 
 
-def init_solo_history(engine):
-    if engine is None:
-        return
-    engine._solo_undo_stack = deque(maxlen=SOLO_HISTORY_LIMIT)
-    engine._solo_redo_stack = deque(maxlen=SOLO_HISTORY_LIMIT)
-
-
 def _solo_history_enabled(sid):
     return sid not in tutorial_sessions and sid not in ai_test_sessions
 
 
 def _is_ordinary_solo_training(sid):
     return sid in solo_sessions and _solo_history_enabled(sid)
-
-
-_SOLO_SNAPSHOT_MAGIC = b'GTNS1\0'
-_SOLO_SNAPSHOT_SHARED_ATTRS = GameEngine.DEEPCOPY_SHARED_ATTRS
-_SOLO_SNAPSHOT_DETACHED_ATTRS = (
-    '_solo_undo_stack',
-    '_solo_redo_stack',
-    *_SOLO_SNAPSHOT_SHARED_ATTRS,
-)
 
 
 def _solo_action_lock_for_sid(sid, *, create=True):
@@ -11507,85 +11489,13 @@ def _solo_safe_cpu_call(sid, event_name, fn, *, offload=True):
         _record_solo_action_sample(sid, event_name, elapsed_ms, ok, outcome, scope)
 
 
-def _solo_engine_snapshot(engine):
-    if engine is None:
-        return None
-    saved = {}
-    for attr in _SOLO_SNAPSHOT_DETACHED_ATTRS:
-        if hasattr(engine, attr):
-            saved[attr] = getattr(engine, attr)
-            try:
-                delattr(engine, attr)
-            except Exception:
-                pass
-    try:
-        payload = pickle.dumps(engine, protocol=pickle.HIGHEST_PROTOCOL)
-        return _SOLO_SNAPSHOT_MAGIC + zlib.compress(payload, level=1)
-    except Exception:
-        restored = copy.deepcopy(engine)
-        for attr in _SOLO_SNAPSHOT_SHARED_ATTRS:
-            if attr in saved:
-                setattr(restored, attr, saved[attr])
-        return {'kind': 'deepcopy', 'engine': restored}
-    finally:
-        for attr, value in saved.items():
-            setattr(engine, attr, value)
-
-
 def _solo_capture_undo_snapshot(sid, engine):
     # Phelren engines keep this stable marker across socket rekeys.  Check it
     # first so their native tpool mutation never consults Eventlet-owned global
     # session dictionaries using an obsolete sid.
     if getattr(engine, '_solo_history_disabled', False) or not _solo_history_enabled(sid):
         return None
-    if not hasattr(engine, '_solo_undo_stack') or not hasattr(engine, '_solo_redo_stack'):
-        init_solo_history(engine)
-    return _solo_engine_snapshot(engine)
-
-
-def _solo_commit_undo_snapshot(engine, snapshot):
-    if engine is None or snapshot is None:
-        return
-    if not hasattr(engine, '_solo_undo_stack') or not hasattr(engine, '_solo_redo_stack'):
-        init_solo_history(engine)
-    engine._solo_undo_stack.append(snapshot)
-    engine._solo_redo_stack.clear()
-
-
-def _solo_restore_snapshot(engine, snapshot):
-    if engine is None or snapshot is None:
-        return False
-    undo_stack = getattr(engine, '_solo_undo_stack', deque(maxlen=SOLO_HISTORY_LIMIT))
-    redo_stack = getattr(engine, '_solo_redo_stack', deque(maxlen=SOLO_HISTORY_LIMIT))
-    training_revision = getattr(engine, '_solo_training_revision', None)
-    shared = {
-        attr: getattr(engine, attr)
-        for attr in _SOLO_SNAPSHOT_SHARED_ATTRS
-        if hasattr(engine, attr)
-    }
-    if isinstance(snapshot, (bytes, bytearray)) and bytes(snapshot).startswith(_SOLO_SNAPSHOT_MAGIC):
-        restored = pickle.loads(zlib.decompress(bytes(snapshot)[len(_SOLO_SNAPSHOT_MAGIC):]))
-        for attr, value in shared.items():
-            setattr(restored, attr, value)
-    elif isinstance(snapshot, dict) and snapshot.get('kind') == 'deepcopy':
-        memo = {id(value): value for value in shared.values()}
-        restored = copy.deepcopy(snapshot.get('engine'), memo)
-        for attr, value in shared.items():
-            setattr(restored, attr, value)
-    else:
-        memo = {id(value): value for value in shared.values()}
-        restored = copy.deepcopy(snapshot, memo)
-    engine.__dict__.clear()
-    engine.__dict__.update(restored.__dict__)
-    if training_revision is not None:
-        engine._solo_training_revision = training_revision + 1
-    engine._solo_undo_stack = undo_stack
-    engine._solo_redo_stack = redo_stack
-    try:
-        engine._bind_player_callbacks()
-    except Exception as exc:
-        admin_event('error', f'solo restore callbacks failed: {exc}')
-    return True
+    return solo_history.capture_undo(engine)
 
 
 def _build_solo_pending_response_payload(engine):
@@ -11620,7 +11530,7 @@ def _build_solo_pending_response_payload(engine):
 
 def _solo_mutate_engine(sid, engine, fn, *, record_history=True):
     history_snapshot = _solo_capture_undo_snapshot(sid, engine) if record_history else None
-    rollback_snapshot = history_snapshot if history_snapshot is not None else _solo_engine_snapshot(engine)
+    rollback_snapshot = history_snapshot if history_snapshot is not None else solo_history.capture_snapshot(engine)
     engine._begin_action_work_budget(SOLO_ACTION_WORK_BUDGET)
     if hasattr(engine, '_solo_training_revision'):
         engine._solo_training_revision += 1
@@ -11644,7 +11554,7 @@ def _solo_mutate_engine(sid, engine, fn, *, record_history=True):
             )
     except Exception:
         if rollback_snapshot is not None:
-            _solo_restore_snapshot(engine, rollback_snapshot)
+            solo_history.restore_snapshot(engine, rollback_snapshot, log_event=admin_event)
         raise
     finally:
         engine._end_action_work_budget()
@@ -18468,7 +18378,7 @@ def on_solo_start(data):
             if not started:
                 return {'error': '训练场创建失败'}
             engine._solo_training_revision = 0
-            init_solo_history(engine)
+            solo_history.initialize(engine)
             return {
                 'engine': engine,
                 'allowed_card_ids': allowed_card_ids,
@@ -18706,14 +18616,14 @@ def on_solo_play_card(data):
         result, undo_snapshot = outcome
         if _is_ordinary_solo_training(sid):
             if any(result.get(key) for key in ('success', 'needs_response', 'needs_choice', 'needs_v2_ui')):
-                _solo_commit_undo_snapshot(engine, undo_snapshot)
+                solo_history.commit_undo(engine, undo_snapshot)
                 send_solo_state_with_pending(sid, response_payload=result.get('_solo_response_request_payload'))
             else:
                 emit('server_error', {'message': result.get('error', 'Operation failed')})
                 send_solo_state(sid)
             return
         if result.get('needs_response'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             if result.get('_tutorial_auto_responded'):
                 send_solo_state(sid, 0)
                 return
@@ -18732,15 +18642,15 @@ def on_solo_play_card(data):
                 payload=result.get('_solo_response_request_payload'),
             )
         elif result.get('needs_choice'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             send_solo_state(sid)
             socketio.emit('choice_request', build_choice_request_payload(result), room=sid)
         elif result.get('needs_v2_ui'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             send_solo_state(sid)
             emit_v2_ui_request_to_sid(sid, engine, ('solo', sid))
         elif result.get('success'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             send_solo_state(sid)
         else:
             emit('server_error', {'message': result.get('error', 'Operation failed')})
@@ -18808,7 +18718,7 @@ def on_solo_response(data):
             return
         response_result, undo_snapshot = outcome
         if had_pending_response:
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
         if _is_ordinary_solo_training(sid):
             send_solo_state_with_pending(sid, response_payload=response_result.get('_solo_response_request_payload'))
             return
@@ -18882,13 +18792,13 @@ def on_solo_resolve_choice(data):
             return
         result, undo_snapshot = outcome
         if _is_ordinary_solo_training(sid):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             if result.get('error'):
                 emit('server_error', {'message': result['error']})
             send_solo_state_with_pending(sid, response_payload=result.get('_solo_response_request_payload'))
             return
         if result.get('needs_response'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             if result.get('_tutorial_auto_responded'):
                 send_solo_state(sid, 0)
                 return
@@ -18907,15 +18817,15 @@ def on_solo_resolve_choice(data):
                 payload=result.get('_solo_response_request_payload'),
             )
         elif result.get('needs_choice'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             send_solo_state(sid)
             socketio.emit('choice_request', build_choice_request_payload(result), room=sid)
         elif result.get('needs_v2_ui'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             send_solo_state(sid)
             emit_v2_ui_request_to_sid(sid, engine, ('solo', sid))
         else:
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             send_solo_state(sid)
     finally:
         action_lock.release()
@@ -18963,11 +18873,11 @@ def on_solo_v2_ui_response(data):
             return
         result, undo_snapshot = outcome
         if result.get('needs_v2_ui'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             send_solo_state(sid)
             emit_v2_ui_request_to_sid(sid, engine, ('solo', sid))
         elif result.get('success'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
             send_solo_state_with_pending(
                 sid,
                 response_payload=result.get('_solo_response_request_payload'),
@@ -19028,7 +18938,7 @@ def on_solo_use_trigger(data):
             return
         result, undo_snapshot = outcome
         if result.get('success') or result.get('needs_response') or result.get('needs_choice') or result.get('needs_v2_ui'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
         if not result.get('success'):
             emit('server_error', {'message': result.get('error', 'Operation failed')})
         send_solo_state_with_pending(
@@ -19066,7 +18976,7 @@ def on_solo_end_turn(data=None):
             return
         result, undo_snapshot = outcome
         if result.get('success'):
-            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            solo_history.commit_undo(engine, undo_snapshot)
         if not result.get('success'):
             emit('server_error', {'message': result.get('error', 'Operation failed')})
         send_solo_state_with_pending(
@@ -19127,98 +19037,60 @@ def on_solo_set_next_draw(data):
             if _is_ordinary_solo_training(sid):
                 send_solo_state_with_pending(sid, response_payload=result.get('_solo_response_request_payload'))
             return
-        _solo_commit_undo_snapshot(engine, undo_snapshot)
+        solo_history.commit_undo(engine, undo_snapshot)
         send_solo_state(sid)
+    finally:
+        action_lock.release()
+
+
+def _handle_solo_history_action(data, *, undo):
+    event_name, tutorial_error, empty_error = (
+        ('solo_undo', '新手教程不能撤销', '没有可撤销操作') if undo
+        else ('solo_redo', '新手教程不能重做', '没有可重做操作')
+    )
+    sid = request.sid
+    data = socket_guard(event_name, data, require_player=False, allow_empty=True)
+    if data is None:
+        return
+    action_lock, engine = _begin_solo_engine_action(sid, event_name)
+    if action_lock is None:
+        return
+    try:
+        if sid in tutorial_sessions:
+            emit('server_error', {'message': tutorial_error})
+            return
+
+        def restore_history_step():
+            if not solo_history.step(engine, undo=undo, log_event=admin_event):
+                return {'success': False, 'error': empty_error}
+            result = {'success': True}
+            if getattr(engine, 'pending_response', None):
+                result['_solo_response_request_payload'] = _build_solo_pending_response_payload(engine)
+            return result
+
+        ok, result = _solo_safe_cpu_call(sid, event_name, restore_history_step)
+        if not ok:
+            send_solo_state_with_pending(sid)
+            return
+        if not result.get('success'):
+            emit('server_error', {'message': result.get('error', empty_error)})
+            return
+        send_solo_state_with_pending(
+            sid,
+            response_payload=result.get('_solo_response_request_payload'),
+        )
     finally:
         action_lock.release()
 
 
 @socketio.on('solo_undo')
 def on_solo_undo(data=None):
-    sid = request.sid
-    data = socket_guard('solo_undo', data, require_player=False, allow_empty=True)
-    if data is None:
-        return
-    action_lock, engine = _begin_solo_engine_action(sid, 'solo_undo')
-    if action_lock is None:
-        return
-    try:
-        if sid in tutorial_sessions:
-            emit('server_error', {'message': '新手教程不能撤销'})
-            return
-
-        def _undo():
-            if not hasattr(engine, '_solo_undo_stack') or not hasattr(engine, '_solo_redo_stack'):
-                init_solo_history(engine)
-            if not engine._solo_undo_stack:
-                return {'success': False, 'error': '没有可撤销操作'}
-            current = _solo_engine_snapshot(engine)
-            snapshot = engine._solo_undo_stack.pop()
-            if current is not None:
-                engine._solo_redo_stack.append(current)
-            _solo_restore_snapshot(engine, snapshot)
-            result = {'success': True}
-            if getattr(engine, 'pending_response', None):
-                result['_solo_response_request_payload'] = _build_solo_pending_response_payload(engine)
-            return result
-
-        ok, result = _solo_safe_cpu_call(sid, 'solo_undo', _undo)
-        if not ok:
-            send_solo_state_with_pending(sid)
-            return
-        if not result.get('success'):
-            emit('server_error', {'message': result.get('error', '没有可撤销操作')})
-            return
-        send_solo_state_with_pending(
-            sid,
-            response_payload=result.get('_solo_response_request_payload'),
-        )
-    finally:
-        action_lock.release()
+    _handle_solo_history_action(data, undo=True)
 
 
 @socketio.on('solo_redo')
 def on_solo_redo(data=None):
-    sid = request.sid
-    data = socket_guard('solo_redo', data, require_player=False, allow_empty=True)
-    if data is None:
-        return
-    action_lock, engine = _begin_solo_engine_action(sid, 'solo_redo')
-    if action_lock is None:
-        return
-    try:
-        if sid in tutorial_sessions:
-            emit('server_error', {'message': '新手教程不能重做'})
-            return
-
-        def _redo():
-            if not hasattr(engine, '_solo_undo_stack') or not hasattr(engine, '_solo_redo_stack'):
-                init_solo_history(engine)
-            if not engine._solo_redo_stack:
-                return {'success': False, 'error': '没有可重做操作'}
-            current = _solo_engine_snapshot(engine)
-            snapshot = engine._solo_redo_stack.pop()
-            if current is not None:
-                engine._solo_undo_stack.append(current)
-            _solo_restore_snapshot(engine, snapshot)
-            result = {'success': True}
-            if getattr(engine, 'pending_response', None):
-                result['_solo_response_request_payload'] = _build_solo_pending_response_payload(engine)
-            return result
-
-        ok, result = _solo_safe_cpu_call(sid, 'solo_redo', _redo)
-        if not ok:
-            send_solo_state_with_pending(sid)
-            return
-        if not result.get('success'):
-            emit('server_error', {'message': result.get('error', '没有可重做操作')})
-            return
-        send_solo_state_with_pending(
-            sid,
-            response_payload=result.get('_solo_response_request_payload'),
-        )
-    finally:
-        action_lock.release()
+    _handle_solo_history_action(data, undo=False)
 
 
 @socketio.on('solo_pause')

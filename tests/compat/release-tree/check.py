@@ -417,7 +417,7 @@ NEW_SOURCE = frozenset({
     BATCH47_CHAT_INPUT_SOURCE,
     BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE,
     BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE,
-    MATCH_RECORDS_SOURCE,
+    MATCH_RECORDS_SOURCE, 'gtn/application/solo_history.py',
     ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE,
     'tests/test_achievement_flag_projection.py',
     'gtn/application/__init__.py', 'gtn/application/community_ops.py', 'gtn/application/maintenance_notice.py',
