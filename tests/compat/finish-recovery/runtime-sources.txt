@@ -30,6 +30,7 @@ gtn/application/feedback/public_feedback.py
 gtn/application/match_launch.py
 gtn/application/match_mode.py
 gtn/application/match_outcome.py
+gtn/application/match_summary.py
 gtn/application/mod_loadout_runtime.py
 gtn/application/mod_unlocks.py
 gtn/application/pending_response_projection.py

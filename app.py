@@ -176,6 +176,7 @@ from gtn.application.mod_loadout_runtime import (
     has_mod_loadout_payload,
 )
 from gtn.application.match_outcome import collect_match_participants, resolve_match_outcome
+from gtn.application.match_summary import add_match_summary_stats, collect_opening_event_ids
 from gtn.application.rematch import RematchPorts, RematchRejection, restart_voted_room_locked
 from gtn.application.room import GameRoom, RoomPorts
 from gtn.application.seat_refill import SeatRefillPorts, send_game_state_to as _send_game_state_to_with_ports
@@ -2048,64 +2049,7 @@ def admin_match_record(room, result='finished'):
             'valid_action_counts_by_side': room_valid_actions_by_side(room),
             'ai_training_capture': room_capture_summary(room),
         }
-        cards_played_by_player = []
-        dodge_damage_prevented_by_player = []
-        damage_output_by_player = []
-        achievement_metric_deltas_by_user = {}
-        for pidx in range(len(names)):
-            try:
-                card_plays = max(0, int(e.achievement_total_card_plays(pidx)))
-            except Exception:
-                ps = e.players[pidx] if pidx < len(getattr(e, 'players', []) or []) else None
-                card_plays = max(0, int(getattr(ps, 'achievement_total_card_plays', 0) or 0)) if ps else 0
-            cards_played_by_player.append(card_plays)
-            ps = e.players[pidx] if pidx < len(getattr(e, 'players', []) or []) else None
-            dodge_prevented = max(
-                0,
-                int(getattr(ps, 'achievement_dodge_damage_prevented', 0) or 0),
-            ) if ps else 0
-            dodge_damage_prevented_by_player.append(dodge_prevented)
-            damage_output = max(
-                0,
-                int(getattr(ps, 'achievement_total_damage_output', 0) or 0),
-            ) if ps else 0
-            damage_output_by_player.append(damage_output)
-            uid = player_user_ids[pidx] if pidx < len(player_user_ids) else None
-            if uid is None:
-                continue
-            if card_plays > 0 or dodge_prevented > 0 or damage_output > 0:
-                user_metrics = achievement_metric_deltas_by_user.setdefault(str(uid), {})
-                if card_plays > 0:
-                    user_metrics['cards_played_total'] = int(user_metrics.get('cards_played_total', 0) or 0) + card_plays
-                if dodge_prevented > 0:
-                    user_metrics['dodge_damage_prevented_total'] = (
-                        int(user_metrics.get('dodge_damage_prevented_total', 0) or 0)
-                        + dodge_prevented
-                    )
-                if damage_output > 0:
-                    user_metrics['damage_output_total'] = (
-                        int(user_metrics.get('damage_output_total', 0) or 0)
-                        + damage_output
-                    )
-        summary['cards_played_by_player'] = cards_played_by_player
-        summary['dodge_damage_prevented_by_player'] = dodge_damage_prevented_by_player
-        summary['damage_output_by_player'] = damage_output_by_player
-        summary['achievement_metric_deltas_by_user'] = achievement_metric_deltas_by_user
-        raw_draft_picks = getattr(e, 'draft_picks', []) or []
-        player_draft_cards = []
-        for pidx in range(len(names)):
-            if isinstance(raw_draft_picks, dict):
-                cards = raw_draft_picks.get(pidx, raw_draft_picks.get(str(pidx), []))
-            elif pidx < len(raw_draft_picks):
-                cards = raw_draft_picks[pidx]
-            else:
-                cards = []
-            player_draft_cards.append(list(cards or []) if isinstance(cards, (list, tuple, set)) else [])
-        summary['draft_card_ids_by_player'] = player_draft_cards
-        summary['opening_event_ids_by_player'] = [
-            str(event_id) if event_id is not None else ''
-            for event_id in (getattr(e, 'opening_event_picks', []) or [])[:len(names)]
-        ]
+        player_draft_cards = add_match_summary_stats(summary, e, len(names), player_user_ids)
         summary['winner_player_indices'] = outcome.winner_player_indices
         # 保存对局时段位快照，历史统计重建可保持与实时写入相同的段位维度。
         summary['player_rank_tiers'] = _room_player_rank_tiers(room)
@@ -17110,10 +17054,7 @@ def _finalize_ai_test_replay(sid, engine, meta, reason='game_over'):
             'draft_card_ids_by_player': [
                 list(cards or []) for cards in (getattr(engine, 'draft_picks', []) or [])[:2]
             ],
-            'opening_event_ids_by_player': [
-                str(event_id) if event_id is not None else ''
-                for event_id in (getattr(engine, 'opening_event_picks', []) or [])[:2]
-            ],
+            'opening_event_ids_by_player': collect_opening_event_ids(engine, 2),
         }
         actions = getattr(room, '_replay_actions', []) or []
         if not actions or actions[-1].get('type') != 'game_over':

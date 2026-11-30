@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import db
 from gtn.application.match_outcome import MatchOutcome, collect_match_participants, resolve_match_outcome
+from gtn.application.match_summary import add_match_summary_stats
 
 
 class MatchOutcomeTests(unittest.TestCase):
@@ -65,6 +66,59 @@ class MatchOutcomeTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             resolve_match_outcome(SimpleNamespace(winner=2, winning_team='invalid'), participants)
+
+
+class MatchSummaryStatsTests(unittest.TestCase):
+    def test_seat_totals_and_shared_user_metrics_keep_legacy_draft_shapes(self):
+        def card_plays(seat):
+            if seat == 1:
+                raise ValueError('no engine metric')
+            return ('4', None, 3, -1, 0)[seat]
+
+        raw_draft_picks = {0: ['A'], '0': ['ignored'], '1': ('B',), 2: {'C'}, 3: 'invalid'}
+        engine = SimpleNamespace(
+            achievement_total_card_plays=card_plays,
+            players=[
+                SimpleNamespace(achievement_dodge_damage_prevented=2, achievement_total_damage_output=5),
+                SimpleNamespace(
+                    achievement_total_card_plays='6',
+                    achievement_dodge_damage_prevented=-2,
+                    achievement_total_damage_output='7',
+                ),
+                SimpleNamespace(),
+            ],
+            draft_picks=raw_draft_picks,
+            opening_event_picks=[5, None, '11'],
+        )
+        summary = {'mode': '2v2'}
+        draft = add_match_summary_stats(summary, engine, 5, [17, '17', None, 0])
+
+        expected = {
+            'mode': '2v2',
+            'cards_played_by_player': [4, 6, 3, 0, 0],
+            'dodge_damage_prevented_by_player': [2, 0, 0, 0, 0],
+            'damage_output_by_player': [5, 7, 0, 0, 0],
+            'achievement_metric_deltas_by_user': {
+                '17': {'cards_played_total': 10, 'dodge_damage_prevented_total': 2, 'damage_output_total': 12},
+            },
+            'draft_card_ids_by_player': [['A'], ['B'], ['C'], [], []],
+            'opening_event_ids_by_player': ['5', '', '11'],
+        }
+        self.assertEqual(summary, expected)
+        self.assertEqual(list(summary), list(expected))
+        self.assertIs(draft, summary['draft_card_ids_by_player'])
+        self.assertIsNot(draft[0], raw_draft_picks[0])
+
+    def test_legacy_sequential_draft_preserves_missing_seats_and_truncates_opening_events(self):
+        engine = SimpleNamespace(
+            players=[SimpleNamespace(achievement_total_card_plays=2)],
+            draft_picks=(('A', 'B'),),
+            opening_event_picks=[9, None, 'extra'],
+        )
+        summary = {}
+        self.assertEqual(add_match_summary_stats(summary, engine, 2, [0]), [['A', 'B'], []])
+        self.assertEqual(summary['opening_event_ids_by_player'], ['9', ''])
+        self.assertEqual(summary['achievement_metric_deltas_by_user'], {'0': {'cards_played_total': 2}})
 
 
 class MatchParticipantsIndexTests(unittest.TestCase):

@@ -229,6 +229,7 @@ def test_ai_match_finalizer_saves_a_private_phelren_replay_without_rank_stats():
     sid = "ai-replay-finalizer-test"
     engine = _test_engine()
     assert engine.surrender(0).get("success")
+    engine.opening_event_picks = [31, None, "extra"]
     meta = {
         "session_id": "ai-replay-finalizer-session",
         "created_at_ts": gtn.time.time() - 12,
@@ -264,6 +265,7 @@ def test_ai_match_finalizer_saves_a_private_phelren_replay_without_rank_stats():
         assert summary["replay_prefix"] == "P"
         assert summary["replay_ref"] == "P-81"
         assert summary["player_ids"] == [None, 4242]
+        assert summary["opening_event_ids_by_player"] == ["31", ""]
         assert summary["valid_for_ranking"] is False
         assert summary["ranking_invalid_reason"] == "phelren_ai_match"
         assert meta["replay_saved"] is True
