@@ -860,6 +860,7 @@ def on_disconnect():
     try:
         with _PORTS._lock():
             if sid not in _PORTS.players():
+                _PORTS._drop_solo_session_locked()(sid)
                 return
             player = _PORTS.players()[sid]
             _PORTS.mark_player_session_last_seen_locked()(player, exclude_sid=sid)

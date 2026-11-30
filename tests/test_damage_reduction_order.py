@@ -12,7 +12,7 @@ class DamageReductionOrderTests(unittest.TestCase):
         # The existing Nazar tests also depend on the shipped status aliases.
         stack = ExitStack()
         cls.addClassCleanup(stack.close)
-        load_shipped_rules(stack)
+        cls.shipped_rules = load_shipped_rules(stack)
 
     def build_engine(self, *, armor=0, fragile=0, nazar=1):
         engine = GameEngine()
@@ -113,7 +113,7 @@ class DamageReductionOrderTests(unittest.TestCase):
         self.assertEqual(engine.players[1].dodge, 0)
 
     def test_server_sand_prediction_matches_no_counter_settlement(self):
-        sand_prediction_trace(self)
+        sand_prediction_trace(self, self.shipped_rules)
 
 
 if __name__ == '__main__':

@@ -162,8 +162,8 @@ def api_process(python: Path, tree: Path, arm_dir: Path):
 
 
 def browser_isolation():
-    """Reuse the training probe's auditably deny-only proxy and temp-profile setup."""
-    return load_probe(HERE.parent / 'worker-browser' / 'run.py', '_story_training_isolation')
+    """Load the shared deny-only proxy and temporary browser profile."""
+    return load_probe(HERE.parent / 'browser_isolation.py', '_story_browser_isolation')
 
 
 @contextmanager

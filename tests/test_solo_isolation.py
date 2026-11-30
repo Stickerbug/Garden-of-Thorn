@@ -1445,6 +1445,83 @@ class SoloIsolationTests(unittest.TestCase):
 
 
 class SoloSocketFlowTests(unittest.TestCase):
+    def test_training_prediction_does_not_block_a_turn_or_publish_stale_results(self):
+        client = app.socketio.test_client(app.app)
+        try:
+            client.emit('solo_start', {'deck0': ['Basic'] * 15, 'deck1': ['Basic'] * 15})
+            initial = next(event['args'][0] for event in client.get_received()
+                           if event['name'] == 'solo_state')
+            prediction = {
+                'match_key': initial['match_key'], 'solo_revision': initial['solo_revision'],
+                'cards': [{'player_id': 0, 'instance_id': initial['you']['hand'][0]['instance_id']}],
+            }
+
+            def evaluate_after_the_player_moves(work):
+                client.emit('solo_end_turn', {})
+                return work()
+
+            with patch.object(app, 'run_off_event_loop', side_effect=evaluate_after_the_player_moves):
+                client.emit('predict_hand', prediction)
+            events = client.get_received()
+            self.assertEqual([event['name'] for event in events], ['solo_state'])
+            after_turn = events[0]['args'][0]
+            self.assertEqual(after_turn['your_id'], 1)
+            self.assertGreater(after_turn['solo_revision'], initial['solo_revision'])
+
+            client.emit('solo_undo', {})
+            restored = next(event['args'][0] for event in client.get_received()
+                            if event['name'] == 'solo_state')
+            self.assertEqual(restored['your_id'], 0)
+            self.assertGreater(restored['solo_revision'], after_turn['solo_revision'])
+            with patch.object(app, 'run_off_event_loop') as execute:
+                client.emit('predict_hand', prediction)
+            execute.assert_not_called()
+            self.assertEqual(client.get_received(), [])
+        finally:
+            client.disconnect()
+
+    def test_training_starts_with_ordered_decks_and_the_normal_game_start_hook(self):
+        client = app.socketio.test_client(app.app)
+        sid = app.socketio.server.manager.sid_from_eio_sid(client.eio_sid, '/')
+        original_engine_factory = app._new_solo_engine
+        hook_message = 'test training match-start hook'
+
+        def engine_with_start_hook(*args, **kwargs):
+            engine = original_engine_factory(*args, **kwargs)
+            engine.v2_event_hooks = [
+                *engine.v2_event_hooks,
+                {'hook': 'on_match_start', 'steps': [{'op': 'log', 'message': hook_message}]},
+            ]
+            return engine
+
+        try:
+            with patch.object(app, '_new_solo_engine', side_effect=engine_with_start_hook):
+                client.emit('solo_start', {
+                    'deck0': [{'def_id': 'Basic', 'instance_flags': ['sprout']}, 'Leaf', 'Basic', 'Rose'],
+                    'deck1': ['Basic'] * 15,
+                    'event0': 1,
+                    'event1': 7,
+                })
+            events = client.get_received()
+            engine = app.solo_sessions[sid]
+            self.assertEqual([event['name'] for event in events], ['game_phase', 'solo_state'])
+            self.assertIs(type(engine), app.GameEngine)
+            self.assertEqual((engine.phase, engine.round_num, engine.first_player), ('action', 1, 0))
+            self.assertTrue(engine._game_start_applied)
+            self.assertFalse(engine.mulligan_enabled)
+            self.assertEqual(engine.opening_event_picks, [None, None])
+            self.assertEqual(engine.opening_event_sub_choices, [None, None])
+            self.assertEqual([card.def_id for card in engine.players[0].hand], ['Basic', 'Leaf', 'Basic'])
+            self.assertIn('sprout', engine.players[0].hand[0].instance_flags)
+            self.assertEqual([card.def_id for card in engine.players[0].deck], ['Rose'])
+            self.assertEqual(engine.players[1].elixir, 0)
+            self.assertEqual(engine.players[1].match_start_snapshot['elixir'], 0)
+            self.assertEqual(sum(hook_message in line for line in engine.log), 1)
+        finally:
+            client.disconnect()
+        self.assertNotIn(sid, app.solo_sessions)
+        self.assertNotIn(sid, app._SOLO_ACTION_LOCKS)
+
     def test_start_play_and_undo_round_trip(self):
         client = app.socketio.test_client(app.app)
         try:
@@ -1477,6 +1554,7 @@ class SoloSocketFlowTests(unittest.TestCase):
                 if event['name'] == 'solo_state'
             ][-1]
             self.assertLess(state['opponent']['health'], initial_health)
+            health_after_play = state['opponent']['health']
 
             client.emit('solo_undo', {})
             events = client.get_received()
@@ -1486,16 +1564,43 @@ class SoloSocketFlowTests(unittest.TestCase):
                 if event['name'] == 'solo_state'
             ][-1]
             self.assertEqual(state['opponent']['health'], initial_health)
+
+            client.emit('solo_redo', {})
+            events = client.get_received()
+            state = next(event['args'][0] for event in events if event['name'] == 'solo_state')
+            self.assertEqual(state['opponent']['health'], health_after_play)
         finally:
             client.disconnect()
 
     def test_response_preview_is_prepared_without_losing_the_window(self):
         client = app.socketio.test_client(app.app)
+        other = app.socketio.test_client(app.app)
         try:
             client.emit('solo_start', {
                 'deck0': ['Basic'] * 15,
-                'deck1': ['Bubble'] * 15,
+                'deck1': ['Basic'] + ['Bubble'] * 14,
             })
+            start_events = client.get_received()
+            start = next(event['args'][0] for event in start_events if event['name'] == 'solo_state')
+            first_card = start['you']['hand'][0]['instance_id']
+
+            # Seat B starts with zero E under the 1v1 rules. Let both seats
+            # take their first turns before exercising a payable Bubble.
+            client.emit('solo_end_turn', {})
+            turn_events = client.get_received()
+            state = next(event['args'][0] for event in turn_events if event['name'] == 'solo_state')
+            self.assertEqual(state['your_id'], 1)
+            basic = next(card for card in state['you']['hand'] if card['def_id'] == 'Basic')
+            client.emit('predict_hand', {'cards': [
+                {'player_id': 1, 'instance_id': basic['instance_id'], 'target_player_id': 0},
+                {'player_id': 0, 'instance_id': first_card, 'target_player_id': 1},
+            ]})
+            predictions = next(event['args'][0]['predictions'] for event in client.get_received()
+                               if event['name'] == 'play_predictions')
+            self.assertTrue(predictions[f"1:{basic['instance_id']}:0"]['ok'])
+            self.assertEqual(predictions[f'0:{first_card}:1'], {'ok': False, 'error': 'not-visible'})
+
+            client.emit('solo_end_turn', {})
             events = client.get_received()
             state = [
                 event['args'][0]
@@ -1522,8 +1627,33 @@ class SoloSocketFlowTests(unittest.TestCase):
             self.assertEqual(len(requests), 1)
             self.assertTrue(requests[0]['counter_cards'])
             self.assertIn('damage_prediction', requests[0])
+
+            with patch.object(app.socketio, 'start_background_task', side_effect=lambda run, *args: run(*args)):
+                client.emit('solo_end_turn', {})
+            rejected = next(event['args'][0] for event in client.get_received()
+                            if event['name'] == 'action_rejected')
+            self.assertEqual(rejected['code'], 'PENDING_RESPONSE')
+
+            client.emit('request_game_state', {})
+            recovered = client.get_received()
+            self.assertEqual([event['name'] for event in recovered], ['solo_state', 'response_request'])
+            recovered_state = recovered[0]['args'][0]
+            self.assertEqual(recovered_state['your_id'], 1)
+            self.assertEqual(recovered_state['log_start'], 0)
+            self.assertEqual(recovered[1]['args'][0], requests[0])
+            other.emit('request_game_state', {})
+            self.assertFalse(any(event['name'] == 'solo_state' for event in other.get_received()))
+
+            bubble = next(card for card in recovered_state['you']['hand'] if card['def_id'] == 'Bubble')
+            client.emit('solo_response', {'card_instance_id': bubble['instance_id']})
+            events = client.get_received()
+            resolved = next(event['args'][0] for event in events if event['name'] == 'solo_state')
+            self.assertIsNone(resolved['pending_response'])
+            self.assertEqual(resolved['your_id'], 0)
+            self.assertEqual(resolved['opponent']['health'], recovered_state['you']['health'])
         finally:
             client.disconnect()
+            other.disconnect()
 
 
 if __name__ == '__main__':

@@ -39,8 +39,8 @@ def worker(tree: Path, mode: str) -> int:
                                                         pattern='test_damage_reduction_order.py')
             result = unittest.TextTestRunner(verbosity=2).run(suite)
             return int(not result.wasSuccessful() or result.testsRun != 9)
-        load_shipped_rules(stack)
-        trace = sand_prediction_trace(unittest.TestCase())
+        rules = load_shipped_rules(stack)
+        trace = sand_prediction_trace(unittest.TestCase(), rules)
     print(json.dumps(trace, ensure_ascii=False, sort_keys=True, allow_nan=False))
     return 0
 

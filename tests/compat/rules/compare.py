@@ -144,10 +144,15 @@ def main():
     result = {}
     for scenario in candidates:
         expected = child(oracle, scenario)
-        actual = child(candidate, scenario)
         stats = summary(expected)
         if known and stats != known['scenarios'].get(scenario):
             raise RuntimeError(f'{scenario}: frozen trace changed, inspect environment and adapter')
+        result[scenario] = stats
+        if scenario == 'training_dispatch':
+            # Retain the removed Worker contract without exercising it on the candidate.
+            print(f'{scenario} (pinned oracle only): {stats}', file=sys.stderr, flush=True)
+            continue
+        actual = child(candidate, scenario)
         if stats['sha256'] != digest(actual):
             diff = first_difference(expected, actual)
             if diff:
@@ -155,12 +160,14 @@ def main():
                 raise RuntimeError(f'{scenario} differs at {path}\noracle: {encoded(old)[:420]}\n'
                                    f'candidate: {encoded(new)[:420]}')
             raise RuntimeError(scenario + ': digest mismatch')
-        result[scenario] = stats
         print(f'{scenario}: {stats}', file=sys.stderr, flush=True)
     if options.show_verified_digests:
         print(json.dumps({'oracle': PIN, 'scenarios': result}, ensure_ascii=False, indent=2))
     else:
-        print(f'matched {len(result)} scenarios against {PIN}')
+        live = len(result) - int('training_dispatch' in result)
+        print(f'matched {live} live scenarios against {PIN}')
+        if 'training_dispatch' in result:
+            print('verified retired training_dispatch on the pinned oracle')
 
 
 if __name__ == '__main__':

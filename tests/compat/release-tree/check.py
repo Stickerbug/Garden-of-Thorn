@@ -15,9 +15,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 from unittest.mock import patch
-import zipfile
 
 
 HERE = Path(__file__).resolve().parent
@@ -33,11 +31,22 @@ from story_source_layout import (
 
 ATOM_TOOL_NAMES = ('dump_mod_card.py', 'find_dead_atoms.py', 'find_op_calls.py', 'list_atoms.py', 'show_atom.py')
 RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
+RETIRED_SOLO_ASSETS = frozenset({
+    'static/js/solo-local.js', 'static/js/solo-local-worker.js',
+    'tests/test_solo_local_api.py', 'tests/test_solo_local_bundle.py',
+    'tests/test_solo_local_frontend.py', 'tests/test_solo_local_parity.py', 'tests/test_solo_local_runner.py',
+})
+RETIRED_SOLO_ENDPOINTS = (
+    ('GET', '/api/solo-local-runtime'), ('POST', '/api/solo-local-community'),
+    ('POST', '/api/solo-local-achievement'),
+)
 
 TRACKED = frozenset({
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
     'docs/交接-卡专用原子重构.md', 'docs/引擎原子与数据步骤清单.md',
     'tools/sync_achievement_locales.py',
+    'static/js/game.js', 'templates/index.html', 'tests/local_solo_browser_check.js',
+    'tests/test_solo_isolation.py',
     'tests/local_e2e_coop_playable.py', 'tests/test_effect_choice_cards.py',
     'tests/test_feedback_173_blind_after_combat.py', 'tests/test_feedback_60_brutal_repeat_card_selection.py',
     'tests/test_feedback_batch6_followups.py', 'tests/test_forge_and_real_status_stacks.py',
@@ -83,7 +92,7 @@ TRACKED = frozenset({
     'tests/test_account_integrity.py', 'tests/test_feedback_attachments.py',
     'tests/test_public_feedback.py', 'tests/test_public_feedback_console.py',
     'docs/API.md', 'tests/test_story_dev_permissions.py',
-    'tests/test_solo_local_bundle.py', 'tests/test_solo_local_frontend.py', 'static/js/maintenance-banner.js',
+    'static/js/maintenance-banner.js',
     'static/js/shared-chat-actions.js', 'tests/test_damage_reduction_order.py',
     'tests/test_ai_training_capture.py', 'tests/test_changelog_state.py',
     'tests/test_ai_local_bridge.py', 'tests/test_battle_pass_buy_xp_contract.py',
@@ -127,7 +136,7 @@ TRACKED = frozenset({
     'tests/test_same_name_penalty_lifecycle.py',
     'mod_loader.py', 'mod_validator_v2.py', 'tools/build_copyright_source.py',
     'static/css/battle-pass.css', 'static/css/story.css',
-    'solo_local_runner.py', 'scripts/build_moderation_rules.py',
+    'scripts/build_moderation_rules.py',
     'tools/normalize_self_destroy_wording.py', 'tests/test_opening_events_and_blood_knife.py',
     'tests/test_bio_new_cards.py', 'tests/test_blazing_fire_turn_start.py',
     'tests/test_custom_status_coloring.py', 'tests/test_declarative_status_fields.py',
@@ -258,8 +267,6 @@ THORN_DEW_STORY_SOURCES = frozenset({
     *(module.replace('.', '/') + '.py' for module in THORN_DEW_STORY_LEAVES.values()),
     'gtn/transport/thorn_dew_http.py', 'gtn/storage/thorn_dew_checkin.py',
 })
-TRAINING_BUNDLE_MODULE = 'gtn.content.solo_local_bundle'
-TRAINING_BUNDLE_PATH = TRAINING_BUNDLE_MODULE.replace('.', '/') + '.py'
 SOLO_STORY_APPLICATION = 'gtn.application.story.solo_runs'
 STORY_BOUNDARY_SOURCES = frozenset({
     *(SERVER_SOURCE_PATHS[name] for name in MOVED_CONTENT_ROOTS | STORY_RULE_ROOTS),
@@ -292,7 +299,7 @@ CONTENT_ADMIN_MODULES = (
 )
 CONTENT_ADMIN_SOURCES = frozenset(module.replace('.', '/') + '.py' for module in CONTENT_ADMIN_MODULES)
 DECKS_STORY_COOP_MODULES = (
-    'gtn.transport.solo_local_http', 'gtn.transport.deck_http', 'gtn.transport.coop_demo_http',
+    'gtn.transport.deck_http', 'gtn.transport.coop_demo_http',
 )
 DECKS_STORY_COOP_SOURCES = frozenset(module.replace('.', '/') + '.py' for module in DECKS_STORY_COOP_MODULES)
 BATCH34_SLICE_MODULES = (
@@ -344,7 +351,6 @@ BATCH44_LOADOUT_SOURCE = 'gtn/application/room_match_loadout.py'
 BATCH44_MODERATION_SOURCE = 'gtn/content/text_moderation.py'
 BATCH44_MODERATION_PREIMAGE = 'bc356592769a99d28d27dc89c62b6273fa0a335cd6ebb2a59917d6ccf9054d9e'
 BATCH44_MODERATION_SHA256 = 'aae24cf7ba63230dcc38128c1aa9765e1b761794ad898e5d5505091f34f62bf4'
-BATCH44_TRAINING_WRITER_SHA256 = '4d37fc9a1947855e10a781b77046218afa09b2861b569b12f0aa88c1368b7e7a'
 BATCH45_V2_LOADOUT_SHA256 = '45e7c900ba589013174422f81b6ac46016699f9651cdc74f0cbc2bdda68aaca2'
 BATCH45_USER_ROLE_SOURCE = 'gtn/storage/user_roles.py'
 BATCH46_CHAT_RECALL_SOURCE = 'gtn/application/chat_recall_runtime.py'
@@ -383,7 +389,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                 | R2_MOD_LEAVES.keys() | ECONOMY_LEAVES.keys() | SECURITY_LEAVES.keys()
                 | AI_HOST_LEAVES.keys() | THORN_DEW_STORY_LEAVES.keys() | MOVED_CONTENT_ROOTS | RETIRED_DEMOS
                 | STORY_RULE_ROOTS | {'community_ops.py', 'battle_pass.py', 'story_local.py', 'subset_fonts.py',
-                                       'solo_local_bundle.py'} | set(ROOT_LEAF_MOVES)
+                                       'solo_local_bundle.py', 'solo_local_runner.py'} | set(ROOT_LEAF_MOVES)
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
                    'achievement_i18n.json',
                    'official_statuses.py', 'moderation.py'})
@@ -420,7 +426,7 @@ NEW_SOURCE = frozenset({
     'gtn/rules/battle_log.py', 'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py', 'gtn/rules/turn_start.py',
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),
-    'gtn/content/__init__.py', 'gtn/content/worker_bundle.py', TRAINING_BUNDLE_PATH,
+    'gtn/content/__init__.py',
     'gtn/infrastructure/__init__.py', 'gtn/infrastructure/blocking_lane.py',
     'gtn/storage/__init__.py', 'gtn/storage/keybindings.py', 'gtn/storage/synthetic_sqlite_pack.py',
     'gtn/transport/__init__.py', 'gtn/transport/community_http.py', 'gtn/transport/http_timing.py',
@@ -431,11 +437,7 @@ NEW_SOURCE = frozenset({
 REQUIRED_PROBES = frozenset({
     'tests/test_story_coop_storage.py',
     'tests/compat/release-tree/check.py', 'tests/compat/run_local_gates.py',
-    'tests/compat/host/compare.py', 'tests/compat/packaging/frozen-oracle.json',
-    'tests/compat/packaging/package_contract.py', 'tests/compat/packaging/shared-counter-members.json',
-    'tests/compat/packaging/turn-start-members.json', 'tests/compat/packaging/structure-batch3-members.json',
-    'tests/compat/packaging/structure-batch4-members.json', 'tests/compat/packaging/test_package_contract.py',
-    'tests/compat/packaging/namespace-layout-members.json',
+    'tests/compat/host/compare.py',
     'tests/compat/atomic-registry/compare.py', 'tests/compat/attack-hit-scaling/compare.py',
     'tests/compat/minigame-package/compare.py', 'tests/compat/minigame-package/scenario.py',
     'tests/compat/turn-start/probe.py', 'tests/compat/turn-start/oracle.json',
@@ -443,7 +445,8 @@ REQUIRED_PROBES = frozenset({
     'tests/compat/story-source-pack/run.py', 'tests/compat/story-source-pack/classic.cjs',
     'tests/compat/story-source-pack/source-pack.cjs',
     'tests/compat/story-worker/api_fixture.py', 'tests/compat/story-worker/run.py',
-    'tests/compat/story_source_layout.py', 'tests/compat/training_bundle_layout.py',
+    'tests/compat/story_source_layout.py',
+    'tests/compat/browser_isolation.py', 'tests/compat/engine_rules_fixture.py',
     'tests/compat/team-wire/probe.py', 'tests/compat/team-wire/contract.py',
     'tests/compat/team-wire/fixture.py', 'tests/compat/team-wire/live.py',
     'tests/compat/finish-recovery/compare.py', 'tests/compat/finish-recovery/observations.py',
@@ -453,10 +456,10 @@ PROBE_DIRECTORIES = frozenset({
     'asgi', 'atomic-registry', 'attack-hit-scaling', 'blocking-lane', 'browser-match', 'card-capabilities',
     'coalescer', 'content',
     'data', 'delivery', 'finish-recovery', 'host', 'leaderboard', 'leaderboard-seek', 'maintenance-port',
-    'match-finish', 'minigame-package', 'object-epoch', 'pack-cache', 'packaging', 'prediction', 'prediction-copy',
+    'match-finish', 'minigame-package', 'object-epoch', 'prediction', 'prediction-copy',
     'projection', 'proxy-host', 'reconnect', 'recovery', 'recovery-forward', 'release-tree',
     'render-hand', 'replay-capture', 'replay-errors', 'rules', 'security', 'shared-counter', 'startup', 'state-delta',
-    'story-source-pack', 'story-worker', 'team-wire', 'text-fit', 'transport', 'ui', 'web-build', 'worker-browser',
+    'story-source-pack', 'story-worker', 'team-wire', 'text-fit', 'transport', 'ui', 'web-build',
 })
 
 
@@ -483,7 +486,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     assert not git(ROOT, 'diff', '--cached', '--name-only', '-z', 'HEAD', '--'), 'real index changed; no staging expected'
     modified = utf8z(git(ROOT, 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '--'))
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
-    removed = REMOVED_ROOT | RETIRED_ATOM_TOOLS
+    removed = REMOVED_ROOT | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:
@@ -533,7 +536,8 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         path = ROOT / name
         assert path.is_file() and path.resolve() == path and not path.is_symlink(), name
         blob = path.read_bytes()
-        assert len(blob) <= 2 * 1024 * 1024 and (blob or name in EMPTY_MARKERS), ('unexpected file size', name)
+        size_limit = (3 if name == 'static/js/game.js' else 2) * 1024 * 1024
+        assert len(blob) <= size_limit and (blob or name in EMPTY_MARKERS), ('unexpected file size', name)
         oid = git_local(tree, 'hash-object', '-w', '--stdin', payload=blob).strip()
         assert oid == hashlib.sha1(f'blob {len(blob)}\0'.encode('ascii') + blob).hexdigest().encode('ascii')
         index_info.extend(b'100644 ' + oid + b'\t' + name.encode('utf-8') + b'\0')
@@ -551,17 +555,9 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     assert all(hashlib.sha256((tree / name).read_bytes()).hexdigest() == hexdigest
                for name, hexdigest in inventory.items()), 'materialization changed blob bytes'
     assert_no_retired_archive(tree)
-    # The training writer approves only the named locale/moderation leaves
-    # and required package marker, not the host's content package in bulk.
-    owner = (tree / TRAINING_BUNDLE_PATH).read_bytes()
-    old_root, new_root = b'ROOT = Path(__file__).resolve().parent\n', b'ROOT = Path(__file__).resolve().parents[2]\n'
-    assert owner.count(new_root) == 1
-    assert hashlib.sha256(owner.replace(new_root, old_root)).hexdigest() == (
-        '07a9e4b1a69fcd0b372fa240f2587ba3e02f4259aaff473ee7f7663da343e36a'
-    ), 'relocated training owner bytes differ'
-    writer = (tree / 'gtn/content/worker_bundle.py').read_bytes()
-    assert hashlib.sha256(writer).hexdigest() == BATCH44_TRAINING_WRITER_SHA256, (
-        'training writer bytes differ from the exact content-leaf review')
+    for path in ('gtn/content/solo_local_bundle.py', 'gtn/content/worker_bundle.py',
+                 'gtn/transport/solo_local_http.py'):
+        assert not (tree / path).exists(), ('retired local training source', path)
     # Batch42 reuses only the existing reward/claimability projection within one view.
     assert inventory['gtn/application/battle_pass.py'] == BATCH42_BATTLE_PASS_VIEW_SHA256, (
         'unreviewed battle-pass bytes')
@@ -630,11 +626,6 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     assert hashlib.sha256(v2_loadout).hexdigest() == BATCH45_V2_LOADOUT_SHA256
     # The sibling AI worker fingerprints and imports this root module.
     assert (tree / 'mod_loadout_v2.py').read_bytes() == v2_loadout, 'AI loadout root ABI bytes differ'
-    runner = (ORACLE / 'solo_local_runner.py').read_bytes()
-    old_locale_import = b'from card_i18n import apply_card_i18n_defaults\n'
-    new_locale_import = b'from gtn.content.card_i18n import apply_card_i18n_defaults\n'
-    assert runner.count(old_locale_import) == 1
-    assert (tree / 'solo_local_runner.py').read_bytes() == runner.replace(old_locale_import, new_locale_import)
     story_style = (ORACLE / BATCH42_WRAP_STYLE).read_bytes()
     assert hashlib.sha256(story_style).hexdigest() == BATCH42_WRAP_PREIMAGE
     wrap_rule = b'.story-enemy-group.is-wrapped {\n  flex-wrap: wrap;\n  align-content: center;\n  row-gap: 2px;\n}'
@@ -1744,12 +1735,12 @@ def content_admin_http_contract(svc, host, db) -> dict:
     handling_mute = next(rule for rule in rules if rule.endpoint == 'handling_update_mute')
     changelog = next(rule for rule in rules if rule.endpoint == 'api_changelog')
     social_send = next(rule for rule in rules if rule.endpoint == 'api_social_dm_send')
-    solo_runtime = next(rule for rule in rules if rule.endpoint == 'api_solo_local_runtime')
+    fancy_list = next(rule for rule in rules if rule.endpoint == 'api_fancy_decks_list')
     assert index[id(handling_mute)] + 1 == index[id(groups['admin_status'][0])]
     assert index[id(groups['admin_status'][-1])] + 1 == index[id(changelog)]
     assert index[id(social_send)] + 1 == index[id(groups['content'][0])]
     assert index[id(groups['content'][-1])] + 1 == index[id(groups['admin_roster'][0])]
-    assert index[id(groups['admin_roster'][-1])] + 1 == index[id(solo_runtime)]
+    assert index[id(groups['admin_roster'][-1])] + 1 == index[id(fancy_list)]
     client, guest = _loopback_client(svc, '127.0.0.2'), {}
     response = client.get('/api/cards', base_url=host.URL)
     assert response.status_code == 200 and isinstance(response.get_json(), dict) and response.get_json(), (
@@ -1826,11 +1817,6 @@ def decks_story_coop_http_contract(svc, host) -> dict:
         ('/api/story/afk-check', 'api_story_afk_check', ('POST',)),
     )
     story_content = ('/api/story/content', 'api_story_content_get', ('GET',))
-    solo = (
-        ('/api/solo-local-runtime', 'api_solo_local_runtime', ('GET',)),
-        ('/api/solo-local-community', 'api_solo_local_community', ('POST',)),
-        ('/api/solo-local-achievement', 'api_solo_local_achievement', ('POST',)),
-    )
     decks = (
         ('/api/fancy-decks', 'api_fancy_decks_list', ('GET',)),
         ('/api/fancy-decks', 'api_fancy_decks_save', ('POST',)),
@@ -1851,11 +1837,11 @@ def decks_story_coop_http_contract(svc, host) -> dict:
         ('/api/coop-demo/start', 'coop_demo_start', ('POST',)),
         ('/api/coop-demo/action', 'coop_demo_action', ('POST',)),
     )
-    modules = {'story': 'gtn.transport.story_http', 'solo': 'gtn.transport.solo_local_http',
+    modules = {'story': 'gtn.transport.story_http',
                'decks': 'gtn.transport.deck_http', 'coop': 'gtn.transport.coop_demo_http'}
     rules = list(svc.app.url_map.iter_rules())
     index = {id(rule): position for position, rule in enumerate(rules)}
-    expected_all = story + (story_content,) + solo + decks + coop
+    expected_all = story + (story_content,) + decks + coop
     group = [rule for rule in rules if rule.endpoint in {endpoint for _, endpoint, _ in expected_all}]
     assert len(group) == len(expected_all), len(group)
     assert [(rule.rule, rule.endpoint) for rule in group] == [
@@ -1869,8 +1855,7 @@ def decks_story_coop_http_contract(svc, host) -> dict:
     expected_story = story + (story_content,)
     for path, endpoint, _ in expected_story:
         assert svc.app.view_functions[endpoint].__module__ == modules['story'], endpoint
-    for group_expected, module_name in ((solo, modules['solo']), (decks, modules['decks']),
-                                        (coop, modules['coop'])):
+    for group_expected, module_name in ((decks, modules['decks']), (coop, modules['coop'])):
         for path, endpoint, _ in group_expected:
             assert svc.app.view_functions[endpoint].__module__ == module_name, endpoint
     by_endpoint = {rule.endpoint: rule for rule in rules}
@@ -1878,9 +1863,6 @@ def decks_story_coop_http_contract(svc, host) -> dict:
     next_story = by_endpoint['api_story_discoveries_get']
     run_create = by_endpoint['api_story_run_create']
     run_action = by_endpoint['api_story_run_action']
-    admin_set = by_endpoint['admin_set_attr']
-    fancy_list = by_endpoint['api_fancy_decks_list']
-    solo_achievement = by_endpoint['api_solo_local_achievement']
     coop_run = by_endpoint['coop_demo_run_get']
     ordered_code = by_endpoint['api_ordered_decks_code']
     minigame_page = by_endpoint['minigame_hub_page']
@@ -1888,27 +1870,22 @@ def decks_story_coop_http_contract(svc, host) -> dict:
     assert index[id(by_endpoint['api_story_afk_check'])] + 1 == index[id(next_story)]
     assert index[id(run_create)] + 1 == index[id(by_endpoint['api_story_content_get'])]
     assert index[id(by_endpoint['api_story_content_get'])] + 1 == index[id(run_action)]
-    assert index[id(admin_set)] + 1 == index[id(by_endpoint['api_solo_local_runtime'])]
-    assert index[id(solo_achievement)] + 1 == index[id(fancy_list)]
     assert index[id(by_endpoint['api_ordered_decks_code'])] + 1 == index[id(coop_run)]
     assert index[id(by_endpoint['coop_demo_action'])] + 1 == index[id(minigame_page)]
     client, guest = _loopback_client(svc, '127.0.0.3'), {}
     for method, path, expected_status, expected_payload in (
             ('POST', '/api/story/presence', 401, login), ('POST', '/api/story/afk-check', 401, login),
-            ('GET', '/api/story/content', 401, login), ('POST', '/api/solo-local-achievement', 401, login)):
+            ('GET', '/api/story/content', 401, login)):
         response = client.open(path, method=method, base_url=host.URL)
         assert response.status_code == expected_status and response.get_json() == expected_payload, (
             method, path, response.status_code, response.get_json())
         guest[method + ' ' + path] = expected_status
-    response = client.get('/api/solo-local-runtime', base_url=host.URL)
-    assert response.status_code == 200 and response.get_data()[:2] == b'PK', (
-        response.status_code, response.get_data()[:8])
-    assert response.headers.get('Cache-Control') == 'private, max-age=300', response.headers.get('Cache-Control')
-    guest['GET /api/solo-local-runtime'] = 200
-    response = client.post('/api/solo-local-community', base_url=host.URL)
-    assert response.status_code == 200 and response.get_json() == {'mods': [], 'success': True}, (
-        response.status_code, response.get_json())
-    guest['POST /api/solo-local-community'] = 200
+    registered_paths = {rule.rule for rule in rules}
+    for method, path in RETIRED_SOLO_ENDPOINTS:
+        assert path not in registered_paths, path
+        response = client.open(path, method=method, base_url=host.URL)
+        assert response.status_code == 404, (method, path, response.status_code)
+        guest[method + ' ' + path] = 404
     for method, path in (
             ('GET', '/api/fancy-decks'), ('POST', '/api/fancy-decks'), ('POST', '/api/fancy-decks/delete'),
             ('POST', '/api/fancy-decks/code'), ('GET', '/api/ordered-decks'), ('POST', '/api/ordered-decks'),
@@ -1927,13 +1904,11 @@ def decks_story_coop_http_contract(svc, host) -> dict:
         assert response.status_code == 403 and response.get_json() == expected_payload, (
             method, path, response.status_code, response.get_json())
         guest[method + ' ' + path] = 403
-    solo_module = sys.modules[modules['solo']]
-    assert callable(solo_module.install_solo_local_api) and solo_module.SoloLocalHttpPorts
     deck_module = sys.modules[modules['decks']]
     assert callable(deck_module.install_deck_api) and deck_module.DeckHttpPorts
     coop_module = sys.modules[modules['coop']]
     assert callable(coop_module.install_coop_demo_api) and coop_module.CoopDemoHttpPorts
-    return {'rules': len(expected_all), 'story_rules': len(story) + 1, 'solo_rules': len(solo),
+    return {'rules': len(expected_all), 'story_rules': len(story) + 1,
             'deck_rules': len(decks), 'coop_rules': len(coop), 'guest': guest}
 
 
@@ -2148,7 +2123,12 @@ def batch38_runtime_contract(svc, db, tree: Path) -> dict:
     socket_module = sys.modules['gtn.transport.game_action_socket']
     ports = svc._GAME_ACTION_SOCKET_PORTS
     assert isinstance(ports, socket_module.GameActionSocketPorts) and socket_module._PORTS is ports
-    assert ports.__dataclass_params__.frozen and len(ports.__dataclass_fields__) == 54
+    assert ports.__dataclass_params__.frozen and len(ports.__dataclass_fields__) == 59
+    assert ports._is_ordinary_solo_training() is svc._is_ordinary_solo_training
+    assert ports._run_training_prediction() is svc._run_training_prediction
+    assert ports._solo_action_lock_for_sid() is svc._solo_action_lock_for_sid
+    assert ports._solo_action_work_budget() == svc.SOLO_ACTION_WORK_BUDGET
+    assert ports._solo_view_perspective() is svc._solo_view_perspective
     events = ('predict_hand', 'play_card', 'response', 'ally_consent_response', 'resolve_choice',
               'v2_ui_response', 'use_trigger', 'urf_replace_card', 'urf_sell_equipment',
               'end_turn', 'surrender', 'surrender_consent_response')
@@ -2264,13 +2244,11 @@ def batch41_runtime_contract(svc, tree: Path) -> dict:
 
 def batch42_runtime_contract(svc, tree: Path) -> dict:
     card_locale = importlib.import_module('gtn.content.card_i18n')
-    solo_runner = importlib.import_module('solo_local_runner')
     assert Path(card_locale.__file__).resolve() == tree / BATCH42_CARD_LOCALE_SOURCE
     assert not (tree / 'card_i18n.py').exists() and 'card_i18n' not in sys.modules
     bindings = ('apply_card_i18n_defaults', 'card_text', 'event_text')
     for name in bindings:
         assert getattr(svc, name) is getattr(card_locale, name), name
-    assert solo_runner.apply_card_i18n_defaults is card_locale.apply_card_i18n_defaults
     mod_loadout = importlib.import_module('gtn.application.mod_loadout_runtime')
     assert Path(mod_loadout.__file__).resolve() == tree / BATCH42_MOD_LOADOUT_SOURCE
     runtime = svc._mod_loadout_runtime
@@ -2835,18 +2813,11 @@ def worker(tree: Path, enabled: bool) -> None:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(tree / 'tests/compat/host'))
     import compare as host
-    sys.path.insert(0, str(tree / 'tests/compat/packaging'))
-    from package_contract import load_contract, verify_official_inputs
-    sys.path.pop(0)
-    ref = load_contract(namespace_layout=True)
-    verify_official_inputs(tree, ref)
-
     base = Path.cwd().resolve()
     host.configure(base, enabled)
     host.install_audit(base)
     if enabled:
-        os.environ.update(GTN_CASUAL_1V1_LOG_ADAPTER='1', GTN_SOLO_BUNDLE_REUSE_INPUTS='1',
-                          GTN_SOLO_BUNDLE_CACHE_IMPORTS='1')
+        os.environ['GTN_CASUAL_1V1_LOG_ADAPTER'] = '1'
     sys.path.insert(0, str(tree))
     with redirect_stdout(sys.stderr):
         import app as svc
@@ -2878,7 +2849,7 @@ def worker(tree: Path, enabled: bool) -> None:
                      'gtn.rules.atomic_catalog', 'gtn.rules.attack_hit_scaling', 'gtn.rules.battle_log',
                      'gtn.rules.counter_resolution', 'gtn.rules.damage_log', 'gtn.rules.infinite_pool',
                      'gtn.rules.team_projection', 'gtn.rules.turn_start',
-                     'gtn.storage.keybindings', 'gtn.content.worker_bundle', TRAINING_BUNDLE_MODULE, *MATCH_LEAVES.values(),
+                     'gtn.storage.keybindings', *MATCH_LEAVES.values(),
                      *COSMETIC_LEAVES.values(), 'gtn.transport.cosmetics_http',
                      *LEISURE_LEAVES.values(), *FEEDBACK_LEAVES.values(),
                      'gtn.application.feedback', 'gtn.transport.leisure_ticket_http',
@@ -3113,52 +3084,6 @@ def worker(tree: Path, enabled: bool) -> None:
         story_style_response = client.get('/' + BATCH42_WRAP_STYLE, base_url=host.URL)
         assert story_style_response.status_code == 200
         assert hashlib.sha256(story_style_response.get_data()).hexdigest() == BATCH42_WRAP_FIXED
-        training = svc.solo_local_bundle
-        assert training is sys.modules[TRAINING_BUNDLE_MODULE] and training.ROOT == tree
-        assert training.worker_bundle is sys.modules['gtn.content.worker_bundle']
-        assert training.worker_bundle._PACKER_FILES == (TRAINING_BUNDLE_PATH, 'gtn/content/worker_bundle.py')
-        route = '/api/solo-local-runtime'
-        # The inherited manifest ZipInfo uses current wall time. Keep actual
-        # filesystem mtimes and all other clocks; freeze only ZIP generation.
-        zip_clock = SimpleNamespace(time=lambda: 1_700_000_000.0, localtime=zipfile.time.localtime)
-        with patch.object(zipfile, 'time', zip_clock):
-            download = client.get(route, base_url=host.URL)
-            again = client.get(route, base_url=host.URL, headers={'If-None-Match': download.headers.get('ETag', '')})
-        assert download.status_code == 200 and download.mimetype == 'application/zip', download.status_code
-        etag, weak = download.get_etag()
-        assert download.headers['Cache-Control'] == 'private, max-age=300' and etag and not weak
-        assert download.headers['Content-Disposition'] == 'inline; filename=solo-local-runtime.zip'
-        blob = download.get_data()
-        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-            members = [{'name': member.filename, 'bytes': member.file_size, 'compression': member.compress_type,
-                        'sha256': hashlib.sha256(archive.read(member)).hexdigest()} for member in archive.infolist()]
-        host_only = (MODE_SLICES | COSMETIC_SOURCES | LEISURE_FEEDBACK_SOURCES | FEEDBACK_ASSET_SOURCES
-                     | FEEDBACK_SERVICE_SOURCES | CHAT_SPONSOR_SOURCES | LEGACY_SOCIAL_STORY_SOURCES
-                     | SOCIAL_COOP_SOURCES | REPLAY_MATCH_SOURCES | ADMIN_REPLAY_COOP_SOURCES
-                     | ADMIN_CATALOG_R2_SOURCES | RANK_ECONOMY_SOURCES | LEADERBOARD_KEYBINDINGS_SOURCES
-                     | ADMIN_JOBS_PASS_SOURCES | PASS_TITLE_AI_SOURCES | TITLE_STORY_LOCAL_SOURCES
-                     | ADMIN_COMMUNITY_STORY_SOURCES | ADMIN_REPLAY_FRIENDSHIP_SOURCES
-                     | THORN_DEW_STORY_SOURCES | THORN_DEW_STORY_LEAVES.keys() | AI_HOST_LEAVES.keys()
-                     | STORY_BOUNDARY_SOURCES | MOVED_CONTENT_ROOTS | STORY_RULE_ROOTS | STORY_JOURNAL_SOURCES
-                     | BATCH40_RUNTIME_SOURCES | {BATCH41_CHAT_SOURCE, BATCH41_PASS_STYLE,
-                                                   BATCH42_MOD_LOADOUT_SOURCE, BATCH43_PROJECTION_SOURCE,
-                                                   BATCH44_LOADOUT_SOURCE, BATCH45_USER_ROLE_SOURCE,
-                                                   'moderation.py'}
-                     | {BATCH46_CHAT_RECALL_SOURCE, BATCH46_SOCIAL_IDENTITY_SOURCE, BATCH47_CHAT_INPUT_SOURCE}
-                     | {BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE}
-                     | {BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE}
-                     | {MATCH_RECORDS_SOURCE, ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE}
-                     | {'battle_pass.py', 'story_local.py', 'subset_fonts.py', 'solo_local_bundle.py',
-                         TRAINING_BUNDLE_PATH, 'gtn/content/worker_bundle.py',
-                         'gtn/transport/game_action_socket.py', 'gtn/storage/user_accounts.py'})
-        assert host_only.isdisjoint(row['name'] for row in members), 'host-only helpers entered training ZIP'
-        expected = ref['cases']['official']['members']
-        assert len(members) == len(expected), ('real training route inventory count', len(members), len(expected))
-        for position, (actual, frozen) in enumerate(zip(members, expected, strict=True)):
-            assert actual == frozen, ('real training route inventory differs', position, actual, frozen)
-        assert again.status_code == 200 and again.get_data() == blob and again.get_etag() == download.get_etag()
-        memo_entries = len(svc.solo_local_bundle._IMPORT_CACHE._entries)
-        assert memo_entries == (len(ref['dependencies']) if enabled else 0)
         result = {'http': http, 'wire': wire, 'modules': receipt, 'community_routes': len(community),
                   'cosmetic_routes': cosmetics, 'leisure_ticket_routes': leisure_ticket,
                   'public_feedback': public_feedback, 'feedback_pages': feedback_pages,
@@ -3193,12 +3118,7 @@ def worker(tree: Path, enabled: bool) -> None:
                   'title_http': title_http, 'story_boundary': story_boundary, 'retired_story_coop': retired_coop,
                   'story_local_guest': story_boundary['guest']['api_story_local_start'],
                   'minigame_routes': len(minigame), 'minigame_scripts': minigame_scripts,
-                  'banner_sha256': hashlib.sha256(static.get_data()).hexdigest(),
-                  'zip': {'bytes': len(blob), 'members': len(members), 'etag': etag,
-                          'sha256': hashlib.sha256(blob).hexdigest(), 'conditional_status': again.status_code,
-                          'member_digest': hashlib.sha256(''.join(
-                              f"{member['name']}:{member['sha256']}\n" for member in members).encode()).hexdigest()},
-                  'memo_entries': memo_entries}
+                  'banner_sha256': hashlib.sha256(static.get_data()).hexdigest()}
     print(json.dumps(result, sort_keys=True), file=sys.__stdout__, flush=True)
 
 
@@ -3216,8 +3136,7 @@ def smoke(tree: Path, enabled: bool) -> dict:
 
 def offline_smoke(tree: Path) -> dict[str, int]:
     tests = (('gate-scheduler', 'test_local_gates.py', 9),
-             ('blocking-lane', 'blocking-lane/test_blocking_lane.py', 5),
-             ('training-package-contract', 'packaging/test_package_contract.py', 4))
+             ('blocking-lane', 'blocking-lane/test_blocking_lane.py', 5))
     passed = {}
     for name, script, count in tests:
         with tempfile.TemporaryDirectory(prefix='gtn-image-unit-') as temp:
@@ -3251,19 +3170,13 @@ def main() -> None:
         oid = assemble(tree, tracked, new, removed)
         units = offline_smoke(tree)
         off, on = (smoke(tree, enabled) for enabled in (False, True))
-        memo = [off.pop('memo_entries'), on.pop('memo_entries')]
-        assert memo == [0, 31]
-        off_zip, on_zip = off.pop('zip'), on.pop('zip')
-        assert off_zip['bytes'] == on_zip['bytes'] and off_zip['members'] == on_zip['members'], (off_zip, on_zip)
-        assert off_zip['member_digest'] == on_zip['member_digest'], (off_zip, on_zip)
-        assert off_zip['conditional_status'] == on_zip['conditional_status'], (off_zip, on_zip)
         compare_contract(off, on)
-        off['zip'] = off_zip
     assert check_git() == state and checked_names() == (tracked, new, removed), 'real worktree or index changed'
     print(json.dumps({'base': PIN, 'temporary_git_tree': oid, 'modified': len(tracked), 'added': len(new),
                       'removed_root_files': sorted(removed & REMOVED_ROOT),
                       'removed_tool_copies': sorted(removed & RETIRED_ATOM_TOOLS),
-                      'http_cases': len(off['http']), 'wire_cases': sorted(off['wire']), 'zip': off['zip'],
+                      'removed_solo_assets': sorted(removed & RETIRED_SOLO_ASSETS),
+                      'http_cases': len(off['http']), 'wire_cases': sorted(off['wire']),
                       'required_sources': off['modules'], 'banner_sha256': off['banner_sha256'],
                       'community_routes': off['community_routes'], 'minigame_routes': off['minigame_routes'],
                       'minigame_api_routes': off['minigame_api_http']['rules'],
@@ -3308,7 +3221,6 @@ def main() -> None:
                   'decks_story_coop_http_rules': off['decks_story_coop_http']['rules'],
                   'decks_story_coop_http_guest': off['decks_story_coop_http']['guest'],
                   'decks_story_coop_http_story_rules': off['decks_story_coop_http']['story_rules'],
-                  'decks_story_coop_http_solo_rules': off['decks_story_coop_http']['solo_rules'],
                   'decks_story_coop_http_deck_rules': off['decks_story_coop_http']['deck_rules'],
                   'decks_story_coop_http_coop_rules': off['decks_story_coop_http']['coop_rules'],
                   'batch34_slices': off['batch34_slices'],
@@ -3341,7 +3253,7 @@ def main() -> None:
                         'retired_story_coop_http': off['retired_story_coop'],
                       'retired_diagnostics': sorted(RETIRED_DIAGNOSTICS), 'retired_demos': sorted(RETIRED_DEMOS),
                       'minigame_script_sha256': off['minigame_scripts'],
-                      'import_memo_entries_off_on': memo, 'offline_unit_tests': units,
+                      'offline_unit_tests': units,
                       'real_index_staged_paths': 0}, sort_keys=True, indent=2))
 
 

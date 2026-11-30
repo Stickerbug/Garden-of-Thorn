@@ -29,7 +29,6 @@ FINISH_RECOVERY_SOURCES = (
     'gtn/rules/story_engine.py', 'gtn/application/story/story_score.py', 'gtn/rules/story_verify.py',
     'gtn/rules/story_mode.py', 'gtn/transport/story_http.py', 'gtn/storage/story_progress.py',
     'gtn/storage/story_runs.py', 'gtn/application/story/solo_runs.py',
-    'gtn/content/solo_local_bundle.py', 'gtn/content/worker_bundle.py',
     'gtn/content/story/__init__.py', 'gtn/content/story/story_content.py',
     'gtn/content/story/story_content_model.py', 'gtn/content/story/story_character_content.py',
     'gtn/content/story/story_events_12.py',
@@ -86,7 +85,7 @@ FINISH_RECOVERY_SOURCES = (
     'gtn/transport/auth_http.py', 'gtn/storage/card_shop.py',
     'gtn/transport/site_shell_http.py', 'gtn/transport/admin_auth_http.py', 'gtn/storage/titles.py',
     'gtn/transport/content_http.py', 'gtn/transport/admin_ops_http.py', 'gtn/storage/rank_gr.py',
-    'gtn/transport/solo_local_http.py', 'gtn/transport/deck_http.py', 'gtn/transport/coop_demo_http.py',
+    'gtn/transport/deck_http.py', 'gtn/transport/coop_demo_http.py',
     'gtn/transport/chat_socket.py', 'gtn/application/admin_console_aux.py', 'gtn/storage/admin_accounts.py',
     'gtn/rules/damage_types.py', 'gtn/rules/reality_events.py',
     'gtn/infrastructure/runtime_errors.py', 'gtn/infrastructure/runtime_budget.py',
@@ -212,6 +211,7 @@ def gates(args: argparse.Namespace) -> list[Gate]:
         Gate('batch48-runtime-regression', python(audit, prefix + 'regression.py', '--batch48-runtime')),
         Gate('batch49-runtime-regression', python(audit, prefix + 'regression.py', '--batch49-runtime')),
         Gate('batch52-match-records', python(audit, prefix + 'regression.py', '--batch52-match-records')),
+        Gate('solo-server-regression', python(audit, prefix + 'regression.py', '--solo-server')),
         Gate('story-content-scenarios', python(audit, prefix + 'content/compare_content.py',
                                              '--scenario', 'story-solo', '--scenario', 'coop-public', '--scenario', 'coop-engine')),
         Gate('content-oracle', python(audit, prefix + 'content/compare_content.py')),
@@ -254,9 +254,6 @@ def gates(args: argparse.Namespace) -> list[Gate]:
                                      PROXY_CONTRACT)
              if args.with_reconnect else None, '--with-reconnect', 360, dependencies=('proxy-host-aa',)),
         Gate('startup-fixture', python(audit, '-m', 'unittest', 'discover', '-s', prefix + 'startup', '-p', 'test_startup_fixture.py')),
-        Gate('pack-import-unit', python(audit, prefix + 'pack-cache/test_import_cache.py')),
-        Gate('pack-import-wire', python(audit, prefix + 'pack-cache/probe.py', '--namespace-layout',
-                                       '--samples', '2'), timeout=260),
         Gate('release-tree', python(audit, prefix + 'release-tree/check.py'), timeout=420),
         Gate('ui-compare', python(browser, '-m', 'unittest', 'discover', '-s', prefix + 'ui', '-p', 'test_compare.py')
              if browser else None, '--browser-python'),
@@ -283,16 +280,10 @@ def gates(args: argparse.Namespace) -> list[Gate]:
              if browser else None, '--browser-python', 240),
         Gate('startup-browser', python(browser, prefix + 'startup/run.py', '--run', run_id + '-startup', '--experiment', *edge)
              if browser else None, '--browser-python', 600),
-        Gate('training-worker', python(browser, '-I', prefix + 'worker-browser/run.py',
-                                       '--packer-python', audit, '--with-import-cache', '--namespace-layout', *edge)
-             if browser and args.edge else None, '--browser-python and --edge', 480),
         Gate('story-worker', python(browser, '-I', prefix + 'story-worker/run.py', '--server-python', audit, *edge)
              if browser and args.edge else None, '--browser-python and --edge', 480),
         Gate('story-source-pack', python(audit, '-I', prefix + 'story-source-pack/run.py', '--node', str(args.node))
              if args.node else None, '--node (24+)', 260),
-        Gate('training-pack', python(audit, prefix + 'packaging/compare.py', '--namespace-layout',
-                                     '--samples', '1', '--node', str(args.node))
-             if args.node else None, '--node', 480),
         Gate('banner-es5', (str(args.node), '--expose-internals', prefix + 'web-build/check-es5.cjs')
              if args.node else None, '--node'),
         Gate('banner-build', (str(args.node), str(args.pnpm), '--dir', 'web', 'run', 'check')

@@ -116,14 +116,16 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         self.assertTrue(all({'sprout', 'symbiosis'} <= card.flags for card in converted_lights))
         self.assertIn('最多5张攻击牌', engine.OPENING_EVENTS[3]['desc'])
 
-    def test_light_baptism_frontends_only_offer_attack_cards(self):
+    def test_pvp_light_baptism_frontend_only_offers_attack_cards(self):
         root = Path(__file__).resolve().parents[1]
         game_js = (root / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
 
-        self.assertGreaterEqual(
-            game_js.count("return def && def.card_type === 'thorn';"),
-            2,
-        )
+        start = game_js.index('async function showLightConversionChoice()')
+        end = game_js.index('async function showYggdrasilConversionChoice()', start)
+        conversion = game_js[start:end]
+        self.assertIn('subChoice = await showLightConversionChoice();', game_js[:start])
+        self.assertIn("return def && def.card_type === 'thorn';", conversion)
+        self.assertIn('showSetupCardMultiSelect(\n        draftPicks,', conversion)
 
     def test_multi_petal_adds_three_dust_cards(self):
         engine = GameEngine()

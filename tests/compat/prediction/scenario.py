@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 import copy
-import json
 import pickle
 import random
 import unittest
@@ -12,8 +11,7 @@ from unittest.mock import patch
 
 import cards
 from game_engine import GameEngine
-import mod_loader
-import solo_local_runner as solo
+from compat.engine_rules_fixture import load_shipped_rules as load_shipped_rules
 
 
 ACTOR, TARGET = 0, 1
@@ -21,20 +19,7 @@ HEALTH, ELIXIR, MAGIC = 100, 30, 3
 SEED = 410662
 
 
-def load_shipped_rules(stack: ExitStack) -> None:
-    # Restore the shared registries when this test runs inside a larger suite.
-    stack.enter_context(patch.dict(cards.CARD_DEFS))
-    stack.enter_context(patch.dict(vars(solo.initialize)))
-    stack.enter_context(patch.multiple(solo, _MANIFEST={}, _DISABLED_CARD_IDS=set(),
-                                       _DISABLED_MOD_FILES=set(), _DISABLED_MOD_IDS=set()))
-    stack.enter_context(patch.multiple(mod_loader, MODS_DIR=mod_loader.MODS_DIR,
-                                       _MODS_CACHE_SIGNATURE=None, _MODS_CACHE=[]))
-    initialized = json.loads(solo.initialize('{}'))
-    if not initialized['success'] or 'Sand' not in solo.initialize.allowed_card_ids:
-        raise AssertionError(f'built-in Sand was not loaded: {initialized}')
-
-
-def sand_prediction_trace(check: unittest.TestCase) -> dict:
+def sand_prediction_trace(check: unittest.TestCase, rules) -> dict:
     # Sand is 3D x4. Power 8 applies only to its first hit. At armor 3
     # the first hit reaches Nazar at 8 (not at the 11 that would consume it).
     cases = (
@@ -49,15 +34,14 @@ def sand_prediction_trace(check: unittest.TestCase) -> dict:
         cards._next_instance_id = 1
         for label, armor, nazar, expected_hits, expected_nazar in cases:
             with check.subTest(case=label):
-                trace[label] = _play_case(check, armor, nazar, expected_hits, expected_nazar)
+                trace[label] = _play_case(check, rules, armor, nazar, expected_hits, expected_nazar)
     return trace
 
 
-def _play_case(check: unittest.TestCase, armor: int, nazar: int,
+def _play_case(check: unittest.TestCase, rules, armor: int, nazar: int,
                expected_hits: list[int], expected_nazar: int) -> dict:
     engine = GameEngine()
-    solo._apply_loadout(engine, solo.initialize.v2_loadout)
-    engine.allowed_card_ids = set(solo.initialize.allowed_card_ids)
+    rules.apply(engine)
     engine.phase = 'action'
     engine.current_player = ACTOR
     engine.round_num = 2

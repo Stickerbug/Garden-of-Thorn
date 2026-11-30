@@ -8,7 +8,7 @@
 
     GTN-architecture-audit/scratch/runtime/Scripts/python.exe -B -X utf8 GTN-next/tests/compat/release-tree/check.py
 
-从新树以独立进程先跑 9 项门禁调度／指纹检查和 5 项原生线程 WAL 合约（无回环宿主），只准已复核的新包和探针目录进入，生成收据、缓存与原始浏览器样本不入树。宿主测试用另外两个进程检查默认关与四个开关一起开启：从物料实际导入触发 Flask 初始化，用合成 SQLite，检查 HTTP 合同及 Socket.IO polling、升级、直接 WS；静态公告脚本从相同 URL 按物料字节供给，额外验证 14 条社区端点、五条小游戏路由由新模块注册、匿名更新日志缓存头，以及两个 SW 的响应字节、各自 scope 与 no-cache。实际 Mod Studio GET 比完整词表和公网缓存头。第四批另核对房间类和三个迁入属主的实际导入身份；训练下载以第三批 46 成员合同为底，只叠加已审查的战报规则增量，再核对 48 个有序成员、压缩类型、大小和 SHA-256；逐字比较候选两臂 ZIP 和强 ETag，原条件请求返回 200，解析缓存按显式 Python 依赖数断言 0→27。旧批次仍以各自原回执为准。只在夹具内固定 ZIP manifest 的创建时戳，保留真实磁盘 mtime；不改程序的打包或时钟契约。
+从新树以独立进程先跑门禁调度和原生线程 WAL 合约。宿主测试以两个配置独立启动 Flask，使用合成 SQLite 检查 HTTP 和 Socket.IO polling、升级及直接 WebSocket。静态文件从物料按字节供给，保留社区、小游戏、模组、故事和现有业务接口校验。普通训练的旧脚本、打包模块以及三个 HTTP 路由列入退役清单，物料不含旧实现，路由返回 404。训练的真实动作验收由 solo-server-regression 执行。
 
 前几次探针曾暴露 Windows 子进程诊断需显式 UTF-8、严格成员字典必须包含冻结压缩字段、跨进程 ZIP 比较需固定 manifest 创建时戳。另一次运行在公告 OPTIONS 的 `Allow` 读到 `GET, OPTIONS, HEAD` 与 `OPTIONS, HEAD, GET`：同一方法集合由 Werkzeug 集合生成，HTTP 列表顺序无语义。[公共宿主探针](<../../tests/compat/host/compare.py#L94-L117>)现只排序这个字段的 token、保留重复项；OPTIONS 和 405 仍各自断言恰有 GET、HEAD、OPTIONS，其他头和响应体按原有规则比较。这里仅修探针，不忽略方法、成员或放宽字节断言。收据在 [门禁指南](<local-gates.md>)所述的 JSON 里记录 IDs 和门禁结果。
 

@@ -138,8 +138,7 @@ def _worker(root: Path, scenario: str, output: Path) -> None:
     if rule_layout is not None:
         required = ('story_mode',) if scenario == 'coop-engine' else ('story_engine', 'story_mode')
         check_story_rule_origins(rule_layout, required=required)
-    for name in ('app', 'db',
-                 'solo_local_runner', 'mod_loader', 'mod_runtime_v2'):
+    for name in ('app', 'db', 'game_engine', 'solo_local_runner', 'mod_loader', 'mod_runtime_v2'):
         module = sys.modules.get(name)
         if module is not None and not Path(module.__file__).resolve().is_relative_to(root):
             raise RuntimeError(f'{name} 从错误 checkout 加载: {module.__file__}')

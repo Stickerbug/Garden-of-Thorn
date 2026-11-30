@@ -94,10 +94,9 @@ def check_clone(check, live, clone):
             check.assertIs(cb.__func__, getattr(src, attr).__func__, attr)
 
 
-def graph_contract(check, engine_type, mode, cards, solo):
+def graph_contract(check, engine_type, mode, cards, rules):
     live = engine_type()
-    solo._apply_loadout(live, solo.initialize.v2_loadout)
-    live.allowed_card_ids = set(solo.initialize.allowed_card_ids)
+    rules.apply(live)
     card = cards.CardInstance('Basic')
     check.assertIs(card.card_def, cards.CARD_DEFS['Basic'])
     live.players[0].hand = [card]
@@ -188,10 +187,9 @@ def graph_contract(check, engine_type, mode, cards, solo):
     return log_values
 
 
-def predict(check, engine_type, actor, target, cards, solo, *, response=False, hide_pending=False):
+def predict(check, engine_type, actor, target, cards, rules, *, response=False, hide_pending=False):
     live = engine_type()
-    solo._apply_loadout(live, solo.initialize.v2_loadout)
-    live.allowed_card_ids = set(solo.initialize.allowed_card_ids)
+    rules.apply(live)
     live.phase, live.current_player, live.round_num = 'action', actor, 2
     for player in live.players:
         player.health = player.max_health = player.base_max_health = 100
@@ -251,12 +249,11 @@ def worker():
         import game_engine_2v2
         import game_engine_urf
         import mod_loader
-        import solo_local_runner as solo
         from compat.prediction.scenario import load_shipped_rules, sand_prediction_trace
-        for mod in (game_engine, game_engine_2v2, game_engine_urf, cards, solo, mod_loader):
+        for mod in (game_engine, game_engine_2v2, game_engine_urf, cards, mod_loader):
             if Path(mod.__file__).resolve().parent != ORACLE:
                 raise AssertionError(f'unexpected oracle import {mod.__file__}')
-        load_shipped_rules(stack)
+        rules = load_shipped_rules(stack)
         check = unittest.TestCase()
         base, team, urf = game_engine.GameEngine, game_engine_2v2.GameEngine2v2, game_engine_urf.GameEngineInfiniteFire
         incumbent = base.__deepcopy__
@@ -275,19 +272,19 @@ def worker():
             cards._next_instance_id = 100
             random.seed(410662)
             with patch.object(base, '__deepcopy__', observed), patch.object(time, 'time', return_value=1700000000):
-                graphs = {(engine_type.__name__, mode): graph_contract(check, engine_type, mode, cards, solo)
+                graphs = {(engine_type.__name__, mode): graph_contract(check, engine_type, mode, cards, rules)
                           for engine_type, mode in [(base, case) for case in graph_cases] + [(team, 'at-bound'), (urf, 'empty')]}
                 before = calls.copy()
-                sand = sand_prediction_trace(check)
+                sand = sand_prediction_trace(check, rules)
                 calls['sand_clones'] = calls['clones'] - before['clones']
                 check.assertEqual(calls['sand_clones'], 4)  # Includes two real settlement controls.
                 before = calls.copy()
-                old_pending = predict(check, base, 0, 1, cards, solo, hide_pending=True)
+                old_pending = predict(check, base, 0, 1, cards, rules, hide_pending=True)
                 calls['hover_clones'] = calls['clones'] - before['clones']
                 calls['hover_rows'] = calls['source_rows'] - before['source_rows']
                 check.assertEqual(calls['hover_clones'], 1)
                 before = calls.copy()
-                teammate_response = predict(check, team, 0, 2, cards, solo, response=True)
+                teammate_response = predict(check, team, 0, 2, cards, rules, response=True)
                 calls['response_clones'] = calls['clones'] - before['clones']
                 calls['response_rows'] = calls['source_rows'] - before['source_rows']
                 # Each valid counter recursively needs its own no-counter damage context.

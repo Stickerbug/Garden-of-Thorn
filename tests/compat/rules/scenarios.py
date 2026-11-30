@@ -13,8 +13,14 @@ import uuid
 from contextlib import ExitStack
 from dataclasses import fields, is_dataclass
 from functools import wraps
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from engine_rules_fixture import load_shipped_rules, pinned_training_runner
+sys.path.pop(0)
 
 
 SEED = 410662
@@ -58,18 +64,16 @@ def target(player):
 
 
 class Trace:
-    def __init__(self, stack):
+    def __init__(self, stack, *, historical_training=False):
         import cards
         import game_engine as duel
         import game_engine_2v2 as teams
         import game_engine_urf as urf
-        import solo_local_runner as solo
 
         self.cards = cards
         self.duel = duel.GameEngine
         self.teams = teams.GameEngine2v2
         self.urf = urf.GameEngineInfiniteFire
-        self.solo = solo
         self.ms = EPOCH_MS
         self.clock_calls = []
         self.draws = []
@@ -119,11 +123,14 @@ class Trace:
         stack.enter_context(patch.object(random, 'Random', LocalRandom))
         for module in (duel, teams):
             stack.enter_context(patch.object(module, 'time', SimpleNamespace(time=self.wall_time)))
-        stack.enter_context(patch.object(solo, 'uuid', SimpleNamespace(uuid4=self.uuid4)))
+        self.solo = pinned_training_runner() if historical_training else None
+        if self.solo is not None:
+            stack.enter_context(patch.object(self.solo, 'uuid', SimpleNamespace(uuid4=self.uuid4)))
         self.install_event_tap(stack, '_dispatch_card_event', self.card_event)
         self.install_event_tap(stack, '_run_v2_event_hooks', self.v2_event)
         self.install_event_tap(stack, '_trigger_v2_status_events_for_player', self.status_event)
-        self.content = json.loads(solo.initialize('{}'))
+        self.rules = load_shipped_rules(stack)
+        self.content = self.rules.content
         assert self.content['success'] and self.content['card_count'] >= 300, self.content
         self.bootstrap = self.consume()
 
@@ -218,9 +225,7 @@ class Trace:
 
     def new_match(self, cls):
         engine = cls()
-        # Same content materialized for both trees by the shipped local loader.
-        engine.allowed_card_ids = set(self.solo.initialize.allowed_card_ids)
-        self.solo._apply_loadout(engine, self.solo.initialize.v2_loadout)
+        self.rules.apply(engine)
         return engine
 
     def arena(self, cls):
@@ -357,7 +362,7 @@ def run_scenario(name):
     if name not in SCENARIOS:
         raise ValueError('unknown scenario: ' + name)
     with ExitStack() as stack:
-        trace = Trace(stack)
+        trace = Trace(stack, historical_training=name == 'training_dispatch')
         getattr(trace, name)()
         return {'scenario': name, 'seed': SEED, 'content': trace.content,
                 'bootstrap': trace.bootstrap, 'steps': trace.frames}

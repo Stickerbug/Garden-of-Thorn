@@ -1,5 +1,7 @@
 # 训练场运行包：精确输入的解析缓存（S3）
 
+> 以下是第 51 批及以前的普通训练场历史证据。旧 Worker 和下载包已退役。复跑这些专项需使用迁移前的提交。
+
 ## 修改边界
 
 [包入口](<../../gtn/content/solo_local_bundle.py#L13-L51>)与[包组装模块](<../../gtn/content/worker_bundle.py#L21-L71>)保留根目录 Python 静态闭包、排序与 manifest 及 Mod 格式。

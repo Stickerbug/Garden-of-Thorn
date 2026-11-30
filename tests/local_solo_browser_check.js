@@ -1,18 +1,23 @@
-/* 使用 Edge CDP 验证预览交互；不依赖 npm 包，由 validate_preview.py 调用。 */
+/* Verify server-backed training in a real browser against an isolated loopback GTN host. */
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { spawn, spawnSync } = require('child_process');
 
-const ROOT = __dirname;
-const BASE = process.argv[2] || 'http://127.0.0.1:7132';
-const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const SHOTS = path.join(ROOT, 'shots');
-fs.mkdirSync(SHOTS, { recursive: true });
-
-const profile = fs.mkdtempSync(path.join(ROOT, '.edge-check-'));
-const browser = spawn(EDGE, [
+const base = new URL(process.argv[2] || 'http://127.0.0.1:5127');
+if (base.protocol !== 'http:' || base.hostname !== '127.0.0.1') {
+  throw new Error('Training browser test only accepts a local fixture at 127.0.0.1.');
+}
+const browserBinary = process.env.GTN_TEST_BROWSER || (process.platform === 'win32'
+  ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+  : '/usr/bin/chromium');
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gtn-training-browser-'));
+const browser = spawn(browserBinary, [
   '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
-  '--no-default-browser-check', '--remote-debugging-pipe', `--user-data-dir=${profile}`,
+  '--no-default-browser-check', '--disable-background-networking',
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+  '--disable-quic', '--remote-debugging-pipe', `--user-data-dir=${profile}`,
+  ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
   '--window-size=1440,1000', 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true });
 
@@ -22,14 +27,14 @@ let sessionId = '';
 const pending = new Map();
 const eventWaiters = new Set();
 const errors = [];
-const responses = [];
+const requested = new Set();
 let encodedBytes = 0;
 let finishedRequests = 0;
 
 let expectedGeneric404s = 0;
 function expectedNoise(message) {
   const text = String(message || '');
-  // 游客账号接口的预期 401、主动断网的网络错误，以及与本地训练无关的既有皮肤资源。
+  // Account endpoints return 401 for anonymous training; the legacy skin asset is optional.
   if (text.includes('status of 404') && expectedGeneric404s > 0) {
     expectedGeneric404s -= 1;
     return true;
@@ -77,10 +82,13 @@ browser.stdio[4].on('data', chunk => {
       recordError((message.params.args || []).map(arg => arg.value || arg.description || '').join(' '));
     } else if (message.method === 'Log.entryAdded' && message.params?.entry?.level === 'error') {
       recordError(message.params.entry.text);
+    } else if (message.method === 'Network.requestWillBeSent') {
+      requested.add(message.params.request.url);
+    } else if (message.method === 'Network.webSocketCreated') {
+      requested.add(message.params.url);
     } else if (message.method === 'Network.responseReceived') {
       const response = message.params?.response;
       if (response) {
-        responses.push({ url: response.url, status: response.status });
         if (response.status >= 400 && !expectedResponse(response)) recordError(`HTTP ${response.status}: ${response.url}`);
       }
     } else if (message.method === 'Network.loadingFailed' && !message.params?.canceled) {
@@ -137,15 +145,6 @@ async function navigate(url) {
   await loaded;
   await evaluate(`Promise.all([...document.images].map(img => img.complete ? Promise.resolve() : new Promise(resolve => { img.addEventListener('load', resolve, { once: true }); img.addEventListener('error', resolve, { once: true }); }))).then(() => true)`);
 }
-async function screenshot(name, width, minimumHeight) {
-  const height = Math.max(minimumHeight, await evaluate('document.documentElement.scrollHeight'));
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-  const result = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
-  const output = path.join(SHOTS, `${name}.png`);
-  fs.writeFileSync(output, Buffer.from(result.data, 'base64'));
-  console.log(`SCREENSHOT ${name}: ${output} (${fs.statSync(output).size} bytes)`);
-}
-
 async function waitFor(expression, timeoutMs = 45000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -156,6 +155,33 @@ async function waitFor(expression, timeoutMs = 45000) {
   throw new Error(`等待条件超时：${expression}`);
 }
 
+async function count(event, direction = 'in') {
+  return evaluate(`window.__trainingWire.filter(row => row.event === ${JSON.stringify(event)} && row.direction === ${JSON.stringify(direction)}).length`);
+}
+
+async function waitForEvent(event, previous) {
+  await waitFor(`window.__trainingWire.filter(row => row.event === ${JSON.stringify(event)} && row.direction === 'in').length > ${previous}`);
+}
+
+async function socketAction(event, payload = '{}') {
+  await evaluate(`new Promise((resolve, reject) => {
+    socket.timeout(6000).emit(${JSON.stringify(event)}, ${payload}, error => {
+      if (error) reject(error);
+      else resolve();
+    });
+  })`);
+}
+
+async function stateAction(event, payload) {
+  const previous = await count('solo_state');
+  const errorsBefore = await count('server_error') + await count('soft_reject');
+  await socketAction(event, payload);
+  if (await count('solo_state') === previous) {
+    const error = await evaluate(`window.__trainingWire.filter(row => row.event === 'server_error' || row.event === 'soft_reject').slice(${errorsBefore}).at(-1)?.data`);
+    throw new Error(`训练操作 ${event} 未返回新状态: ${JSON.stringify(error)}`);
+  }
+}
+
 async function run() {
   const created = await send('Target.createTarget', { url: 'about:blank' }, false);
   const attached = await send('Target.attachToTarget', { targetId: created.targetId, flatten: true }, false);
@@ -164,92 +190,141 @@ async function run() {
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Network.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-
-  await navigate(`${BASE}/`);
-  await waitFor(`typeof emitSoloStart === 'function' && !!window.GTNSoloLocal`);
-  await evaluate(`connectSocket(getServerAddress(), { handlersOnly: true })`);
-  await waitFor(`GTNSoloLocal.getDiagnostics().registeredEvents.includes('solo_state')`);
+  await send('Network.setBypassServiceWorker', { bypass: true });
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `localStorage.setItem('gtn_seen_intro', '1');`,
+  });
+  await navigate(base.origin + '/');
+  await waitFor(`typeof startSoloTraining === 'function' && typeof io === 'function'`);
   await evaluate(`(() => {
-    window.__serverTrainingEvents = [];
-    window.__soloWorkerMessages = [];
-    if (window.socket) {
-      const originalEmit = socket.emit.bind(socket);
-      socket.emit = (eventName, ...args) => {
-        if (String(eventName).startsWith('solo_') || eventName === 'predict_hand' || eventName === 'request_game_state') {
-          window.__serverTrainingEvents.push(eventName);
-        }
-        return originalEmit(eventName, ...args);
-      };
-    }
+    window.__trainingWire = [];
+    const connect = window.io;
+    const events = new Set(['login', 'login_ok', 'game_phase', 'request_game_state', 'predict_hand', 'play_predictions', 'server_error', 'soft_reject',
+      'draft_state', 'event_select', 'event_reveal', 'mulligan_state']);
+    const record = (direction, event, data) => {
+      if (!events.has(event) && !event.startsWith('solo_')) return;
+      // Do not add the login payload or account data to test diagnostics.
+      window.__trainingWire.push({ direction, event, data: event === 'login' || event === 'login_ok' ? null : data });
+    };
+    window.io = (...args) => {
+      const connection = connect(...args);
+      connection.onAny((name, data) => record('in', name, data));
+      connection.onAnyOutgoing((name, data) => record('out', name, data));
+      return connection;
+    };
+    const deck = Array(15).fill('Basic');
+    localStorage.setItem('gtn_solo_decks', JSON.stringify({ deck0: deck, deck1: deck, event0: 7, sub0: { stale: true } }));
+    $('btn-solo-training').click();
     return true;
   })()`);
+  await waitFor(`activeViewId === 'view-solo' && $('solo-deck-a-count').textContent === '15/50'`);
+  assert(await evaluate(`!$('solo-event-a') && !$('solo-event-b')`), '旧配牌可以读入，训练不显示开局事件选择');
+  assert(await evaluate(`!window.gtnSocket`), '打开配牌页不创建专用下载或连接');
 
-  const started = await evaluate(`Promise.race([
-    window.GTNSoloLocal.dispatch('solo_start', { deck0: Array(15).fill('Basic'), deck1: Array(15).fill('Basic') }),
-    new Promise(resolve => setTimeout(() => resolve({ debugTimeout: true }), 150000)),
-  ])`);
-  if (started?.debugTimeout) {
-    const debug = await evaluate(`({ diagnostics: GTNSoloLocal.getDiagnostics(), workerMessages: window.__soloWorkerMessages, resources: performance.getEntriesByType('resource').filter(item => item.name.includes('/static/vendor/pyodide/') || item.name.includes('/api/solo-local-runtime')).map(item => ({ name: item.name, duration: item.duration })) })`);
-    console.log(`SOLO_DEBUG ${JSON.stringify(debug)}`);
-    console.log(`SOLO_NET_DEBUG ${JSON.stringify(responses.filter(item => item.url.includes('/static/vendor/pyodide/') || item.url.includes('/api/solo-local-runtime')))}`);
-    throw new Error('本地训练场初始化超时');
+  // Delay the normal card refresh to exercise cancelling before the socket send.
+  await evaluate(`(() => {
+    const refresh = refreshCardDefsFromServer;
+    refreshCardDefsFromServer = () => new Promise(resolve => {
+      window.finishTrainingRefresh = () => { refreshCardDefsFromServer = refresh; resolve(); };
+    });
+    $('btn-solo-start').click();
+    $('btn-solo-back').click();
+    window.finishTrainingRefresh();
+    return true;
+  })()`);
+  await waitFor(`activeViewId === 'view-login' && !pendingSoloStart`);
+  assert(await count('solo_start', 'out') === 0, '返回主页会取消尚未发送的开始请求');
+
+  await evaluate(`$('btn-solo-training').click()`);
+  await waitFor(`activeViewId === 'view-solo' && $('solo-deck-a-count').textContent === '15/50'`);
+  await evaluate(`(() => { $('btn-solo-start').click(); $('btn-solo-start').click(); })()`);
+  await waitFor(`activeViewId === 'view-game' && gameState?.solo && gameState.phase === 'action'`);
+  assert(await count('solo_start', 'out') === 1 && await count('login', 'out') === 0, '首页游客只通过 Socket.IO 开始一次训练');
+  assert(await evaluate(`(() => {
+    const data = window.__trainingWire.find(row => row.direction === 'out' && row.event === 'solo_start').data;
+    return data.deck0.length === 15 && data.deck1.length === 15
+      && ['event0', 'event1', 'sub0', 'sub1'].every(key => !(key in data))
+      && gameState.round_num === 1 && !gameState.local_engine && gameState.player_skins.length === 2;
+  })()`), '保留双套牌组，进入服务端首回合');
+  for (const setup of ['draft_state', 'event_select', 'event_reveal', 'mulligan_state']) {
+    assert(await count(setup) === 0, `开局无需 ${setup}`);
   }
-  assert(started?.events?.some(([name]) => name === 'game_phase'), '本地训练场返回开局消息');
-  assert(started?.events?.some(([name, data]) => name === 'solo_state' && data.local_engine), '本地训练场返回本地引擎状态');
-  const initial = await evaluate(`({ phase: gameState?.phase, hand: gameState?.you?.hand?.length, local: gameState?.local_engine, skins: gameState?.player_skins?.length, gameKeys: Object.keys(gameState || {}), diagnostics: GTNSoloLocal.getDiagnostics() })`);
-  console.log(`SOLO_START_STATE ${JSON.stringify(initial)}`);
-  assert(initial.phase === 'action' && initial.hand > 0 && initial.local && initial.skins === 2, `开局状态与皮肤注入正常：${JSON.stringify(initial)}`);
-  assert(initial.diagnostics.active && initial.diagnostics.initialized, 'Worker 初始化完成且处于活动状态');
-  await evaluate(`if (typeof hideModal === 'function') hideModal()`);
-  await screenshot('local-start', 1440, 1000);
 
-  const played = await evaluate(`(() => {
-    const card = gameState.you.hand.find(item => item.def_id === 'Basic') || gameState.you.hand[0];
-    return window.GTNSoloLocal.dispatch('solo_play_card', { card_instance_id: card.instance_id });
-  })()`);
-  assert(!played?.events?.some(([name]) => name === 'server_error'), '出牌在本地完成且没有规则错误');
-  const predicted = await evaluate(`(() => {
-    const card = gameState.you.hand[0];
-    return window.GTNSoloLocal.dispatch('predict_hand', { cards: [{ player_id: 0, instance_id: card.instance_id, target_player_id: 1 }] });
-  })()`);
-  assert(predicted?.events?.some(([name]) => name === 'play_predictions'), '伤害预测在本地返回');
-  const ended = await evaluate(`window.GTNSoloLocal.dispatch('solo_end_turn', {})`);
-  assert(!ended?.events?.some(([name]) => name === 'server_error'), '回合结束在本地完成');
-  assert(!(await evaluate(`window.GTNSoloLocal.dispatch('solo_undo', {})`))?.events?.some(([name]) => name === 'server_error'), '撤销在本地完成');
-  assert(!(await evaluate(`window.GTNSoloLocal.dispatch('solo_redo', {})`))?.events?.some(([name]) => name === 'server_error'), '重做在本地完成');
-  assert(!(await evaluate(`window.GTNSoloLocal.dispatch('solo_set_next_draw', { def_ids: ['Basic'] })`))?.events?.some(([name]) => name === 'server_error'), '设置下次抽牌在本地完成');
+  const firstSeat = await evaluate('gameState.your_id');
+  assert(firstSeat === 0 || firstSeat === 1, '首回合响应包含可用席位');
+  const guestSid = await evaluate('socket.id');
+  await stateAction('solo_play_card', '{ card_instance_id: gameState.you.hand[0].instance_id }');
+  if (await evaluate('!!gameState.pending_response')) {
+    await stateAction('solo_response', '{ card_instance_id: null }');
+  }
+  await stateAction('solo_end_turn');
+  assert(await evaluate(`gameState.your_id !== ${firstSeat}`), '出牌和结束回合由服务端处理，玩家可操控另一席');
 
-  await evaluate(`(() => {
-    if (typeof stopSocialNetworkActivity === 'function') stopSocialNetworkActivity();
-    if (window.socket) socket.disconnect();
-    return true;
-  })()`);
-  await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  const previousPrediction = await count('play_predictions');
+  await socketAction('predict_hand', `{ cards: [{
+    player_id: gameState.your_id, instance_id: gameState.you.hand[0].instance_id, target_player_id: 1 - gameState.your_id
+  }] }`);
+  await waitForEvent('play_predictions', previousPrediction);
+  assert(await evaluate(`(() => {
+    const result = window.__trainingWire.filter(row => row.event === 'play_predictions').at(-1).data;
+    return result.match_key === gameState.match_key && result.solo_revision === gameState.solo_revision
+      && Object.values(result.predictions).some(item => item.ok === true);
+  })()`), '当前席位的手牌获得与当前状态对应的服务端预测');
+  await stateAction('solo_undo');
+  await stateAction('solo_redo');
+  await stateAction('solo_set_next_draw', "{ def_ids: ['Basic'] }");
+  const previousResync = await count('solo_state');
+  await evaluate(`new Promise((resolve, reject) => {
+    const emit = socket.emit;
+    socket.emit = function (event, ...args) {
+      if (event !== 'request_game_state') return emit.call(this, event, ...args);
+      this.emit = emit;
+      this.timeout(6000);
+      return emit.call(this, event, ...args, error => error ? reject(error) : resolve());
+    };
+    requestFullGameState('training_browser_test');
+    if (socket.emit !== emit) {
+      socket.emit = emit;
+      reject(new Error('首次同步请求未发送'));
+    }
+  })`);
+  await waitForEvent('solo_state', previousResync);
+  assert(await count('request_game_state', 'out') > 0, '撤销、重做、抽牌顺序和状态补发使用 Socket.IO');
 
-  const offlinePlayed = await evaluate(`(() => {
-    const card = gameState.you.hand.find(item => item.def_id === 'Basic') || gameState.you.hand[0];
-    return window.GTNSoloLocal.dispatch('solo_play_card', { card_instance_id: card.instance_id });
-  })()`);
-  assert(!offlinePlayed?.events?.some(([name]) => name === 'server_error'), '断网后出牌仍在本地完成');
-  assert(!(await evaluate(`window.GTNSoloLocal.dispatch('solo_end_turn', {})`))?.events?.some(([name]) => name === 'server_error'), '断网后回合结算仍在本地完成');
-  assert(!(await evaluate(`window.GTNSoloLocal.dispatch('solo_undo', {})`))?.events?.some(([name]) => name === 'server_error'), '断网后撤销仍可用');
-  assert(!(await evaluate(`window.GTNSoloLocal.dispatch('solo_redo', {})`))?.events?.some(([name]) => name === 'server_error'), '断网后重做仍可用');
-  assert(!(await evaluate(`window.GTNSoloLocal.dispatch('request_game_state', {})`))?.events?.some(([name]) => name === 'server_error'), '断网后本地全量状态同步仍可用');
-  const offlinePredicted = await evaluate(`(() => {
-    const card = gameState.you.hand[0];
-    return window.GTNSoloLocal.dispatch('predict_hand', { cards: [{ player_id: 0, instance_id: card.instance_id, target_player_id: 1 }] });
-  })()`);
-  assert(offlinePredicted?.events?.some(([name]) => name === 'play_predictions'), '断网后伤害预测仍可用');
-  await screenshot('local-offline', 1440, 1000);
+  await socketAction('solo_pause');
+  await waitFor(`activeViewId === 'view-solo' && !soloMode`);
+  assert(await count('solo_paused') === 1, '暂停回到配牌页');
+  await evaluate(`$('btn-solo-start').click()`);
+  await waitFor(`activeViewId === 'view-game' && gameState?.solo`);
+  assert(await evaluate('socket.id') === guestSid, '再次开始训练复用当前连接');
+  await socketAction('solo_pause');
+  await waitFor(`activeViewId === 'view-solo' && !soloMode`);
 
-  const paused = await evaluate(`window.GTNSoloLocal.dispatch('solo_pause', {})`);
-  assert(paused?.events?.some(([name]) => name === 'solo_paused'), '断网后可暂停并退出本地训练');
-  const serverEvents = await evaluate(`window.__serverTrainingEvents`);
-  assert(serverEvents.length === 0, `没有任何训练场操作发往服务器：${JSON.stringify(serverEvents)}`);
-  const performance = await evaluate(`({ resources: performance.getEntriesByType('resource').length, loadMs: Math.round(performance.getEntriesByType('navigation')[0]?.duration || 0) })`);
-  console.log(`METRICS ${JSON.stringify({ ...performance, finishedRequests, encodedBytes, httpResponses: responses.length })}`);
-  assert(errors.length === 0, `浏览器控制台无错误且没有资源 404${errors.length ? '：' + errors.join(' | ') : ''}`);
+  await evaluate(`(async () => {
+    const username = 'Train' + Date.now().toString(36);
+    const password = 'FixtureTraining9!';
+    const data = await authRequest('/api/auth/register', { username, password, password_confirm: password });
+    currentAccount = data.user;
+    $('btn-solo-start').click();
+  })()`);
+  await waitFor(`activeViewId === 'view-game' && gameState?.solo && !!currentAccount`);
+  assert(await evaluate(`(() => {
+    const login = window.__trainingWire.findIndex(row => row.event === 'login_ok' && row.direction === 'in');
+    const starts = window.__trainingWire.filter(row => row.event === 'solo_start' && row.direction === 'out');
+    return starts.length === 3 && login >= 0 && window.__trainingWire.indexOf(starts[2]) > login;
+  })()`), '账号训练等身份就绪后再开始');
+  assert(await evaluate('socket.id') !== guestSid, '登录后使用取得最新会话的连接');
+  await evaluate('void socket.disconnect()');
+  await waitFor(`activeViewId === 'view-solo' && !pendingSoloStart && !soloMode`);
+  assert(await count('solo_start', 'out') === 3 && await evaluate(`$('solo-deck-a-count').textContent === '15/50'`),
+    '训练断开后返回配牌页，保留牌组且不自动另开一局');
+
+  assert(await count('server_error') === 0, '浏览器训练请求均收到服务端的正常结果');
+  assert([...requested].some(url => url.startsWith('ws://') && url.includes('/socket.io/')), '检测到真实的 Socket.IO WebSocket');
+  assert([...requested].every(url => !/\/(?:api\/solo-local-|static\/js\/solo-local|static\/vendor\/pyodide\/)/.test(url)),
+    '训练入口与操作没有请求旧训练包、训练 Worker 或 Pyodide');
+  console.log(`METRICS ${JSON.stringify({ finishedRequests, encodedBytes })}`);
+  assert(errors.length === 0, `浏览器控制台无意外错误${errors.length ? ': ' + errors.join(' | ') : ''}`);
 }
 
 function browserProcessAlive() {
@@ -279,10 +354,14 @@ run().catch(error => {
     }
   } catch (_) {}
   if (!await waitForBrowserExit(2500)) {
-    spawnSync('taskkill', ['/PID', String(browser.pid), '/T', '/F'], { stdio: 'ignore' });
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/PID', String(browser.pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      browser.kill('SIGKILL');
+    }
   }
   const stopped = await waitForBrowserExit(5000);
   try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 }); } catch (_) {}
-  console.log(`Edge stopped: ${stopped}`);
+  console.log(`Browser stopped: ${stopped}`);
   if (!stopped) process.exitCode = 1;
 });

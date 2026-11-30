@@ -4133,7 +4133,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return False, f'player_not_ready:{player_id}', details
         return True, '', details
 
-    def start_game(self, *, skip_pregame_validation: bool = False, mulligan: bool = True):
+    def start_game(
+        self, *, skip_pregame_validation: bool = False, mulligan: bool = True,
+        training_decks: Optional[Tuple[List[CardInstance], List[CardInstance]]] = None,
+    ):
         self.mulligan_enabled = bool(mulligan)
         if self._game_start_applied:
             return False
@@ -4145,21 +4148,23 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._game_start_applied = True
         self._clear_turn_card_tracking()
         self.phase = 'playing'
-        force_first = []
-        for i in range(2):
-            if self.opening_event_picks[i] == 7:
-                force_first.append(i)
-        # 先手压制：尽可能生效——只要有人选择，就从选择者中随机一人拿先手
-        # （双选时也生效，不再互相抵消）。
-        if force_first:
-            self.first_player = random.choice(force_first)
+        if training_decks is not None:
+            # Training uses the player's ordered decks and skips opening choices.
+            self.opening_event_picks = [None, None]
+            self.opening_event_sub_choices = [None, None]
+            self.first_player = 0
         else:
-            self.first_player = random.randint(0, 1)
+            force_first = [i for i in range(2) if self.opening_event_picks[i] == 7]
+            # 先手压制：双选时也生效，从选择者中随机一人拿先手。
+            self.first_player = random.choice(force_first) if force_first else random.randint(0, 1)
         self.current_player = self.first_player
         for i in range(2):
             ps = self.players[i]
             ps.is_first_player = (i == self.first_player)
-            ps.deck = create_deck_from_draft(self.draft_picks[i], self.allowed_card_ids)
+            if training_decks is not None:
+                ps.deck = list(training_decks[i])
+            else:
+                ps.deck = create_deck_from_draft(self.draft_picks[i], self.allowed_card_ids)
             if getattr(self, '_ordered_all_exile', False):
                 for ordered_card in ps.deck:
                     ordered_card.instance_flags.add('exile')
@@ -4203,7 +4208,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                 self._reset_achievement_match_stats(i)
         # Built-in setup effects are applied before the opening draw. This lets
         # deck conversions such as Light trigger normal draw-time rules.
-        self._apply_builtin_opening_events_before_initial_draw()
+        if training_decks is None:
+            self._apply_builtin_opening_events_before_initial_draw()
         # 2026-10-27 改版：初始能量归零；第1回合的抽牌阶段在开局结算——
         # 先手抽 DRAW_PER_TURN、后手抽 DRAW_PER_TURN+2（不触发任何抽取效果），
         # 调度阶段紧随其后（见下方 mulligan 分支），第1回合的回复在各自回合
@@ -4222,7 +4228,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._draw_opening_swap_cards(i, hand_size)
         # Keep v2/custom opening events deferred for now because some may
         # intentionally operate on the opening hand.
-        self._apply_deferred_opening_events_after_initial_draw()
+        if training_decks is None:
+            self._apply_deferred_opening_events_after_initial_draw()
         # 操纵现实：开局终置（事件19双方+10灼烧；事件6泰坦倍率初始化）。
         self.reality_game_start_setup()
         if self.mulligan_enabled:

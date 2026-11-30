@@ -120,7 +120,6 @@ from gtn.minigames import leisure_ticket, leisure_ticket_settlement
 from gtn.storage.cosmetics import card_skins
 from gtn.application import battle_pass
 from gtn.storage.cosmetics import player_skins, eye_styles, mouth_styles
-from gtn.content import solo_local_bundle
 from gtn.storage.cosmetics import backgrounds
 from gtn.application.story import story_local
 from gtn.application.feedback import feedback_attachments
@@ -464,7 +463,9 @@ from gtn.transport.feedback_pages_http import (
     install_feedback_issue_page,
     install_feedback_pages,
 )
-from gtn.transport.game_action_socket import GameActionSocketPorts, install_game_action_socket
+from gtn.transport.game_action_socket import (
+    GameActionSocketPorts, combat_action_precheck, install_game_action_socket,
+)
 from gtn.transport.keybindings_http import KeybindingsHttpPorts, install_keybindings_api
 from gtn.transport.leaderboard_http import LeaderboardHttpPorts, install_leaderboard_api
 from gtn.transport.legacy_feedback_http import LegacyFeedbackPorts, install_legacy_feedback_api
@@ -495,7 +496,6 @@ from gtn.transport.site_shell_http import (
     install_version_api,
 )
 from gtn.transport.social_http import SocialDmPorts, SocialPorts, install_social_api, install_social_dm_api
-from gtn.transport.solo_local_http import SoloLocalHttpPorts, install_solo_local_api
 from gtn.transport.story_http import (
     StoryContentHttpPorts,
     StoryHistoryHttpPorts,
@@ -1624,6 +1624,7 @@ SOLO_LOG_LIMIT = max(200, _env_int('GTN_SOLO_LOG_LIMIT', 1200))
 SOLO_ACTION_SAMPLES = deque(maxlen=500)
 _SOLO_ACTION_LOCKS = {}
 _SOLO_ACTION_CAPACITY = _NATIVE_THREADING.BoundedSemaphore(SOLO_MAX_CONCURRENT_ACTIONS)
+_SOLO_PREDICTION_CAPACITY = _NATIVE_THREADING.BoundedSemaphore(1)
 _SOLO_ACTION_INFLIGHT_LOCK = threading.Lock()
 _SOLO_ACTION_INFLIGHT = {'training': 0}
 _PHELREN_ACTION_STATE_LOCK = _NATIVE_THREADING.Lock()
@@ -1737,6 +1738,32 @@ def run_off_event_loop(fn, *args, **kwargs):
     if execute is None:
         return fn(*args, **kwargs)
     return execute(fn, *args, **kwargs)
+
+
+def _run_training_prediction(prepare):
+    if eventlet is not None:
+        from eventlet import tpool
+        # Startup can yield before submission. Reserve capacity only afterwards.
+        tpool.setup()
+    if not _SOLO_PREDICTION_CAPACITY.acquire(blocking=False):
+        return None
+    work = None
+    try:
+        work = prepare()
+    finally:
+        if work is None:
+            _SOLO_PREDICTION_CAPACITY.release()
+    if work is None:
+        return None
+
+    def evaluate():
+        try:
+            return work()
+        finally:
+            # A disconnected caller may stop waiting before native work ends.
+            _SOLO_PREDICTION_CAPACITY.release()
+
+    return run_off_event_loop(evaluate)
 
 
 def build_match_achievement_flags(room, player_user_ids, winner_player_indices):
@@ -10008,11 +10035,35 @@ def on_request_pregame_state(data=None):
 @measure_socket_action('request_game_state')
 def on_request_game_state(data=None):
     sid = request.sid
-    data = socket_guard('request_game_state', data, require_player=True, allow_empty=True)
+    with _lock:
+        has_training_session = _is_ordinary_solo_training(sid)
+    data = socket_guard(
+        'request_game_state', data, require_player=not has_training_session, allow_empty=True,
+    )
     if data is None:
         return
     if sid in ai_test_sessions and sid in solo_sessions:
         send_solo_state_with_pending(sid, force_full_log=True)
+        return
+    if has_training_session:
+        action_lock = _try_acquire_solo_action(sid, 'request_game_state')
+        if action_lock is None:
+            return
+        try:
+            with _lock:
+                engine = solo_sessions.get(sid)
+            if engine is None:
+                return
+            response_payload = None
+            if getattr(engine, 'pending_response', None):
+                ok, response_payload = _solo_safe_cpu_call(
+                    sid, 'request_game_state', lambda: _build_solo_pending_response_payload(engine),
+                )
+                if not ok:
+                    return
+            send_solo_state_with_pending(sid, response_payload=response_payload, force_full_log=True)
+        finally:
+            action_lock.release()
         return
     room = None
     pidx = -1
@@ -10212,13 +10263,18 @@ def _reset_player_for_solo(ps, deck_entries, is_first):
     ps.is_first_player = is_first
 
 
-def create_solo_engine(deck0, deck1, event0=None, event1=None, sub0=None, sub1=None, player_names=None, start_label='单人训练场开始', loadout=None):
+def _new_solo_engine(loadout=None, player_names=None):
     engine = GameEngine()
     engine.available_builtin_setup_card_ids = apply_runtime_content_filter(BUILTIN_SETUP_CARD_IDS, 'solo')
     if loadout is not None:
         apply_v2_loadout_to_engine(engine, loadout, 'solo')
         engine.allowed_card_ids = set(loadout.get('allowed_card_ids') or []) or None
     engine.player_names = list(player_names) if player_names else ['Player A', 'Player B']
+    return engine
+
+
+def create_solo_engine(deck0, deck1, event0=None, event1=None, sub0=None, sub1=None, player_names=None, start_label='单人训练场开始', loadout=None):
+    engine = _new_solo_engine(loadout=loadout, player_names=player_names)
     engine.phase = 'playing'
     force_first = [idx for idx, event_id in enumerate((event0, event1)) if str(event_id) == '7']
     engine.first_player = force_first[0] if len(force_first) == 1 else 0
@@ -10290,6 +10346,10 @@ def _solo_history_enabled(sid):
     return sid not in tutorial_sessions and sid not in ai_test_sessions
 
 
+def _is_ordinary_solo_training(sid):
+    return sid in solo_sessions and _solo_history_enabled(sid)
+
+
 _SOLO_SNAPSHOT_MAGIC = b'GTNS1\0'
 _SOLO_SNAPSHOT_SHARED_ATTRS = GameEngine.DEEPCOPY_SHARED_ATTRS
 _SOLO_SNAPSHOT_DETACHED_ATTRS = (
@@ -10299,10 +10359,10 @@ _SOLO_SNAPSHOT_DETACHED_ATTRS = (
 )
 
 
-def _solo_action_lock_for_sid(sid):
+def _solo_action_lock_for_sid(sid, *, create=True):
     with _lock:
         lock = _SOLO_ACTION_LOCKS.get(sid)
-        if lock is None:
+        if lock is None and create:
             lock = threading.Lock()
             _SOLO_ACTION_LOCKS[sid] = lock
         return lock
@@ -10393,6 +10453,12 @@ def _begin_solo_engine_action(sid, event_name):
         lock.release()
         socketio.emit('server_error', {'message': '训练场尚未开始'}, room=sid)
         return None, None
+    if _is_ordinary_solo_training(sid) and event_name in ('solo_play_card', 'solo_use_trigger', 'solo_end_turn'):
+        rejection = combat_action_precheck(engine, engine.current_player, event_name=event_name.removeprefix('solo_'))
+        if rejection:
+            lock.release()
+            soft_reject(sid, event_name, rejection)
+            return None, None
     human_player = _ai_test_human_player(sid)
     if human_player is not None and _solo_decision_player(engine, human_player) != human_player:
         lock.release()
@@ -11491,6 +11557,7 @@ def _solo_restore_snapshot(engine, snapshot):
         return False
     undo_stack = getattr(engine, '_solo_undo_stack', deque(maxlen=SOLO_HISTORY_LIMIT))
     redo_stack = getattr(engine, '_solo_redo_stack', deque(maxlen=SOLO_HISTORY_LIMIT))
+    training_revision = getattr(engine, '_solo_training_revision', None)
     shared = {
         attr: getattr(engine, attr)
         for attr in _SOLO_SNAPSHOT_SHARED_ATTRS
@@ -11510,6 +11577,8 @@ def _solo_restore_snapshot(engine, snapshot):
         restored = copy.deepcopy(snapshot, memo)
     engine.__dict__.clear()
     engine.__dict__.update(restored.__dict__)
+    if training_revision is not None:
+        engine._solo_training_revision = training_revision + 1
     engine._solo_undo_stack = undo_stack
     engine._solo_redo_stack = redo_stack
     try:
@@ -11553,8 +11622,12 @@ def _solo_mutate_engine(sid, engine, fn, *, record_history=True):
     history_snapshot = _solo_capture_undo_snapshot(sid, engine) if record_history else None
     rollback_snapshot = history_snapshot if history_snapshot is not None else _solo_engine_snapshot(engine)
     engine._begin_action_work_budget(SOLO_ACTION_WORK_BUDGET)
+    if hasattr(engine, '_solo_training_revision'):
+        engine._solo_training_revision += 1
     try:
         result = fn()
+        if _is_ordinary_solo_training(sid):
+            _settle_training_automatic_responses(engine)
         if isinstance(result, dict) and getattr(engine, 'pending_response', None):
             result['_solo_response_request_payload'] = _build_solo_pending_response_payload(engine)
         log = getattr(engine, 'log', None)
@@ -11587,7 +11660,7 @@ def _solo_emit_pending_after_state(sid, engine, response_payload=None):
     pending = getattr(engine, 'pending_response', None)
     if pending:
         # GB-400：蓄势待发（导弹）在单人对局同样立即自动结算——不弹响应窗。
-        if _fire_stand_ready_counters_for_engine(engine, mode='1v1', room_id=None):
+        if not _is_ordinary_solo_training(sid) and _fire_stand_ready_counters_for_engine(engine):
             send_solo_state(sid)
             _solo_emit_pending_after_state(sid, solo_sessions.get(sid))
             return
@@ -11750,6 +11823,15 @@ def _solo_response_view_perspective(sid, responder_perspective):
     return responder_perspective
 
 
+def _solo_view_perspective(sid, engine):
+    if sid in tutorial_sessions:
+        return 0
+    human_player = _ai_test_human_player(sid)
+    if human_player is not None:
+        return human_player
+    return _solo_decision_player(engine, default=0)
+
+
 def _ai_test_pending_is_human(sid, engine):
     human_player = _ai_test_human_player(sid)
     return human_player is None or _solo_decision_player(engine) == human_player
@@ -11807,12 +11889,7 @@ def send_solo_state(sid, perspective=None, *, broadcast_spectators=True, force_f
     if ai_meta and engine.game_over:
         _maybe_finish_ai_test_session(sid, engine)
     if perspective is None:
-        if is_tutorial:
-            perspective = 0
-        elif ai_meta:
-            perspective = int(ai_meta.get('human_player_id', 0))
-        else:
-            perspective = engine.current_player if not engine.game_over else 0
+        perspective = _solo_view_perspective(sid, engine)
     state = engine.get_public_state(perspective)
     log_offset = max(0, int(getattr(engine, '_solo_log_offset', 0) or 0))
     state['log_start'] = log_offset
@@ -11833,6 +11910,9 @@ def send_solo_state(sid, perspective=None, *, broadcast_spectators=True, force_f
             except Exception:
                 engine_tag = f"solo:{id(engine)}"
         state['match_key'] = engine_tag
+        training_revision = getattr(engine, '_solo_training_revision', None)
+        if training_revision is not None:
+            state['solo_revision'] = training_revision
     ai_room = _ai_test_replay_room(sid) if ai_meta else None
     if is_tutorial:
         state['your_name'] = '你'
@@ -12309,9 +12389,16 @@ def _fire_stand_ready_counters_for_engine(engine, mode='1v1', room_id=None):
                     if isinstance(result, dict) and result.get('success'):
                         return True
                     return False
+    except ActionWorkBudgetExceeded:
+        raise
     except Exception as exc:
         admin_event('error', f'stand_ready_autofire_failed room={room_id or "?"}: {exc}', room_id=room_id)
     return False
+
+
+def _settle_training_automatic_responses(engine):
+    while _fire_stand_ready_counters_for_engine(engine):
+        engine._consume_action_work(250)
 
 
 def _fire_stand_ready_counters_now(room):
@@ -18318,22 +18405,6 @@ def on_ai_1v1_mark_decision(data=None):
         emit('server_error', {'message': f'标记失败：{exc}'})
 
 
-# Keep host dependencies late-bound so request-time configuration and patches are honored.
-_solo_local_http_ports = SoloLocalHttpPorts(
-    SOLO_STATUS_ACHIEVEMENT_REQUIRED_TYPES=lambda: SOLO_STATUS_ACHIEVEMENT_REQUIRED_TYPES,
-    admin_event=lambda *args, **kwargs: admin_event(*args, **kwargs),
-    format_achievement_unlocked_items=lambda *args, **kwargs: _format_achievement_unlocked_items(*args, **kwargs),
-    lock=lambda: _lock,
-    players=lambda: players,
-    process_live_achievement_flags=lambda *args, **kwargs: process_live_achievement_flags(*args, **kwargs),
-    require_account_json=lambda *args, **kwargs: _require_account_json(*args, **kwargs),
-    resolve_community_loadout=lambda *args, **kwargs: resolve_community_loadout(*args, **kwargs),
-    runtime_disabled_content=lambda *args, **kwargs: runtime_disabled_content(*args, **kwargs),
-    socketio=lambda: socketio,
-    solo_local_bundle=lambda: solo_local_bundle,
-)
-install_solo_local_api(app, ports=_solo_local_http_ports)
-
 @socketio.on('solo_start')
 def on_solo_start(data):
     sid = request.sid
@@ -18345,22 +18416,6 @@ def on_solo_start(data):
     try:
         deck0 = validate_solo_deck_entries(data.get('deck0', []), name='deck0')
         deck1 = validate_solo_deck_entries(data.get('deck1', []), name='deck1')
-        def _solo_event_id(value, name):
-            if value is None or value == '':
-                return None
-            text = validate_str(
-                value,
-                min_len=1,
-                max_len=80,
-                pattern=r'[A-Za-z0-9_.:\-/]+',
-                name=name,
-            )
-            return int(text) if text.isdigit() else text
-
-        event0 = _solo_event_id(data.get('event0'), 'event0')
-        event1 = _solo_event_id(data.get('event1'), 'event1')
-        sub0 = validate_choice_payload(data.get('sub0'))
-        sub1 = validate_choice_payload(data.get('sub1'))
     except ValueError as exc:
         _security_illegal(sid, 'solo_start', str(exc))
         emit('server_error', {'message': '训练场牌组必须各为0-50张'})
@@ -18396,15 +18451,24 @@ def on_solo_start(data):
 
             if any(not _valid_entry(entry) for entry in deck0 + deck1):
                 return {'error': '训练场牌组中包含当前不可用的卡牌'}
-            engine = create_solo_engine(
-                deck0,
-                deck1,
-                event0,
-                event1,
-                sub0,
-                sub1,
-                loadout=loadout,
+            engine = _new_solo_engine(loadout=loadout)
+            training_decks = (
+                [_build_solo_card(entry) for entry in deck0],
+                [_build_solo_card(entry) for entry in deck1],
             )
+            engine._begin_action_work_budget(SOLO_ACTION_WORK_BUDGET)
+            try:
+                started = engine.start_game(
+                    skip_pregame_validation=True, mulligan=False, training_decks=training_decks,
+                )
+                if started:
+                    _settle_training_automatic_responses(engine)
+            finally:
+                engine._end_action_work_budget()
+            if not started:
+                return {'error': '训练场创建失败'}
+            engine._solo_training_revision = 0
+            init_solo_history(engine)
             return {
                 'engine': engine,
                 'allowed_card_ids': allowed_card_ids,
@@ -18427,6 +18491,18 @@ def on_solo_start(data):
             return
         old_ai_meta = None
         with _lock:
+            if (
+                _SOLO_ACTION_LOCKS.get(sid) is not action_lock
+                or not socketio.server.manager.is_connected(sid, '/')
+            ):
+                return
+            player = players.get(sid)
+            if player and (
+                player.get('spectating_room') is not None
+                or (player.get('room_id') is not None and sid not in ai_test_sessions)
+            ):
+                emit('server_error', {'message': '请先离开当前对局再开始训练'})
+                return
             clear_pending_match_invites_for_sids_locked([sid])
             tutorial_sessions.discard(sid)
             old_ai_meta = ai_test_sessions.pop(sid, None)
@@ -18442,7 +18518,7 @@ def on_solo_start(data):
                 {'reason': 'replaced_by_solo'},
             )
         socketio.emit('game_phase', {'phase': 'playing', 'solo': True}, room=sid)
-        send_solo_state(sid)
+        send_solo_state_with_pending(sid)
     finally:
         action_lock.release()
 
@@ -18628,6 +18704,14 @@ def on_solo_play_card(data):
             send_solo_state(sid)
             return
         result, undo_snapshot = outcome
+        if _is_ordinary_solo_training(sid):
+            if any(result.get(key) for key in ('success', 'needs_response', 'needs_choice', 'needs_v2_ui')):
+                _solo_commit_undo_snapshot(engine, undo_snapshot)
+                send_solo_state_with_pending(sid, response_payload=result.get('_solo_response_request_payload'))
+            else:
+                emit('server_error', {'message': result.get('error', 'Operation failed')})
+                send_solo_state(sid)
+            return
         if result.get('needs_response'):
             _solo_commit_undo_snapshot(engine, undo_snapshot)
             if result.get('_tutorial_auto_responded'):
@@ -18725,6 +18809,9 @@ def on_solo_response(data):
         response_result, undo_snapshot = outcome
         if had_pending_response:
             _solo_commit_undo_snapshot(engine, undo_snapshot)
+        if _is_ordinary_solo_training(sid):
+            send_solo_state_with_pending(sid, response_payload=response_result.get('_solo_response_request_payload'))
+            return
         pending = getattr(engine, 'pending_response', None)
         if pending:
             pending_player = int(pending.get('player_id', engine.current_player))
@@ -18794,6 +18881,12 @@ def on_solo_resolve_choice(data):
             send_solo_state(sid)
             return
         result, undo_snapshot = outcome
+        if _is_ordinary_solo_training(sid):
+            _solo_commit_undo_snapshot(engine, undo_snapshot)
+            if result.get('error'):
+                emit('server_error', {'message': result['error']})
+            send_solo_state_with_pending(sid, response_payload=result.get('_solo_response_request_payload'))
+            return
         if result.get('needs_response'):
             _solo_commit_undo_snapshot(engine, undo_snapshot)
             if result.get('_tutorial_auto_responded'):
@@ -19031,6 +19124,8 @@ def on_solo_set_next_draw(data):
         result, undo_snapshot = outcome
         if not result.get('success'):
             emit('server_error', {'message': result.get('error', '设置失败')})
+            if _is_ordinary_solo_training(sid):
+                send_solo_state_with_pending(sid, response_payload=result.get('_solo_response_request_payload'))
             return
         _solo_commit_undo_snapshot(engine, undo_snapshot)
         send_solo_state(sid)
@@ -19169,14 +19264,19 @@ _GAME_ACTION_SOCKET_PORTS = GameActionSocketPorts(
     _clear_room_action_timer=lambda: _clear_room_action_timer,
     _emit_ai_test_phase=lambda: _emit_ai_test_phase,
     _force_abandon_ai_test_session=lambda: _force_abandon_ai_test_session,
+    _is_ordinary_solo_training=lambda: _is_ordinary_solo_training,
     _lock=lambda: _lock,
     _pending_player_id=lambda: _pending_player_id,
     _pending_response_responder_ids=lambda: _pending_response_responder_ids,
     _phelren_native_completion_pending=lambda: _phelren_native_completion_pending,
     _record_ai_test_replay_action=lambda: _record_ai_test_replay_action,
     _response_window_hold_seconds=lambda: _response_window_hold_seconds,
+    _run_training_prediction=lambda: _run_training_prediction,
     _schedule_v2_ui_timeout=lambda: _schedule_v2_ui_timeout,
     _security_illegal=lambda: _security_illegal,
+    _solo_action_lock_for_sid=lambda: _solo_action_lock_for_sid,
+    _solo_action_work_budget=lambda: SOLO_ACTION_WORK_BUDGET,
+    _solo_view_perspective=lambda: _solo_view_perspective,
     _stamp_pending_interactions=lambda: _stamp_pending_interactions,
     _sync_room_action_timer_after_state_change=lambda: _sync_room_action_timer_after_state_change,
     _try_acquire_room_action=lambda: _try_acquire_room_action,

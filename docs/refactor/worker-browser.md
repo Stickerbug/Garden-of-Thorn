@@ -1,5 +1,7 @@
 # S3｜训练 Worker 实浏览器动作与打包差分
 
+> 以下是第 51 批及以前的普通训练场历史证据。旧 Worker 和下载包已退役。复跑这些专项需使用迁移前的提交。
+
 ## 边界与运行方法
 
 本切片只新增验证夹具与文档，不改应用、Worker、引擎、打包器或 Mod，不启用部署开关。固定 oracle 为相邻的 `GTN-audit-source`，提交 `0e233ac09f5f1802488981a897b0900b59b7fc7d`。默认三路是 **oracle 旧打包器、候选默认、候选 `GTN_SOLO_BUNDLE_REUSE_INPUTS=1`**；每路新起一个 CPython 打包子进程、一个临时 profile 的真正 headless Edge 和一个独立的训练页/模块 Worker。

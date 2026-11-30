@@ -976,9 +976,9 @@ const I18N = {
         settings_audio_enabled: 'Enable audio', settings_volume_master: 'Master volume', settings_volume_music: 'Music', settings_volume_menu_music: 'Home/Lobby music', settings_volume_battle_music: 'Battle music', settings_volume_ui: 'Buttons', settings_volume_sfx: 'Effects', settings_audio_test: 'Test sound', settings_audio_hint: 'Music starts after your first click or key press.',
         no_games: 'No ongoing games', back_to_home: 'Back to Home', back_to_lobby: 'Back to Lobby', settings_btn: 'Settings', settings_server: 'Server', settings_server_addr: 'Address', not_your_turn: 'Not your turn',
         counter_insufficient: 'Tip: counter cards are not affordable', default_status: 'Garden of Thorn', game_loading: 'Loading...', server_no_response: 'Server is not responding. Check the connection or refresh.',
-    spectator_prefix: 'Spectate', lobby_title: 'Lobby', online_count: 'Online: {0}', chat_title: 'Chat', chat_origin_multiplayer: 'Multiplayer', chat_origin_story: 'Story', chat_origin_leisure: 'Casual', leisure_garden: 'Leisure Garden', solo_training: 'Solo Training', solo_mods: 'Mod Settings', load_last: 'Load Last', save_decks: 'Save Decks', start_training: 'Start Training', solo_boot_loading: 'Loading\u2026', solo_boot_hint: 'Waiting for the local training engine\u2026 the first match takes 30-50 seconds, later ones are much faster', clear_deck: 'Clear Deck', shuffle_deck: 'Shuffle',
+    spectator_prefix: 'Spectate', lobby_title: 'Lobby', online_count: 'Online: {0}', chat_title: 'Chat', chat_origin_multiplayer: 'Multiplayer', chat_origin_story: 'Story', chat_origin_leisure: 'Casual', leisure_garden: 'Leisure Garden', solo_training: 'Solo Training', solo_mods: 'Mod Settings', load_last: 'Load Last', save_decks: 'Save Decks', start_training: 'Start Training', clear_deck: 'Clear Deck', shuffle_deck: 'Shuffle',
         solo_deck_a: 'Your Deck', solo_deck_b: 'Opponent Deck', search_cards: 'Search cards', pause_edit: 'Pause & Edit', set_next_draw: 'Set Next Draw', solo_saved: 'Training decks saved',
-        solo_need_15: 'Both training decks must contain 0-50 cards', solo_event_a: 'Your opening event', solo_event_b: 'Opponent opening event', no_event: 'None', edit_tags: 'Edit Tags',
+        solo_need_15: 'Both training decks must contain 0-50 cards', edit_tags: 'Edit Tags',
         login_need_nickname: 'Please enter a nickname', login_name_too_long: 'Nickname too long (max 8 CJK or 16 Latin chars)', login_name_not_numbers: 'Nickname cannot be only numbers',
         login_name_not_symbols: 'Nickname cannot be only symbols', login_name_no_repeat_symbols: '- and _ cannot appear consecutively',
         operation_failed: 'Operation failed', server_not_connected: 'Not connected to server', no_mod_files: 'No mod files found', load_success: 'Loaded', load_failed: 'Load failed', save_success: 'Saved', save_failed: 'Save failed: {0}',
@@ -1114,9 +1114,9 @@ I18N.zh = { ...I18N.en,
     counter_insufficient: '提示：当前没有可支付的反制牌', default_status: 'Garden of Thorn', game_loading: '加载中...', server_no_response: '服务器没有响应，请检查连接或刷新页面。',
     spectator_prefix: '观战', lobby_title: '大厅', online_count: '在线：{0}', chat_title: '聊天', chat_origin_multiplayer: '多人', chat_origin_story: '故事', chat_origin_leisure: '休闲', leisure_garden: '休闲花园',
     lobby_phase_event_select: '配装选择', lobby_phase_draw: '抽牌',
-    solo_training: '单人训练场', solo_mods: '模组设置', load_last: '载入上次', save_decks: '保存牌组', start_training: '开始训练', solo_boot_loading: '加载中…', solo_boot_hint: '首局需要加载本地引擎，约 30-50 秒，之后会快很多', clear_deck: '清空牌组', shuffle_deck: '打乱顺序', solo_deck_a: '你的牌组', solo_deck_b: '对方牌组',
+    solo_training: '单人训练场', solo_mods: '模组设置', load_last: '载入上次', save_decks: '保存牌组', start_training: '开始训练', clear_deck: '清空牌组', shuffle_deck: '打乱顺序', solo_deck_a: '你的牌组', solo_deck_b: '对方牌组',
     search_cards: '搜索卡牌', pause_edit: '暂停并编辑', set_next_draw: '设置下次抽牌', solo_saved: '训练牌组已保存', solo_need_15: '双方训练场牌组都必须为 0-50 张',
-    solo_event_a: '你的配装倾向', solo_event_b: '对方配装倾向', no_event: '无', edit_tags: '编辑标签',
+    edit_tags: '编辑标签',
     login_need_nickname: '请输入昵称', login_name_too_long: '昵称过长（最多 8 个中文或 16 个拉丁字符）', login_name_not_numbers: '昵称不能全为数字', login_name_not_symbols: '昵称不能全为符号', login_name_no_repeat_symbols: '- 和 _ 不能连续出现',
         operation_failed: '操作失败', server_not_connected: '未连接到服务器', no_mod_files: '未找到模组文件', load_success: '加载成功', load_failed: '加载失败', save_success: '保存成功', save_failed: '保存失败：{0}',
         solo_invalid_card: '支持此卡的模组不存在或已失效',
@@ -1249,10 +1249,9 @@ I18N.fr = { ...I18N.en,
     not_your_turn: "Ce n'est pas votre tour", counter_insufficient: 'Conseil : Ressources insuffisantes pour les cartes de contre', default_status: 'Garden of Thorn',
     game_loading: 'Chargement...', server_no_response: 'Le serveur ne répond pas. Vérifiez votre connexion.',
     spectator_prefix: 'Spectateur', lobby_title: 'Salon', online_count: 'En ligne: {0}', chat_title: 'Chat', chat_origin_multiplayer: 'Multijoueur', chat_origin_story: 'Histoire', chat_origin_leisure: 'Détente', leisure_garden: 'Jardin détente',
-    solo_training: 'Entraînement solo', solo_mods: 'Réglages des mods', load_last: 'Charger', save_decks: 'Sauver decks', start_training: 'Commencer', solo_boot_loading: 'Chargement\u2026', solo_boot_hint: 'Le moteur local se charge\u2026 30-50 secondes pour la premi\u00e8re partie, beaucoup plus rapide ensuite', clear_deck: 'Vider deck', shuffle_deck: 'Mélanger',
+    solo_training: 'Entraînement solo', solo_mods: 'Réglages des mods', load_last: 'Charger', save_decks: 'Sauver decks', start_training: 'Commencer', clear_deck: 'Vider deck', shuffle_deck: 'Mélanger',
     solo_deck_a: 'Votre deck', solo_deck_b: 'Deck adverse', search_cards: 'Chercher cartes', pause_edit: 'Pause édition',
     set_next_draw: 'Fixer prochaine pioche', solo_saved: 'Decks sauvegardés', solo_need_15: 'Les deux decks d’entraînement doivent contenir 0 à 50 cartes',
-    solo_event_a: 'Événement de départ', solo_event_b: 'Événement adverse', no_event: 'Aucun',
     edit_tags: 'Modifier tags', tag_precision: 'Précision', tag_exile: 'Exil', tag_non_stackable: 'Non-cumul',
     tag_indestructible: 'Indestructible', tag_sprout: 'Pousse', tag_symbiosis: 'Symbiose', tag_attract: 'Attraction', tag_void: 'Vide', tag_self_only: 'Sans cible', tag_uncancellable: 'Non annulable', tag_rebound: 'Retour', tag_copy: 'Copie', tag_unique: 'Unique', tag_swift: 'Rapidité', tag_heavy: 'Lourdeur', tag_stealth: 'Furtif', tag_revealed: 'Révélé', tag_infinite_exclude: 'Retiré d’Infinite Fire',
     fusion_layer: 'Fusion', fission_layer: 'Fission',
@@ -1338,10 +1337,9 @@ I18N.ja = { ...I18N.en,
     not_your_turn: 'あなたのターンではありません', counter_insufficient: 'ヒント：カウンターに必要なリソースが不足しています', default_status: 'Garden of Thorn',
     game_loading: '読み込み中...', server_no_response: 'サーバーが応答しません。接続を確認してください。',
     spectator_prefix: '観戦', lobby_title: 'ロビー', online_count: 'オンライン: {0}', chat_title: 'チャット', chat_origin_multiplayer: 'マルチ', chat_origin_story: 'ストーリー', chat_origin_leisure: 'レジャー', leisure_garden: 'レジャーガーデン',
-    solo_training: 'ソロ練習場', solo_mods: 'Mod設定', load_last: '前回を読み込む', save_decks: 'デッキ保存', start_training: '開始', solo_boot_loading: '読み込み中…', solo_boot_hint: '初回はローカルエンジンの読み込みに30～50秒かかります（２回目以降は高速）', clear_deck: 'デッキを空にする', shuffle_deck: 'シャッフル',
+    solo_training: 'ソロ練習場', solo_mods: 'Mod設定', load_last: '前回を読み込む', save_decks: 'デッキ保存', start_training: '開始', clear_deck: 'デッキを空にする', shuffle_deck: 'シャッフル',
     solo_deck_a: '自分のデッキ', solo_deck_b: '相手デッキ', search_cards: 'カード検索', pause_edit: '中断して編集',
     set_next_draw: '次のドロー設定', solo_saved: '練習デッキを保存しました', solo_need_15: '練習デッキは両方とも0〜50枚にしてください',
-    solo_event_a: '自分の開局イベント', solo_event_b: '相手の開局イベント', no_event: 'なし',
     edit_tags: 'タグ編集', tag_precision: '精密', tag_exile: '追放', tag_non_stackable: '非重複',
     tag_indestructible: '破壊不可', tag_sprout: '萌芽', tag_symbiosis: '共生', tag_attract: '誘引', tag_void: '虚無', tag_self_only: '対象選択なし', tag_uncancellable: 'キャンセル不可', tag_copy: '複製', tag_unique: '唯一', tag_swift: '迅捷', tag_heavy: '重化', tag_stealth: '隠密', tag_revealed: '公開', tag_infinite_exclude: 'Infinite Fireから削除', tag_rebound: '回転',
     fusion_layer: '融合', fission_layer: '分裂',
@@ -5798,6 +5796,7 @@ const skinCorruptionByPlayerId = new Map();
 const skinDefeatAnimatedPlayerIds = new Set();
 let socket = null;
 let socketConnectUrl = '';
+let socketTrainingGuest = false;
 let socketCreateSeq = 0;
 let manualDisconnect = false;
 let transientMatchRecovery = null;
@@ -5930,14 +5929,13 @@ function isCompleteBattleStatePayload(data) {
 }
 
 function requestFullGameState(reason = 'incomplete_state') {
-    if (window.GTNSoloLocal?.isActive() && !tutorialMode && !gameState?.ai_test) {
-        void window.GTNSoloLocal.dispatch('request_game_state', { reason });
-        return;
-    }
     if (!socket || !socket.connected) return;
     const now = performance.now();
-    const rateLimitedRecently = now - gameStateResyncRateLimitedAt < 10000;
-    if (!rateLimitedRecently && now - lastGameStateResyncRequestAt >= 3500) {
+    const training = isOrdinarySoloBattle();
+    const rateLimitedRecently = (!training || gameStateResyncRateLimitedAt !== 0)
+        && now - gameStateResyncRateLimitedAt < 10000;
+    const canRequest = (training && lastGameStateResyncRequestAt === 0) || now - lastGameStateResyncRequestAt >= 3500;
+    if (!rateLimitedRecently && canRequest) {
         lastGameStateResyncRequestAt = now;
         debugLog('[client] requesting full game state:', reason);
         socket.emit('request_game_state', {});
@@ -6128,9 +6126,8 @@ function pendingResponseExpectsCurrentPlayer(state = {}) {
 
 function schedulePendingResponseRecoveryFromState(state = {}) {
     if (
-        soloMode
+        ((soloMode || state.solo) && !isOrdinarySoloBattle())
         || replayMode
-        || state.solo
         || state.replay
         || state.spectating
         || !pendingResponseExpectsCurrentPlayer(state)
@@ -6391,14 +6388,11 @@ const SOLO_TRAINING_MAX_DECK_SIZE = 50;
 let soloDeckA = [];
 let soloDeckB = [];
 let soloTargetDeck = 'a';
-let pendingSoloStart = false;
-let pendingSoloFallbackTimer = null;
+let pendingSoloStart = null;
 let openingEvents = [];
 let openingEventMagicPool = [];
 let CUSTOM_TAG_DEFS = {};
 let CUSTOM_STATUS_DEFS = {};
-let soloEventA = '';
-let soloEventB = '';
 let tutorialMode = false;
 let pendingTutorialStart = false;
 let tutorialReturnTarget = 'home';
@@ -8095,6 +8089,7 @@ function updateTopActionButtons(viewId = activeViewId) {
 
 function showView(viewId) {
     const el = $(viewId);
+    if (activeViewId === 'view-solo' && viewId !== 'view-solo') cancelPendingSoloStart();
     // 离开战斗视图时立刻撤掉腐化遮罩，避免带回大厅。
     if (viewId !== 'view-game') document.body.classList.remove('has-corruption-field');
     const sameView = activeViewId === viewId && el && !el.classList.contains('hidden');
@@ -8134,10 +8129,6 @@ function showView(viewId) {
     if (window.GtnTips) {
         try { window.GtnTips.onView(viewId); } catch (e) { console.warn('tips onView failed', e); }
     }
-    // 进入训练场就预热本地运行时，让「开始训练」不至于干等十来秒。
-    if (viewId === 'view-solo' && window.GTNSoloLocal && typeof window.GTNSoloLocal.preload === 'function') {
-        try { void window.GTNSoloLocal.preload(); } catch (e) { console.warn('solo preload failed', e); }
-    }
 }
 
 function isNetworkMatchPhase(value = phase) {
@@ -8164,6 +8155,7 @@ function isMatchTransitionGuardActive() {
 }
 
 function shouldIgnoreLobbyUpdateWhileInMatch() {
+    if (activeViewId === 'view-solo' || isOrdinarySoloBattle()) return true;
     if (soloMode || replayMode) return false;
     if (isMatchTransitionGuardActive()) return true;
     if (isNetworkMatchPhase(phase)) return true;
@@ -12562,7 +12554,6 @@ function ensureSpectateCardDataForState(state = gameState) {
 
 function refreshCardDataViews() {
     if (phase === 'solo_edit') {
-        renderSoloEventSelects();
         renderSoloBuilder();
     }
     const gallery = $('view-card-gallery');
@@ -15394,11 +15385,8 @@ function schedulePlayPredictionFetch() {
         const payload = { cards };
         if (gameState && gameState.room_id != null) payload.room_id = gameState.room_id;
         if (gameState && gameState.match_key) payload.match_key = gameState.match_key;
-        if (window.GTNSoloLocal?.isActive() && !tutorialMode && !gameState?.ai_test) {
-            void window.GTNSoloLocal.dispatch('predict_hand', payload);
-        } else if (typeof socket !== 'undefined' && socket && socket.connected) {
-            socket.emit('predict_hand', payload);
-        }
+        if (isOrdinarySoloBattle() && gameState.solo_revision != null) payload.solo_revision = gameState.solo_revision;
+        if (socket?.connected) socket.emit('predict_hand', payload);
     }, 120);
 }
 
@@ -15465,6 +15453,8 @@ function bindPlayPredictionSocket() {
     bindSocketEvent('card_played', onClassicCardPlayedBroadcast);
     bindSocketEvent('play_predictions', (data) => {
         if (!data || typeof data.predictions !== 'object') return;
+        if (data.solo_revision != null && (!isOrdinarySoloBattle()
+            || data.match_key !== gameState.match_key || data.solo_revision !== gameState.solo_revision)) return;
         if (data.room_id != null && gameState && gameState.room_id != null
             && Number(data.room_id) !== Number(gameState.room_id)) return;
         Object.entries(data.predictions).forEach(([key, prediction]) => {
@@ -17276,7 +17266,6 @@ function emitSocketLogin() {
 }
 
 function bindSocketEvent(eventName, handler) {
-    window.GTNSoloLocal?.register(eventName, handler);
     if (!socket) return;
     try {
         socket.off(eventName);
@@ -17294,15 +17283,16 @@ function isReplacementNoticeForCurrentSocket(data = {}) {
 
 function connectSocket(serverUrl, options = {}) {
     let url = normalizeServerUrl(serverUrl);
-    const handlersOnly = !!options.handlersOnly;
+    const trainingGuest = options.trainingGuest === true;
     const readyState = socket && socket.io ? socket.io._readyState : '';
-    const sameEndpoint = socket && socketConnectUrl === url;
-    if (sameEndpoint && socket.connected) {
+    // A guest connection was opened before login and may carry an older session cookie.
+    const reusable = socket && socketConnectUrl === url && (!socketTrainingGuest || trainingGuest);
+    if (reusable && socket.connected) {
         debugLog('[client] socket reuse connected id=', socket.id, 'url=', url);
-        emitSocketLogin();
+        if (!trainingGuest) emitSocketLogin();
         return;
     }
-    if (sameEndpoint && (readyState === 'opening' || readyState === 'open')) {
+    if (reusable && (readyState === 'opening' || readyState === 'open')) {
         debugLog('[client] socket reuse connecting id=', socket.id, 'url=', url, 'state=', readyState);
         return;
     }
@@ -17323,8 +17313,8 @@ function connectSocket(serverUrl, options = {}) {
         reconnectionDelay: 400,
         reconnectionDelayMax: 4000,
         withCredentials: true,
-        autoConnect: !handlersOnly,
     };
+    socketTrainingGuest = trainingGuest;
     socket = io(url, opts);
     window.gtnSocket = socket;
     socketConnectUrl = url;
@@ -17337,13 +17327,26 @@ function connectSocket(serverUrl, options = {}) {
         if (transientMatchRecovery) {
             updateStatus(UI.reconnecting || UI.reconnect_title || '正在重连…');
         }
-        emitSocketLogin();
+        if (socketTrainingGuest) sendPendingSoloStart();
+        else emitSocketLogin();
         // 强制更新检测：部署重启后 socket 必然重连，立即核对版本。
         window.__gtnCheckForceUpdate?.();
     });
     bindSocketEvent('disconnect', (reason) => {
         debugLog('[client] socket disconnected reason=', reason);
         stopLatencyMonitor();
+        if (isOrdinarySoloBattle() || pendingSoloStart) {
+            const keepTrainingView = activeViewId === 'view-solo' || isOrdinarySoloBattle();
+            clearPendingSoloStart();
+            if (keepTrainingView) {
+                soloMode = false;
+                clearNetworkMatchStateForLobby();
+                phase = 'solo_edit';
+                showView('view-solo');
+                flashStatus(UI.disconnected || UI.server_not_connected, 3600, 'error');
+                return;
+            }
+        }
         if (manualDisconnect || phase === 'login') {
             manualDisconnect = false;
             return;
@@ -17369,6 +17372,7 @@ function connectSocket(serverUrl, options = {}) {
     bindSocketEvent('connect_error', (err) => {
         debugLog('[client] socket connect_error', err && err.message ? err.message : err);
         setButtonLoading('btn-connect', false);
+        if (pendingSoloStart && !pendingSoloStart.socket) failPendingSoloStart(UI.server_no_response);
         if (phase === 'connecting') {
             flashStatus(UI.server_no_response, 3000, 'error');
         }
@@ -17483,12 +17487,12 @@ function connectSocket(serverUrl, options = {}) {
             emitTutorialStart();
             return;
         }
-        if (pendingSoloStart) {
-            pendingSoloStart = false;
-            emitSoloStart();
+        if (pendingSoloStart && !pendingSoloStart.cancelled && data.status !== 'reconnecting') {
+            sendPendingSoloStart();
             return;
         }
         if (data.status === 'reconnecting') {
+            cancelPendingSoloStart();
             phase = 'reconnecting';
             updateStatus(UI.reconnecting || UI.reconnect_title || 'Reconnecting...');
             return;
@@ -17504,6 +17508,10 @@ function connectSocket(serverUrl, options = {}) {
         if (data && data.reason === 'instance_mismatch' && data.requested_instance_port) {
             setRouteCookie(GTN_ROUTE_COOKIE, data.requested_instance_port, 8 * 60 * 60);
             window.location.reload();
+            return;
+        }
+        if (pendingSoloStart && !pendingSoloStart.cancelled) {
+            failPendingSoloStart(translateLoginReason(data?.reason || data?.message || UI.server_no_response));
             return;
         }
         if (transientMatchRecovery && isRecoverableTransientLoginFailure(data || {})) {
@@ -17775,6 +17783,8 @@ function connectSocket(serverUrl, options = {}) {
         }
     });
     bindSocketEvent('game_phase', (data) => {
+        // Ordinary training enters the battle when the authoritative state arrives.
+        if (data.solo && !data.tutorial && !data.ai_test) return;
         debugLog('[client] game_phase:', data.phase);
         const nextPhase = data.phase;
         const previousPhase = phase;
@@ -18208,8 +18218,7 @@ function connectSocket(serverUrl, options = {}) {
         if (data.phase) gameState.phase = data.phase;
         updateEndTurnButtonLabels(gameState);
     });
-    bindSocketEvent('solo_state', (data) => {
-        clearPendingSoloFallback();
+    function applySoloState(data) {
         const previousPhase = phase;
         const previousGameState = gameState;
         data = preserveGameOverLogState(data, previousGameState);
@@ -18247,6 +18256,7 @@ function connectSocket(serverUrl, options = {}) {
         const keepOptimisticForState = !!optimisticResourceOverride;
         clearPendingServerAction({ keepOptimistic: keepOptimisticForState });
         if (phase === 'game_over') {
+            if (!data.ai_test && !data.tutorial && activeViewId === 'view-solo') showView('view-game');
             if (data.ai_test) {
                 renderGameOverAfterFinalAnimation(previousGameState, data, { fullScreen: true, tutorial: false });
             } else if (data.tutorial || tutorialMode) {
@@ -18269,12 +18279,21 @@ function connectSocket(serverUrl, options = {}) {
             if (data.pending_v2_ui) showV2UiRequest(data.pending_v2_ui);
             optimisticResourceOverride = null;
         }
-    if (tutorialMode) {
-        scheduleTutorialOverlayStart();
-        updateTutorialOverlay();
-        scheduleTutorialBotAction();
-        setTimeout(updateTutorialOverlay, 80);
+        if (isOrdinarySoloBattle()) schedulePendingResponseRecoveryFromState(data);
+        if (tutorialMode) {
+            scheduleTutorialOverlayStart();
+            updateTutorialOverlay();
+            scheduleTutorialBotAction();
+            setTimeout(updateTutorialOverlay, 80);
+        }
     }
+    bindSocketEvent('solo_state', (data) => {
+        if (data.tutorial || data.ai_test || isOrdinarySoloBattle()) {
+            applySoloState(data);
+        } else if (pendingSoloStart?.socket === socket) {
+            // The start handler emits state before releasing its action lock.
+            pendingSoloStart.applyState = () => applySoloState(data);
+        }
     });
     bindPlayPredictionSocket();
     try {
@@ -18501,10 +18520,8 @@ function connectSocket(serverUrl, options = {}) {
             clearPendingServerAction();
             return;
         }
-        clearPendingSoloFallback();
         if (activeViewId === 'view-solo' && phase === 'solo_edit') {
-            pendingSoloStart = false;
-            window.__pendingSoloPayload = null;
+            clearPendingSoloStart();
             clearPendingServerAction();
             pendingPlayCard = null;
             clearSelectedPlayCard();
@@ -18697,7 +18714,6 @@ function connectSocket(serverUrl, options = {}) {
         if (window.GtnMaintenanceBanner) window.GtnMaintenanceBanner.show(data);
     });
     bindSocketEvent('solo_paused', () => {
-        clearPendingSoloFallback();
         if (suppressSoloPausedHandler) {
             suppressSoloPausedHandler = false;
             return;
@@ -18706,6 +18722,7 @@ function connectSocket(serverUrl, options = {}) {
             finishTutorialReturn();
             return;
         }
+        if (!soloMode) return;
         soloMode = false;
         showSoloTraining();
     });
@@ -26956,36 +26973,55 @@ function getServerAddress() {
     return DEFAULT_SERVER;
 }
 
-function clearPendingSoloFallback() {
-    if (pendingSoloFallbackTimer) {
-        clearTimeout(pendingSoloFallbackTimer);
-        pendingSoloFallbackTimer = null;
-    }
+function isOrdinarySoloBattle() {
+    return soloMode && !tutorialMode && gameState?.solo && !gameState.ai_test
+        && activeViewId === 'view-game';
 }
 
-function scheduleSoloOfflineFallback(kind, payload) {
-    clearPendingSoloFallback();
-    pendingSoloFallbackTimer = setTimeout(() => {
-        pendingSoloFallbackTimer = null;
-        if (soloMode || (gameState && gameState.solo)) return;
-        if (socket && socket.connected) return;
-        pendingSoloStart = false;
-        pendingTutorialStart = false;
-        window.__pendingSoloPayload = null;
-        flashStatus(UI.server_no_response || UI.server_not_connected || UI.operation_failed, 3200, 'error');
-    }, 5000);
+function clearPendingSoloStart() {
+    if (!pendingSoloStart) return;
+    clearTimeout(pendingSoloStart.timer);
+    pendingSoloStart = null;
+    setButtonLoading('btn-solo-start', false);
 }
 
-// 普通训练场在浏览器 Worker 内运行同一份 Python GameEngine；
-// 新手教程与 Phelren 仍走原服务器会话，不共用本地训练场状态。
+function cancelPendingSoloStart() {
+    const start = pendingSoloStart;
+    if (!start) return;
+    start.cancelled = true;
+    if (!start.socket?.connected) clearPendingSoloStart();
+}
+
+function failPendingSoloStart(message) {
+    clearPendingSoloStart();
+    if (activeViewId === 'view-solo') flashStatus(message || UI.operation_failed, 3600, 'error');
+}
+
+function sendPendingSoloStart() {
+    const start = pendingSoloStart;
+    if (!start?.payload || start.cancelled || start.socket || !socket?.connected) return;
+    if (!socketTrainingGuest && mySid !== socket.id) return;
+    clearTimeout(start.timer);
+    start.socket = socket;
+    setButtonLoading('btn-solo-start', true, UI.game_loading);
+    socket.timeout(SERVER_ACTION_TIMEOUT_MS).emit('solo_start', start.payload, (error) => {
+        if (pendingSoloStart !== start) return;
+        if (start.cancelled) {
+            clearPendingSoloStart();
+            if (!error && start.applyState && socket === start.socket && socket.connected) {
+                socket.emit('solo_pause', {});
+            }
+        } else if (!error && start.applyState) {
+            clearPendingSoloStart();
+            start.applyState();
+        } else {
+            failPendingSoloStart(UI.server_no_response);
+        }
+    });
+}
+
 function emitSoloEvent(eventName, payload = {}) {
-    const localStart = eventName === 'solo_start' && !tutorialMode;
-    const localActive = window.GTNSoloLocal?.isActive() && !tutorialMode && !gameState?.ai_test;
-    if (window.GTNSoloLocal && (localStart || localActive)) {
-        void window.GTNSoloLocal.dispatch(eventName, payload);
-        return;
-    }
-    if (socket && socket.connected) {
+    if (socket?.connected) {
         socket.emit(eventName, payload);
         return;
     }
@@ -28146,7 +28182,7 @@ function dispatchGameShortcut(actionId, event = null, options = {}) {
 
 async function showSoloTraining() {
     try {
-        await ensureCardDataForCurrentMods();
+        if (!cardDataMatchesCurrentMods()) await fetchCardDefs({ useCache: false });
     } catch (err) {
         console.warn('[mods] failed to refresh card data before solo:', err);
     }
@@ -28163,11 +28199,8 @@ async function showSoloTraining() {
         localStorage.removeItem('gtn_solo_decks');
         soloDeckA = [];
         soloDeckB = [];
-        soloEventA = '';
-        soloEventB = '';
     }
     try {
-        renderSoloEventSelects();
         renderSoloBuilder();
     } catch (err) {
         console.error('[solo] failed to render builder', err);
@@ -28192,15 +28225,15 @@ function loadSoloDecks(showNotice = true) {
             .slice(0, SOLO_TRAINING_MAX_DECK_SIZE);
         soloDeckA = normalizeDeck(saved.deck0);
         soloDeckB = normalizeDeck(saved.deck1);
-        soloEventA = saved.event0 != null ? String(saved.event0) : '';
-        soloEventB = saved.event1 != null ? String(saved.event1) : '';
         if (showNotice) flashStatus(UI.load_last, 1200);
     }
 }
 
 function saveSoloDecks() {
-    localStorage.setItem('gtn_solo_decks', JSON.stringify({ deck0: soloDeckA, deck1: soloDeckB, event0: soloEventA, event1: soloEventB }));
+    const snapshot = JSON.stringify({ deck0: soloDeckA, deck1: soloDeckB });
+    localStorage.setItem('gtn_solo_decks', snapshot);
     flashStatus(UI.solo_saved, 1600);
+    return JSON.parse(snapshot);
 }
 
 function startTutorial(returnTarget = 'home') {
@@ -28767,40 +28800,6 @@ function cardSearchText(defId, defs = null) {
     ].join(' ').toLowerCase();
 }
 
-function renderSoloEventSelects() {
-    const labelA = $('solo-event-a-label');
-    if (labelA) labelA.textContent = UI.solo_event_a;
-    const labelB = $('solo-event-b-label');
-    if (labelB) labelB.textContent = UI.solo_event_b;
-    const buildOptions = (selectEl, selectedVal) => {
-        if (!selectEl) return;
-        selectEl.innerHTML = `<option value="">${UI.no_event}</option>`;
-        openingEvents.forEach(ev => {
-            const opt = document.createElement('option');
-            opt.value = String(ev.id);
-            opt.textContent = getLocalizedEventText(ev, 'name') || String(ev.id);
-            opt.selected = String(selectedVal) === String(ev.id);
-            selectEl.appendChild(opt);
-        });
-    };
-    buildOptions($('solo-event-a'), soloEventA);
-    buildOptions($('solo-event-b'), soloEventB);
-    if ($('solo-event-a')) $('solo-event-a').value = soloEventA;
-    if ($('solo-event-b')) $('solo-event-b').value = soloEventB;
-    updateSoloEventIcon('a', soloEventA);
-    updateSoloEventIcon('b', soloEventB);
-}
-
-function updateSoloEventIcon(side, eventId) {
-    const icon = $(`solo-event-${side}-icon`);
-    if (!icon) return;
-    const event = openingEvents.find(ev => String(ev && ev.id) === String(eventId));
-    const url = getOpeningEventIconUrl(event || eventId);
-    icon.classList.toggle('hidden', !url);
-    if (url) icon.src = url;
-    else icon.removeAttribute('src');
-}
-
 let soloModExpandedKeys = new Set();
 let soloModExpandedSeeded = false;
 let soloBrowserDataPromise = null;
@@ -29233,95 +29232,8 @@ function showSetupCardMultiSelect(entries, maxCount, title, config = {}) {
     });
 }
 
-async function buildSoloEventSubChoice(eventId, deck, label) {
-    if (eventId === 2) {
-        const selected = await showSetupCardMultiSelect(
-            deck,
-            3,
-            `${label} ${UI.choose_convert_count || '选择转化牌'}`,
-            { min: 0, excludeDefIds: [] }
-        );
-        if (!selected) return false;
-        const conversions = selected.map(item => ({ source_def_id: item.def_id }));
-        return { conversions };
-    }
-    if (eventId === 3) {
-        const eligible = deck.filter(item => {
-            const def = getCardDef(item && item.def_id);
-            return def && def.card_type === 'thorn';
-        });
-        const selected = await showSetupCardMultiSelect(
-            eligible,
-            5,
-            `${label} ${UI.choose_light_cards || '选择光之洗礼牌'}`,
-            { min: 0 }
-        );
-        if (!selected) return false;
-        return { convert_def_ids: selected.map(item => item.def_id) };
-    }
-    if (eventId === 5) {
-        return await showFatedDrawChoice();
-    }
-    if (eventId === 8) {
-        if (!deck.length) return null;
-        const sourceOptions = deck.map((entry, idx) => cardChoiceOption(entry, { detail: `#${idx + 1}` }));
-        const sourceSel = await gamePrompt(`${label} ${UI.choose_yggdrasil_card}`, sourceOptions, { cancellable: false });
-        if (sourceSel < 0) return false;
-        return { yggdrasil_convert_def_id: deck[sourceSel].def_id };
-    }
-    if (eventId === 11) {
-        return await showOpeningSequenceChoice(deck, `${label} ${UI.opening_sequence_title || '花序编排'}`);
-    }
-    return null;
-}
-
-const SOLO_BOOT_HINT = UI.solo_boot_hint || '正在加载本地训练场引擎…（首次约 10 秒）';
-const SOLO_BOOT_STAGE_HINTS = {
-    python: '正在启动本地引擎…',
-    bundle: '正在下载训练场运行时…',
-    bundle_response: '正在下载训练场运行时…',
-    bundle_buffer: '正在下载训练场运行时…',
-    bundle_unpack: '正在解包训练场运行时…',
-    bundle_import: '正在加载训练场脚本…',
-    starting: '正在准备对局…',
-    ready: '正在准备对局…',
-};
-let soloBootStatusRegistered = false;
-
-function handleSoloBootStatus(payload = {}) {
-    const start = $('btn-solo-start');
-    const loading = payload.loading === true;
-    if (start) {
-        if (loading) {
-            if (!start.dataset.soloIdleLabel) start.dataset.soloIdleLabel = start.textContent || UI.start_training;
-            start.textContent = UI.solo_boot_loading || '加载中…';
-            start.disabled = true;
-            start.classList.add('is-loading');
-        } else if (payload.done === true && start.dataset.soloIdleLabel) {
-            start.textContent = start.dataset.soloIdleLabel;
-            start.disabled = false;
-            start.classList.remove('is-loading');
-            delete start.dataset.soloIdleLabel;
-        }
-    }
-    if (activeViewId !== 'view-solo') return;
-    // 预热期间只提示、不禁用按钮：否则进训练场后十来秒点不动，看起来像没反应。
-    if (!(loading || payload.booting === true)) {
-        updateStatus(UI.solo_training);
-        return;
-    }
-    const stageHint = SOLO_BOOT_STAGE_HINTS[payload.stage] || '';
-    updateStatus(stageHint ? `${SOLO_BOOT_HINT} · ${stageHint}` : SOLO_BOOT_HINT);
-}
-
-function registerSoloBootStatusHandler() {
-    if (soloBootStatusRegistered) return;
-    if (!window.GTNSoloLocal || typeof window.GTNSoloLocal.register !== 'function') return;
-    window.GTNSoloLocal.register('solo_boot_status', handleSoloBootStatus);
-    soloBootStatusRegistered = true;
-}
-
 async function startSoloTraining() {
+    if (pendingSoloStart || activeViewId !== 'view-solo') return;
     if (
         soloDeckA.length < SOLO_TRAINING_MIN_DECK_SIZE
         || soloDeckB.length < SOLO_TRAINING_MIN_DECK_SIZE
@@ -29331,27 +29243,30 @@ async function startSoloTraining() {
         gameAlert(UI.notice, UI.solo_need_15);
         return;
     }
-    await refreshCardDefsFromServer({ silent: true });
+    const start = { payload: null, socket: null, cancelled: false, applyState: null, timer: null };
+    pendingSoloStart = start;
+    setButtonLoading('btn-solo-start', true, UI.connecting);
+    try {
+        await refreshCardDefsFromServer({ silent: true });
+    } catch (_) {
+        if (pendingSoloStart === start) failPendingSoloStart(UI.server_no_response);
+        return;
+    }
+    if (pendingSoloStart !== start || start.cancelled) return;
     if (soloDeckA.concat(soloDeckB).some(card => !card || !getCardDef(card.def_id))) {
+        clearPendingSoloStart();
         gameAlert(UI.notice, UI.solo_invalid_deck_cards);
         return;
     }
-    const normalizeSoloEventId = value => {
-        const text = String(value || '').trim();
-        if (!text) return null;
-        return /^\d+$/.test(text) ? Number(text) : text;
-    };
-    const event0 = normalizeSoloEventId(soloEventA);
-    const event1 = normalizeSoloEventId(soloEventB);
-    const sub0 = await buildSoloEventSubChoice(event0, soloDeckA, UI.solo_deck_a);
-    if (sub0 === false) return;
-    const sub1 = await buildSoloEventSubChoice(event1, soloDeckB, UI.solo_deck_b);
-    if (sub1 === false) return;
-    saveSoloDecks();
-    const payload = { deck0: soloDeckA, deck1: soloDeckB, event0, event1, sub0, sub1, ...getModLoginPayload() };
-    clearPendingSoloFallback();
-    pendingSoloStart = true;
-    emitSoloStart(payload);
+    const decks = saveSoloDecks();
+    start.payload = { ...decks, ...getModLoginPayload() };
+    start.timer = setTimeout(() => {
+        if (pendingSoloStart === start) failPendingSoloStart(UI.server_no_response);
+    }, SOCKET_CONNECT_TIMEOUT_MS);
+    if (!socket?.connected || (socketTrainingGuest && currentAccount)) {
+        connectSocket(getServerAddress(), { trainingGuest: !currentAccount });
+    }
+    sendPendingSoloStart();
 }
 
 function shouldAnimateSkinCorruption(playerId, corrupted, scope = 'default') {
@@ -29370,14 +29285,6 @@ function playerHasCorruptionEquipment(playerData) {
         const defId = String((card && card.def_id) || eq.def_id || '').trim();
         return defId === 'Corruption' && !!eq.corruption_active;
     });
-}
-
-function emitSoloStart(payload = null) {
-    soloMode = true;
-    if (!socket) connectSocket(getServerAddress(), { handlersOnly: true });
-    const finalPayload = payload || window.__pendingSoloPayload || { deck0: soloDeckA, deck1: soloDeckB };
-    window.__pendingSoloPayload = null;
-    emitSoloEvent('solo_start', finalPayload);
 }
 
 let seasonCountdownTimer = 0;
@@ -33513,7 +33420,7 @@ function renderGame(data) {
             </div>
         `;
         playZone.querySelector('[data-solo-gameover-action="rematch"]')?.addEventListener('click', startSoloTraining);
-        playZone.querySelector('[data-solo-gameover-action="return"]')?.addEventListener('click', showSoloTraining);
+        playZone.querySelector('[data-solo-gameover-action="return"]')?.addEventListener('click', () => emitSoloEvent('solo_pause'));
     }
     updateModeSpecificControls(gs);
     const oppInfo = $('opp-info');
@@ -41096,7 +41003,7 @@ function onEndTurn() {
         flashStatus(UI.not_your_turn, 2000, 'error');
         return;
     }
-    if (socket || window.GTNSoloLocal?.isActive()) {
+    if (socket?.connected) {
         beginPendingServerAction('end_turn', { timeoutMs: SERVER_ACTION_TIMEOUT_MS });
         emitModeEvent('solo_end_turn', 'end_turn', {});
     } else {
@@ -41105,7 +41012,7 @@ function onEndTurn() {
 }
 
 async function onSoloNextDraw() {
-    if (!soloMode || (!socket && !window.GTNSoloLocal?.isActive())) return;
+    if (!soloMode || !socket?.connected) return;
     const deck = (gameState.you || {}).deck || [];
     if (!deck.length) {
         gameAlert(UI.notice, UI.deck_empty);
@@ -41134,7 +41041,7 @@ function onSurrender() {
     const message = gameState && gameState.mode === '2v2' ? UI.confirm_team_surrender : UI.confirm_surrender;
     gameAlert(message, '', [
         { text: UI.ok, cls: 'btn-danger', action: () => {
-            if (socket || window.GTNSoloLocal?.isActive()) {
+            if (socket?.connected) {
                 if (gameState?.ai_test) socket.emit('surrender', currentMatchActionContext());
                 else emitModeEvent('solo_pause', 'surrender', {});
             }
@@ -43629,6 +43536,7 @@ async function init() {
             socket.disconnect();
             socket = null;
             socketConnectUrl = '';
+            socketTrainingGuest = false;
             window.gtnSocket = null;
         }
         showView('view-login');
@@ -43670,7 +43578,7 @@ async function init() {
             setBattlePanelTab(button.dataset.battlePanelTab);
         });
     });
-    const handleSoloPauseEdit = () => { if (socket || window.GTNSoloLocal?.isActive()) emitSoloEvent('solo_pause', {}); else showSoloTraining(); };
+    const handleSoloPauseEdit = () => { if (socket?.connected) emitSoloEvent('solo_pause', {}); else showSoloTraining(); };
     $('btn-view-deck').addEventListener('click', onViewDeck);
     if ($('btn-view-discard')) $('btn-view-discard').addEventListener('click', onViewDiscard);
     if ($('btn-view-exile')) $('btn-view-exile').addEventListener('click', onViewExile);
@@ -43724,12 +43632,9 @@ async function init() {
     if (soloShuffleA) soloShuffleA.addEventListener('click', (e) => { e.stopPropagation(); shuffleSoloDeck('a'); });
     const soloShuffleB = $('btn-solo-shuffle-b');
     if (soloShuffleB) soloShuffleB.addEventListener('click', (e) => { e.stopPropagation(); shuffleSoloDeck('b'); });
-    $('solo-event-a').addEventListener('change', (e) => { soloEventA = e.target.value; updateSoloEventIcon('a', soloEventA); });
-    $('solo-event-b').addEventListener('change', (e) => { soloEventB = e.target.value; updateSoloEventIcon('b', soloEventB); });
     $('btn-solo-load').addEventListener('click', () => { loadSoloDecks(true); renderSoloBuilder(); });
     $('btn-solo-save').addEventListener('click', saveSoloDecks);
     $('btn-solo-start').addEventListener('click', startSoloTraining);
-    registerSoloBootStatusHandler();
     $('btn-solo-back').addEventListener('click', () => showView('view-login'));
     if ($('gallery-search')) $('gallery-search').addEventListener('input', () => scheduleRenderCardGallery(120));
     if ($('gallery-tab-cards')) $('gallery-tab-cards').addEventListener('click', () => { setGalleryMode('cards'); gallerySelectedId = null; scheduleRenderCardGallery(20); });

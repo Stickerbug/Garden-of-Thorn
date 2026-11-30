@@ -59,9 +59,11 @@ class FirstTurnClientRecoveryTests(unittest.TestCase):
             "bindSocketEvent('solo_state'",
             "bindSocketEvent('response_request'",
         )
+        solo_state = source_between(GAME_JS, 'function applySoloState(', "bindSocketEvent('solo_state'")
         self.assertIn('beginChoiceRequest({', helper)
         self.assertIn('schedulePendingChoiceRecoveryFromState(data)', state_handler)
-        self.assertIn('schedulePendingChoiceRecoveryFromState(data)', solo_handler)
+        self.assertIn('applySoloState(data)', solo_handler)
+        self.assertIn('schedulePendingChoiceRecoveryFromState(data)', solo_state)
 
     def test_authoritative_state_requests_a_missing_response_window(self):
         helper = source_between(

@@ -11,6 +11,7 @@ _requester_prediction_view_pid）。宿主全局（socketio、玩家/房间表�
 保持迁移前的 monkeypatch 语义与模块初始化顺序。本模块只 import 标准库，
 绝不 import app/db/gtn。
 """
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -27,14 +28,19 @@ class GameActionSocketPorts:
     _clear_room_action_timer: Callable[[], Any]
     _emit_ai_test_phase: Callable[[], Any]
     _force_abandon_ai_test_session: Callable[[], Any]
+    _is_ordinary_solo_training: Callable[[], Any]
     _lock: Callable[[], Any]
     _pending_player_id: Callable[[], Any]
     _pending_response_responder_ids: Callable[[], Any]
     _phelren_native_completion_pending: Callable[[], Any]
     _record_ai_test_replay_action: Callable[[], Any]
     _response_window_hold_seconds: Callable[[], Any]
+    _run_training_prediction: Callable[[], Any]
     _schedule_v2_ui_timeout: Callable[[], Any]
     _security_illegal: Callable[[], Any]
+    _solo_action_lock_for_sid: Callable[[], Any]
+    _solo_action_work_budget: Callable[[], Any]
+    _solo_view_perspective: Callable[[], Any]
     _stamp_pending_interactions: Callable[[], Any]
     _sync_room_action_timer_after_state_change: Callable[[], Any]
     _try_acquire_room_action: Callable[[], Any]
@@ -76,7 +82,7 @@ class GameActionSocketPorts:
 _PORTS = None
 
 
-def _room_action_precheck(engine, pidx, *, event_name):
+def combat_action_precheck(engine, pidx, *, event_name):
     if getattr(engine, 'game_over', False):
         return 'NOT_ACTION_PHASE'
     if event_name not in ('response',) and getattr(engine, 'pending_response', None):
@@ -183,6 +189,65 @@ def _requester_prediction_view_pid(room, sid):
     return None
 
 
+def _training_hand_predictions(engine, viewer_pid, entries):
+    visible_instances = _visible_hand_instance_ids(engine, viewer_pid, viewer_pid)
+    predictions = {}
+    for owner_pid, instance_id, target_id in entries:
+        if owner_pid == viewer_pid and instance_id in visible_instances:
+            prediction = engine.simulate_card_play_prediction(
+                owner_pid, instance_id, _play_prediction_choice_for_target(target_id),
+            )
+        else:
+            prediction = {'ok': False, 'error': 'not-visible'}
+        predictions[f'{owner_pid}:{instance_id}:{target_id if target_id is not None else -1}'] = prediction
+    return predictions
+
+
+def _emit_training_predictions(sid, engine, entries, request_payload):
+    def prepare():
+        action_lock = _PORTS._solo_action_lock_for_sid()(sid, create=False)
+        if action_lock is None or not action_lock.acquire(blocking=False):
+            return None
+        try:
+            with _PORTS._lock():
+                if _PORTS.solo_sessions().get(sid) is not engine:
+                    return None
+                revision = getattr(engine, '_solo_training_revision', None)
+                match_key = getattr(engine, '_gtn_match_key_tag', None)
+            if revision is None or not match_key:
+                return None
+            if request_payload.get('match_key', match_key) != match_key:
+                return None
+            if request_payload.get('solo_revision', revision) != revision:
+                return None
+            viewer_pid = _PORTS._solo_view_perspective()(sid, engine)
+            snapshot = deepcopy(engine)
+        finally:
+            action_lock.release()
+
+        def evaluate():
+            # The shared predictor copies its source separately for each card.
+            snapshot._begin_action_work_budget(max(1, _PORTS._solo_action_work_budget() // len(entries)))
+            return {
+                'predictions': _training_hand_predictions(snapshot, viewer_pid, entries),
+                'log_len': len(snapshot.log), 'room_id': None,
+                'match_key': match_key, 'solo_revision': revision,
+            }
+
+        return evaluate
+
+    result = _PORTS._run_training_prediction()(prepare)
+    if result is None:
+        return
+    with _PORTS._lock():
+        if (
+            _PORTS.solo_sessions().get(sid) is not engine
+            or engine._solo_training_revision != result['solo_revision']
+        ):
+            return
+    _PORTS.socketio().emit('play_predictions', result, room=sid)
+
+
 def on_predict_hand(data):
     sid = _PORTS.request().sid
     data = _PORTS.socket_guard()('predict_hand', data, require_player=False)
@@ -208,18 +273,25 @@ def on_predict_hand(data):
     if not entries:
         return
     results = {}
-    # solo / AI 训练分支：引擎在 solo_sessions[sid]，人类座位由 _ai_test_human_player 决定
+    # Training and Phelren engines belong to the requesting Socket.IO SID.
     with _PORTS._lock():
         solo_engine = _PORTS.solo_sessions().get(sid)
+        is_training = _PORTS._is_ordinary_solo_training()(sid)
+    if is_training:
+        _emit_training_predictions(sid, solo_engine, entries, data)
+        return
     if solo_engine is not None:
         solo_lock = _PORTS._try_acquire_solo_action()(sid, 'predict_hand')
         if solo_lock is None:
             return
         try:
+            with _PORTS._lock():
+                if _PORTS.solo_sessions().get(sid) is not solo_engine:
+                    return
+            log_len = len(getattr(solo_engine, 'log', []) or [])
             human_pid = _PORTS._ai_test_human_player()(sid)
             if human_pid is None:
                 human_pid = 0
-            log_len = len(getattr(solo_engine, 'log', []) or [])
             for owner_pid, instance_id, target_id in entries:
                 key = (f'solo:{sid}', log_len, owner_pid, instance_id, int(target_id if target_id is not None else -1))
                 cached = _PORTS._PLAY_PREDICTION_CACHE().get(key)
@@ -324,7 +396,7 @@ def on_play_card(data):
     if busy_lock is None:
         return
     try:
-        reject_code = _room_action_precheck(engine, pidx, event_name='play_card')
+        reject_code = combat_action_precheck(engine, pidx, event_name='play_card')
         if reject_code:
             _PORTS.soft_reject()(sid, 'play_card', reject_code, room=room, pidx=pidx, send_state=True)
             return
@@ -880,7 +952,7 @@ def on_use_trigger(data):
     if busy_lock is None:
         return
     try:
-        reject_code = _room_action_precheck(engine, pidx, event_name='use_trigger')
+        reject_code = combat_action_precheck(engine, pidx, event_name='use_trigger')
         if reject_code:
             _PORTS.soft_reject()(sid, 'use_trigger', reject_code, room=room, pidx=pidx, send_state=True)
             return
@@ -1067,7 +1139,7 @@ def on_end_turn(data):
         if busy_lock is None:
             return
         try:
-            reject_code = _room_action_precheck(engine, pidx, event_name='end_turn')
+            reject_code = combat_action_precheck(engine, pidx, event_name='end_turn')
             if reject_code:
                 _PORTS.soft_reject()(sid, 'end_turn', reject_code, room=room, pidx=pidx, send_state=True)
                 return

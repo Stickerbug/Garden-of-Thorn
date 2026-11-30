@@ -21,8 +21,7 @@ FILES = (
     'test_2v2_power_first_hit_390.py', 'test_magic_nazar_2v2.py',
     'test_urf_honey_stun.py', 'test_urf_rebound_response.py',
     'test_urf_unique_draw.py', 'test_urf_untargetable_decay.py',
-    'test_counter_window_timing.py', 'test_solo_local_api.py',
-    'test_solo_local_runner.py', 'test_solo_local_parity.py',
+    'test_counter_window_timing.py', 'test_solo_isolation.py',
     'test_story_mode_engine.py', 'test_story_content_versioning.py',
     'test_story_local_schema.py', 'test_story_local_rollout.py',
     'test_story_coop_access.py', 'test_story_progress.py',
@@ -180,7 +179,6 @@ SUITES = {
         'test_gallery_card_mod_attribution.py',
     ),
     'decks-story-coop': (
-        'test_solo_local_api.py',
         'test_story_presence.py',
         'test_ordered_mode.py',
         'test_story_coop_access.py',
@@ -204,6 +202,11 @@ SUITES = {
         'test_replay_card_play_recovery.py', 'test_replay_external_storage.py',
         'test_ai_local_session.py::test_ai_match_finalizer_saves_a_private_phelren_replay_without_rank_stats',
         'test_ai_local_session.py::test_replay_api_accepts_phelren_prefixed_references',
+    ),
+    'solo-server': (
+        'test_solo_isolation.py', 'test_first_turn_recovery.py', 'test_counter_window_timing.py',
+        'test_ai_local_session.py::test_ai_match_finalizer_saves_a_private_phelren_replay_without_rank_stats',
+        'test_ai_local_session.py::test_live_ai_room_can_be_spectated_and_closes_spectators_with_owner',
     ),
     'batch48-runtime': (
         'test_client_settings.py', 'test_spectator_presence.py',
@@ -257,7 +260,6 @@ SUITES = {
     ),
     'batch41-runtime': (
         'test_chat_recall.py', 'test_shared_story_chat.py', 'test_chat_replay_refs.py',
-        # The subprocess-based ZIP smoke is covered by the separate training-pack gate.
         'test_mod_cache_perf.py',
     ),
     'batch40-runtime': (
@@ -491,6 +493,7 @@ def main() -> int:
     selection.add_argument('--batch48-runtime', dest='suite', action='store_const', const='batch48-runtime')
     selection.add_argument('--batch49-runtime', dest='suite', action='store_const', const='batch49-runtime')
     selection.add_argument('--batch52-match-records', dest='suite', action='store_const', const='batch52-match-records')
+    selection.add_argument('--solo-server', dest='suite', action='store_const', const='solo-server')
     selection.add_argument('--batch35-runtime', dest='suite', action='store_const', const='batch35-runtime')
     selection.add_argument('--dew-story', dest='suite', action='store_const', const='dew-story')
     parser.set_defaults(suite='battle-story')

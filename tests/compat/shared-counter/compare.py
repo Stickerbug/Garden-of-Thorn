@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack, redirect_stdout
+from dataclasses import replace
 from functools import wraps
 import json
 from pathlib import Path
@@ -281,7 +282,7 @@ def fixture_defs(trace, stack):
                                   }})
     fixtures = {d.id: d for d in (spell, counter)}
     stack.enter_context(patch.dict(trace.cards.CARD_DEFS, fixtures))
-    trace.solo.initialize.allowed_card_ids.update(fixtures)
+    trace.rules = replace(trace.rules, allowed_card_ids=trace.rules.allowed_card_ids | frozenset(fixtures))
 
 
 def worker(tree):
