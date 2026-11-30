@@ -460,6 +460,7 @@ REQUIRED_PROBES = frozenset({
     'tests/compat/team-wire/probe.py', 'tests/compat/team-wire/contract.py',
     'tests/compat/team-wire/fixture.py', 'tests/compat/team-wire/live.py',
     'tests/compat/finish-recovery/compare.py', 'tests/compat/finish-recovery/observations.py',
+    'tests/compat/finish-recovery/runtime-sources.txt',
 })
 PROBE_SUFFIXES = frozenset({'.py', '.js', '.cjs', '.mjs', '.ps1', '.json', '.txt'})
 PROBE_DIRECTORIES = frozenset({
