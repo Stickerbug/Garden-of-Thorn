@@ -112,7 +112,9 @@ from gtn.application.chat_input_runtime import ChatInputPorts, ChatInputRuntime
 from gtn.application.chat_recall_runtime import ChatRecallPorts, ChatRecallRuntime
 from gtn.application.maintenance_notice import build_maintenance_notice_payload
 from gtn.application.replay_capture import ReplayCapture, ReplayLimits, replay_json_safe as _replay_json_safe
-from gtn.application.spectator_projection import project_spectator_state
+from gtn.application.spectator_projection import (
+    SpectatorFramePorts, build_spectator_frame, project_spectator_state,
+)
 from gtn.transport.latency_pong import build_latency_pong
 from gtn.transport.log_delivery import slice_state_log_for_recipient as _slice_state_log_for_recipient
 from gtn.transport.leisure_ticket_http import install_leisure_ticket_api
@@ -12339,47 +12341,25 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
     return True
 
 
+_SPECTATOR_FRAME_PORTS = SpectatorFramePorts(
+    player_nickname=lambda room, sid, fallback: room_player_nickname(room, sid, fallback),
+    player_skin=lambda sid, room: player_skin_for_sid(sid, room),
+    player_skin_look=lambda sid, room: player_skin_look_for_sid(sid, room),
+    player_avatar_kind=lambda sid, room: player_avatar_kind_for_sid(sid, room),
+    player_is_admin=lambda sid, room: player_is_admin(sid, room),
+    player_special_fields=lambda sid, room: player_special_fields(sid, room),
+    match_payload=lambda room: room_match_payload(room),
+    match_key=lambda room: room_match_key(room),
+    spectator_count=lambda room: room_spectator_count(room),
+    spectator_players=lambda room: room_spectator_players(room),
+    spectator_chat_history=lambda room: room_chat_history_for_sid(room, spectator=True),
+    mod_payload=lambda room: room_mod_payload(room),
+    disconnect_state_payload=lambda room: _room_disconnect_state_payload(room),
+)
+
+
 def _build_spectate_frame(room):
-    engine = room.engine
-    base = engine.get_public_state(0)
-    full_players = []
-    for i, ps in enumerate(engine.players):
-        if i >= len(room.player_sids):
-            break
-        psid = room.player_sids[i]
-        pdata = ps.to_dict(include_private=True)
-        engine._redact_error_cards_from_payload(pdata)
-        pdata['player_id'] = i
-        pdata['name'] = room_player_nickname(room, psid, f'P{i + 1}')
-        pdata['skin'] = player_skin_for_sid(psid, room)
-        pdata['skin_look'] = player_skin_look_for_sid(psid, room)
-        pdata['avatar_kind'] = player_avatar_kind_for_sid(psid, room)
-        pdata['is_admin_player'] = player_is_admin(psid, room)
-        pdata.update(player_special_fields(psid, room))
-        full_players.append(pdata)
-    base['spectate_players'] = full_players
-    base['player_skin_looks'] = [player_skin_look_for_sid(psid, room) for psid in room.player_sids]
-    base['player_avatar_kinds'] = [player_avatar_kind_for_sid(psid, room) for psid in room.player_sids]
-    base['player_names'] = [p.get('name', f'P{i + 1}') for i, p in enumerate(full_players)]
-    for i, pdata in enumerate(full_players):
-        base[f'player{i + 1}_name'] = pdata.get('name', f'P{i + 1}')
-    base['mode'] = room.mode
-    base.update(room_match_payload(room))
-    base['room_id'] = room.room_id
-    base['match_key'] = room_match_key(room)
-    base['spectator_count'] = room_spectator_count(room)
-    base['spectator_players'] = room_spectator_players(room)
-    base['room_chat_history'] = room_chat_history_for_sid(room, spectator=True)
-    base.update(room_mod_payload(room))
-    base.update(_room_disconnect_state_payload(room))
-    if getattr(room, 'ai_match', False):
-        base['ai_match'] = True
-        base['ai_test'] = True
-        base['ai_player_id'] = int(getattr(room, 'ai_player_id', 1))
-        base['ai_policy_label'] = str(getattr(room, 'ai_policy_label', None) or 'Phelren V2.2')
-    if getattr(engine, 'game_over', False) or getattr(engine, 'phase', None) == 'game_over':
-        base['match_summary'] = getattr(room, '_match_summary', None)
-    return base
+    return build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS)
 
 
 def _project_spectate_frame(room, frame, perspective):

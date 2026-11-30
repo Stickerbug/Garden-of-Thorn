@@ -1,11 +1,100 @@
-"""Apply the legacy selected-seat overlay to an already authorized spectator frame."""
+"""Build a shared spectator frame and apply the selected-seat overlay."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import SupportsIndex, SupportsInt
+from dataclasses import dataclass
+from typing import Protocol, SupportsIndex, SupportsInt
 
 
 SpectatorState = dict[str, object]
 Perspective = str | bytes | bytearray | SupportsInt | SupportsIndex | None
+
+
+class _SpectatorPlayer(Protocol):
+    def to_dict(self, *, include_private: bool) -> SpectatorState: ...
+
+
+class _SpectatorEngine(Protocol):
+    @property
+    def players(self) -> Sequence[_SpectatorPlayer]: ...
+
+    def get_public_state(self, for_player: int, /) -> SpectatorState: ...
+
+    def _redact_error_cards_from_payload(self, payload: SpectatorState, /) -> SpectatorState: ...
+
+
+class SpectatorRoom(Protocol):
+    @property
+    def engine(self) -> _SpectatorEngine: ...
+
+    @property
+    def player_sids(self) -> Sequence[str]: ...
+
+    @property
+    def room_id(self) -> int | str: ...
+
+    @property
+    def mode(self) -> str: ...
+
+
+@dataclass(frozen=True)
+class SpectatorFramePorts:
+    player_nickname: Callable[[SpectatorRoom, str, str], str]
+    player_skin: Callable[[str, SpectatorRoom], object]
+    player_skin_look: Callable[[str, SpectatorRoom], object]
+    player_avatar_kind: Callable[[str, SpectatorRoom], str]
+    player_is_admin: Callable[[str, SpectatorRoom], bool]
+    player_special_fields: Callable[[str, SpectatorRoom], Mapping[str, object]]
+    match_payload: Callable[[SpectatorRoom], Mapping[str, object]]
+    match_key: Callable[[SpectatorRoom], str]
+    spectator_count: Callable[[SpectatorRoom], int]
+    spectator_players: Callable[[SpectatorRoom], Sequence[Mapping[str, object]]]
+    spectator_chat_history: Callable[[SpectatorRoom], Mapping[str, object]]
+    mod_payload: Callable[[SpectatorRoom], Mapping[str, object]]
+    disconnect_state_payload: Callable[[SpectatorRoom], Mapping[str, object]]
+
+
+def build_spectator_frame(room: SpectatorRoom, *, ports: SpectatorFramePorts) -> SpectatorState:
+    """Capture state and metadata after the host has authorized spectating."""
+    engine = room.engine
+    base = engine.get_public_state(0)
+    full_players = []
+    for i, ps in enumerate(engine.players):
+        if i >= len(room.player_sids):
+            break
+        psid = room.player_sids[i]
+        pdata = ps.to_dict(include_private=True)
+        engine._redact_error_cards_from_payload(pdata)
+        pdata['player_id'] = i
+        pdata['name'] = ports.player_nickname(room, psid, f'P{i + 1}')
+        pdata['skin'] = ports.player_skin(psid, room)
+        pdata['skin_look'] = ports.player_skin_look(psid, room)
+        pdata['avatar_kind'] = ports.player_avatar_kind(psid, room)
+        pdata['is_admin_player'] = ports.player_is_admin(psid, room)
+        pdata.update(ports.player_special_fields(psid, room))
+        full_players.append(pdata)
+    base['spectate_players'] = full_players
+    base['player_skin_looks'] = [ports.player_skin_look(psid, room) for psid in room.player_sids]
+    base['player_avatar_kinds'] = [ports.player_avatar_kind(psid, room) for psid in room.player_sids]
+    base['player_names'] = [p.get('name', f'P{i + 1}') for i, p in enumerate(full_players)]
+    for i, pdata in enumerate(full_players):
+        base[f'player{i + 1}_name'] = pdata.get('name', f'P{i + 1}')
+    base['mode'] = room.mode
+    base.update(ports.match_payload(room))
+    base['room_id'] = room.room_id
+    base['match_key'] = ports.match_key(room)
+    base['spectator_count'] = ports.spectator_count(room)
+    base['spectator_players'] = ports.spectator_players(room)
+    base['room_chat_history'] = ports.spectator_chat_history(room)
+    base.update(ports.mod_payload(room))
+    base.update(ports.disconnect_state_payload(room))
+    if getattr(room, 'ai_match', False):
+        base['ai_match'] = True
+        base['ai_test'] = True
+        base['ai_player_id'] = int(getattr(room, 'ai_player_id', 1))
+        base['ai_policy_label'] = str(getattr(room, 'ai_policy_label', None) or 'Phelren V2.2')
+    if getattr(engine, 'game_over', False) or getattr(engine, 'phase', None) == 'game_over':
+        base['match_summary'] = getattr(room, '_match_summary', None)
+    return base
 
 
 def project_spectator_state(

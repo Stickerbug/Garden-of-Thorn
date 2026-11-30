@@ -2559,6 +2559,8 @@ def batch48_runtime_contract(svc, db, tree: Path) -> dict:
     assert Path(settings.__file__).resolve() == tree / BATCH48_SETTINGS_SOURCE
     assert 'spectator_projection' not in sys.modules and 'client_settings' not in sys.modules
     assert svc.project_spectator_state is spectator.project_spectator_state
+    assert svc.build_spectator_frame is spectator.build_spectator_frame
+    assert isinstance(svc._SPECTATOR_FRAME_PORTS, spectator.SpectatorFramePorts)
     assert db._client_settings_storage is settings
 
     projector = inspect.signature(spectator.project_spectator_state)
