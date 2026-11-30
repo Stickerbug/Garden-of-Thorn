@@ -74,6 +74,7 @@ FINISH_RECOVERY_SOURCES = (
     'gtn/rules/battle_log.py', 'gtn/rules/damage_log.py',
     'gtn/application/rematch.py', 'gtn/application/solo_history.py',
     'gtn/rules/infinite_pool.py', 'gtn/rules/team_projection.py',
+    'engine_runtime_support.py', 'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
     'gtn/application/match_launch.py', 'gtn/application/seat_refill.py',
     'gtn/storage/keybindings.py', 'gtn/storage/ordered_decks.py', 'gtn/storage/fancy_decks.py',
     'gtn/content/title_styles.py', 'gtn/content/title_shop_catalog.py',

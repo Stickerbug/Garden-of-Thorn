@@ -15,7 +15,8 @@ import re
 from pathlib import Path
 
 from gtn.rules import official_statuses
-from cards import CARD_DEFS, CardInstance
+from cards import CARD_DEFS, CardDef, CardInstance
+from engine_runtime_support import effective_status_value, status_alias_declaration
 from game_engine import ELIXIR_RECOVERY, GameEngine
 from game_engine_2v2 import GameEngine2v2
 from game_engine_urf import GameEngineInfiniteFire
@@ -779,3 +780,47 @@ def test_equipment_op_seal_without_tag_keeps_old_behavior():
 
     assert first.custom_vars.get('sewers_sealed') == 2
     assert second.custom_vars.get('sewers_sealed') == 2
+
+
+@pytest.mark.parametrize('engine_cls', [GameEngine, GameEngine2v2, GameEngineInfiniteFire])
+def test_declared_effective_layers_and_visible_layers_are_independent(engine_cls, monkeypatch):
+    aliases = {
+        'role': 'projection_fixture', 'canonical': STATUS_ID, 'aliases': ['Fixture Alias'],
+    }
+    card = CardDef(
+        'ProjectionFixture', 'ProjectionFixture', 'ProjectionFixture',
+        0, 0, 'thorn', 0, 'common', '', '',
+        v2_resource={'status_aliases': [None, aliases]},
+        v2_events={'on_effective_status': [
+            None,
+            {'status': 'projection_fixture', 'sources': [
+                {'player_status': 'poison'}, {'custom_status': STATUS_ID},
+            ], 'combine': 'sum', 'visible': {'mode': 'cap', 'value': 1}},
+        ]},
+    )
+    monkeypatch.setitem(CARD_DEFS, card.id, card)
+    engine = make_engine(engine_cls)
+    engine.players[0].poison = 4
+    engine.players[0].custom_statuses[STATUS_ID] = 3
+    assert status_alias_declaration(engine, '  FIXTURE Alias  ') is aliases
+    assert effective_status_value(engine, 0, '  PROJECTION_FIXTURE  ') == 7
+    seat_count = len(engine.players)
+    assert effective_status_value(engine, seat_count, 'projection_fixture') is None
+    assert effective_status_value(engine, 0, 'undeclared_projection_fixture') is None
+
+    for seat in range(seat_count):
+        state = engine.get_public_state(seat)
+        seat_zero = state['you']
+        if seat:
+            if seat_count == 2:
+                seat_zero = state['opponent']
+            elif state['teammate_id'] == 0:
+                seat_zero = state['teammate']
+            else:
+                opponent_fields = ('opponent', 'opponent2')
+                seat_zero = state[opponent_fields[state['enemy_ids'].index(0)]]
+        assert seat_zero['poison'] == 1
+        assert seat_zero['custom_statuses'][STATUS_ID] == 1
+    assert engine.players[0].poison == 4
+    assert engine.players[0].custom_statuses[STATUS_ID] == 3
+    assert effective_status_value(engine, 0, 'projection_fixture') == 7

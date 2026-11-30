@@ -69,6 +69,24 @@ import uuid
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from cards import CARD_DEFS, CardInstance, normalize_card_flags
+from gtn.rules.runtime_inputs import (
+    card_event_declaration as _data_declaration,
+    card_event_declarations as _data_declarations,
+    valid_player_index as _valid_player,
+)
+# Keep the runtime imports used by existing engines, policies, and tools.
+from gtn.rules.status_projection import (
+    STATUS_ALIAS_KEY as STATUS_ALIAS_KEY,
+    STATUS_PROJECTION_EVENT as STATUS_PROJECTION_EVENT,
+    effective_blind as effective_blind,
+    effective_poison_coating as effective_poison_coating,
+    effective_status_value as effective_status_value,
+    effective_toxic_poison as effective_toxic_poison,
+    project_effective_mask_statuses as project_effective_mask_statuses,
+    status_alias_declaration as status_alias_declaration,
+    status_alias_declarations as status_alias_declarations,
+    status_alias_names as status_alias_names,
+)
 
 
 VOID_CARD_ID = "void:void"
@@ -81,7 +99,6 @@ TARGET_RESTRICT_EVENT = "on_target_restrict"
 TURN_START_CHOICE_EVENT = "on_turn_start_choice"
 COST_REFRESH_EVENT = "on_cost_refresh"
 COPY_EVENT = "on_create_copy"
-STATUS_PROJECTION_EVENT = "on_effective_status"
 ELIXIR_RECOVERY_AURA_EVENT = "on_elixir_recovery"
 PLAY_SUMMARY_EVENT = "on_play_summary"
 EQUIPMENT_PROJECTION_EVENT = "on_equipment_projection"
@@ -103,15 +120,6 @@ _RESOURCE_COST_KEYS = (
     ("e", "elixir"), ("elixir", "elixir"), ("cost_e", "elixir"),
     ("m", "magic"), ("magic", "magic"), ("cost_m", "magic"),
 )
-
-# Built-in fallbacks for the effective status projections.  A pack that owns a
-# status may declare its own ``events.on_effective_status`` block; these tables
-# keep the historical wording working for data that does not (yet) declare it.
-_DEFAULT_STATUS_PROJECTIONS = {
-    "blind": [{"player_status": "blind"}],
-    "poison_coating": [{"player_status": "toxic"}],
-    "toxic_poison": [{"custom_status": ["jungle:toxic_poison", "toxic_poison", "剧毒"]}],
-}
 
 # ``response_trigger`` values that may answer a *queued* damage event, mapped to
 # the damage shapes each one covers.  ``self_or_sourceless_damage`` is the Horn
@@ -248,14 +256,6 @@ def engine_effect_handler(engine: Any, card_or_def: Any) -> str:
         if checker(card_or_def, mark):
             return BUILTIN_ENGINE_EFFECTS["yggdrasil"]
     return ""
-
-
-def _valid_player(engine, player_id: Any) -> bool:
-    try:
-        player_id = int(player_id)
-    except (TypeError, ValueError):
-        return False
-    return 0 <= player_id < len(getattr(engine, "players", []) or [])
 
 
 def _mark_flag(mark: Any) -> str:
@@ -640,13 +640,6 @@ def _clear_all_statuses(engine, target_id: int) -> None:
     normalizer = getattr(engine, "_normalize_statuses", None)
     if callable(normalizer):
         normalizer(target_id)
-
-
-def _data_declaration(card_def, event_name: str) -> Optional[dict]:
-    """Return a passive declaration block from a card's ``events`` data."""
-    events = getattr(card_def, "v2_events", None)
-    block = events.get(event_name) if isinstance(events, dict) else None
-    return block if isinstance(block, dict) else None
 
 
 def _declared_target_id(engine, equipment, owner_id: int, selector: Any) -> int:
@@ -1365,17 +1358,6 @@ def blocks_special_effect_interference(engine, player_id: int) -> bool:
     return _has_equipment_targeting_flag(engine, player_id, SPECIAL_INTERFERENCE_SHIELD_FLAG)
 
 
-def _data_declarations(card_def, event_name: str) -> List[dict]:
-    """Every declaration block stored under ``events.<event_name>``."""
-    events = getattr(card_def, "v2_events", None)
-    block = events.get(event_name) if isinstance(events, dict) else None
-    if isinstance(block, dict):
-        return [block]
-    if isinstance(block, list):
-        return [item for item in block if isinstance(item, dict)]
-    return []
-
-
 class ElixirRecoveryAura(NamedTuple):
     """Data-declared turn-start aura of an equipment attached to the turn player.
 
@@ -1493,74 +1475,6 @@ def run_response_after_resolution(engine, responder_id: int, counter_card, origi
     _run_declared_steps(engine, context, steps)
 
 
-STATUS_ALIAS_KEY = "status_aliases"
-
-
-def status_alias_declarations(engine) -> List[dict]:
-    """Every ``status_aliases`` block declared by card data.
-
-    A block names one logical status family:
-
-    ``role`` / ``canonical``
-        the name the engine code and the storage use;
-    ``aliases``
-        alternative spellings other cards/tools may address (for example the
-        Chinese name of the card that introduced the status);
-    ``legacy``
-        old serialised fields of the same status: ``active`` (bool flag),
-        ``hits`` (consumed layers) and ``max`` (how many layers ``active``
-        used to stand for).
-    """
-    cached = getattr(engine, "_status_alias_declarations", None)
-    if isinstance(cached, list):
-        return cached
-    out: List[dict] = []
-    try:
-        card_defs = list(CARD_DEFS.values())
-    except Exception:  # noqa: BLE001 - engine may run without the card table
-        card_defs = []
-    for card_def in card_defs:
-        resource = getattr(card_def, "v2_resource", None)
-        raw = resource.get(STATUS_ALIAS_KEY) if isinstance(resource, dict) else None
-        if raw is None:
-            raw = getattr(card_def, STATUS_ALIAS_KEY, None)
-        if isinstance(raw, dict):
-            out.append(raw)
-        elif isinstance(raw, list):
-            out.extend(item for item in raw if isinstance(item, dict))
-    engine._status_alias_declarations = out
-    return out
-
-
-def status_alias_declaration(engine, key: Any) -> Optional[dict]:
-    """The alias declaration matching a role name, canonical name or alias."""
-    text = str(key or "").strip().lower()
-    if not text:
-        return None
-    for declaration in status_alias_declarations(engine):
-        names = [
-            str(declaration.get("role") or "").strip(),
-            str(declaration.get("canonical") or "").strip(),
-        ]
-        names.extend(str(item).strip() for item in (declaration.get("aliases") or []))
-        if text in {name.lower() for name in names if name}:
-            return declaration
-    return None
-
-
-def status_alias_names(declaration: dict) -> tuple:
-    """``(canonical, names)``: the storage name and every readable spelling."""
-    canonical = str(declaration.get("canonical") or declaration.get("role") or "").strip()
-    names = [
-        str(item).strip()
-        for item in (declaration.get("aliases") or [])
-        if str(item).strip()
-    ]
-    if canonical and canonical not in names:
-        names.insert(0, canonical)
-    return canonical, tuple(names)
-
-
 PLAY_CHOICE_REQUEST_KEY = "play_choice_request"
 
 
@@ -1664,179 +1578,6 @@ def apply_equipment_projection(engine, owner_id: int, equipment, phase: str, *,
             if pooled > int(getattr(player, limit, 0) or 0):
                 setattr(player, source, int(getattr(player, limit, 0) or 0))
     return True
-
-
-def _status_projection_index(engine) -> Dict[str, List[dict]]:
-    """Index the ``on_effective_status`` projections declared by card data.
-
-    The index is per engine instance (card defs are global, but a room can be
-    created after a mod reload) and maps ``status key -> declaration blocks``.
-    """
-    cached = getattr(engine, "_effective_status_index", None)
-    if isinstance(cached, dict):
-        return cached
-    index: Dict[str, List[dict]] = {}
-    try:
-        card_defs = list(CARD_DEFS.values())
-    except Exception:
-        card_defs = []
-    for card_def in card_defs:
-        for declaration in _data_declarations(card_def, STATUS_PROJECTION_EVENT):
-            key = str(declaration.get("status") or "").strip().lower()
-            if not key:
-                continue
-            index.setdefault(key, []).append(declaration)
-    engine._effective_status_index = index
-    return index
-
-
-def _projection_source_value(engine, player_id: int, source: Any) -> int:
-    """Resolve one declared status source to a non-negative layer count."""
-    if not isinstance(source, dict):
-        return 0
-    custom = source.get("custom_status", source.get("custom_statuses"))
-    if custom is None and "player_status" not in source and "attr" not in source:
-        custom = source.get("status")
-    if custom is not None:
-        names = custom if isinstance(custom, (list, tuple, set)) else [custom]
-        names = [str(name) for name in names if str(name or "")]
-        if not names:
-            return 0
-        try:
-            return max(0, int(engine._custom_status_value(player_id, *names) or 0))
-        except Exception:
-            return 0
-    raw_attr = source.get("player_status", source.get("attr"))
-    names = raw_attr if isinstance(raw_attr, (list, tuple, set)) else [raw_attr]
-    for name in names:
-        name = str(name or "")
-        if name and hasattr(engine.players[player_id], name):
-            try:
-                return max(0, int(getattr(engine.players[player_id], name) or 0))
-            except (TypeError, ValueError):
-                continue
-    return 0
-
-
-def _combine_projection_sources(engine, player_id: int, declaration: dict) -> int:
-    sources = declaration.get("sources")
-    if not isinstance(sources, list):
-        sources = []
-    values = [_projection_source_value(engine, player_id, source) for source in sources]
-    combine = str(declaration.get("combine") or "max").strip().lower()
-    value = sum(values) if combine in ("sum", "add", "total") else (max(values) if values else 0)
-    try:
-        floor = int(declaration.get("floor", 0) or 0)
-    except (TypeError, ValueError):
-        floor = 0
-    return max(floor, int(value))
-
-
-def effective_status_value(engine, player_id: int, status_key: str) -> Optional[int]:
-    """The declared effective layer count of *status_key*, or ``None``.
-
-    ``None`` means "no card data declares this projection" -- the callers below
-    then fall back to the built-in wording so unrelated packs keep working.
-    """
-    if not _valid_player(engine, player_id):
-        return None
-    declarations = _status_projection_index(engine).get(str(status_key or "").strip().lower())
-    if not declarations:
-        return None
-    values = [_combine_projection_sources(engine, player_id, item) for item in declarations]
-    if any(str(item.get("combine") or "").strip().lower() in ("sum", "add", "total") for item in declarations):
-        return max(0, sum(values))
-    return max(0, max(values) if values else 0)
-
-
-def _default_status_value(engine, player_id: int, status_key: str) -> int:
-    if not _valid_player(engine, player_id):
-        return 0
-    sources = _DEFAULT_STATUS_PROJECTIONS.get(status_key) or []
-    values = [_projection_source_value(engine, player_id, source) for source in sources]
-    return max(0, max(values) if values else 0)
-
-
-def effective_toxic_poison(engine, player_id: int) -> int:
-    """Effective 剧毒 layers (data declared, legacy wording as fallback)."""
-    declared = effective_status_value(engine, player_id, "toxic_poison")
-    if declared is not None:
-        return declared
-    return _default_status_value(engine, player_id, "toxic_poison")
-
-
-def effective_poison_coating(engine, player_id: int) -> int:
-    """Effective 淬毒 layers an attack consumes."""
-    declared = effective_status_value(engine, player_id, "poison_coating")
-    if declared is not None:
-        return declared
-    return _default_status_value(engine, player_id, "poison_coating")
-
-
-def effective_blind(engine, player_id: int) -> int:
-    """Effective 失明 level (drives the hand shuffle / hand hiding)."""
-    declared = effective_status_value(engine, player_id, "blind")
-    if declared is not None:
-        return declared
-    return _default_status_value(engine, player_id, "blind")
-
-
-def _apply_visible_projection(payload: dict, names: List[str], visible: dict) -> None:
-    mode = str(visible.get("mode") or visible.get("op") or "cap").strip().lower()
-    try:
-        amount = int(visible.get("value", visible.get("amount", 0)) or 0)
-    except (TypeError, ValueError):
-        amount = 0
-    for name in names:
-        if name not in payload:
-            continue
-        try:
-            current = max(0, int(payload.get(name) or 0))
-        except (TypeError, ValueError):
-            continue
-        if mode in ("hide", "clear"):
-            payload[name] = 0
-        elif mode in ("add", "offset", "raise"):
-            payload[name] = max(0, current + amount)
-        elif mode in ("sub", "subtract", "reduce"):
-            payload[name] = max(0, current - amount)
-        else:  # "cap" (default)
-            payload[name] = min(current, max(0, amount))
-
-
-def project_effective_mask_statuses(engine, player_id: int, payload: dict) -> dict:
-    """Apply data declared *visibility* projections to a serialized player state.
-
-    A card may extend its ``on_effective_status`` declaration with a
-    ``"visible"`` clause (``{"status": "poison", "visible": {"mode": "hide"}}``)
-    to change what other players see.  No shipped pack declares one -- the Mask
-    no longer changes visible status layers -- so payloads pass through
-    unchanged, but the hook itself is data driven.
-    """
-    if not isinstance(payload, dict) or not _valid_player(engine, player_id):
-        return payload
-    for declaration in _status_projection_index(engine).values():
-        for item in declaration:
-            visible = item.get("visible")
-            if not isinstance(visible, dict) or not visible:
-                continue
-            for source in item.get("sources") or []:
-                if not isinstance(source, dict):
-                    continue
-                if "player_status" in source or "attr" in source:
-                    raw_attr = source.get("player_status", source.get("attr"))
-                    names = [str(name) for name in (raw_attr if isinstance(raw_attr, (list, tuple, set)) else [raw_attr]) if name]
-                    _apply_visible_projection(payload, names, visible)
-                    continue
-                custom = source.get("custom_status", source.get("custom_statuses", source.get("status")))
-                if custom is None:
-                    continue
-                custom_statuses = payload.get("custom_statuses")
-                if not isinstance(custom_statuses, dict):
-                    continue
-                names = [str(name) for name in (custom if isinstance(custom, (list, tuple, set)) else [custom]) if name]
-                _apply_visible_projection(custom_statuses, names, visible)
-    return payload
 
 
 def card_applies_hand_charge(card: Optional[CardInstance]) -> bool:

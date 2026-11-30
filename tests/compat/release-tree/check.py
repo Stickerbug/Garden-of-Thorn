@@ -142,7 +142,7 @@ TRACKED = frozenset({
     'tests/test_fated_draw_timeout.py',
     'static/js/story.js', 'static/js/story-clear-settlement.js',
     'tests/test_same_name_penalty_lifecycle.py',
-    'mod_loader.py', 'mod_validator_v2.py', 'tools/build_copyright_source.py',
+    'engine_runtime_support.py', 'mod_loader.py', 'mod_validator_v2.py', 'tools/build_copyright_source.py',
     'static/css/battle-pass.css', 'static/css/story.css',
     'scripts/build_moderation_rules.py',
     'tools/normalize_self_destroy_wording.py', 'tests/test_opening_events_and_blood_knife.py',
@@ -418,6 +418,7 @@ NEW_SOURCE = frozenset({
     *CONTENT_ADMIN_SOURCES, *DECKS_STORY_COOP_SOURCES, *BATCH34_SLICE_SOURCES, *BATCH35_RUNTIME_SOURCES,
     *BATCH36_RUNTIME_SOURCES, *BATCH37_RUNTIME_SOURCES, *BATCH38_RUNTIME_SOURCES, *STORY_JOURNAL_SOURCES,
     *BATCH40_RUNTIME_SOURCES, BATCH41_LOCALE_SOURCE, BATCH41_CHAT_SOURCE,
+    'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
     BATCH42_CARD_LOCALE_SOURCE, BATCH42_MOD_LOADOUT_SOURCE,
     BATCH43_PROJECTION_SOURCE, BATCH43_STATUS_SOURCE,
     BATCH44_LOADOUT_SOURCE, BATCH44_MODERATION_SOURCE,
@@ -2887,12 +2888,16 @@ def worker(tree: Path, enabled: bool) -> None:
             importlib.import_module(name)  # verify provenance even if entrypoint loads lazily
         for name in (*ROOT_LEAF_MOVES.values(), *BATCH34_SLICE_MODULES):
             importlib.import_module(name)  # batch34 module provenance
+        runtime = importlib.import_module('engine_runtime_support')
+        status = importlib.import_module('gtn.rules.status_projection')
+        assert runtime.project_effective_mask_statuses is status.project_effective_mask_statuses
         receipt = {}
         for name in ('gtn', 'atomic_registry', 'gtn.application.community_ops', 'gtn.application.maintenance_notice',
                      'gtn.application.match_launch', 'gtn.application.match_mode', 'gtn.application.rematch',
                      'gtn.application.replay_capture', 'gtn.application.room', 'gtn.application.seat_refill',
                      'gtn.rules.atomic_catalog', 'gtn.rules.attack_hit_scaling', 'gtn.rules.battle_log',
                      'gtn.rules.counter_resolution', 'gtn.rules.damage_log', 'gtn.rules.infinite_pool',
+                     'engine_runtime_support', 'gtn.rules.runtime_inputs', 'gtn.rules.status_projection',
                      'gtn.rules.team_projection', 'gtn.rules.turn_start',
                      'gtn.storage.keybindings', *MATCH_LEAVES.values(),
                      *COSMETIC_LEAVES.values(), 'gtn.transport.cosmetics_http',
