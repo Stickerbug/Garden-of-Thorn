@@ -3091,7 +3091,7 @@ def worker(tree: Path, enabled: bool) -> None:
         assert svc.persist_match_settlement is match_results.persist_match_settlement
         match_summary = importlib.import_module('gtn.application.match_summary')
         assert Path(match_summary.__file__).resolve() == tree / 'gtn/application/match_summary.py'
-        assert svc.add_match_summary_stats is match_summary.add_match_summary_stats
+        assert svc.build_match_record is match_summary.build_match_record
         assert svc.collect_opening_event_ids is match_summary.collect_opening_event_ids
         match_records_path = tree / MATCH_RECORDS_SOURCE
         assert Path(db._match_records.__file__).resolve() == match_records_path

@@ -12,11 +12,13 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 
 import db
 from gtn.application.match_outcome import MatchOutcome, collect_match_participants, resolve_match_outcome
-from gtn.application.match_summary import add_match_summary_stats
+from gtn.application.match_mode import room_match_key, room_match_payload
+from gtn.application.match_summary import MatchSummaryPorts, add_match_summary_stats, build_match_record
 
 
 class MatchOutcomeTests(unittest.TestCase):
@@ -66,6 +68,76 @@ class MatchOutcomeTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             resolve_match_outcome(SimpleNamespace(winner=2, winning_team='invalid'), participants)
+
+
+class MatchRecordTests(unittest.TestCase):
+    def setUp(self):
+        self.room = SimpleNamespace(
+            room_id=6, mode='1v1', player_sids=['a', 'b'],
+            created_at=150.9, started_at=165.8, reality_mode=True,
+            match_mod_profile={
+                'mod_source': 'community',
+                'community_mod_hash': 'community-hash',
+                'mods_hash': 'mod-hash',
+                'community_mods': ({'name': 'Fixture'},),
+            },
+        )
+        self.engine = SimpleNamespace(winner=0, round_num=3, phase='game_over', teams=[[0], [1]])
+        self.participants = collect_match_participants(
+            self.room.player_sids,
+            profile_for_sid=lambda sid: {
+                'nickname': sid, 'loadout_hash': 'old-loadout', 'user_id': 17 if sid == 'a' else None,
+            },
+        )
+        self.outcome = resolve_match_outcome(self.engine, self.participants)
+        self.history = []
+        self.ports = MatchSummaryPorts(
+            wall_time=lambda: 222.1, iso_now=lambda: '1970-01-01T00:03:42Z',
+            ranking_eligibility=lambda *_: (False, 'casual_match'),
+            stats_eligibility=lambda *_: True,
+            match_payload=room_match_payload,
+            match_key=room_match_key,
+            player_card_skin=lambda sid, room: f'skin-{sid}',
+            valid_actions_by_side=lambda room: [2, 4],
+            capture_summary=lambda room: {},
+            player_rank_tiers=lambda room: [6, 0],
+            achievement_flags=lambda *_: {'17': []},
+        )
+
+    def test_history_is_published_before_detailed_room_reads(self):
+        def append_history(entry):
+            self.history.append(entry)
+            self.room.fancy_mode = True
+
+        record = build_match_record(
+            self.room, self.engine, self.participants, self.outcome, 'finished',
+            append_history=append_history, ports=self.ports,
+        )
+        self.assertIs(record.history_entry, self.history[0])
+        self.assertEqual(record.history_entry['result'], 'finished')
+        self.assertEqual(record.history_entry['special_modes'], ['reality'])
+        self.assertEqual(record.history_entry['created_at'], '1970-01-01T00:02:30Z')
+        self.assertEqual(record.summary['result'], 'win')
+        self.assertEqual(record.summary['special_modes'], ['reality', 'fancy'])
+        self.assertEqual(record.summary['started_at'], '1970-01-01T00:02:45Z')
+        self.assertEqual(record.summary['duration_seconds'], 56)
+        self.assertEqual(record.summary['mod_hash'], 'community-hash')
+        self.assertEqual(record.summary['community_mods'], [{'name': 'Fixture'}])
+        self.assertEqual(record.summary['player_card_skins'], ['skin-a', 'skin-b'])
+        self.assertIs(record.player_draft_cards, record.summary['draft_card_ids_by_player'])
+
+    def test_detailed_read_failure_leaves_the_published_history(self):
+        def failing_skin(sid, room):
+            raise RuntimeError('skin unavailable')
+
+        with self.assertRaisesRegex(RuntimeError, 'skin unavailable'):
+            build_match_record(
+                self.room, self.engine, self.participants, self.outcome, 'disconnect',
+                append_history=self.history.append, ports=replace(self.ports, player_card_skin=failing_skin),
+            )
+        self.assertEqual(len(self.history), 1)
+        self.assertEqual(self.history[0]['result'], 'disconnect')
+        self.assertNotIn('match_id', self.history[0])
 
 
 class MatchSummaryStatsTests(unittest.TestCase):

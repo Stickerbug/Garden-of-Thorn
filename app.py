@@ -163,6 +163,7 @@ from gtn.application.match_mode import (
     room_match_mode,
     room_match_payload,
     room_match_type,
+    room_special_modes,
 )
 from gtn.application.mod_loadout_runtime import (
     ModLoadoutPorts,
@@ -177,7 +178,7 @@ from gtn.application.mod_loadout_runtime import (
 )
 from gtn.application.match_outcome import collect_match_participants, resolve_match_outcome
 from gtn.application.match_results import MatchSettlementPorts, persist_match_settlement
-from gtn.application.match_summary import add_match_summary_stats, collect_opening_event_ids
+from gtn.application.match_summary import MatchSummaryPorts, build_match_record, collect_opening_event_ids
 from gtn.application.rematch import RematchPorts, RematchRejection, restart_voted_room_locked
 from gtn.application.room import GameRoom, RoomPorts
 from gtn.application.seat_refill import SeatRefillPorts, send_game_state_to as _send_game_state_to_with_ports
@@ -1976,98 +1977,24 @@ def admin_match_record(room, result='finished'):
             room.player_sids, profile_for_sid=lambda sid: room_player_profile(room, sid),
         )
         outcome = resolve_match_outcome(e, participants)
-        names = participants.names
-        player_user_ids = participants.user_ids
-        started_ts = getattr(room, 'started_at', None) or getattr(room, 'created_at', time.time())
-        created_at = datetime.fromtimestamp(getattr(room, 'created_at', time.time()), timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
-        started_at = datetime.fromtimestamp(started_ts, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
-        ended_at = iso_now()
-        duration_seconds = int(time.time() - started_ts)
-        first_meta = participants.profiles[0] if participants.profiles else {}
-        room_match_profile = getattr(room, 'match_mod_profile', {}) or {}
-        if room_match_profile:
-            first_meta = {
-                **first_meta,
-                'disabled_mods': list(room_match_profile.get('disabled_mods', []) or []),
-                'mods_hash': room_match_profile.get('mods_hash', '') or '',
-                'loadout_hash': room_match_profile.get('loadout_hash', '') or '',
-                'mods_list': list(room_match_profile.get('mods_list', []) or []),
-                'entertainment_mods': list(room_match_profile.get('entertainment_mods', []) or []),
-                'mod_source': room_match_profile.get('mod_source', 'official') or 'official',
-                'community_mod_url': room_match_profile.get('community_mod_url', '') or '',
-                'community_mod_hash': room_match_profile.get('community_mod_hash', '') or '',
-                'community_mod_name': room_match_profile.get('community_mod_name', '') or '',
-                'community_mods': list(room_match_profile.get('community_mods', []) or []),
-            }
-        mod_source = first_meta.get('mod_source', 'official')
-        mod_hash = first_meta.get('loadout_hash') or first_meta.get('community_mod_hash') or first_meta.get('mods_hash') or ''
-        community_mod_url = first_meta.get('community_mod_url', '')
-        community_mod_name = first_meta.get('community_mod_name', '')
-        community_mods = first_meta.get('community_mods', []) if isinstance(first_meta.get('community_mods', []), list) else []
-        entertainment_mods = list(first_meta.get('entertainment_mods', []) or [])
-        valid_for_ranking, ranking_invalid_reason = is_room_valid_for_ranking(room, result)
-        valid_for_stats = is_room_valid_for_stats(room, result)
-        history_entry = {
-            'time': iso_now(),
-            'room_id': room.room_id,
-            'mode': room.mode,
-            **room_match_payload(room),
-            'special_modes': [mode for mode in ('reality', 'fancy', 'ordered') if bool(getattr(room, f'{mode}_mode', False))],
-            'players': names,
-            'winner': outcome.winner_name,
-            'round': getattr(e, 'round_num', 0),
-            'phase': getattr(e, 'phase', ''),
-            'result': result,
-            'created_at': created_at,
-            'started_at': started_at,
-            'ended_at': ended_at,
-            'duration_seconds': duration_seconds,
-            'valid_for_ranking': valid_for_ranking,
-            'valid_for_stats': valid_for_stats,
-            'ended_by_surrender': bool(getattr(room, '_ended_by_surrender', False)),
-            'ranking_invalid_reason': ranking_invalid_reason,
-            'entertainment_mods': entertainment_mods,
-        }
-        MATCH_HISTORY.appendleft(history_entry)
-        summary = {
-            'room_id': room.room_id,
-            'match_key': room_match_key(room),
-            'mode': room.mode,
-            **room_match_payload(room),
-            'special_modes': [mode for mode in ('reality', 'fancy', 'ordered') if bool(getattr(room, f'{mode}_mode', False))],
-            'players': names,
-            'player_card_skins': [player_card_skin_for_sid(psid, room) for psid in room.player_sids],
-            'player_ids': player_user_ids,
-            'teams': copy.deepcopy(getattr(e, 'teams', [[0], [1]])),
-            'surrender_player_indices': list(getattr(room, '_surrender_player_indices', []) or []),
-            'winner_name': outcome.winner_name,
-            'winner_user_ids': outcome.winner_user_ids,
-            'winner_index': outcome.winner_index,
-            'rounds': getattr(e, 'round_num', 0),
-            'phase': getattr(e, 'phase', ''),
-            'result': outcome.result if result == 'finished' else result,
-            'started_at': started_at,
-            'ended_at': ended_at,
-            'duration_seconds': duration_seconds,
-            'mod_source': mod_source,
-            'mod_hash': mod_hash,
-            'community_mod_url': community_mod_url,
-            'community_mod_name': community_mod_name,
-            'community_mods': community_mods,
-            'entertainment_mods': entertainment_mods,
-            'valid_for_ranking': valid_for_ranking,
-            'valid_for_stats': valid_for_stats,
-            'ended_by_surrender': bool(getattr(room, '_ended_by_surrender', False)),
-            'ranking_invalid_reason': ranking_invalid_reason,
-            'valid_action_counts': getattr(room, '_valid_action_counts', {}) or {},
-            'valid_action_counts_by_side': room_valid_actions_by_side(room),
-            'ai_training_capture': room_capture_summary(room),
-        }
-        player_draft_cards = add_match_summary_stats(summary, e, len(names), player_user_ids)
-        summary['winner_player_indices'] = outcome.winner_player_indices
-        # 保存对局时段位快照，历史统计重建可保持与实时写入相同的段位维度。
-        summary['player_rank_tiers'] = _room_player_rank_tiers(room)
-        summary['achievement_flags_by_user'] = build_match_achievement_flags(room, player_user_ids, outcome.winner_player_indices)
+        record = build_match_record(
+            room, e, participants, outcome, result,
+            append_history=lambda entry: MATCH_HISTORY.appendleft(entry),
+            ports=MatchSummaryPorts(
+                wall_time=time.time,
+                iso_now=iso_now,
+                ranking_eligibility=is_room_valid_for_ranking,
+                stats_eligibility=is_room_valid_for_stats,
+                match_payload=room_match_payload,
+                match_key=room_match_key,
+                player_card_skin=player_card_skin_for_sid,
+                valid_actions_by_side=room_valid_actions_by_side,
+                capture_summary=room_capture_summary,
+                player_rank_tiers=_room_player_rank_tiers,
+                achievement_flags=build_match_achievement_flags,
+            ),
+        )
+        summary = record.summary
         if getattr(e, 'game_over', False):
             replay_actions = getattr(room, '_replay_actions', []) or []
             if not replay_actions or replay_actions[-1].get('type') != 'game_over':
@@ -2077,18 +2004,21 @@ def admin_match_record(room, result='finished'):
                     'winner_index': outcome.winner_index,
                 })
         replay_data = room_replay_data(room)
-        community_snapshots = build_community_replay_snapshots(community_mods) if mod_source == 'community' else []
+        community_snapshots = (
+            build_community_replay_snapshots(summary['community_mods'])
+            if summary['mod_source'] == 'community' else []
+        )
         if DB_AVAILABLE:
             try:
                 persist_match_settlement(
-                    room, e, summary, history_entry, participants, outcome, player_draft_cards,
+                    room, e, summary, record.history_entry, participants, outcome, record.player_draft_cards,
                     replay_data=replay_data,
                     community_snapshots=community_snapshots,
                     result=result,
-                    duration_seconds=duration_seconds,
-                    valid_for_stats=valid_for_stats,
-                    valid_for_ranking=valid_for_ranking,
-                    ranking_invalid_reason=ranking_invalid_reason,
+                    duration_seconds=summary['duration_seconds'],
+                    valid_for_stats=summary['valid_for_stats'],
+                    valid_for_ranking=summary['valid_for_ranking'],
+                    ranking_invalid_reason=summary['ranking_invalid_reason'],
                     ports=MatchSettlementPorts(
                         save_match_summary=save_match_summary,
                         apply_match_penalty=account_integrity.apply_match_penalty,
@@ -7281,7 +7211,7 @@ def room_card_draft_stats_mode(room):
     else:
         active = []
         if canonical == 'casual_1v1':
-            active = [mode for mode in ('reality', 'fancy', 'ordered') if bool(getattr(room, f'{mode}_mode', False))]
+            active = room_special_modes(room)
         suffix = '+'.join(active) if active else 'original'
     return db_module.card_draft_stats_mode_key(f'{base}:{suffix}')
 

@@ -77,5 +77,9 @@ def room_match_payload(room):
     }
 
 
+def room_special_modes(room) -> list[str]:
+    return [mode for mode in ('reality', 'fancy', 'ordered') if bool(getattr(room, f'{mode}_mode', False))]
+
+
 def room_match_key(room):
     return f"{room.room_id}:{getattr(room, 'match_seq', 1)}:{int(getattr(room, 'created_at', 0) * 1000)}"
