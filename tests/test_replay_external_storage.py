@@ -4,9 +4,10 @@ import os
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import db
-from gtn.storage import replay_core
+from gtn.storage import replay_core, replay_timeline
 from scripts import migrate_replay_blobs
 
 
@@ -113,6 +114,58 @@ class ReplayExternalStorageTests(unittest.TestCase):
                 self.assertEqual(page['timeline'], whole[offset:offset + 2])
                 self.assertEqual(page['total_frames'], len(whole))
                 self.assertEqual(page['has_more'], offset + 2 < len(whole))
+
+    def test_warm_pages_skip_verified_frames_and_reset_when_the_blob_changes(self):
+        summary = self._summary()
+        actions = [
+            {
+                't': turn, 'type': 'end_turn', 'phase': 'action',
+                'state': {'round_num': turn} if turn % 5 == 1 else {
+                    'delta': True, 'patch': {'$dict': {'round_num': {'$set': turn}}},
+                },
+            }
+            for turn in range(1, 21)
+        ]
+        summary['replay'] = {
+            'keyframes': [{
+                't': 0, 'label': 'game_start', 'phase': 'action', 'state': {'round_num': 0},
+            }],
+            'actions': actions,
+        }
+        replay_id = replay_core.save_replay_snapshot(1, summary)
+        whole = replay_core.replay_timeline(replay_id)['timeline']
+        replay_core._TIMELINE_CACHE.clear()
+
+        with patch.object(replay_timeline, 'merge_frame_state', wraps=replay_timeline.merge_frame_state) as merge:
+            first = replay_core.replay_timeline(replay_id, offset=18, limit=2)
+            first_merges = merge.call_count
+            merge.reset_mock()
+            repeated = replay_core.replay_timeline(replay_id, offset=18, limit=2)
+            repeated_merges = merge.call_count
+
+        self.assertEqual(first, repeated)
+        self.assertEqual(first['timeline'], whole[18:20])
+        self.assertEqual(repeated_merges, 3)
+        self.assertGreater(first_merges, repeated_merges + 10)
+        earlier = replay_core.replay_timeline(replay_id, offset=3, limit=2)
+        self.assertEqual(earlier['timeline'], whole[3:5])
+
+        # A different saved generation must still read the earlier deltas.
+        actions[1]['state']['patch']['$remove'] = 7
+        replacement = replay_core.save_replay_snapshot(2, summary)
+        with db.get_db_connection() as conn:
+            conn.execute(
+                '''
+                UPDATE match_replays
+                SET (replay_sha256, replay_size, replay_blob, replay_blob_path) =
+                    (SELECT replay_sha256, replay_size, replay_blob, replay_blob_path
+                     FROM match_replays WHERE id = ?)
+                WHERE id = ?
+                ''',
+                (replacement, replay_id),
+            )
+        with self.assertRaises(TypeError):
+            replay_core.replay_timeline(replay_id, offset=18, limit=2)
 
     def test_phelren_replay_keeps_its_prefix_in_lists_timeline_and_download(self):
         summary = self._summary()

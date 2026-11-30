@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import db as db_module
 from db import DB_PATH, get_db_connection, utc_now
 from gtn.storage.replay_timeline import (
+    PrefixCursor,
     build_index as _build_timeline_index,
     build_timeline as _build_timeline_from_replay,
     materialize_slice as _materialize_timeline_slice,
@@ -1533,15 +1534,12 @@ def _timeline_index_cache_get(row):
     cached = _TIMELINE_CACHE.get(replay_id)
     if cached and cached.get('sha') == replay_sha:
         _TIMELINE_CACHE.move_to_end(replay_id)
-        if 'timeline' in cached:
-            return cached['replay'], None, len(cached['timeline'])
-        if 'timeline_index' not in cached:
-            cached['timeline_index'] = _build_timeline_index(cached['replay'])
-        return cached['replay'], cached['timeline_index'], len(cached['timeline_index'])
+        return cached
     replay = _decode_replay_blob(load_replay_blob(row))
-    timeline_index = _build_timeline_index(replay)
-    _timeline_cache_store(replay_id, replay_sha, replay, timeline_index=timeline_index)
-    return replay, timeline_index, len(timeline_index)
+    return _timeline_cache_store(
+        replay_id, replay_sha, replay,
+        timeline_index=_build_timeline_index(replay), timeline_cursor=PrefixCursor(),
+    )
 
 
 def replay_timeline(replay_id, offset=None, limit=None):
@@ -1555,13 +1553,18 @@ def replay_timeline(replay_id, offset=None, limit=None):
         sliced = True
         safe_offset = max(0, int(offset or 0))
         safe_limit = max(1, min(int(limit or 50), 200))
-        replay, timeline_index, total_frames = _timeline_index_cache_get(row)
-        if timeline_index is None:
-            cached = _TIMELINE_CACHE.get(int(row['id']))
-            timeline = cached.get('timeline') if cached else []
+        cached = _timeline_index_cache_get(row)
+        replay = cached['replay']
+        timeline = cached.get('timeline')
+        if timeline is not None:
+            total_frames = len(timeline)
             response_timeline = timeline[safe_offset:safe_offset + safe_limit]
         else:
-            response_timeline = _materialize_timeline_slice(replay, timeline_index, safe_offset, safe_limit)
+            timeline_index = cached['timeline_index']
+            total_frames = len(timeline_index)
+            response_timeline = _materialize_timeline_slice(
+                replay, timeline_index, safe_offset, safe_limit, cursor=cached['timeline_cursor'],
+            )
     else:
         replay, timeline = _timeline_cache_get(row)
         total_frames = len(timeline)

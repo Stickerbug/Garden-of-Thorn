@@ -746,6 +746,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             db_import = b'from db import DB_PATH, get_db_connection, utc_now\n'
             timeline_import = (
                 b'from gtn.storage.replay_timeline import (\n'
+                b'    PrefixCursor,\n'
                 b'    build_index as _build_timeline_index,\n'
                 b'    build_timeline as _build_timeline_from_replay,\n'
                 b'    materialize_slice as _materialize_timeline_slice,\n'
@@ -754,10 +755,16 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                 b')\n'
             )
             assert expected.count(db_import) == 1
-            assert migrated.read_bytes() == expected.replace(db_import, db_import + timeline_import)
+            expected = expected.replace(db_import, db_import + timeline_import)
+            reader = b'def _timeline_index_cache_get('
+            core, separator, page_reader = migrated.read_bytes().partition(reader)
+            assert separator and core == expected.split(reader, 1)[0], 'unreviewed replay storage bytes'
+            assert hashlib.sha256(page_reader).hexdigest() == (
+                'e7080cb842f342e3c5c9ae01180ab243921ea84cc7a758c5db3e741bd713ef3e'
+            ), 'unreviewed replay page reader'
             timeline = tree / 'gtn/storage/replay_timeline.py'
             assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (
-                '22f8b0dfaba83e9ae43292f23d8e1ba7fc30e4ea41c98b02099664f96405d598'
+                'ab702d9a0c964e43e92038db1bb38670556613a31683d8042a198866e1d6d398'
             ), 'unreviewed replay timeline projection'
         elif name == 'story_history.py':
             assert hashlib.sha256(source).hexdigest() == BATCH39_HISTORY_PREIMAGE

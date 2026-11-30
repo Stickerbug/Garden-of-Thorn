@@ -1,5 +1,6 @@
 """Project saved replay frames and actions into the existing timeline format."""
 
+from dataclasses import dataclass
 from typing import Any
 
 _REPLAY_SETUP_ACTION_TYPES = {
@@ -369,32 +370,60 @@ def _materialize_timeline_ref(replay, ref, display_index, fallback_state, setup)
     return item
 
 
+@dataclass
+class PrefixCursor:
+    """Latest verified restart frame for one decoded replay and its sorted index."""
+
+    restart_index: int = -1
+
+
+def _prefix_state(ref: dict[str, Any], frames: list, actions: list) -> Any:
+    kind = ref.get('kind')
+    if kind == 'setup':
+        return None
+    records = frames if kind == 'frame' else actions
+    index = int(ref.get('source_index') or 0)
+    source = records[index] if index < len(records) else None
+    return source.get('state') if isinstance(source, dict) else None
+
+
+def _is_full_state(state: Any) -> bool:
+    return isinstance(state, dict) and bool(state) and not state.get('compact') and state.get('delta') is not True
+
+
 def materialize_slice(
     replay: dict[str, Any], refs: list[dict[str, Any]], offset: int, limit: int,
+    *, cursor: PrefixCursor | None = None,
 ) -> list[dict[str, Any]]:
     end = min(len(refs), offset + limit)
-    timeline = []
-    setup = _build_setup_summary_frame(
-        replay.get('keyframes') if isinstance(replay.get('keyframes'), list) else [],
-        replay.get('actions') if isinstance(replay.get('actions'), list) else [],
-    )
+    frames = replay.get('keyframes') if isinstance(replay.get('keyframes'), list) else []
+    actions = replay.get('actions') if isinstance(replay.get('actions'), list) else []
+    setup = _build_setup_summary_frame(frames, actions)
     last_state = setup.get('state') or {}
-    for index in range(0, end):
-        ref = refs[index]
-        if index < offset:
-            source = None
-            if ref.get('kind') == 'frame':
-                frames = replay.get('keyframes') if isinstance(replay.get('keyframes'), list) else []
-                source = frames[int(ref.get('source_index') or 0)] if int(ref.get('source_index') or 0) < len(frames) else None
-            elif ref.get('kind') == 'action':
-                actions = replay.get('actions') if isinstance(replay.get('actions'), list) else []
-                source = actions[int(ref.get('source_index') or 0)] if int(ref.get('source_index') or 0) < len(actions) else None
-            if isinstance(source, dict) and source.get('state'):
-                last_state = merge_frame_state(last_state, source.get('state'))
-            continue
-        item = _materialize_timeline_ref(replay, ref, index, last_state, setup)
+    prefix_end = min(offset, end)
+    restart = cursor.restart_index if cursor is not None else -1
+    start = 0
+    if 0 <= restart < prefix_end:
+        state = _prefix_state(refs[restart], frames, actions)
+        if _is_full_state(state):
+            last_state = state
+            start = restart + 1
+    for index in range(start, prefix_end):
+        state = _prefix_state(refs[index], frames, actions)
+        if state:
+            last_state = merge_frame_state(last_state, state)
+            if cursor is not None and index > restart and last_state is state and _is_full_state(state):
+                restart = index
+
+    timeline = []
+    for index in range(max(0, offset), end):
+        item = _materialize_timeline_ref(replay, refs[index], index, last_state, setup)
         if item.get('state'):
             last_state = merge_frame_state(last_state, item.get('state'))
             item['state'] = last_state
         timeline.append(item)
+    # A displayed frame with no state can reapply the fallback. Only skipped
+    # frames establish a restart point for a future skipped prefix.
+    if cursor is not None and restart > cursor.restart_index:
+        cursor.restart_index = restart
     return timeline
