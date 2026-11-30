@@ -194,6 +194,92 @@ def balances():
         return [row[0] for row in conn.execute('SELECT thorn_dew_free FROM users ORDER BY id')]
 
 
+@pytest.mark.parametrize('dry_run', [True, False])
+def test_dew_backfill_prepares_ordered_snapshot_before_settlement(accounts, monkeypatch, dry_run):
+    first_id, first = game(key='backfill-first', ranked=True)
+    second_id, second = game(key='backfill-second', ranked=True, win=-1)
+    game(key='backfill-beyond-limit', ranked=True)
+    original_balances = balances()
+    prepare = db._prepare_match_thorn_dew_summary
+    prepare_order = []
+    settle_order = []
+
+    def prepare_with_concurrent_update(conn, row, user_ids, usernames):
+        if row['id'] == first_id:
+            with db.get_db_connection() as writer:
+                writer.execute(
+                    "UPDATE matches SET result='aborted', winner_index=0 WHERE id=?",
+                    (second_id,),
+                )
+        summary, recovered = prepare(conn, row, user_ids, usernames)
+        prepare_order.append((row['id'], summary['result']))
+        return summary, recovered
+
+    def check_settlement(match_id, summary, award_time):
+        assert prepare_order == [(first_id, 'win'), (second_id, 'draw')]
+        if not settle_order:
+            with db.get_db_connection() as observer:
+                busy, written, checkpointed = observer.execute('PRAGMA wal_checkpoint(PASSIVE)').fetchone()
+                assert busy == 0 and 0 < written == checkpointed
+        settle_order.append((match_id, award_time, summary['result']))
+
+    estimate = db._estimate_match_thorn_dew_awards_for_conn
+    award = db.award_match_thorn_dew
+
+    def observe_estimate(conn, match_id, summary, award_time):
+        check_settlement(match_id, summary, award_time)
+        return estimate(conn, match_id, summary, award_time)
+
+    def observe_award(match_id, summary, award_time):
+        check_settlement(match_id, summary, award_time)
+        return award(match_id, summary, award_time)
+
+    monkeypatch.setattr(db, '_prepare_match_thorn_dew_summary', prepare_with_concurrent_update)
+    monkeypatch.setattr(db, '_estimate_match_thorn_dew_awards_for_conn', observe_estimate)
+    monkeypatch.setattr(db, 'award_match_thorn_dew', observe_award)
+    result = db.backfill_match_thorn_dew_from_matches(dry_run=dry_run, limit='2')
+
+    assert result['errors'] == []
+    assert result['matches_seen'] == result['matches_awarded'] == 2
+    assert result['transactions'] == 4
+    assert settle_order == [(first_id, first['ended_at'], 'win'), (second_id, second['ended_at'], 'draw')]
+    with db.get_db_connection() as conn:
+        recorded_ids = [row[0] for row in conn.execute('SELECT match_id FROM pvp_reward_settlements ORDER BY match_id')]
+    assert recorded_ids == ([] if dry_run else [first_id, second_id])
+    assert sum(balances()) - sum(original_balances) == (0 if dry_run else result['total_dew'])
+
+
+@pytest.mark.parametrize('dry_run', [True, False])
+def test_dew_backfill_preparation_failure_releases_cursor_before_any_award(accounts, monkeypatch, dry_run):
+    first_id, _ = game(key='prep-failure-first')
+    second_id, _ = game(key='prep-failure-second')
+    game(key='prep-failure-third')
+    prepare = db._prepare_match_thorn_dew_summary
+
+    def fail_preparing_second(conn, row, user_ids, usernames):
+        if row['id'] == first_id:
+            with db.get_db_connection() as writer:
+                writer.execute('UPDATE matches SET duration_seconds=301 WHERE id=?', (first_id,))
+        if row['id'] == second_id:
+            raise ValueError('fixture preparation failed')
+        return prepare(conn, row, user_ids, usernames)
+
+    estimate = Mock()
+    award = Mock()
+    monkeypatch.setattr(db, '_prepare_match_thorn_dew_summary', fail_preparing_second)
+    monkeypatch.setattr(db, '_estimate_match_thorn_dew_awards_for_conn', estimate)
+    monkeypatch.setattr(db, 'award_match_thorn_dew', award)
+
+    with pytest.raises(ValueError, match='fixture preparation failed') as failure:
+        db.backfill_match_thorn_dew_from_matches(dry_run=dry_run)
+    assert failure.traceback  # Keep the failed scan frame alive during the checkpoint.
+    estimate.assert_not_called()
+    award.assert_not_called()
+    with db.get_db_connection() as observer:
+        busy, written, checkpointed = observer.execute('PRAGMA wal_checkpoint(PASSIVE)').fetchone()
+        assert busy == 0 and 0 < written == checkpointed
+
+
 @pytest.mark.parametrize('ranked',[True,False])
 @pytest.mark.parametrize('ids',[(1,2),(1,2,3,4)])
 def test_newcomer_base_rewards_and_no_title_double_multiplier(accounts,ids,ranked):

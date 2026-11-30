@@ -340,12 +340,14 @@ def backfill_match_thorn_dew_from_matches(dry_run=True, limit=None,
             key = normalize_username_key(user_row['username'])
             if key and key not in username_key_to_id:
                 username_key_to_id[key] = int(user_row['id'])
-        rows = conn.execute(query, params).fetchall()
+        # Finish reading the match snapshot before any reward transaction starts.
         prepared_rows = []
-        for row in rows:
-            summary, recovered = _prepare_match_thorn_dew_summary(conn, row, user_ids, username_key_to_id)
-            result['recovered_player_refs'] += recovered
-            prepared_rows.append((row['id'], row['ended_at'] or row['started_at'] or summary.get('ended_at') or summary.get('started_at'), summary))
+        with closing(conn.execute(query, params)) as rows:
+            for row in rows:
+                summary, recovered = _prepare_match_thorn_dew_summary(conn, row, user_ids, username_key_to_id)
+                result['recovered_player_refs'] += recovered
+                award_time = row['ended_at'] or row['started_at'] or summary.get('ended_at') or summary.get('started_at')
+                prepared_rows.append((row['id'], award_time, summary))
     estimate_conn = get_db_connection() if dry_run else None
     try:
         for match_id, award_time, summary in prepared_rows:
