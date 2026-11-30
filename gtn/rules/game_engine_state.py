@@ -6,6 +6,8 @@ clear_spikeball_play_flags、apply_card_power_value、apply_card_fission_level�
 card_flag_active、fresh_card_copy_from_dict、reset_card_for_discard、
 qualifies_backwater_achievement。game_engine 再从本模块导入并原样再导出。
 """
+import json
+import math
 import random
 from typing import Dict, List, Optional
 
@@ -26,6 +28,40 @@ from cards import (
     normalize_card_flags,
 )
 from mod_runtime_v2 import LoopBreak, LoopContinue
+
+
+InitialDeckSnapshot = list[dict[str, object]] | bytes
+
+
+def _is_plain_json_tree(value: object, seen: set[int]) -> bool:
+    kind = type(value)
+    if kind in (str, int, bool, type(None)):
+        return True
+    if kind is float:
+        return math.isfinite(value)
+    if kind not in (dict, list) or id(value) in seen:
+        return False
+    seen.add(id(value))
+    if kind is dict:
+        return all(type(key) is str and _is_plain_json_tree(item, seen) for key, item in value.items())
+    return all(_is_plain_json_tree(item, seen) for item in value)
+
+
+def compact_initial_deck_snapshot(cards: InitialDeckSnapshot) -> InitialDeckSnapshot:
+    """Store a detached deck as immutable bytes when its JSON round trip is lossless."""
+    if type(cards) is not list or not cards:
+        return cards
+    try:
+        if _is_plain_json_tree(cards, set()):
+            return json.dumps(cards, separators=(',', ':'), allow_nan=False).encode('ascii')
+    except (ValueError, RecursionError):
+        # Large integers or nested extension data can exceed the JSON encoder's limits.
+        pass
+    return cards
+
+
+def read_initial_deck_snapshot(snapshot: InitialDeckSnapshot) -> list[dict[str, object]]:
+    return json.loads(snapshot) if type(snapshot) is bytes else snapshot
 
 
 SPIKEBALL_BOOSTED_FLAG = 'ocean_spikeball_boosted'

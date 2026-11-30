@@ -75,6 +75,71 @@ class SoloIsolationTests(unittest.TestCase):
         self.assertIs(self.engine._solo_redo_stack, redo)
         self.assertIs(self.engine.players[0]._draw_callback.__self__, self.engine)
 
+    def test_compact_training_deck_reveal_preserves_order_privacy_and_undo(self):
+        engine = self.engine
+        first = engine.players[1].hand[0]
+        first.custom_vars = {'note': '荆棘🌿', 'nested': [{'levels': [2, 1]}]}
+        engine._save_all_match_start_snapshots()
+        expected = copy.deepcopy(engine._garden_initial_decks[1][:2])
+        legacy = solo_history.capture_snapshot(engine)
+        engine.compact_starting_deck_snapshots()
+        compact = engine._garden_initial_decks[1]
+        self.assertIsInstance(compact, bytes)
+        start = solo_history.capture_undo(engine)
+        clone = copy.deepcopy(engine)
+        self.assertIsNot(clone._garden_initial_decks, engine._garden_initial_decks)
+        self.assertIs(clone._garden_initial_decks[1], compact)
+
+        first.custom_vars['nested'][0]['levels'].append(3)
+        params = {'target': 1, 'source': 'starting_deck', 'top': 2}
+        for owner in (clone, engine):
+            owner._reveal_card_set_payload(0, None, params, False, {}, {})
+            self.assertEqual(owner.get_public_state(0)['garden_initial_deck_reveal']['cards'], expected)
+            self.assertIsNone(owner.get_public_state(1)['garden_initial_deck_reveal'])
+        clone._garden_initial_deck_reveal[0]['cards'][0]['custom_vars']['nested'].clear()
+        self.assertEqual(engine.get_public_state(0)['garden_initial_deck_reveal']['cards'], expected)
+
+        self.assertTrue(solo_history.restore_snapshot(engine, start, log_event=app.admin_event))
+        self.assertIsNone(engine.get_public_state(0)['garden_initial_deck_reveal'])
+        self.assertEqual(engine._garden_initial_decks[1], compact)
+        engine._reveal_card_set_payload(0, None, params, False, {}, {})
+        reveal = engine.get_public_state(0)['garden_initial_deck_reveal']
+        self.assertEqual(reveal['cards'], expected)
+        self.assertEqual(reveal['token'], 1)
+
+        self.assertTrue(solo_history.restore_snapshot(engine, legacy, log_event=app.admin_event))
+        self.assertIsInstance(engine._garden_initial_decks[1], list)
+        engine._reveal_card_set_payload(0, None, params, False, {}, {})
+        self.assertEqual(engine.get_public_state(0)['garden_initial_deck_reveal'], reveal)
+
+    def test_starting_deck_compaction_keeps_legacy_custom_values_and_aliases(self):
+        engine = self.engine
+        shared = [{'level': 2}]
+        loop = []
+        loop.append(loop)
+        cases = (
+            {'coords': (1, 2)},
+            {'left': shared, 'right': shared},
+            {'numbered': {1: 'one'}},
+            {'cycle': loop},
+        )
+        for custom_vars in cases:
+            with self.subTest(fields=tuple(custom_vars)):
+                cards = [{'def_id': 'Basic', 'custom_vars': custom_vars}]
+                engine._garden_initial_decks[1] = cards
+                engine.compact_starting_deck_snapshots()
+                self.assertIs(engine._garden_initial_decks[1], cards)
+                engine._reveal_card_set_payload(0, None, {'target': 1}, False, {}, {})
+                revealed = engine._garden_initial_deck_reveal[0]['cards'][0]['custom_vars']
+                self.assertIsNot(revealed, custom_vars)
+                if 'left' in custom_vars:
+                    self.assertIs(revealed['left'], revealed['right'])
+                elif 'cycle' in custom_vars:
+                    self.assertIs(revealed['cycle'][0], revealed['cycle'])
+                else:
+                    self.assertEqual(revealed, custom_vars)
+
+
     def test_pending_counter_projection_agrees_across_training_room_and_replay(self):
         engine = self.engine
         game_card = engine.players[0].hand[0]
@@ -1587,6 +1652,7 @@ class SoloSocketFlowTests(unittest.TestCase):
             self.assertIs(type(engine), app.GameEngine)
             self.assertEqual((engine.phase, engine.round_num, engine.first_player), ('action', 1, 0))
             self.assertTrue(engine._game_start_applied)
+            self.assertTrue(all(type(deck) is bytes for deck in engine._garden_initial_decks))
             self.assertFalse(engine.mulligan_enabled)
             self.assertEqual(engine.opening_event_picks, [None, None])
             self.assertEqual(engine.opening_event_sub_choices, [None, None])

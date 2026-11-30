@@ -68,6 +68,7 @@ from gtn.rules.counter_resolution import resolve_accepted_counter
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
+    InitialDeckSnapshot,
     ModLoopBreak,
     ModLoopContinue,
     PlayerState,
@@ -78,8 +79,10 @@ from gtn.rules.game_engine_state import (
     apply_card_power_value,
     card_flag_active,
     clear_spikeball_play_flags,
+    compact_initial_deck_snapshot,
     fresh_card_copy_from_dict,
     qualifies_backwater_achievement,
+    read_initial_deck_snapshot,
     reset_card_after_play,
     reset_card_for_discard,
 )
@@ -1318,6 +1321,11 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _save_all_match_start_snapshots(self):
         for pid in range(len(self.players)):
             self._save_match_start_snapshot(pid)
+
+    def compact_starting_deck_snapshots(self) -> None:
+        self._garden_initial_decks = [
+            compact_initial_deck_snapshot(cards) for cards in self._garden_initial_decks
+        ]
 
     def _restore_turn_start_snapshot(self, player_id: int, extra_elixir_loss: int = 0,
                                      use_previous: bool = False):
@@ -3021,7 +3029,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self.negated_card: bool = False
         self._yggdrasil_check: bool = True
         self._antennae_reveal: List[Optional[list]] = [None, None]
-        self._garden_initial_decks: List[List[dict]] = [[], []]
+        self._garden_initial_decks: List[InitialDeckSnapshot] = [[], []]
         self._garden_initial_deck_reveal: List[Optional[dict]] = [None, None]
         self._garden_initial_deck_reveal_serial: int = 0
 
@@ -23234,7 +23242,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             viewer_id = player_id
         self._ensure_garden_initial_deck_storage()
         if source in ('initial_deck', 'starting_deck'):
-            cards = self._garden_initial_decks[target_id]
+            cards = read_initial_deck_snapshot(self._garden_initial_decks[target_id])
             if not cards:
                 cards = self._garden_snapshot_current_cards(target_id)
                 self._garden_initial_decks[target_id] = copy.deepcopy(cards)

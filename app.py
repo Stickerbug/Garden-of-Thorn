@@ -17712,6 +17712,7 @@ def on_solo_start(data):
                 engine._end_action_work_budget()
             if not started:
                 return {'error': '训练场创建失败'}
+            engine.compact_starting_deck_snapshots()
             engine._solo_training_revision = 0
             solo_history.initialize(engine)
             return {
