@@ -373,12 +373,14 @@ class RewardStatusApiTests(unittest.TestCase):
     def test_status_baseline_never_replays_old_xp_rewards(self):
         """刚打开页面（没有游标）不能把历史经验记录当新奖励播动画。"""
         from gtn.application import battle_pass as bp_module
+        fixture_time = bp_module.PASS_SEASON_START.timestamp()
         with db.get_db_connection() as conn:
             for index in range(25):
-                bp_module._apply_xp(
+                result = bp_module._apply_xp(
                     conn, self.user['id'], 10, source='checkin',
-                    source_key=f'checkin:probe-{index}',
+                    source_key=f'checkin:probe-{index}', now=fixture_time,
                 )
+                self.assertTrue(result['applied'], result)
             latest_id = int(conn.execute(
                 'SELECT MAX(id) FROM battle_pass_xp_ledger WHERE user_id = ?',
                 (self.user['id'],),
