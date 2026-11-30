@@ -91,7 +91,7 @@ TRACKED = frozenset({
     'tests/test_yggdrasil_balance.py',
     'mod_runtime_v2.py', 'tests/test_reality_events.py', 'tests/test_coconut_damage_tracking.py',
     'tests/test_solo_isolation.py',
-    'app.py', 'atomic_registry.py', 'db.py', 'game_engine.py', 'game_engine_2v2.py', 'game_engine_urf.py',
+    'app.py', 'atomic_registry.py', 'cards.py', 'db.py', 'game_engine.py', 'game_engine_2v2.py', 'game_engine_urf.py',
     'tests/test_leisure_sessions.py', 'tests/test_leisure_ticket_resume_371.py',
     'tests/test_rank_card_pricing.py', 'tests/test_pvp_economy.py', 'tests/test_admin_console.py',
     'docs/ACCOUNT_INTEGRITY.md', 'docs/PVP_ECONOMY.md',

@@ -1,4 +1,5 @@
 import copy
+import copyreg
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -21,6 +22,57 @@ class SoloIsolationTests(unittest.TestCase):
     def tearDown(self):
         with app._lock:
             app._drop_solo_session_locked(self.sid)
+
+    def test_card_deepcopy_preserves_instance_id_and_mod_object_graph(self):
+        card = app.CardInstance('Basic')
+        peer = app.CardInstance('Bubble')
+        shared = {'荆棘': [2, 1]}
+        card.custom_vars.update(owner=card, other_card=peer, left=shared, right=shared)
+        peer.custom_vars['origin'] = card
+        peer.disabled_flags = peer.setup_modifiers
+        card.linked_attrs = card.__dict__
+
+        clone, cloned_shared = copy.deepcopy((card, shared))
+        self.assertEqual((clone.def_id, clone.instance_id), (card.def_id, card.instance_id))
+        self.assertIsNot(clone, card)
+        self.assertIs(clone.custom_vars['owner'], clone)
+        self.assertIs(clone.custom_vars['other_card'].custom_vars['origin'], clone)
+        self.assertIs(clone.custom_vars['left'], cloned_shared)
+        self.assertIs(clone.custom_vars['right'], cloned_shared)
+        self.assertIs(clone.linked_attrs['custom_vars'], clone.custom_vars)
+        cloned_peer = clone.custom_vars['other_card']
+        self.assertIs(cloned_peer.setup_modifiers, cloned_peer.disabled_flags)
+        self.assertIsNot(cloned_peer.disabled_flags, peer.disabled_flags)
+
+        cloned_shared['荆棘'].append(3)
+        cloned_peer.disabled_flags.add('wide_strike')
+        self.assertEqual(shared['荆棘'], [2, 1])
+        self.assertEqual(peer.disabled_flags, set())
+
+    def test_card_deepcopy_keeps_subclass_slots_and_custom_reducers(self):
+        class ExtensionCard(app.CardInstance):
+            __slots__ = ('script_statuses',)
+
+        extended = ExtensionCard('Basic')
+        extended.script_statuses = ['fixture']
+        clone = copy.deepcopy(extended)
+        self.assertIs(type(clone), ExtensionCard)
+        self.assertEqual(clone.script_statuses, extended.script_statuses)
+        self.assertIsNot(clone.script_statuses, extended.script_statuses)
+
+        card = app.CardInstance('Basic')
+        with patch.dict(copyreg.dispatch_table, {app.CardInstance: lambda _: (app.CardInstance, ('Bubble',))}):
+            self.assertEqual(copy.deepcopy(card).def_id, 'Bubble')
+        with patch.dict(copyreg.dispatch_table, {set: lambda _: (list, (['fixture'],))}):
+            self.assertEqual(copy.deepcopy(card).disabled_flags, ['fixture'])
+
+        class Replacement:
+            pass
+
+        replacement = copy.deepcopy(card, {id(app.CardInstance): Replacement})
+        self.assertIs(type(replacement), Replacement)
+        self.assertEqual((replacement.def_id, replacement.instance_id), (card.def_id, card.instance_id))
+
 
     def test_compact_snapshot_restores_state_and_reuses_static_loadout(self):
         shared_loadout = {'large_static_payload': 'x' * 200_000}

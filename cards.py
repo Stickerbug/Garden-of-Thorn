@@ -1,7 +1,8 @@
 from dataclasses import dataclass, field
-from typing import Dict, List, Set, Optional, Any
+from typing import Callable, Dict, List, Set, Optional, Any
 import random
 import copy
+import copyreg
 
 ERROR_CARD_ID = 'Error'
 MAX_CARD_LAYER = 64
@@ -9,6 +10,16 @@ MAX_CARD_EXTRA_HITS = 32
 MAX_DAMAGE_HITS = 100
 MAX_CARD_POWER = 1024
 YGGDRASIL_HEAL = 25
+
+_CARD_COPY_ATOMS = {str, bytes, int, float, bool, type(None)}
+# Python versions may differ on whether atomic values consult a supplied memo.
+_CARD_COPY_USES_ATOMIC_MEMO = (
+    hasattr(copy, '_reconstruct') and copy.deepcopy(False, {id(False): True}) is True
+)
+_CARD_COPY_STATE_HOOKS = {
+    '__reduce__', '__reduce_ex__', '__getstate__', '__setstate__',
+    '__getnewargs__', '__getnewargs_ex__',
+}
 
 
 def clamp_card_layer(value: Any, default: int = 1) -> int:
@@ -454,6 +465,62 @@ class CardInstance:
             setup_modifiers=set(str(x) for x in (d.get('setup_modifiers') or []) if x),
             custom_vars=copy.deepcopy(d.get('custom_vars', {}) or {}),
         )
+
+    @property
+    def __deepcopy__(self) -> Callable[[dict[int, Any]], 'CardInstance']:
+        # Leave subclass and custom reduction protocols to the standard copier.
+        if (
+            not _CARD_COPY_USES_ATOMIC_MEMO
+            or type(self) is not CardInstance
+            or CardInstance in copyreg.dispatch_table
+            or CardInstance.__bases__ != (object,)
+            or type(self.__dict__) is not dict
+            or not _CARD_COPY_STATE_HOOKS.isdisjoint(self.__dict__)
+            or not _CARD_COPY_STATE_HOOKS.isdisjoint(CardInstance.__dict__)
+        ):
+            raise AttributeError('__deepcopy__')
+        return self._copy_instance_state
+
+    def _copy_instance_state(self, memo: dict[int, Any]) -> 'CardInstance':
+        if type(memo) is not dict or id(CardInstance) in memo:
+            # Custom memos can observe lookup order or substitute the constructor type.
+            return copy._reconstruct(self, memo, *self.__reduce_ex__(4))
+        clone = CardInstance.__new__(CardInstance)
+        memo[id(self)] = clone
+        source = self.__dict__
+        if not source:
+            return clone
+        state_key = id(source)
+        if state_key not in memo:
+            state = {}
+            memo[state_key] = state
+            for key, value in source.items():
+                kind = type(value)
+                if kind in _CARD_COPY_ATOMS:
+                    copied_value = memo.get(id(value), value)
+                elif (kind is dict or (kind is set and set not in copyreg.dispatch_table)) and not value:
+                    value_key = id(value)
+                    if value_key not in memo:
+                        memo[value_key] = kind()
+                        memo.setdefault(id(memo), []).append(value)
+                    copied_value = memo[value_key]
+                else:
+                    copied_value = copy.deepcopy(value, memo)
+                copied_key = memo.get(id(key), key) if type(key) is str else copy.deepcopy(key, memo)
+                state[copied_key] = copied_value
+            # The source dictionary stays alive while the caller uses the memo.
+            memo.setdefault(id(memo), []).append(source)
+        else:
+            state = memo[state_key]
+        slots = None
+        if isinstance(state, tuple) and len(state) == 2:
+            state, slots = state
+        if state is not None:
+            clone.__dict__.update(state)
+        if slots is not None:
+            for name, value in slots.items():
+                setattr(clone, name, value)
+        return clone
 
     def copy(self) -> 'CardInstance':
         c = CardInstance(
