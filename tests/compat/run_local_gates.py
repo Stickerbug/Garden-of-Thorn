@@ -22,7 +22,7 @@ CANDIDATE_FINGERPRINT = 'gtn-candidate-v2'
 PROXY_CONTRACT = 'a2c28abfe9eb0a1d67e4ad742c53019156c1692c61a6e2d1d6376ed6ed5d1fe9'
 TEAM_WIRE_CONTRACT = '4e644226f4a4f66f7f18f63fde1a326592dce2e0f768bad2da34aecf2914ca5e'
 FINISH_RECOVERY_SOURCES = (
-    'app.py', 'db.py', 'cards.py', 'game_engine.py', 'gtn/storage/replay_core.py',
+    'app.py', 'db.py', 'cards.py', 'game_engine.py', 'gtn/storage/replay_core.py', 'gtn/storage/replay_timeline.py',
     'gtn/application/account_integrity.py', 'gtn/application/pvp_economy.py',
     'gtn/storage/rank_cards.py', 'gtn/storage/rank_settlement.py', 'gtn/transport/rank_http.py',
     'gtn/application/admin_jobs.py', 'gtn/application/battle_pass.py',

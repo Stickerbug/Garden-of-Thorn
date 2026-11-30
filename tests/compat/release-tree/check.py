@@ -417,7 +417,7 @@ NEW_SOURCE = frozenset({
     BATCH47_CHAT_INPUT_SOURCE,
     BATCH48_SPECTATOR_SOURCE, BATCH48_SETTINGS_SOURCE,
     BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE,
-    MATCH_RECORDS_SOURCE, 'gtn/application/solo_history.py',
+    MATCH_RECORDS_SOURCE, 'gtn/application/solo_history.py', 'gtn/storage/replay_timeline.py',
     ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE,
     'tests/test_achievement_flag_projection.py',
     'gtn/application/__init__.py', 'gtn/application/community_ops.py', 'gtn/application/maintenance_notice.py',
@@ -737,6 +737,28 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         if name == 'public_feedback.py':
             assert hashlib.sha256(migrated.read_bytes()).hexdigest() == BATCH36_FEEDBACK_LEAF_SHA256, (
                 'batch36 feedback leaf digest changed', name)
+        elif name == 'replay_core.py':
+            labels = source.index(b'_REPLAY_SETUP_ACTION_TYPES =')
+            after_labels = source.index(b'\n\n\ndef _json_bytes', labels) + 1
+            projection = source.index(b'def _safe_int(', after_labels)
+            cache = source.index(b'def _timeline_cache_store(', projection)
+            expected = source[:labels] + source[after_labels:projection] + source[cache:]
+            db_import = b'from db import DB_PATH, get_db_connection, utc_now\n'
+            timeline_import = (
+                b'from gtn.storage.replay_timeline import (\n'
+                b'    build_index as _build_timeline_index,\n'
+                b'    build_timeline as _build_timeline_from_replay,\n'
+                b'    materialize_slice as _materialize_timeline_slice,\n'
+                b'    merge_frame_state as _merge_replay_frame_state,\n'
+                b'    safe_int as _safe_int,\n'
+                b')\n'
+            )
+            assert expected.count(db_import) == 1
+            assert migrated.read_bytes() == expected.replace(db_import, db_import + timeline_import)
+            timeline = tree / 'gtn/storage/replay_timeline.py'
+            assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (
+                '22f8b0dfaba83e9ae43292f23d8e1ba7fc30e4ea41c98b02099664f96405d598'
+            ), 'unreviewed replay timeline projection'
         elif name == 'story_history.py':
             assert hashlib.sha256(source).hexdigest() == BATCH39_HISTORY_PREIMAGE
             projected = migrated.read_bytes()
@@ -2860,7 +2882,8 @@ def worker(tree: Path, enabled: bool) -> None:
                      'gtn.transport.legacy_feedback_http', *COOP_LEAVES.values(),
                      'gtn.storage.legacy_feedback', 'gtn.transport.social_http',
                      *COOP_RULE_LEAVES.values(), 'gtn.storage.match_projection', 'gtn.transport.replay_http',
-                     *REPLAY_STORAGE_LEAVES.values(), 'gtn.storage.story_coop', 'gtn.transport.admin_console_http',
+                     *REPLAY_STORAGE_LEAVES.values(), 'gtn.storage.replay_timeline',
+                     'gtn.storage.story_coop', 'gtn.transport.admin_console_http',
                      *R2_MOD_LEAVES.values(), 'gtn.application.admin_commands',
                      *ECONOMY_LEAVES.values(), 'gtn.storage.rank_cards', 'gtn.storage.rank_settlement',
                      'gtn.transport.rank_http', *SECURITY_LEAVES.values(), 'gtn.storage.leaderboard',
@@ -3004,6 +3027,9 @@ def worker(tree: Path, enabled: bool) -> None:
         replay_store = host.load_replay_module(tree)
         assert replay_store is sys.modules[REPLAY_STORAGE_LEAVES['replay_core.py']]
         assert replay_store.db_module is db and svc.list_replays is replay_store.list_replays
+        replay_timeline = sys.modules['gtn.storage.replay_timeline']
+        assert replay_store._build_timeline_index is replay_timeline.build_index
+        assert replay_store._merge_replay_frame_state is replay_timeline.merge_frame_state
         assert db.StoryCoopDataError.__module__ == 'db'
         coop_schema = sys.modules[COOP_RULE_LEAVES['story_coop.py']]
         coop_combat = sys.modules[COOP_RULE_LEAVES['story_coop_combat.py']]

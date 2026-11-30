@@ -74,6 +74,46 @@ class ReplayExternalStorageTests(unittest.TestCase):
         timeline = replay_core.replay_timeline(replay_id)
         self.assertGreaterEqual(timeline['total_frames'], 1)
 
+    def test_paging_rebuilds_legacy_and_delta_frames_with_the_same_opening(self):
+        opening = {
+            'round_num': 1, 'player_names': ['ReplayOne', 'ReplayTwo'],
+            'perspectives': [{'you': {'hand': [{'def_id': 'Basic', 'instance_id': 1}]}}],
+            'board': {'tokens': [1, 2], 'expired': True},
+        }
+        summary = self._summary()
+        summary['replay'] = {
+            'keyframes': [
+                {'t': 5, 'phase': 'action', 'label': 'game_start', 'state': opening},
+                {'t': 30, 'phase': 'action', 'state': {'compact': True, 'round_num': 3}},
+            ],
+            'actions': [
+                {'t': 0, 'type': 'select_opening_event', 'actor': 0, 'payload': {'event_id': 7}},
+                {'t': 5, 'type': 'game_start', 'phase': 'action', 'state': {**opening, 'round_num': 2}},
+                {'t': 20, 'type': 'end_turn', 'phase': 'action', 'state': {
+                    'delta': True, 'patch': {'$dict': {'board': {'$dict': {
+                        'tokens': {'$list': {'start': 1, 'items': [3]}},
+                    }, '$remove': ['expired']}}},
+                }},
+                {'t': 40, 'type': 'game_over', 'phase': 'game_over'},
+            ],
+        }
+        replay_id = replay_core.save_replay_snapshot(1, summary)
+        whole = replay_core.replay_timeline(replay_id)['timeline']
+        replay_core._TIMELINE_CACHE.clear()
+
+        self.assertEqual([frame['t'] for frame in whole], [0, 5, 20, 30, 40])
+        self.assertEqual(whole[0]['state']['round_num'], 1)
+        self.assertEqual(whole[0]['setup_summary']['players'][0]['event_id'], 7)
+        self.assertEqual(whole[0]['setup_summary']['players'][0]['hand'][0]['def_id'], 'Basic')
+        self.assertEqual(whole[-1]['state']['board'], {'tokens': [1, 3]})
+        self.assertEqual(whole[-1]['state']['round_num'], 3)
+        for offset in (3, 0, 2, 4, 5):
+            with self.subTest(offset=offset):
+                page = replay_core.replay_timeline(replay_id, offset=offset, limit=2)
+                self.assertEqual(page['timeline'], whole[offset:offset + 2])
+                self.assertEqual(page['total_frames'], len(whole))
+                self.assertEqual(page['has_more'], offset + 2 < len(whole))
+
     def test_phelren_replay_keeps_its_prefix_in_lists_timeline_and_download(self):
         summary = self._summary()
         summary['replay_prefix'] = 'P'
