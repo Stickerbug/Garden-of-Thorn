@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import json
 from types import SimpleNamespace
@@ -11,23 +12,40 @@ from gtn.application import account_integrity as integrity
 from gtn.application import pvp_economy as economy
 from gtn.application import battle_pass
 from gtn.application.match_outcome import MatchOutcome, MatchParticipants
-from gtn.application.match_results import MatchResultPorts, apply_recorded_match_results
+from gtn.application.match_results import MatchSettlementPorts, persist_match_settlement
 
 
 NOW=datetime(2026,9,1,4,tzinfo=timezone.utc)
 
 
-@pytest.mark.parametrize('recoverable_errors', [False, True])
-def test_recorded_match_results_keep_effect_order_and_receipts(recoverable_errors):
+@pytest.mark.parametrize('failure', [None, 'recoverable', 'summary', 'replay'])
+def test_match_settlement_keeps_effect_order_and_receipts(failure):
     effects = Mock()
+    effects.save_match_summary.return_value = 91
+    effects.match_key.return_value = 'fixture-match'
+    effects.match_type.return_value = 'ranked'
+    effects.award_match_thorn_dew.return_value = {'awarded': []}
+    effects.save_replay.return_value = 101
     effects.apply_gr_match_result.return_value = {'applied': True}
     effects.process_match_achievements.return_value = {'unlocks': []}
     effects.player_rank_tiers.return_value = [3, 5]
     effects.draft_stats_mode.return_value = '1v1:ranked'
-    if recoverable_errors:
+    if failure == 'recoverable':
+        effects.apply_match_penalty.side_effect = [RuntimeError('penalty unavailable'), None]
+        effects.award_match_thorn_dew.side_effect = RuntimeError('dew unavailable')
         effects.apply_gr_match_result.side_effect = RuntimeError('rank unavailable')
         effects.emit_achievement_unlocks.side_effect = RuntimeError('delivery unavailable')
-    ports = MatchResultPorts(
+    elif failure == 'summary':
+        effects.save_match_summary.side_effect = RuntimeError('summary unavailable')
+    elif failure == 'replay':
+        effects.save_replay.side_effect = RuntimeError('replay unavailable')
+    ports = MatchSettlementPorts(
+        save_match_summary=effects.save_match_summary,
+        apply_match_penalty=effects.apply_match_penalty,
+        match_key=effects.match_key,
+        match_type=effects.match_type,
+        award_match_thorn_dew=effects.award_match_thorn_dew,
+        save_replay=effects.save_replay,
         increment_user_stats=effects.increment_user_stats,
         notify_mod_unlocks=effects.notify_mod_unlocks,
         apply_gr_match_result=effects.apply_gr_match_result,
@@ -44,21 +62,73 @@ def test_recorded_match_results_keep_effect_order_and_receipts(recoverable_error
     engine = SimpleNamespace(game_over=True)
     participants = MatchParticipants(['One', 'Two'], [11, 22], [11, 22], [])
     outcome = MatchOutcome('draw', None, [], [], 'draw')
-    summary = {'match_id': 91, 'replay_id': 101, 'opening_event_ids_by_player': ['2', '3']}
+    summary = {
+        'ended_by_surrender': True,
+        'surrender_player_indices': [1, -1, 5, 0],
+        'opening_event_ids_by_player': ['2', '3'],
+    }
+    original_summary = dict(summary)
+    history_entry = {}
+    replay_data = {'actions': []}
+    mod_snapshots = [{'name': 'Test Mod'}]
     drafts = [['A'], ['B']]
 
-    apply_recorded_match_results(
-        room, engine, 91, summary, participants, outcome, drafts,
-        result='finished', duration_seconds=240, valid_for_stats=True,
-        valid_for_ranking=True, ranking_invalid_reason='', ports=ports,
+    expected_error = (
+        pytest.raises(RuntimeError, match=f'{failure} unavailable')
+        if failure in ('summary', 'replay') else nullcontext()
     )
+    with expected_error:
+        persist_match_settlement(
+            room, engine, summary, history_entry, participants, outcome, drafts,
+            replay_data=replay_data, community_snapshots=mod_snapshots,
+            result='finished', duration_seconds=40, valid_for_stats=True,
+            valid_for_ranking=True, ranking_invalid_reason='', ports=ports,
+        )
 
-    expected = [
+    expected = [call.save_match_summary(summary)]
+    if failure == 'summary':
+        assert effects.mock_calls == expected
+        assert summary == original_summary and history_entry == {}
+        return
+    expected.extend([
+        call.match_key(room),
+        call.match_type(room),
+        call.apply_match_penalty(
+            22, 'early_surrender', 'reputation:early-surrender:fixture-match:1', ranked=True, match_id=91,
+        ),
+    ])
+    if failure == 'recoverable':
+        expected.append(call.admin_event('error', 'early surrender reputation failed: penalty unavailable'))
+    expected.extend([
+        call.match_key(room),
+        call.match_type(room),
+        call.apply_match_penalty(
+            11, 'early_surrender', 'reputation:early-surrender:fixture-match:0', ranked=True, match_id=91,
+        ),
+        call.award_match_thorn_dew(91, summary),
+    ])
+    replay_summary = {**original_summary, 'match_id': 91}
+    if failure == 'recoverable':
+        expected.append(call.admin_event('error', 'failed to award thorn dew: dew unavailable'))
+        assert 'thorn_dew_result' not in summary
+    else:
+        replay_summary['thorn_dew_result'] = {'awarded': []}
+    expected.append(call.save_replay(
+        91, {**replay_summary, 'replay': replay_data, 'community_mod_snapshots': mod_snapshots},
+    ))
+    if failure == 'replay':
+        assert effects.mock_calls == expected
+        assert summary == replay_summary and history_entry == {}
+        return
+    assert history_entry == {'match_id': 91, 'replay_id': 101}
+    assert summary['match_id'] == 91 and summary['replay_id'] == 101
+
+    expected.extend([
         call.increment_user_stats([11, 22], [], 'draw'),
         call.notify_mod_unlocks(room),
         call.apply_gr_match_result(91, summary),
-    ]
-    if recoverable_errors:
+    ])
+    if failure == 'recoverable':
         expected.append(call.admin_event('error', 'failed to apply GR result: rank unavailable'))
         assert 'gr_result' not in summary
     else:
@@ -67,10 +137,10 @@ def test_recorded_match_results_keep_effect_order_and_receipts(recoverable_error
         call.process_match_achievements(91, summary),
         call.emit_achievement_unlocks(room, {'unlocks': []}),
     ])
-    if recoverable_errors:
+    if failure == 'recoverable':
         expected.append(call.admin_event('error', 'failed to process achievements: delivery unavailable'))
     expected.extend([
-        call.add_user_play_seconds([11, 22], 240),
+        call.add_user_play_seconds([11, 22], 40),
         call.draft_stats_mode(room),
         call.player_rank_tiers(room),
         call.record_card_draft_win_result('1v1:ranked', drafts, [], 'draw', player_rank_tiers=[3, 5]),

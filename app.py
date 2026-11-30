@@ -176,7 +176,7 @@ from gtn.application.mod_loadout_runtime import (
     has_mod_loadout_payload,
 )
 from gtn.application.match_outcome import collect_match_participants, resolve_match_outcome
-from gtn.application.match_results import MatchResultPorts, apply_recorded_match_results
+from gtn.application.match_results import MatchSettlementPorts, persist_match_settlement
 from gtn.application.match_summary import add_match_summary_stats, collect_opening_event_ids
 from gtn.application.rematch import RematchPorts, RematchRejection, restart_voted_room_locked
 from gtn.application.room import GameRoom, RoomPorts
@@ -2080,41 +2080,24 @@ def admin_match_record(room, result='finished'):
         community_snapshots = build_community_replay_snapshots(community_mods) if mod_source == 'community' else []
         if DB_AVAILABLE:
             try:
-                match_id = save_match_summary(summary)
-                summary['match_id'] = int(match_id)
-                if summary['ended_by_surrender'] and duration_seconds < 60:
-                    for surrendered in summary['surrender_player_indices']:
-                        if 0 <= surrendered < len(player_user_ids) and player_user_ids[surrendered]:
-                            try:
-                                account_integrity.apply_match_penalty(
-                                    player_user_ids[surrendered], 'early_surrender',
-                                    f'reputation:early-surrender:{room_match_key(room)}:{surrendered}',
-                                    ranked=room_match_type(room) == 'ranked', match_id=match_id,
-                                )
-                            except Exception as reputation_exc:
-                                admin_event('error', f'early surrender reputation failed: {reputation_exc}')
-                try:
-                    dew_result = award_match_thorn_dew(match_id, summary)
-                    summary['thorn_dew_result'] = dew_result
-                except Exception as dew_exc:
-                    admin_event('error', f'failed to award thorn dew: {dew_exc}')
-                replay_id = save_replay_snapshot(
-                    match_id,
-                    {**summary, 'replay': replay_data, 'community_mod_snapshots': community_snapshots},
-                    card_defs=CARD_DEFS,
-                    game_version=GAME_VERSION,
-                )
-                summary['replay_id'] = int(replay_id)
-                history_entry['match_id'] = int(match_id)
-                history_entry['replay_id'] = int(replay_id)
-                apply_recorded_match_results(
-                    room, e, match_id, summary, participants, outcome, player_draft_cards,
+                persist_match_settlement(
+                    room, e, summary, history_entry, participants, outcome, player_draft_cards,
+                    replay_data=replay_data,
+                    community_snapshots=community_snapshots,
                     result=result,
                     duration_seconds=duration_seconds,
                     valid_for_stats=valid_for_stats,
                     valid_for_ranking=valid_for_ranking,
                     ranking_invalid_reason=ranking_invalid_reason,
-                    ports=MatchResultPorts(
+                    ports=MatchSettlementPorts(
+                        save_match_summary=save_match_summary,
+                        apply_match_penalty=account_integrity.apply_match_penalty,
+                        match_key=room_match_key,
+                        match_type=room_match_type,
+                        award_match_thorn_dew=award_match_thorn_dew,
+                        save_replay=lambda replay_match_id, payload: save_replay_snapshot(
+                            replay_match_id, payload, card_defs=CARD_DEFS, game_version=GAME_VERSION,
+                        ),
                         increment_user_stats=increment_user_stats,
                         notify_mod_unlocks=_notify_match_mod_unlocks,
                         apply_gr_match_result=apply_gr_match_result,
