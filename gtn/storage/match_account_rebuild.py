@@ -1,9 +1,9 @@
 """Read activity from permanent match history and rebuild account statistics."""
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, closing
 from functools import partial
-from sqlite3 import Connection, Row
+from sqlite3 import Connection, Cursor, Row
 from typing import Any
 
 
@@ -164,8 +164,8 @@ def _seed_rebuild_users(
     return user_ids, username_key_to_id
 
 
-def _load_rebuild_matches(conn: Connection) -> list[Row]:
-    return conn.execute('SELECT * FROM matches ORDER BY id ASC').fetchall()
+def _open_rebuild_matches(conn: Connection) -> Cursor:
+    return conn.execute('SELECT * FROM matches ORDER BY id ASC')
 
 
 def rebuild_user_stats_from_matches(
@@ -184,7 +184,6 @@ def rebuild_user_stats_from_matches(
     with connect() as conn:
         user_ids, username_key_to_id = _seed_rebuild_users(conn, normalize_username_key)
         totals = {uid: {'games_played': 0, 'wins': 0, 'losses': 0, 'draws': 0} for uid in user_ids}
-        rows = _load_rebuild_matches(conn)
         counted_matches = 0
         skipped_matches = 0
         recovered_player_refs = 0
@@ -195,30 +194,31 @@ def rebuild_user_stats_from_matches(
             has_action_counts=has_action_counts,
             side_action_counts=side_action_counts,
         )
-        for row in rows:
-            summary = load_json(row['summary_json'], {})
-            if str(row['result'] or summary.get('result') or '').lower() not in ('win', 'draw', 'finished'):
-                skipped_matches += 1
-                continue
-            if activity_rejection(summary, row=row):
-                skipped_matches += 1
-                continue
-            normalized_player_ids, recovered = resolve_player_ids(conn, row, user_ids, username_key_to_id)
-            recovered_player_refs += recovered
-            participants = [uid for uid in normalized_player_ids if uid in user_ids]
-            if not participants:
-                skipped_matches += 1
-                continue
-            winner_ids, is_draw = winner_user_ids(row, summary, normalized_player_ids)
-            counted_matches += 1
-            for uid in participants:
-                totals[uid]['games_played'] += 1
-                if is_draw:
-                    totals[uid]['draws'] += 1
-                elif uid in winner_ids:
-                    totals[uid]['wins'] += 1
-                else:
-                    totals[uid]['losses'] += 1
+        with closing(_open_rebuild_matches(conn)) as rows:
+            for row in rows:
+                summary = load_json(row['summary_json'], {})
+                if str(row['result'] or summary.get('result') or '').lower() not in ('win', 'draw', 'finished'):
+                    skipped_matches += 1
+                    continue
+                if activity_rejection(summary, row=row):
+                    skipped_matches += 1
+                    continue
+                normalized_player_ids, recovered = resolve_player_ids(conn, row, user_ids, username_key_to_id)
+                recovered_player_refs += recovered
+                participants = [uid for uid in normalized_player_ids if uid in user_ids]
+                if not participants:
+                    skipped_matches += 1
+                    continue
+                winner_ids, is_draw = winner_user_ids(row, summary, normalized_player_ids)
+                counted_matches += 1
+                for uid in participants:
+                    totals[uid]['games_played'] += 1
+                    if is_draw:
+                        totals[uid]['draws'] += 1
+                    elif uid in winner_ids:
+                        totals[uid]['wins'] += 1
+                    else:
+                        totals[uid]['losses'] += 1
         for uid, stats in totals.items():
             conn.execute(
                 'UPDATE users SET games_played = ?, wins = ?, losses = ?, draws = ? WHERE id = ?',
@@ -227,7 +227,7 @@ def rebuild_user_stats_from_matches(
         conn.commit()
         return {
             'users': len(totals),
-            'matches': len(rows),
+            'matches': counted_matches + skipped_matches,
             'counted_matches': counted_matches,
             'skipped_matches': skipped_matches,
             'recovered_player_refs': recovered_player_refs,
@@ -243,26 +243,28 @@ def rebuild_user_play_seconds_from_matches(
     with connect() as conn:
         user_ids, username_key_to_id = _seed_rebuild_users(conn, normalize_username_key)
         totals = {uid: 0 for uid in user_ids}
-        rows = _load_rebuild_matches(conn)
         counted_matches = 0
         recovered_player_refs = 0
-        for row in rows:
-            try:
-                duration = max(0, int(row['duration_seconds'] or 0))
-            except (TypeError, ValueError):
-                duration = 0
-            if duration <= 0:
-                continue
-            player_ids, recovered = resolve_player_ids(conn, row, user_ids, username_key_to_id)
-            recovered_player_refs += recovered
-            added = False
-            for value in player_ids:
-                uid = value
-                if uid in totals:
-                    totals[uid] += duration
-                    added = True
-            if added:
-                counted_matches += 1
+        matches = 0
+        with closing(_open_rebuild_matches(conn)) as rows:
+            for row in rows:
+                matches += 1
+                try:
+                    duration = max(0, int(row['duration_seconds'] or 0))
+                except (TypeError, ValueError):
+                    duration = 0
+                if duration <= 0:
+                    continue
+                player_ids, recovered = resolve_player_ids(conn, row, user_ids, username_key_to_id)
+                recovered_player_refs += recovered
+                added = False
+                for value in player_ids:
+                    uid = value
+                    if uid in totals:
+                        totals[uid] += duration
+                        added = True
+                if added:
+                    counted_matches += 1
         for uid, seconds in totals.items():
             conn.execute(
                 'UPDATE users SET play_seconds = ? WHERE id = ?',
@@ -271,7 +273,7 @@ def rebuild_user_play_seconds_from_matches(
         conn.commit()
         return {
             'users': len(totals),
-            'matches': len(rows),
+            'matches': matches,
             'counted_matches': counted_matches,
             'total_seconds': sum(totals.values()),
             'recovered_player_refs': recovered_player_refs,

@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import db
 from gtn.application.match_outcome import MatchOutcome, collect_match_participants, resolve_match_outcome
@@ -225,6 +226,46 @@ class MatchParticipantsIndexTests(unittest.TestCase):
             'result': 'win',
             'valid_for_ranking': False,
         })
+
+    def _assert_rebuild_keeps_its_initial_history(self, rebuild, field, per_match):
+        self.assertEqual(rebuild()['matches'], 0)
+        ids = [self.alice['id'], self.bob['id']]
+        names = [self.alice['username'], self.bob['username']]
+        original_history = [self.save_match(ids, names) for _ in range(2)]
+        resolve_player_ids = db._match_player_ids_for_stats
+        seen = []
+        appended = []
+
+        def append_during_scan(conn, row, user_ids, username_keys):
+            if not seen:
+                appended.append(self.save_match(ids, names))
+            seen.append(row['id'])
+            return resolve_player_ids(conn, row, user_ids, username_keys)
+
+        with db.get_db_connection() as conn:
+            self.assertEqual(conn.execute('PRAGMA journal_mode').fetchone()[0], 'wal')
+        with patch.object(db, '_match_player_ids_for_stats', side_effect=append_during_scan):
+            first = rebuild()
+        self.assertEqual(seen, original_history)
+        self.assertEqual(first['matches'], 2)
+        self.assertEqual(first['counted_matches'], 2)
+        self.assertEqual(len(appended), 1)
+        with db.get_db_connection() as conn:
+            rows = conn.execute('SELECT * FROM users ORDER BY id').fetchall()
+            self.assertEqual([row[field] for row in rows], [2 * per_match] * 2)
+
+        second = rebuild()
+        self.assertEqual(second['matches'], 3)
+        self.assertEqual(second['counted_matches'], 3)
+        with db.get_db_connection() as conn:
+            rows = conn.execute('SELECT * FROM users ORDER BY id').fetchall()
+            self.assertEqual([row[field] for row in rows], [3 * per_match] * 2)
+
+    def test_account_stats_rebuild_excludes_wal_append_until_next_scan(self):
+        self._assert_rebuild_keeps_its_initial_history(db.rebuild_user_stats_from_matches, 'games_played', 1)
+
+    def test_play_time_rebuild_excludes_wal_append_until_next_scan(self):
+        self._assert_rebuild_keeps_its_initial_history(db.rebuild_user_play_seconds_from_matches, 'play_seconds', 300)
 
     def test_save_match_summary_indexes_every_participant(self):
         match_id = self.save_match(
