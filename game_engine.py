@@ -24,7 +24,7 @@ from gtn.rules import official_statuses
 from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include
-from gtn.rules.card_state_copy import copy_response_engine
+from gtn.rules import response_prediction
 from gtn.rules.draft_options import ensure_first_bloom_draft_includes_sewage, generate_draft_options
 from gtn.rules import reality_events
 from gtn.rules import prediction_outcome as _prediction_outcome
@@ -1791,22 +1791,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return public
 
     def build_sewers_confusion_damage_prediction(self, responder_id: int, played_card, counter_cards=None):
-        disguised = self._sewers_confusion_disguise(responder_id, played_card)
-        if not disguised:
-            return self.build_response_damage_prediction(responder_id, counter_cards or [])
-        sim = copy.deepcopy(self)
-        try:
-            if isinstance(getattr(sim, 'pending_response', None), dict):
-                sim.pending_response = copy.deepcopy(sim.pending_response)
-                sim.pending_response['card'] = disguised
-                try:
-                    fake_card = CardInstance.from_dict(disguised)
-                    sim.pending_response['is_precision'] = 'precision' in sim._effective_card_flags(fake_card)
-                except Exception:
-                    pass
-            return sim.build_response_damage_prediction(responder_id, counter_cards or [])
-        finally:
-            self._release_prediction_copy_callbacks(sim)
+        return response_prediction.build_disguised_response_prediction(self, responder_id, played_card, counter_cards)
 
     def _record_achievement_damage_output(self, source_id, amount):
         try:
@@ -8461,30 +8446,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return self._card_has_flag(card, 'magic_antimatter')
 
     def _pending_response_would_be_lethal_for(self, player_id: int) -> bool:
-        pending = self.pending_response or getattr(self, '_pending_response_preview', None)
-        if pending is None or not (0 <= player_id < len(self.players)):
-            return False
-        if int(getattr(self.players[player_id], 'health', 0) or 0) <= 0:
-            return False
-        sim = None
-        try:
-            sim = copy.deepcopy(self)
-            if sim.pending_response is None:
-                preview = getattr(sim, '_pending_response_preview', None)
-                if preview is not None:
-                    sim.pending_response = preview
-            if sim.pending_response is None or not (0 <= player_id < len(sim.players)):
-                return False
-            before = int(getattr(sim.players[player_id], 'health', 0) or 0)
-            if before <= 0:
-                return False
-            sim.handle_response(player_id, None)
-            after = int(getattr(sim.players[player_id], 'health', before) or 0)
-            return after <= 0
-        except Exception:
-            return False
-        finally:
-            self._release_prediction_copy_callbacks(sim)
+        return response_prediction.pending_response_would_be_lethal_for(self, player_id)
 
     def _counter_card_can_counter_pending(self, player_id: int, counter_card: CardInstance) -> bool:
         if getattr(getattr(counter_card, 'card_def', None), 'response_trigger', '') == 'equipment_destroy':
@@ -8695,88 +8657,14 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._continue_honey_control_if_needed(player_id)
         return result
 
-    def _response_prediction_target_id(self, responder_id: int) -> int:
-        pending = self.pending_response or {}
-        target_id = pending.get('target_player_id')
-        try:
-            target_id = int(target_id)
-        except Exception:
-            target_id = responder_id
-        if not (0 <= target_id < len(self.players)):
-            target_id = responder_id
-        if not (0 <= target_id < len(self.players)):
-            target_id = 0
-        return target_id
-
     def _prediction_damage_parts_from_log(self, log_start: int, target_id: int) -> List[int]:
         return _prediction_outcome.damage_parts_for_target(self, log_start, target_id)
 
-    def _simulate_pending_response_damage(self, responder_id: int, card_instance_id: Optional[int] = None, include_outcome: bool = False) -> dict:
-        if self.pending_response is None:
-            return {'total': 0, 'parts': [], 'display': ''}
-        target_id = self._response_prediction_target_id(responder_id)
-        sim = None
-        try:
-            sim = copy_response_engine(self)
-            sim_target_id = sim._response_prediction_target_id(responder_id)
-            before_health = int(getattr(sim.players[sim_target_id], 'health', 0))
-            before_poison = int(getattr(sim.players[sim_target_id], 'poison', 0))
-            sim._prediction_capture_target_id = sim_target_id
-            sim._prediction_first_attack_damage = 0
-            outcome_before = sim._prediction_outcome_snapshot() if include_outcome else None
-            outcome_names = sim._prediction_name_map() if include_outcome else None
-            log_start = len(sim.log)
-            if card_instance_id is None and isinstance(sim.pending_response, dict):
-                counter_entries = sim.pending_response.get('counter_cards') or []
-                if any(
-                    isinstance(entry, dict) and 'responder_id' in entry
-                    for entry in counter_entries
-                ):
-                    sim.pending_response['counter_cards'] = [
-                        entry for entry in counter_entries
-                        if isinstance(entry, dict)
-                        and str(entry.get('responder_id')) == str(responder_id)
-                    ]
-            if isinstance(sim.pending_response, dict):
-                explicit_responders = {
-                    int(item)
-                    for item in (sim.pending_response.get('responder_ids') or [])
-                    if isinstance(item, int) or str(item).lstrip('-').isdigit()
-                }
-                if explicit_responders:
-                    sim.pending_response['responder_ids'] = (
-                        [int(responder_id)]
-                        if int(responder_id) in explicit_responders
-                        else []
-                    )
-            sim.handle_response(responder_id, card_instance_id)
-            parts = sim._prediction_damage_parts_from_log(log_start, sim_target_id)
-            total = sum(parts)
-            first_hit = int(getattr(sim, '_prediction_first_attack_damage', 0) or 0)
-            if total <= 0:
-                after_health = int(getattr(sim.players[sim_target_id], 'health', before_health))
-                total = max(0, before_health - after_health)
-                parts = [total] if total > 0 else []
-                if first_hit <= 0:
-                    first_hit = total
-            after_poison = int(getattr(sim.players[sim_target_id], 'poison', before_poison))
-            result = {
-                'target_player_id': target_id,
-                'total': int(total),
-                'parts': parts,
-                'first_hit': int(first_hit),
-                'poison': max(0, after_poison - before_poison),
-                'display': self._format_damage_parts(parts) if parts else ('0D' if total == 0 else f'{total}D'),
-            }
-            if include_outcome:
-                sim._prediction_drive_pending(int(responder_id))
-                result['outcome'] = sim._prediction_extract_outcome(log_start, outcome_before, outcome_names)
-            return result
-        except Exception:
-            return {'target_player_id': target_id, 'total': 0, 'parts': [], 'display': ''}
-        finally:
-            self._release_prediction_copy_callbacks(sim)
-
+    def _simulate_pending_response_damage(self, responder_id: int, card_instance_id: Optional[int] = None,
+                                          include_outcome: bool = False) -> dict:
+        return response_prediction.simulate_pending_response_damage(
+            self, responder_id, card_instance_id, include_outcome=include_outcome,
+        )
 
     # ------------------------------------------------------------------
     # 出牌预测（2026-09-29 通用方案）：与反制窗口预测同一套机制——deepcopy
@@ -9004,32 +8892,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
 
     def build_response_damage_prediction(self, responder_id: int, counter_cards=None) -> dict:
-        baseline = self._simulate_pending_response_damage(responder_id, None, include_outcome=True)
-        base_total = int(baseline.get('total') or 0)
-        predictions = {}
-        for entry in counter_cards or []:
-            if isinstance(entry, CardInstance):
-                instance_id = entry.instance_id
-            elif isinstance(entry, dict):
-                instance_id = entry.get('instance_id')
-            else:
-                instance_id = None
-            try:
-                instance_id = int(instance_id)
-            except Exception:
-                continue
-            after = self._simulate_pending_response_damage(responder_id, instance_id)
-            after_total = int(after.get('total') or 0)
-            reduction = max(0, base_total - after_total)
-            predictions[str(instance_id)] = {
-                'after': after,
-                'reduction': reduction,
-                'reduction_display': f'-{self._format_damage_parts([reduction])}' if reduction > 0 else '',
-            }
-        return {
-            'no_counter': baseline,
-            'counters': predictions,
-        }
+        return response_prediction.build_response_damage_prediction(self, responder_id, counter_cards)
 
     def _execute_counter_effect(self, responder_id: int, counter_card: CardInstance, original_card: CardInstance,
                                 original_player_id: Optional[int] = None, pending_damage_prediction: Optional[dict] = None):

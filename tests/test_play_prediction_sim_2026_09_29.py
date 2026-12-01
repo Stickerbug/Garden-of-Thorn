@@ -82,8 +82,8 @@ class PlayPredictionSimTests(unittest.TestCase):
 
     def test_lethal_and_disguised_response_previews_release_their_outer_copy(self):
         original_copy = GameEngine.__deepcopy__
-        for disguised in (False, True):
-            with self.subTest(disguised=disguised):
+        for disguised, checking_eligibility in ((False, False), (False, True), (True, False)):
+            with self.subTest(disguised=disguised, checking_eligibility=checking_eligibility):
                 engine = self.build_engine()
                 attack = CardInstance('Basic')
                 counter = CardInstance('Bubble')
@@ -96,6 +96,9 @@ class PlayPredictionSimTests(unittest.TestCase):
                 play = engine.play_card(0, attack.instance_id, target_choice(1))
                 self.assertTrue(play['needs_response'])
                 pending = engine.pending_response
+                if checking_eligibility:
+                    engine.pending_response = None
+                    engine._pending_response_preview = pending
                 callback = engine.players[1]._draw_callback
                 outer_copies = []
 
@@ -121,7 +124,9 @@ class PlayPredictionSimTests(unittest.TestCase):
                 finally:
                     if enabled:
                         gc.enable()
-                self.assertIs(engine.pending_response, pending)
+                self.assertIs(engine.pending_response, None if checking_eligibility else pending)
+                if checking_eligibility:
+                    self.assertIs(engine._pending_response_preview, pending)
                 self.assertIs(engine.players[1]._draw_callback, callback)
 
     def test_basic_attack_prediction(self):

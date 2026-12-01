@@ -106,6 +106,7 @@ gtn/rules/formal_logic_runtime.py
 gtn/rules/match_opening.py
 gtn/rules/official_statuses.py
 gtn/rules/pending_card_effects.py
+gtn/rules/response_prediction.py
 gtn/rules/rank_system.py
 gtn/rules/reality_events.py
 gtn/rules/runtime_inputs.py
