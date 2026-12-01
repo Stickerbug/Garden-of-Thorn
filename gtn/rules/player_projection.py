@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterable
+from collections.abc import Iterable, Set as AbstractSet
 from typing import TYPE_CHECKING
 
 from cards import ERROR_CARD_ID
@@ -26,6 +26,7 @@ _CHOICE_ZONES = (
     ('exile', 'choose_from_exile'),
 )
 _ZONE_CHOICES = tuple(choice for _, choice in _CHOICE_ZONES) + ('choose_equipment',)
+_EMPTY_REVEAL_TARGETS: tuple[AbstractSet[int], AbstractSet[int]] = (frozenset(), frozenset())
 
 
 def visible_card_dicts(
@@ -240,24 +241,26 @@ def _revealed_tag_cards(engine: GameEngine, opponent_id: int, *, include_owner: 
     return revealed
 
 
-def _equipment_reveal_targets(engine: GameEngine, viewer_id: int) -> tuple[set[int], set[int]]:
+def _equipment_reveal_targets(engine: GameEngine, viewer_id: int) -> tuple[AbstractSet[int], AbstractSet[int]]:
     """Collect ordered deck and continuous hand reveals from one equipment scan."""
-    deck_targets: set[int] = set()
-    hand_targets: set[int] = set()
     if not engine._valid_player_id(viewer_id):
-        return deck_targets, hand_targets
-    for equipment in getattr(engine.players[viewer_id], 'equipment', []) or []:
+        return _EMPTY_REVEAL_TARGETS
+    targets: tuple[set[int], set[int]] | None = None
+    for equipment in getattr(engine.players[viewer_id], 'equipment', None) or ():
         card = getattr(equipment, 'card_instance', None)
         reveal_deck = engine._card_has_flag(card, 'continuous_deck_reveal')
         reveal_hand = engine._card_has_flag(card, 'continuous_hand_reveal')
         if not (reveal_deck or reveal_hand):
             continue
         target_id = engine._equipment_effect_target_id(equipment, viewer_id)
+        if targets is None:
+            targets = set(), set()
+        deck_targets, hand_targets = targets
         if reveal_deck:
             deck_targets.add(target_id)
         if reveal_hand and target_id != viewer_id:
             hand_targets.add(target_id)
-    return deck_targets, hand_targets
+    return targets or _EMPTY_REVEAL_TARGETS
 
 
 def _add_ordered_deck_and_discard(view: dict, player: PlayerState) -> None:
@@ -265,7 +268,7 @@ def _add_ordered_deck_and_discard(view: dict, player: PlayerState) -> None:
     view['discard_ordered'] = [card.to_dict() for card in player.discard]
 
 
-def _own_player_view(engine: GameEngine, player_id: int, goggles_targets: set[int]) -> dict:
+def _own_player_view(engine: GameEngine, player_id: int, goggles_targets: AbstractSet[int]) -> dict:
     player = engine.players[player_id]
     view = player.to_dict(include_private=True)
     project_effective_mask_statuses(engine, player_id, view)
@@ -352,8 +355,7 @@ def project_team_state(engine: GameEngine2v2, for_player: int) -> dict:
     reveal_target = reveal_targets[for_player] if reveal_targets is not None else None
     # 2026-10-12：观察类卡（触角/护目镜）的情报同步给队友——队友
     # 持续揭示的敌方手牌/牌堆对本视图同样可见。
-    teammate_goggles_targets = set()
-    teammate_antennae_targets = set()
+    teammate_goggles_targets, teammate_antennae_targets = _EMPTY_REVEAL_TARGETS
     teammate_antennae_reveal = None
     teammate_reveal_target = None
     if teammate_id is not None and teammate_id >= 0:
