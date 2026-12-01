@@ -1,6 +1,7 @@
 """An in-memory exercise of the recording use case's explicit ports."""
 from types import SimpleNamespace
 
+from gtn.application import replay_capture
 from gtn.application.replay_capture import ReplayCapture, ReplayLimits, replay_json_safe
 
 
@@ -15,9 +16,18 @@ def test_replay_snapshot_detaches_each_occurrence_of_a_shared_subtree():
     assert replay_json_safe({'legacy': {1: ('drawn',)}}) == {'legacy': {'1': ['drawn']}}
 
 
-def test_public_projection_fallback_and_expensive_delta_use_a_full_frame():
+def test_public_projection_fallback_and_expensive_delta_use_a_full_frame(monkeypatch):
     calls = []
+    encodings = []
     board = {f'removed-token-{index:02d}': index for index in range(40)}
+
+    state_size = replay_capture._state_size
+
+    def measure_state_size(state):
+        encodings.append('delta' if state.get('delta') else 'full')
+        return state_size(state)
+
+    monkeypatch.setattr(replay_capture, '_state_size', measure_state_size)
 
     def engine_projection(perspective):
         calls.append(('project', perspective))
@@ -62,4 +72,5 @@ def test_public_projection_fallback_and_expensive_delta_use_a_full_frame():
     assert action['state']['perspectives'] == [{'board': {}, 'your_id': 0, 'mode': '1v1'}]
     assert replay['full_state_frames'] == 2 and replay['truncated'] is True
     assert replay['match_mode'] == 'casual_1v1' and replay['ai_training_capture'] == {'captured': 0}
+    assert encodings == ['full', 'delta', 'full']
     assert calls == [('project', 0), ('project', 0), ('history', 1, 0, 'end_turn'), ('summary',), ('metadata',)]

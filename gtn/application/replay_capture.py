@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+from math import isfinite
 import os
 from typing import Any, Callable, Protocol
 
 
 ReplayPayload = dict[str, Any]
 _DELTA_UNCHANGED = object()
+_SETUP_PHASES = frozenset(('draft', 'event_select', 'event_reveal', 'event_sub_choice', 'sub_choice'))
 
 _copy_replay_json_tree = None
 if os.getenv('GTN_RUST_RULES') == '1':
@@ -52,13 +54,19 @@ class ReplayLimits:
 
 
 def replay_json_safe(value: Any) -> Any:
+    kind = type(value)
+    # Common action fields are already immutable JSON values.
+    if value is None or kind is str or kind is bool:
+        return value
+    if kind is int and value.bit_length() <= 63:
+        return value
+    if kind is float and isfinite(value):
+        return value
     try:
-        if _copy_replay_json_tree is not None:
-            kind = type(value)
-            if kind is dict or kind is list:
-                copied = _copy_replay_json_tree(value)
-                if copied is not None:
-                    return copied
+        if _copy_replay_json_tree is not None and (kind is dict or kind is list):
+            copied = _copy_replay_json_tree(value)
+            if copied is not None:
+                return copied
         return json.loads(json.dumps(value, ensure_ascii=False, default=str))
     except Exception:
         return {'unserializable': True, 'repr': repr(value)[:500]}
@@ -179,8 +187,7 @@ class ReplayCapture:
         previous = getattr(room, '_replay_last_state', None)
         current_phase = str(current.get('phase') or '') if isinstance(current, dict) else ''
         previous_phase = str(previous.get('phase') or '') if isinstance(previous, dict) else ''
-        setup_phases = {'draft', 'event_select', 'event_reveal', 'event_sub_choice', 'sub_choice'}
-        entering_play = previous_phase in setup_phases and current_phase not in setup_phases
+        entering_play = previous_phase in _SETUP_PHASES and current_phase not in _SETUP_PHASES
         force_full = previous is None or entering_play or frame_index % self.limits.full_state_interval == 0
         stored = current
         stored_bytes = None
@@ -191,8 +198,10 @@ class ReplayCapture:
                 patch = {'$dict': {}}
             delta = {'delta': True, 'patch': patch}
             delta_bytes = _state_size(delta)
-            # Serialize the full state again only if a large delta may cost more.
-            if delta_bytes <= self.limits.max_state_bytes or delta_bytes < _state_size(current):
+            fits_budget = delta_bytes <= self.limits.max_state_bytes
+            if not fits_budget:
+                stored_bytes = _state_size(current)
+            if stored_bytes is None or delta_bytes < stored_bytes:
                 stored = delta
                 stored_bytes = delta_bytes
                 is_full = False
