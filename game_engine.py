@@ -68,6 +68,7 @@ from gtn.rules.damage_types import (
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
+from gtn.rules.card_play import commit_card_play, request_card_play_input
 from gtn.rules.counter_resolution import (
     iter_unprotected_equipment,
     resolve_accepted_counter,
@@ -8350,51 +8351,12 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not can_play:
             if not (auto_no_cost and ('能量不足' in reason or '魔力不足' in reason)):
                 return {'success': False, 'error': reason}
-        if (
-            self._card_needs_choice(card)
-            and not self._choice_satisfies_request(card, choice)
-        ):
-            queued = self._queue_card_choice(player_id, card, choice, already_paid=False)
-            if queued:
-                return queued
-        if not self._defer_v2_before_play_until_choice(card, choice):
-            self._run_v2_play_hook('before_play_card', player_id, card, choice)
-            if getattr(self, 'pending_v2_ui', None) is not None:
-                return {'success': True, 'needs_v2_ui': True, 'card': card.to_dict()}
-        self._prepare_ocean_spikeball_for_play(player_id, card)
-        choice = self._prepare_desert_play_state(player_id, card, choice)
-        # 设计 2026-09-29：玩家挂起的「下一张打出的牌视为暂时沉重」（氮气）——
-        # 在费用结算前把层数临时加到这张牌上，reset_card_after_play 会在打完
-        # 自动清掉（只影响这一次出牌）。
-        pending_temp_heavy = max(0, int(ps.custom_vars.get('pending_temp_heavy_next_play', 0) or 0)) if isinstance(ps.custom_vars, dict) else 0
-        if pending_temp_heavy > 0 and not auto_no_cost:
-            card.temp_heavy_value = max(0, int(getattr(card, 'temp_heavy_value', 0) or 0)) + pending_temp_heavy
-            card.instance_flags.add('temp_heavy')
-            ps.custom_vars['pending_temp_heavy_next_play'] = 0
-            self.log_msg(f"{self.pn(player_id)}的下一张牌获得{pending_temp_heavy}层暂时沉重")
-        extra_e = self._get_extra_e_for_card(player_id, card)
-        total_e = 0 if auto_no_cost else max(0, card.cost_e + extra_e)
-        total_m = 0 if auto_no_cost else int(card.cost_m)
-        card._paid_e_this_play = int(total_e)
-        card._paid_m_this_play = int(total_m)
-        ps.custom_vars['void_current_previous_def_id'] = str(ps.custom_vars.get('void_last_played_def_id', '') or '')
-        self._spend_resource(player_id, 'elixir', total_e, card)
-        self._spend_resource(player_id, 'magic', total_m, card)
-        ps.cards_played_this_turn[card.def_id] = ps.cards_played_this_turn.get(card.def_id, 0) + 1
-        if getattr(card, 'card_type', '') == 'thorn':
-            ps.achievement_played_thorn = True
-        self._note_achievement_play(player_id, card)
-        card_removed = ps.remove_hand_card(card_instance_id)
-        if card_removed is None:
+        input_result = request_card_play_input(self, player_id, card, choice)
+        if input_result is not None:
+            return input_result
+        committed, choice = commit_card_play(self, player_id, card, choice, no_cost=auto_no_cost)
+        if not committed:
             return {'success': False, 'error': '移出手牌失败'}
-        ps.cards_played_this_turn_instance_ids.append(int(getattr(card, 'instance_id', card_instance_id) or card_instance_id))
-        card._bio_pre_play_snapshot = card.to_dict()
-        self._bio_after_card_payment(player_id, card)
-        self._apply_magic_acceleration_after_play(player_id, card)
-        self._prepare_ocean_charge_for_play(card)
-        self._atomic_charge_self_damage(player_id, card, {}, '', choice, {'target_id': player_id})
-        self._trigger_card_target_reactions(player_id, card, choice)
-        card._play_was_countered_this_play = False
         response_result = self._check_card_response_after_choice(player_id, card, choice)
         if response_result:
             return response_result

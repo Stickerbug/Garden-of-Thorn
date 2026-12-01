@@ -3,6 +3,8 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
+
 from cards import CARD_DEFS, CardInstance
 from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
@@ -357,6 +359,32 @@ class VoidDlcCardTests(unittest.TestCase):
         self.assertTrue(allowed.get('needs_ally_consent'))
         self.assertEqual(engine.pending_ally_request['target_player_id'], 1)
         self.assertTrue(engine.handle_ally_consent(1, True)['success'])
+
+    def test_second_antimatter_exiles_and_counts_towards_play_streak(self):
+        package = load_mod(str(ROOT / 'mods' / 'Void Card Addition.gtnmod'))
+        definition = next(card for card in package.cards if card.id == 'Antimatter').to_card_def()
+        with patch.dict(CARD_DEFS, {'Antimatter': definition}):
+            for engine_type, target_id in ((GameEngine, 1), (GameEngine2v2, 2)):
+                with self.subTest(mode=engine_type.__name__):
+                    engine = self.action_engine(engine_type)
+                    actor = engine.players[0]
+                    first, second = CardInstance('Antimatter'), CardInstance('Antimatter')
+                    actor.hand = [first, second]
+                    for card in (first, second):
+                        choice = self.target_choice(target_id)
+                        if engine_type is GameEngine2v2:
+                            result = engine.play_card(0, card.instance_id, target_id, choice)
+                        else:
+                            result = engine.play_card(0, card.instance_id, choice)
+                        self.assertTrue(result['success'])
+                        if (engine.pending_response or {}).get('forced_wait'):
+                            self.assertTrue(engine.resolve_forced_response()['success'])
+
+                    self.assertEqual([card.instance_id for card in actor.discard], [first.instance_id])
+                    self.assertEqual([card.instance_id for card in actor.exile], [second.instance_id])
+                    self.assertEqual(engine.players[target_id].health, 70)
+                    self.assertEqual(actor.achievement_max_cards_played_turn, 2)
+                    self.assertEqual(actor.achievement_max_same_name_streak, 2)
 
     def test_fan_pays_out_elixir_to_self_and_to_other_targets(self):
         # 反馈 #71：gain_e 走 v2 runtime，``play_targets`` 曾被原样当成字符串

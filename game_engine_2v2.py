@@ -3,6 +3,7 @@ import math
 import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
+from gtn.rules.card_play import commit_card_play, request_card_play_input
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.team_projection import project_team_state, public_ally_request
@@ -1170,48 +1171,21 @@ class GameEngine2v2(GameEngine):
                     'choice': dict(choice or {}),
                 }
                 return {'success': True, 'needs_ally_consent': True, 'card': card.to_dict(), 'target_player_id': target_player_id}
-        if (
-            self._card_needs_choice(card)
-            and not self._choice_satisfies_request(card, choice)
-        ):
-            queued = self._queue_card_choice(player_id, card, choice, already_paid=False)
-            if queued:
-                return queued
-        if not self._defer_v2_before_play_until_choice(card, choice):
-            self._run_v2_play_hook('before_play_card', player_id, card, choice)
-            if getattr(self, 'pending_v2_ui', None) is not None:
-                return {'success': True, 'needs_v2_ui': True, 'card': card.to_dict()}
-        self._prepare_ocean_spikeball_for_play(player_id, card)
-        choice = self._prepare_desert_play_state(player_id, card, choice)
-        extra_e = self._get_extra_e_for_card(player_id, card)
-        total_e = 0 if auto_no_cost else max(0, int(card.cost_e + extra_e))
-        total_m = 0 if auto_no_cost else int(card.cost_m)
-        card._paid_e_this_play = int(total_e)
-        card._paid_m_this_play = int(total_m)
-        self._spend_resource(player_id, 'elixir', total_e, card)
-        self._spend_resource(player_id, 'magic', total_m, card)
-        ps.remove_hand_card(card_instance_id)
-        ps.cards_played_this_turn[card.def_id] = ps.cards_played_this_turn.get(card.def_id, 0) + 1
-        if getattr(card, 'card_type', '') == 'thorn':
-            ps.achievement_played_thorn = True
-        ps.cards_played_this_turn_instance_ids.append(int(getattr(card, 'instance_id', card_instance_id) or card_instance_id))
-        card._bio_pre_play_snapshot = card.to_dict()
-        self._bio_after_card_payment(player_id, card)
-        self._apply_magic_acceleration_after_play(player_id, card)
-        self._prepare_ocean_charge_for_play(card)
-        self._atomic_charge_self_damage(player_id, card, {}, '', choice, {'target_id': player_id})
-        self._trigger_card_target_reactions(player_id, card, choice)
-        card._play_was_countered_this_play = False
+        input_result = request_card_play_input(self, player_id, card, choice)
+        if input_result is not None:
+            return input_result
+        committed, choice = commit_card_play(self, player_id, card, choice, no_cost=auto_no_cost)
+        if not committed:
+            return {'success': False, 'error': '移出手牌失败'}
         self._active_choice = choice if isinstance(choice, dict) else {}
         try:
             if self._card_needs_choice(card) and not self._choice_satisfies_request(card, choice):
                 result = self._execute_card_effect(player_id, card, choice)
                 self._enforce_unique_cards_for_all()
                 return result
-            pending_response = self._build_pending_response_for_card(player_id, card, choice)
-            if pending_response is not None:
-                self.pending_response = pending_response
-                return {'success': True, 'needs_response': True, 'card': card.to_dict()}
+            response_result = self._check_card_response_after_choice(player_id, card, choice)
+            if response_result:
+                return response_result
             result = self._execute_card_effect(player_id, card, choice)
             self._enforce_unique_cards_for_all()
             return result
