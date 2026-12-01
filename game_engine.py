@@ -71,7 +71,7 @@ from gtn.rules.damage_types import (
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
-from gtn.rules.card_play import commit_card_play, request_card_play_input
+from gtn.rules.card_play import commit_card_play, request_card_play_input, settle_played_card_destination
 from gtn.rules.counter_resolution import (
     iter_unprotected_equipment,
     resolve_accepted_counter,
@@ -9155,13 +9155,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return self._card_has_flag(card, 'void_antimatter')
 
     def _note_equipment_equipped(self, owner_id: int, eq) -> None:
-        """Round 65 / 批次 BC：``on_equipment_equipped`` 的唯一派发点。
-
-        装备进场在引擎里有四条路径（出牌装备、``equipment_op(mode:"place")``、
-        造装备进区、2v2 队友装备），但它们最后都落到 ``equipment.append(eq)``
-        这四个点上——助手在这里统一触发一次模组级钩子，避免"有的卡触发、
-        有的卡不触发"。``vars`` 带 equipment/def_id/owner，``event_value`` = 卡定义 id。
-        """
+        """Dispatch the equipment-entry hook after the equipment joins its owner’s zone."""
 
         if eq is None or not getattr(self, 'v2_event_hooks', None):
             return
@@ -17471,102 +17465,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             bleed_dmg = ps.bleed
             self._deal_direct_damage(player_id, bleed_dmg, '流血', player_id,
                                      damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_BLEED)
-        placed_as_equipment = bool(getattr(card, '_placed_as_equipment', False))
-        from gtn.rules.formal_logic_runtime import formal_proxy_suppresses_effect
-        script_controls_play = self._card_has_script(card.card_def) or formal_proxy_suppresses_effect(card)
-        explicit_equip_owner = hasattr(card, '_placed_as_equipment_owner')
-        equip_owner_id = int(getattr(card, '_placed_as_equipment_owner', player_id))
-        if equip_owner_id < 0 or equip_owner_id >= len(self.players):
-            equip_owner_id = player_id
-        equip_owner = self.players[equip_owner_id]
-        blood_knife_return = bool((getattr(card, 'custom_vars', {}) or {}).pop('bio_blood_knife_return', False))
-        reset_card_after_play(card)
-        force_exile_after_auto_play = 'ocean_no_auto' in getattr(card, 'instance_flags', set()) and 'exile' in card.flags
-        # 设计 2026-09-29：on_play 里已自毁的装备牌不再被 root 自动装回
-        # （一跳标记，跳过后即清，重抽重打不受影响）。
-        equipment_destroyed_this_play = bool(getattr(card, '_equipment_destroyed_this_play', False))
-        card.__dict__.pop('_equipment_destroyed_this_play', None)
-        if ((card.card_type == 'root' and not script_controls_play) or placed_as_equipment) and not equipment_destroyed_this_play:
-            eq = self._find_equipment_for_card(equip_owner_id, card)
-            if eq is None:
-                eq = EquipmentInstance(card, equip_owner_id)
-                if isinstance(choice, dict):
-                    for key in ('target_player', 'target_player_id', 'target_id'):
-                        if key in choice:
-                            try:
-                                selected_effect_target = int(choice.get(key))
-                            except Exception:
-                                selected_effect_target = -1
-                            if 0 <= selected_effect_target < len(self.players):
-                                eq.effect_target = selected_effect_target
-                                break
-                equip_owner.equipment.append(eq)
-                self._note_equipment_equipped(getattr(eq, 'owner', 0), eq)
-                self._note_achievement_equipment_count(equip_owner_id)
-                self._refresh_hand_limit_bonuses()
-                # Round 41 / 批次 AE-5：``continuous_deck_reveal``（护目镜）是数据
-                # 声明的视图权限，装备落场时按装备的目标补一条与旧原子逐字一致的战报。
-                if self._card_has_flag(card, 'continuous_deck_reveal'):
-                    self.log_msg(
-                        f"{self.pn(equip_owner_id)}给"
-                        f"{self.pn(self._equipment_effect_target_id(eq, equip_owner_id))}"
-                        f"启用了牌堆查看"
-                    )
-                self.log_msg(f"{self.pn(equip_owner_id)}装备了{card.name_cn}")
-                if self._card_has_flag(card, 'electric_web_arm_on_place'):
-                    arm_target = int(getattr(eq, 'effect_target', equip_owner_id))
-                    if not (0 <= arm_target < len(self.players)):
-                        arm_target = equip_owner_id
-                    self._apply_electric_web_arm(equip_owner_id, eq, arm_target, 2)
-            if hasattr(card, '_placed_as_equipment'):
-                delattr(card, '_placed_as_equipment')
-            if hasattr(card, '_placed_as_equipment_owner'):
-                delattr(card, '_placed_as_equipment_owner')
-        elif force_exile_after_auto_play:
-            card.instance_flags.discard('return_to_hand')
-            owner_id, zone_name, _ = self._find_card_location(card)
-            if owner_id is None or zone_name is None:
-                self._put_card_in_exile(ps.player_id, card)
-        elif 'exile' in card.flags or getattr(self, '_ordered_all_exile', False):
-            # 放逐优先于血刃回手、通用回手与回转，不能从放逐堆返回。
-            owner_id, zone_name, _ = self._find_card_location(card)
-            if owner_id is None or zone_name is None:
-                self._put_card_in_exile(ps.player_id, card)
-        elif blood_knife_return:
-            ps.add_to_hand(card)
-            self.log_msg(f"{self.pn(player_id)}的{card.name_cn}因实际回复能量回到手中")
-        elif 'return_to_hand' in card.instance_flags:
-            card.instance_flags.discard('return_to_hand')
-            ps.add_to_hand(card)
-            # A card that only marks the tag after it really recovered elixir
-            # can ship its own wording with the tag step (`return_log`).
-            custom = getattr(card, 'custom_vars', None)
-            template = custom.pop('return_to_hand_log', None) if isinstance(custom, dict) else None
-            if isinstance(template, str) and template:
-                self.log_msg(self._format_step_log(
-                    template,
-                    player=self.pn(player_id),
-                    card=card.name_cn,
-                    name=card.name_cn,
-                    target=self.pn(player_id),
-                    source=self.pn(player_id),
-                    amount=0,
-                ))
-            else:
-                self.log_msg(f"{self.pn(player_id)}的{card.name_cn}立即回到手中")
-        elif 'rebound' in card.flags:
-            ps.add_to_hand(card)
-            self.log_msg(f"{self.pn(player_id)}的{card.name_cn}因回转回到手中")
-        elif 'floating' in card.flags:
-            owner_id, zone_name, _ = self._find_card_location(card)
-            if owner_id is None or zone_name is None:
-                insert_at = random.randint(0, len(ps.deck)) if ps.deck else 0
-                ps.deck.insert(insert_at, card)
-                self.log_msg(f"{self.pn(player_id)}的{card.name_cn}因漂浮洗入抽牌堆")
-        else:
-            owner_id, zone_name, _ = self._find_card_location(card)
-            if owner_id is None or zone_name is None:
-                self._discard_card(ps, card)
+        settle_played_card_destination(self, player_id, card, choice)
         self._garden_return_first_played_card(player_id, card)
         target_id = player_id
         if isinstance(choice, dict):
