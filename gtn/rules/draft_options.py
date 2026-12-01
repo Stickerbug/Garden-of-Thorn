@@ -64,8 +64,23 @@ def generate_draft_options(
         weighted[card.def_id] = (first, total + weight)
 
     entries = weighted.values()
-    if exclude_def_ids is None and len(entries) >= count and _advance_draft_permutation_rng(entries):
-        return weighted_unique_sample(entries, count)
+    if exclude_def_ids is None:
+        preferred_entries = entries
+    elif (
+        type(count) is int and type(exclude_def_ids) is list
+        and all(type(def_id) is str for def_id in exclude_def_ids)
+        and all(type(def_id) is str for def_id in weighted)
+    ):
+        excluded = set(exclude_def_ids)
+        preferred_entries = [entry for def_id, entry in weighted.items() if def_id not in excluded]
+    else:
+        preferred_entries = None
+    # With enough preferred cards, the legacy permutation is discarded.
+    if (
+        preferred_entries is not None and len(preferred_entries) >= count
+        and _advance_draft_permutation_rng(entries)
+    ):
+        return weighted_unique_sample(preferred_entries, count)
 
     # Fallbacks need the permutation's order or its original weight validation.
     unique_cards = weighted_unique_sample(entries, len(entries))

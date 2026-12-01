@@ -111,12 +111,21 @@ class FirstBloomSewageTests(unittest.TestCase):
                 engine = self.prepare_engine(engine_type())
                 engine.draft_pool.extend([CardInstance('Coffee'), CardInstance('Chilli')])
                 engine.draft_options[0] = engine.draft_pool[:3]
-                with patch('gtn.rules.draft_options.random.choices',
-                           side_effect=lambda population, **_: [population[0]]):
+                actual = Random(1234)
+                expected = Random(1234)
+                bloom_ids = {card.def_id for card in engine.draft_pool if card.card_type == 'bloom'}
+                # The discarded permutation draws once per unique card, followed by three visible draws.
+                for _ in range(len(bloom_ids) + 3):
+                    expected.random()
+                with patch('gtn.rules.draft_options.random', actual):
                     result = engine.draft_reroll(0)
                 success = result.get('success') if isinstance(result, dict) else result
                 self.assertTrue(success)
-                self.assertEqual(engine.draft_options[0], engine.draft_pool[3:])
+                self.assertCountEqual(
+                    [card.instance_id for card in engine.draft_options[0]],
+                    [card.instance_id for card in engine.draft_pool[3:]],
+                )
+                self.assertEqual(actual.getstate(), expected.getstate())
 
 
 if __name__ == '__main__':
