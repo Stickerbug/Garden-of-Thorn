@@ -7107,6 +7107,7 @@
             .map((item) => item.event);
         if (!sequence.length || !$('story-enemy-group') || $('story-combat')?.classList.contains('hidden')) return;
 
+        prepareStoryMusicForState(nextRun?.state);
         selectedCombatCardId = '';
         destroyStoryCursorCard();
         $('story-aim-layer')?.classList.add('hidden');
@@ -8392,6 +8393,8 @@
 
     function scheduleStoryCardEffectFit(cardElement) {
         if (!cardElement) return;
+        if (storyCodexCardFitObserver && cardElement.classList.contains('story-codex-card-tile')
+            && !storyVisibleCodexCards.has(cardElement)) return;
         pendingStoryCardEffectFits.add(cardElement);
         if (pendingStoryCardEffectFitFrame) return;
         pendingStoryCardEffectFitFrame = requestAnimationFrame(() => {
@@ -8403,7 +8406,11 @@
     }
 
     function scheduleVisibleStoryCardEffectFits() {
-        document.querySelectorAll('.story-card.card').forEach(scheduleStoryCardEffectFit);
+        const selector = storyCodexCardFitObserver
+            ? '.story-card.card:not(.story-codex-card-tile)'
+            : '.story-card.card';
+        document.querySelectorAll(selector).forEach(scheduleStoryCardEffectFit);
+        storyVisibleCodexCards.forEach(scheduleStoryCardEffectFit);
     }
 
     function livingStoryEnemies(state = activeRun?.state) {
@@ -9811,6 +9818,7 @@
         const cardType = values?.type || 'unknown';
         const blinded = options.blinded === true;
         element.className = `story-card card ${cardType}${options.compact ? ' is-compact' : ''}`;
+        if (options.codexTile) element.classList.add('story-codex-card-tile');
         if (element.tagName === 'BUTTON') element.type = 'button';
         if (!values) {
             element.textContent = card?.def_id || '?';
@@ -9876,6 +9884,7 @@
                 art.classList.add('is-forged');
                 halves.forEach((halfUrl) => {
                     const image = document.createElement('img');
+                    if (options.codexTile) image.loading = 'lazy';
                     image.src = String(halfUrl);
                     image.alt = '';
                     image.decoding = 'async';
@@ -9884,6 +9893,7 @@
                 });
             } else {
                 const image = document.createElement('img');
+                if (options.codexTile) image.loading = 'lazy';
                 image.src = imageUrl;
                 image.alt = '';
                 image.decoding = 'async';
@@ -10182,13 +10192,19 @@
             '.story-card.card', '.story-pile-tile', '.story-card-choice-select-item',
             '.story-event-card-chip', '.story-equipment', '.story-mechanical-track-card',
         ].join(', ');
-        const candidates = [
-            ...(storyCardElementData.has(scope) ? [scope] : []),
-            ...scope.querySelectorAll(selector),
-        ].filter((element) => storyCardElementData.has(element));
-        const roots = candidates.filter((element) => !candidates.some((parent) => (
-            parent !== element && parent.contains(element)
-        )));
+        let roots;
+        if (scope.classList.contains('story-codex-card-grid')) {
+            // The Codex puts each full card directly in the grid. Inline chips are not entries.
+            roots = Array.from(scope.children).filter((element) => storyCardElementData.has(element));
+        } else {
+            const candidates = [
+                ...(storyCardElementData.has(scope) ? [scope] : []),
+                ...scope.querySelectorAll(selector),
+            ].filter((element) => storyCardElementData.has(element));
+            roots = candidates.filter((element) => !candidates.some((parent) => (
+                parent !== element && parent.contains(element)
+            )));
+        }
         const entries = roots.map((element) => {
             const storedOptions = storyCardTermOptions.get(element) || {};
             return {
@@ -11153,12 +11169,24 @@
         mergeStoryDiscoveries(payload.discoveries, { notify: false });
     }
 
+    let storyCodexDiscoverySource = null;
+    const storyCodexIdsByType = new Map();
+    const emptyStoryCodexIds = new Set();
+
     function storyCodexDiscoveredIds(contentType) {
-        return new Set(
-            storyDiscoveries
-                .filter((item) => item.content_type === contentType)
-                .map((item) => item.content_id),
-        );
+        if (storyCodexDiscoverySource !== storyDiscoveries) {
+            storyCodexDiscoverySource = storyDiscoveries;
+            storyCodexIdsByType.clear();
+            storyDiscoveries.forEach((item) => {
+                let ids = storyCodexIdsByType.get(item.content_type);
+                if (!ids) {
+                    ids = new Set();
+                    storyCodexIdsByType.set(item.content_type, ids);
+                }
+                ids.add(item.content_id);
+            });
+        }
+        return storyCodexIdsByType.get(contentType) || emptyStoryCodexIds;
     }
 
     function storyCodexSnapshot() {
@@ -11622,6 +11650,25 @@
         return character ? localize(character.name) : ownerKey;
     }
 
+    let storyCodexCardFitObserver = null;
+    const storyVisibleCodexCards = new Set();
+
+    function observeStoryCodexCardFits(grid) {
+        if (typeof IntersectionObserver !== 'function') return;
+        // Keep all tiles in the grid for search, keyboard navigation and links.
+        // Only measure text on the visible rows and the next row in either direction.
+        storyCodexCardFitObserver = new IntersectionObserver((entries) => {
+            for (const { target, isIntersecting } of entries) {
+                if (isIntersecting && target.isConnected) {
+                    storyVisibleCodexCards.add(target);
+                    scheduleStoryCardEffectFit(target);
+                } else {
+                    storyVisibleCodexCards.delete(target);
+                }
+            }
+        }, { root: grid, rootMargin: '120px 0px' });
+    }
+
     function renderStoryCodexCards(sidebar, detail) {
         const records = storyCodexCardRecords();
         ensureStoryCodexCardFilters(records);
@@ -11717,6 +11764,7 @@
         const grid = document.createElement('div');
         grid.className = 'story-codex-card-grid';
         grid.dataset.storyScrollKey = 'codex-card-grid';
+        observeStoryCodexCardFits(grid);
         const typeSidebar = document.createElement('aside');
         typeSidebar.className = 'story-codex-type-filter';
         const typeTitle = document.createElement('strong');
@@ -11768,19 +11816,20 @@
             ];
             let cardElement = null;
             cardElement = createStoryCard(card, {
+                codexTile: true,
                 onClick: () => {
                     storyCodexSelectedId = record.id;
                     openStoryCardTermsFromElement(cardElement, { allowedUpgradeStates });
                 },
             });
-            cardElement.classList.add('story-codex-card-tile');
             cardElement.classList.toggle('is-related-target', storyCodexSelectedId === record.id);
             const ownerKey = storyCodexOwnerKey(record.definition);
+            const ownerName = storyCodexOwnerLabel(ownerKey);
             const ownerBadge = document.createElement('span');
             ownerBadge.className = 'story-codex-owner-badge';
             ownerBadge.dataset.owner = ownerKey;
-            ownerBadge.textContent = storyCodexOwnerLabel(ownerKey);
-            ownerBadge.title = `${t.codexOwner}：${storyCodexOwnerLabel(ownerKey)}`;
+            ownerBadge.textContent = ownerName;
+            ownerBadge.title = `${t.codexOwner}：${ownerName}`;
             cardElement.appendChild(ownerBadge);
             if (window.__STORY_DEV_TOOLS__ && activeRun) {
                 // 开发模式：把这张牌直接加入手牌（战斗外进卡组）
@@ -11811,6 +11860,7 @@
             cardElement.dataset.storyCodexCardId = record.id;
             storyCardTermOptions.set(cardElement, { allowedUpgradeStates });
             grid.append(cardElement);
+            storyCodexCardFitObserver?.observe(cardElement);
         });
         if (!visible.length) grid.append(storyCodexEmpty());
         main.append(resultCount, grid);
@@ -12427,6 +12477,9 @@
             back.disabled = storyCodexHistory.length === 0;
         }
         const scrollPositions = captureStoryScrollPositions();
+        storyCodexCardFitObserver?.disconnect();
+        storyCodexCardFitObserver = null;
+        storyVisibleCodexCards.clear();
         sidebar.replaceChildren();
         detail.replaceChildren();
         detail.classList.toggle('is-card-browser', storyCodexMode === 'cards');
@@ -15631,20 +15684,24 @@
     };
     const STORY_MUSIC_FADE_IN_SECONDS = 5;
     const STORY_MUSIC_FADE_OUT_SECONDS = 1;
+    const STORY_MUSIC_ASSET_VERSION = '2';
 
     // 层内切曲改暂停/续播（2026-10-24）：每首曲子一个常驻 Audio，
     // 切走时1s淡出后暂停、切回时从暂停处5s淡入续播，不再从头开始。
     const storyMusicPool = new Map();
     let storyMusicCurrentKey = '';
+    let storyMusicPending = null;
     let storyMusicUnlocked = false;
     let storyMusicLastRunId = '';
 
     function storyMusicEntry(key) {
         let entry = storyMusicPool.get(key);
         if (!entry) {
-            const audio = new Audio(STORY_MUSIC_SOURCES[key]);
+            const audio = new Audio();
             audio.loop = true;
-            audio.preload = 'auto';
+            audio.preload = 'metadata';
+            audio.volume = 0;
+            audio.src = `${STORY_MUSIC_SOURCES[key]}?v=${STORY_MUSIC_ASSET_VERSION}`;
             entry = { audio, fadeTimer: null };
             storyMusicPool.set(key, entry);
         }
@@ -15694,7 +15751,8 @@
     function storyMusicVolume() {
         let value = NaN;
         try {
-            value = Number(localStorage.getItem('gtn_audio_music'));
+            const stored = localStorage.getItem('gtn_audio_music');
+            if (stored !== null) value = Number(stored);
         } catch (err) { /* 忽略 */ }
         if (!Number.isFinite(value)) value = 80;
         return Math.max(0, Math.min(100, value)) / 100;
@@ -15721,77 +15779,90 @@
         return `stage${stage}-${biome}`;
     }
 
+    function cancelStoryMusicPending() {
+        const pending = storyMusicPending;
+        if (!pending) return;
+        storyMusicPending = null;
+        pending.entry.audio.pause();
+        pending.entry.audio.preload = 'metadata';
+    }
+
     function storyMusicResetPool() {
         // 换局/离开故事：全部曲子回到开头，下一局从零播起。
+        cancelStoryMusicPending();
         storyMusicPool.forEach((entry) => {
             storyMusicClearFade(entry);
             try {
                 entry.audio.pause();
                 entry.audio.currentTime = 0;
                 entry.audio.volume = 0;
+                entry.audio.preload = 'metadata';
             } catch (err) { /* 忽略 */ }
         });
         storyMusicCurrentKey = '';
     }
 
     function stopStoryMusic(options = {}) {
-        const reset = Boolean(options.reset);
-        const currentKey = storyMusicCurrentKey;
-        storyMusicCurrentKey = '';
-        if (reset) {
+        if (options.reset) {
             storyMusicResetPool();
             return;
         }
-        if (currentKey) {
-            const entry = storyMusicPool.get(currentKey);
-            if (entry) {
-                // 1s 淡出后暂停（保留进度，供切回时续播）。
-                storyMusicFadeTo(entry, 0, STORY_MUSIC_FADE_OUT_SECONDS, () => {
-                    try { entry.audio.pause(); } catch (err) { /* 忽略 */ }
-                });
-            }
-        }
+        cancelStoryMusicPending();
+        const currentKey = storyMusicCurrentKey;
+        storyMusicCurrentKey = '';
+        fadeOutStoryMusic(currentKey);
+    }
+
+    function fadeOutStoryMusic(key) {
+        const entry = storyMusicPool.get(key);
+        storyMusicFadeTo(entry, 0, STORY_MUSIC_FADE_OUT_SECONDS, () => {
+            entry.audio.pause();
+            entry.audio.preload = 'metadata';
+        });
     }
 
     // 精英战曲（2026-10-24）：每次进入精英战都从头播放（场景曲才是暂停
     // 续播）——打完精英回到场景音乐会续上之前的进度，再遇精英则重头起。
     const STORY_MUSIC_RESTART_KEYS = new Set(['elite']);
 
-    function playStoryMusicForKey(key) {
-        const src = STORY_MUSIC_SOURCES[key];
-        if (!src) return;
-        if (storyMusicCurrentKey === key) {
-            const entry = storyMusicPool.get(key);
-            if (entry && !entry.audio.paused) return;
-        }
-        const previousKey = storyMusicCurrentKey;
-        if (previousKey && previousKey !== key) {
-            const previous = storyMusicPool.get(previousKey);
-            if (previous) {
-                storyMusicFadeTo(previous, 0, STORY_MUSIC_FADE_OUT_SECONDS, () => {
-                    try { previous.audio.pause(); } catch (err) { /* 忽略 */ }
-                });
-            }
-        }
-        storyMusicCurrentKey = key;
+    function playStoryMusicForKey(key, volume) {
+        if (storyMusicPending?.key === key) return;
+        cancelStoryMusicPending();
         const entry = storyMusicEntry(key);
-        if (STORY_MUSIC_RESTART_KEYS.has(key)) {
+        const { audio } = entry;
+        if (storyMusicCurrentKey === key && !audio.paused) return;
+        storyMusicClearFade(entry);
+        if (storyMusicCurrentKey !== key && STORY_MUSIC_RESTART_KEYS.has(key)) {
             try {
-                entry.audio.pause();
-                entry.audio.currentTime = 0;
+                audio.pause();
+                audio.currentTime = 0;
             } catch (err) { /* 忽略 */ }
         }
-        entry.audio.volume = Number.isFinite(entry.audio.volume) ? entry.audio.volume : 0;
-        if (entry.audio.volume > 0.02) {
-            // 已在播/已淡入过：直接续住，无需再淡入。
-            const playPromise = entry.audio.play();
-            if (playPromise && playPromise.catch) playPromise.catch(() => { /* 等待用户交互后重试 */ });
-            return;
-        }
-        const playPromise = entry.audio.play();
-        if (playPromise && playPromise.catch) playPromise.catch(() => { /* 等待用户交互后重试 */ });
-        // 5s 淡入（新曲从0起、切回曲从暂停处续播）。
-        storyMusicFadeTo(entry, storyMusicVolume(), STORY_MUSIC_FADE_IN_SECONDS);
+        const pending = { key, entry };
+        storyMusicPending = pending;
+        audio.preload = 'auto';
+        const started = () => {
+            if (storyMusicPending !== pending) return;
+            storyMusicPending = null;
+            const previousKey = storyMusicCurrentKey;
+            storyMusicCurrentKey = key;
+            if (previousKey !== key) fadeOutStoryMusic(previousKey);
+            storyMusicFadeTo(entry, volume, STORY_MUSIC_FADE_IN_SECONDS);
+        };
+        const playPromise = audio.play();
+        if (playPromise?.then) {
+            playPromise.then(started, () => {
+                if (storyMusicPending !== pending) return;
+                storyMusicPending = null;
+                audio.preload = 'metadata';
+            });
+        } else started();
+    }
+
+    function prepareStoryMusicForState(state) {
+        if (!storyMusicEnabled() || storyMusicVolume() <= 0 || navigator.connection?.saveData) return;
+        const key = storyMusicKeyFor(state);
+        if (STORY_MUSIC_SOURCES[key]) storyMusicEntry(key);
     }
 
     function updateStoryMusic(state) {
@@ -15800,25 +15871,28 @@
             storyMusicResetPool();
         }
         if (runId) storyMusicLastRunId = runId;
-        if (!storyMusicEnabled() || !state) {
+        const volume = storyMusicVolume();
+        if (!storyMusicEnabled() || !state || volume <= 0) {
             stopStoryMusic(state ? {} : { reset: true });
             return;
         }
         const key = storyMusicKeyFor(state);
-        if (!key) {
+        if (!STORY_MUSIC_SOURCES[key]) {
             stopStoryMusic();
             return;
         }
-        playStoryMusicForKey(key);
+        if (storyMusicUnlocked) playStoryMusicForKey(key, volume);
+        else if (!navigator.connection?.saveData) storyMusicEntry(key);
     }
 
-    function unlockStoryMusic() {
-        if (storyMusicUnlocked) return;
+    function unlockStoryMusic(event) {
+        if (!event.isTrusted || (event.type === 'pointerdown' && event.pointerType !== 'mouse')) return;
         storyMusicUnlocked = true;
-        if (activeRun?.state) updateStoryMusic(activeRun.state);
+        if (activeRun?.state && !storyMusicPending) updateStoryMusic(activeRun.state);
     }
-    window.addEventListener('pointerdown', unlockStoryMusic, { once: true });
-    window.addEventListener('keydown', unlockStoryMusic, { once: true });
+    window.addEventListener('pointerdown', unlockStoryMusic, { passive: true });
+    window.addEventListener('pointerup', unlockStoryMusic, { passive: true });
+    window.addEventListener('keydown', unlockStoryMusic);
 
     function renderRun(run) {
         const scrollPositions = captureStoryScrollPositions();
@@ -15872,6 +15946,7 @@
             return;
         }
         const state = run.state || {};
+        updateStoryMusic(state);
         ensureCoopDemoControls();
         ensureCoopDemoPolling();
         renderStoryPersistentHud(run);
@@ -15894,7 +15969,6 @@
             else renderMapView(state);
         }
         openPendingStoryDeckOperation(state);
-        updateStoryMusic(state);
         restoreStoryScrollPositions(scrollPositions);
     }
 

@@ -476,7 +476,7 @@ let audioElementCache = Object.create(null);
 let audioFileUnavailable = Object.create(null);
 let audioLogMatchKey = '';
 let audioLastLogTotal = 0;
-let audioPreloaded = false;
+const preloadedAudioGroups = new Set();
 let currentMusicScene = '';
 let currentMusicAudio = null;
 let currentMusicSrc = '';
@@ -577,7 +577,7 @@ function unlockAudio() {
     const ctx = getAudioContext();
     if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
     audioUnlocked = true;
-    preloadAudioFiles();
+    preloadAudioFiles('ui');
     updateBackgroundMusic();
 }
 
@@ -608,12 +608,14 @@ function fadeMusicAudio(audio, targetVolume, durationMs = 650, onDone = null) {
     musicFadeTimers.set(audio, timer);
 }
 
-function prepareMusicAudio(src, scene) {
+function prepareMusicAudio(src) {
     if (!src) return null;
     let audio = musicAudioBySrc[src];
     if (!audio) {
-        audio = new Audio(src);
-        audio.preload = scene === 'battle' ? 'metadata' : 'auto';
+        audio = new Audio();
+        // A blocked autoplay attempt should not download the track.
+        audio.preload = 'none';
+        audio.src = src;
         audio.volume = 0;
         audio.loop = true;
         musicAudioBySrc[src] = audio;
@@ -640,6 +642,7 @@ function scheduleBackgroundMusicUpdate() {
 function updateBackgroundMusic() {
     const requestId = ++musicRequestSeq;
     const scene = getTargetMusicScene();
+    if (audioUnlocked && scene === 'battle') preloadAudioFiles('sfx');
     const src = AUDIO_MUSIC_SOURCES[scene] || AUDIO_MUSIC_SOURCES.menu;
     if (!src || audioFileUnavailable[src] || !audioUnlocked || !audioSettings.enabled || getMusicGain(scene) <= 0) {
         const oldAudio = currentMusicAudio;
@@ -667,7 +670,7 @@ function updateBackgroundMusic() {
         return;
     }
     const oldAudio = currentMusicAudio;
-    const nextAudio = prepareMusicAudio(src, scene);
+    const nextAudio = prepareMusicAudio(src);
     if (!nextAudio) return;
     if (nextAudio.ended) {
         try { nextAudio.currentTime = 0; } catch (_) {}
@@ -745,20 +748,23 @@ function pickAudioSource(name) {
     return source || '';
 }
 
-function preloadAudioFiles() {
-    if (audioPreloaded) return;
-    audioPreloaded = true;
-    Object.values(AUDIO_FILE_SOURCES).flatMap(source => Array.isArray(source) ? source : [source]).forEach(src => {
-        if (!src || audioElementCache[src] || audioFileUnavailable[src]) return;
-        try {
-            const audio = new Audio(src);
-            audio.preload = 'auto';
-            audioElementCache[src] = audio;
-            audio.load();
-        } catch (_) {
-            audioFileUnavailable[src] = true;
+function preloadAudioFiles(group) {
+    if (preloadedAudioGroups.has(group) || getAudioGain(group) <= 0) return;
+    preloadedAudioGroups.add(group);
+    for (const [name, source] of Object.entries(AUDIO_FILE_SOURCES)) {
+        if (AUDIO_GROUPS[name] !== group) continue;
+        for (const src of Array.isArray(source) ? source : [source]) {
+            if (!src || audioElementCache[src] || audioFileUnavailable[src]) continue;
+            try {
+                const audio = new Audio(src);
+                audio.preload = 'auto';
+                audioElementCache[src] = audio;
+                audio.load();
+            } catch (_) {
+                audioFileUnavailable[src] = true;
+            }
         }
-    });
+    }
 }
 
 function playUiAudio(name = 'ui_click', options = {}) {
@@ -8271,6 +8277,7 @@ let gallerySelectedModKeys = null;
 let gallerySelectedTypeKeys = null;
 let galleryModTab = 'official';
 let galleryCardRenderToken = 0;
+let galleryCardArtObserver = null;
 let galleryTermNavigation = null;
 let galleryTermWheelLockedUntil = 0;
 let galleryTermPointerStart = null;
@@ -9900,6 +9907,9 @@ function renderCardGallery() {
     const list = $('gallery-card-list');
     const detail = $('gallery-detail');
     if (!list || !detail) return;
+    const renderToken = ++galleryCardRenderToken;
+    galleryCardArtObserver?.disconnect();
+    galleryCardArtObserver = null;
     const q = (($('gallery-search') || {}).value || '').trim().toLowerCase();
     if (galleryMode === 'tags') {
         renderTagGallery(list, detail, q);
@@ -10045,13 +10055,27 @@ function renderCardGallery() {
         galleryShowMultiPetalPreview = !galleryShowMultiPetalPreview;
         renderCardGallery();
     });
-    const renderToken = ++galleryCardRenderToken;
     if (!ids.length) {
         grid.innerHTML = `<p class="gallery-no-items">${escapeHtml(UI.gallery_no_items)}</p>`;
     } else {
         grid.textContent = '';
+        const artObserver = typeof IntersectionObserver === 'function'
+            ? new IntersectionObserver(entries => {
+                for (const { target, isIntersecting } of entries) {
+                    if (!isIntersecting || renderToken !== galleryCardRenderToken) continue;
+                    artObserver.unobserve(target);
+                    target.src = target.dataset.gallerySrc;
+                    delete target.dataset.gallerySrc;
+                }
+            }, { root: grid, rootMargin: '240px 0px' })
+            : null;
+        galleryCardArtObserver = artObserver;
         const renderBatch = (start = 0) => {
             if (renderToken !== galleryCardRenderToken) return;
+            if (!grid.isConnected || getVisibleViewId() !== 'view-card-gallery') {
+                artObserver?.disconnect();
+                return;
+            }
             const fragment = document.createDocumentFragment();
             const end = Math.min(ids.length, start + 18);
             for (let i = start; i < end; i += 1) {
@@ -10063,7 +10087,12 @@ function renderCardGallery() {
                 wrap.type = 'button';
                 wrap.className = 'gallery-card-tile';
                 wrap.title = getCardName(cd);
-                const cardEl = createCardElement(cardDict, { small: false, disableIntro: true });
+                const deferGalleryArt = artObserver !== null && start > 0;
+                const cardEl = createCardElement(cardDict, { small: false, disableIntro: true, deferGalleryArt });
+                if (deferGalleryArt) {
+                    const image = cardEl.querySelector(':scope > .card-art > img[data-gallery-src]');
+                    if (image) artObserver.observe(image);
+                }
                 wrap.appendChild(cardEl);
                 if (cd.temporarily_disabled) {
                     wrap.classList.add('temporarily-disabled');
@@ -14029,8 +14058,10 @@ function createCardElement(cardDict, options = {}) {
     }
     el.classList.add(englishName ? 'card-has-english' : 'card-no-english');
     el.classList.add(imageUrl ? 'card-has-art' : 'card-no-art');
+    const artSource = options.deferGalleryArt ? 'data-gallery-src' : 'src';
+    const artDecoding = options.deferGalleryArt ? ' decoding="async"' : '';
     const cardArtHtml = imageUrl
-        ? `<div class="card-art"><img src="${escapeHtml(imageUrl)}" alt="" loading="lazy" data-image-fallback="card-art"></div>`
+        ? `<div class="card-art"><img ${artSource}="${escapeHtml(imageUrl)}" alt="" loading="lazy"${artDecoding} data-image-fallback="card-art"></div>`
         : '';
     const predictionOptions = options.prediction || options.predictionOptions || {};
     const cardOwnerState = options.ownerState || options.attackerState || predictionOptions.attackerState || getCardOwnerStateForPrediction(cardDict) || (gameState && gameState.you);
