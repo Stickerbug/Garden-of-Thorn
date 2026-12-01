@@ -1,0 +1,133 @@
+"""Capture and dispatch the card listeners for a battle event."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cards import CardInstance
+    from game_engine import GameEngine
+    from gtn.rules.game_engine_state import EquipmentInstance
+
+
+_MISSING = object()
+_PACKAGE_HOOK_NAMES = {
+    'resource_spent': 'on_resource_spent',
+    'player_stat_changed': 'on_player_stat_changed',
+    'equipment_triggered': 'on_equipment_trigger',
+    'equipment_destroyed': 'on_equipment_destroy',
+}
+
+
+def _listener_roster(engine: GameEngine) -> list[tuple[int, CardInstance]]:
+    roster = []
+    seen = set()
+    for owner_id, player in enumerate(engine.players):
+        for equipment in player.equipment:
+            if not engine._non_stack_equipment_is_active(equipment):
+                continue
+            card = getattr(equipment, 'card_instance', None)
+            instance_id = getattr(card, 'instance_id', None)
+            if card is not None and instance_id not in seen:
+                roster.append((owner_id, card))
+                seen.add(instance_id)
+        for card in player.hand:
+            instance_id = getattr(card, 'instance_id', None)
+            if card is not None and instance_id not in seen:
+                roster.append((owner_id, card))
+                seen.add(instance_id)
+    return roster
+
+
+def _event_cost(card: CardInstance | None, paid_attr: str, cost_attr: str) -> int:
+    if card is None:
+        return 0
+    paid = getattr(card, paid_attr, _MISSING)
+    value = getattr(card, cost_attr, 0) if paid is _MISSING else paid
+    return int(value or 0)
+
+
+def _listener_context(
+    source_id: int, target_id: int, event_card: CardInstance | None, equipment: EquipmentInstance | None,
+    equipment_owner_id: int | None, choice: dict | None, extra_context: dict | None,
+) -> dict:
+    card_type = getattr(event_card, 'card_type', _MISSING)
+    if card_type is _MISSING:
+        card_type = getattr(getattr(event_card, 'card_def', None), 'card_type', '')
+    context = {
+        'source_id': source_id,
+        'target_id': target_id,
+        'event_card': event_card,
+        'event_choice': dict(choice) if isinstance(choice, dict) else {},
+        'event_card_instance_id': getattr(event_card, 'instance_id', None),
+        'event_card_def_id': getattr(event_card, 'def_id', ''),
+        'event_card_type': card_type,
+        'event_card_cost_e': _event_cost(event_card, '_paid_e_this_play', 'cost_e'),
+        'event_card_cost_m': _event_cost(event_card, '_paid_m_this_play', 'cost_m'),
+    }
+    if equipment is not None:
+        context['selected_equipment_instance_id'] = getattr(getattr(equipment, 'card_instance', None), 'instance_id', None)
+        context['selected_equipment_owner_id'] = source_id if equipment_owner_id is None else equipment_owner_id
+    if isinstance(extra_context, dict):
+        context.update(extra_context)
+    return context
+
+
+def dispatch_card_event(
+    engine: GameEngine, event_name: str, source_id: int, event_card: CardInstance | None = None,
+    target_id: int | None = None, equipment: EquipmentInstance | None = None,
+    equipment_owner_id: int | None = None, choice: dict | None = None, extra_context: dict | None = None,
+) -> None:
+    engine._consume_action_work()
+    try:
+        card_user_id = int(source_id)
+    except (TypeError, ValueError):
+        card_user_id = -1
+    card_used = event_name == 'card_used' and event_card is not None
+    default_target = source_id if target_id is None else target_id
+    if card_used:
+        if 0 <= card_user_id < len(engine.players):
+            player = engine.players[card_user_id]
+            player.achievement_total_card_plays = max(0, int(getattr(player, 'achievement_total_card_plays', 0) or 0)) + 1
+        used_target = extra_context.get('target_id', default_target) if isinstance(extra_context, dict) else default_target
+
+    event_card_id = getattr(event_card, 'instance_id', None)
+    context = None
+    last_without_event = None
+    for owner_id, card in _listener_roster(engine):
+        engine._consume_action_work(2)
+        if getattr(card, 'instance_id', None) == event_card_id:
+            continue
+        definition = card.card_def
+        if definition is last_without_event:
+            continue
+        if not engine._has_card_event(definition, event_name):
+            last_without_event = definition
+            continue
+        # Re-evaluate declarations after a callback can alter the live cards.
+        last_without_event = None
+        if context is None:
+            context = _listener_context(
+                source_id, default_target, event_card, equipment, equipment_owner_id, choice, extra_context,
+            )
+        listener_context = dict(context)
+        listener_equipment = engine._find_equipment_for_card(owner_id, card)
+        if listener_equipment is not None:
+            listener_context['selected_equipment_instance_id'] = listener_equipment.card_instance.instance_id
+            listener_context['selected_equipment_owner_id'] = owner_id
+        engine._run_card_event(owner_id, card, event_name, choice, listener_context)
+
+    if card_used:
+        # Older saves can still carry arctic_snowballs registrations.
+        engine._arctic_trigger_snowballs_after_play(card_user_id, event_card)
+        engine._run_play_listeners(card_user_id, event_card)
+        engine._bio_after_card_used(card_user_id, event_card, int(used_target), choice)
+        from gtn.rules.formal_logic_runtime import finalize_card_used
+        finalize_card_used(engine, card_user_id, event_card)
+    elif event_name == 'equipment_triggered' and event_card is not None:
+        from gtn.rules.formal_logic_runtime import on_equipment_triggered
+        on_equipment_triggered(engine, card_user_id, event_card)
+
+    hook_name = _PACKAGE_HOOK_NAMES.get(event_name)
+    if hook_name is not None:
+        engine._run_card_event_package_hook(hook_name, event_card, source_id, target_id, extra_context)

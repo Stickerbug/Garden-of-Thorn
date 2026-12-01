@@ -21,6 +21,7 @@ from cards import (
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from gtn.rules import official_statuses
+from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_state_copy import copy_response_engine
 from gtn.rules.draft_options import ensure_first_bloom_draft_includes_sewage, generate_draft_options
 from gtn.rules import reality_events
@@ -13360,8 +13361,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         return script if isinstance(script, list) else []
 
     def _has_script_entry(self, card_def, entry: str) -> bool:
-        scripts = getattr(card_def, 'scripts', None) or {}
-        if not isinstance(scripts, dict):
+        scripts = getattr(card_def, 'scripts', None)
+        if not scripts or not isinstance(scripts, dict):
             return False
         for key in self.SCRIPT_ENTRY_ALIASES.get(entry, (entry,)):
             if key in scripts:
@@ -13387,7 +13388,10 @@ class GameEngine(reality_events.RealityEngineMixin):
         event_type = f'on_{event_name}'
         if self._card_has_v2_event(card_def, event_type):
             return True
-        return any(isinstance(effect, dict) and effect.get('type') == event_type for effect in (card_def.effects or []))
+        for effect in card_def.effects or ():
+            if isinstance(effect, dict) and effect.get('type') == event_type:
+                return True
+        return False
 
     def _play_effects_for_card(self, card: CardInstance):
         if self._card_has_script(card.card_def):
@@ -15572,14 +15576,13 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _get_v2_event_def(self, card_def, event_name: str):
         events = getattr(card_def, 'v2_events', None)
-        if not isinstance(events, dict):
+        if not events or not isinstance(events, dict):
             return None
-        if events.get(event_name):
-            return events.get(event_name)
+        event = events.get(event_name)
+        if event:
+            return event
         if event_name.startswith('on_'):
-            legacy_name = event_name[3:]
-            if events.get(legacy_name):
-                return events.get(legacy_name)
+            return events.get(event_name[3:]) or None
         return None
 
     def _card_is_self_only(self, card: Optional[CardInstance]) -> bool:
@@ -16420,23 +16423,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         threshold = max(1, self._eval_int(owner_id, params.get('amount', 1), None, 1))
         return max(1, amount // threshold)
 
-    def _iter_event_listener_cards(self):
-        seen = set()
-        for owner_id, ps in enumerate(self.players):
-            for eq in list(getattr(ps, 'equipment', [])):
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                card_obj = getattr(eq, 'card_instance', None)
-                iid = getattr(card_obj, 'instance_id', None)
-                if card_obj is not None and iid not in seen:
-                    seen.add(iid)
-                    yield owner_id, card_obj, eq
-            for card_obj in list(getattr(ps, 'hand', [])):
-                iid = getattr(card_obj, 'instance_id', None)
-                if card_obj is not None and iid not in seen:
-                    seen.add(iid)
-                    yield owner_id, card_obj, None
-
     # Round 67 / 批次 BE：卡级事件 → 包级事件钩子镜像（四个调用点见
     # ``_dispatch_card_event`` 收尾）。卡数据的 ``events`` 与包级 ``event_hooks``
     # 是两套名字空间：这 4 个名字以前只登记进 ``VALID_EVENT_HOOKS``、引擎从不按
@@ -16472,70 +16458,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                              target_id: Optional[int] = None, equipment: Optional[EquipmentInstance] = None,
                              equipment_owner_id: Optional[int] = None, choice: Optional[dict] = None,
                              extra_context: Optional[dict] = None):
-        self._consume_action_work()
-        try:
-            card_user_id = int(source_id)
-        except (TypeError, ValueError):
-            card_user_id = -1
-        if event_name == 'card_used' and event_card is not None and 0 <= card_user_id < len(self.players):
-            ps = self.players[card_user_id]
-            ps.achievement_total_card_plays = max(
-                0,
-                int(getattr(ps, 'achievement_total_card_plays', 0) or 0),
-            ) + 1
-        event_card_id = getattr(event_card, 'instance_id', None)
-        context = {
-            'source_id': source_id,
-            'target_id': source_id if target_id is None else target_id,
-            'event_card': event_card,
-            'event_choice': dict(choice or {}) if isinstance(choice, dict) else {},
-            'event_card_instance_id': event_card_id,
-            'event_card_def_id': getattr(event_card, 'def_id', ''),
-            'event_card_type': getattr(event_card, 'card_type', getattr(getattr(event_card, 'card_def', None), 'card_type', '')),
-            'event_card_cost_e': int(getattr(event_card, '_paid_e_this_play', getattr(event_card, 'cost_e', 0)) or 0) if event_card is not None else 0,
-            'event_card_cost_m': int(getattr(event_card, '_paid_m_this_play', getattr(event_card, 'cost_m', 0)) or 0) if event_card is not None else 0,
-        }
-        if equipment is not None:
-            context['selected_equipment_instance_id'] = getattr(getattr(equipment, 'card_instance', None), 'instance_id', None)
-            context['selected_equipment_owner_id'] = equipment_owner_id if equipment_owner_id is not None else source_id
-        if isinstance(extra_context, dict):
-            context.update(extra_context)
-        for owner_id, listener_card, _ in list(self._iter_event_listener_cards()):
-            self._consume_action_work(2)
-            if getattr(listener_card, 'instance_id', None) == event_card_id:
-                continue
-            if not self._has_card_event(listener_card.card_def, event_name):
-                continue
-            listener_context = dict(context)
-            listener_eq = self._find_equipment_for_card(owner_id, listener_card)
-            if listener_eq is not None:
-                listener_context['selected_equipment_instance_id'] = listener_eq.card_instance.instance_id
-                listener_context['selected_equipment_owner_id'] = owner_id
-            self._run_card_event(owner_id, listener_card, event_name, choice, listener_context)
-        if event_name == 'card_used' and event_card is not None:
-            # Compatibility: games saved before the snowball conversion still
-            # carry ``arctic_snowballs`` registrations.
-            self._arctic_trigger_snowballs_after_play(card_user_id, event_card)
-            self._run_play_listeners(card_user_id, event_card)
-            self._bio_after_card_used(card_user_id, event_card, int(context.get('target_id', card_user_id)), choice)
-            from gtn.rules.formal_logic_runtime import finalize_card_used as formal_logic_finalize_card_used
-            formal_logic_finalize_card_used(self, card_user_id, event_card)
-        elif event_name == 'equipment_triggered' and event_card is not None:
-            from gtn.rules.formal_logic_runtime import on_equipment_triggered as formal_logic_equipment_triggered
-            formal_logic_equipment_triggered(self, card_user_id, event_card)
-        # Round 67 / 批次 BE：四个有真实汇聚点的卡级事件镜像成包级钩子。
-        if event_name == 'resource_spent':
-            self._run_card_event_package_hook('on_resource_spent', event_card, source_id,
-                                              target_id, extra_context)
-        elif event_name == 'player_stat_changed':
-            self._run_card_event_package_hook('on_player_stat_changed', event_card, source_id,
-                                              target_id, extra_context)
-        elif event_name == 'equipment_triggered':
-            self._run_card_event_package_hook('on_equipment_trigger', event_card, source_id,
-                                              target_id, extra_context)
-        elif event_name == 'equipment_destroyed':
-            self._run_card_event_package_hook('on_equipment_destroy', event_card, source_id,
-                                              target_id, extra_context)
+        dispatch_card_event(
+            self, event_name, source_id, event_card, target_id, equipment, equipment_owner_id, choice, extra_context,
+        )
 
     def _has_fatal_prevention(self, player_id: int) -> bool:
         if not (0 <= player_id < len(self.players)):

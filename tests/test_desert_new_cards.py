@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from cards import CARD_DEFS, CardInstance
-from game_engine import GameEngine, reset_card_after_play
+from game_engine import EquipmentInstance, GameEngine, reset_card_after_play
 from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
 
@@ -213,6 +213,31 @@ class DesertNewCardsTests(unittest.TestCase):
         self.assertEqual(engine.players[0].magic, 3)
         eq = engine.players[0].equipment[0]
         self.assertEqual(eq.custom_vars.get("desert_emerald_e_spent"), 1)
+
+    def test_card_event_keeps_its_roster_and_context_across_listeners(self):
+        engine = self.action_engine()
+        source_card = CardInstance('Basic')
+        source_card._paid_e_this_play = 2
+        first, second, late = (CardInstance('Emerald') for _ in range(3))
+        engine.players[0].equipment = [EquipmentInstance(first, 0)]
+        engine.players[1].equipment = [EquipmentInstance(second, 1)]
+        seen = []
+
+        def observe(owner, card, event, choice, context):
+            seen.append((owner, card.instance_id, context.get('selected_equipment_instance_id'),
+                         context['event_card_cost_e'], context['target_id']))
+            if card is first:
+                engine.players[1].equipment.clear()
+                engine.players[1].hand.append(late)
+                source_card._paid_e_this_play = 8
+
+        with patch.object(engine, '_run_card_event', side_effect=observe):
+            engine._dispatch_card_event('resource_spent', 0, source_card, target_id=1)
+
+        self.assertEqual(seen, [
+            (0, first.instance_id, first.instance_id, 2, 1),
+            (1, second.instance_id, None, 2, 1),
+        ])
 
     def test_stat_listener_can_change_immunity_before_later_stats_are_reported(self):
         for engine_type in (GameEngine, GameEngine2v2):
