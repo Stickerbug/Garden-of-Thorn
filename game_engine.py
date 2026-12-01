@@ -81,6 +81,7 @@ from gtn.rules.queued_auto_play import (
     _bio_queue_auto_play as _enqueue_follow_up_play,
     queue_copy_play as _queue_copy_play,
 )
+from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
@@ -13098,114 +13099,10 @@ class GameEngine(reality_events.RealityEngineMixin):
         return {'success': True}
 
     def _end_player_turn(self, player_id: int):
-        self._start_new_turn_boundary()
-        ps = self.players[player_id]
-        opp = self.players[1 - player_id]
-        self._run_v2_event_hooks('turn_end', {
-            'source_player': player_id,
-            'target_player': player_id,
-            'vars': {'player_id': player_id},
-            'current_action': {'player_id': player_id},
-        })
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        self._run_hand_owner_turn_end_events(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        self._clear_ocean_card_hand_blind_turn_end(player_id)
-        self._trigger_v2_status_events_for_player(player_id, 'on_turn_end', {'player_id': player_id})
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        self._run_owner_turn_end_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        self._run_garden_magic_pollen_owner_turn_end(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        self._drain_turn_end_event_sources(player_id)
-        if self.game_over or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
-            return
-        self._apply_equal_suffering_turn_end(player_id)
-        if self.game_over:
-            return
-        # 能量涌动记账已移到回合开始（设计 9.29），此处不再处理。
-        # Turn-end phase for generic timed_effect entries (target_turn_end /
-        # owner_turn_end).  Skipped turns run through _end_player_turn as well, so
-        # a stunned player still reaches this phase exactly once.
-        self._run_timed_effects_for_turn(player_id, 'turn_end')
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        from engine_runtime_support import cleanup_turn_end
-        cleanup_turn_end(self, player_id)
-        self._decay_equipment_armor_end_turn(player_id)
-        # Fracture: clear at end of own turn. Status immunity suppresses the effect, not decay.
-        if ps.fracture > 0:
-            ps.fracture = 0
-            self.log_msg(f"{self.pn(player_id)}的破损效果消失")
-        # Weakness: decrement at end of own turn.
-        if ps.weakness > 0:
-            ps.weakness = max(0, ps.weakness - 1)
-            if ps.weakness == 0:
-                self.log_msg(f"{self.pn(player_id)}的虚弱效果消失")
-        # Nazar: 自己回合结束时层数-1（2026-10-18 设计）。
-        self._decay_nazar_turn_end(player_id)
-        # Bleed: halve at end of turn.
-        if ps.bleed > 0:
-            ps.bleed = max(0, ps.bleed // 2)
-            if ps.bleed == 0:
-                self.log_msg(f"{self.pn(player_id)}的流血效果消失")
-        try:
-            hel_turn_bonus = float((getattr(ps, 'custom_vars', {}) or {}).get('hel_crit_multiplier_turn_bonus', 0) or 0)
-        except Exception:
-            hel_turn_bonus = 0
-        if hel_turn_bonus != 0:
-            ps.custom_vars['hel_crit_multiplier_turn_bonus'] = 0
-            self._hel_sync_crit_multiplier_display(player_id)
-            self.log_msg(f"{self.pn(player_id)}的临时暴击倍率结束")
-        self._decay_end_turn_layer_statuses(player_id)
-        # 声明式状态的「自己回合结束」衰减（先事件、后衰减，见 _apply_declared_status_decay）
-        self._apply_declared_status_decay(player_id, 'turn_end')
-        ps.custom_vars.pop('arctic_snowballs', None)
-        ps.custom_vars.pop('arctic_ready_queue', None)
-        self._clear_turn_scoped_effects(player_id)
-        # Track M gained this turn for next turn's check
-        ps.m_gained_last_turn = ps.m_gained_this_turn
-        ps.m_gained_this_turn = False
-        self._return_cogwheel_cards_now(player_id)
-        void_cards = [c for c in ps.hand if {'ethereal', 'void', 'nothingness'} & set(c.flags or ())]
-        for c in void_cards:
-            ps.hand.remove(c)
-            self._void_exile_card(player_id, c)
-        self._decay_action_limit_status(player_id, 'attack_blocked', 'attack_blocked', '禁攻')
-        self._decay_action_limit_status(player_id, 'attack_only', 'attack_only', '仅攻击')
-        self._decay_action_limit_status(
-            player_id,
-            'magic_blocked',
-            'magic_blocked',
-            '魔力封锁',
-            'troll_cards:magic_blocked',
-        )
-        if (
-            ps.invincible
-            and not ps.bandage_death_pending
-            and self._should_expire_invincible_on_turn_end(player_id)
-        ):
-            self._clear_invincible_state(player_id)
-            self.log_msg(f"{self.pn(player_id)}的无敌效果结束")
-        self._decay_ocean_card_charge_turn_end(player_id)
-        self._bio_turn_end_cleanup(player_id)
-        from gtn.rules.formal_logic_runtime import on_turn_end as formal_logic_turn_end
-        formal_logic_turn_end(self, player_id)
-        self._save_last_turn_damage_snapshot(player_id)
-        self._expire_bandages_after_action(player_id)
-        self._clear_turn_card_tracking(player_id)
-        # 操纵现实（2026-10-24）：事件2 丢弃所有非反制手牌；事件13 手中牌迅捷+1。
-        self.reality_end_of_turn(player_id)
-        if self.game_over:
+        if not settle_turn_end(self, player_id, team_play=False):
             return
         if player_id == self.first_player:
-            other = 1 - self.first_player
-            self._start_player_turn(other)
+            self._start_player_turn(1 - self.first_player)
         else:
             self._end_round()
 
