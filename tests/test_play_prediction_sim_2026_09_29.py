@@ -6,11 +6,13 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import app  # noqa: F401,E402  装载模组
 from game_engine import CardInstance, GameEngine  # noqa: E402
+from game_engine_2v2 import GameEngine2v2  # noqa: E402
 
 
 def target_choice(player_id):
@@ -97,6 +99,47 @@ class PlayPredictionSimTests(unittest.TestCase):
             pred1 = pred['players'].get('1', {})
             self.assertEqual(pred1.get('elixir', 0), real[1]['elixir'], card_id)
             self.assertEqual(pred1.get('magic', 0), real[1]['magic'], card_id)
+
+    def test_outcome_routes_only_new_damage_with_duplicate_display_names(self):
+        engine = GameEngine2v2()
+        engine.player_names = ['同名', '左侧', '同名', '右侧']
+        before = engine._prediction_outcome_snapshot()
+        names = engine._prediction_name_map()
+        engine.log = [
+            '同名受到99D（H=0）',
+            '同名受到2D×2（H=96）',
+            '左侧受到3D（H=97）',
+            '同名受到5D（H=91）',
+        ]
+
+        self.assertEqual(engine._prediction_damage_parts_from_log(1, 0), [2, 2, 5])
+        outcome = engine._prediction_extract_outcome(1, before, names)['players']
+        self.assertEqual(outcome['0']['damage_parts'], [])
+        self.assertEqual(outcome['1']['damage_parts'], [3])
+        self.assertEqual(outcome['2']['damage_parts'], [2, 2, 5])
+        self.assertEqual(outcome['3']['damage_parts'], [])
+
+    def test_outcome_keeps_damage_collected_before_malformed_part(self):
+        engine = self.build_engine()
+        before = engine._prediction_outcome_snapshot()
+        names = engine._prediction_name_map()
+        name = engine.pn(1)
+        engine.log = ['first', 'partly invalid', 'never parsed']
+        parsed = [
+            {'target': name, 'parts': [1, 0, -4]},
+            {'target': name, 'parts': ['2', 'invalid', 99]},
+            {'target': name, 'parts': [100]},
+        ]
+        with patch.object(engine, '_parse_damage_taken_log', side_effect=parsed) as parse:
+            outcome = engine._prediction_extract_outcome(0, before, names)['players']
+            self.assertEqual(outcome['1']['damage_parts'], [1, 2])
+            self.assertEqual(outcome['1']['damage_total'], 3)
+            self.assertEqual(parse.call_count, 2)
+
+        with patch.object(engine, '_parse_damage_taken_log', side_effect=parsed) as parse:
+            with self.assertRaises(ValueError):
+                engine._prediction_damage_parts_from_log(0, 1)
+            self.assertEqual(parse.call_count, 2)
 
     def test_card_not_in_hand(self):
         engine = self.build_engine()

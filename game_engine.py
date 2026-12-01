@@ -22,6 +22,7 @@ from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_
 from gtn.rules import official_statuses
 from gtn.rules.card_state_copy import copy_response_engine
 from gtn.rules import reality_events
+from gtn.rules import prediction_outcome as _prediction_outcome
 from mod_runtime_v2 import (
     ATOMIC_OP_MACROS,
     apply_param_synonyms,
@@ -8900,13 +8901,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return target_id
 
     def _prediction_damage_parts_from_log(self, log_start: int, target_id: int) -> List[int]:
-        target_name = self.pn(target_id)
-        parts: List[int] = []
-        for line in list(self.log[log_start:]):
-            parsed = self._parse_damage_taken_log(line)
-            if parsed and parsed.get('target') == target_name:
-                parts.extend(int(v) for v in parsed.get('parts', []) if int(v) > 0)
-        return parts
+        return _prediction_outcome.damage_parts_for_target(self, log_start, target_id)
 
     def _simulate_pending_response_damage(self, responder_id: int, card_instance_id: Optional[int] = None, include_outcome: bool = False) -> dict:
         if self.pending_response is None:
@@ -8978,22 +8973,10 @@ class GameEngine(reality_events.RealityEngineMixin):
     # ------------------------------------------------------------------
 
     def _prediction_outcome_snapshot(self) -> dict:
-        snap = {}
-        for pid, ps in enumerate(self.players):
-            snap[pid] = {
-                'health': int(getattr(ps, 'health', 0) or 0),
-                'poison': int(getattr(ps, 'poison', 0) or 0),
-                'fire': int(getattr(ps, 'fire', 0) or 0),
-                'elixir': int(getattr(ps, 'elixir', 0) or 0),
-                'magic': int(getattr(ps, 'magic', 0) or 0),
-            }
-        return snap
+        return _prediction_outcome.snapshot_players(self)
 
     def _prediction_name_map(self) -> dict:
-        names = {}
-        for pid in range(len(self.players)):
-            names[self.pn(pid)] = pid
-        return names
+        return _prediction_outcome.snapshot_name_map(self)
 
     def _prediction_drive_pending(self, player_id: int, max_steps: int = 40) -> None:
         """把模拟中的暂停点全部按预测口径推进到底。
@@ -9059,46 +9042,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
 
     def _prediction_extract_outcome(self, log_start: int, before: dict, name_to_pid: dict, spent: Optional[dict] = None) -> dict:
-        players_out = {}
-        parts_by_pid = {pid: [] for pid in range(len(self.players))}
-        try:
-            for line in list(self.log[log_start:]):
-                parsed = self._parse_damage_taken_log(line)
-                if not parsed:
-                    continue
-                pid = name_to_pid.get(parsed.get('target'))
-                if pid is None:
-                    continue
-                parts_by_pid[pid].extend(int(v) for v in parsed.get('parts', []) if int(v) > 0)
-        except Exception:
-            pass
-        for pid, ps in enumerate(self.players):
-            if pid not in before:
-                continue
-            b = before[pid]
-            damage_total = sum(parts_by_pid.get(pid) or [])
-            # 治疗 = 血量净变化 + 实扣伤害（日志分段是减免后的最终值）
-            heal = int(getattr(ps, 'health', 0) or 0) - b['health'] + damage_total
-            poison = max(0, int(getattr(ps, 'poison', 0) or 0) - b['poison'])
-            fire = max(0, int(getattr(ps, 'fire', 0) or 0) - b['fire'])
-            elixir = int(getattr(ps, 'elixir', 0) or 0) - b['elixir']
-            magic = int(getattr(ps, 'magic', 0) or 0) - b['magic']
-            if spent and pid in spent:
-                # 补回这张牌的费用结算：预测展示「效果给予的资源」而非净值；
-                # 只补卡费（cost+extra），效果性消耗（如吸魔）是引擎真值照常显示
-                elixir += int(spent[pid].get('elixir', 0) or 0)
-                magic += int(spent[pid].get('magic', 0) or 0)
-            players_out[str(pid)] = {
-                'damage_parts': parts_by_pid.get(pid) or [],
-                'damage_total': int(damage_total),
-                'poison': int(poison),
-                'fire': int(fire),
-                'heal': int(max(0, heal)),
-                'elixir': int(elixir),
-                'magic': int(magic),
-                'died': bool(b['health'] > 0 and int(getattr(ps, 'health', 0) or 0) <= 0),
-            }
-        return {'players': players_out}
+        return _prediction_outcome.extract_outcome(self, log_start, before, name_to_pid, spent)
 
     _PREDICTION_HIDDEN_ZONES = frozenset({'hand', 'deck'})
     _PREDICTION_SAFE_ZONE_TARGETS = frozenset({'self', 'source', 'owner', 'me'})
