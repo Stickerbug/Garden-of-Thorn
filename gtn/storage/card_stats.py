@@ -809,7 +809,18 @@ def list_card_draft_stats(mode='', sort='pick_rate', order='desc', limit=300, of
                     CASE WHEN COALESCE(wins.win_games, 0) > 0 AND {total_winner_picks} > 0 THEN CAST(wins.win_games AS REAL) / {total_winner_picks} * 100 ELSE 0 END AS winner_pick_rate
                 FROM {'wins LEFT JOIN draft ON draft.card_id = wins.card_id WHERE wins.win_games > 0' if winner_filter else 'draft LEFT JOIN wins ON wins.card_id = draft.card_id'}
             '''
-            total = conn.execute(f'SELECT COUNT(*) FROM ({base_query})', mode_params + mode_params).fetchone()[0]
+            if winner_filter:
+                count_query = f'''
+                    SELECT COUNT(*) FROM (
+                        SELECT card_id FROM {win_table}
+                        {mode_where}
+                        GROUP BY card_id
+                        HAVING SUM(win_games) > 0
+                    )
+                '''
+            else:
+                count_query = f'SELECT COUNT(DISTINCT card_id) FROM {draft_table} {mode_where}'
+            total = conn.execute(count_query, mode_params).fetchone()[0]
             rows = conn.execute(
                 f'''
                 SELECT * FROM ({base_query})

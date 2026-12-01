@@ -75,6 +75,24 @@ class CardDraftModeFilterTests(unittest.TestCase):
         self.assertEqual(merged['items'][0]['shown_count'], 110)
         self.assertEqual(merged['items'][0]['picked_count'], 33)
 
+    def test_merged_totals_follow_page_scope_and_net_wins(self):
+        self.assertTrue(db.record_card_draft_win_result('1v1:reality', [['win-only']], [0]))
+        with db.get_db_connection() as conn:
+            conn.execute(
+                'UPDATE card_draft_win_stats SET win_games = -1 WHERE mode = ? AND card_id = ?',
+                ('1v1:reality+fancy', 'alpha'),
+            )
+            conn.commit()
+
+        filters = dict(mode='reality', merge_modes=True, card_ids=['alpha', 'win-only'], limit=1)
+        draft = db.list_card_draft_stats(**filters)
+        winners = db.list_card_draft_stats(**filters, winner_only=True)
+        self.assertEqual((draft['total'], [row['card_id'] for row in draft['items']]), (1, ['alpha']))
+        self.assertEqual((winners['total'], [row['card_id'] for row in winners['items']]), (1, ['win-only']))
+        for winner_only in (False, True):
+            result = db.list_card_draft_stats(**filters, winner_only=winner_only, offset=1)
+            self.assertEqual((result['total'], result['items']), (1, []))
+
     def test_week_and_opening_event_filters_follow_same_rules(self):
         weekly = db.list_card_draft_stats(mode='reality', scope='week')
         self.assertEqual(self.modes(weekly), {'1v1:reality', '1v1:reality+fancy'})
