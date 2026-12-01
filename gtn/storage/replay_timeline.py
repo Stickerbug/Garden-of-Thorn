@@ -1,5 +1,7 @@
 """Project saved replay frames and actions into the existing timeline format."""
 
+from bisect import bisect_left
+from collections import deque
 from dataclasses import dataclass
 import os
 from typing import Any
@@ -12,6 +14,7 @@ _REPLAY_SETUP_ACTION_TYPES = {
     'reroll_opening_event',
 }
 _REPLAY_SETUP_PHASES = {'draft', 'event_select', 'event_reveal', 'event_sub_choice', 'sub_choice'}
+_MAX_PREFIX_BOOKMARKS = 64
 _OPENING_EVENT_NAMES_CN = {
     '1': '生命强化',
     '2': '魔力转化',
@@ -397,8 +400,7 @@ def _materialize_timeline_ref(frames, actions, ref, display_index, fallback_stat
 class PrefixCursor:
     """Opening state and verified restart positions for one decoded replay."""
 
-    restart_index: int = -1
-    visible_restart_index: int = -1
+    bookmarks: tuple[int, ...] = ()
     opening_state: dict[str, Any] | None = None
 
 
@@ -430,29 +432,27 @@ def materialize_slice(
             cursor.opening_state = opening_state
     last_state = opening_state or {}
     prefix_end = min(offset, end)
-    restart = cursor.restart_index if cursor is not None else -1
-    visible_restart = cursor.visible_restart_index if cursor is not None else -1
+    bookmarks = cursor.bookmarks if cursor is not None else ()
+    discovered = deque(maxlen=_MAX_PREFIX_BOOKMARKS) if cursor is not None else None
     start = 0
-    bookmark = restart if 0 <= restart < prefix_end else -1
-    if bookmark < visible_restart < prefix_end:
-        bookmark = visible_restart
-    if bookmark >= 0:
+    prior = bisect_left(bookmarks, prefix_end) - 1
+    if prior >= 0:
+        bookmark = bookmarks[prior]
         state = _prefix_state(refs[bookmark], frames, actions)
         if _is_full_state(state):
             last_state = state
             start = bookmark + 1
-            restart = max(restart, bookmark)
     for index in range(start, prefix_end):
         state = _prefix_state(refs[index], frames, actions)
         if state:
             last_state = merge_frame_state(last_state, state)
-            if cursor is not None and index > restart and last_state is state and _is_full_state(state):
-                restart = index
+            if discovered is not None and last_state is state and _is_full_state(state):
+                discovered.append(index)
 
     timeline = []
     # Displaying a missing state can merge the fallback again. Only promote a
     # visible full frame while this page agrees with the skipped-prefix fold.
-    matches_prefix = cursor is not None
+    matches_prefix = True
     for index in range(max(0, offset), end):
         previous = last_state
         item, has_stored_state = _materialize_timeline_ref(
@@ -462,16 +462,13 @@ def materialize_slice(
         if state:
             last_state = merge_frame_state(last_state, state)
             item['state'] = last_state
-        if matches_prefix:
+        if discovered is not None and matches_prefix:
             if not has_stored_state:
                 matches_prefix = last_state is previous
-            elif (
-                index > visible_restart and last_state is state
-                and type(state) is dict and _is_full_state(state)
-            ):
-                visible_restart = index
+            elif last_state is state and type(state) is dict and _is_full_state(state):
+                discovered.append(index)
         timeline.append(item)
-    if cursor is not None:
-        cursor.restart_index = max(cursor.restart_index, restart)
-        cursor.visible_restart_index = max(cursor.visible_restart_index, visible_restart)
+    if cursor is not None and discovered:
+        verified = set(cursor.bookmarks).union(discovered)
+        cursor.bookmarks = tuple(sorted(verified)[-_MAX_PREFIX_BOOKMARKS:])
     return timeline

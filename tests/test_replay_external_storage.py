@@ -155,7 +155,9 @@ class ReplayExternalStorageTests(unittest.TestCase):
         self.assertEqual(first['timeline'], whole[18:20])
         self.assertEqual(repeated_merges, 3)
         self.assertGreater(first_merges, repeated_merges + 10)
-        earlier = replay_core.replay_timeline(replay_id, offset=3, limit=2)
+        with patch.object(replay_timeline, 'merge_frame_state', wraps=replay_timeline.merge_frame_state) as merge:
+            earlier = replay_core.replay_timeline(replay_id, offset=3, limit=2)
+            self.assertEqual(merge.call_count, 3)
         self.assertEqual(earlier['timeline'], whole[3:5])
 
         # A different saved generation must still read the earlier deltas.
