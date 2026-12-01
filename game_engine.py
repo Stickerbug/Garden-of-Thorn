@@ -78,6 +78,8 @@ from gtn.rules.card_play import (
     resolve_deck_reorder, settle_played_card_destination,
 )
 from gtn.rules.counter_resolution import (
+    DEFERRED_COUNTER_FLAGS,
+    counter_card_after_resolution,
     iter_unprotected_equipment,
     resolve_accepted_counter,
     restore_pending_play_card,
@@ -1688,6 +1690,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                 public['responder_ids'] = sorted(responder_ids)
                 public['viewer_can_respond'] = for_player in responder_ids
             is_responder = for_player in responder_ids
+        if DEFERRED_COUNTER_FLAGS in public:
+            if public is pending:
+                public = copy.deepcopy(pending)
+            del public[DEFERRED_COUNTER_FLAGS]
         if not is_responder:
             return public
         disguised = self._sewers_confusion_disguise(for_player, public.get('card') or {})
@@ -8078,28 +8084,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                 player_id=player_id, responder_id=responder_id, responder=responder,
                 card=card, counter=counter_removed, pending=pending, choice=choice,
                 pending_damage_prediction=pending_damage_prediction,
-                after_counter_card=self._counter_card_after_resolution,
             )
         return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
 
-    def _counter_card_after_resolution(self, responder_id: int, counter_removed) -> None:
-        """响应结算完成后的反制牌收尾（2026-10-12 氮气修复）：
-        标记 mark:ocean:nitro 的牌获得1层暂时沉重（本牌，非下一张牌；
-        下次打出费用+1，打出后清除——等效费用 4,5,5,5…）。
-        必须在响应结算/reset 之后执行，否则会被 reset_card_after_play 清掉。"""
-        try:
-            if 'mark:ocean:nitro' in (
-                getattr(counter_removed.card_def, 'flags', set()) or set()
-            ):
-                counter_removed.temp_heavy_value = (
-                    max(0, int(getattr(counter_removed, 'temp_heavy_value', 0) or 0)) + 1
-                )
-                counter_removed.instance_flags.add('temp_heavy')
-                self.log_msg(
-                    f"{counter_removed.name_cn}获得1层暂时沉重（下次打出费用+1）"
-                )
-        except Exception:
-            pass
+    _counter_card_after_resolution = counter_card_after_resolution
 
     def _after_response_result(self, player_id: int, result: dict) -> dict:
         self._enforce_unique_cards_for_all()

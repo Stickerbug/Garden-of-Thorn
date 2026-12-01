@@ -12,7 +12,7 @@ from mod_loader import load_mod
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'mods' / 'Ocean Cards Addition.gtnmod'
-CARD_IDS = {'Lightning', 'MagicLightning'}
+CARD_IDS = {'Lightning', 'MagicLightning', 'Nitro'}
 
 
 @pytest.fixture()
@@ -138,6 +138,39 @@ def test_charged_counter_card_applies_charge_damage_once_in_2v2():
     assert len(charge_lines) == 1, engine.log
     assert '受到4点电荷伤害' in charge_lines[0]
     assert engine.players[2].health <= 96
+
+
+@pytest.mark.parametrize(('team', 'remaining_response'), [(False, None), (True, None), (True, 'pass'), (True, 'bubble')])
+def test_nitro_cost_and_negation_survive_a_reopened_window(ocean_cards, team, remaining_response):
+    engine = _prime_engine(GameEngine2v2() if team else GameEngine())
+    target = 2 if team else 1
+    attack = CardInstance('Basic')
+    nitro = CardInstance('Nitro')
+    engine.players[0].hand = [attack]
+    engine.players[target].hand = [nitro]
+    if remaining_response:
+        attack.instance_flags.add('wide_strike')
+        bubble = CardInstance('Bubble')
+        engine.players[3].hand = [bubble]
+    choice = _target_choice(target)
+    args = (target, choice) if team else (choice,)
+    assert engine.play_card(0, attack.instance_id, *args)['needs_response']
+
+    assert nitro.cost_e == 4
+    result = engine.handle_response(target, nitro.instance_id)
+    assert result['success'] and nitro in engine.players[target].discard
+    assert engine.players[target].elixir == 26 and nitro.cost_e == 5
+    assert nitro.temp_heavy_value == 1
+    if remaining_response:
+        assert result['needs_response'] and engine.pending_response is not None
+        public = engine._public_pending_response(3)
+        assert public['responder_ids'] == [3] and '_deferred_counter_flags' not in public
+        assert engine.handle_response(3, bubble.instance_id if remaining_response == 'bubble' else None)['success']
+        assert engine.players[3].health == 100
+
+    assert engine.pending_response is None and engine.players[target].health == 100
+    assert [card.instance_id for card in engine.players[0].exile] == [attack.instance_id]
+    assert sum('下次打出费用+1' in line for line in engine.log) == 1
 
 
 def test_ocean_package_atomics_are_public_engine_ops():

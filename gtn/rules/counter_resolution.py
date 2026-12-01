@@ -11,6 +11,9 @@ if TYPE_CHECKING:
     from .game_engine_state import EquipmentInstance, PlayerState
 
 
+DEFERRED_COUNTER_FLAGS = '_deferred_counter_flags'
+
+
 def select_equipment_destruction_targets(
     equipment: Iterable[EquipmentInstance], *, target_instance_id: Any = None, destroy_all: bool = False,
 ) -> list[EquipmentInstance] | None:
@@ -43,6 +46,9 @@ def iter_unprotected_equipment(
 def restore_pending_play_card(pending: dict) -> CardInstance:
     """Rebuild the source card with its recorded costs and pre-play state."""
     card = CardInstance.from_dict(pending['card'])
+    deferred_flags = pending.get(DEFERRED_COUNTER_FLAGS)
+    if deferred_flags:
+        card.instance_flags.update(deferred_flags)
     card._paid_e_this_play = max(
         0,
         int(pending.get('paid_e', getattr(card, 'cost_e', 0)) or 0),
@@ -83,6 +89,7 @@ class _CounterEngine(Protocol):
         self, player_id: int, card: CardInstance, choice: dict | None, /, *, dodge_target_id: int
     ) -> dict: ...
     def _clamp_response_props(self, responder_id: int, snapshot: dict, /) -> None: ...
+    def _counter_card_after_resolution(self, responder_id: int, counter: CardInstance, /) -> None: ...
     def _after_response_result(self, player_id: int, result: dict, /) -> dict: ...
     def _check_game_over(self) -> object: ...
 
@@ -92,6 +99,17 @@ class CounterEffectWatch(Protocol):
 
     def effect_resolved(self) -> None: ...
     def finalize(self) -> None: ...
+
+
+def counter_card_after_resolution(engine: _CounterEngine, responder_id: int, counter_removed: CardInstance) -> None:
+    """Apply Nitro's next-use cost after the play has reset temporary tags."""
+    try:
+        if 'mark:ocean:nitro' in (getattr(counter_removed.card_def, 'flags', ()) or ()):
+            counter_removed.temp_heavy_value = max(0, int(getattr(counter_removed, 'temp_heavy_value', 0) or 0)) + 1
+            counter_removed.instance_flags.add('temp_heavy')
+            engine.log_msg(f"{counter_removed.name_cn}获得1层暂时沉重（下次打出费用+1）")
+    except Exception:
+        pass
 
 
 def resolve_accepted_counter(
@@ -107,14 +125,14 @@ def resolve_accepted_counter(
     pending_damage_prediction: dict,
     watch_effect: Callable[[], CounterEffectWatch] | None = None,
     reopen_window: Callable[[dict, int], dict | None] | None = None,
-    after_counter_card: Callable[[int, CardInstance], None] | None = None,
     advance_turn: Callable[[], bool] | None = None,
 ) -> dict:
     """Apply the shared phases without taking over admission or a mode's aftermath.
 
     Mode hooks are ordered: watch before deferral; sample the resolved counter
     (not the original play); try reopening; after deferral, clean up and check
-    the win, then advance. The optional card tail is only for settled plays.
+    the win, then advance. The counter card settles even if other seats still
+    have their response window open.
     """
     # The original play can inspect this flag through the declarative runtime.
     card._play_was_countered_this_play = True
@@ -142,7 +160,13 @@ def resolve_accepted_counter(
         if watch is not None:
             watch.effect_resolved()
         is_precision = pending.get('is_precision', False)
-        reopened = reopen_window(pending, responder_id) if reopen_window is not None else None
+        reopened = None
+        if reopen_window is not None:
+            if resolution.get('exile_responded') or resolution.get('negate_responded'):
+                # Carry the settled counter's flags across later passes or responses.
+                flags = [flag for flag in ('exile', 'ocean_nitro_negated') if flag in card.instance_flags]
+                pending = {**pending, DEFERRED_COUNTER_FLAGS: flags}
+            reopened = reopen_window(pending, responder_id)
         snapshot_card = False
         if reopened is not None:
             # Remaining targets may respond. Run this counter's declared tail,
@@ -176,8 +200,7 @@ def resolve_accepted_counter(
                 result = engine._execute_card_effect(player_id, card, choice)
 
         run_response_after_resolution(engine, responder_id, counter, card, resolution.get('after_resolution'))
-        if reopened is None and after_counter_card is not None:
-            after_counter_card(responder_id, counter)
+        engine._counter_card_after_resolution(responder_id, counter)
         if snapshot_card:
             # Snapshot after both tails: declarative steps can change this card.
             result['card'] = card.to_dict()
