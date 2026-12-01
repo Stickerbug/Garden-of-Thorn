@@ -75,8 +75,8 @@ from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.card_play import (
     check_hand_play_permission, check_hand_play_start, choice_is_cancelled,
-    commit_card_play, commit_unpaid_choice_play, keep_automatic_play_target, legacy_play_rule,
-    play_legacy_card_effect, request_card_play_input, request_deck_reorder,
+    commit_card_play, commit_unpaid_choice_play, finish_negated_card_play, keep_automatic_play_target,
+    legacy_play_rule, play_legacy_card_effect, request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
 )
 from gtn.rules.counter_resolution import (
@@ -14914,15 +14914,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         result = {'success': True, 'card': card.to_dict()}
         if 'ocean_nitro_negated' in getattr(card, 'instance_flags', set()):
             card.instance_flags.discard('ocean_nitro_negated')
-            self._log_card_play(player_id, card)
-            reset_card_after_play(card)
-            if 'exile' in card.flags:
-                self._put_card_in_exile(ps.player_id, card)
-            else:
-                self._discard_card(ps, card)
-            self._garden_return_first_played_card(player_id, card)
-            self._dispatch_card_event('card_used', player_id, card, target_id=player_id, choice=choice)
-            self._run_v2_play_hook('after_play_card', player_id, card, choice)
+            finish_negated_card_play(self, ps, player_id, card, choice)
             result['card'] = card.to_dict()
             result['countered'] = True
             return result
@@ -14930,15 +14922,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.log_msg(f"[特效] {card.name_cn} 聚变={card.fusion_level} 裂变={card.fission_level}")
         if self.negated_card and card.card_type == 'bloom':
             self.negated_card = False
-            self._log_card_play(player_id, card)
-            reset_card_after_play(card)
-            if 'exile' in card.flags:
-                self._put_card_in_exile(ps.player_id, card)
-            else:
-                self._discard_card(ps, card)
-            self._garden_return_first_played_card(player_id, card)
-            self._dispatch_card_event('card_used', player_id, card, target_id=player_id, choice=choice)
-            self._run_v2_play_hook('after_play_card', player_id, card, choice)
+            finish_negated_card_play(self, ps, player_id, card, choice)
             result['countered'] = True
             result['negated'] = True
             return result
@@ -14957,15 +14941,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     opp.custom_statuses['magic_nazar'] = magic_nazar_stacks - 1
                     if opp.custom_statuses['magic_nazar'] <= 0:
                         opp.custom_statuses.pop('magic_nazar', None)
-                    self._log_card_play(player_id, card)
-                    reset_card_after_play(card)
-                    if 'exile' in card.flags:
-                        self._put_card_in_exile(ps.player_id, card)
-                    else:
-                        self._discard_card(ps, card)
-                    self._garden_return_first_played_card(player_id, card)
-                    self._dispatch_card_event('card_used', player_id, card, target_id=player_id, choice=choice)
-                    self._run_v2_play_hook('after_play_card', player_id, card, choice)
+                    finish_negated_card_play(self, ps, player_id, card, choice)
                     return result
                 break
         self.negated_card = False

@@ -234,6 +234,21 @@ def commit_card_play(
 
 
 
+def finish_negated_card_play(
+    engine: GameEngine, player: PlayerState, player_id: int, card: CardInstance, choice: dict | None,
+) -> None:
+    """Finish an accepted play whose effect was negated."""
+    engine._log_card_play(player_id, card)
+    reset_card_after_play(card)
+    if 'exile' in card.flags:
+        engine._put_card_in_exile(player.player_id, card)
+    else:
+        engine._discard_card(player, card)
+    engine._garden_return_first_played_card(player_id, card)
+    engine._dispatch_card_event('card_used', player_id, card, target_id=player_id, choice=choice)
+    engine._run_v2_play_hook('after_play_card', player_id, card, choice)
+
+
 def settle_played_card_destination(
     engine: GameEngine, player_id: int, card: CardInstance, choice: dict | None,
 ) -> None:
