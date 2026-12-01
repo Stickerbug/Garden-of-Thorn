@@ -32,6 +32,8 @@ _CARD_COPY_STATE_HOOKS = {
 
 
 def clamp_card_layer(value: Any, default: int = 1) -> int:
+    if type(value) is int and 1 <= value <= MAX_CARD_LAYER:
+        return value
     try:
         return min(MAX_CARD_LAYER, max(1, int(value)))
     except Exception:
@@ -55,6 +57,8 @@ def fusion_cost_surcharge(original_cost: Any, fusion_level: Any) -> int:
 
 
 def clamp_card_extra_hits(value: Any) -> int:
+    if type(value) is int and 0 <= value <= MAX_CARD_EXTRA_HITS:
+        return value
     try:
         return min(MAX_CARD_EXTRA_HITS, max(0, int(value)))
     except Exception:
@@ -62,6 +66,8 @@ def clamp_card_extra_hits(value: Any) -> int:
 
 
 def clamp_damage_hits(value: Any) -> int:
+    if type(value) is int and 1 <= value <= MAX_DAMAGE_HITS:
+        return value
     try:
         return min(MAX_DAMAGE_HITS, max(1, int(value)))
     except Exception:
@@ -69,6 +75,8 @@ def clamp_damage_hits(value: Any) -> int:
 
 
 def clamp_card_power(value: Any) -> int:
+    if type(value) is int and value <= MAX_CARD_POWER:
+        return value
     try:
         return min(MAX_CARD_POWER, int(value))
     except Exception:

@@ -9,6 +9,7 @@ qualifies_backwater_achievement。game_engine 再从本模块导入并原样再�
 import json
 import math
 import random
+from types import MethodType
 from typing import Dict, List, Optional
 
 from cards import (
@@ -31,6 +32,17 @@ from mod_runtime_v2 import LoopBreak, LoopContinue
 
 
 InitialDeckSnapshot = list[dict[str, object]] | bytes
+_CARD_TO_DICT = CardInstance.to_dict
+
+
+def card_dict_with_owner(card: CardInstance, owner_id: int) -> dict:
+    serialize = card.to_dict
+    row = serialize()
+    if type(serialize) is not MethodType or serialize.__func__ is not _CARD_TO_DICT:
+        # Custom serializers may return shared dictionaries.
+        row = {**row}
+    row['owner_id'] = owner_id
+    return row
 
 
 def _is_plain_json_tree(value: object, seen: set[int]) -> bool:
@@ -542,10 +554,10 @@ class PlayerState:
         if include_private:
             # 手牌卡带 owner_id：客户端按卡归属解析装备皮肤（GS-272 自己
             # 手牌此前缺 owner_id，playerCardSkinAt 解析不到→无皮肤）
-            d['hand'] = [{**c.to_dict(), 'owner_id': self.player_id} for c in self.hand]
+            d['hand'] = [card_dict_with_owner(c, self.player_id) for c in self.hand]
             d['deck'] = [c.to_dict() for c in self.deck]
-            d['discard'] = [{**c.to_dict(), 'owner_id': self.player_id} for c in self.discard]
-            d['exile'] = [{**c.to_dict(), 'owner_id': self.player_id} for c in self.exile]
+            d['discard'] = [card_dict_with_owner(c, self.player_id) for c in self.discard]
+            d['exile'] = [card_dict_with_owner(c, self.player_id) for c in self.exile]
             d['cards_played_this_turn'] = dict(self.cards_played_this_turn)
             d['cards_played_this_turn_instance_ids'] = list(self.cards_played_this_turn_instance_ids)
             d['custom_vars'] = dict(self.custom_vars)

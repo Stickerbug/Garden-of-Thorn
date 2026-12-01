@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from cards import ERROR_CARD_ID
 from gtn.rules.card_flags import normalize_card_flag
-from gtn.rules.game_engine_state import read_initial_deck_snapshot
+from gtn.rules.game_engine_state import card_dict_with_owner, read_initial_deck_snapshot
 from gtn.rules.status_projection import effective_blind, project_effective_mask_statuses
 
 if TYPE_CHECKING:
@@ -41,8 +41,11 @@ def visible_card_dicts(
             continue
         if hide_sublime and engine._card_is_sublime(card):
             continue
-        row = {**card.to_dict()} if serialized is None else serialized[index]
-        row['owner_id'] = owner_id
+        if serialized is None:
+            row = card_dict_with_owner(card, owner_id)
+        else:
+            row = serialized[index]
+            row['owner_id'] = owner_id
         visible.append(row)
     return visible
 
@@ -233,8 +236,7 @@ def _revealed_tag_cards(engine: GameEngine, opponent_id: int, *, include_owner: 
     for card in engine.players[opponent_id].hand:
         if card.def_id == ERROR_CARD_ID or 'revealed' not in getattr(card, 'flags', ()) or engine._card_is_sublime(card):
             continue
-        row = card.to_dict()
-        revealed.append({**row, 'owner_id': opponent_id} if include_owner else row)
+        revealed.append(card_dict_with_owner(card, opponent_id) if include_owner else card.to_dict())
     return revealed
 
 

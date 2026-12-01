@@ -234,6 +234,8 @@ STATUS_FIELD_ALIASES = {
 }
 
 
+_SUBLIME_FLAGS = frozenset(('sublime', 'vanilla:sublime', 'tag_sublime', 'tag_vanilla:sublime'))
+
 _PLAYER_CALLBACK_BINDINGS = (
     ('_enter_hand_callback', '_handle_card_enter_hand'),
     ('_draw_callback', '_handle_draw_callback'),
@@ -3484,10 +3486,14 @@ class GameEngine(reality_events.RealityEngineMixin):
         if card is None:
             return False
         try:
-            flags = normalize_card_flags(getattr(card, 'flags', set()) or set())
+            flags = getattr(card, 'flags', None)
+            if type(card) is CardInstance and type(flags) is set:
+                # CardInstance.flags has already normalized aliases and removed disabled flags.
+                return not flags.isdisjoint(_SUBLIME_FLAGS)
+            flags = normalize_card_flags(flags or ())
         except Exception:
-            flags = normalize_card_flags(getattr(getattr(card, 'card_def', None), 'flags', set()) or set())
-        return bool(flags.intersection({'sublime', 'vanilla:sublime', 'tag_sublime', 'tag_vanilla:sublime'}))
+            flags = normalize_card_flags(getattr(getattr(card, 'card_def', None), 'flags', None) or ())
+        return not flags.isdisjoint(_SUBLIME_FLAGS)
 
     def _card_selectable_by_action(self, card: Optional[CardInstance]) -> bool:
         """Cards with Sublime can be played, but cannot be selected by other effects."""
@@ -11077,7 +11083,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._refresh_jurassic_magic_soil_bonuses()
         self._refresh_desert_topaz_bonuses()
         self._refresh_garden_magic_disc_bonuses()
-        self._garden_refresh_coal_cards()
 
         # Pill applies status immunity through its card event to the chosen effect target.
         # Equipment itself stays in the user's equipment area, so deriving the status from
@@ -20095,9 +20100,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             ps.custom_vars.pop(str(marker), None)
         if log is not False and log:
             self.log_msg(self._format_step_log(log, target=self.pn(owner_id), source=self.pn(player_id)))
-
-    def _garden_refresh_coal_cards(self):
-        return
 
     def _garden_has_sunflower_targeting(self, player_id: int) -> bool:
         return bool(self._garden_equipment_flag_targeting(player_id, 'shield_decay_immune'))
