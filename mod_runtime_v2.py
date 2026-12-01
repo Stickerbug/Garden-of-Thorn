@@ -5,6 +5,7 @@ import math
 import random
 import re
 import uuid
+from types import MappingProxyType
 from typing import Any, Dict, Iterable, List, Optional
 
 from cards import (
@@ -17,6 +18,7 @@ from cards import (
 )
 from gtn.rules.damage_types import DAMAGE_TYPE_PHYSICAL
 from gtn.rules.runtime_inputs import find_live_card_by_instance_id as _find_card_by_instance_id
+from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from mod_spec_v2 import (
     ATOMIC_OP_MACROS,
@@ -4140,6 +4142,19 @@ def _card_flags(card: Optional[CardInstance]) -> set:
     return flags
 
 
+# The Mod DSL historically recognizes this case-sensitive subset of engine aliases.
+_MOD_STATUS_ATTRIBUTES = MappingProxyType({
+    name: STATUS_STORAGE_ATTRIBUTES[name]
+    for name in (
+        "poison", "p", "fire", "burn", "f", "toxic", "vulnerable", "armor", "dodge",
+        "sluggish", "overload", "foresight", "预知", "fracture", "破损", "stagnation", "滞留",
+        "blind", "失明", "heal_block", "weakness", "bleed", "fragment", "fragment_stacks",
+        "stunned", "dizzy", "skip_turn", "attack_blocked", "禁攻", "attack_only", "仅攻击",
+        "untargetable", "无法选中",
+    )
+})
+
+
 def _status_stack(engine, player_id: int, status_id: str, *, ignore_immunity: bool = False) -> int:
     if not _valid_player(engine, player_id):
         return 0
@@ -4160,7 +4175,7 @@ def _status_stack(engine, player_id: int, status_id: str, *, ignore_immunity: bo
         if callable(getter):
             return int(getter(player_id) or 0)
         return int(getattr(ps, "custom_statuses", {}).get("nazar", 0) or 0)
-    attr = _builtin_status_attr(status_id)
+    attr = _MOD_STATUS_ATTRIBUTES.get(status_key)
     if attr:
         return int(getattr(ps, attr, 0) or 0)
     # 状态声明了 ``stack_keys`` 时按声明的键求和：官方剧毒的卡数据历史上有
@@ -4180,95 +4195,6 @@ def _status_stack(engine, player_id: int, status_id: str, *, ignore_immunity: bo
                         continue
                 return max(0, total)
     return int(getattr(ps, "custom_statuses", {}).get(status_id, 0) or 0)
-
-
-def _builtin_status_attr(status_id: str) -> str:
-    text = str(status_id or "").split(":")[-1]
-    return {
-        "poison": "poison",
-        "p": "poison",
-        "fire": "fire",
-        "burn": "fire",
-        "f": "fire",
-        "toxic": "toxic",
-        "vulnerable": "vulnerable",
-        "armor": "armor",
-        "dodge": "dodge",
-        "sluggish": "sluggish",
-        "overload": "overload",
-        "foresight": "foresight",
-        "预知": "foresight",
-        "fracture": "fracture",
-        "破损": "fracture",
-        "stagnation": "stagnation",
-        "滞留": "stagnation",
-        "blind": "blind",
-        "失明": "blind",
-        "heal_block": "heal_block",
-        "weakness": "weakness",
-        "bleed": "bleed",
-        "fragment": "fragment_stacks",
-        "fragment_stacks": "fragment_stacks",
-        "stunned": "skip_turn",
-        "dizzy": "skip_turn",
-        "skip_turn": "skip_turn",
-        "attack_blocked": "attack_blocked",
-        "禁攻": "attack_blocked",
-        "attack_only": "attack_only",
-        "仅攻击": "attack_only",
-        "untargetable": "untargetable",
-        "无法选中": "untargetable",
-    }.get(text, "")
-
-
-def _status_label(status_id: str) -> str:
-    text = str(status_id or "").split(":")[-1]
-    return {
-        "poison": "中毒",
-        "p": "中毒",
-        "fire": "灼烧",
-        "burn": "灼烧",
-        "f": "灼烧",
-        "toxic": "淬毒",
-        "nazar": "邪眼",
-        "Nazar": "邪眼",
-        "邪眼": "邪眼",
-        "magic_nazar": "魔法邪眼",
-        "magicNazar": "魔法邪眼",
-        "魔法邪眼": "魔法邪眼",
-        "vulnerable": "易伤",
-        "armor": "护甲",
-        "dodge": "闪避",
-        "sluggish": "迟缓",
-        "overload": "超载",
-        "foresight": "预知",
-        "fracture": "破损",
-        "stagnation": "滞留",
-        "blind": "失明",
-        "heal_block": "禁疗",
-        "weakness": "虚弱",
-        "bleed": "流血",
-        "fragment": "碎片",
-        "fragment_stacks": "碎片",
-        "stunned": "眩晕",
-        "dizzy": "眩晕",
-        "skip_turn": "眩晕",
-        "attack_blocked": "禁攻",
-        "禁攻": "禁攻",
-        "attack_only": "仅攻击",
-        "仅攻击": "仅攻击",
-        "magic_blocked": "魔力封锁",
-        "魔力封锁": "魔力封锁",
-        "unable_counter": "无法反制",
-        "无法反制": "无法反制",
-        "blood_debt": "血债",
-        "血债": "血债",
-        "untargetable": "无法选中",
-        "无法选中": "无法选中",
-        "status_immune": "状态免疫",
-        "immune": "状态免疫",
-        "状态免疫": "状态免疫",
-    }.get(text, status_id or "状态")
 
 
 def _to_number(value: Any) -> float:
