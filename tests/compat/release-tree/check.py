@@ -407,7 +407,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                 | STORY_RULE_ROOTS | {'community_ops.py', 'battle_pass.py', 'story_local.py', 'subset_fonts.py',
                                        'solo_local_bundle.py', 'solo_local_runner.py'} | set(ROOT_LEAF_MOVES)
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
-                   'achievement_i18n.json', 'HANDOFF-2026-11-08.md',
+                   'achievement_i18n.json', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
                    'official_statuses.py', 'moderation.py'})
 LEGACY_PACKAGE_DIRS = tuple(f'gtn_{name}' for name in (
     'application', 'content', 'infrastructure', 'minigames', 'rules', 'storage', 'transport',
@@ -447,14 +447,15 @@ NEW_SOURCE = frozenset({
     'gtn/application/admin_status.py', 'gtn/application/team_profiles.py',
     ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE,
     'tests/test_achievement_flag_projection.py', 'tests/test_card_pile_placement.py',
+    'tests/test_player_id_rules.py',
     'gtn/application/__init__.py', 'gtn/application/community_ops.py', 'gtn/application/maintenance_notice.py',
     'gtn/application/match_mode.py', 'gtn/application/replay_capture.py', 'gtn/application/room.py',
     'gtn/rules/__init__.py', 'gtn/rules/atomic_catalog.py', 'gtn/rules/attack_hit_scaling.py',
     'gtn/rules/battle_log.py', 'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py',
-    'gtn/rules/pile_placement.py', 'gtn/rules/turn_start.py',
+    'gtn/rules/pile_placement.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/turn_start.py',
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),
-    'gtn/content/__init__.py',
+    'gtn/content/__init__.py', 'gtn/content/player_ids.py', 'gtn/content/playerid_blacklist.txt',
     'gtn/infrastructure/__init__.py', 'gtn/infrastructure/blocking_lane.py',
     'gtn/storage/__init__.py', 'gtn/storage/keybindings.py', 'gtn/storage/synthetic_sqlite_pack.py',
     'gtn/transport/__init__.py', 'gtn/transport/community_http.py', 'gtn/transport/http_timing.py',
@@ -683,7 +684,12 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     font_source = (ORACLE / 'subset_fonts.py').read_bytes()
     assert hashlib.sha256(font_source).hexdigest() == 'f4fe2ba2c3f29e33e2b7ea891c6cfdc96a4dcd306aa62205c925ba6a108e9e1d'
     font_rewrites = (
-        (b'from common_zh_chars import get_common_zh_chars', b'from gtn.content.common_zh_chars import get_common_zh_chars'),
+        (b'from common_zh_chars import get_common_zh_chars',
+         b'from gtn.content.common_zh_chars import get_common_zh_chars\n'
+         b'from gtn.content.player_ids import DEFAULT_PLAYER_ID_BLACKLIST_PATH, LEGACY_PLAYER_ID_BLACKLIST_PATH'),
+        (b"os.path.normcase(os.path.join(PROJECT_DIR, 'playerid_blacklist.txt')),",
+         b'os.path.normcase(DEFAULT_PLAYER_ID_BLACKLIST_PATH),\n'
+         b'    os.path.normcase(LEGACY_PLAYER_ID_BLACKLIST_PATH),'),
         (b'PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))',
          b'PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))'),
     )

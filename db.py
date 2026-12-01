@@ -51,6 +51,13 @@ from gtn.content.achievement_catalog import (
     ACHIEVEMENT_DEFS as ACHIEVEMENT_DEFS,
     ACHIEVEMENT_DEF_MAP as ACHIEVEMENT_DEF_MAP,
 )
+from gtn.content.player_ids import (
+    LEGACY_PLAYER_ID_BLACKLIST_PATH,
+    PLAYER_ID_ALPHABET as PLAYER_ID_ALPHABET,
+    PLAYER_ID_RE as PLAYER_ID_RE,
+    is_valid_player_id,
+    read_player_id_blacklist,
+)
 from gtn.content.text_moderation import check_nickname_risk
 from gtn.content.title_shop_catalog import TITLE_SHOP_CATALOG
 from gtn.content.title_styles import (
@@ -104,11 +111,8 @@ TITLE_CATALOG_BACKUP_DIR = os.environ.get(
 )
 TITLE_CATALOG_REVISION_RETENTION = 500
 TITLE_CATALOG_DAILY_BACKUP_DAYS = 180
-PLAYER_ID_ALPHABET = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ'
-PLAYER_ID_RE = re.compile(r'^[0-9A-HJ-NP-Z]{6}$')
 PLAYER_ID_BLACKLIST_PATH = os.environ.get(
-    'GTN_PLAYER_ID_BLACKLIST_PATH',
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), 'playerid_blacklist.txt'),
+    'GTN_PLAYER_ID_BLACKLIST_PATH', str(LEGACY_PLAYER_ID_BLACKLIST_PATH),
 )
 _PLAYER_ID_BLACKLIST_CACHE = None
 FRIEND_REQUEST_TTL_DAYS = 30
@@ -558,55 +562,13 @@ def db_slow_log(endpoint='', elapsed_ms=0, sql_tag=''):
 
 def _load_player_id_blacklist():
     global _PLAYER_ID_BLACKLIST_CACHE
-    if _PLAYER_ID_BLACKLIST_CACHE is not None:
-        return _PLAYER_ID_BLACKLIST_CACHE
-    items = set()
-    try:
-        with open(PLAYER_ID_BLACKLIST_PATH, 'r', encoding='utf-8', errors='ignore') as handle:
-            for line in handle:
-                token = str(line or '').strip().upper()
-                if token and len(token) <= 6:
-                    items.add(token)
-    except OSError:
-        items = set()
-    _PLAYER_ID_BLACKLIST_CACHE = tuple(sorted(items, key=lambda value: (-len(value), value)))
+    if _PLAYER_ID_BLACKLIST_CACHE is None:
+        _PLAYER_ID_BLACKLIST_CACHE = read_player_id_blacklist(PLAYER_ID_BLACKLIST_PATH)
     return _PLAYER_ID_BLACKLIST_CACHE
 
 
 def validate_player_id(player_id):
-    text = str(player_id or '').strip().upper()
-    if not PLAYER_ID_RE.fullmatch(text):
-        return False
-    for idx in range(len(text) - 1):
-        if text[idx] == text[idx + 1]:
-            return False
-
-    digit_run = 0
-    letter_run = 0
-    for ch in text:
-        if ch.isdigit():
-            digit_run += 1
-            letter_run = 0
-        else:
-            letter_run += 1
-            digit_run = 0
-        if digit_run > 3 or letter_run > 2:
-            return False
-
-    for idx in range(len(text) - 2):
-        segment = text[idx:idx + 3]
-        if not segment.isdigit():
-            continue
-        numbers = [int(ch) for ch in segment]
-        if numbers[1] - numbers[0] == 1 and numbers[2] - numbers[1] == 1:
-            return False
-        if numbers[1] - numbers[0] == -1 and numbers[2] - numbers[1] == -1:
-            return False
-
-    for bad in _load_player_id_blacklist():
-        if bad in text:
-            return False
-    return True
+    return is_valid_player_id(player_id, pattern=PLAYER_ID_RE, blacklist=_load_player_id_blacklist)
 
 
 def _make_player_id_candidate():
