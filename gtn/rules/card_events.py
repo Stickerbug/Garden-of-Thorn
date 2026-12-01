@@ -1,12 +1,18 @@
-"""Capture and dispatch the card listeners for a battle event."""
+"""Dispatch battle card listeners and V2 damage hooks."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
+from cards import CardInstance
+from gtn.rules.damage_types import (
+    DAMAGE_TAG_BATTERY, DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL,
+    damage_type_tag, infer_damage_type,
+)
+
 if TYPE_CHECKING:
-    from cards import CardInstance
     from game_engine import GameEngine
     from gtn.rules.game_engine_state import EquipmentInstance
 
@@ -167,3 +173,140 @@ def drain_turn_boundary_sources(
             return
         if _turn_boundary_processed_count(engine) <= before:
             return
+
+
+# Keep the ordered legacy probes, including the repeated fire tag.
+_V2_DAMAGE_TAG_SUFFIX = (DAMAGE_TAG_FIRE, DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TAG_BATTERY)
+
+
+def v2_active_damage_card(engine: GameEngine) -> CardInstance | None:
+    card = getattr(engine, '_active_v2_card', None)
+    if isinstance(card, CardInstance):
+        return card
+    context = getattr(engine, '_active_effect_context', None)
+    if isinstance(context, dict):
+        for key in ('event_card', 'used_card', 'trigger_card', 'card'):
+            value = context.get(key)
+            if isinstance(value, CardInstance):
+                return value
+    return None
+
+
+def v2_damage_tags(
+    engine: GameEngine, damage_kind: str, damage_tag: str, source: str = '',
+    damage_type: str = DAMAGE_TYPE_PHYSICAL,
+) -> list[str]:
+    tags = []
+    type_tag = damage_type_tag(damage_type)
+    for value in (type_tag, damage_tag, damage_kind):
+        text = str(value or '').strip()
+        if text and text not in tags:
+            tags.append(text)
+    source_text = str(source or '')
+    source_tag = None
+    if '灼' in source_text:
+        source_tag = DAMAGE_TAG_FIRE
+    elif '毒' in source_text:
+        source_tag = DAMAGE_TAG_POISON
+    elif '电池' in source_text or '電池' in source_text:
+        source_tag = DAMAGE_TAG_BATTERY
+    for tag in _V2_DAMAGE_TAG_SUFFIX:
+        if tag not in tags:
+            tags.append(tag)
+    if source_tag is not None and source_tag not in tags:
+        tags.append(source_tag)
+    return tags
+
+
+def v2_damage_context(
+    engine: GameEngine, target_id: int, amount: int, source_id: int | None = None, *,
+    damage_kind: str = 'attack', damage_tag: str = 'gtn:physical', source: str = '',
+    is_battery: bool = False, is_precision: bool = False,
+    card: CardInstance | None = None, damage_type: str | None = None,
+) -> dict:
+    if card is None:
+        card = engine._v2_active_damage_card()
+    source_player = source_id if isinstance(source_id, int) and 0 <= source_id < len(engine.players) else target_id
+    resolved_damage_type = infer_damage_type(source, damage_kind, damage_tag, damage_type)
+    tags = engine._v2_damage_tags(damage_kind, damage_tag, source, resolved_damage_type)
+    primary_tag = str(damage_tag or '').strip() or (tags[0] if tags else '')
+    room = getattr(engine, 'room', None)
+    loadout = getattr(engine, 'v2_loadout', None)
+    variables = {
+        'amount': amount,
+        'original_amount': amount,
+        'damage_kind': damage_kind,
+        'damage_type': resolved_damage_type,
+        'damage_tag': primary_tag,
+        'damage_tags': tags,
+        'source': source,
+        'is_battery': bool(is_battery),
+        'is_precision': bool(is_precision),
+    }
+    action = variables.copy()
+    # Custom arguments are coerced separately for each map.
+    if type(is_battery) is not bool:
+        action['is_battery'] = bool(is_battery)
+    if type(is_precision) is not bool:
+        action['is_precision'] = bool(is_precision)
+    return {
+        'source_player': source_player,
+        'target_player': target_id,
+        'card': card,
+        'room': room,
+        'loadout': loadout,
+        'vars': variables,
+        'last_damage': 0,
+        'current_event': 'damage',
+        'current_action': action,
+    }
+
+
+def coerce_v2_damage_value(engine: GameEngine, value: object, fallback: int) -> int:
+    try:
+        return max(0, int(math.floor(float(value))))
+    except Exception:
+        try:
+            return max(0, int(fallback))
+        except Exception:
+            return 0
+
+
+def run_v2_damage_modifiers(
+    engine: GameEngine, context: dict, amount: int, *, resume_at_modify_damage: bool = False,
+) -> int:
+    action = context.get('current_action', {}) if isinstance(context, dict) else {}
+    vars_dict = context.get('vars', {}) if isinstance(context, dict) else {}
+    damage_type = action.get('damage_type') or vars_dict.get('damage_type')
+    if infer_damage_type(damage_type=damage_type) == DAMAGE_TYPE_MAGIC:
+        return max(0, int(amount or 0))
+    if not getattr(engine, 'v2_event_hooks', None):
+        return max(0, int(amount or 0))
+    context.setdefault('vars', {})
+    context.setdefault('current_action', {})
+    hook_names = ('modify_damage',) if resume_at_modify_damage else ('before_damage', 'modify_damage')
+    for hook_name in hook_names:
+        context['current_event'] = hook_name
+        context['vars']['amount'] = amount
+        context['vars']['event_value'] = amount
+        context['current_action']['amount'] = amount
+        value = engine._run_v2_event_hooks(hook_name, context, amount)
+        amount = engine._coerce_v2_damage_value(value, amount)
+        if getattr(engine, 'pending_v2_ui', None):
+            break
+    return max(0, int(amount or 0))
+
+
+def run_v2_after_damage_hooks(engine: GameEngine, context: dict, dealt: int) -> None:
+    if not getattr(engine, 'v2_event_hooks', None):
+        return
+    context.setdefault('vars', {})
+    context.setdefault('current_action', {})
+    context['last_damage'] = dealt
+    context['vars']['dealt'] = dealt
+    context['vars']['actual_damage'] = dealt
+    context['vars']['event_value'] = dealt
+    context['current_action']['dealt'] = dealt
+    context['current_action']['actual_damage'] = dealt
+    context['current_event'] = 'after_damage'
+    engine._run_v2_event_hooks('after_damage', context, dealt)

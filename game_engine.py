@@ -19,7 +19,7 @@ from cards import (
     YGGDRASIL_HEAL,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from gtn.rules import official_statuses, player_snapshots
+from gtn.rules import card_events, official_statuses, player_snapshots
 from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include
@@ -68,7 +68,7 @@ from mod_runtime_v2 import (
 from gtn.rules.damage_types import (
     DAMAGE_TAG_BATTERY, DAMAGE_TAG_BLEED, DAMAGE_TAG_DIRECT, DAMAGE_TAG_FIRE, DAMAGE_TAG_FRACTURE,
     DAMAGE_TAG_PHYSICAL, DAMAGE_TAG_POISON,
-    DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, damage_type_tag, infer_damage_type,
+    DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, infer_damage_type,
     is_status_damage_tag, status_damage_tag,
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
@@ -2523,132 +2523,12 @@ class GameEngine(reality_events.RealityEngineMixin):
         except Exception:
             return False
 
-    def _v2_active_damage_card(self):
-        card = getattr(self, '_active_v2_card', None)
-        if isinstance(card, CardInstance):
-            return card
-        context = getattr(self, '_active_effect_context', None)
-        if isinstance(context, dict):
-            for key in ('event_card', 'used_card', 'trigger_card', 'card'):
-                value = context.get(key)
-                if isinstance(value, CardInstance):
-                    return value
-        return None
-
-    def _v2_damage_tags(self, damage_kind: str, damage_tag: str, source: str = '',
-                        damage_type: str = DAMAGE_TYPE_PHYSICAL) -> List[str]:
-        tags = []
-        type_tag = damage_type_tag(damage_type)
-        for value in (type_tag, damage_tag, damage_kind):
-            text = str(value or '').strip()
-            if text and text not in tags:
-                tags.append(text)
-        source_text = str(source or '')
-        source_map = {
-            'fire': 'gtn:fire',
-            'burn': 'gtn:fire',
-            'poison': 'gtn:poison',
-            'battery': 'gtn:battery',
-        }
-        if '灼' in source_text:
-            source_map['source'] = 'gtn:fire'
-        elif '毒' in source_text:
-            source_map['source'] = 'gtn:poison'
-        elif '电池' in source_text or '電池' in source_text:
-            source_map['source'] = 'gtn:battery'
-        for tag in source_map.values():
-            if tag not in tags:
-                tags.append(tag)
-        return tags
-
-    def _v2_damage_context(self, target_id: int, amount: int, source_id=None, *,
-                           damage_kind: str = 'attack', damage_tag: str = 'gtn:physical',
-                           source: str = '', is_battery: bool = False, is_precision: bool = False,
-                           card: Optional[CardInstance] = None, damage_type: Optional[str] = None) -> dict:
-        if card is None:
-            card = self._v2_active_damage_card()
-        source_player = source_id if isinstance(source_id, int) and 0 <= source_id < len(self.players) else target_id
-        resolved_damage_type = infer_damage_type(source, damage_kind, damage_tag, damage_type)
-        tags = self._v2_damage_tags(damage_kind, damage_tag, source, resolved_damage_type)
-        primary_tag = str(damage_tag or '').strip() or (tags[0] if tags else '')
-        return {
-            'source_player': source_player,
-            'target_player': target_id,
-            'card': card,
-            'room': getattr(self, 'room', None),
-            'loadout': getattr(self, 'v2_loadout', None),
-            'vars': {
-                'amount': amount,
-                'original_amount': amount,
-                'damage_kind': damage_kind,
-                'damage_type': resolved_damage_type,
-                'damage_tag': primary_tag,
-                'damage_tags': tags,
-                'source': source,
-                'is_battery': bool(is_battery),
-                'is_precision': bool(is_precision),
-            },
-            'last_damage': 0,
-            'current_event': 'damage',
-            'current_action': {
-                'amount': amount,
-                'original_amount': amount,
-                'damage_kind': damage_kind,
-                'damage_type': resolved_damage_type,
-                'damage_tag': primary_tag,
-                'damage_tags': tags,
-                'source': source,
-                'is_battery': bool(is_battery),
-                'is_precision': bool(is_precision),
-            },
-        }
-
-    def _coerce_v2_damage_value(self, value, fallback: int) -> int:
-        try:
-            return max(0, int(math.floor(float(value))))
-        except Exception:
-            try:
-                return max(0, int(fallback))
-            except Exception:
-                return 0
-
-    def _run_v2_damage_modifiers(
-        self, context: dict, amount: int, *, resume_at_modify_damage: bool = False,
-    ) -> int:
-        action = context.get('current_action', {}) if isinstance(context, dict) else {}
-        vars_dict = context.get('vars', {}) if isinstance(context, dict) else {}
-        damage_type = action.get('damage_type') or vars_dict.get('damage_type')
-        if infer_damage_type(damage_type=damage_type) == DAMAGE_TYPE_MAGIC:
-            return max(0, int(amount or 0))
-        if not getattr(self, 'v2_event_hooks', None):
-            return max(0, int(amount or 0))
-        context.setdefault('vars', {})
-        context.setdefault('current_action', {})
-        hook_names = ('modify_damage',) if resume_at_modify_damage else ('before_damage', 'modify_damage')
-        for hook_name in hook_names:
-            context['current_event'] = hook_name
-            context['vars']['amount'] = amount
-            context['vars']['event_value'] = amount
-            context['current_action']['amount'] = amount
-            value = self._run_v2_event_hooks(hook_name, context, amount)
-            amount = self._coerce_v2_damage_value(value, amount)
-            if getattr(self, 'pending_v2_ui', None):
-                break
-        return max(0, int(amount or 0))
-
-    def _run_v2_after_damage_hooks(self, context: dict, dealt: int) -> None:
-        if not getattr(self, 'v2_event_hooks', None):
-            return
-        context.setdefault('vars', {})
-        context.setdefault('current_action', {})
-        context['last_damage'] = dealt
-        context['vars']['dealt'] = dealt
-        context['vars']['actual_damage'] = dealt
-        context['vars']['event_value'] = dealt
-        context['current_action']['dealt'] = dealt
-        context['current_action']['actual_damage'] = dealt
-        context['current_event'] = 'after_damage'
-        self._run_v2_event_hooks('after_damage', context, dealt)
+    _v2_active_damage_card = card_events.v2_active_damage_card
+    _v2_damage_tags = card_events.v2_damage_tags
+    _v2_damage_context = card_events.v2_damage_context
+    _coerce_v2_damage_value = card_events.coerce_v2_damage_value
+    _run_v2_damage_modifiers = card_events.run_v2_damage_modifiers
+    _run_v2_after_damage_hooks = card_events.run_v2_after_damage_hooks
 
     def _run_v2_event_hooks(self, hook_name: str, context: Optional[dict] = None, event_value=None):
         hooks = self._v2_hooks_for(hook_name)
