@@ -6,21 +6,20 @@ from collections.abc import Callable
 from cards import CardInstance
 
 
-def _load_native_pile_rules():
+def _load_native_opening_exchange():
     if os.getenv('GTN_RUST_RULES') != '1':
-        return None, None, None
-    from _gtn_rules import ABI_VERSION, exchange_opening_cards, place_pile_cards, reorder_deck_indices
+        return None
+    from _gtn_rules import ABI_VERSION, exchange_opening_cards
 
     if (
         type(ABI_VERSION) is not int or ABI_VERSION != 5
-        or not callable(reorder_deck_indices) or not callable(place_pile_cards)
         or not callable(exchange_opening_cards)
     ):
         raise RuntimeError('Unsupported GTN Rust rules ABI')
-    return reorder_deck_indices, place_pile_cards, exchange_opening_cards
+    return exchange_opening_cards
 
 
-_native_deck_reorder, _native_place_cards, _native_opening_exchange = _load_native_pile_rules()
+_native_opening_exchange = _load_native_opening_exchange()
 
 
 def prepare_opening_exchange(
@@ -34,15 +33,6 @@ def prepare_opening_exchange(
 def reorder_deck(pile: list[CardInstance], requested_ids: list[int]) -> list[CardInstance]:
     if type(requested_ids) is list and not requested_ids:
         return list(pile)
-    if (
-        _native_deck_reorder is not None
-        and type(pile) is list and type(requested_ids) is list
-        and all(type(card) is CardInstance for card in pile)
-    ):
-        positions = _native_deck_reorder([card.instance_id for card in pile], requested_ids)
-        if positions is not None:
-            return [pile[index] for index in positions]
-
     by_id = {card.instance_id: card for card in pile}
     ordered = []
     for instance_id in requested_ids:
@@ -86,9 +76,7 @@ def place_cards_in_pile(
     bottom = position == 'bottom'
     if not bottom and position == 'random_top':
         shuffle(cards)
-    if _native_place_cards is not None and type(pile) is list and type(cards) is list:
-        pile[:] = _native_place_cards(pile, cards, bottom)
-    elif bottom:
+    if bottom:
         pile.extend(cards)
     else:
         pile[0:0] = cards

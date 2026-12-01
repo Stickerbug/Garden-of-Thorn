@@ -165,7 +165,7 @@ mod python {
     use super::{MulliganPicks, OrderedDeck, OrderedPile, PileCommand};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
-    use pyo3::types::{PyInt, PyList, PyModule};
+    use pyo3::types::{PyInt, PyList, PyModule, PySequenceMethods};
 
     fn read_ids(values: &Bound<'_, PyList>) -> Option<Vec<i64>> {
         let mut ids = Vec::with_capacity(values.len());
@@ -189,6 +189,15 @@ mod python {
         Some(super::reorder_deck(&deck, &requested))
     }
 
+    fn copy_list_slice<'py>(
+        pile: &Bound<'py, PyList>,
+        start: usize,
+        end: usize,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let slice = pile.as_sequence().get_slice(start, end)?;
+        Ok(slice.into_any().downcast_into::<PyList>()?)
+    }
+
     #[pyfunction]
     fn place_pile_cards<'py>(
         pile: &Bound<'py, PyList>,
@@ -206,6 +215,16 @@ mod python {
         returned: &Bound<'py, PyList>,
         count: usize,
     ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
+        if returned.is_exact_instance_of::<PyList>() && pile.is_exact_instance_of::<PyList>() {
+            let count = count.min(pile.len());
+            let drawn = copy_list_slice(pile, 0, count)?;
+            let remaining = copy_list_slice(pile, count, pile.len())?;
+            if !returned.is_empty() {
+                let end = remaining.len();
+                remaining.set_slice(end, end, returned.as_any())?;
+            }
+            return Ok((drawn, remaining));
+        }
         let mut deck = OrderedPile::new(pile.iter());
         let drawn = PyList::new(pile.py(), deck.draw(count))?;
         deck.place(returned.iter(), true);
