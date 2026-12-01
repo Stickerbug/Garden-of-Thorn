@@ -1,0 +1,16 @@
+[package]
+name = "gtn-rules"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[lib]
+name = "_gtn_rules"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.23.5", optional = true, features = ["abi3-py312", "extension-module"] }

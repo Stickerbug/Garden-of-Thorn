@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from cards import CardInstance
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
+from gtn.rules.pile_placement import reorder_deck
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -76,13 +77,7 @@ def resolve_deck_reorder(engine: GameEngine, player_id: int, pending: dict, choi
     target_ps = engine.players[target_id]
     new_order = (choice or {}).get('new_order', [])
     if new_order:
-        id_to_card = {c.instance_id: c for c in target_ps.deck}
-        new_deck = []
-        for iid in new_order:
-            if iid in id_to_card:
-                new_deck.append(id_to_card.pop(iid))
-        new_deck.extend(id_to_card.values())
-        target_ps.deck = new_deck
+        target_ps.deck = reorder_deck(target_ps.deck, new_order)
         engine.log_msg(f"{engine.pn(player_id)}重排了对手的牌堆")
     # Settle the fees refunded when the choice opened.
     card_data = pending.get('card')

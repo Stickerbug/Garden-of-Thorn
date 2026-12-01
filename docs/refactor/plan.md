@@ -16,7 +16,7 @@
 | S4 权威通信 | 普通局日志接缝缺省关，默认 60 ms | [日志接缝](<log-integration.md>)不改受众、完整回补或游标含义。[重连](<reconnect-baseline.md>)、[认可的对局时钟](<coalescer-timing.md>)、[两房动作混流](<coalescer-mix.md>)和[四席反制及定向回补](<team-wire.md>)仅回环；四席在 1v1 接缝开或关时均走原切片。[真实触屏](<browser-match.md>)在缺省 60 ms 独立通过自然失焦、可信目标、发包及回补合同；严格即时焦点仍有冻结 A/A 波动，未给 25 ms 切换许可。试验[状态增量](<state-delta-readiness.md>)仍有静默尾帧丢失与 CPU 代价，未接入；不改现有协议、2/5 s 规则窗和浏览器恢复入口。 |
 | S5 存储／恢复 | 保留 SQLite，不迁真实数据 | [合法终局](<match-finish.md>)对照实际奖励、账本、历史及回放。[小游戏实迁](<minigame-package-gate.md>)的旧宿主种库 A/A/B 对照 45 项 HTTP、8 张业务表和两次合法结算，没有迁 schema。[合成恢复](<recovery-pack.md>)验证 WAL、清单和高水位；[对象同代反例](<object-epoch.md>)区分缺失、保留期错代、等长内容改变，[合成新写回流](<recovery-forward.md>)证实后代由冻结旧读器接续。[真实终局→WAL／回放物料→冻结旧宿主](<finish-recovery.md>)的冻结 A/A 与候选写／旧版读接续等价；旧奖励首读的原有可枚举初始化独立验证。不当真实迁移签收。两套[榜单批量](<leaderboard-batch.md>)／[页优先](<leaderboard-seek.md>)被防退或并发合同否决，保留 SQL 与 schema。 |
 | S6 宿主 | 旧宿主仍权威，不切换 | 两条无状态边界，[延迟回包](<asgi-pong-port.md>)与[维护公告投影](<maintenance-port.md>)已在旧宿主接线。[原生 ASGI 三传输](<asgi-loopback.md>)仅验证一个延迟事件；公告原生试件不证明生产中间件。[现有真实 TLS 单跳](<proxy-host.md>)确认首查、真实升级及定向回补并冻结为后续宿主参照。[有界执行](<blocking-lane.md>)仅验证合成 WAL 派发、事务、取消与排空。会话、房间、事务、任务与关停仍留 Flask/Eventlet，待混合负载和排空门禁。 |
-| S7 可选 | 不触发 | 需要独立 ADR 和实际收益，不新增 Rust、PostgreSQL、Redis、通用 WASM 或微服务。 |
+| S7 Rust 迁移 | 进行中 | 从可验证的真实规则切片推进到 Rust 持有对局状态。首个重排牌堆切片可在隔离实例启用。下一阶段比较状态持有、跨语言转换和四核并发。 |
 
 本地交接见[候选验证与切换界线](<local-validation.md>)；运行命令与证据索引见 [离线兼容门禁](<local-gates.md>)，完整物料的复现方法见 [独立 Git 树烟测](<release-tree.md>)。本地通过不是 S2–S6 全阶段验收或上线确认；审批的安全文本修补独立于实验开关，不能以重开缺口回退。
 
@@ -1410,6 +1410,16 @@ WebSocket 和普通牌量轮询都验证四席收包、行动阶段、战报、�
 装备落位集中后，形式逻辑直接调用共用规则，`place_as_equip` 的私有处理器已退役。候选预检查仍用旧的 46 名字面量，且隔离清单缺三个实际导入的规则模块。保留两个固定旧臂的完整指纹，在候选期望中只移除这一私有绑定及其内部分类。补齐 `runtime_inputs`、`card_declarations` 和 `status_projection` 的隔离读入清单，发现阶段继续禁止读引擎源码。
 
 运行 `python -I -B tests/compat/atomic-registry/compare.py` 通过。两旧臂完整指纹一致，候选 45 个引擎原子、183 个校验词、90 个双模式方法绑定，16 个校验用例与七组反例均通过。包括 `place_as_equip` 原有诊断在内的公开合同一致。可独立撤销校验修复，无运行时代码或数据变更。本批未测生产和完整发布。
+
+## 第 176 批｜首个 Rust 结算路径
+
+Rust crate 位于 `gtn/rust_rules`。它保存重排牌序规则，默认可独立编译测试。启用 `python` 构建特性后，PyO3 适配器将普通整数牌号转换为有序下标。现有 `request(reorder_deck)` 的选择结算使用相同的牌对象，按原顺序扣费、记录与触发。超出有符号 64 位的旧编号、布尔和小数等输入仍按 Python 语义处理。宿主默认走 Python，隔离实例在扩展可用时通过 `GTN_RUST_RULES=1` 启用 Rust。
+
+Rust 1.85.1、Python 3.12.14 在单逻辑 CPU 上测试。三项 Rust 规则测试通过。1v1／2v2 共 52 个动作帧逐项一致，两模式各确认调用 Rust。训练场 `solo_start`、出牌、重排和撤销用真实 Socket.IO 处理器通过，另核对旧编号与牌对象身份。50 张牌的局部调用六组各 12,000 次，每次计入编号收集、FFI 和重建牌序，CPU 中位数由 Python 约 3.00 微秒变为 Rust 约 8.74 微秒。
+
+每模式每版 120 次，另各预热 12 次。计时覆盖 `resolve_choice` 到收据，含费用和规则收尾。1v1 P50／P95 为 817／3192 → 829／3429 微秒，2v2 为 1361／3706 → 921／3738 微秒。单次组间波动明显，局部调用的证据支持把边界扩大到连续动作并由 Rust 持有牌区。本批保留可选迁移接缝，暂无端到端提速结论。未测公网、浏览器、生产部署和四核容量。
+
+构建使用 `cargo test --locked --manifest-path gtn/rust_rules/Cargo.toml`，以及 `cargo build --locked --release --features python --manifest-path gtn/rust_rules/Cargo.toml`。将构建的 `lib_gtn_rules.so` 以 `_gtn_rules.so` 放在隔离宿主的模块搜索路径。复跑探针为 `scratch/work/gtn-batch50/work/reorder175-trace.py`、`reorder176-bench.py` 和 `test_reorder176_socket.py`。关闭开关即可回退，无数据迁移。
 
 ## 未决条件
 
