@@ -82,7 +82,11 @@ from gtn.rules.queued_auto_play import (
     queue_copy_play as _queue_copy_play,
 )
 from gtn.rules.turn_end import settle_turn_end
-from gtn.rules.turn_start import apply_common_turn_start
+from gtn.rules.turn_start import (
+    apply_common_turn_start, draw_turn_start_cards, recover_turn_start_elixir,
+    resume_turn_start_draw, settle_turn_start_after_draw, settle_turn_start_overload,
+    settle_turn_start_status_damage, turn_start_draw_count,
+)
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
     InitialDeckSnapshot,
@@ -1547,10 +1551,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _resume_turn_start_after_reality_draw(self, player_id: int):
         """发现选牌结束后，从抽牌后续节点继续，不能跳过回复和回合开始效果。"""
-        self._run_timed_effects_for_turn(player_id, 'after_turn_start_draw')
-        self._run_target_turn_start_after_draw_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None) or self.pending_choice is not None:
-            self._defer_turn_start_death_checks = False
+        if not settle_turn_start_after_draw(self, player_id, equipment_events=True):
             return
         # 与预知换牌共用回合开始后段；发现已经替代抽牌，不能再次消耗抽牌减免。
         self._resume_turn_start_after_foresight(player_id, {'draw_count': 0}, skip_draw=True)
@@ -17577,10 +17578,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._defer_turn_start_death_checks = True
         if self.round_num > 1 and not skip_draw_recovery:
             sluggish_reduction = ps.sluggish if not self._is_status_immune(player_id) else 0
-            from gtn.rules.formal_logic_runtime import consume_draw_reduction
-            draw_count = max(0, DRAW_PER_TURN - sluggish_reduction - consume_draw_reduction(self, player_id))
-            # 操纵现实：事件2/5 每回合多抽；事件7 抽牌改为三选一窗口。
-            draw_count += self.reality_extra_draw_count(player_id)
+            draw_count = turn_start_draw_count(self, player_id, sluggish_reduction)
+            # 事件7 抽牌改为三选一窗口。
             if self.reality_replaces_turn_draw():
                 pending = self.reality_turn_start_draw_choices(player_id, draw_count)
                 if pending:
@@ -17592,24 +17591,12 @@ class GameEngine(reality_events.RealityEngineMixin):
             if self._queue_foresight_replace_choice(player_id, draw_count, 'turn_start_after_foresight'):
                 self._pending_turn_start_early_owner_equipment = set(early_owner_turn_start_equipment)
                 return
-            drawn = self._draw_cards_with_v2_hooks(player_id, draw_count, 'turn_start')
-            self.log_msg(f"{self.pn(player_id)}抽{len(drawn)}张牌")
-            if sluggish_reduction > 0:
-                self.log_msg(f"{self.pn(player_id)}的迟缓减少{min(sluggish_reduction, DRAW_PER_TURN)}张抽牌")
-            self._clear_sluggish_after_draw(player_id)
-            self._run_timed_effects_for_turn(player_id, 'after_turn_start_draw')
-            self._run_target_turn_start_after_draw_equipment(player_id)
-            if self.game_over or getattr(self, 'pending_v2_ui', None) or self.pending_choice is not None:
-                self._defer_turn_start_death_checks = False
+            draw_turn_start_cards(self, player_id, draw_count, sluggish_reduction)
+            if not settle_turn_start_after_draw(self, player_id, equipment_events=True):
                 return
         elif not skip_draw_recovery:
-            # GS-250/252：首回合没有抽牌，但「抽牌结算后」的**延时效果**（风：
-            # 下回合开始弃牌）不能因此晚一整个轮次——目标的首回合也是"下回
-            # 合"。装备类事件（布加迪）文案明确是"正常抽牌后"，首回合无正常
-            # 抽牌，维持不触发。
-            self._run_timed_effects_for_turn(player_id, 'after_turn_start_draw')
-            if self.game_over or getattr(self, 'pending_v2_ui', None) or self.pending_choice is not None:
-                self._defer_turn_start_death_checks = False
+            # 首回合不抽普通牌，仍结算风等牌的延时效果。
+            if not settle_turn_start_after_draw(self, player_id, equipment_events=False):
                 return
         for owner_id, owner_state in enumerate(self.players):
             for eq in list(owner_state.equipment):
@@ -17626,67 +17613,10 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._defer_turn_start_death_checks = False
             return
         self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
-        if ps.poison > 0:
-            if not self._is_status_immune(player_id):
-                dmg = ps.poison
-                self._deal_direct_damage(player_id, dmg, '中毒', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_POISON)
-            self._decay_poison_after_turn_start(player_id)
-            self._trigger_v2_status_events_for_player(player_id, 'on_poison_resolved', {'player_id': player_id})
-        if ps.fire > 0 and not self._is_status_immune(player_id):
-            self._deal_direct_damage(player_id, ps.fire, '灼烧', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_FIRE)
+        settle_turn_start_status_damage(self, player_id)
         if not skip_draw_recovery:
-            elixir_recovery = ELIXIR_RECOVERY
-            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura
-            # 设计 9.22（pincer 修复）：超载只施加给装备选中的目标（effect_target）。
-            # 追加修复：扫所有玩家的装备区（与 2v2 一致）——只看对手会漏掉
-            # 自己装在自己身上的螫针，导致无法对自己施加超载。
-            for aura_owner_id, aura_owner in enumerate(self.players):
-                for eq in list(aura_owner.equipment):
-                    if not self._equipment_runtime_active(eq):
-                        continue
-                    if getattr(eq, 'effect_target', aura_owner_id) != player_id:
-                        continue
-                    elixir_recovery += self._declared_aura_elixir_bonus(eq, aura_owner_id)
-                    aura = declared_elixir_recovery_aura(self, eq, aura_owner_id)
-                    elixir_recovery += aura.elixir
-                    if aura.overload > 0:
-                        ps.overload += aura.overload
-                        self.log_msg(self._format_step_log(
-                            aura.log or "{target}获得{amount}层超载",
-                            target=self.pn(player_id),
-                            amount=aura.overload,
-                            player=self.pn(player_id),
-                        ))
-            elixir_recovery += self._opening_event_elixir_recovery_bonus(player_id)
-            # 操纵现实（2026-10-25补）：事件3/10回复量修正（钳≥0）；事件5多回5E；
-            # 事件11额外回5M；事件3/10回合爬坡与事件6泰坦倍率随回合推进。
-            elixir_recovery = max(0, elixir_recovery + self.reality_elixir_recovery_modifier(player_id))
-            # 2026-10-27 改版：先手第1回合回复量-2（钳>=0）；先手压制选择者
-            # 第1回合回复+4E（原起手直充改到回复环节）。
-            if self.round_num <= 1:
-                if player_id == self.first_player:
-                    elixir_recovery = max(0, elixir_recovery - 2)
-                picks = getattr(self, 'opening_event_picks', []) or []
-                if player_id < len(picks) and str(picks[player_id]) == '7':
-                    elixir_recovery += 4
-            if self.reality_active(5):
-                elixir_recovery += 5
-            extra_magic = self.reality_extra_magic_recovery(player_id)
-            if extra_magic:
-                ps.magic = min(int(getattr(ps, 'max_magic', 10) or 10), ps.magic + extra_magic)
-                self.log_msg(f"{self.pn(player_id)}的操纵现实：额外回复{extra_magic}M")
-            self.reality_turn_start_advance_ramps(player_id)
-            self.reality_advance_titan_multiplier()
-            ps.gain_elixir(elixir_recovery)
-            self.log_msg(f"{self.pn(player_id)}回复{elixir_recovery}E")
-            self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_after_recovery', {'player_id': player_id})
-        # Overload: deduct E at turn start, then clear
-        if ps.overload > 0:
-            if not self._is_status_immune(player_id):
-                deduct = min(ps.overload, ps.elixir)
-                ps.elixir -= deduct
-                self.log_msg(f"{self.pn(player_id)}的超载扣除{deduct}E")
-            ps.overload = 0
+            recover_turn_start_elixir(self, player_id)
+        settle_turn_start_overload(self, player_id)
         for owner_state in self.players:
             for eq in getattr(owner_state, 'equipment', []):
                 eq.uses_this_turn = 0
@@ -17774,77 +17704,12 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
         if self.round_num > 1 and not skip_draw:
-            from gtn.rules.formal_logic_runtime import consume_draw_reduction
-            draw_count = max(
-                0,
-                int((foresight_result or {}).get('draw_count', 0) or 0)
-                - consume_draw_reduction(self, player_id),
-            )
-            drawn = self._draw_cards_with_v2_hooks(player_id, draw_count, 'turn_start')
-            self.log_msg(f"{self.pn(player_id)}抽{len(drawn)}张牌")
-            if ps.sluggish > 0 and not self._is_status_immune(player_id):
-                self.log_msg(f"{self.pn(player_id)}的迟缓减少{min(ps.sluggish, DRAW_PER_TURN)}张抽牌")
-            self._clear_sluggish_after_draw(player_id)
-        if ps.poison > 0:
-            if not self._is_status_immune(player_id):
-                dmg = ps.poison
-                self._deal_direct_damage(player_id, dmg, '中毒', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_POISON)
-            self._decay_poison_after_turn_start(player_id)
-            self._trigger_v2_status_events_for_player(player_id, 'on_poison_resolved', {'player_id': player_id})
-        if ps.fire > 0 and not self._is_status_immune(player_id):
-            self._deal_direct_damage(player_id, ps.fire, '灼烧', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_FIRE)
+            draw_count = int((foresight_result or {}).get('draw_count', 0) or 0)
+            resume_turn_start_draw(self, player_id, draw_count)
+        settle_turn_start_status_damage(self, player_id)
         if self.round_num > 1:
-            elixir_recovery = ELIXIR_RECOVERY
-            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura
-            # 设计 9.22（pincer 修复）：超载只施加给装备选中的目标（effect_target）。
-            # 追加修复：扫所有玩家的装备区（与 2v2 一致）——只看对手会漏掉
-            # 自己装在自己身上的螫针，导致无法对自己施加超载。
-            for aura_owner_id, aura_owner in enumerate(self.players):
-                for eq in list(aura_owner.equipment):
-                    if not self._equipment_runtime_active(eq):
-                        continue
-                    if getattr(eq, 'effect_target', aura_owner_id) != player_id:
-                        continue
-                    elixir_recovery += self._declared_aura_elixir_bonus(eq, aura_owner_id)
-                    aura = declared_elixir_recovery_aura(self, eq, aura_owner_id)
-                    elixir_recovery += aura.elixir
-                    if aura.overload > 0:
-                        ps.overload += aura.overload
-                        self.log_msg(self._format_step_log(
-                            aura.log or "{target}获得{amount}层超载",
-                            target=self.pn(player_id),
-                            amount=aura.overload,
-                            player=self.pn(player_id),
-                        ))
-            elixir_recovery += self._opening_event_elixir_recovery_bonus(player_id)
-            # 操纵现实（2026-10-25补）：事件3/10回复量修正（钳≥0）；事件5多回5E；
-            # 事件11额外回5M；事件3/10回合爬坡与事件6泰坦倍率随回合推进。
-            elixir_recovery = max(0, elixir_recovery + self.reality_elixir_recovery_modifier(player_id))
-            # 2026-10-27 改版：先手第1回合回复量-2（钳>=0）；先手压制选择者
-            # 第1回合回复+4E（原起手直充改到回复环节）。
-            if self.round_num <= 1:
-                if player_id == self.first_player:
-                    elixir_recovery = max(0, elixir_recovery - 2)
-                picks = getattr(self, 'opening_event_picks', []) or []
-                if player_id < len(picks) and str(picks[player_id]) == '7':
-                    elixir_recovery += 4
-            if self.reality_active(5):
-                elixir_recovery += 5
-            extra_magic = self.reality_extra_magic_recovery(player_id)
-            if extra_magic:
-                ps.magic = min(int(getattr(ps, 'max_magic', 10) or 10), ps.magic + extra_magic)
-                self.log_msg(f"{self.pn(player_id)}的操纵现实：额外回复{extra_magic}M")
-            self.reality_turn_start_advance_ramps(player_id)
-            self.reality_advance_titan_multiplier()
-            ps.gain_elixir(elixir_recovery)
-            self.log_msg(f"{self.pn(player_id)}回复{elixir_recovery}E")
-            self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_after_recovery', {'player_id': player_id})
-        if ps.overload > 0:
-            if not self._is_status_immune(player_id):
-                deduct = min(ps.overload, ps.elixir)
-                ps.elixir -= deduct
-                self.log_msg(f"{self.pn(player_id)}的超载扣除{deduct}E")
-            ps.overload = 0
+            recover_turn_start_elixir(self, player_id)
+        settle_turn_start_overload(self, player_id)
         for owner_state in self.players:
             for eq in getattr(owner_state, 'equipment', []):
                 eq.uses_this_turn = 0

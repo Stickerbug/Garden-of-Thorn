@@ -29,6 +29,57 @@ class TurnBoundarySettlementTests(unittest.TestCase):
             player.discard = []
         return engine
 
+    def test_turn_start_draw_and_recovery_follow_duel_order(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            for foresight in (False, True):
+                with self.subTest(engine=engine_type.__name__, foresight=foresight):
+                    engine = engine_type()
+                    engine.round_num = 2
+                    engine.phase = 'draw'
+                    player = engine.players[0]
+                    player.elixir = 0
+                    player.fire = 2
+                    player.overload = 1
+                    player.foresight = int(foresight)
+                    player.custom_vars['formal_logic_draw_reduction'] = 1
+                    player.hand = [CardInstance('Basic')]
+                    player.deck = [CardInstance('Bone') for _ in range(5)]
+                    engine.v2_event_hooks = [{'hook': 'before_draw', 'steps': [
+                        {'op': 'log', 'message': 'turn start draw hook'},
+                    ]}]
+
+                    engine._start_player_turn(0)
+                    if foresight:
+                        self.assertEqual(engine.pending_choice['choice_type'], 'foresight_replace')
+                        self.assertTrue(engine.resolve_choice(0, {'selected_instance_ids': []})['success'])
+
+                    self.assertEqual(len(player.hand), 3)
+                    self.assertNotIn('formal_logic_draw_reduction', player.custom_vars)
+                    self.assertEqual(engine.log.count('turn start draw hook'), 1)
+                    self.assertEqual((player.elixir, player.overload), (4, 0))
+                    fire = next(i for i, line in enumerate(engine.log) if '受到2点灼烧伤害' in line)
+                    recovery = next(i for i, line in enumerate(engine.log) if '回复5E' in line)
+                    self.assertLess(fire, recovery)
+                    self.assertEqual(engine.phase, 'action')
+
+    def test_first_turn_resolves_post_draw_timer_without_drawing(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_type.__name__):
+                engine = engine_type()
+                engine.round_num = 1
+                player = engine.players[0]
+                player.deck = [CardInstance('Bone')]
+                engine._register_timed_effect(0, 0, 'target_turn_start_after_draw', 1, [
+                    {'op': 'player_var_change', 'mode': 'add', 'target': 'event_target',
+                     'name': 'first_turn_post_draw', 'value': 1},
+                ])
+
+                engine._start_player_turn(0)
+
+                self.assertEqual(player.custom_vars.get('first_turn_post_draw'), 1)
+                self.assertEqual(engine.timed_effects, [])
+                self.assertEqual(len(player.deck), 1)
+
     def test_shared_end_turn_rules_in_duel_and_team(self):
         for engine_type in (GameEngine, GameEngine2v2):
             with self.subTest(engine=engine_type.__name__):

@@ -7,14 +7,18 @@ from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.team_projection import project_team_state, public_ally_request
 from gtn.rules.turn_end import settle_turn_end
-from gtn.rules.turn_start import apply_common_turn_start
+from gtn.rules.turn_start import (
+    apply_common_turn_start, draw_turn_start_cards, recover_turn_start_elixir,
+    resume_turn_start_draw, settle_turn_start_after_draw, settle_turn_start_overload,
+    settle_turn_start_status_damage, turn_start_draw_count,
+)
 from gtn.rules.damage_types import (
     DAMAGE_TAG_BATTERY, DAMAGE_TAG_DIRECT, DAMAGE_TAG_FIRE, DAMAGE_TAG_PHYSICAL, DAMAGE_TAG_POISON,
     DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, infer_damage_type, is_status_damage_tag, status_damage_tag,
 )
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
-    DRAW_PER_TURN, ELIXIR_RECOVERY, BASE_MAX_HEALTH,
+    BASE_MAX_HEALTH,
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
     INITIAL_MAGIC, FIRST_PLAYER_ELIXIR, SECOND_PLAYER_HEALTH,
     INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE,
@@ -1654,9 +1658,7 @@ class GameEngine2v2(GameEngine):
         skip_draw_recovery = turn_skip_reason == 'ocean_action'
         if self.round_num > 1 and not skip_draw_recovery:
             sluggish_reduction = ps.sluggish if not self._is_status_immune(player_id) else 0
-            draw_count = max(0, DRAW_PER_TURN - ps.enemy_draw_reduction - sluggish_reduction)
-            if ps.enemy_draw_reduction > 0:
-                ps.enemy_draw_reduction -= 1
+            draw_count = turn_start_draw_count(self, player_id, sluggish_reduction)
             if self._queue_foresight_replace_choice(player_id, draw_count, 'turn_start_2v2'):
                 self._pending_turn_start_2v2_state = {
                     'turn_will_be_skipped': turn_will_be_skipped,
@@ -1664,142 +1666,13 @@ class GameEngine2v2(GameEngine):
                     'early_owner_turn_start_equipment': set(early_owner_turn_start_equipment),
                 }
                 return
-            drawn = ps.draw_cards(draw_count)
-            if sluggish_reduction > 0:
-                self.log_msg(f"{self.pn(player_id)}的迟缓减少{min(sluggish_reduction, DRAW_PER_TURN)}张抽牌")
-            self._clear_sluggish_after_draw(player_id)
-            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura
-            pincer_overload = 0
-            overload_log = None
-            for owner_id, owner_state in enumerate(self.players):
-                for eq in owner_state.equipment:
-                    if not self._equipment_runtime_active(eq):
-                        continue
-                    if getattr(eq, 'effect_target', owner_id) != player_id:
-                        continue
-                    aura = declared_elixir_recovery_aura(self, eq, owner_id)
-                    if aura.overload > 0:
-                        pincer_overload += aura.overload
-                        overload_log = overload_log or aura.log
-            if pincer_overload > 0:
-                ps.overload += pincer_overload
-                self.log_msg(self._format_step_log(
-                    overload_log or "{target}获得{amount}层超载",
-                    target=self.pn(player_id),
-                    amount=pincer_overload,
-                    player=self.pn(player_id),
-                ))
-            aura_delta = 0
-            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura as _declared_elixir_aura
-            for owner_id, owner_state in enumerate(self.players):
-                for eq in owner_state.equipment:
-                    if not self._equipment_runtime_active(eq):
-                        continue
-                    if getattr(eq, 'effect_target', owner_id) != player_id:
-                        continue
-                    aura_delta += _declared_elixir_aura(self, eq, owner_id).elixir
-                    aura_delta += self._declared_aura_elixir_bonus(eq, owner_id)
-            elixir_recovery = max(0, ELIXIR_RECOVERY - ps.enemy_e_reduction + aura_delta)
-            elixir_recovery += self._opening_event_elixir_recovery_bonus(player_id)
-            ps.gain_elixir(elixir_recovery)
-            self.log_msg(f"{self.pn(player_id)}抽{len(drawn)}张牌，回复{elixir_recovery}E")
-            self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_after_recovery', {'player_id': player_id})
-            # Overload: deduct E at turn start, then clear
-            if ps.overload > 0:
-                if not self._is_status_immune(player_id):
-                    deduct = min(ps.overload, ps.elixir)
-                    ps.elixir -= deduct
-                    self.log_msg(f"{self.pn(player_id)}的超载扣除{deduct}E")
-                ps.overload = 0
-            # 与 1v1 的 _apply_turn_start_effects 对齐：抽牌结算后跑
-            # ``after_turn_start_draw`` 计时（风等 target_turn_start_after_draw
-            # 卡）与同类装备事件，否则这类延迟效果在 2v2 永远不结算。
-            self._run_timed_effects_for_turn(player_id, 'after_turn_start_draw')
-            self._run_target_turn_start_after_draw_equipment(player_id)
-            if self.game_over or getattr(self, 'pending_v2_ui', None) or self.pending_choice is not None:
-                self._defer_turn_start_death_checks = False
+            draw_turn_start_cards(self, player_id, draw_count, sluggish_reduction)
+            if not settle_turn_start_after_draw(self, player_id, equipment_events=True):
                 return
-        for owner_state in self.players:
-            for eq in getattr(owner_state, 'equipment', []):
-                eq.uses_this_turn = 0
-        self._turn_start_skipped_player_id = player_id if turn_will_be_skipped else None
-        try:
-            for owner_id, owner_state in enumerate(self.players):
-                for eq in list(owner_state.equipment):
-                    if self._has_card_event(eq.card_def, 'any_turn_start'):
-                        self._run_card_event(owner_id, eq.card_instance, 'any_turn_start', None,
-                                             {'source_id': owner_id, 'target_id': player_id})
-        finally:
-            self._turn_start_skipped_player_id = None
-        for eid in self.get_all_enemies(player_id):
-            for eq in list(self.players[eid].equipment):
-                if self._has_card_event(eq.card_def, 'enemy_turn_start') and self._run_card_event(
-                        eid, eq.card_instance, 'enemy_turn_start', None,
-                        {'source_id': eid, 'target_id': player_id}):
-                    continue
-        early_owner_turn_start_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            self._defer_turn_start_death_checks = False
-            return
-        self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
-        if ps.poison > 0:
-            if not self._is_status_immune(player_id):
-                self._deal_direct_damage(player_id, ps.poison, '中毒', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_POISON)
-            self._decay_poison_after_turn_start(player_id)
-            self._trigger_v2_status_events_for_player(player_id, 'on_poison_resolved', {'player_id': player_id})
-        if ps.fire > 0 and not self._is_status_immune(player_id):
-            self._deal_direct_damage(player_id, ps.fire, '灼烧', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_FIRE)
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in list(owner_state.equipment):
-                if not self._equipment_runtime_active(eq):
-                    continue
-                if getattr(eq, 'effect_target', owner_id) != player_id:
-                    continue
-                if self._equipment_turn_start_key(eq) not in early_owner_turn_start_equipment:
-                    eq.turns_equipped += 1
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in list(owner_state.equipment):
-                if not self._equipment_runtime_active(eq):
-                    continue
-                if getattr(eq, 'effect_target', owner_id) != player_id:
-                    continue
-                if self._equipment_turn_start_key(eq) in early_owner_turn_start_equipment:
-                    continue
-                handled = False
-                if self._has_card_event(eq.card_def, 'target_turn_start'):
-                    handled = self._run_card_event(owner_id, eq.card_instance, 'target_turn_start', None,
-                                                   {'source_id': owner_id, 'target_id': player_id})
-                if self._has_card_event(eq.card_def, 'owner_turn_start'):
-                    handled = self._run_card_event(owner_id, eq.card_instance, 'owner_turn_start', None,
-                                                   {'source_id': owner_id, 'target_id': player_id}) or handled
-                if handled or eq.card_def.effects:
-                    continue
-        self._drain_turn_start_event_sources(player_id)
-        if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
-            return
-        self._defer_turn_start_death_checks = False
-        self._finish_sealed_equipment_turn_start(player_id)
-        if ps.health <= 0:
-            self._check_yggdrasil(player_id)
-            if ps.health <= 0:
-                self._on_player_death(player_id)
-            self._check_game_over()
-        if turn_will_be_skipped:
-            if turn_skip_reason == 'stunned':
-                self.log_msg(f"{self.pn(player_id)}被眩晕，跳过本回合！")
-            else:
-                self.log_msg(f"{self.pn(player_id)}被跳过本回合")
-            self._skip_current_turn_after_start = True
-        self._check_game_over()
-        if self.game_over:
-            return
-        if getattr(self, '_skip_current_turn_after_start', False):
-            self._skip_current_turn_after_start = False
-            self._clear_honey_control_state(player_id, include_pending=True)
-            self._end_player_turn(player_id)
-            return
-        if ps.health <= 0:
-            self._advance_turn()
+        elif not skip_draw_recovery:
+            if not settle_turn_start_after_draw(self, player_id, equipment_events=False):
+                return
+        if not self._settle_turn_start_2v2(player_id, early_owner_turn_start_equipment, turn_skip_reason):
             return
         from gtn.rules.pending_card_effects import queue_turn_start_choices
         if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
@@ -1809,63 +1682,30 @@ class GameEngine2v2(GameEngine):
     def _resume_turn_start_2v2(self, player_id: int, foresight_result: Optional[dict] = None):
         state = getattr(self, '_pending_turn_start_2v2_state', None) or {}
         self._pending_turn_start_2v2_state = None
-        ps = self.players[player_id]
-        early_owner_turn_start_equipment = set(state.get('early_owner_turn_start_equipment') or set())
-        turn_will_be_skipped = bool(state.get('turn_will_be_skipped'))
-        turn_skip_reason = str(state.get('turn_skip_reason') or ('stunned' if turn_will_be_skipped else ''))
+        early_owner_equipment = set(state.get('early_owner_turn_start_equipment') or set())
+        turn_skip_reason = str(state.get('turn_skip_reason') or ('stunned' if state.get('turn_will_be_skipped') else ''))
         self._defer_turn_start_death_checks = True
-        if self.round_num > 1:
-            draw_count = max(0, int((foresight_result or {}).get('draw_count', 0) or 0))
-            drawn = ps.draw_cards(draw_count)
-            if ps.sluggish > 0 and not self._is_status_immune(player_id):
-                self.log_msg(f"{self.pn(player_id)}的迟缓减少{min(ps.sluggish, DRAW_PER_TURN)}张抽牌")
-            self._clear_sluggish_after_draw(player_id)
-            pincer_overload = 0
-            overload_log = None
-            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura as _declared_elixir_aura_2
-            for owner_id, owner_state in enumerate(self.players):
-                for eq in owner_state.equipment:
-                    if not self._equipment_runtime_active(eq):
-                        continue
-                    if getattr(eq, 'effect_target', owner_id) != player_id:
-                        continue
-                    aura = _declared_elixir_aura_2(self, eq, owner_id)
-                    if aura.overload > 0:
-                        pincer_overload += aura.overload
-                        overload_log = overload_log or aura.log
-            if pincer_overload > 0:
-                ps.overload += pincer_overload
-                self.log_msg(self._format_step_log(
-                    overload_log or "{target}获得{amount}层超载",
-                    target=self.pn(player_id),
-                    amount=pincer_overload,
-                    player=self.pn(player_id),
-                ))
-            aura_delta = 0
-            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura as _declared_elixir_aura
-            for owner_id, owner_state in enumerate(self.players):
-                for eq in owner_state.equipment:
-                    if not self._equipment_runtime_active(eq):
-                        continue
-                    if getattr(eq, 'effect_target', owner_id) != player_id:
-                        continue
-                    aura_delta += _declared_elixir_aura(self, eq, owner_id).elixir
-                    aura_delta += self._declared_aura_elixir_bonus(eq, owner_id)
-            elixir_recovery = max(0, ELIXIR_RECOVERY - ps.enemy_e_reduction + aura_delta)
-            elixir_recovery += self._opening_event_elixir_recovery_bonus(player_id)
-            ps.gain_elixir(elixir_recovery)
-            self.log_msg(f"{self.pn(player_id)}抽{len(drawn)}张牌，回复{elixir_recovery}E")
-            self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_after_recovery', {'player_id': player_id})
-            if ps.overload > 0:
-                if not self._is_status_immune(player_id):
-                    deduct = min(ps.overload, ps.elixir)
-                    ps.elixir -= deduct
-                    self.log_msg(f"{self.pn(player_id)}的超载扣除{deduct}E")
-                ps.overload = 0
+        draw_count = int((foresight_result or {}).get('draw_count', 0) or 0)
+        if not self._settle_turn_start_2v2(
+            player_id, early_owner_equipment, turn_skip_reason, foresight_draw_count=draw_count,
+        ):
+            return
+        from gtn.rules.pending_card_effects import queue_turn_start_choices
+        if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
+            return
+        if self._bio_queue_dna_turn_start(player_id, '_bio_enter_player_action_phase'):
+            return
+        self._enter_player_action_phase(player_id)
+
+    def _settle_turn_start_2v2(
+        self, player_id: int, early_owner_turn_start_equipment: Set[int], turn_skip_reason: str,
+        *, foresight_draw_count: Optional[int] = None,
+    ) -> bool:
+        ps = self.players[player_id]
         for owner_state in self.players:
             for eq in getattr(owner_state, 'equipment', []):
                 eq.uses_this_turn = 0
-        self._turn_start_skipped_player_id = player_id if turn_will_be_skipped else None
+        self._turn_start_skipped_player_id = player_id if turn_skip_reason else None
         try:
             for owner_id, owner_state in enumerate(self.players):
                 for eq in list(owner_state.equipment):
@@ -1883,15 +1723,14 @@ class GameEngine2v2(GameEngine):
         early_owner_turn_start_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
         if self.game_over or getattr(self, 'pending_v2_ui', None):
             self._defer_turn_start_death_checks = False
-            return
+            return False
         self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
-        if ps.poison > 0:
-            if not self._is_status_immune(player_id):
-                self._deal_direct_damage(player_id, ps.poison, '中毒', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_POISON)
-            self._decay_poison_after_turn_start(player_id)
-            self._trigger_v2_status_events_for_player(player_id, 'on_poison_resolved', {'player_id': player_id})
-        if ps.fire > 0 and not self._is_status_immune(player_id):
-            self._deal_direct_damage(player_id, ps.fire, '灼烧', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_FIRE)
+        if self.round_num > 1 and foresight_draw_count is not None:
+            resume_turn_start_draw(self, player_id, foresight_draw_count)
+        settle_turn_start_status_damage(self, player_id)
+        if self.round_num > 1 and turn_skip_reason != 'ocean_action':
+            recover_turn_start_elixir(self, player_id)
+            settle_turn_start_overload(self, player_id)
         for owner_id, owner_state in enumerate(self.players):
             for eq in list(owner_state.equipment):
                 if not self._equipment_runtime_active(eq):
@@ -1919,7 +1758,7 @@ class GameEngine2v2(GameEngine):
                     continue
         self._drain_turn_start_event_sources(player_id)
         if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
-            return
+            return False
         self._defer_turn_start_death_checks = False
         self._finish_sealed_equipment_turn_start(player_id)
         if ps.health <= 0:
@@ -1927,7 +1766,7 @@ class GameEngine2v2(GameEngine):
             if ps.health <= 0:
                 self._on_player_death(player_id)
             self._check_game_over()
-        if turn_will_be_skipped:
+        if turn_skip_reason:
             if turn_skip_reason == 'stunned':
                 self.log_msg(f"{self.pn(player_id)}被眩晕，跳过本回合！")
             else:
@@ -1935,21 +1774,16 @@ class GameEngine2v2(GameEngine):
             self._skip_current_turn_after_start = True
         self._check_game_over()
         if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
+            return False
         if getattr(self, '_skip_current_turn_after_start', False):
             self._skip_current_turn_after_start = False
             self._clear_honey_control_state(player_id, include_pending=True)
             self._end_player_turn(player_id)
-            return
+            return False
         if ps.health <= 0:
             self._advance_turn()
-            return
-        from gtn.rules.pending_card_effects import queue_turn_start_choices
-        if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
-            return
-        if self._bio_queue_dna_turn_start(player_id, '_bio_enter_player_action_phase'):
-            return
-        self._enter_player_action_phase(player_id)
+            return False
+        return True
 
     def deal_attack_damage(self, target_id: int, amount: int, hits: int = 1,
                            is_battery: bool = False, is_precision: bool = False,
