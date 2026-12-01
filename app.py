@@ -6532,90 +6532,18 @@ def _active_story_presences(beta_mode=None):
 def build_admin_players(beta_mode=None):
     if beta_mode is None:
         beta_mode = is_beta_instance()
-    result = []
-    socket_rows_by_user_id = {}
-    for sid, p in players.items():
-        if bool(p.get('beta_mode', False)) != bool(beta_mode):
-            continue
-        row = {
-            'sid': sid,
-            'nickname': p.get('nickname', '?'),
-            'user_id': p.get('user_id'),
-            'player_id': p.get('account_player_id') or '',
-            'status': p.get('status', ''),
-            'room_id': p.get('room_id'),
-            'spectating_room': p.get('spectating_room'),
-            'mode': p.get('mode', '1v1'),
-            'beta_mode': bool(p.get('beta_mode')),
-            'mods': p.get('mods_list', []),
-            'ip': p.get('ip') or '',
-            'kickable': True,
-            'story_online': False,
-        }
-        result.append(row)
-        try:
-            user_id = int(p.get('user_id') or 0)
-        except (TypeError, ValueError):
-            user_id = 0
-        if user_id and user_id not in socket_rows_by_user_id:
-            socket_rows_by_user_id[user_id] = row
-    for presence in _active_story_presences(beta_mode):
-        user_id = int(presence.get('user_id') or 0)
-        socket_row = socket_rows_by_user_id.get(user_id)
-        if socket_row is not None:
-            socket_row['story_online'] = True
-            socket_row['story_last_seen'] = presence.get('last_seen')
-            socket_row['story_ip'] = presence.get('ip') or ''
-            continue
-        result.append({
-            'sid': f'story:{user_id}',
-            'nickname': presence.get('nickname', '?'),
-            'user_id': user_id,
-            'player_id': presence.get('account_player_id') or '',
-            'status': 'story',
-            'room_id': None,
-            'spectating_room': None,
-            'mode': 'story',
-            'beta_mode': bool(presence.get('beta_mode')),
-            'mods': [],
-            'ip': presence.get('ip') or '',
-            'kickable': False,
-            'story_online': True,
-            'story_last_seen': presence.get('last_seen'),
-        })
-    return result
+    return _admin_status.build_admin_players(
+        players, beta_mode=beta_mode, active_story_presences=lambda mode: _active_story_presences(mode),
+    )
 
 
 def build_admin_rooms(beta_mode=None):
     if beta_mode is None:
         beta_mode = is_beta_instance()
-    result = []
-    for rid, room in rooms.items():
-        if bool(getattr(room, 'beta_mode', False)) != bool(beta_mode):
-            continue
-        e = room.engine
-        names = []
-        disconnected = []
-        for psid in room.player_sids:
-            names.append(room_player_nickname(room, psid, '?'))
-            disconnected.append(psid not in players)
-        result.append({
-            'room_id': rid,
-            'mode': room.mode,
-            'beta_mode': bool(getattr(room, 'beta_mode', False)),
-            'players': names,
-            'player_sids': list(room.player_sids),
-            'disconnected': disconnected,
-            'phase': getattr(e, 'phase', ''),
-            'round': getattr(e, 'round_num', 0),
-            'current_player': getattr(e, 'current_player', None),
-            'game_over': bool(getattr(e, 'game_over', False)),
-            'winner': getattr(e, 'winner', None),
-            'winning_team': getattr(e, 'winning_team', None),
-            'spectators': len(room.spectators),
-            'log_total': len(getattr(e, 'log', [])),
-        })
-    return result
+    return _admin_status.build_admin_rooms(
+        rooms, beta_mode=beta_mode, player_is_online=lambda sid: sid in players,
+        room_player_nickname=lambda room, sid, fallback: room_player_nickname(room, sid, fallback),
+    )
 
 
 def _avg(values):
@@ -11839,21 +11767,7 @@ install_account_integrity_api(app, ports=_account_integrity_http_ports)
 
 
 def _admin_online_user_map():
-    online = {}
-    for player in build_admin_players():
-        nickname = player.get('nickname')
-        if not nickname:
-            continue
-        online[str(nickname).lower()] = {
-            'sid': player.get('sid'),
-            'status': player.get('status', ''),
-            'mode': player.get('mode', '1v1'),
-            'room_id': player.get('room_id'),
-            'spectating_room': player.get('spectating_room'),
-            'ip': player.get('ip') or player.get('story_ip') or '',
-            'story_online': bool(player.get('story_online')),
-        }
-    return online
+    return _admin_status.admin_online_user_map(build_admin_players())
 
 
 # Keep host dependencies late-bound so request-time configuration and patches are honored.

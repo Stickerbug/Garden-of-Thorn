@@ -1,6 +1,6 @@
 """Build administrative status views and isolate copies of cached snapshots."""
 
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, ContextManager, Protocol, TypeVar
@@ -151,6 +151,107 @@ def build_light_status(ports: AdminStatusPorts) -> Snapshot:
         'metrics': metrics,
         'summary': {**counts, 'rooms': rooms, 'spectators': spectators, 'history_count': history},
     }
+
+
+def _player_roster_row(sid: str, source: Snapshot, *, story_user_id: int | None = None) -> Snapshot:
+    story_only = story_user_id is not None
+    return {
+        'sid': sid,
+        'nickname': source.get('nickname', '?'),
+        'user_id': story_user_id if story_only else source.get('user_id'),
+        'player_id': source.get('account_player_id') or '',
+        'status': 'story' if story_only else source.get('status', ''),
+        'room_id': None if story_only else source.get('room_id'),
+        'spectating_room': None if story_only else source.get('spectating_room'),
+        'mode': 'story' if story_only else source.get('mode', '1v1'),
+        'beta_mode': bool(source.get('beta_mode')),
+        'mods': [] if story_only else source.get('mods_list', []),
+        'ip': source.get('ip') or '',
+        'kickable': not story_only,
+        'story_online': story_only,
+    }
+
+
+def build_admin_players(
+    players: Mapping[str, Snapshot], *, beta_mode: bool,
+    active_story_presences: Callable[[bool], Iterable[Snapshot]],
+) -> list[Snapshot]:
+    result = []
+    socket_rows_by_user_id = {}
+    for sid, player in players.items():
+        if bool(player.get('beta_mode', False)) != bool(beta_mode):
+            continue
+        row = _player_roster_row(sid, player)
+        result.append(row)
+        try:
+            user_id = int(player.get('user_id') or 0)
+        except (TypeError, ValueError):
+            user_id = 0
+        if user_id and user_id not in socket_rows_by_user_id:
+            socket_rows_by_user_id[user_id] = row
+    for presence in active_story_presences(beta_mode):
+        user_id = int(presence.get('user_id') or 0)
+        socket_row = socket_rows_by_user_id.get(user_id)
+        if socket_row is not None:
+            socket_row['story_online'] = True
+            socket_row['story_last_seen'] = presence.get('last_seen')
+            socket_row['story_ip'] = presence.get('ip') or ''
+            continue
+        row = _player_roster_row(f'story:{user_id}', presence, story_user_id=user_id)
+        row['story_last_seen'] = presence.get('last_seen')
+        result.append(row)
+    return result
+
+
+def build_admin_rooms(
+    rooms: Mapping[int | str, Any], *, beta_mode: bool, player_is_online: Callable[[str], bool],
+    room_player_nickname: Callable[[Any, str, str], str],
+) -> list[Snapshot]:
+    result = []
+    for rid, room in rooms.items():
+        if bool(getattr(room, 'beta_mode', False)) != bool(beta_mode):
+            continue
+        e = room.engine
+        names = []
+        disconnected = []
+        for psid in room.player_sids:
+            names.append(room_player_nickname(room, psid, '?'))
+            disconnected.append(not player_is_online(psid))
+        result.append({
+            'room_id': rid,
+            'mode': room.mode,
+            'beta_mode': bool(getattr(room, 'beta_mode', False)),
+            'players': names,
+            'player_sids': list(room.player_sids),
+            'disconnected': disconnected,
+            'phase': getattr(e, 'phase', ''),
+            'round': getattr(e, 'round_num', 0),
+            'current_player': getattr(e, 'current_player', None),
+            'game_over': bool(getattr(e, 'game_over', False)),
+            'winner': getattr(e, 'winner', None),
+            'winning_team': getattr(e, 'winning_team', None),
+            'spectators': len(room.spectators),
+            'log_total': len(getattr(e, 'log', [])),
+        })
+    return result
+
+
+def admin_online_user_map(players: Iterable[Snapshot]) -> dict[str, Snapshot]:
+    online = {}
+    for player in players:
+        nickname = player.get('nickname')
+        if not nickname:
+            continue
+        online[str(nickname).lower()] = {
+            'sid': player.get('sid'),
+            'status': player.get('status', ''),
+            'mode': player.get('mode', '1v1'),
+            'room_id': player.get('room_id'),
+            'spectating_room': player.get('spectating_room'),
+            'ip': player.get('ip') or player.get('story_ip') or '',
+            'story_online': bool(player.get('story_online')),
+        }
+    return online
 
 
 @dataclass(frozen=True)
