@@ -154,7 +154,7 @@ class MatchContextServerTests(unittest.TestCase):
             mock.patch.object(gtn, 'instance_payload', return_value={'instance': 'test'}) as instance,
             mock.patch.object(gtn, '_room_timer_payload', return_value={'turn_timer_remaining': 10}) as timer,
             mock.patch.object(gtn, 'room_mod_payload', return_value={'mods_hash': 'test'}) as mod_payload,
-            mock.patch.object(gtn, 'player_card_skin_for_sid', wraps=gtn.player_card_skin_for_sid) as card_skins,
+            mock.patch.object(gtn, '_card_skin_for_profile', wraps=gtn._card_skin_for_profile) as card_skins,
             mock.patch.object(gtn, 'room_player_profile', wraps=gtn.room_player_profile) as profiles,
         ):
             gtn._broadcast_game_state_now(self.room)
@@ -165,7 +165,7 @@ class MatchContextServerTests(unittest.TestCase):
         ]
         self.assertEqual(len(state_emits), 2)
         self.assertEqual(card_skins.call_count, 2)
-        self.assertEqual(profiles.call_count, 10)
+        self.assertEqual(profiles.call_count, 4)
         for shared_builder in (spectator_count, spectator_players, instance, timer, mod_payload):
             self.assertEqual(shared_builder.call_count, 1)
         for call in state_emits:

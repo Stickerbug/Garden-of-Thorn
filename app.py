@@ -118,6 +118,7 @@ from gtn.application.chat_input_runtime import ChatInputPorts, ChatInputRuntime
 from gtn.application.chat_recall_runtime import ChatRecallPorts, ChatRecallRuntime
 from gtn.application.maintenance_notice import build_maintenance_notice_payload
 from gtn.application.replay_capture import ReplayCapture, ReplayLimits, replay_json_safe as _replay_json_safe
+from gtn.application.draft_projection import draft_progress_payload
 from gtn.application.spectator_projection import (
     SpectatorFramePorts, build_spectator_frame, project_spectator_state,
 )
@@ -3788,7 +3789,7 @@ def make_room_player_profile(source=None, sid=None, player_index=-1, room=None):
         'v2_load_order': list(source.get('v2_load_order', []) or []),
         'skin': public_skin_config(source.get('skin')),
         'skin_look': normalize_skin_look(source.get('skin_look')),
-        'avatar_kind': 'phelren' if str(source.get('avatar_kind') or '').strip().lower() == 'phelren' else '',
+        'avatar_kind': _public_avatar_kind(source.get('avatar_kind')),
         'card_skin': str(source.get('card_skin') or ''),
         'mode': source.get('mode', getattr(room, 'mode', '1v1') if room is not None else '1v1'),
         'match_type': source.get('match_type', room_match_type(room) if room is not None else 'casual'),
@@ -4043,8 +4044,7 @@ def normalize_skin_look(value=None):
     }
 
 
-def player_card_skin_for_sid(sid, room=None):
-    profile = room_player_profile(room, sid)
+def _card_skin_for_profile(profile):
     skin_id = str(profile.get('card_skin') or '').strip()
     if skin_id:
         return skin_id
@@ -4058,6 +4058,10 @@ def player_card_skin_for_sid(sid, room=None):
     return ''
 
 
+def player_card_skin_for_sid(sid, room=None):
+    return _card_skin_for_profile(room_player_profile(room, sid))
+
+
 def player_skin_for_sid(sid, room=None):
     return public_skin_config(room_player_profile(room, sid).get('skin'))
 
@@ -4066,19 +4070,22 @@ def player_skin_look_for_sid(sid, room=None):
     return normalize_skin_look(room_player_profile(room, sid).get('skin_look'))
 
 
+def _public_avatar_kind(value):
+    return 'phelren' if str(value or '').strip().lower() == 'phelren' else ''
+
+
 def player_avatar_kind_for_sid(sid, room=None):
-    kind = str(room_player_profile(room, sid).get('avatar_kind') or '').strip().lower()
-    return kind if kind == 'phelren' else ''
+    return _public_avatar_kind(room_player_profile(room, sid).get('avatar_kind'))
 
 
 def build_player_skin_payload(room):
-    """构建一次房间共享皮肤数组；卡牌皮肤可能带数据库读取，不能按接收者重复做。"""
-    player_sids = getattr(room, 'player_sids', []) or []
+    """Project each seat's appearance from a single profile lookup."""
+    profiles = [room_player_profile(room, sid) for sid in getattr(room, 'player_sids', []) or []]
     return {
-        'player_skins': [player_skin_for_sid(psid, room) for psid in player_sids],
-        'player_skin_looks': [player_skin_look_for_sid(psid, room) for psid in player_sids],
-        'player_avatar_kinds': [player_avatar_kind_for_sid(psid, room) for psid in player_sids],
-        'player_card_skins': [player_card_skin_for_sid(psid, room) for psid in player_sids],
+        'player_skins': [public_skin_config(profile.get('skin')) for profile in profiles],
+        'player_skin_looks': [normalize_skin_look(profile.get('skin_look')) for profile in profiles],
+        'player_avatar_kinds': [_public_avatar_kind(profile.get('avatar_kind')) for profile in profiles],
+        'player_card_skins': [_card_skin_for_profile(profile) for profile in profiles],
     }
 
 
@@ -8717,21 +8724,7 @@ def send_draft_state(room, pidx):
     options = engine.draft_options[pidx]
     picks = engine.draft_picks[pidx]
     rerolls = engine.draft_rerolls[pidx]
-    total_rounds = engine.draft_target_count(pidx) if hasattr(engine, 'draft_target_count') else DECK_SIZE
-    others_picks_count = {}
-    others_status = {}
-    others_total_rounds = {}
-    if room.mode == '2v2':
-        for i in range(4):
-            if i != pidx:
-                others_picks_count[i] = len(engine.draft_picks[i])
-                others_status[i] = engine.get_player_status(i)
-                others_total_rounds[i] = engine.draft_target_count(i) if hasattr(engine, 'draft_target_count') else DECK_SIZE
-    else:
-        opp_pidx = 1 - pidx
-        others_picks_count[opp_pidx] = len(engine.draft_picks[opp_pidx])
-        others_status[opp_pidx] = engine.get_player_status(opp_pidx)
-        others_total_rounds[opp_pidx] = engine.draft_target_count(opp_pidx) if hasattr(engine, 'draft_target_count') else DECK_SIZE
+    progress = draft_progress_payload(engine, pidx, room.mode, DECK_SIZE)
     # 2v2：给队友看彼此已选的牌（不含对手），方便协同构筑。
     teammate_pidx = None
     if room.mode == '2v2' and hasattr(engine, 'teams'):
@@ -8751,12 +8744,7 @@ def send_draft_state(room, pidx):
         'rerolls': rerolls,
         'teammate_pidx': teammate_pidx,
         'teammate_picks': teammate_picks,
-        'round': len(picks) + 1,
-        'total_rounds': total_rounds,
-        'others_picks_count': others_picks_count,
-        'others_status': others_status,
-        'others_total_rounds': others_total_rounds,
-        'opponent_picks_count': next(iter(others_picks_count.values()), 0) if room.mode != '2v2' else 0,
+        **progress,
         'mode': room.mode,
         'player_names': engine.player_names,
         'room_id': room.room_id,
@@ -8764,10 +8752,7 @@ def send_draft_state(room, pidx):
         'your_id': pidx,
         'your_status': your_status,
         'enemy_ids': engine.get_all_enemies(pidx) if room.mode == '2v2' and hasattr(engine, 'get_all_enemies') else ([1 - pidx] if pidx in (0, 1) else []),
-        'player_skins': [player_skin_for_sid(psid, room) for psid in room.player_sids],
-        'player_skin_looks': [player_skin_look_for_sid(psid, room) for psid in room.player_sids],
-        'player_avatar_kinds': [player_avatar_kind_for_sid(psid, room) for psid in room.player_sids],
-        'player_card_skins': [player_card_skin_for_sid(psid, room) for psid in room.player_sids],
+        **build_player_skin_payload(room),
         'selected_opening_events': _selected_opening_event_names(engine),
         'room_chat_history': room_chat_history_for_sid(room, sid),
         **_pregame_timer_payload(room, pidx, your_status),
@@ -8791,37 +8776,19 @@ def send_pregame_status_update(room, targets=None):
         sid = room.player_sids[pidx]
         if not room_player_session_is_current(room, sid):
             continue
-        total_rounds = engine.draft_target_count(pidx) if hasattr(engine, 'draft_target_count') else DECK_SIZE
-        others_picks_count = {}
-        others_status = {}
-        others_total_rounds = {}
-        if room.mode == '2v2':
-            for i in range(4):
-                if i != pidx:
-                    others_picks_count[i] = len(engine.draft_picks[i])
-                    others_status[i] = engine.get_player_status(i)
-                    others_total_rounds[i] = engine.draft_target_count(i) if hasattr(engine, 'draft_target_count') else DECK_SIZE
-        else:
-            opp_pidx = 1 - pidx
-            others_picks_count[opp_pidx] = len(engine.draft_picks[opp_pidx])
-            others_status[opp_pidx] = engine.get_player_status(opp_pidx)
-            others_total_rounds[opp_pidx] = engine.draft_target_count(opp_pidx) if hasattr(engine, 'draft_target_count') else DECK_SIZE
+        progress = draft_progress_payload(engine, pidx, room.mode, DECK_SIZE)
+        your_status = engine.get_player_status(pidx)
         payload = {
-            'round': len(engine.draft_picks[pidx]) + 1,
-            'total_rounds': total_rounds,
-            'others_picks_count': others_picks_count,
-            'others_status': others_status,
-            'others_total_rounds': others_total_rounds,
-            'opponent_picks_count': next(iter(others_picks_count.values()), 0) if room.mode != '2v2' else 0,
+            **progress,
             'mode': room.mode,
             'player_names': engine.player_names,
             'room_id': room.room_id,
             'match_key': room_match_key(room),
             'your_id': pidx,
-            'your_status': engine.get_player_status(pidx),
+            'your_status': your_status,
             'selected_opening_events': _selected_opening_event_names(engine),
             'room_chat_history': room_chat_history_for_sid(room, sid),
-            **_pregame_timer_payload(room, pidx, engine.get_player_status(pidx)),
+            **_pregame_timer_payload(room, pidx, your_status),
         }
         payload.update(_watched_pregame_timer_payload(room, pidx))
         payload.update(instance_payload())
@@ -8888,10 +8855,7 @@ def send_event_state(room, pidx):
         'match_key': room_match_key(room),
         'your_id': pidx,
         'enemy_ids': engine.get_all_enemies(pidx) if room.mode == '2v2' and hasattr(engine, 'get_all_enemies') else ([1 - pidx] if pidx in (0, 1) else []),
-        'player_skins': [player_skin_for_sid(psid, room) for psid in room.player_sids],
-        'player_skin_looks': [player_skin_look_for_sid(psid, room) for psid in room.player_sids],
-        'player_avatar_kinds': [player_avatar_kind_for_sid(psid, room) for psid in room.player_sids],
-        'player_card_skins': [player_card_skin_for_sid(psid, room) for psid in room.player_sids],
+        **build_player_skin_payload(room),
         'selected_opening_events': _selected_opening_event_names(engine),
         'room_chat_history': room_chat_history_for_sid(room, sid),
         **_pregame_timer_payload(room, pidx, 'event_select'),

@@ -22,6 +22,7 @@ gtn/application/chat_input_runtime.py
 gtn/application/chat_recall_runtime.py
 gtn/application/community_ops.py
 gtn/application/currency_risk.py
+gtn/application/draft_projection.py
 gtn/application/feedback/__init__.py
 gtn/application/feedback/feedback_attachments.py
 gtn/application/feedback/public_feedback.py

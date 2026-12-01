@@ -130,6 +130,7 @@ TRACKED = frozenset({
     'tests/test_solo_isolation.py',
     'app.py', 'cards.py', 'db.py', 'game_engine.py', 'game_engine_2v2.py', 'mod_spec_v2.py',
     'tests/test_first_bloom_sewage.py',
+    'tests/test_match_context_isolation.py',
     'tests/test_leisure_sessions.py', 'tests/test_leisure_ticket_resume_371.py',
     'tests/test_rank_card_pricing.py', 'tests/test_pvp_economy.py', 'tests/test_admin_console.py',
     'docs/ACCOUNT_INTEGRITY.md', 'docs/PVP_ECONOMY.md',
@@ -470,6 +471,7 @@ NEW_SOURCE = frozenset({
     *BATCH40_RUNTIME_SOURCES, BATCH41_LOCALE_SOURCE, BATCH41_CHAT_SOURCE,
     'gtn/rules/card_state_copy.py', 'tests/test_native_card_state_copy.py',
     'gtn/rules/draft_options.py',
+    'gtn/application/draft_projection.py',
     'tools/native_card_copy/card_state.c', 'tools/native_card_copy/pyproject.toml', 'tools/native_card_copy/setup.py',
     'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
     'gtn/rules/prediction_outcome.py',
@@ -2976,6 +2978,7 @@ def worker(tree: Path, enabled: bool) -> None:
         assert runtime.project_effective_mask_statuses is status.project_effective_mask_statuses
         receipt = {}
         for name in ('gtn', 'mod_spec_v2', 'gtn.application.community_ops', 'gtn.application.maintenance_notice',
+                     'gtn.application.draft_projection',
                      'gtn.application.match_launch', 'gtn.application.match_mode', 'gtn.application.rematch',
                      'gtn.application.replay_capture', 'gtn.application.room', 'gtn.application.seat_refill',
                      'gtn.application.team_profiles',
