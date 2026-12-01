@@ -2254,13 +2254,26 @@ def _formal_draft_ids() -> List[str]:
     ]
 
 
-def boosted_draft_pool(engine, player_id: int, pool: Sequence[CardInstance]) -> List[CardInstance]:
+def boosted_draft_pool(
+    engine, player_id: int, pool: Sequence[CardInstance], *, card_type: Optional[str] = None,
+) -> List[CardInstance]:
     picks = getattr(engine, "opening_event_picks", []) or []
     if player_id >= len(picks) or str(picks[player_id]) != GREAT_MATHEMATICIAN_ID:
         return list(pool)
     formal_ids = set(_formal_draft_ids())
     result = []
     for card in pool:
+        if card_type is not None and type(card) is CardInstance:
+            definition = CARD_DEFS.get(card.def_id)
+            if (
+                definition is not None
+                and definition.card_type != card_type
+                and (card_type != 'bloom' or card.def_id != 'Sewage')
+            ):
+                # The full pool used to allocate a copy here. Preserve the
+                # later visible instance IDs without building the unused card.
+                _new_instance_id()
+                continue
         clone = card.copy()
         clone.draft_weight = float(getattr(card, "draft_weight", 1.0) or 1.0)
         if clone.def_id in formal_ids:

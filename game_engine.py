@@ -3725,7 +3725,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         draft_index = len(self.draft_picks[player_id])
         card_type = self.draft_type_order[draft_index]
-        player_pool = self._draft_pool_for_player(player_id)
+        player_pool = self._draft_pool_for_player(player_id, card_type=card_type)
         unique_owned = self._draft_unique_def_ids_for_player(player_id)
         options = generate_draft_options(
             player_pool,
@@ -3743,11 +3743,11 @@ class GameEngine(reality_events.RealityEngineMixin):
             option for option in ensured if option.def_id not in unique_owned
         ]
 
-    def _draft_pool_for_player(self, player_id: int) -> List[CardInstance]:
+    def _draft_pool_for_player(self, player_id: int, *, card_type: Optional[str] = None) -> List[CardInstance]:
         """Return the draft pool with the selected event's weights."""
         from gtn.rules.formal_logic_runtime import boosted_draft_pool
 
-        return boosted_draft_pool(self, player_id, self.draft_pool)
+        return boosted_draft_pool(self, player_id, self.draft_pool, card_type=card_type)
 
     def _draft_unique_def_ids_for_player(self, player_id: int) -> Set[str]:
         if not (0 <= player_id < len(self.draft_picks)):
@@ -3780,7 +3780,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self.draft_rerolls[player_id] -= 1
         card_type = self.draft_type_order[len(self.draft_picks[player_id])]
         self.draft_options[player_id] = generate_draft_options(
-            self._draft_pool_for_player(player_id),
+            self._draft_pool_for_player(player_id, card_type=card_type),
             card_type,
             3,
             exclude_def_ids=old_ids,

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import cards
 from cards import CARD_DEFS, CardInstance
 from gtn.rules.formal_logic import parse_formula
 from gtn.rules.formal_logic_runtime import (
@@ -525,13 +526,21 @@ class TestFormalLogicRuntime:
         for engine_type in (GameEngine, GameEngine2v2):
             engine = engine_type()
             engine.opening_event_picks[0] = GREAT_MATHEMATICIAN_ID
+            sewage = CardInstance("Sewage")
             formal = CardInstance("formal_logic:variable_0")
             ordinary = CardInstance("Light")
             formal.draft_weight = ordinary.draft_weight = 2.0
-            engine.draft_pool = [formal, ordinary]
+            engine.draft_pool = [sewage, formal, ordinary]
             boosted = engine._draft_pool_for_player(0)
-            assert boosted[0].draft_weight == 10.0, engine_type.__name__
-            assert boosted[1].draft_weight == 2.0
+            assert boosted[1].draft_weight == 10.0, engine_type.__name__
+            assert boosted[2].draft_weight == 2.0
+
+            previous_id = cards._next_instance_id
+            filtered = engine._draft_pool_for_player(0, card_type="thorn")
+            assert [card.def_id for card in filtered] == [formal.def_id, ordinary.def_id]
+            assert [card.draft_weight for card in filtered] == [10.0, 2.0]
+            assert [card.instance_id for card in filtered] == [previous_id + 2, previous_id + 3]
+            assert cards._next_instance_id == previous_id + 3
             assert formal.draft_weight == 2.0
 
     def test_great_mathematician_prompts_with_a_string_event_id(self):
