@@ -259,6 +259,14 @@ def _apply_replay_state_delta(previous, patch):
         return patch.get('$set')
     if '$list' in patch:
         spec = patch.get('$list') if isinstance(patch.get('$list'), dict) else {}
+        # Stored deltas can copy the retained prefix without cloning the old tail.
+        if type(previous) is list and type(spec) is dict:
+            raw_start = spec.get('start')
+            items = spec.get('items')
+            if type(raw_start) is int and type(items) is list:
+                combined = previous[:max(0, raw_start)]
+                combined.extend(items)
+                return combined
         base = list(previous) if isinstance(previous, list) else []
         start = max(0, min(len(base), safe_int(spec.get('start'), 0)))
         items = spec.get('items') if isinstance(spec.get('items'), list) else []
