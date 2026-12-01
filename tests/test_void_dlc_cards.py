@@ -315,6 +315,49 @@ class VoidDlcCardTests(unittest.TestCase):
         self.assertEqual(engine.players[0].health, 92)
         self.assertEqual(engine.players[1].health, 100)
 
+    def test_job_application_rejects_play_before_payment_in_both_modes(self):
+        for engine_type, target_id in ((GameEngine, 1), (GameEngine2v2, 2)):
+            for card_id in ('Basic', 'MagicLeaf', 'Yggdrasil'):
+                with self.subTest(mode=engine_type.__name__, card=card_id):
+                    engine = self.action_engine(engine_type)
+                    actor = engine.players[0]
+                    if card_id == 'Yggdrasil':
+                        engine.players[target_id].health = 0
+                    actor.custom_vars['bio_job_application_active'] = [target_id]
+                    card = CardInstance(card_id)
+                    actor.hand = [card]
+                    choice = self.target_choice(target_id)
+                    before = (actor.elixir, actor.magic)
+
+                    if engine_type is GameEngine2v2:
+                        result = engine.play_card(0, card.instance_id, target_id, choice)
+                    else:
+                        result = engine.play_card(0, card.instance_id, choice)
+
+                    self.assertEqual(result, {'success': False, 'error': '没有可选中的玩家'})
+                    self.assertEqual((actor.elixir, actor.magic), before)
+                    self.assertEqual(actor.hand, [card])
+                    self.assertIsNone(engine.pending_response)
+
+    def test_2v2_job_application_filters_enemy_selectors_and_allied_nominations(self):
+        engine = self.action_engine(GameEngine2v2)
+        actor = engine.players[0]
+        actor.custom_vars['bio_job_application_active'] = [1, 2]
+        self.assertEqual(engine._resolve_target(0, 'enemy'), 3)
+        self.assertEqual(engine._resolve_targets(0, 'all_enemies'), [3])
+
+        card = CardInstance('MagicLeaf')
+        actor.hand = [card]
+        denied = engine.play_card(0, card.instance_id, 1, self.target_choice(1))
+        self.assertFalse(denied['success'])
+        self.assertIsNone(getattr(engine, 'pending_ally_request', None))
+
+        actor.custom_vars.pop('bio_job_application_active')
+        allowed = engine.play_card(0, card.instance_id, 1, self.target_choice(1))
+        self.assertTrue(allowed.get('needs_ally_consent'))
+        self.assertEqual(engine.pending_ally_request['target_player_id'], 1)
+        self.assertTrue(engine.handle_ally_consent(1, True)['success'])
+
     def test_fan_pays_out_elixir_to_self_and_to_other_targets(self):
         # 反馈 #71：gain_e 走 v2 runtime，``play_targets`` 曾被原样当成字符串
         # 丢掉（status_add_named 走引擎路径，所以灼烧看起来仍然正常），

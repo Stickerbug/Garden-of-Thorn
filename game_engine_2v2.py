@@ -664,8 +664,7 @@ class GameEngine2v2(GameEngine):
         return (
             self._is_valid_player_id(target_id)
             and self.is_enemy(player_id, target_id)
-            and self.players[target_id].health > 0
-            and not (bool(getattr(self.players[target_id], 'untargetable', False)) and not self._is_status_immune(target_id))
+            and self._target_can_be_selected(player_id, target_id, allow_self=False)
         )
 
     def _is_valid_attack_target(self, player_id: int, target_id) -> bool:
@@ -673,9 +672,7 @@ class GameEngine2v2(GameEngine):
             return True
         return (
             self._is_valid_player_id(target_id)
-            and target_id != player_id
-            and self.players[target_id].health > 0
-            and not (bool(getattr(self.players[target_id], 'untargetable', False)) and not self._is_status_immune(target_id))
+            and self._target_can_be_selected(player_id, target_id, allow_self=False)
         )
 
     def _is_valid_effect_target(self, player_id: int, target_id) -> bool:
@@ -1132,39 +1129,22 @@ class GameEngine2v2(GameEngine):
         requires_target = self._card_requires_target(card) and not self._ocean_spikeball_should_boost(player_id, card)
         if ('self_only' in card.flags and card.card_type != 'thorn') or card.card_type == 'guard':
             target_player_id = player_id
-        elif (requires_target
-              and card.card_type == 'thorn'
-              and target_player_id == player_id
-              and 'self_target' not in self._effective_card_flags(card)
-              and forced_target_id is None):
-            return {'success': False, 'error': '攻击牌不能选择自己作为目标'}
-        elif (requires_target
-              and card.card_type == 'thorn'
-              and not (
-                  self._is_valid_attack_target(player_id, target_player_id)
-                  or (
-                      forced_target_id == target_player_id
-                      and self._target_can_be_selected(player_id, target_player_id, allow_self=True)
-                  )
-                  or (
-                      target_player_id == player_id
-                      and 'self_target' in self._effective_card_flags(card)
-                      and self.players[player_id].health > 0
-                  )
-              )):
-            return {'success': False, 'error': '没有可选中的玩家'}
         elif requires_target:
-            allow_dead_target = self._play_allows_dead_target(card)
-            if allow_dead_target:
-                if (not self._is_valid_player_id(target_player_id)
-                        or (target_player_id != player_id
-                            and bool(getattr(self.players[target_player_id], 'untargetable', False))
-                            and not self._is_status_immune(target_player_id))):
-                    return {'success': False, 'error': '没有可选中的玩家'}
-            elif forced_target_id == target_player_id:
-                if not self._target_can_be_selected(player_id, target_player_id, allow_self=True):
-                    return {'success': False, 'error': '没有可选中的玩家'}
-            elif not self._is_valid_effect_target(player_id, target_player_id):
+            allow_self = True
+            alive_required = True
+            if card.card_type == 'thorn':
+                allow_self = (
+                    forced_target_id == target_player_id
+                    or 'self_target' in self._effective_card_flags(card)
+                )
+                if target_player_id == player_id and not allow_self:
+                    return {'success': False, 'error': '攻击牌不能选择自己作为目标'}
+            else:
+                alive_required = not self._play_allows_dead_target(card)
+            # A new play checks current eligibility even during a nested card resolution.
+            if not self._target_can_be_selected(
+                player_id, target_player_id, allow_self=allow_self, alive_required=alive_required,
+            ):
                 return {'success': False, 'error': '没有可选中的玩家'}
         if target_player_id >= 0:
             if choice is None:
