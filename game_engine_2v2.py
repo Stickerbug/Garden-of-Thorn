@@ -5,11 +5,12 @@ from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.card_play import commit_card_play, request_card_play_input
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
+from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.game_engine_state import InitialDeckSnapshot
 from gtn.rules.team_projection import project_team_state, public_ally_request
 from gtn.rules.match_opening import (
-    begin_match_setup, deal_opening_hands, enter_mulligan_or_start,
+    begin_match_setup, deal_opening_hands, enter_mulligan_or_start, initialize_match_players,
     roll_opening_pressure_player, start_opening_turn,
 )
 from gtn.rules.turn_end import settle_turn_end
@@ -196,32 +197,10 @@ class GameEngine2v2(GameEngine):
         return project_team_state(self, for_player)
 
     def draft_pick(self, player_id: int, card_def_id: str) -> dict:
-        if player_id < 0 or player_id >= 4:
-            return {'success': False, 'error': '无效玩家'}
-        if self.phase != 'draft':
-            return {'success': False, 'error': '不在选牌阶段'}
-        if not self.player_draft_started[player_id]:
-            return {'success': False, 'error': '该玩家尚未开始选牌'}
-        # 目标数上限守卫：1v1 版本有、2v2 此前遗漏——双击/网络重试的多余选牌
-        # 会越过目标数追加（实测出现过 16/15），随后开局校验拒绝、整局永久卡死。
-        if len(self.draft_picks[player_id]) >= self.draft_target_count(player_id):
-            return {'success': False, 'error': '选牌数已满'}
-        options = self.draft_options[player_id]
-        found = None
-        for c in options:
-            if c.def_id == card_def_id:
-                found = c
-                break
-        if found is None:
-            return {'success': False, 'error': '该牌不在选项中'}
-        if self._draft_unique_pick_is_duplicate(player_id, card_def_id):
-            return {'success': False, 'error': '唯一牌已被选择'}
-        self.draft_picks[player_id].append(card_def_id)
-        if len(self.draft_picks[player_id]) >= self.draft_target_count(player_id):
-            pass
-        else:
-            self._generate_draft_options_for_player(player_id)
-        all_done = all(len(self.draft_picks[i]) >= self.draft_target_count(i) for i in range(4))
+        error = commit_draft_pick(self, player_id, card_def_id)
+        if error is not None:
+            return {'success': False, 'error': error}
+        all_done = all(len(picks) >= self.draft_target_count(seat) for seat, picks in enumerate(self.draft_picks))
         return {'success': True, 'picks': self.draft_picks[player_id], 'all_done': all_done}
 
     def start_game(self, *, skip_pregame_validation: bool = False, mulligan: bool = True):
@@ -238,18 +217,7 @@ class GameEngine2v2(GameEngine):
         self.turn_index = 0
         self.current_player = self.turn_order[0]
 
-        for i in range(4):
-            ps = self.players[i]
-            ps.is_first_player = (i == self.first_player)
-            ps.deck = create_deck_from_draft(self.draft_picks[i], self.allowed_card_ids)
-            ps.health = INITIAL_HEALTH
-            ps.max_health = BASE_MAX_HEALTH
-            ps.base_max_health = BASE_MAX_HEALTH
-            ps.elixir = INITIAL_ELIXIR
-            ps.magic = INITIAL_MAGIC
-            self._reset_achievement_match_stats(i)
-        for pid in range(4):
-            self._enforce_unique_cards_for_player(pid)
+        initialize_match_players(self)
         self._enforce_team_unique_cards()
         deal_opening_hands(self)
         return enter_mulligan_or_start(self)
@@ -629,17 +597,9 @@ class GameEngine2v2(GameEngine):
         return result
 
     def draft_reroll(self, player_id: int) -> dict:
-        if player_id < 0 or player_id >= 4:
-            return {'success': False, 'error': '无效玩家'}
-        if self.phase != 'draft':
-            return {'success': False, 'error': '不在选牌阶段'}
-        if not self.player_draft_started[player_id]:
-            return {'success': False, 'error': '该玩家尚未开始选牌'}
-        if self.draft_rerolls[player_id] <= 0:
-            return {'success': False, 'error': '没有重选次数'}
-        if len(self.draft_picks[player_id]) >= self.draft_target_count(player_id):
-            return {'success': False, 'error': '选牌数已满'}
-        self._reroll_draft_options(player_id)
+        error = commit_draft_reroll(self, player_id)
+        if error is not None:
+            return {'success': False, 'error': error}
         return {'success': True, 'rerolls_left': self.draft_rerolls[player_id]}
 
     def _is_valid_player_id(self, player_id) -> bool:
@@ -1359,9 +1319,6 @@ class GameEngine2v2(GameEngine):
         self.log_msg(f"{self.pn(player_id)}装备了癌细胞！{self.pn(target)}+1淬毒")
 
 
-
-    def both_events_selected(self) -> bool:
-        return all(p is not None for p in self.opening_event_picks)
 
     def _apply_turn_start_effects_2v2(self, player_id: int):
         ps = prepare_turn_start(self, player_id, run_reality_hooks=False)

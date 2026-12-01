@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     from cards import CardInstance
+    from game_engine import GameEngine
 
 
 _Choice = TypeVar('_Choice')
@@ -78,3 +79,48 @@ def ensure_first_bloom_draft_includes_sewage(
     else:
         result.append(sewage)
     return result
+
+
+def _draft_action_error(engine: GameEngine, player_id: int) -> str | None:
+    if player_id < 0 or player_id >= len(engine.players):
+        return '无效玩家'
+    if engine.phase != 'draft':
+        return '不在选牌阶段'
+    if not engine.player_draft_started[player_id]:
+        return '该玩家尚未开始选牌'
+    return None
+
+
+def commit_draft_pick(
+    engine: GameEngine, player_id: int, def_id: str, *, regenerate_empty_options: bool = False,
+    record_reality_copy: bool = False,
+) -> str | None:
+    """Commit a validated pick, or return its rejection message."""
+    error = _draft_action_error(engine, player_id)
+    if error is not None:
+        return error
+    if len(engine.draft_picks[player_id]) >= engine.draft_target_count(player_id):
+        return '选牌数已满'
+    if regenerate_empty_options and not engine.draft_options[player_id]:
+        engine._generate_draft_options_for_player(player_id)
+    if not any(option.def_id == def_id for option in engine.draft_options[player_id]):
+        return '该牌不在选项中'
+    if engine._draft_unique_pick_is_duplicate(player_id, def_id):
+        return '唯一牌已被选择'
+    engine.draft_picks[player_id].append(def_id)
+    if record_reality_copy:
+        engine.reality_after_draft_pick(player_id, def_id)
+    engine._generate_draft_options_for_player(player_id)
+    return None
+
+
+def commit_draft_reroll(engine: GameEngine, player_id: int) -> str | None:
+    error = _draft_action_error(engine, player_id)
+    if error is not None:
+        return error
+    if engine.draft_rerolls[player_id] <= 0:
+        return '没有重选次数'
+    if len(engine.draft_picks[player_id]) >= engine.draft_target_count(player_id):
+        return '选牌数已满'
+    engine._reroll_draft_options(player_id)
+    return None

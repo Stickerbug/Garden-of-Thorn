@@ -25,7 +25,9 @@ from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include
 from gtn.rules import response_prediction
-from gtn.rules.draft_options import ensure_first_bloom_draft_includes_sewage, generate_draft_options
+from gtn.rules.draft_options import (
+    commit_draft_pick, commit_draft_reroll, ensure_first_bloom_draft_includes_sewage, generate_draft_options,
+)
 from gtn.rules import reality_events
 from gtn.rules import prediction_outcome as _prediction_outcome
 from mod_runtime_v2 import (
@@ -86,7 +88,7 @@ from gtn.rules.queued_auto_play import (
     queue_copy_play as _queue_copy_play,
 )
 from gtn.rules.match_opening import (
-    begin_match_setup, deal_opening_hands, enter_mulligan_or_start,
+    apply_duel_starting_health, begin_match_setup, deal_opening_hands, enter_mulligan_or_start, initialize_match_players,
     roll_opening_pressure_player, start_opening_turn,
 )
 from gtn.rules.direct_damage import deal_direct_damage
@@ -3766,41 +3768,12 @@ class GameEngine(reality_events.RealityEngineMixin):
         )
 
     def draft_pick(self, player_id: int, def_id: str) -> bool:
-        if player_id < 0 or player_id >= len(self.players):
-            return False
-        if self.phase != 'draft' or not self.player_draft_started[player_id]:
-            return False
-        if len(self.draft_picks[player_id]) >= self.draft_target_count(player_id):
-            return False
-        if not self.draft_options[player_id]:
-            self._generate_draft_options_for_player(player_id)
-        options = self.draft_options[player_id]
-        found = None
-        for opt in options:
-            if opt.def_id == def_id:
-                found = opt
-                break
-        if found is None:
-            return False
-        if self._draft_unique_pick_is_duplicate(player_id, def_id):
-            return False
-        self.draft_picks[player_id].append(def_id)
-        # 操纵现实（事件12）：每次选卡额外获得一张复制（进卡组）。
-        self.reality_after_draft_pick(player_id, def_id)
-        self._generate_draft_options_for_player(player_id)
-        return True
+        return commit_draft_pick(
+            self, player_id, def_id, regenerate_empty_options=True, record_reality_copy=True,
+        ) is None
 
     def draft_reroll(self, player_id: int) -> bool:
-        if player_id < 0 or player_id >= len(self.players):
-            return False
-        if self.phase != 'draft' or not self.player_draft_started[player_id]:
-            return False
-        if self.draft_rerolls[player_id] <= 0:
-            return False
-        if len(self.draft_picks[player_id]) >= self.draft_target_count(player_id):
-            return False
-        self._reroll_draft_options(player_id)
-        return True
+        return commit_draft_reroll(self, player_id) is None
 
     def _reroll_draft_options(self, player_id: int) -> None:
         old_ids = [c.def_id for c in self.draft_options[player_id]]
@@ -3963,7 +3936,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return True
 
     def both_events_selected(self) -> bool:
-        return self.opening_event_picks[0] is not None and self.opening_event_picks[1] is not None
+        return all(pick is not None for pick in self.opening_event_picks)
 
     def get_player_status(self, player_id: int) -> str:
         """Get per-player status: 'event_select', 'drafting', 'sub_choice', or 'ready'."""
@@ -4110,54 +4083,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             pressure_player = roll_opening_pressure_player(self)
             self.first_player = pressure_player if pressure_player is not None else random.randint(0, 1)
         self.current_player = self.first_player
-        for i in range(2):
-            ps = self.players[i]
-            ps.is_first_player = (i == self.first_player)
-            if training_decks is not None:
-                ps.deck = list(training_decks[i])
-            else:
-                ps.deck = create_deck_from_draft(self.draft_picks[i], self.allowed_card_ids)
-            if getattr(self, '_ordered_all_exile', False):
-                for ordered_card in ps.deck:
-                    ordered_card.instance_flags.add('exile')
-            if self.reality_active(12):
-                for def_id in (getattr(self, '_reality_draft_copies', [[], []])[i] or []):
-                    ps.deck.append(CardInstance(str(def_id)))
-            ps.health = INITIAL_HEALTH
-            ps.max_health = BASE_MAX_HEALTH
-            ps.base_max_health = BASE_MAX_HEALTH
-            ps.elixir = INITIAL_ELIXIR
-            ps.magic = INITIAL_MAGIC
-            self._reset_achievement_match_stats(i)
-        # 操纵现实：事件19 污水入卡组；事件12 全卡放逐。
-        self.reality_after_decks_built()
-        for pid in range(len(self.players)):
-            self._enforce_unique_cards_for_player(pid)
-        for i in range(2):
-            ps = self.players[i]
-            if i != self.first_player:
-                ps.health = SECOND_PLAYER_HEALTH
-                ps.max_health = SECOND_PLAYER_HEALTH
-                ps.base_max_health = SECOND_PLAYER_HEALTH
-                self._reset_achievement_match_stats(i)
-        # 操纵现实（修复2026-10-25）：事件4/6 初始血量加成放在后手覆盖之后
-        # ——此前早于覆盖执行，后手的+50会被覆盖重置吞掉。
-        reality_health_bonus = self.reality_initial_max_health_bonus()
-        if reality_health_bonus:
-            for i in range(2):
-                ps = self.players[i]
-                ps.health += reality_health_bonus
-                ps.max_health += reality_health_bonus
-                ps.base_max_health += reality_health_bonus
-        # AI 入口自选血量：在快照与内置开局效果之前覆盖，
-        # 使回复/「回到对局开始时数值」类效果与新血量一致。
-        for i, override_hp in (getattr(self, 'player_health_overrides', None) or {}).items():
-            if i in (0, 1) and isinstance(override_hp, int) and override_hp > 0:
-                ps = self.players[i]
-                ps.health = override_hp
-                ps.max_health = override_hp
-                ps.base_max_health = override_hp
-                self._reset_achievement_match_stats(i)
+        initialize_match_players(self, training_decks=training_decks, apply_duel_deck_rules=True)
+        apply_duel_starting_health(self)
         deal_opening_hands(self, apply_opening_events=training_decks is None)
         self.reality_game_start_setup()
         return enter_mulligan_or_start(self)
