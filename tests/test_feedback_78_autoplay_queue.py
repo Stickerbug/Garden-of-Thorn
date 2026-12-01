@@ -56,6 +56,18 @@ def _enemy_id(engine_class):
     return 2 if engine_class is GameEngine2v2 else 1
 
 
+def settle_pinecone_waits(engine):
+    # Each copy can open another window. The live timer settles one window at a time.
+    for _ in range(16):
+        pending = engine.pending_response
+        if pending is None:
+            return
+        assert pending.get('forced_wait'), pending
+        result = engine.resolve_forced_response()
+        assert result.get('success'), result
+    raise AssertionError('Pinecone play did not settle after 16 windows')
+
+
 def _play_card(engine, engine_class, player_id, card, target_id, extra_choice=None):
     choice = {
         "target_player": target_id,
@@ -66,8 +78,7 @@ def _play_card(engine, engine_class, player_id, card, target_id, extra_choice=No
         choice.update(extra_choice)
     if engine_class is GameEngine2v2:
         result = engine.play_card(player_id, card.instance_id, target_id, choice)
-        if isinstance(engine.pending_response, dict) and engine.pending_response.get('forced_wait'):
-            engine.resolve_forced_response()
+        settle_pinecone_waits(engine)
         return result
     return engine.play_card(player_id, card.instance_id, choice)
 
@@ -106,7 +117,7 @@ class PineconeAutoPlayOrderTests(unittest.TestCase):
         pinecone.fission_count = level - 1
         return pinecone
 
-    def _trace_engine(self, engine, events):
+    def _trace_engine(self, engine, events, live_copies):
         """记录"复制"与"打出"的先后顺序，用来断言逐张结算。"""
         original_copy = engine._atomic_copy_card_instance
         original_play = engine.play_card
@@ -118,6 +129,7 @@ class PineconeAutoPlayOrderTests(unittest.TestCase):
                     getattr(engine, "_last_created_card_instance_id", None)
                 )
                 events.append(("copy", getattr(created, "instance_id", None)))
+                live_copies.append(len(self._copy_cards(engine.players[player_id].hand)))
             return result
 
         def play_spy(*args, **kwargs):
@@ -133,17 +145,8 @@ class PineconeAutoPlayOrderTests(unittest.TestCase):
             with self.subTest(engine=engine_class.__name__):
                 engine = _prepare_engine(engine_class)
                 events = []
-                queue_depths = []
-                self._trace_engine(engine, events)
-                original_queue = engine._bio_queue_auto_play
-
-                def queue_spy(player_id, card, choice, no_cost=False, source="", _original=original_queue):
-                    _original(player_id, card, choice, no_cost=no_cost, source=source)
-                    queue_depths.append(
-                        len(engine.custom_vars.get("bio_auto_play_queue") or [])
-                    )
-
-                engine._bio_queue_auto_play = queue_spy
+                live_copies = []
+                self._trace_engine(engine, events, live_copies)
 
                 pinecone = self._fission_pinecone(10)
                 engine.players[0].hand = [pinecone]
@@ -153,7 +156,7 @@ class PineconeAutoPlayOrderTests(unittest.TestCase):
 
                 self.assertTrue(result.get("success"), result)
                 player = engine.players[0]
-                # 每次复制之后紧接着打出这张复制，队列同时最多留 1 张
+                # 待办请求可以排队，手牌里同时最多出现一张复制。
                 copy_events = [event for event in events if event[0] == "copy"]
                 self.assertEqual(10, len(copy_events))
                 for index, event in enumerate(events):
@@ -161,7 +164,7 @@ class PineconeAutoPlayOrderTests(unittest.TestCase):
                         continue
                     self.assertEqual("play", events[index + 1][0], events)
                     self.assertEqual(event[1], events[index + 1][1], events)
-                self.assertLessEqual(max(queue_depths), 1, queue_depths)
+                self.assertLessEqual(max(live_copies), 1, live_copies)
                 # 复制全部打出：没有一张留在手牌，也没有一张被爆牌弃掉
                 self.assertEqual([], self._copy_cards(player.hand))
                 self.assertEqual([], self._copy_cards(player.discard))

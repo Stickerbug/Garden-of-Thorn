@@ -49,6 +49,8 @@ RETIRED_SOLO_ENDPOINTS = (
 
 TRACKED = frozenset({
     'HANDOFF.md',
+    'mods/Arctic Cards Addition.gtnmod',
+    'tests/test_feedback_78_autoplay_queue.py', 'tests/test_feedback_78_queue_invariants.py',
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
     'docs/交接-卡专用原子重构.md', 'docs/引擎原子与数据步骤清单.md',
     'docs/交接-总览.md', 'docs/原子参数表.md', 'docs/原子收敛与扩展计划.md',

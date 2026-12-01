@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING, Optional
 
 from cards import CARD_DEFS, CardInstance
@@ -12,6 +13,9 @@ if TYPE_CHECKING:
 
 
 _AUTO_PLAY_QUEUE_KEY = 'bio_auto_play_queue'
+_COPY_OPTIONS = frozenset({
+    'fission_level', 'swift_value', 'unique_copy_penalty', 'hand_full', 'flags', 'setup_modifiers',
+})
 
 
 def _auto_play_waiting(engine: GameEngine) -> bool:
@@ -34,17 +38,73 @@ def _bio_queue_auto_play(self: GameEngine, player_id: int, card: CardInstance, c
         and self._find_card_by_instance_id(card.instance_id) is None
     ):
         ps.add_to_hand(card)
-    queue = self.custom_vars.setdefault(_AUTO_PLAY_QUEUE_KEY, [])
-    if not isinstance(queue, list):
-        queue = []
-        self.custom_vars[_AUTO_PLAY_QUEUE_KEY] = queue
-    queue.append({
+    _append_play(self, {
         'player_id': player_id,
         'instance_id': int(card.instance_id),
         'choice': dict(choice or {}),
         'no_cost': bool(no_cost),
         'source': str(source or ''),
     })
+
+
+def _append_play(engine: GameEngine, entry: dict) -> None:
+    queue = engine.custom_vars.setdefault(_AUTO_PLAY_QUEUE_KEY, [])
+    if not isinstance(queue, list):
+        queue = []
+        engine.custom_vars[_AUTO_PLAY_QUEUE_KEY] = queue
+    queue.append(entry)
+
+
+def queue_copy_play(
+    engine: GameEngine,
+    player_id: int,
+    card: CardInstance | None,
+    params: dict,
+    log: str | bool | None,
+) -> None:
+    """Prepare a copy of the played card, to be materialized on its own turn in the queue."""
+    if card is None or not engine._valid_player_id(player_id):
+        return
+    copy_options = params.get('copy')
+    if not isinstance(copy_options, dict):
+        raise ValueError('auto_play(mode="copy") requires an object in copy')
+
+    unknown = copy_options.keys() - _COPY_OPTIONS
+    if unknown:
+        raise ValueError(f'unsupported auto_play copy option: {", ".join(sorted(unknown))}')
+    options = dict(copy_options, source='pre_play_snapshot', target='self', zone='hand')
+    for key, default in (('fission_level', 1), ('swift_value', 0)):
+        if options.get(key) is not None:
+            options[key] = engine._eval_int(player_id, options[key], card, default)
+    snapshot = getattr(card, '_bio_pre_play_snapshot', None)
+    raw_choice = params.get('auto_choice')
+    _append_play(engine, {
+        'player_id': player_id,
+        'choice': dict(raw_choice) if isinstance(raw_choice, dict) else {},
+        'no_cost': bool(params.get('no_cost', False)),
+        'source': str(params.get('source_name') or 'auto_play_card'),
+        'copy': {
+            'snapshot': deepcopy(snapshot) if isinstance(snapshot, dict) else card.to_dict(),
+            'options': deepcopy(options),
+            'log': log,
+        },
+    })
+    engine._bio_drain_auto_play_queue()
+
+
+def _materialize_copy(engine: GameEngine, player_id: int, request: dict) -> int | None:
+    snapshot = request['snapshot']
+    source = CardInstance.from_dict(snapshot)
+    source._bio_pre_play_snapshot = snapshot
+    context = {}
+    engine._consume_action_work(2)
+    engine._atomic_copy_card_instance(player_id, source, request['options'], False, None, context)
+    instance_id = context.get('last_created_card_instance_id')
+    if instance_id is not None and request['log']:
+        name = engine.pn(player_id)
+        engine.log_msg(engine._format_step_log(request['log'], target=name, source=name))
+    return instance_id
+
 
 def _bio_drain_auto_play_queue(self: GameEngine) -> None:
     if getattr(self, '_bio_draining_auto_play', False):
@@ -65,7 +125,10 @@ def _bio_drain_auto_play_queue(self: GameEngine) -> None:
             player_id = int(entry.get('player_id', -1))
             if not self._valid_player_id(player_id) or self.players[player_id].health <= 0:
                 continue
-            card = self.players[player_id].find_hand_card(entry.get('instance_id'))
+            instance_id = entry.get('instance_id')
+            if 'copy' in entry:
+                instance_id = _materialize_copy(self, player_id, entry['copy'])
+            card = self.players[player_id].find_hand_card(instance_id)
             if card is None:
                 continue
             previous_auto_actor = getattr(self, '_allow_out_of_turn_auto_play_for', None)

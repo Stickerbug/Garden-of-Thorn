@@ -79,6 +79,7 @@ from gtn.rules.queued_auto_play import (
     _bio_after_card_used as _queue_equipment_follow_up_plays,
     _bio_drain_auto_play_queue as _drain_follow_up_plays,
     _bio_queue_auto_play as _enqueue_follow_up_play,
+    queue_copy_play as _queue_copy_play,
 )
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.game_engine_state import (
@@ -10219,8 +10220,8 @@ class GameEngine(reality_events.RealityEngineMixin):
 
         统一参数 ``mode``：``card``（缺省，自动打出 ``card`` 指向的那张牌并替它
         回答选择窗口）、``zone_top``（自动打出 ``zone`` 顶牌，Kitty 类）、
-        ``queue``（登记"拥有者回合开始时自动打出"的队列条目）。三段实现体与
-        合并前逐字一致。
+        ``queue``（登记"拥有者回合开始时自动打出"的队列条目）。
+        ``copy`` 从当前牌的出牌前快照复制，等轮到该项时才生成并打出。
         """
 
         mode = str(params.get('mode') or '').strip().lower()
@@ -10238,6 +10239,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                 mode = 'card'
         if mode in ('card', 'play', 'now'):
             return self._auto_play_card_payload(player_id, card, forwarded, log, choice, context)
+        if mode == 'copy':
+            return _queue_copy_play(self, player_id, card, forwarded, log)
         if mode in ('zone_top', 'zone', 'top', 'zone_card'):
             return self._auto_play_zone_top_payload(player_id, card, forwarded, log, choice, context)
         if mode in ('queue', 'register', 'each_turn'):

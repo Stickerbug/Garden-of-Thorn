@@ -13,6 +13,7 @@ from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
+from test_feedback_78_autoplay_queue import settle_pinecone_waits
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,8 +68,7 @@ def _play(engine, engine_class, card, target_id):
     }
     if engine_class is GameEngine2v2:
         result = engine.play_card(0, card.instance_id, target_id, choice)
-        if isinstance(engine.pending_response, dict) and engine.pending_response.get('forced_wait'):
-            engine.resolve_forced_response()
+        settle_pinecone_waits(engine)
         return result
     return engine.play_card(0, card.instance_id, choice)
 
