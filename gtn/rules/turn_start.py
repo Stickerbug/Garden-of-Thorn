@@ -13,6 +13,18 @@ if TYPE_CHECKING:
     from gtn.rules.game_engine_state import PlayerState
 
 
+CORAL_SKIP_MESSAGE = '被魔法珊瑚影响，跳过本回合行动'
+
+
+def consume_coral_turn_skip(player: PlayerState) -> bool:
+    """Consume one Coral skip before the draw and recovery phases."""
+    remaining = int(player.custom_vars.get('ocean_action_skip_turns', 0) or 0)
+    if remaining <= 0:
+        return False
+    player.custom_vars['ocean_action_skip_turns'] = remaining - 1
+    return True
+
+
 def prepare_turn_start(engine: GameEngine, player_id: int, *, run_reality_hooks: bool) -> PlayerState:
     # Magic Tooth's damage cap and Magic Acceleration's play count reset on each own turn.
     try:

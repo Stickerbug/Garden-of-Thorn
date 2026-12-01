@@ -14,9 +14,9 @@ from gtn.rules.match_opening import (
 )
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
-    draw_turn_start_cards, prepare_turn_start, prepare_turn_start_draw, reset_equipment_uses,
-    resume_turn_start_draw, run_turn_start_equipment_events, settle_turn_start_after_draw,
-    settle_turn_start_resources, turn_start_draw_count,
+    CORAL_SKIP_MESSAGE, consume_coral_turn_skip, draw_turn_start_cards, prepare_turn_start,
+    prepare_turn_start_draw, reset_equipment_uses, resume_turn_start_draw, run_turn_start_equipment_events,
+    settle_turn_start_after_draw, settle_turn_start_resources, turn_start_draw_count,
 )
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
@@ -1376,23 +1376,22 @@ class GameEngine2v2(GameEngine):
         if early_owner_turn_start_equipment is None:
             return
         self._defer_turn_start_death_checks = True
-        forced_turn_skip = bool(getattr(ps, 'forced_skip_turn', 0))
-        ocean_action_skip = int(ps.custom_vars.get('ocean_action_skip_turns', 0) or 0)
-        turn_will_be_skipped = forced_turn_skip or ocean_action_skip > 0 or (bool(ps.skip_turn) and not self._is_status_immune(player_id))
-        turn_skip_reason = 'forced' if forced_turn_skip else ('ocean_action' if ocean_action_skip > 0 else ('stunned' if turn_will_be_skipped else ''))
-        if forced_turn_skip:
-            ps.forced_skip_turn = max(0, int(getattr(ps, 'forced_skip_turn', 0)) - 1)
-        if ocean_action_skip > 0:
-            ps.custom_vars['ocean_action_skip_turns'] = ocean_action_skip - 1
-        if not forced_turn_skip and ps.skip_turn > 0:
-            ps.skip_turn = max(0, int(ps.skip_turn) - 1)
-        skip_draw_recovery = turn_skip_reason == 'ocean_action'
+        skip_draw_recovery = consume_coral_turn_skip(ps)
+        if skip_draw_recovery:
+            turn_skip_reason = 'ocean_action'
+        elif forced_skip := getattr(ps, 'forced_skip_turn', 0):
+            turn_skip_reason = 'forced'
+            ps.forced_skip_turn = max(0, int(forced_skip) - 1)
+        else:
+            turn_skip_reason = 'stunned' if ps.skip_turn and not self._is_status_immune(player_id) else ''
+            if ps.skip_turn > 0:
+                ps.skip_turn = max(0, int(ps.skip_turn) - 1)
         if self.round_num > 1 and not skip_draw_recovery:
             sluggish_reduction = ps.sluggish if not self._is_status_immune(player_id) else 0
             draw_count = turn_start_draw_count(self, player_id, sluggish_reduction)
             if self._queue_foresight_replace_choice(player_id, draw_count, 'turn_start_2v2'):
                 self._pending_turn_start_2v2_state = {
-                    'turn_will_be_skipped': turn_will_be_skipped,
+                    'turn_will_be_skipped': bool(turn_skip_reason),
                     'turn_skip_reason': turn_skip_reason,
                     'early_owner_turn_start_equipment': set(early_owner_turn_start_equipment),
                 }
@@ -1485,7 +1484,9 @@ class GameEngine2v2(GameEngine):
                 self._on_player_death(player_id)
             self._check_game_over()
         if turn_skip_reason:
-            if turn_skip_reason == 'stunned':
+            if turn_skip_reason == 'ocean_action':
+                self.log_msg(f"{self.pn(player_id)}{CORAL_SKIP_MESSAGE}")
+            elif turn_skip_reason == 'stunned':
                 self.log_msg(f"{self.pn(player_id)}被眩晕，跳过本回合！")
             else:
                 self.log_msg(f"{self.pn(player_id)}被跳过本回合")

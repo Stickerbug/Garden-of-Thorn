@@ -102,9 +102,9 @@ from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules import stat_events
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
-    draw_turn_start_cards, finish_duel_turn_start, prepare_turn_start, prepare_turn_start_draw,
-    resume_turn_start_draw, run_turn_start_equipment_events, settle_turn_start_after_draw,
-    turn_start_draw_count,
+    CORAL_SKIP_MESSAGE, consume_coral_turn_skip, draw_turn_start_cards, finish_duel_turn_start,
+    prepare_turn_start, prepare_turn_start_draw, resume_turn_start_draw, run_turn_start_equipment_events,
+    settle_turn_start_after_draw, turn_start_draw_count,
 )
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
@@ -4912,7 +4912,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if getattr(self, '_skip_current_turn_after_start', False):
             self._skip_current_turn_after_start = False
             self._clear_honey_control_state(player_id, include_pending=True)
-            self.log_msg(f"{self.pn(player_id)}被魔法珊瑚影响，跳过本回合行动")
+            self.log_msg(f"{self.pn(player_id)}{CORAL_SKIP_MESSAGE}")
             self._end_player_turn(player_id)
             return
         if ps.forced_skip_turn > 0:
@@ -16704,10 +16704,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         early_equipment = prepare_turn_start_draw(self, player_id, ps, stop_after_turn_hook=False)
         if early_equipment is None:
             return
-        ocean_action_skip = int(ps.custom_vars.get('ocean_action_skip_turns', 0) or 0)
-        skip_draw_recovery = ocean_action_skip > 0
+        skip_draw_recovery = consume_coral_turn_skip(ps)
         if skip_draw_recovery:
-            ps.custom_vars['ocean_action_skip_turns'] = ocean_action_skip - 1
             self._skip_current_turn_after_start = True
         self._defer_turn_start_death_checks = True
         if self.round_num > 1 and not skip_draw_recovery:
@@ -16799,7 +16797,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if getattr(self, '_skip_current_turn_after_start', False):
             self._skip_current_turn_after_start = False
             self._clear_honey_control_state(player_id, include_pending=True)
-            self.log_msg(f"{self.pn(player_id)}被魔法珊瑚影响，跳过本回合行动")
+            self.log_msg(f"{self.pn(player_id)}{CORAL_SKIP_MESSAGE}")
             self._end_player_turn(player_id)
             return
         if ps.forced_skip_turn > 0:

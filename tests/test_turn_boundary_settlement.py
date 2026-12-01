@@ -80,6 +80,35 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                 self.assertEqual(engine.timed_effects, [])
                 self.assertEqual(len(player.deck), 1)
 
+    def test_coral_skip_preserves_other_skip_effects(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            for forced_skip in (0, 1):
+                with self.subTest(engine=engine_type.__name__, forced_skip=forced_skip):
+                    engine = engine_type()
+                    engine.round_num = 2
+                    engine.first_player = 0
+                    player = engine.players[0]
+                    player.health = 100
+                    player.elixir = 3
+                    player.fire = 2
+                    player.skip_turn = 1
+                    player.forced_skip_turn = forced_skip
+                    player.foresight = 1
+                    player.custom_vars['ocean_action_skip_turns'] = 1
+                    player.hand = [CardInstance('Basic')]
+                    player.deck = [CardInstance('Bone') for _ in range(4)]
+
+                    engine._start_player_turn(0)
+
+                    self.assertIsNone(engine.pending_choice)
+                    self.assertNotEqual(engine.current_player, 0)
+                    self.assertEqual((len(player.hand), len(player.deck), player.elixir), (1, 4, 3))
+                    self.assertEqual(player.health, 98)
+                    self.assertEqual(player.custom_vars['ocean_action_skip_turns'], 0)
+                    self.assertEqual((player.forced_skip_turn, player.skip_turn), (forced_skip, 1))
+                    self.assertEqual(player.foresight, 1)
+                    self.assertTrue(any('被魔法珊瑚影响，跳过本回合行动' in msg for msg in engine.log))
+
     def test_shared_end_turn_rules_in_duel_and_team(self):
         for engine_type in (GameEngine, GameEngine2v2):
             with self.subTest(engine=engine_type.__name__):
