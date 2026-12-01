@@ -37,6 +37,11 @@ class PregameDisconnectTimeoutTests(unittest.TestCase):
         return room
 
     def test_setup_timeout_finishes_draft_before_killing_player(self):
+        for first_player in (0, 2):
+            with self.subTest(first_player=first_player):
+                self._check_setup_timeout(first_player)
+
+    def _check_setup_timeout(self, first_player):
         room = self._partial_2v2_room()
         engine = room.engine
 
@@ -53,23 +58,27 @@ class PregameDisconnectTimeoutTests(unittest.TestCase):
         self.assertTrue(engine.player_ready[0])
         self.assertIn(0, room.disconnect_timeout_defeated)
 
-        with (
-            mock.patch.object(gtn, 'record_room_replay_keyframe'),
-            mock.patch.object(gtn, '_broadcast_game_state_now'),
-            mock.patch.object(gtn, 'emit_initial_pending_interaction'),
-            mock.patch.object(gtn, 'broadcast_lobby'),
-            mock.patch.object(gtn, 'admin_event'),
-        ):
-            gtn.start_game(room)
+        self._start_game(room, first_player)
 
         self.assertTrue(engine._game_start_applied)
-        # 新开局规则：开局先进入调度阶段，全员提交后才是 action。
+        self.assertEqual(engine.first_player, first_player)
         self.assertEqual(engine.phase, 'mulligan')
-        for pid in range(len(engine.players)):
-            self.assertTrue(engine.submit_mulligan(pid, [])['success'])
-        self.assertEqual(engine.phase, 'action')
-        self.assertFalse(engine.game_over)
+        self.assertEqual(engine.mulligan_picks, [[], None, None, None])
+        self.assertEqual(engine.round_num, 0)
         self.assertEqual(engine.players[0].health, 0)
+        self.assertIsNotNone(room._mulligan_deadline)
+
+        swap = engine.players[1].hand[0]
+        for pid in (1, 2, 3):
+            self.assertEqual(engine.phase, 'mulligan')
+            picked = [swap.instance_id] if pid == 1 else []
+            self.assertTrue(engine.submit_mulligan(pid, picked)['success'])
+        self.assertEqual(engine.phase, 'action')
+        self.assertEqual(engine.round_num, 1)
+        expected_turn_player = engine.turn_order[1] if first_player == 0 else first_player
+        self.assertEqual(engine.current_player, expected_turn_player)
+        self.assertFalse(engine.game_over)
+        self.assertIn(swap, engine.players[1].deck)
         self.assertTrue(all(engine.players[i].health > 0 for i in range(1, 4)))
         for player in engine.players:
             card_total = sum(len(zone) for zone in (
@@ -80,6 +89,43 @@ class PregameDisconnectTimeoutTests(unittest.TestCase):
                 player.equipment,
             ))
             self.assertGreater(card_total, 0)
+
+    @staticmethod
+    def _start_game(room, first_player):
+        with (
+            mock.patch.object(room.engine, '_effective_first_pressure_players', return_value={first_player}),
+            mock.patch.object(gtn, 'record_room_replay_keyframe'),
+            mock.patch.object(gtn, '_broadcast_game_state_now'),
+            mock.patch.object(gtn, 'emit_initial_pending_interaction'),
+            mock.patch.object(gtn, 'broadcast_lobby'),
+            mock.patch.object(gtn, 'admin_event'),
+        ):
+            gtn.start_game(room)
+
+    def test_mulligan_timeout_finishes_after_survivors_submit(self):
+        room = self._partial_2v2_room()
+        engine = room.engine
+        self._draft_first_options(engine, 0, engine.draft_target_count(0))
+        if engine.needs_sub_choice(0):
+            engine.opening_event_sub_choices[0] = gtn._default_event_sub_choice(engine, 0)
+        engine.player_ready[0] = True
+        self._start_game(room, first_player=0)
+
+        for pid in (1, 2, 3):
+            self.assertTrue(engine.submit_mulligan(pid, [])['success'])
+        self.assertEqual(engine.phase, 'mulligan')
+        self.assertIsNone(engine.mulligan_picks[0])
+        room._mulligan_pause_last_tick = 100.0
+        with mock.patch.object(gtn, 'record_room_replay_keyframe') as keyframe:
+            self.assertFalse(gtn._mark_disconnect_timeout_loss(room, 0, 'r18183-p0'))
+        keyframe.assert_called_once_with(room, 'mulligan_done')
+        self.assertEqual(engine.mulligan_picks[0], [])
+        self.assertEqual(engine.phase, 'action')
+        self.assertEqual(engine.round_num, 1)
+        self.assertEqual(engine.current_player, engine.turn_order[1])
+        self.assertEqual(engine.players[0].health, 0)
+        self.assertIsNone(room._mulligan_deadline)
+        self.assertFalse(hasattr(room, '_mulligan_pause_last_tick'))
 
     def test_direct_setup_death_cannot_advance_an_unstarted_engine(self):
         room = self._partial_2v2_room()

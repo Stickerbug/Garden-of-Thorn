@@ -131,6 +131,7 @@ TRACKED = frozenset({
     'app.py', 'cards.py', 'db.py', 'game_engine.py', 'game_engine_2v2.py', 'mod_spec_v2.py',
     'tests/test_first_bloom_sewage.py',
     'tests/test_match_context_isolation.py',
+    'tests/test_pregame_disconnect_timeout.py',
     'tests/test_leisure_sessions.py', 'tests/test_leisure_ticket_resume_371.py',
     'tests/test_rank_card_pricing.py', 'tests/test_pvp_economy.py', 'tests/test_admin_console.py',
     'docs/ACCOUNT_INTEGRITY.md', 'docs/PVP_ECONOMY.md',
@@ -2757,7 +2758,7 @@ def batch40_runtime_contract(svc, tree: Path) -> dict:
     for name in (*card_functions, '_STORY_SHIELD_EFFECT_TYPES'):
         assert getattr(engine, name) is getattr(cards, name), name
     room_functions = own_functions(disconnect)
-    assert len(room_functions) == 15
+    assert len(room_functions) == 14
     for name in room_functions:
         assert getattr(svc, name) is getattr(disconnect, name), name
     responses = importlib.import_module('gtn.application.pending_response_projection')
@@ -2776,6 +2777,7 @@ def batch40_runtime_contract(svc, tree: Path) -> dict:
     bound_names = (
         '_resolve_pending_response_for_disconnect', '_resolve_pending_ally_request_for_disconnect',
         '_resolve_disconnect_blockers', '_apply_pregame_disconnect_timeout_deaths',
+        '_force_2v2_disconnect_death',
         '_disconnect_info_timeout', '_room_timed_out_disconnected_teams', '_room_disconnect_state_payload',
     )
     for name in bound_names:

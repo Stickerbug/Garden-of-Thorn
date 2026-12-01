@@ -3057,7 +3057,6 @@ from gtn.application.room_disconnect import (
     _counter_card_responder_id,
     _clear_engine_turn_card_tracking,
     _force_player_death_ignoring_saves,
-    _force_2v2_disconnect_death,
     _clear_room_pending_on_forfeit,
     _cancel_room_reconnect_timers,
     _room_team_for_player,
@@ -3081,6 +3080,7 @@ _room_disconnect = RoomDisconnect(
 _resolve_pending_response_for_disconnect = _room_disconnect._resolve_pending_response_for_disconnect
 _resolve_pending_ally_request_for_disconnect = _room_disconnect._resolve_pending_ally_request_for_disconnect
 _resolve_disconnect_blockers = _room_disconnect._resolve_disconnect_blockers
+_force_2v2_disconnect_death = _room_disconnect._force_2v2_disconnect_death
 _apply_pregame_disconnect_timeout_deaths = _room_disconnect._apply_pregame_disconnect_timeout_deaths
 _disconnect_info_timeout = _room_disconnect._disconnect_info_timeout
 _room_timed_out_disconnected_teams = _room_disconnect._room_timed_out_disconnected_teams

@@ -115,27 +115,6 @@ def _force_player_death_ignoring_saves(room, player_index, nickname='', reason='
     return was_alive
 
 
-def _force_2v2_disconnect_death(room, player_index, nickname, reason='断线超时'):
-    e = room.engine
-    if room.mode != '2v2' or player_index < 0 or player_index >= len(getattr(e, 'players', [])):
-        return False
-    if getattr(e, 'phase', None) in ('event_select', 'event_reveal', 'draft'):
-        # PlayerState.current_player has a default value before start_game().
-        # Advancing it here skips deck construction and creates an action-phase
-        # match in which every card zone is empty.
-        return False
-    was_alive = _force_player_death_ignoring_saves(room, player_index, nickname, reason, log=True)
-    if not getattr(e, 'game_over', False) and getattr(e, 'current_player', None) == player_index:
-        advance = getattr(e, '_advance_turn', None)
-        if callable(advance):
-            advance()
-        else:
-            e.phase = 'action'
-    elif not getattr(e, 'game_over', False) and getattr(e, 'phase', None) in ('response', 'choice'):
-        e.phase = 'action'
-    return was_alive
-
-
 def _clear_room_pending_on_forfeit(room):
     e = room.engine
     e.pending_response = None
@@ -372,27 +351,52 @@ class RoomDisconnect:
             changed = True
         if self._resolve_pending_response_for_disconnect(room, player_index):
             changed = True
+        return self._submit_disconnected_mulligan(room, player_index) or changed
+
+    def _submit_disconnected_mulligan(self, room, player_index):
         engine = getattr(room, 'engine', None)
-        if (
-            engine is not None
-            and getattr(engine, 'phase', None) == 'mulligan'
-            and callable(getattr(engine, 'submit_mulligan', None))
-        ):
-            # 调度阶段断线：视为不调度，别让整局卡在等待提交。
-            picks = getattr(engine, 'mulligan_picks', None) or []
-            try:
-                idx = int(player_index)
-            except (TypeError, ValueError):
-                idx = -1
-            if 0 <= idx < len(picks) and picks[idx] is None:
-                result = engine.submit_mulligan(idx, [])
-                if isinstance(result, dict) and result.get('success'):
-                    if result.get('resolved'):
-                        room._mulligan_deadline = None
-                        self.get_clear_mulligan_pause()(room)
-                        self.get_record_replay_keyframe()(room, 'mulligan_done')
-                    changed = True
-        return changed
+        submit = getattr(engine, 'submit_mulligan', None)
+        if getattr(engine, 'phase', None) != 'mulligan' or not callable(submit):
+            return False
+        try:
+            idx = int(player_index)
+        except (TypeError, ValueError):
+            return False
+        picks = getattr(engine, 'mulligan_picks', None) or []
+        if not 0 <= idx < len(picks) or picks[idx] is not None:
+            return False
+        result = submit(idx, [])
+        if not isinstance(result, dict) or not result.get('success'):
+            return False
+        if result.get('resolved'):
+            room._mulligan_deadline = None
+            self.get_clear_mulligan_pause()(room)
+            self.get_record_replay_keyframe()(room, 'mulligan_done')
+        return True
+
+    def _force_2v2_disconnect_death(self, room, player_index, nickname, reason='断线超时'):
+        engine = room.engine
+        if room.mode != '2v2' or not 0 <= player_index < len(getattr(engine, 'players', [])):
+            return False
+        phase = getattr(engine, 'phase', None)
+        if phase in ('event_select', 'event_reveal', 'draft'):
+            # The opening decks and hands must exist before settling a defeat.
+            return False
+        was_alive = _force_player_death_ignoring_saves(room, player_index, nickname, reason, log=True)
+        if getattr(engine, 'game_over', False):
+            return was_alive
+        if phase == 'mulligan':
+            # The first seat has been chosen, but the first turn has not started.
+            self._submit_disconnected_mulligan(room, player_index)
+        elif getattr(engine, 'current_player', None) == player_index:
+            advance = getattr(engine, '_advance_turn', None)
+            if callable(advance):
+                advance()
+            else:
+                engine.phase = 'action'
+        elif getattr(engine, 'phase', None) in ('response', 'choice'):
+            engine.phase = 'action'
+        return was_alive
 
     def _apply_pregame_disconnect_timeout_deaths(self, room):
         """Apply setup-time 2v2 forfeits after decks and opening hands exist."""
@@ -406,7 +410,7 @@ class RoomDisconnect:
                 continue
             sid = room.player_sids[player_index] if 0 <= player_index < len(room.player_sids) else None
             nickname = self.get_player_nickname()(room, sid, f'P{player_index + 1}') if sid is not None else f'P{player_index + 1}'
-            _force_2v2_disconnect_death(room, player_index, nickname, '断线超时')
+            self._force_2v2_disconnect_death(room, player_index, nickname)
 
     def _disconnect_info_timeout(self, dc_info):
         try:
