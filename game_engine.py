@@ -1477,51 +1477,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 source=self.pn(player_id),
             ))
 
-    def _resolve_reality_draw_choice(self, player_id: int, pending: dict, choice: dict) -> dict:
-        from cards import CARD_DEFS
-        ps = self.players[player_id]
-        cards_list = pending.get('cards') or []
-        cancelled = choice is None or (isinstance(choice, dict) and bool(choice.get('cancelled')))
-        if cancelled:
-            # 取消=放弃本次三选一（不抽牌），但仍须完成能量回复等回合开始结算。
-            self.pending_choice = None
-            self._resume_turn_start_after_reality_draw(player_id)
-            return {'success': True, 'cancelled': True}
-        seq = str(choice.get('reality_seq') or (pending.get('cards') or [{}])[0].get('instance_id', ''))
-        # 刷新：消耗一次重抽机会，重掷当前窗口选项，剩余选牌次数保持不变。
-        if isinstance(choice, dict) and choice.get('reroll'):
-            charges = max(0, int(ps.custom_vars.get('reality_redraw_charges', 0) or 0))
-            if charges <= 0:
-                return {'success': False, 'error': '没有重抽机会'}
-            ps.custom_vars['reality_redraw_charges'] = charges - 1
-            remaining = max(1, int(pending.get('remaining') or len(cards_list) or 1))
-            fresh = self.reality_turn_start_draw_choices(player_id, remaining)
-            if fresh:
-                fresh['operation_id'] = pending.get('operation_id')
-                fresh['player_id'] = player_id
-                self.pending_choice = fresh
-                return {'success': True, 'needs_choice': True, 'choice_type': 'reality_draw'}
-            return {'success': True}
-        def_id = str(choice.get('def_id') or '')
-        options = list((pending.get('choice_params') or {}).get('options') or [])
-        if def_id not in CARD_DEFS or def_id not in options:
-            return {'success': False, 'error': '无效选择'}
-        self.pending_choice = None
-        # 修复2026-10-25：一次结算只发所选的一张牌（原实现循环按窗口数连发）。
-        self.resolve_reality_draw_choice(player_id, def_id, 0)
-        remaining = int(pending.get('remaining') or 0) - 1
-        if remaining > 0:
-            nxt = self.reality_turn_start_draw_choices(player_id, remaining)
-            if nxt:
-                nxt['operation_id'] = pending.get('operation_id')
-                nxt['player_id'] = player_id
-                nxt['remaining'] = remaining
-                self.pending_choice = nxt
-                return {'success': True, 'needs_choice': True, 'choice_type': 'reality_draw'}
-        self.log_msg(f"{self.pn(player_id)}完成了操纵现实三选一")
-        self._resume_turn_start_after_reality_draw(player_id)
-        return {'success': True}
-
     def _resume_turn_start_after_reality_draw(self, player_id: int):
         """发现选牌结束后，从抽牌后续节点继续，不能跳过回复和回合开始效果。"""
         if not settle_turn_start_after_draw(self, player_id, equipment_events=True):
@@ -16688,14 +16643,11 @@ class GameEngine(reality_events.RealityEngineMixin):
             sluggish_reduction = ps.sluggish if not self._is_status_immune(player_id) else 0
             draw_count = turn_start_draw_count(self, player_id, sluggish_reduction)
             # 事件7 抽牌改为三选一窗口。
-            if self.reality_replaces_turn_draw():
-                pending = self.reality_turn_start_draw_choices(player_id, draw_count)
-                if pending:
-                    pending['operation_id'] = f'reality-draw:{player_id}:{self.round_num}'
-                    pending['player_id'] = player_id
-                    self.pending_choice = pending
-                    self._pending_turn_start_early_owner_equipment = set(early_equipment)
-                    return
+            if self.reality_replaces_turn_draw() and self._queue_reality_draw_choice(
+                player_id, draw_count, f'reality-draw:{player_id}:{self.round_num}',
+            ):
+                self._pending_turn_start_early_owner_equipment = set(early_equipment)
+                return
             if self._queue_foresight_replace_choice(player_id, draw_count, 'turn_start_after_foresight'):
                 self._pending_turn_start_early_owner_equipment = set(early_equipment)
                 return

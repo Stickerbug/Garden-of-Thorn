@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Set
+from typing import Dict, Optional, Set
+
+from gtn.rules.draft_options import weighted_unique_sample
 
 REALITY_EVENTS: Dict[int, Dict[str, object]] = {
     1: {'name': '攻守之势异也', 'desc': '攻击牌选择量-1，技能牌选择量+1'},
@@ -245,33 +247,29 @@ class RealityEngineMixin:
         }
 
     def _reality_draw_option(self, player_id: int, seq: int) -> Optional[dict]:
-        import random as _random
         from cards import CARD_DEFS, DRAFT_RATIO
+
         ratio = reality_adjusted_draft_ratio(
             DRAFT_RATIO, set(getattr(self, 'reality_events', set()) or set()),
         )
         allowed = getattr(self, 'allowed_card_ids', None)
-        allowed_ids = set(CARD_DEFS) if allowed is None else set(allowed)
-        weights = {
-            card_id: float(getattr(card_def, 'draft_weight', 1.0) or 1.0) * ratio.get(
-                str(getattr(card_def, 'card_type', '') or ''), 0,
-            ) * (2.0 if self.reality_active(11) and int(getattr(card_def, 'cost_m', 0) or 0) > 0 else 1.0)
-            for card_id, card_def in CARD_DEFS.items()
-            if card_id in allowed_ids
-            and int(getattr(card_def, 'count', 0) or 0) > 0
-            and ratio.get(str(getattr(card_def, 'card_type', '') or ''), 0) > 0
-        }
-        weights = {card_id: weight for card_id, weight in weights.items() if weight > 0}
-        if not weights:
-            return None
-        ids = list(weights.keys())
-        # 按权重无放回抽取3个（与选牌 weighted_unique_sample 同思路）。
-        picks: List[str] = []
-        pool = list(ids)
-        while pool and len(picks) < 3:
-            choice = _random.choices(pool, weights=[weights[cid] for cid in pool], k=1)[0]
-            picks.append(choice)
-            pool.remove(choice)
+        allowed_ids = None if allowed is None else set(allowed)
+        boost_magic = self.reality_active(11)
+        entries = []
+        for card_id, card_def in CARD_DEFS.items():
+            if allowed_ids is not None and card_id not in allowed_ids:
+                continue
+            if int(getattr(card_def, 'count', 0) or 0) <= 0:
+                continue
+            type_weight = ratio.get(str(getattr(card_def, 'card_type', '') or ''), 0)
+            if type_weight <= 0:
+                continue
+            weight = float(getattr(card_def, 'draft_weight', 1.0) or 1.0) * type_weight
+            if boost_magic and int(getattr(card_def, 'cost_m', 0) or 0) > 0:
+                weight *= 2.0
+            if weight > 0:
+                entries.append((card_id, weight))
+        picks = weighted_unique_sample(entries, 3)
         if not picks:
             return None
         return {
@@ -279,6 +277,47 @@ class RealityEngineMixin:
             'def_id': picks[0],
             'options': picks,
         }
+
+    def _queue_reality_draw_choice(self, player_id: int, count: int, operation_id: Optional[str]) -> bool:
+        pending = self.reality_turn_start_draw_choices(player_id, count)
+        if not pending:
+            return False
+        pending['operation_id'] = operation_id
+        pending['player_id'] = player_id
+        self.pending_choice = pending
+        return True
+
+    def _resolve_reality_draw_choice(self, player_id: int, pending: dict, choice: Optional[dict]) -> dict:
+        from cards import CARD_DEFS
+
+        if choice is None or (isinstance(choice, dict) and choice.get('cancelled')):
+            self.pending_choice = None
+            self._resume_turn_start_after_reality_draw(player_id)
+            return {'success': True, 'cancelled': True}
+
+        reroll = isinstance(choice, dict) and choice.get('reroll')
+        if reroll:
+            player = self.players[player_id]
+            charges = max(0, int(player.custom_vars.get('reality_redraw_charges', 0) or 0))
+            if charges <= 0:
+                return {'success': False, 'error': '没有重抽机会'}
+            player.custom_vars['reality_redraw_charges'] = charges - 1
+            remaining = max(1, int(pending.get('remaining') or len(pending.get('cards') or []) or 1))
+        else:
+            def_id = str(choice.get('def_id') or '')
+            options = list((pending.get('choice_params') or {}).get('options') or [])
+            if def_id not in CARD_DEFS or def_id not in options:
+                return {'success': False, 'error': '无效选择'}
+            self.pending_choice = None
+            self.resolve_reality_draw_choice(player_id, def_id, 0)
+            remaining = int(pending.get('remaining') or 0) - 1
+
+        if remaining > 0 and self._queue_reality_draw_choice(player_id, remaining, pending.get('operation_id')):
+            return {'success': True, 'needs_choice': True, 'choice_type': 'reality_draw'}
+        if not reroll:
+            self.log_msg(f"{self.pn(player_id)}完成了操纵现实三选一")
+            self._resume_turn_start_after_reality_draw(player_id)
+        return {'success': True}
 
     def resolve_reality_draw_choice(self, player_id: int, choice_def_id: str, seq: int):
         """三选一确认：所选卡直接入手（不经过牌库）。"""

@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import random
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     from cards import CardInstance
 
 
-def _weighted_unique_sample(
-    entries: Iterable[tuple[CardInstance, float]], count: int,
-) -> list[CardInstance]:
+_Choice = TypeVar('_Choice')
+
+
+def weighted_unique_sample(entries: Iterable[tuple[_Choice, float]], count: int) -> list[_Choice]:
+    """Draw distinct entries without changing their relative order in the pool."""
     remaining = []
     weights = []
     for card, weight in entries:
@@ -45,16 +47,16 @@ def generate_draft_options(
         weighted[card.def_id] = (first, total + weight)
 
     # Keep the full first draw for its fallback ordering and RNG consumption.
-    unique_cards = _weighted_unique_sample(weighted.values(), len(weighted))
+    unique_cards = weighted_unique_sample(weighted.values(), len(weighted))
     exclude = set(exclude_def_ids) if exclude_def_ids else set()
     available = [card for card in unique_cards if card.def_id not in exclude]
     if len(available) >= count:
         preferred = (entry for def_id, entry in weighted.items() if def_id not in exclude)
-        return _weighted_unique_sample(preferred, count)
+        return weighted_unique_sample(preferred, count)
     if not available:
-        return _weighted_unique_sample(weighted.values(), count)
+        return weighted_unique_sample(weighted.values(), count)
     fallback = (entry for def_id, entry in weighted.items() if def_id in exclude)
-    return available + _weighted_unique_sample(fallback, count - len(available))
+    return available + weighted_unique_sample(fallback, count - len(available))
 
 
 def ensure_first_bloom_draft_includes_sewage(
