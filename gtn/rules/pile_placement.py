@@ -6,17 +6,20 @@ from collections.abc import Callable
 from cards import CardInstance
 
 
-def _load_native_deck_reorder():
+def _load_native_pile_rules():
     if os.getenv('GTN_RUST_RULES') != '1':
-        return None
-    from _gtn_rules import ABI_VERSION, reorder_deck_indices
+        return None, None
+    from _gtn_rules import ABI_VERSION, place_pile_cards, reorder_deck_indices
 
-    if type(ABI_VERSION) is not int or ABI_VERSION != 1 or not callable(reorder_deck_indices):
+    if (
+        type(ABI_VERSION) is not int or ABI_VERSION != 2
+        or not callable(reorder_deck_indices) or not callable(place_pile_cards)
+    ):
         raise RuntimeError('Unsupported GTN Rust rules ABI')
-    return reorder_deck_indices
+    return reorder_deck_indices, place_pile_cards
 
 
-_native_deck_reorder = _load_native_deck_reorder()
+_native_deck_reorder, _native_place_cards = _load_native_pile_rules()
 
 
 def reorder_deck(pile: list[CardInstance], requested_ids: list[int]) -> list[CardInstance]:
@@ -69,9 +72,14 @@ def place_cards_in_pile(
     if position == 'random':
         for card in cards:
             place_card_in_pile(pile, card, position, randint=randint)
-    elif position == 'bottom':
+        return
+
+    bottom = position == 'bottom'
+    if not bottom and position == 'random_top':
+        shuffle(cards)
+    if _native_place_cards is not None and type(pile) is list and type(cards) is list:
+        pile[:] = _native_place_cards(pile, cards, bottom)
+    elif bottom:
         pile.extend(cards)
     else:
-        if position == 'random_top':
-            shuffle(cards)
         pile[0:0] = cards
