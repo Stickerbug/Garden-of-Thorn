@@ -7,7 +7,18 @@ from typing import TYPE_CHECKING
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
 
 if TYPE_CHECKING:
+    from cards import CardInstance
     from game_engine import GameEngine
+
+
+_TURN_END_EXILE_FLAGS = frozenset(('ethereal', 'void', 'nothingness'))
+
+
+def _has_turn_end_exile_flag(card: CardInstance) -> bool:
+    flags = card.flags
+    if not flags:
+        return False
+    return bool(_TURN_END_EXILE_FLAGS & set(flags))
 
 
 def run_hand_owner_turn_end_events(engine: GameEngine, player_id: int) -> None:
@@ -90,10 +101,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     player.m_gained_this_turn = False
 
     engine._return_cogwheel_cards_now(player_id)
-    void_cards = [
-        card for card in player.hand
-        if {'ethereal', 'void', 'nothingness'} & set(card.flags or ())
-    ]
+    void_cards = [card for card in player.hand if _has_turn_end_exile_flag(card)]
     for card in void_cards:
         player.hand.remove(card)
         engine._void_exile_card(player_id, card)
