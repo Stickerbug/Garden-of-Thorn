@@ -22642,12 +22642,13 @@ function getReplayPerspectives(snapshot) {
     return Array.isArray(snapshot && snapshot.perspectives) ? snapshot.perspectives.filter(p => p && typeof p === 'object') : [];
 }
 
-function collectReplayPlayers(snapshot) {
+function collectReplayPlayers(snapshot, includeState = true) {
+    const copyState = player => includeState ? cloneReplayJson(player) : null;
     const perspectives = getReplayPerspectives(snapshot);
     const firstSpectate = perspectives.find(p => Array.isArray(p.spectate_players) && p.spectate_players.length);
     if (firstSpectate) {
         return firstSpectate.spectate_players.map((p, i) => ({
-            ...(cloneReplayJson(p) || {}),
+            ...(copyState(p) || {}),
             player_id: normalizePlayerId(p && p.player_id) ?? i,
             name: (p && p.name) || (snapshot.player_names || [])[i] || `P${i + 1}`,
         }));
@@ -22657,17 +22658,17 @@ function collectReplayPlayers(snapshot) {
         const player = perspective.you || perspective.self || null;
         if (player && typeof player === 'object') {
             players[i] = {
-                ...(cloneReplayJson(player) || {}),
+                ...(copyState(player) || {}),
                 player_id: normalizePlayerId(player.player_id) ?? i,
                 name: player.name || perspective.your_name || (snapshot.player_names || [])[i] || `P${i + 1}`,
             };
         }
     });
     if (!players.length && snapshot.you && snapshot.opponent) {
-        players[0] = { ...(cloneReplayJson(snapshot.you) || {}), player_id: 0, name: snapshot.your_name || snapshot.you.name || 'P1' };
-        players[1] = { ...(cloneReplayJson(snapshot.opponent) || {}), player_id: 1, name: snapshot.opponent_name || snapshot.opponent.name || 'P2' };
-        if (snapshot.teammate) players[1] = { ...(cloneReplayJson(snapshot.teammate) || {}), player_id: 1, name: snapshot.teammate_name || snapshot.teammate.name || 'P2' };
-        if (snapshot.opponent2) players[3] = { ...(cloneReplayJson(snapshot.opponent2) || {}), player_id: 3, name: (snapshot.opponent_names || [])[1] || snapshot.opponent2.name || 'P4' };
+        players[0] = { ...(copyState(snapshot.you) || {}), player_id: 0, name: snapshot.your_name || snapshot.you.name || 'P1' };
+        players[1] = { ...(copyState(snapshot.opponent) || {}), player_id: 1, name: snapshot.opponent_name || snapshot.opponent.name || 'P2' };
+        if (snapshot.teammate) players[1] = { ...(copyState(snapshot.teammate) || {}), player_id: 1, name: snapshot.teammate_name || snapshot.teammate.name || 'P2' };
+        if (snapshot.opponent2) players[3] = { ...(copyState(snapshot.opponent2) || {}), player_id: 3, name: (snapshot.opponent_names || [])[1] || snapshot.opponent2.name || 'P4' };
     }
     const names = Array.isArray(snapshot.player_names) ? snapshot.player_names : [];
     return players.filter(Boolean).map((p, i) => ({
@@ -22747,14 +22748,11 @@ function buildReplaySpectateState(frame, perspective = accountReplayPerspective)
     const count = players.length || perspectives.length || 2;
     let safePerspective = Number.isFinite(Number(perspective)) ? Number(perspective) : 0;
     safePerspective = Math.max(0, Math.min(Math.max(0, count - 1), safePerspective));
-    let base = {};
-    if (perspectives[safePerspective]) {
-        base = cloneReplayJson(perspectives[safePerspective]) || {};
-    } else if (perspectives[0]) {
-        base = cloneReplayJson(perspectives[0]) || {};
-    } else {
-        base = cloneReplayJson(snapshot) || {};
-    }
+    const source = perspectives[safePerspective] || perspectives[0] || snapshot;
+    // Keep the key order while skipping the player snapshots replaced below.
+    const base = cloneReplayJson(
+        Array.isArray(source.spectate_players) ? { ...source, spectate_players: null } : source,
+    ) || {};
     const mode = snapshot.mode || base.mode || (players.length >= 4 ? '2v2' : '1v1');
     const playerNames = players.map((p, i) => p.name || (snapshot.player_names || [])[i] || `P${i + 1}`);
     base.mode = mode;
@@ -23147,7 +23145,7 @@ function renderReplayViewModeButtons(container) {
 
 function renderReplayPerspectiveButtons(container, snapshot) {
     if (!container) return;
-    const players = collectReplayPlayers(snapshot);
+    const players = collectReplayPlayers(snapshot, false);
     if (players.length <= 1) {
         container.innerHTML = '';
         return;
@@ -23478,7 +23476,7 @@ async function stepAccountReplay(delta) {
 function switchAccountReplayPerspective() {
     if (!accountReplayTimeline.length) return;
     const frame = accountReplayTimeline[accountReplayFrameIndex] || null;
-    const players = collectReplayPlayers(getReplaySnapshot(frame));
+    const players = collectReplayPlayers(getReplaySnapshot(frame), false);
     const count = Math.max(1, players.length);
     accountReplayPerspective = (Number(accountReplayPerspective || 0) + 1) % count;
     spectatePerspective = accountReplayPerspective;
@@ -26783,7 +26781,7 @@ async function loadReplayForVideoExport(payload, options = {}) {
         frame_count: timeline.length,
         skipped_setup_frames: preparedTimeline.skipped,
         trimmed_post_game_frames: preparedTimeline.trimmed_post_game_frames || 0,
-        players: collectReplayPlayers(getReplaySnapshot(timeline[0])).map(player => player.name || ''),
+        players: collectReplayPlayers(getReplaySnapshot(timeline[0]), false).map(player => player.name || ''),
         meta: accountReplayData.meta,
     };
 }
