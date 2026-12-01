@@ -159,6 +159,7 @@ class ReplayExternalStorageTests(unittest.TestCase):
         self.assertEqual(earlier['timeline'], whole[3:5])
 
         # A different saved generation must still read the earlier deltas.
+        summary['replay']['keyframes'][0]['state']['round_num'] = 99
         actions[1]['state']['patch']['$remove'] = 7
         replacement = replay_core.save_replay_snapshot(2, summary)
         with db.get_db_connection() as conn:
@@ -172,6 +173,8 @@ class ReplayExternalStorageTests(unittest.TestCase):
                 ''',
                 (replacement, replay_id),
             )
+        opening = replay_core.replay_timeline(replay_id, offset=0, limit=1)
+        self.assertEqual(opening['timeline'][0]['state']['round_num'], 99)
         with self.assertRaises(TypeError):
             replay_core.replay_timeline(replay_id, offset=18, limit=2)
 

@@ -182,8 +182,7 @@ def _extract_setup_log_changes(state, player_count):
     return changes
 
 
-def _build_setup_summary_frame(keyframes, actions):
-    state = _find_replay_game_start_state(keyframes, actions)
+def _build_setup_summary_frame(state, actions):
     player_names = state.get('player_names') if isinstance(state.get('player_names'), list) else []
     perspectives = state.get('perspectives') if isinstance(state.get('perspectives'), list) else []
     player_count = max(len(player_names), len(perspectives), 2)
@@ -347,14 +346,13 @@ def build_index(replay: dict[str, Any]) -> list[dict[str, Any]]:
     return refs
 
 
-def _materialize_timeline_ref(replay, ref, display_index, fallback_state, setup):
+def _materialize_timeline_ref(frames, actions, ref, display_index, fallback_state, opening_state):
     kind = ref.get('kind')
     if kind == 'setup':
-        item = setup
+        item = _build_setup_summary_frame(opening_state, actions)
         has_stored_state = False
     elif kind == 'frame':
-        keyframes = replay.get('keyframes') if isinstance(replay.get('keyframes'), list) else []
-        frame = keyframes[int(ref.get('source_index') or 0)]
+        frame = frames[int(ref.get('source_index') or 0)]
         stored_state = frame.get('state')
         has_stored_state = bool(stored_state)
         item = {
@@ -366,7 +364,6 @@ def _materialize_timeline_ref(replay, ref, display_index, fallback_state, setup)
             'log': [],
         }
     else:
-        actions = replay.get('actions') if isinstance(replay.get('actions'), list) else []
         action = actions[int(ref.get('source_index') or 0)]
         stored_state = action.get('state')
         has_stored_state = bool(stored_state)
@@ -385,10 +382,11 @@ def _materialize_timeline_ref(replay, ref, display_index, fallback_state, setup)
 
 @dataclass
 class PrefixCursor:
-    """Verified restart positions for one decoded replay and its sorted index."""
+    """Opening state and verified restart positions for one decoded replay."""
 
     restart_index: int = -1
     visible_restart_index: int = -1
+    opening_state: dict[str, Any] | None = None
 
 
 def _prefix_state(ref: dict[str, Any], frames: list, actions: list) -> Any:
@@ -412,8 +410,12 @@ def materialize_slice(
     end = min(len(refs), offset + limit)
     frames = replay.get('keyframes') if isinstance(replay.get('keyframes'), list) else []
     actions = replay.get('actions') if isinstance(replay.get('actions'), list) else []
-    setup = _build_setup_summary_frame(frames, actions)
-    last_state = setup.get('state') or {}
+    opening_state = cursor.opening_state if cursor is not None else None
+    if opening_state is None:
+        opening_state = _find_replay_game_start_state(frames, actions)
+        if cursor is not None:
+            cursor.opening_state = opening_state
+    last_state = opening_state or {}
     prefix_end = min(offset, end)
     restart = cursor.restart_index if cursor is not None else -1
     visible_restart = cursor.visible_restart_index if cursor is not None else -1
@@ -440,7 +442,9 @@ def materialize_slice(
     matches_prefix = cursor is not None
     for index in range(max(0, offset), end):
         previous = last_state
-        item, has_stored_state = _materialize_timeline_ref(replay, refs[index], index, last_state, setup)
+        item, has_stored_state = _materialize_timeline_ref(
+            frames, actions, refs[index], index, last_state, opening_state,
+        )
         state = item.get('state')
         if state:
             last_state = merge_frame_state(last_state, state)
