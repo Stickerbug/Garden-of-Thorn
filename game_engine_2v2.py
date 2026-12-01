@@ -3,7 +3,9 @@ import math
 import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
-from gtn.rules.card_play import commit_card_play, request_card_play_input
+from gtn.rules.card_play import (
+    check_hand_play_permission, check_hand_play_start, commit_card_play, request_card_play_input,
+)
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.equipment_triggers import activate_equipment_trigger
@@ -24,7 +26,7 @@ from cards import (
     BASE_MAX_HEALTH,
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
     INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
-    create_deck_from_draft, ERROR_CARD_ID, clamp_card_power,
+    create_deck_from_draft, clamp_card_power,
 )
 
 
@@ -1034,19 +1036,9 @@ class GameEngine2v2(GameEngine):
         card = ps.find_hand_card(card_instance_id) if ps else None
         if card is None:
             return {'success': False, 'error': '手牌中没有这张牌'}
-        is_forced_auto_play = (
-            getattr(self, '_allow_out_of_turn_auto_play_for', None) == player_id
-            or getattr(self, '_auto_resolve_choices_for', None) == player_id
-        )
-        if is_forced_auto_play and self._forced_auto_play_blocked(player_id):
-            return {'success': False, 'error': '眩晕时无法自动打出卡牌'}
-        if card.def_id == ERROR_CARD_ID:
-            ps.remove_hand_card(card_instance_id)
-            return {'success': True, 'card': card.to_dict(), 'ignored': True}
-        if self.pending_response is not None:
-            return {'success': False, 'error': '等待反制响应'}
-        if getattr(self, 'pending_v2_ui', None) is not None:
-            return {'success': False, 'error': 'Waiting for mod UI response'}
+        early_result = check_hand_play_start(self, ps, player_id, card, card_instance_id)
+        if early_result is not None:
+            return early_result
         choice, forced_target_id = self._apply_forced_target_choice(player_id, card, choice)
         if forced_target_id is not None:
             target_player_id = forced_target_id
@@ -1098,10 +1090,9 @@ class GameEngine2v2(GameEngine):
             return {'success': False, 'error': '娓告垙宸茬粡缁撴潫'}
         if self.current_player != player_id and getattr(self, '_allow_out_of_turn_auto_play_for', None) != player_id:
             return {'success': False, 'error': '涓嶆槸浣犵殑鍥炲悎'}
-        can, reason = self.can_play_card(player_id, card)
-        if not can:
-            if not (auto_no_cost and ('能量不足' in reason or '魔力不足' in reason)):
-                return {'success': False, 'error': reason}
+        denied = check_hand_play_permission(self, player_id, card, no_cost=auto_no_cost)
+        if denied is not None:
+            return denied
         if target_player_id != player_id and self.is_ally(player_id, target_player_id) and self.players[target_player_id].health > 0:
             if not (choice and choice.get('_ally_approved')):
                 self.pending_ally_request = {

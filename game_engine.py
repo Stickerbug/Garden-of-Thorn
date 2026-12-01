@@ -74,7 +74,8 @@ from gtn.rules.damage_types import (
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.card_play import (
-    choice_is_cancelled, commit_card_play, legacy_play_rule, play_legacy_card_effect,
+    check_hand_play_permission, check_hand_play_start, choice_is_cancelled,
+    commit_card_play, legacy_play_rule, play_legacy_card_effect,
     request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
 )
@@ -7617,19 +7618,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         card = ps.find_hand_card(card_instance_id)
         if card is None:
             return {'success': False, 'error': '卡牌不在手中'}
-        is_forced_auto_play = (
-            getattr(self, '_allow_out_of_turn_auto_play_for', None) == player_id
-            or getattr(self, '_auto_resolve_choices_for', None) == player_id
-        )
-        if is_forced_auto_play and self._forced_auto_play_blocked(player_id):
-            return {'success': False, 'error': '眩晕时无法自动打出卡牌'}
-        if card.def_id == ERROR_CARD_ID:
-            ps.remove_hand_card(card_instance_id)
-            return {'success': True, 'card': card.to_dict(), 'ignored': True}
-        if self.pending_response is not None:
-            return {'success': False, 'error': '等待反制响应'}
-        if getattr(self, 'pending_v2_ui', None) is not None:
-            return {'success': False, 'error': 'Waiting for mod UI response'}
+        early_result = check_hand_play_start(self, ps, player_id, card, card_instance_id)
+        if early_result is not None:
+            return early_result
         choice, forced_target_id = self._apply_forced_target_choice(player_id, card, choice)
         auto_choice_mode = getattr(self, '_auto_resolve_choices_for', None) == player_id
         auto_no_cost = getattr(self, '_auto_play_no_cost_for', None) == player_id
@@ -7697,10 +7688,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                 alive_required=not allow_dead_target,
             ):
                 return {'success': False, 'error': '没有可选中的玩家'}
-        can_play, reason = self.can_play_card(player_id, card)
-        if not can_play:
-            if not (auto_no_cost and ('能量不足' in reason or '魔力不足' in reason)):
-                return {'success': False, 'error': reason}
+        denied = check_hand_play_permission(self, player_id, card, no_cost=auto_no_cost)
+        if denied is not None:
+            return denied
         input_result = request_card_play_input(self, player_id, card, choice)
         if input_result is not None:
             return input_result

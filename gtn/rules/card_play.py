@@ -7,13 +7,44 @@ import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from cards import CardInstance
+from cards import ERROR_CARD_ID, CardInstance
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
 from gtn.rules.pile_placement import reorder_deck
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+    from gtn.rules.game_engine_state import PlayerState
+
+
+def check_hand_play_start(
+    engine: GameEngine, player: PlayerState, player_id: int, card: CardInstance, card_instance_id: int,
+) -> dict | None:
+    """Return an early play result before resolving or changing its target."""
+    is_forced_auto_play = (
+        getattr(engine, '_allow_out_of_turn_auto_play_for', None) == player_id
+        or getattr(engine, '_auto_resolve_choices_for', None) == player_id
+    )
+    if is_forced_auto_play and engine._forced_auto_play_blocked(player_id):
+        return {'success': False, 'error': '眩晕时无法自动打出卡牌'}
+    if card.def_id == ERROR_CARD_ID:
+        player.remove_hand_card(card_instance_id)
+        return {'success': True, 'card': card.to_dict(), 'ignored': True}
+    if engine.pending_response is not None:
+        return {'success': False, 'error': '等待反制响应'}
+    if getattr(engine, 'pending_v2_ui', None) is not None:
+        return {'success': False, 'error': 'Waiting for mod UI response'}
+    return None
+
+
+def check_hand_play_permission(
+    engine: GameEngine, player_id: int, card: CardInstance, *, no_cost: bool,
+) -> dict | None:
+    """Free automatic plays still require permission apart from resource costs."""
+    allowed, reason = engine.can_play_card(player_id, card)
+    if allowed or (no_cost and ('能量不足' in reason or '魔力不足' in reason)):
+        return None
+    return {'success': False, 'error': reason}
 
 
 def request_card_play_input(
