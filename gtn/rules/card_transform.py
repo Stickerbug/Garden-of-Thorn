@@ -6,7 +6,7 @@ import random
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_layer
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, _new_instance_id, clamp_card_layer
 from gtn.rules.card_flags import card_flags_include_any
 from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 
@@ -38,6 +38,34 @@ def choose_weighted_card_id(
         if count > 0 and not card_flags_include_any(getattr(card_def, 'flags', None), excluded_flags):
             weighted.extend([def_id] * count)
     return random.choice(weighted) if weighted else None
+
+
+def dna_replacement_candidates(engine: GameEngine, card: CardInstance | None) -> list[str]:
+    """List allowed replacements at one more energy, with one entry per copy."""
+    if card is None or not engine._card_selectable_by_action(card):
+        return []
+    current_elixir = max(0, int(getattr(card, 'cost_e', 0) or 0))
+    if current_elixir > 4:
+        return []
+    replacement_cost = current_elixir + 1
+    candidates = []
+    for def_id, definition in CARD_DEFS.items():
+        if not engine._card_allowed(def_id) or def_id == ERROR_CARD_ID:
+            continue
+        cost = getattr(definition, 'cost_e', 0)
+        if type(cost) is int and cost != replacement_cost:
+            # Previously an unused temporary card occupied this instance ID.
+            # Keep later visible IDs in the same sequence.
+            _new_instance_id()
+            continue
+        # Keep the selectability check before converting non-integer legacy costs.
+        if not engine._card_selectable_by_action(CardInstance(def_id)):
+            continue
+        if int(cost or 0) != replacement_cost:
+            continue
+        weight = max(0, int(getattr(definition, 'count', 0) or 0))
+        candidates.extend([def_id] * weight)
+    return candidates
 
 
 def _replacement_card(engine: GameEngine, owner_id: int, def_id: str) -> CardInstance:

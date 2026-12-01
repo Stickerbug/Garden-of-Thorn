@@ -88,7 +88,9 @@ from gtn.rules.effect_targets import (
     CHOSEN_EVENT_TARGET, event_target_references,
     recorded_play_targets, resolve_bound_target, resolve_group_targets,
 )
-from gtn.rules.card_transform import choose_weighted_card_id, transform_equipment, transform_zone_card
+from gtn.rules.card_transform import (
+    choose_weighted_card_id, dna_replacement_candidates, transform_equipment, transform_zone_card,
+)
 from gtn.rules.equipment_placement import (
     TRANSFORMED_EQUIPMENT_CARD_ID, initialize_equipment_durability, place_equipment, register_equipment,
 )
@@ -11935,24 +11937,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.log_msg(
                 f"{self.pn(target_id)}的{self._equipment_card_label(eq)}使{selected.name_cn}获得2层魔力迅捷")
 
-    def _bio_dna_candidates_for_card(self, card: CardInstance) -> List[str]:
-        if card is None or not self._card_selectable_by_action(card):
-            return []
-        current_e = max(0, int(getattr(card, 'cost_e', 0) or 0))
-        if current_e > 4:
-            return []
-        result = []
-        for card_id, card_def in CARD_DEFS.items():
-            if not self._card_allowed(card_id) or card_id == ERROR_CARD_ID:
-                continue
-            candidate = CardInstance(card_id)
-            if not self._card_selectable_by_action(candidate):
-                continue
-            if int(getattr(card_def, 'cost_e', 0) or 0) != current_e + 1:
-                continue
-            weight = max(0, int(getattr(card_def, 'count', 0) or 0))
-            result.extend([card_id] * weight)
-        return result
+    _bio_dna_candidates_for_card = dna_replacement_candidates
 
     def _bio_queue_dna_turn_start(self, player_id: int, resume_handler: str) -> bool:
         if not self._valid_player_id(player_id):

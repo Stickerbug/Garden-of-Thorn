@@ -5,10 +5,11 @@
 ``choice_request``，内容是空的；客户端上刚弹出的真实选择窗口被这份空请求
 顶掉（并可能立刻按取消回传），于是多个 DNA 每回合只完成一次变换。
 
-这里同时守住引擎侧的返回值与服务端「用 pending_choice 拼请求」的写法。
+这里验证引擎侧的返回值和服务端实际发出的第二次选择请求。
 """
 
 from pathlib import Path
+from unittest.mock import patch
 
 from cards import CARD_DEFS, CardInstance
 from game_engine import EquipmentInstance, GameEngine
@@ -30,8 +31,9 @@ def _register_dna():
     return cards
 
 
-def _engine_with_dnas(count: int) -> GameEngine:
-    engine = GameEngine()
+def _engine_with_dnas(count: int, engine: GameEngine | None = None) -> GameEngine:
+    if engine is None:
+        engine = GameEngine()
     engine.phase = "action"
     engine.round_num = 2
     engine.first_player = 0
@@ -90,10 +92,47 @@ def test_only_one_dna_still_asks_once():
             CARD_DEFS["DNA"] = previous
 
 
-def test_server_emits_live_pending_choice_payload():
-    source = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert "live_pending = getattr(engine, 'pending_choice', None)" in source
-    assert (
-        "live_pending if isinstance(live_pending, dict) and live_pending else result"
-        in source
-    )
+def test_server_emits_second_dna_choice_payload():
+    import app as gtn
+
+    clients = [gtn.socketio.test_client(gtn.app) for _ in range(2)]
+    room_id = 9167
+    sids = []
+    try:
+        for index, client in enumerate(clients):
+            client.emit('login', {'nickname': f'DnaPromptProbe{index}', 'mode': '1v1'})
+            login = next(event for event in client.get_received() if event['name'] == 'login_ok')
+            sids.append(login['args'][0]['sid'])
+
+        with patch.dict(CARD_DEFS):
+            _register_dna()
+            room = gtn.GameRoom(room_id, sids, None, mode='1v1', match_mode='casual_1v1')
+            engine = _engine_with_dnas(2, room.engine)
+            assert engine._bio_queue_dna_turn_start(0, '')
+            with gtn._lock:
+                gtn.rooms[room_id] = room
+                for sid in sids:
+                    gtn.players[sid].update(room_id=room_id, status='in_game')
+
+            target = engine.pending_choice['hand_cards'][0]['instance_id']
+            clients[0].emit('resolve_choice', {'choice': {'target_instance_id': target}})
+            payloads = [
+                event['args'][0] for event in clients[0].get_received()
+                if event['name'] == 'choice_request'
+            ]
+            assert len(payloads) == 1
+            payload = payloads[0]
+            assert payload['choice_type'] == 'choose_card_from_hand'
+            assert payload['card']['def_id'] == 'DNA'
+            assert payload['hand_cards'] == engine.pending_choice['hand_cards']
+            assert payload['hand_cards']
+            assert not any(event['name'] == 'choice_request' for event in clients[1].get_received())
+    finally:
+        with gtn._lock:
+            gtn.rooms.pop(room_id, None)
+            for sid in sids:
+                if sid in gtn.players:
+                    gtn.players[sid].update(room_id=None, status='lobby')
+        for client in clients:
+            if client.is_connected():
+                client.disconnect()
