@@ -8,6 +8,44 @@ if TYPE_CHECKING:
     from game_engine import GameEngine
 
 
+IMPLICIT_EVENT_TARGET = 1
+CHOSEN_EVENT_TARGET = 2
+_ALL_EVENT_TARGET_TYPES = IMPLICIT_EVENT_TARGET | CHOSEN_EVENT_TARGET
+
+
+def event_target_references(value: Any, *, stop_after_first: bool = False) -> int:
+    """Read which target selectors occur in a card's effect tree."""
+    return _scan_target_references(value, 0, True, stop_after_first)
+
+
+def _scan_target_references(
+    value: Any, depth: int, include_implicit: bool, stop_after_first: bool,
+) -> int:
+    if depth > 20:
+        return 0
+    if isinstance(value, str):
+        if value in ('choice_target', 'chosen_target', 'selected_target'):
+            return CHOSEN_EVENT_TARGET
+        if include_implicit and value in ('target', 'event_target'):
+            return IMPLICIT_EVENT_TARGET
+        return 0
+
+    references = 0
+    if isinstance(value, dict):
+        for key, child in value.items():
+            # A request's type and a step's name are not implicit target selectors.
+            child_include_implicit = include_implicit and key not in ('op', 'type')
+            references |= _scan_target_references(child, depth + 1, child_include_implicit, stop_after_first)
+            if references and (stop_after_first or references == _ALL_EVENT_TARGET_TYPES):
+                break
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            references |= _scan_target_references(child, depth + 1, include_implicit, stop_after_first)
+            if references and (stop_after_first or references == _ALL_EVENT_TARGET_TYPES):
+                break
+    return references
+
+
 def resolve_bound_target(
     engine: GameEngine, player_id: int, selector: Any,
 ) -> int | list[int] | None:

@@ -90,7 +90,10 @@ from gtn.rules.match_opening import (
     roll_opening_pressure_player, start_opening_turn,
 )
 from gtn.rules.direct_damage import deal_direct_damage
-from gtn.rules.effect_targets import recorded_play_targets, resolve_bound_target, resolve_group_targets
+from gtn.rules.effect_targets import (
+    CHOSEN_EVENT_TARGET, event_target_references,
+    recorded_play_targets, resolve_bound_target, resolve_group_targets,
+)
 from gtn.rules.card_transform import choose_weighted_card_id, transform_equipment, transform_zone_card
 from gtn.rules.equipment_placement import (
     TRANSFORMED_EQUIPMENT_CARD_ID, initialize_equipment_durability, place_equipment, register_equipment,
@@ -15511,38 +15514,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             flags.update(getattr(card_def, 'flags', []) or [])
         return 'self_only' in flags or 'tag_self_only' in flags
 
-    def _effect_tree_uses_target_selector(self, value, depth: int = 0) -> bool:
-        if depth > 20:
-            return False
-        if isinstance(value, str):
-            return value in ('target', 'event_target')
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if key in ('op', 'type'):
-                    # Round 36 / 批次 AD-1：步骤的 op 名与请求伞的判别值
-                    # （``{"op":"request","type":"target"}``）不是目标选择器，
-                    # 别把它们当"这个事件树用了 target"。
-                    continue
-                if key in ('target', 'targets', 'target_player', 'effect_target') and self._effect_tree_uses_target_selector(item, depth + 1):
-                    return True
-                if self._effect_tree_uses_target_selector(item, depth + 1):
-                    return True
-            return False
-        if isinstance(value, (list, tuple)):
-            return any(self._effect_tree_uses_target_selector(item, depth + 1) for item in value)
-        return False
-
-    def _effect_tree_uses_choice_target(self, value, depth: int = 0) -> bool:
-        if depth > 20:
-            return False
-        if isinstance(value, str):
-            return value in ('choice_target', 'chosen_target', 'selected_target')
-        if isinstance(value, dict):
-            return any(self._effect_tree_uses_choice_target(item, depth + 1) for item in value.values())
-        if isinstance(value, (list, tuple)):
-            return any(self._effect_tree_uses_choice_target(item, depth + 1) for item in value)
-        return False
-
     def _v2_play_requires_choice_target(self, card: Optional[CardInstance]) -> bool:
         if card is None or not getattr(card, 'card_def', None):
             return False
@@ -15552,7 +15523,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return False
         events = getattr(card.card_def, 'v2_events', None) or {}
         event_def = events.get('on_play')
-        return self._effect_tree_uses_choice_target(event_def) or self._effect_tree_uses_target_selector(event_def)
+        return bool(event_target_references(event_def, stop_after_first=True))
 
     def _root_equipment_events_use_effect_target(self, card: Optional[CardInstance]) -> bool:
         if card is None or not getattr(card, 'card_def', None):
@@ -15573,7 +15544,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 or 'destroy' in name
             ):
                 continue
-            if self._effect_tree_uses_choice_target(event_def) or self._effect_tree_uses_target_selector(event_def):
+            if event_target_references(event_def, stop_after_first=True):
                 return True
         return False
 
@@ -15609,9 +15580,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             return -1
         events = getattr(card.card_def, 'v2_events', None) or {}
         event_def = events.get(event_name)
-        uses_choice_target = self._effect_tree_uses_choice_target(event_def)
-        uses_implicit_target = self._effect_tree_uses_target_selector(event_def)
-        if not uses_choice_target and not uses_implicit_target:
+        targets = event_target_references(event_def)
+        if not targets:
             return -1
         if self._card_is_self_only(card) and card.card_type != 'thorn':
             return player_id
@@ -15629,7 +15599,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                         selected = -1
                     if 0 <= selected < len(self.players):
                         return selected
-        if uses_choice_target and not uses_implicit_target and card.card_type not in ('thorn', 'guard'):
+        if targets == CHOSEN_EVENT_TARGET and card.card_type not in ('thorn', 'guard'):
             return -1
         selected = self._default_enemy_target_for_event(player_id)
         if selected >= 0:
