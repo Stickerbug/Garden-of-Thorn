@@ -48,7 +48,8 @@ class PassHomeEntryTests(unittest.TestCase):
         self.assertIn('button.pass-top-btn::before { width: 100%; height: 100%; }', css)
         # 只在主界面（#view-login 可见）显示，其余视图一律隐藏
         self.assertIn('  display: none;\n}\nbutton.pass-top-btn::before', css)
-        self.assertIn('body:has(#view-login:not(.hidden)) button.pass-top-btn { display: block; }', css)
+        self.assertIn('body:has(#view-login:not(.hidden)) button.pass-top-btn,', css)
+        self.assertIn('body:has(#view-lobby:not(.hidden)) button.pass-top-btn { display: block; }', css)
         self.assertNotIn('body:has(#view-game:not(.hidden)) button.pass-top-btn', css)
         # 基础图标裁掉了上下透明留白，否则顶部对不齐
         self.assertIn('viewBox="19 66 246 148"', (ROOT / 'static/assets/ui-icons/season-pass.svg').read_text(encoding='utf-8'))
@@ -182,7 +183,7 @@ class PassHomeEntryTests(unittest.TestCase):
         self.assertIn('width: 79.2556%;', pro_bar)
         js = read('static/js/game.js')
         self.assertIn('function applyPassEntryHud(payload)', js)
-        self.assertIn("Math.max(1, Number(payload.xp_per_level) || 100)", js)
+        self.assertIn("Math.max(1, Number(payload.xp_per_level) || 300)", js)
         # 2026-11-19：图标等级跟随真实等级（原来一直是模板里的 1）。
         self.assertIn("const level = Math.max(0, Number(payload.level) || 0);", js)
         self.assertIn("levelEl.textContent = String(level);", js)

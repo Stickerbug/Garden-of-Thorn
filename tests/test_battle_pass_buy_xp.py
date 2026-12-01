@@ -1,4 +1,4 @@
-"""5 金露 → 100 通行证经验：扣款、发经验、幂等与赛季边界。"""
+"""5 金露 → 300 通行证经验：扣款、发经验、幂等与赛季边界。"""
 
 from __future__ import annotations
 
@@ -63,15 +63,15 @@ class BuyPassXpTests(unittest.TestCase):
             conn.commit()
             return payload, error
 
-    def test_buy_xp_spends_five_golden_and_grants_hundred_xp(self):
+    def test_buy_xp_spends_five_golden_and_grants_one_level(self):
         self._set_golden(12)
         payload, error = self._buy()
         self.assertIsNone(error)
         self.assertEqual(payload['cost'], 5)
-        self.assertEqual(payload['xp_gained'], 100)
+        self.assertEqual(payload['xp_gained'], 300)
         self.assertEqual(payload['golden_dew'], 7)
         self.assertEqual(self._golden(), 7)
-        self.assertEqual(self._xp_total(), 100)
+        self.assertEqual(self._xp_total(), 300)
         self.assertEqual(payload['level_before'], 0)
         self.assertEqual(payload['level_after'], 1)
 
@@ -91,8 +91,8 @@ class BuyPassXpTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(len(ledger), 1)
         self.assertEqual(ledger[0]['source'], 'golden')
-        self.assertEqual(int(ledger[0]['xp']), 100)
-        self.assertEqual(int(ledger[0]['base_xp']), 100)
+        self.assertEqual(int(ledger[0]['xp']), 300)
+        self.assertEqual(int(ledger[0]['base_xp']), 300)
         self.assertEqual(float(ledger[0]['multiplier']), 1.0)
         self.assertEqual(tx['currency'], 'golden_dew')
         self.assertEqual(int(tx['free_delta']), -5)
@@ -112,7 +112,7 @@ class BuyPassXpTests(unittest.TestCase):
             _, error = self._buy()
             self.assertIsNone(error)
         self.assertEqual(self._golden(), 0)
-        self.assertEqual(self._xp_total(), 200)
+        self.assertEqual(self._xp_total(), 600)
         with db.get_db_connection() as conn:
             count = conn.execute(
                 "SELECT COUNT(*) AS c FROM battle_pass_xp_ledger "
@@ -135,7 +135,7 @@ class BuyPassXpTests(unittest.TestCase):
         with db.get_db_connection() as conn:
             payload = bp.state_payload(conn, self.uid)
         self.assertEqual(payload['xp_buy_cost'], 5)
-        self.assertEqual(payload['xp_buy_amount'], 100)
+        self.assertEqual(payload['xp_buy_amount'], 300)
 
 
 if __name__ == '__main__':

@@ -1234,6 +1234,18 @@ except Exception as exc:
 
 if DB_AVAILABLE:
     try:
+        # 2026-12-01 通行证改版：赛季延长到三个月、非收藏品奖励 ×3、每级 300 经验。
+        # 已领取的非收藏品奖励按新值补差；幂等，重复启动不会重复发。
+        from contextlib import closing as _bp_closing
+        with _bp_closing(get_db_connection()) as _bp_conn:
+            battle_pass.ensure_pass_schema(_bp_conn)
+            _bp_comp = battle_pass.compensate_non_collectible_rewards(_bp_conn)
+            _bp_conn.commit()
+        if _bp_comp.get('amount'):
+            print(f'[startup] battle pass rebalance compensated {_bp_comp}', flush=True)
+    except Exception as exc:
+        print(f'[startup] battle pass rebalance compensation failed: {type(exc).__name__}: {exc}', flush=True)
+    try:
         _sponsor_title_sync = afdian_service.sync_all_sponsor_titles()
         if _sponsor_title_sync.get('granted_titles'):
             print(f'[startup] sponsor titles backfilled: {_sponsor_title_sync}', flush=True)

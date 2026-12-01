@@ -58,7 +58,7 @@ class BattlePassTests(unittest.TestCase):
         for level in (1, 11, 21, 91):
             reward = bp.reward_for(level, bp.TRACK_FREE)
             self.assertEqual(reward['kind'], 'dew')
-            self.assertEqual(reward['amount'], 200)
+            self.assertEqual(reward['amount'], 600)
             self.assertFalse(reward['overflow'])
         for level in (2, 12, 22):
             self.assertEqual(bp.reward_for(level, bp.TRACK_FREE)['kind'], 'shield_card')
@@ -66,13 +66,13 @@ class BattlePassTests(unittest.TestCase):
             self.assertEqual(bp.reward_for(level, bp.TRACK_GOLDEN)['kind'], 'shield_card')
         for level in (2, 12):
             golden = bp.reward_for(level, bp.TRACK_GOLDEN)
-            self.assertEqual((golden['kind'], golden['amount']), ('dew', 100))
+            self.assertEqual((golden['kind'], golden['amount']), ('dew', 300))
 
     def test_milestone_levels_use_explicit_table(self):
         self.assertEqual(bp.reward_for(10, bp.TRACK_FREE)['kind'], 'title')
         self.assertEqual(bp.reward_for(10, bp.TRACK_GOLDEN)['kind'], 'card_skin')
         self.assertEqual(bp.reward_for(40, bp.TRACK_FREE)['kind'], 'golden_dew')
-        self.assertEqual(bp.reward_for(40, bp.TRACK_GOLDEN)['amount'], 500)
+        self.assertEqual(bp.reward_for(40, bp.TRACK_GOLDEN)['amount'], 1500)
         self.assertEqual(bp.reward_for(100, bp.TRACK_FREE)['kind'], 'card_skin')
         self.assertEqual(bp.reward_for(30, bp.TRACK_GOLDEN)['kind'], 'player_skin')
         self.assertEqual(bp.reward_for(100, bp.TRACK_GOLDEN)['kind'], 'player_skin')
@@ -84,8 +84,8 @@ class BattlePassTests(unittest.TestCase):
         free = bp.reward_for(101, bp.TRACK_FREE)
         golden = bp.reward_for(150, bp.TRACK_GOLDEN)
         self.assertTrue(free['overflow'])
-        self.assertEqual((free['kind'], free['amount']), ('dew', 100))
-        self.assertEqual((golden['kind'], golden['amount']), ('dew', 50))
+        self.assertEqual((free['kind'], free['amount']), ('dew', 300))
+        self.assertEqual((golden['kind'], golden['amount']), ('dew', 150))
         self.assertIsNone(bp.reward_for(0, bp.TRACK_FREE))
 
     # ---- 经验公式 ----
@@ -106,12 +106,12 @@ class BattlePassTests(unittest.TestCase):
         self.assertEqual(bp.story_xp(5000), 1000)
         self.assertEqual(bp.story_xp(50000), 1000)  # 封顶
 
-    def test_level_advances_every_hundred_xp(self):
+    def test_level_advances_every_three_hundred_xp(self):
         self.assertEqual(bp.level_for_xp(0), 0)
-        self.assertEqual(bp.level_for_xp(99), 0)
-        self.assertEqual(bp.level_for_xp(100), 1)
-        self.assertEqual(bp.level_for_xp(250), 2)
-        self.assertEqual(bp.xp_into_level(250), 50)
+        self.assertEqual(bp.level_for_xp(299), 0)
+        self.assertEqual(bp.level_for_xp(300), 1)
+        self.assertEqual(bp.level_for_xp(750), 2)
+        self.assertEqual(bp.xp_into_level(750), 150)
 
     # ---- 台账 ----
 
@@ -156,7 +156,7 @@ class BattlePassTests(unittest.TestCase):
         self.assertEqual(err, '等级不足')
 
         with self._conn() as conn:
-            bp._apply_xp(conn, self.uid, 100, source='test', source_key='seed-100')
+            bp._apply_xp(conn, self.uid, 300, source='test', source_key='seed-300')
             conn.commit()
         before = int(self._users_row()['thorn_dew_free'] or 0)
         with self._conn() as conn:
@@ -165,7 +165,7 @@ class BattlePassTests(unittest.TestCase):
         self.assertIsNone(err)
         self.assertEqual(payload['level'], 1)
         after = int(self._users_row()['thorn_dew_free'] or 0)
-        self.assertEqual(after - before, 200)
+        self.assertEqual(after - before, 600)
 
         with self._conn() as conn:
             payload, err = bp.claim(conn, self.uid, bp.TRACK_FREE, 1)
@@ -178,17 +178,17 @@ class BattlePassTests(unittest.TestCase):
             db.ensure_dew_gain_mod_table(conn)
             conn.execute(
                 "UPDATE dew_gain_modifiers SET multiplicative = 2.5 WHERE id = 1")
-            bp._apply_xp(conn, self.uid, 100, source='test', source_key='seed-mult')
+            bp._apply_xp(conn, self.uid, 300, source='test', source_key='seed-mult')
             conn.commit()
         before = int(self._users_row()['thorn_dew_free'] or 0)
         with self._conn() as conn:
             payload, err = bp.claim(conn, self.uid, bp.TRACK_FREE, 1)
             conn.commit()
         self.assertIsNone(err)
-        self.assertEqual(payload['reward']['amount'], 200)
+        self.assertEqual(payload['reward']['amount'], 600)
         after = int(self._users_row()['thorn_dew_free'] or 0)
         # 通行证格子是定额奖励：全局荆露倍率（2.5x）不得放大，也不得缩水。
-        self.assertEqual(after - before, 200)
+        self.assertEqual(after - before, 600)
 
         with self._conn() as conn:
             grant = bp.grant_checkin_xp(
@@ -199,7 +199,7 @@ class BattlePassTests(unittest.TestCase):
 
     def test_golden_track_is_locked_until_purchased(self):
         with self._conn() as conn:
-            bp._apply_xp(conn, self.uid, 100, source='test', source_key='seed-100')
+            bp._apply_xp(conn, self.uid, 300, source='test', source_key='seed-300')
             conn.commit()
             payload, err = bp.claim(conn, self.uid, bp.TRACK_GOLDEN, 1)
             conn.commit()
@@ -222,7 +222,7 @@ class BattlePassTests(unittest.TestCase):
             payload, err = bp.claim(conn, self.uid, bp.TRACK_GOLDEN, 1)
             conn.commit()
         self.assertIsNone(err)
-        self.assertEqual(int(self._users_row()['rank_shield_cards'] or 0), shield_before + 1)
+        self.assertEqual(int(self._users_row()['rank_shield_cards'] or 0), shield_before + 3)
 
     def test_purchase_requires_enough_golden_dew(self):
         self._set_golden(249)
@@ -264,11 +264,11 @@ class BattlePassTests(unittest.TestCase):
 
     def test_state_payload_lists_both_tracks(self):
         with self._conn() as conn:
-            bp._apply_xp(conn, self.uid, 250, source='test', source_key='seed-250')
+            bp._apply_xp(conn, self.uid, 750, source='test', source_key='seed-750')
             payload = bp.state_payload(conn, self.uid)
             conn.commit()
         self.assertEqual(payload['level'], 2)
-        self.assertEqual(payload['xp_into_level'], 50)
+        self.assertEqual(payload['xp_into_level'], 150)
         self.assertEqual(len(payload['tracks'][bp.TRACK_FREE]['entries']), 100)
         self.assertEqual(len(payload['tracks'][bp.TRACK_GOLDEN]['entries']), 100)
         self.assertEqual(payload['claimable'][bp.TRACK_FREE], [1, 2])
@@ -310,7 +310,7 @@ class BattlePassTests(unittest.TestCase):
     def test_levels_continue_past_one_hundred(self):
         """100 级不是终点：继续升级，轨道上要出现溢出格。"""
         with self._conn() as conn:
-            bp._apply_xp(conn, self.uid, 12500, source='test', source_key='seed-12500')
+            bp._apply_xp(conn, self.uid, 37500, source='test', source_key='seed-37500')
             payload = bp.state_payload(conn, self.uid)
             conn.commit()
         self.assertEqual(payload['level'], 125)
@@ -320,20 +320,20 @@ class BattlePassTests(unittest.TestCase):
         over = payload['tracks'][bp.TRACK_FREE]['entries'][100]  # 第 101 级
         self.assertEqual(over['level'], 101)
         self.assertEqual(over['reward']['kind'], 'dew')
-        self.assertEqual(over['reward']['amount'], 100)
+        self.assertEqual(over['reward']['amount'], 300)
         self.assertTrue(over['reward']['overflow'])
         # 满级之后轨道仍要多给一格（当前等级 +1），主界面 HUD 才有「下一级奖励」可显示。
         nxt = payload['tracks'][bp.TRACK_FREE]['entries'][-1]
         self.assertEqual(nxt['level'], 126)
         self.assertTrue(nxt['reward']['overflow'])
-        self.assertEqual(nxt['text'], '100 荆露')
+        self.assertEqual(nxt['text'], '300 荆露')
         self.assertFalse(nxt['unlocked'])
-        self.assertEqual(payload['overflow_rewards'][bp.TRACK_GOLDEN], '50 荆露')
+        self.assertEqual(payload['overflow_rewards'][bp.TRACK_GOLDEN], '150 荆露')
 
     def test_overflow_level_can_be_claimed(self):
         """溢出格也要能领：101 级领 100 荆露。"""
         with self._conn() as conn:
-            bp._apply_xp(conn, self.uid, 12500, source='test', source_key='seed-12500')
+            bp._apply_xp(conn, self.uid, 37500, source='test', source_key='seed-37500')
             before = conn.execute(
                 'SELECT thorn_dew_free FROM users WHERE id = ?', (self.uid,)
             ).fetchone()['thorn_dew_free']
@@ -344,7 +344,7 @@ class BattlePassTests(unittest.TestCase):
             conn.commit()
         self.assertIsNone(error)
         self.assertEqual(result['level'], 101)
-        self.assertEqual(int(after) - int(before), 100)
+        self.assertEqual(int(after) - int(before), 300)
 
     def test_xp_reward_updates_feed_the_reward_animation(self):
         """长期奖励接口拿到的经验增量：正数、带来源、游标只前进。"""
@@ -445,8 +445,7 @@ class BattlePassTests(unittest.TestCase):
 
     def test_claiming_a_skin_milestone_grants_ownership(self):
         with self._conn() as conn:
-            bp._apply_xp(conn, self.uid, 3000, source='test', source_key='seed-3000')
-            bp._apply_xp(conn, self.uid, 3000, source='test', source_key='seed-3000')
+            bp._apply_xp(conn, self.uid, 9000, source='test', source_key='seed-9000')
             conn.execute('UPDATE users SET golden_dew = 250 WHERE id = ?', (self.uid,))
             bp.purchase_golden(conn, self.uid)
             result, error = bp.claim(conn, self.uid, bp.TRACK_GOLDEN, 30)
@@ -507,10 +506,10 @@ class BattlePassTests(unittest.TestCase):
     # ---- 控制台经验指令 ----
 
     def test_admin_adjust_xp_moves_levels_and_writes_ledger(self):
-        result, error = bp.admin_adjust_xp(self.uid, 150, source='admin', reason='补偿', admin_username='console')
+        result, error = bp.admin_adjust_xp(self.uid, 300, source='admin', reason='补偿', admin_username='console')
         self.assertEqual(error, '')
-        self.assertEqual(result['applied'], 150)
-        self.assertEqual(result['xp_total'], 150)
+        self.assertEqual(result['applied'], 300)
+        self.assertEqual(result['xp_total'], 300)
         self.assertEqual(result['level_before'], 0)
         self.assertEqual(result['level_after'], 1)
 
@@ -521,12 +520,12 @@ class BattlePassTests(unittest.TestCase):
             ).fetchall()]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['source'], 'admin')
-        self.assertEqual(rows[0]['xp'], 150)
+        self.assertEqual(rows[0]['xp'], 300)
 
         result, error = bp.admin_adjust_xp(self.uid, -40, source='admin', admin_username='console')
         self.assertEqual(error, '')
         self.assertEqual(result['applied'], -40)
-        self.assertEqual(result['xp_total'], 110)
+        self.assertEqual(result['xp_total'], 260)
 
     def test_admin_adjust_xp_never_drops_below_zero(self):
         result, error = bp.admin_adjust_xp(self.uid, -50, source='admin')
@@ -552,8 +551,8 @@ class BattlePassTests(unittest.TestCase):
             conn.commit()
         summary = bp.admin_xp_summary(self.uid)
         self.assertEqual(summary['xp_total'], 125)
-        self.assertEqual(summary['level'], 1)
-        self.assertEqual(summary['xp_into_level'], 25)
+        self.assertEqual(summary['level'], 0)
+        self.assertEqual(summary['xp_into_level'], 125)
         self.assertEqual(summary['by_source']['match']['xp'], 40)
         self.assertEqual(summary['by_source']['story']['xp'], 60)
         self.assertEqual(summary['by_source']['checkin']['xp'], 25)
@@ -575,18 +574,18 @@ class BattlePassTests(unittest.TestCase):
         self.assertEqual(bp.normalize_source('bogus'), '')
         self.assertEqual(bp.source_label('bogus'), 'bogus')
 
-    def test_season_ends_on_november_30_2359(self):
+    def test_season_ends_on_february_28_2359(self):
         def stamp(*args):
             return datetime(*args, tzinfo=bp._CN_TZ).timestamp()
 
         start, end, active = bp.season_bounds(stamp(2026, 11, 15, 12, 0, 0))
         self.assertEqual(start, bp.PASS_SEASON_START)
-        self.assertEqual((end.year, end.month, end.day, end.hour, end.minute), (2026, 11, 30, 23, 59))
+        self.assertEqual((end.year, end.month, end.day, end.hour, end.minute), (2027, 2, 28, 23, 59))
         self.assertTrue(active)
         # 23:59 仍在赛季内，00:00（次日）已经结束。
-        _, _, still_active = bp.season_bounds(stamp(2026, 11, 30, 23, 59, 30))
+        _, _, still_active = bp.season_bounds(stamp(2027, 2, 28, 23, 59, 30))
         self.assertTrue(still_active)
-        _, _, closed = bp.season_bounds(stamp(2026, 12, 1, 0, 0, 1))
+        _, _, closed = bp.season_bounds(stamp(2027, 3, 1, 0, 0, 1))
         self.assertFalse(closed)
         self.assertFalse(hasattr(bp, 'PASS_SEASON_WEEKS'))
 
@@ -595,12 +594,15 @@ class BattlePassTests(unittest.TestCase):
             bp.ensure_pass_schema(conn)
             payload = bp.state_payload(conn, self.uid)
             conn.commit()
-        self.assertEqual(payload['season_end'][:10], '2026-11-30')
+        self.assertEqual(payload['season_end'][:10], '2027-02-28')
+        self.assertEqual(payload['season_months'], 3)
+        self.assertEqual(payload['xp_per_level'], 300)
+        self.assertEqual(payload['non_collectible_scale'], 3)
         self.assertEqual(payload['season_start'][:10], '2026-11-11')
         self.assertTrue(payload['season_active'])
 
     def test_xp_grants_stop_after_the_season_closes(self):
-        closed = datetime(2026, 12, 1, 0, 0, 1, tzinfo=bp._CN_TZ).timestamp()
+        closed = datetime(2027, 3, 1, 0, 0, 1, tzinfo=bp._CN_TZ).timestamp()
         with db.get_db_connection() as conn:
             bp.ensure_pass_schema(conn)
             result = bp.grant_match_xp(
@@ -622,6 +624,52 @@ class BattlePassTests(unittest.TestCase):
             conn.commit()
         self.assertTrue(allowed['applied'])
         self.assertGreater(allowed['xp'], 0)
+
+
+    # ---- 2026-12-01 改版：三个月赛季、奖励 ×3、补偿 ----
+
+    def test_rebalance_triples_currency_rewards_but_keeps_cosmetics(self):
+        self.assertEqual(bp.reward_for(1, bp.TRACK_FREE)['amount'], 600)
+        self.assertEqual(bp.reward_for(5, bp.TRACK_FREE)['amount'], 15)
+        self.assertEqual(bp.reward_for(2, bp.TRACK_FREE)['amount'], 3)      # 保分卡
+        self.assertEqual(bp.reward_for(4, bp.TRACK_FREE)['amount'], 3)      # 门票
+        self.assertEqual(bp.reward_for(101, bp.TRACK_FREE)['amount'], 300)  # 溢出格
+        self.assertEqual(bp.reward_for(10, bp.TRACK_FREE)['kind'], 'title')
+        self.assertNotIn('amount', bp.reward_for(10, bp.TRACK_FREE))
+        self.assertEqual(bp.reward_for(10, bp.TRACK_GOLDEN)['kind'], 'card_skin')
+
+    def test_compensation_tops_up_old_claims_once(self):
+        now = bp._now_iso()
+        with self._conn() as conn:
+            rows = (
+                (bp.TRACK_FREE, 1, '{"kind": "dew", "amount": 200, "item_id": ""}'),
+                (bp.TRACK_FREE, 2, '{"kind": "shield_card", "amount": 1, "item_id": ""}'),
+                (bp.TRACK_FREE, 10, '{"kind": "title", "item_id": "pass_s1_free_lv10"}'),
+            )
+            for track, level, reward_json in rows:
+                conn.execute(
+                    '''INSERT INTO battle_pass_claims
+                       (user_id, season_id, track, level, reward_json, claimed_at)
+                       VALUES (?, ?, ?, ?, ?, ?)''',
+                    (self.uid, bp.season_id(), track, level, reward_json, now),
+                )
+            conn.commit()
+        before = self._users_row()
+        with self._conn() as conn:
+            stats = bp.compensate_non_collectible_rewards(conn)
+            conn.commit()
+        after = self._users_row()
+        # 荆露 200 → 600 补 400；保分卡 1 → 3 补 2；称号不补。
+        self.assertEqual(int(after['thorn_dew_free']) - int(before['thorn_dew_free']), 400)
+        self.assertEqual(int(after['rank_shield_cards']) - int(before['rank_shield_cards']), 2)
+        self.assertEqual(stats['amount'], 402)
+        self.assertEqual(stats['users'], 1)
+
+        with self._conn() as conn:
+            again = bp.compensate_non_collectible_rewards(conn)
+            conn.commit()
+        self.assertEqual(again['amount'], 0)
+        self.assertEqual(int(self._users_row()['thorn_dew_free']), int(after['thorn_dew_free']))
 
 
 if __name__ == '__main__':
