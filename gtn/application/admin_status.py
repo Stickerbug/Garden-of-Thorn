@@ -151,3 +151,230 @@ def build_light_status(ports: AdminStatusPorts) -> Snapshot:
         'metrics': metrics,
         'summary': {**counts, 'rooms': rooms, 'spectators': spectators, 'history_count': history},
     }
+
+
+@dataclass(frozen=True)
+class RuntimeMetricsPorts:
+    clock: Callable[[], float]
+    iso_now: Callable[[], str]
+    started_at: Callable[[], float]
+    operating_system: Callable[[], Any]
+    disk_usage: Callable[[str], Any]
+    base_dir: Callable[[], str]
+    db_path: Callable[[], str]
+    max_storage_files: Callable[[], int]
+    resource_breakdown_cache: Callable[[], Snapshot]
+    resource_breakdown_cache_seconds: Callable[[], float]
+    file_size: Callable[[str], int]
+    dir_size: Callable[[str], Snapshot]
+    db_storage_usage: Callable[[], Snapshot]
+    resource_breakdown: Callable[[], Snapshot]
+    server_profile: Callable[[], Snapshot]
+    psutil: Callable[[], Any]
+    psutil_process: Callable[[], Any]
+    record_resource_sample: Callable[[Snapshot], None]
+    resource_history_payload: Callable[[], Snapshot]
+    socket_metrics_payload: Callable[[], Snapshot]
+    r2_health_snapshot: Callable[[], Snapshot]
+
+
+@dataclass(frozen=True)
+class RuntimeMetricsCollector:
+    """Collect a live metrics sample using the host's current state and probes."""
+
+    ports: RuntimeMetricsPorts
+
+    def _file_size(self, path):
+        try:
+            os = self.ports.operating_system()
+            return os.path.getsize(path) if path and os.path.exists(path) else 0
+        except OSError:
+            return 0
+
+    def _dir_size(self, path, max_files=None):
+        max_files = self.ports.max_storage_files() if max_files is None else max_files
+        os = self.ports.operating_system()
+        total = 0
+        files = 0
+        if not path or not os.path.exists(path):
+            return {'path': path, 'bytes': 0, 'files': 0, 'truncated': False}
+        for root, dirs, filenames in os.walk(path):
+            dirs[:] = [
+                d for d in dirs
+                if d not in {'.git', '__pycache__', 'node_modules', '.venv', 'venv', '.pytest_cache', '.mypy_cache'}
+            ]
+            for filename in filenames:
+                try:
+                    total += os.path.getsize(os.path.join(root, filename))
+                except OSError:
+                    pass
+                files += 1
+                if files >= max_files:
+                    return {'path': path, 'bytes': total, 'files': files, 'truncated': True}
+        return {'path': path, 'bytes': total, 'files': files, 'truncated': False}
+
+    def _db_storage_usage(self):
+        db_path = self.ports.db_path()
+        files = [
+            {'name': 'sqlite', 'path': db_path, 'bytes': self.ports.file_size(db_path)},
+            {'name': 'wal', 'path': f'{db_path}-wal', 'bytes': self.ports.file_size(f'{db_path}-wal')},
+            {'name': 'shm', 'path': f'{db_path}-shm', 'bytes': self.ports.file_size(f'{db_path}-shm')},
+        ]
+        return {
+            'path': db_path,
+            'bytes': sum(item['bytes'] for item in files),
+            'files': files,
+        }
+
+    def _resource_breakdown(self):
+        now = self.ports.clock()
+        cache = self.ports.resource_breakdown_cache()
+        cached = cache.get('data')
+        if cached is not None and now - float(cache.get('ts') or 0) < self.ports.resource_breakdown_cache_seconds():
+            return cached
+        base_dir = self.ports.base_dir()
+        os = self.ports.operating_system()
+        static_dir = os.path.join(base_dir, 'static')
+        mods_dir = os.path.join(base_dir, 'mods')
+        templates_dir = os.path.join(base_dir, 'templates')
+        logs_dir = os.path.join(base_dir, 'logs')
+        data = {
+            'base_dir': base_dir,
+            'database': self.ports.db_storage_usage(),
+            'directories': [
+                {'label': '项目代码目录', **self.ports.dir_size(base_dir)},
+                {'label': '静态资源 static', **self.ports.dir_size(static_dir)},
+                {'label': '官方模组 mods', **self.ports.dir_size(mods_dir)},
+                {'label': '页面模板 templates', **self.ports.dir_size(templates_dir)},
+                {'label': '日志目录 logs', **self.ports.dir_size(logs_dir)},
+            ],
+        }
+        cache['ts'] = now
+        cache['data'] = data
+        return data
+
+    def _collect_runtime_metrics(self):
+        uptime = max(0, int(self.ports.clock() - self.ports.started_at()))
+        metrics_errors = []
+        try:
+            root_usage = self.ports.disk_usage('/')
+            disk_payload = {
+                'path': '/',
+                'total': root_usage.total,
+                'used': root_usage.used,
+                'free': root_usage.free,
+                'percent': round(root_usage.used / root_usage.total * 100, 1) if root_usage.total else None,
+                'ephemeral': False,
+            }
+        except Exception as exc:
+            metrics_errors.append(f'disk_usage: {exc}')
+            disk_payload = {
+                'path': '/',
+                'total': None,
+                'used': None,
+                'free': None,
+                'percent': None,
+                'ephemeral': False,
+                'error': str(exc),
+            }
+        os = self.ports.operating_system()
+        loadavg = None
+        if hasattr(os, 'getloadavg'):
+            try:
+                loadavg = list(os.getloadavg())
+            except OSError:
+                loadavg = None
+        try:
+            storage_breakdown = self.ports.resource_breakdown()
+        except Exception as exc:
+            metrics_errors.append(f'resource_breakdown: {exc}')
+            storage_breakdown = {
+                'base_dir': self.ports.base_dir(),
+                'database': {'bytes': 0, 'files': []},
+                'directories': [],
+                'error': str(exc),
+            }
+        metrics = {
+            'time': self.ports.iso_now(),
+            'uptime_seconds': uptime,
+            'server_profile': self.ports.server_profile(),
+            'disk': disk_payload,
+            'loadavg': loadavg,
+            'process': {
+                'pid': os.getpid(),
+                'cpu_percent': None,
+                'memory_rss': None,
+                'memory_vms': None,
+                'threads': None,
+                'fds': None,
+            },
+            'system': {
+                'cpu_percent': None,
+                'cpu_count': os.cpu_count(),
+                'cpu_count_physical': None,
+                'memory_total': None,
+                'memory_used': None,
+                'memory_available': None,
+                'memory_percent': None,
+                'swap_total': None,
+                'swap_used': None,
+                'swap_percent': None,
+            },
+            'network': {
+                'bytes_sent': None,
+                'bytes_recv': None,
+            },
+            'storage_breakdown': storage_breakdown,
+        }
+        psutil = self.ports.psutil()
+        metrics['psutil_available'] = psutil is not None
+        if psutil is not None and (process := self.ports.psutil_process()) is not None:
+            try:
+                mem = process.memory_info()
+                vm = psutil.virtual_memory()
+                swap = psutil.swap_memory()
+                try:
+                    fds = process.num_fds()
+                except Exception:
+                    fds = None
+                try:
+                    net = psutil.net_io_counters()
+                except Exception:
+                    net = None
+                metrics['process'].update({
+                    'cpu_percent': process.cpu_percent(interval=None),
+                    'memory_rss': mem.rss,
+                    'memory_vms': getattr(mem, 'vms', None),
+                    'threads': process.num_threads(),
+                    'fds': fds,
+                })
+                metrics['system'].update({
+                    'cpu_percent': psutil.cpu_percent(interval=None),
+                    'cpu_count': psutil.cpu_count(logical=True),
+                    'cpu_count_physical': psutil.cpu_count(logical=False),
+                    'memory_total': vm.total,
+                    'memory_used': vm.used,
+                    'memory_available': vm.available,
+                    'memory_percent': vm.percent,
+                    'swap_total': swap.total,
+                    'swap_used': swap.used,
+                    'swap_percent': swap.percent,
+                })
+                if net is not None:
+                    metrics['network'].update({
+                        'bytes_sent': net.bytes_sent,
+                        'bytes_recv': net.bytes_recv,
+                    })
+            except Exception as exc:
+                metrics_errors.append(f'psutil: {exc}')
+        self.ports.record_resource_sample(metrics)
+        metrics['resource_history'] = self.ports.resource_history_payload()
+        metrics['socket'] = self.ports.socket_metrics_payload()
+        try:
+            metrics['r2'] = self.ports.r2_health_snapshot()
+        except Exception as exc:
+            metrics_errors.append(f'r2_health: {exc}')
+            metrics['r2'] = {'last_error': str(exc)}
+        if metrics_errors:
+            metrics['metrics_error'] = '; '.join(metrics_errors)
+        return metrics

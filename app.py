@@ -6888,75 +6888,6 @@ def build_admin_rooms(beta_mode=None):
     return result
 
 
-def _file_size(path):
-    try:
-        return os.path.getsize(path) if path and os.path.exists(path) else 0
-    except OSError:
-        return 0
-
-
-def _dir_size(path, max_files=None):
-    max_files = _RESOURCE_BREAKDOWN_MAX_FILES if max_files is None else max_files
-    total = 0
-    files = 0
-    if not path or not os.path.exists(path):
-        return {'path': path, 'bytes': 0, 'files': 0, 'truncated': False}
-    for root, dirs, filenames in os.walk(path):
-        dirs[:] = [
-            d for d in dirs
-            if d not in {'.git', '__pycache__', 'node_modules', '.venv', 'venv', '.pytest_cache', '.mypy_cache'}
-        ]
-        for filename in filenames:
-            try:
-                total += os.path.getsize(os.path.join(root, filename))
-            except OSError:
-                pass
-            files += 1
-            if files >= max_files:
-                return {'path': path, 'bytes': total, 'files': files, 'truncated': True}
-    return {'path': path, 'bytes': total, 'files': files, 'truncated': False}
-
-
-def _db_storage_usage():
-    db_path = DB_PATH
-    files = [
-        {'name': 'sqlite', 'path': db_path, 'bytes': _file_size(db_path)},
-        {'name': 'wal', 'path': f'{db_path}-wal', 'bytes': _file_size(f'{db_path}-wal')},
-        {'name': 'shm', 'path': f'{db_path}-shm', 'bytes': _file_size(f'{db_path}-shm')},
-    ]
-    return {
-        'path': db_path,
-        'bytes': sum(item['bytes'] for item in files),
-        'files': files,
-    }
-
-
-def _resource_breakdown():
-    now = time.time()
-    cached = _RESOURCE_BREAKDOWN_CACHE.get('data')
-    if cached is not None and now - float(_RESOURCE_BREAKDOWN_CACHE.get('ts') or 0) < _RESOURCE_BREAKDOWN_CACHE_SECONDS:
-        return cached
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    static_dir = os.path.join(base_dir, 'static')
-    mods_dir = os.path.join(base_dir, 'mods')
-    templates_dir = os.path.join(base_dir, 'templates')
-    logs_dir = os.path.join(base_dir, 'logs')
-    data = {
-        'base_dir': base_dir,
-        'database': _db_storage_usage(),
-        'directories': [
-            {'label': '项目代码目录', **_dir_size(base_dir)},
-            {'label': '静态资源 static', **_dir_size(static_dir)},
-            {'label': '官方模组 mods', **_dir_size(mods_dir)},
-            {'label': '页面模板 templates', **_dir_size(templates_dir)},
-            {'label': '日志目录 logs', **_dir_size(logs_dir)},
-        ],
-    }
-    _RESOURCE_BREAKDOWN_CACHE['ts'] = now
-    _RESOURCE_BREAKDOWN_CACHE['data'] = data
-    return data
-
-
 def _avg(values):
     values = [float(v) for v in values if v is not None]
     return round(sum(values) / len(values), 2) if values else None
@@ -7606,151 +7537,60 @@ def measure_socket_action(event_name):
     return decorator
 
 
-def _collect_runtime_metrics():
-    uptime = max(0, int(time.time() - SERVER_STARTED_AT))
-    metrics_errors = []
-    try:
-        root_usage = shutil.disk_usage('/')
-        disk_payload = {
-            'path': '/',
-            'total': root_usage.total,
-            'used': root_usage.used,
-            'free': root_usage.free,
-            'percent': round(root_usage.used / root_usage.total * 100, 1) if root_usage.total else None,
-            'ephemeral': False,
-        }
-    except Exception as exc:
-        metrics_errors.append(f'disk_usage: {exc}')
-        disk_payload = {
-            'path': '/',
-            'total': None,
-            'used': None,
-            'free': None,
-            'percent': None,
-            'ephemeral': False,
-            'error': str(exc),
-        }
-    loadavg = None
-    if hasattr(os, 'getloadavg'):
-        try:
-            loadavg = list(os.getloadavg())
-        except OSError:
-            loadavg = None
-    try:
-        storage_breakdown = _resource_breakdown()
-    except Exception as exc:
-        metrics_errors.append(f'resource_breakdown: {exc}')
-        storage_breakdown = {
-            'base_dir': os.path.dirname(os.path.abspath(__file__)),
-            'database': {'bytes': 0, 'files': []},
-            'directories': [],
-            'error': str(exc),
-        }
-    metrics = {
-        'time': iso_now(),
-        'uptime_seconds': uptime,
-        'server_profile': {
-            'instance': GTN_INSTANCE,
-            'instance_id': GTN_INSTANCE_ID,
-            'version': GTN_VERSION,
-            'git_sha': GTN_GIT_SHA,
-            'static_version': GTN_STATIC_VERSION,
-            'draining': is_instance_draining(),
-            'drain_file': GTN_DRAIN_FILE,
-            'port': GTN_PORT,
-            'bind_host': GTN_BIND_HOST,
-            'git_branch': os.environ.get('GTN_GIT_BRANCH', 'main').strip() or 'main',
-            'service_name': os.environ.get('GTN_SYSTEMD_SERVICE', '').strip(),
-            'base_dir': os.path.dirname(os.path.abspath(__file__)),
-            'release_url': GTN_RELEASE_PUBLIC_URL,
-            'beta_url': GTN_BETA_PUBLIC_URL,
-            'provider': os.environ.get('GTN_SERVER_PROVIDER', 'Aliyun'),
-            'os': platform.platform(),
-            'python': platform.python_version(),
-            'machine': platform.machine(),
-            'cpu_target': os.environ.get('GTN_SERVER_CPU', '2 Core'),
-            'memory_target': os.environ.get('GTN_SERVER_MEMORY', '2G'),
-            'disk_target': os.environ.get('GTN_SERVER_DISK', '40G'),
-        },
-        'disk': disk_payload,
-        'loadavg': loadavg,
-        'process': {
-            'pid': os.getpid(),
-            'cpu_percent': None,
-            'memory_rss': None,
-            'memory_vms': None,
-            'threads': None,
-            'fds': None,
-        },
-        'system': {
-            'cpu_percent': None,
-            'cpu_count': os.cpu_count(),
-            'cpu_count_physical': None,
-            'memory_total': None,
-            'memory_used': None,
-            'memory_available': None,
-            'memory_percent': None,
-            'swap_total': None,
-            'swap_used': None,
-            'swap_percent': None,
-        },
-        'network': {
-            'bytes_sent': None,
-            'bytes_recv': None,
-        },
-        'storage_breakdown': storage_breakdown,
-        'psutil_available': psutil is not None,
+def _runtime_metrics_server_profile():
+    return {
+        'instance': GTN_INSTANCE,
+        'instance_id': GTN_INSTANCE_ID,
+        'version': GTN_VERSION,
+        'git_sha': GTN_GIT_SHA,
+        'static_version': GTN_STATIC_VERSION,
+        'draining': is_instance_draining(),
+        'drain_file': GTN_DRAIN_FILE,
+        'port': GTN_PORT,
+        'bind_host': GTN_BIND_HOST,
+        'git_branch': os.environ.get('GTN_GIT_BRANCH', 'main').strip() or 'main',
+        'service_name': os.environ.get('GTN_SYSTEMD_SERVICE', '').strip(),
+        'base_dir': os.path.dirname(os.path.abspath(__file__)),
+        'release_url': GTN_RELEASE_PUBLIC_URL,
+        'beta_url': GTN_BETA_PUBLIC_URL,
+        'provider': os.environ.get('GTN_SERVER_PROVIDER', 'Aliyun'),
+        'os': platform.platform(),
+        'python': platform.python_version(),
+        'machine': platform.machine(),
+        'cpu_target': os.environ.get('GTN_SERVER_CPU', '2 Core'),
+        'memory_target': os.environ.get('GTN_SERVER_MEMORY', '2G'),
+        'disk_target': os.environ.get('GTN_SERVER_DISK', '40G'),
     }
-    if psutil is not None and _PSUTIL_PROCESS is not None:
-        try:
-            mem = _PSUTIL_PROCESS.memory_info()
-            vm = psutil.virtual_memory()
-            swap = psutil.swap_memory()
-            try:
-                fds = _PSUTIL_PROCESS.num_fds()
-            except Exception:
-                fds = None
-            try:
-                net = psutil.net_io_counters()
-            except Exception:
-                net = None
-            metrics['process'].update({
-                'cpu_percent': _PSUTIL_PROCESS.cpu_percent(interval=None),
-                'memory_rss': mem.rss,
-                'memory_vms': getattr(mem, 'vms', None),
-                'threads': _PSUTIL_PROCESS.num_threads(),
-                'fds': fds,
-            })
-            metrics['system'].update({
-                'cpu_percent': psutil.cpu_percent(interval=None),
-                'cpu_count': psutil.cpu_count(logical=True),
-                'cpu_count_physical': psutil.cpu_count(logical=False),
-                'memory_total': vm.total,
-                'memory_used': vm.used,
-                'memory_available': vm.available,
-                'memory_percent': vm.percent,
-                'swap_total': swap.total,
-                'swap_used': swap.used,
-                'swap_percent': swap.percent,
-            })
-            if net is not None:
-                metrics['network'].update({
-                    'bytes_sent': net.bytes_sent,
-                    'bytes_recv': net.bytes_recv,
-                })
-        except Exception as exc:
-            metrics_errors.append(f'psutil: {exc}')
-    _record_resource_sample(metrics)
-    metrics['resource_history'] = _resource_history_payload()
-    metrics['socket'] = socket_metrics_payload()
-    try:
-        metrics['r2'] = get_r2_health_snapshot()
-    except Exception as exc:
-        metrics_errors.append(f'r2_health: {exc}')
-        metrics['r2'] = {'last_error': str(exc)}
-    if metrics_errors:
-        metrics['metrics_error'] = '; '.join(metrics_errors)
-    return metrics
+
+
+_runtime_metrics_collector = _admin_status.RuntimeMetricsCollector(_admin_status.RuntimeMetricsPorts(
+    clock=lambda: time.time(),
+    iso_now=lambda: iso_now(),
+    started_at=lambda: SERVER_STARTED_AT,
+    operating_system=lambda: os,
+    disk_usage=lambda path: shutil.disk_usage(path),
+    base_dir=lambda: os.path.dirname(os.path.abspath(__file__)),
+    db_path=lambda: DB_PATH,
+    max_storage_files=lambda: _RESOURCE_BREAKDOWN_MAX_FILES,
+    resource_breakdown_cache=lambda: _RESOURCE_BREAKDOWN_CACHE,
+    resource_breakdown_cache_seconds=lambda: _RESOURCE_BREAKDOWN_CACHE_SECONDS,
+    file_size=lambda path: _file_size(path),
+    dir_size=lambda path: _dir_size(path),
+    db_storage_usage=lambda: _db_storage_usage(),
+    resource_breakdown=lambda: _resource_breakdown(),
+    server_profile=lambda: _runtime_metrics_server_profile(),
+    psutil=lambda: psutil,
+    psutil_process=lambda: _PSUTIL_PROCESS,
+    record_resource_sample=lambda metrics: _record_resource_sample(metrics),
+    resource_history_payload=lambda: _resource_history_payload(),
+    socket_metrics_payload=lambda: socket_metrics_payload(),
+    r2_health_snapshot=lambda: get_r2_health_snapshot(),
+))
+_file_size = _runtime_metrics_collector._file_size
+_dir_size = _runtime_metrics_collector._dir_size
+_db_storage_usage = _runtime_metrics_collector._db_storage_usage
+_resource_breakdown = _runtime_metrics_collector._resource_breakdown
+_collect_runtime_metrics = _runtime_metrics_collector._collect_runtime_metrics
 
 
 def get_runtime_metrics():
