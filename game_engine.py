@@ -71,7 +71,10 @@ from gtn.rules.damage_types import (
     is_status_damage_tag, status_damage_tag,
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
-from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits, settle_legacy_fang_lifesteal
+from gtn.rules.attack_damage import (
+    deal_attack_damage, legacy_attack_rule, play_legacy_attack, resume_deferred_attack_hits,
+    settle_legacy_fang_lifesteal,
+)
 from gtn.rules.card_play import (
     choice_is_cancelled, commit_card_play, request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
@@ -10271,65 +10274,10 @@ class GameEngine(reality_events.RealityEngineMixin):
         fission = max(1, int(getattr(card, 'fission_level', 1)))
         return math.ceil(base * fusion / fission)
 
-    def _effect_basic(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(6, card)
-        self.log_msg(f"{self.pn(player_id)}使用基本攻击！造成{dmg}伤害")
-        self.deal_attack_damage(1 - player_id, dmg)
-
-    def _effect_bone(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(12, card)
-        self.log_msg(f"{self.pn(player_id)}使用骨头！造成{dmg}伤害")
-        self.deal_attack_damage(1 - player_id, dmg)
-
-    def _effect_stinger(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(20, card)
-        self.log_msg(f"{self.pn(player_id)}使用刺！造成{dmg}伤害")
-        self.deal_attack_damage(1 - player_id, dmg, is_precision=True)
-
-    def _effect_sand(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(3, card)
-        hits = self._card_total_hits(card, 4)
-        self.log_msg(f"{self.pn(player_id)}使用沙子！造成{dmg}x{hits}伤害")
-        self.deal_attack_damage(1 - player_id, dmg, hits)
-
-    def _effect_wing(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(8, card)
-        hits = self._card_total_hits(card, 2)
-        self.log_msg(f"{self.pn(player_id)}使用翅膀！造成{dmg}x{hits}伤害")
-        self.deal_attack_damage(1 - player_id, dmg, hits)
-
-    def _effect_light(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(2, card)
-        hits = self._card_total_hits(card, 2)
-        self.log_msg(f"{self.pn(player_id)}使用轻！造成{dmg}x{hits}伤害")
-        self.deal_attack_damage(1 - player_id, dmg, hits)
-
     def _effect_fang(self, player_id: int, card: CardInstance, choice=None):
         dmg = self._modified_attack_damage(8, card)
         dealt = self.deal_attack_damage(1 - player_id, dmg)
         settle_legacy_fang_lifesteal(self, player_id, dealt)
-
-    def _effect_triangle(self, player_id: int, card: CardInstance, choice=None):
-        ps = self.players[player_id]
-        immune = self._is_status_immune(player_id)
-        base = 6 + (0 if immune else 3 * ps.triangle_stacks)
-        dmg = self._modified_attack_damage(base, card)
-        if int(getattr(card, 'fission_hit', 0) or 0) == 0:
-            self._log_card_play(player_id, card)
-        dealt = self.deal_attack_damage(1 - player_id, dmg)
-        if dealt > 0 and not immune:
-            if ps.triangle_stacks < 4:
-                ps.triangle_stacks += 1
-
-    def _effect_magicbone(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(15, card)
-        self.deal_attack_damage(1 - player_id, dmg)
-        self.log_msg(f"{self.pn(player_id)}使用魔法骨头！造成{dmg}伤害")
-
-    def _effect_magicstinger(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(30, card)
-        self.deal_attack_damage(1 - player_id, dmg, is_precision=True)
-        self.log_msg(f"{self.pn(player_id)}使用魔法刺！造成{dmg}伤害")
 
     def _effect_fission(self, player_id: int, card: CardInstance, choice=None):
         ps = self.players[player_id]
@@ -13728,8 +13676,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             card_hits_val = self._card_total_hits(card)
             has_v2_play = self._card_has_v2_event(card.card_def, 'on_play')
             if card.card_type == 'thorn' and card_damage > 0 and not has_v2_play:
-                method_name = f'_effect_{card.def_id.lower()}'
-                if not hasattr(self, method_name):
+                effect_id = card.def_id.lower()
+                if not hasattr(self, f'_effect_{effect_id}') and legacy_attack_rule(effect_id) is None:
                     # 2026-10-19：出牌日志先于伤害写入（与 v2 原子路径一致）——
                     # 否则纯伤害攻击牌的「使用了X」排在「受到ND」之后，且在
                     # deal_attack_damage 的早退路径（目标已倒地/伤害延迟）下
@@ -13756,9 +13704,12 @@ class GameEngine(reality_events.RealityEngineMixin):
             if self._card_has_script(card.card_def) or card.card_def.effects:
                 self._process_atomic_effects(player_id, card, choice, 'play')
                 return
-            method_name = f'_effect_{card.def_id.lower()}'
+            effect_id = card.def_id.lower()
+            method_name = f'_effect_{effect_id}'
             if hasattr(self, method_name):
                 getattr(self, method_name)(player_id, card, choice)
+            elif (legacy_attack := legacy_attack_rule(effect_id)) is not None:
+                play_legacy_attack(self, player_id, card, choice, legacy_attack)
             else:
                 self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}")
         finally:

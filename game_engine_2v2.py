@@ -1218,73 +1218,11 @@ class GameEngine2v2(GameEngine):
     def _attack_target(self, player_id: int, choice=None) -> int:
         return self._selected_attack_target(player_id, choice)
 
-    def _effect_basic(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(6, card)
-        self.log_msg(f"{self.pn(player_id)}使用基本攻击！对{self.pn(target)}造成{dmg}伤害")
-        self.deal_attack_damage(target, dmg, attacker_id=player_id, source_card=card)
-
-    def _effect_bone(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(12, card)
-        self.log_msg(f"{self.pn(player_id)}使用骨头！对{self.pn(target)}造成{dmg}伤害")
-        self.deal_attack_damage(target, dmg, attacker_id=player_id, source_card=card)
-
-    def _effect_stinger(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(20, card)
-        self.log_msg(f"{self.pn(player_id)}使用刺！对{self.pn(target)}造成{dmg}伤害")
-        self.deal_attack_damage(target, dmg, is_precision=True, attacker_id=player_id, source_card=card)
-
-    def _effect_sand(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(3, card)
-        hits = self._card_total_hits(card, 4)
-        self.log_msg(f"{self.pn(player_id)}使用沙子！对{self.pn(target)}造成{dmg}x{hits}伤害")
-        self.deal_attack_damage(target, dmg, hits, attacker_id=player_id, source_card=card)
-
-    def _effect_wing(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(8, card)
-        hits = self._card_total_hits(card, 2)
-        self.log_msg(f"{self.pn(player_id)}使用翅膀！对{self.pn(target)}造成{dmg}x{hits}伤害")
-        self.deal_attack_damage(target, dmg, hits, attacker_id=player_id, source_card=card)
-
-    def _effect_light(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(2, card)
-        hits = self._card_total_hits(card, 2)
-        self.log_msg(f"{self.pn(player_id)}使用轻！对{self.pn(target)}造成{dmg}x{hits}伤害")
-        self.deal_attack_damage(target, dmg, hits, attacker_id=player_id, source_card=card)
-
     def _effect_fang(self, player_id: int, card: CardInstance, choice=None):
         target = self._attack_target(player_id, choice)
         dmg = self._modified_attack_damage(8, card)
         dealt = self.deal_attack_damage(target, dmg, attacker_id=player_id, source_card=card)
         settle_legacy_fang_lifesteal(self, player_id, dealt)
-
-    def _effect_triangle(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        ps = self.players[player_id]
-        immune = self._is_status_immune(player_id) if hasattr(self, '_is_status_immune') else False
-        dmg = self._modified_attack_damage(6 + (0 if immune else 3 * ps.triangle_stacks), card)
-        if int(getattr(card, 'fission_hit', 0) or 0) == 0:
-            self._log_card_play(player_id, card)
-        dealt = self.deal_attack_damage(target, dmg, attacker_id=player_id, source_card=card)
-        if dealt > 0 and not immune and ps.triangle_stacks < 4:
-            ps.triangle_stacks += 1
-
-    def _effect_magicbone(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(15, card)
-        self.deal_attack_damage(target, dmg, attacker_id=player_id, source_card=card)
-        self.log_msg(f"{self.pn(player_id)}使用魔法骨头！对{self.pn(target)}造成{dmg}伤害")
-
-    def _effect_magicstinger(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(30, card)
-        self.deal_attack_damage(target, dmg, is_precision=True, attacker_id=player_id, source_card=card)
-        self.log_msg(f"{self.pn(player_id)}使用魔法刺！对{self.pn(target)}造成{dmg}伤害")
 
     def _effect_iris(self, player_id: int, card: CardInstance, choice=None):
         target = self._attack_target(player_id, choice)
