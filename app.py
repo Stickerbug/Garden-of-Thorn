@@ -494,7 +494,7 @@ from gtn.transport.feedback_pages_http import (
     install_feedback_pages,
 )
 from gtn.transport.game_action_socket import (
-    GameActionSocketPorts, combat_action_precheck, install_game_action_socket,
+    GameActionSocketPorts, combat_action_precheck, find_room_action_seat_locked, install_game_action_socket,
 )
 from gtn.transport.keybindings_http import KeybindingsHttpPorts, install_keybindings_api
 from gtn.transport.leaderboard_http import LeaderboardHttpPorts, install_leaderboard_api
@@ -13934,16 +13934,10 @@ def on_draft_pick(data):
     if _handle_ai_test_draft_pick(sid, def_id):
         return
     with _lock:
-        if sid not in players:
+        seat = find_room_action_seat_locked(sid, require_room_id=True)
+        if seat is None:
             return
-        player = players[sid]
-        room_id = player.get('room_id')
-        if room_id is None or room_id not in rooms:
-            return
-        room = rooms[room_id]
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
         if not def_id:
             return
@@ -14022,16 +14016,10 @@ def on_select_opening_event(data):
     if _handle_ai_test_select_opening_event(sid, event_id):
         return
     with _lock:
-        if sid not in players:
+        seat = find_room_action_seat_locked(sid, require_room_id=True)
+        if seat is None:
             return
-        player = players[sid]
-        room_id = player.get('room_id')
-        if room_id is None or room_id not in rooms:
-            return
-        room = rooms[room_id]
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
         if event_id is None:
             return
@@ -14078,16 +14066,10 @@ def on_mulligan_submit(data):
             _security_illegal(sid, 'mulligan_submit', 'bad instance id')
             return
     with _lock:
-        if sid not in players:
+        seat = find_room_action_seat_locked(sid, require_room_id=True)
+        if seat is None:
             return
-        player = players[sid]
-        room_id = player.get('room_id')
-        if room_id is None or room_id not in rooms:
-            return
-        room = rooms[room_id]
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
         if getattr(engine, 'phase', None) != 'mulligan':
             soft_reject(sid, 'mulligan_submit', 'MULLIGAN_NOT_ACTIVE', room=room, pidx=pidx, send_state=True)
@@ -14139,16 +14121,10 @@ def on_confirm_opening_reveal(data=None):
     if _handle_ai_test_confirm_opening_reveal(sid):
         return
     with _lock:
-        if sid not in players:
+        seat = find_room_action_seat_locked(sid, require_room_id=True)
+        if seat is None:
             return
-        player = players[sid]
-        room_id = player.get('room_id')
-        if room_id is None or room_id not in rooms:
-            return
-        room = rooms[room_id]
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
         if engine.opening_event_picks[pidx] is None:
             return
@@ -14187,16 +14163,10 @@ def on_reroll_opening_event(data=None):
     if _handle_ai_test_opening_reroll(sid):
         return
     with _lock:
-        if sid not in players:
+        seat = find_room_action_seat_locked(sid, require_room_id=True)
+        if seat is None:
             return
-        player = players[sid]
-        room_id = player.get('room_id')
-        if room_id is None or room_id not in rooms:
-            return
-        room = rooms[room_id]
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
         ai_decision = capture_room_ai_training_decision(
             room,
@@ -14239,16 +14209,10 @@ def on_submit_event_sub_choice(data):
     stale_completion = False
     recover_live_state = False
     with _lock:
-        if sid not in players:
+        seat = find_room_action_seat_locked(sid, require_room_id=True)
+        if seat is None:
             return
-        player = players[sid]
-        room_id = player.get('room_id')
-        if room_id is None or room_id not in rooms:
-            return
-        room = rooms[room_id]
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
         reject_reason = _event_sub_choice_sequence_issue(engine, pidx)
         engine_phase = getattr(engine, 'phase', None)

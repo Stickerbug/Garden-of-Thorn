@@ -13,7 +13,10 @@ _requester_prediction_view_pid）。宿主全局（socketio、玩家/房间表�
 """
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+    from gtn.application.room import GameRoom
 
 @dataclass(frozen=True)
 class GameActionSocketPorts:
@@ -80,6 +83,27 @@ class GameActionSocketPorts:
     validate_str: Callable[[], Any]
 
 _PORTS = None
+
+
+def find_room_action_seat_locked(
+    sid: str, *, require_room_id: bool = False,
+) -> "tuple[GameRoom, int, int | str | None] | None":
+    """Find a participant seat while the caller holds the room registry lock."""
+    if sid not in _PORTS.players():
+        return None
+    room_id = _PORTS.players()[sid].get('room_id')
+    if require_room_id:
+        if room_id is None or room_id not in _PORTS.rooms():
+            return None
+        room = _PORTS.rooms()[room_id]
+    else:
+        room = _PORTS.rooms().get(room_id)
+        if room is None:
+            return None
+    pidx = room.player_index(sid)
+    if pidx < 0:
+        return None
+    return room, pidx, room_id
 
 
 def combat_action_precheck(engine, pidx, *, event_name):
@@ -585,16 +609,10 @@ def on_response(data):
         _PORTS._security_illegal()(sid, 'response', str(exc))
         return
     with _PORTS._lock():
-        if sid not in _PORTS.players():
+        seat = find_room_action_seat_locked(sid)
+        if seat is None:
             return
-        player = _PORTS.players()[sid]
-        room_id = player.get('room_id')
-        room = _PORTS.rooms().get(room_id)
-        if room is None:
-            return
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
     if _PORTS.reject_stale_room_event_context()(sid, 'response', data, room, pidx):
         return
@@ -756,16 +774,10 @@ def on_resolve_choice(data):
         _PORTS._security_illegal()(sid, 'resolve_choice', str(exc))
         return
     with _PORTS._lock():
-        if sid not in _PORTS.players():
+        seat = find_room_action_seat_locked(sid)
+        if seat is None:
             return
-        player = _PORTS.players()[sid]
-        room_id = player.get('room_id')
-        room = _PORTS.rooms().get(room_id)
-        if room is None:
-            return
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, room_id = seat
         engine = room.engine
     if _PORTS.reject_stale_room_event_context()(sid, 'resolve_choice', data, room, pidx):
         return
@@ -855,16 +867,10 @@ def on_v2_ui_response(data):
         _PORTS._security_illegal()(sid, 'v2_ui_response', str(exc))
         return
     with _PORTS._lock():
-        if sid not in _PORTS.players():
+        seat = find_room_action_seat_locked(sid)
+        if seat is None:
             return
-        player = _PORTS.players()[sid]
-        room_id = player.get('room_id')
-        room = _PORTS.rooms().get(room_id)
-        if room is None:
-            return
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
     if _PORTS.reject_stale_room_event_context()(sid, 'v2_ui_response', data, room, pidx):
         return
@@ -945,16 +951,10 @@ def on_use_trigger(data):
         _PORTS._security_illegal()(sid, 'use_trigger', str(exc))
         return
     with _PORTS._lock():
-        if sid not in _PORTS.players():
+        seat = find_room_action_seat_locked(sid)
+        if seat is None:
             return
-        player = _PORTS.players()[sid]
-        room_id = player.get('room_id')
-        room = _PORTS.rooms().get(room_id)
-        if room is None:
-            return
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
+        room, pidx, _ = seat
         engine = room.engine
     if _PORTS.reject_stale_room_event_context()(sid, 'use_trigger', data, room, pidx):
         return
