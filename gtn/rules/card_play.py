@@ -162,6 +162,38 @@ def resolve_deck_reorder(engine: GameEngine, player_id: int, pending: dict, choi
     return {'success': True, 'reordered': True}
 
 
+def _run_card_payment_hooks(
+    engine: GameEngine, player_id: int, card: CardInstance, choice: dict | None,
+) -> None:
+    card._bio_pre_play_snapshot = card.to_dict()
+    engine._bio_after_card_payment(player_id, card)
+    engine._apply_magic_acceleration_after_play(player_id, card)
+    engine._prepare_ocean_charge_for_play(card)
+    engine._atomic_charge_self_damage(player_id, card, {}, '', choice, {'target_id': player_id})
+    engine._trigger_card_target_reactions(player_id, card, choice)
+
+
+def commit_unpaid_choice_play(
+    engine: GameEngine, player: PlayerState, player_id: int, card: CardInstance, choice: dict | None,
+) -> None:
+    """Pay for a hand play once its last outstanding choice is filled."""
+    dup_count = player.cards_played_this_turn.get(card.def_id, 0)
+    extra_e = engine._get_extra_e_for_card(player_id, card)
+    total_e = max(0, card.cost_e + extra_e)
+    card._paid_e_this_play = int(total_e)
+    card._paid_m_this_play = int(card.cost_m)
+    engine._spend_resource(player_id, 'elixir', total_e, card)
+    engine._spend_resource(player_id, 'magic', card.cost_m, card)
+    player.cards_played_this_turn[card.def_id] = dup_count + 1
+    if getattr(card, 'card_type', '') == 'thorn':
+        player.achievement_played_thorn = True
+    hand_card = player.find_hand_card(card.instance_id)
+    if hand_card:
+        player.remove_hand_card(card.instance_id)
+    player.cards_played_this_turn_instance_ids.append(int(getattr(card, 'instance_id', 0) or 0))
+    _run_card_payment_hooks(engine, player_id, card, choice)
+
+
 def commit_card_play(
     engine: GameEngine, player_id: int, card: CardInstance, choice: dict | None, *, no_cost: bool,
 ) -> tuple[bool, dict | None]:
@@ -196,12 +228,7 @@ def commit_card_play(
         return False, choice
 
     player.cards_played_this_turn_instance_ids.append(int(card.instance_id))
-    card._bio_pre_play_snapshot = card.to_dict()
-    engine._bio_after_card_payment(player_id, card)
-    engine._apply_magic_acceleration_after_play(player_id, card)
-    engine._prepare_ocean_charge_for_play(card)
-    engine._atomic_charge_self_damage(player_id, card, {}, '', choice, {'target_id': player_id})
-    engine._trigger_card_target_reactions(player_id, card, choice)
+    _run_card_payment_hooks(engine, player_id, card, choice)
     card._play_was_countered_this_play = False
     return True, choice
 

@@ -75,8 +75,8 @@ from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.card_play import (
     check_hand_play_permission, check_hand_play_start, choice_is_cancelled,
-    commit_card_play, keep_automatic_play_target, legacy_play_rule, play_legacy_card_effect,
-    request_card_play_input, request_deck_reorder,
+    commit_card_play, commit_unpaid_choice_play, keep_automatic_play_target, legacy_play_rule,
+    play_legacy_card_effect, request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
 )
 from gtn.rules.counter_resolution import (
@@ -8459,26 +8459,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             if queued:
                 return queued
         if not pending.get('already_paid'):
-            dup_count = ps.cards_played_this_turn.get(card.def_id, 0)
-            extra_e = self._get_extra_e_for_card(player_id, card)
-            total_e = max(0, card.cost_e + extra_e)
-            card._paid_e_this_play = int(total_e)
-            card._paid_m_this_play = int(card.cost_m)
-            self._spend_resource(player_id, 'elixir', total_e, card)
-            self._spend_resource(player_id, 'magic', card.cost_m, card)
-            ps.cards_played_this_turn[card.def_id] = dup_count + 1
-            if getattr(card, 'card_type', '') == 'thorn':
-                ps.achievement_played_thorn = True
-            hand_card = ps.find_hand_card(card.instance_id)
-            if hand_card:
-                ps.remove_hand_card(card.instance_id)
-            ps.cards_played_this_turn_instance_ids.append(int(getattr(card, 'instance_id', 0) or 0))
-            card._bio_pre_play_snapshot = card.to_dict()
-            self._bio_after_card_payment(player_id, card)
-            self._apply_magic_acceleration_after_play(player_id, card)
-            self._prepare_ocean_charge_for_play(card)
-            self._atomic_charge_self_damage(player_id, card, {}, '', choice, {'target_id': player_id})
-            self._trigger_card_target_reactions(player_id, card, choice)
+            commit_unpaid_choice_play(self, ps, player_id, card, choice)
         if self._card_needs_choice(card) and not self._choice_satisfies_request(card, choice):
             result = self._execute_card_effect(player_id, card, choice)
             self._enforce_unique_cards_for_all()
