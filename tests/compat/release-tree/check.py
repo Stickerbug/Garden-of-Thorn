@@ -44,6 +44,7 @@ RETIRED_CONTENT_PATCH_TOOLS = frozenset({
     'tools/build_void_dlc_cards.py',
     'tools/fix_locale_card_names.py',
     'tools/mark_dlc_entertainment.py',
+    'tools/migrate_removed_atomic_ops.py',
     'tools/normalize_dlc_card_art.py',
     'tools/normalize_self_destroy_wording.py',
     'tools/patch_dual_addend_texts.py',
@@ -268,7 +269,7 @@ TRACKED = frozenset({
     'tests/test_void_transform_and_nuke.py', 'tests/test_garden_new_cards.py',
     'tests/test_anka_prev_turn_restore.py',
     'tools/extract_card_text_rules.py', 'tools/extract_op_schema.py', 'tools/migrate_builtin_statuses.py',
-    'tools/mod_atom_report.py', 'tools/migrate_removed_atomic_ops.py', 'tools/status_table.py', 'tools/sync_core_status_defs.py',
+    'tools/mod_atom_report.py', 'tools/status_table.py', 'tools/sync_core_status_defs.py',
 })
 MINIGAME_ROOT = frozenset({
     'minigame_2048.py', 'minigame_2048_service.py', 'minigame_registry.py', 'minigame_suika_service.py',
