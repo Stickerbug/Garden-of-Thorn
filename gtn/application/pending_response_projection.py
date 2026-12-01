@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cards import CARD_DEFS, CardInstance
-from gtn.rules.counter_resolution import iter_unprotected_equipment
+from gtn.rules.counter_resolution import iter_unprotected_equipment, select_equipment_destruction_targets
 
 from .replay_capture import replay_json_safe as _replay_json_safe
 
@@ -68,26 +68,14 @@ def _response_destroy_target_equipments(engine, played_card, pending, responder_
         card_id in ('magicsewage', 'vanilla:magicsewage')
         or legacy_id == 'magicsewage'
     )
-    candidates = [
-        eq for eq in player_state.equipment
-        if 'indestructible' not in eq.card_instance.flags
-    ]
-    if is_magic_sewage:
-        pass
-    else:
-        target_instance_id = None
-        if isinstance(choice, dict) and choice.get('target_instance_id') is not None:
-            try:
-                target_instance_id = int(choice['target_instance_id'])
-            except (TypeError, ValueError):
-                return []
-        if target_instance_id is not None:
-            candidates = [
-                eq for eq in candidates
-                if getattr(eq.card_instance, 'instance_id', None) == target_instance_id
-            ]
-        else:
-            candidates = candidates[:1]
+    target_instance_id = None
+    if not is_magic_sewage and isinstance(choice, dict) and choice.get('target_instance_id') is not None:
+        target_instance_id = choice['target_instance_id']
+    candidates = select_equipment_destruction_targets(
+        player_state.equipment, target_instance_id=target_instance_id, destroy_all=is_magic_sewage,
+    )
+    if candidates is None:
+        return []
 
     destroyed = []
     for equipment in iter_unprotected_equipment(player_state, candidates):

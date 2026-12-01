@@ -3,12 +3,27 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from typing import TYPE_CHECKING, Callable, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Protocol
 
 from cards import CardInstance
 
 if TYPE_CHECKING:
     from .game_engine_state import EquipmentInstance, PlayerState
+
+
+def select_equipment_destruction_targets(
+    equipment: Iterable[EquipmentInstance], *, target_instance_id: Any = None, destroy_all: bool = False,
+) -> list[EquipmentInstance] | None:
+    """Pick destructible equipment in order, returning None for an unparseable instance ID."""
+    candidates = [item for item in equipment if 'indestructible' not in item.card_instance.flags]
+    if target_instance_id is None:
+        return candidates if destroy_all else candidates[:1]
+
+    try:
+        selected_id = int(target_instance_id)
+    except (TypeError, ValueError):
+        return None
+    return [item for item in candidates if getattr(item.card_instance, 'instance_id', None) == selected_id]
 
 
 def iter_unprotected_equipment(

@@ -207,6 +207,35 @@ class ResponseEquipmentTargetTests(unittest.TestCase):
                     self.assertEqual([item.armor for item in equipment], original_armor)
                     self.assertEqual(owner.equipment_protection, protection)
 
+    def test_destruction_target_selection_agrees_in_admission_and_projection(self):
+        for engine_type, seat in ((GameEngine, 1), (GameEngine2v2, 2)):
+            engine = engine_type()
+            first, second, third = [EquipmentInstance(CardInstance('Disc'), owner=seat) for _ in range(3)]
+            first.card_instance.instance_flags.add('indestructible')
+            engine.players[seat].equipment.extend((first, second, third))
+            cases = (
+                ('Sewage', None, [second]),
+                ('Sewage', str(third.card_instance.instance_id), [third]),
+                ('Sewage', first.card_instance.instance_id, []),
+                ('Sewage', -1, []),
+                ('Sewage', 'invalid', []),
+                ('MagicSewage', third.card_instance.instance_id, [second, third]),
+                ('MagicSewage', 'invalid', [second, third]),
+            )
+            for card_id, requested, expected in cases:
+                with self.subTest(mode=engine_type.__name__, card=card_id, requested=requested):
+                    choice = {'target_player_id': seat, 'target_instance_id': requested}
+                    spell = CardInstance(card_id)
+                    eligible = engine._equipment_destroy_response_player_ids(0, spell, choice)
+                    projected = app._response_destroy_target_equipments(
+                        engine, spell.to_dict(), {'original_choice': choice}, seat,
+                    )
+                    self.assertEqual(eligible, [seat] if expected else [])
+                    self.assertEqual(
+                        [item['card_instance']['instance_id'] for item in projected],
+                        [item.card_instance.instance_id for item in expected],
+                    )
+
     def test_single_destroy_target_keeps_legacy_field_for_compatibility(self):
         engine = GameEngine()
         selected = EquipmentInstance(CardInstance('Disc'), owner=1)

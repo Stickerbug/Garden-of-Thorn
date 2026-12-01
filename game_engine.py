@@ -72,6 +72,7 @@ from gtn.rules.counter_resolution import (
     iter_unprotected_equipment,
     resolve_accepted_counter,
     restore_pending_play_card,
+    select_equipment_destruction_targets,
 )
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.game_engine_state import (
@@ -8734,21 +8735,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not self._valid_player_id(owner_id):
             return False
         owner = self.players[owner_id]
-        candidates = [
-            eq for eq in owner.equipment
-            if 'indestructible' not in eq.card_instance.flags
-        ]
-        if target_instance_id is not None:
-            try:
-                selected_id = int(target_instance_id)
-            except (TypeError, ValueError):
-                return False
-            candidates = [
-                eq for eq in candidates
-                if getattr(eq.card_instance, 'instance_id', None) == selected_id
-            ]
-        elif not destroy_all:
-            candidates = candidates[:1]
+        candidates = select_equipment_destruction_targets(
+            owner.equipment, target_instance_id=target_instance_id, destroy_all=destroy_all,
+        )
         if not candidates:
             return False
 
