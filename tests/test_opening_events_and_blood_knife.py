@@ -565,7 +565,7 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
 
         self.assertEqual(card['cost_e'], 0)
         self.assertEqual(card['card_type'], 'bloom')
-        # 数据标记约定（engine_runtime_support.py 顶部说明，重构第 5 轮起）：
+        # 卡牌定义使用数据标记：
         # 每张卡在 flags 里声明 mark:<card id>，通用 helper 用 _card_has_mark 查它。
         # 它是运行时挂钩用的内部标记，不算卡面标签，所以断言时先把它摘掉。
         flags = set(card['flags'])

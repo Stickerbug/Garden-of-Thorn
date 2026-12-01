@@ -1192,7 +1192,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         elif status in ('equip_protection', 'equipment_protection', '装备摧毁保护', '装备保护'):
             ps.equipment_protection = max(0, int(ps.equipment_protection))
         elif self._status_alias_declaration(status):
-            from engine_runtime_support import status_alias_names
+            from gtn.rules.status_projection import status_alias_names
             declaration = self._status_alias_declaration(status)
             canonical, names = status_alias_names(declaration)
             custom = getattr(ps, 'custom_statuses', {}) or {}
@@ -1464,7 +1464,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         except (TypeError, ValueError):
             stored_target = -1
         if stored_signature != signature or stored_target not in candidates:
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             stored_target = forced_random_target(self, player_id, candidates)
             ps.custom_vars['forced_target_signature'] = signature
             ps.custom_vars['forced_target_id'] = stored_target
@@ -1559,7 +1559,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         target_id = self._forced_target_for_card(player_id, card)
         if target_id is None:
             try:
-                from engine_runtime_support import forced_choice_target
+                from gtn.rules.declared_card_effects import forced_choice_target
                 target_id = forced_choice_target(
                     self,
                     player_id,
@@ -3401,7 +3401,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             clone._release_prediction_player_callbacks()
 
     def _refresh_hand_limit_bonuses(self):
-        from engine_runtime_support import card_has_flag, declared_card_value
+        from gtn.rules.card_declarations import card_has_flag, declared_card_value
         for ps in getattr(self, 'players', []):
             ps.extra_hand_limit_bonus = 0
             ps.external_zero_e_ignore_hand_limit = False
@@ -3471,7 +3471,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 # Remove copy tag from copies to prevent infinite loop
                 copy_card.disabled_flags.add('copy')
                 self._apply_setup_modifiers_to_card(player_id, copy_card)
-                from engine_runtime_support import prepare_copy_card
+                from gtn.rules.declared_card_effects import prepare_copy_card
                 prepare_copy_card(self, player_id, card, copy_card)
                 self._add_forced_copy_to_hand(
                     player_id,
@@ -3641,7 +3641,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         }
 
     def get_public_state(self, for_player: int) -> dict:
-        from engine_runtime_support import project_effective_mask_statuses, refresh_dynamic_costs
+        from gtn.rules.declared_card_effects import refresh_dynamic_costs
+        from gtn.rules.status_projection import project_effective_mask_statuses
         refresh_dynamic_costs(self)
         self._refresh_equipment_derived_player_flags()
         self._refresh_hand_limit_bonuses()
@@ -5021,7 +5022,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
             return
-        from engine_runtime_support import queue_turn_start_choices
+        from gtn.rules.pending_card_effects import queue_turn_start_choices
         if queue_turn_start_choices(self, player_id, '_bio_continue_start_player_turn'):
             return
         if self._bio_queue_dna_turn_start(player_id, '_bio_continue_start_player_turn'):
@@ -5420,7 +5421,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             titan = self.reality_damage_multiplier()
             if titan > 1.0:
                 amount = int(round(amount * titan))
-        from engine_runtime_support import blocks_special_effect_damage, maybe_defer_direct_damage, try_declared_damage_absorb
+        from gtn.rules.declared_card_effects import blocks_special_effect_damage, try_declared_damage_absorb
+        from gtn.rules.pending_card_effects import maybe_defer_direct_damage
         if maybe_defer_direct_damage(
             self,
             player_id,
@@ -5576,14 +5578,14 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _status_alias_declaration(self, key) -> dict:
         """The ``status_aliases`` block matching *key* (role/canonical/alias)."""
-        from engine_runtime_support import status_alias_declaration
+        from gtn.rules.status_projection import status_alias_declaration
         declaration = status_alias_declaration(self, key)
         return declaration if isinstance(declaration, dict) else {}
 
     def _status_alias_value_for(self, player_id: int, declaration: dict) -> int:
         if not (0 <= player_id < len(self.players)) or not isinstance(declaration, dict) or not declaration:
             return 0
-        from engine_runtime_support import status_alias_names
+        from gtn.rules.status_projection import status_alias_names
         _, names = status_alias_names(declaration)
         ps = self.players[player_id]
         value = self._custom_status_value(player_id, *names)
@@ -5601,7 +5603,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _set_status_alias_value_for(self, player_id: int, declaration: dict, value: int) -> None:
         if not (0 <= player_id < len(self.players)) or not isinstance(declaration, dict) or not declaration:
             return
-        from engine_runtime_support import status_alias_names
+        from gtn.rules.status_projection import status_alias_names
         canonical, names = status_alias_names(declaration)
         if not canonical:
             return
@@ -5899,7 +5901,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _card_has_flag(self, card_or_def, flag: str) -> bool:
         """Data flag check for a card instance or card def (non-mark namespace)."""
-        from engine_runtime_support import card_has_flag
+        from gtn.rules.card_declarations import card_has_flag
         if isinstance(card_or_def, CardInstance):
             return card_has_flag(card_or_def, flag)
         flags = normalize_card_flags(getattr(card_or_def, 'flags', set()) or set())
@@ -6876,7 +6878,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def can_play_card(self, player_id: int, card: CardInstance) -> Tuple[bool, str]:
         if not self._valid_player_id(player_id):
             return False, "无效玩家"
-        from engine_runtime_support import refresh_dynamic_costs
+        from gtn.rules.declared_card_effects import refresh_dynamic_costs
         refresh_dynamic_costs(self)
         ps = self.players[player_id]
         if ps.health <= 0:
@@ -6983,7 +6985,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # round 5c: every branch below now goes through the data driven
     # ``_card_has_mark`` / ``_equipment_has_mark`` helpers (see
     # ``_card_mark_flag``) and the card package declares ``mark:<card id>``.
-    # ``engine_runtime_support`` keeps its own module level fallbacks for engine
+    # ``gtn.rules.card_declarations`` keeps its own module level fallbacks for engine
     # objects that do not implement the mark API.
     @staticmethod
     def _card_mark_flag(mark) -> str:
@@ -7072,23 +7074,23 @@ class GameEngine(reality_events.RealityEngineMixin):
         """Card declares the data flag ``key``, else it carries a legacy mark."""
         if self._card_has_flag(card_or_def, key):
             return True
-        from engine_runtime_support import builtin_legacy_marks
+        from gtn.rules.card_declarations import builtin_legacy_marks
         return any(self._card_has_mark(card_or_def, mark) for mark in builtin_legacy_marks(key))
 
     def _equipment_flag_or_legacy_mark(self, player_id: int, key: str) -> bool:
         """Active equipment attached to ``player_id``: data flag, else legacy marks."""
         if self._has_flag_equipment(player_id, key):
             return True
-        from engine_runtime_support import builtin_legacy_marks
+        from gtn.rules.card_declarations import builtin_legacy_marks
         return self._has_equipment(player_id, *builtin_legacy_marks(key))
 
     def _legacy_fallback_def_id(self, key: str) -> str:
-        from engine_runtime_support import builtin_legacy_def_id
+        from gtn.rules.card_declarations import builtin_legacy_def_id
         return builtin_legacy_def_id(key)
 
     def _card_property_cap(self, card_or_def, prop: str):
         """Declared ``property_caps`` value for ``prop`` (``None`` when uncapped)."""
-        from engine_runtime_support import card_property_caps
+        from gtn.rules.card_declarations import card_property_caps
         try:
             cap = card_property_caps(card_or_def).get(str(prop))
         except Exception:
@@ -7126,7 +7128,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         """Engine handler named by the card data's ``engine_effect`` ritual key."""
         if card is None:
             return ''
-        from engine_runtime_support import engine_effect_handler
+        from gtn.rules.card_declarations import engine_effect_handler
         handler = engine_effect_handler(self, card)
         if not handler:
             return ''
@@ -7134,7 +7136,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _builtin_play_requirement_failure(self, player_id: int, card) -> str:
         """Refusal message of the built-in ``play_requires`` fallback, else ``''``."""
-        from engine_runtime_support import BUILTIN_PLAY_REQUIREMENT_FALLBACKS
+        from gtn.rules.card_declarations import BUILTIN_PLAY_REQUIREMENT_FALLBACKS
         for card_id, checker_name, reason in BUILTIN_PLAY_REQUIREMENT_FALLBACKS:
             if not self._card_has_mark(card, card_id):
                 continue
@@ -7269,7 +7271,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
         if self._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
             self._remove_jurassic_magic_soil_bonus(eq)
-        from engine_runtime_support import apply_equipment_projection
+        from gtn.rules.declared_card_effects import apply_equipment_projection
         apply_equipment_projection(self, owner_id, eq, 'suspend')
         if self._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment'):
             if not self._has_other_pill_targeting(target_id, exclude_eq=eq):
@@ -7300,7 +7302,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
         if self._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
             self._apply_jurassic_magic_soil_bonus(eq, target_id)
-        from engine_runtime_support import apply_equipment_projection
+        from gtn.rules.declared_card_effects import apply_equipment_projection
         apply_equipment_projection(self, owner_id, eq, 'resume')
         if self._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment'):
             target.custom_statuses = getattr(target, 'custom_statuses', {}) or {}
@@ -7535,7 +7537,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if remove_owned:
             self._remove_owned_card_instance(player_id, card)
         self._put_card_in_exile(player_id, card, trigger=False)
-        from engine_runtime_support import VOID_CARD_ID
+        from gtn.rules.card_declarations import VOID_CARD_ID
         void_def_id = self._void_resolve_card_def_id(VOID_CARD_ID)
         if not void_def_id or void_def_id not in CARD_DEFS:
             self.log_msg(f"{self.pn(player_id)}已拥有唯一牌{card.name_cn}，新获得的副本被放逐")
@@ -8350,7 +8352,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         # 2026-10-12 氮气修复：无选择目标但效果写死作用于对手的牌，
         # 反制窗口的目标记为对手（targeted 反制据此获得响应资格）。
         if not (0 <= response_target_id < len(self.players)):
-            from engine_runtime_support import card_declares_opponent_affect
+            from gtn.rules.card_declarations import card_declares_opponent_affect
             if card.card_type != 'thorn' and card_declares_opponent_affect(card, player_id):
                 response_target_id = 1 - player_id
         secondary_targets = self._secondary_attack_target_ids(card, choice)
@@ -8590,9 +8592,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         secondary_targets = self._secondary_attack_target_ids(card, getattr(self, '_active_choice', None))
         targets_opponent = target_id == 1 - player_id or 1 - player_id in secondary_targets
         if not targets_opponent and card.card_type != 'thorn':
-            from engine_runtime_support import card_declares_opponent_affect
+            from gtn.rules.card_declarations import card_declares_opponent_affect
             targets_opponent = card_declares_opponent_affect(card, player_id)
-        from engine_runtime_support import card_applies_hand_charge
+        from gtn.rules.card_declarations import card_applies_hand_charge
         if targets_opponent and card_applies_hand_charge(card):
             if any(
                 self._can_pay_counter_card(1 - player_id, c)
@@ -8842,7 +8844,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             elif self._would_destroy_equipment(card) and counter_card.card_def.response_trigger == 'equipment_destroy':
                 can_respond = True
             elif counter_card.card_def.response_trigger == 'hand_charge':
-                from engine_runtime_support import card_applies_hand_charge
+                from gtn.rules.card_declarations import card_applies_hand_charge
                 can_respond = (
                     responder_id == pending.get('target_player_id')
                     and card_applies_hand_charge(card)
@@ -9247,7 +9249,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ps = self.players[responder_id]
         opp = self.players[1 - responder_id]
         response_target_id = original_player_id if original_player_id is not None else 1 - responder_id
-        from engine_runtime_support import response_resolution_declaration
+        from gtn.rules.card_declarations import response_resolution_declaration
         resolution = response_resolution_declaration(counter_card)
         if self._card_has_v2_event(counter_card.card_def, 'on_response'):
             self._run_v2_card_event(
@@ -12725,7 +12727,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not dna_equipment:
             # Round 10 built-in fallback: definitions/records that only carry the
             # historical ``mark:bio:dna`` still transform a card each turn.
-            from engine_runtime_support import builtin_legacy_marks
+            from gtn.rules.card_declarations import builtin_legacy_marks
             dna_equipment = list(self._bio_active_equipment_targeting(
                 player_id, *builtin_legacy_marks('dna_turn_transform')))
         for owner_id, eq in dna_equipment:
@@ -12984,7 +12986,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._remove_jurassic_magic_soil_bonus(eq)
         if self._card_has_flag(getattr(eq, 'card_instance', None), 'electric_web_cleanup'):
             self._cleanup_electric_web_draw_damage(eq)
-        from engine_runtime_support import apply_equipment_projection
+        from gtn.rules.declared_card_effects import apply_equipment_projection
         apply_equipment_projection(self, owner_id, eq, 'cleanup',
                                    run_destroy_event=run_destroy_event,
                                    was_sealed=was_sealed_suspended)
@@ -13288,7 +13290,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         elif target_str == 'both':
             return -1
         elif target_str == 'random':
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             return forced_random_target(self, player_id, [player_id, 1 - player_id])
         elif target_str == 'wide_strike_targets':
             active_card = None
@@ -13367,7 +13369,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             enemy_id = 1 - player_id
             return [enemy_id] if self._target_can_be_selected(player_id, enemy_id, allow_self=False) else []
         if target_str == 'random_player':
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             target_id = forced_random_target(self, player_id, [0, 1])
             return [target_id] if target_id >= 0 else []
         # Round 72 / 批次 BM：不认识的选择器 -> 谁都不命中（以前静默变成"自己"）。
@@ -13868,7 +13870,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ``needs_target`` / ``zones`` / ``condition`` / ``request``) and the
         engine only performs the structural checks below.
         """
-        from engine_runtime_support import play_choice_request_declaration
+        from gtn.rules.card_declarations import play_choice_request_declaration
         return play_choice_request_declaration(card)
 
     def _play_choice_request_payload(self, declaration: dict) -> Optional[dict]:
@@ -14428,7 +14430,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         candidates = self._random_selectable_candidates(player_id, selector)
         if not candidates:
             return -1
-        from engine_runtime_support import forced_random_target
+        from gtn.rules.declared_card_effects import forced_random_target
         return int(forced_random_target(self, player_id, candidates))
 
     @staticmethod
@@ -16139,7 +16141,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             context['selected_equipment_owner_id'] = player_id
         play_summary = {}
         if event_name == 'on_play':
-            from engine_runtime_support import play_summary_declaration
+            from gtn.rules.card_declarations import play_summary_declaration
             play_summary = play_summary_declaration(card)
             if play_summary.get('suppress_detail_logs'):
                 context['suppress_detail_logs'] = True
@@ -16251,7 +16253,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 self._check_game_over()
                 return result if isinstance(result, dict) else {'success': True}
             if pending.get('resume_kind') == 'void_dlc':
-                from engine_runtime_support import resume_void_dlc_actions
+                from gtn.rules.pending_card_effects import resume_void_dlc_actions
                 result = resume_void_dlc_actions(
                     self,
                     pending.get('resume_state') or {},
@@ -16431,7 +16433,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             ]
             if not candidates:
                 break
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             previous = forced_random_target(self, player_id, candidates)
             targets.append(previous)
         return targets
@@ -17275,7 +17277,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _apply_toxic_poison_after_poison_settlement(self, player_id: int):
         if not (0 <= player_id < len(self.players)) or self._is_status_immune(player_id):
             return
-        from engine_runtime_support import effective_toxic_poison
+        from gtn.rules.status_projection import effective_toxic_poison
         amount = effective_toxic_poison(self, player_id)
         if amount <= 0:
             return
@@ -17634,7 +17636,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._deal_direct_damage(player_id, ps.fire, '灼烧', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_FIRE)
         if not skip_draw_recovery:
             elixir_recovery = ELIXIR_RECOVERY
-            from engine_runtime_support import declared_elixir_recovery_aura
+            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura
             # 设计 9.22（pincer 修复）：超载只施加给装备选中的目标（effect_target）。
             # 追加修复：扫所有玩家的装备区（与 2v2 一致）——只看对手会漏掉
             # 自己装在自己身上的螫针，导致无法对自己施加超载。
@@ -17793,7 +17795,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._deal_direct_damage(player_id, ps.fire, '灼烧', damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_FIRE)
         if self.round_num > 1:
             elixir_recovery = ELIXIR_RECOVERY
-            from engine_runtime_support import declared_elixir_recovery_aura
+            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura
             # 设计 9.22（pincer 修复）：超载只施加给装备选中的目标（effect_target）。
             # 追加修复：扫所有玩家的装备区（与 2v2 一致）——只看对手会漏掉
             # 自己装在自己身上的螫针，导致无法对自己施加超载。
@@ -17893,7 +17895,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             if ps.health <= 0:
                 self._check_game_over()
                 return
-        from engine_runtime_support import queue_turn_start_choices
+        from gtn.rules.pending_card_effects import queue_turn_start_choices
         if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
             return
         if self._bio_queue_dna_turn_start(player_id, '_bio_enter_player_action_phase'):
@@ -17925,7 +17927,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ps = self.players[target_id]
         if ps.health <= 0 and self._game_over_defer_depth <= 0:
             return 0
-        from engine_runtime_support import maybe_defer_attack_damage
+        from gtn.rules.pending_card_effects import maybe_defer_attack_damage
         if maybe_defer_attack_damage(
             self,
             target_id,
@@ -18102,7 +18104,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 if self._consume_absorb_attack_damage(target_id, source_card, dmg, attacker_id):
                     self._record_achievement_damage_output(attacker_id, dmg)
                     continue
-                from engine_runtime_support import try_declared_damage_absorb
+                from gtn.rules.declared_card_effects import try_declared_damage_absorb
                 if try_declared_damage_absorb(self, target_id, dmg, "attack"):
                     self._record_achievement_damage_output(attacker_id, dmg)
                     continue
@@ -18129,7 +18131,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             # 血债走 ``on_damage_taken`` 状态事件，树根扣装备层走 Root 卡的
             # ``on_damage_taken`` 装备事件；引擎不再在这里特判。
             if dmg > 0 and ps.toxic > 0 and not immune:
-                from engine_runtime_support import effective_poison_coating
+                from gtn.rules.status_projection import effective_poison_coating
                 ps.poison += effective_poison_coating(self, target_id)
             self._game_over_defer_depth += 1
             try:
@@ -18307,7 +18309,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 self._undo_pending_choice_play_side_effects(player_id, card)
                 return {'success': False, 'error': '\u80fd\u91cf\u4e0d\u8db3'}
         play_log_marker = len(self.log)
-        from engine_runtime_support import play_summary_declaration as _play_summary
+        from gtn.rules.card_declarations import play_summary_declaration as _play_summary
         if self._uses_atomic_play_effects(card) and not _play_summary(card).get('suppress_play_log'):
             self._log_card_play(player_id, card)
         if card.card_type == 'thorn':
@@ -19371,7 +19373,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 ]
                 if not candidates:
                     break
-                from engine_runtime_support import forced_random_target
+                from gtn.rules.declared_card_effects import forced_random_target
                 bounced_target = forced_random_target(self, player_id, candidates)
             bounce_choice = {
                 'target_player': bounced_target,
@@ -20389,7 +20391,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 self._discard_card(ps, target)
                 discarded = True
         ps.draw_cards(1)
-        from engine_runtime_support import play_summary_declaration as _play_summary
+        from gtn.rules.card_declarations import play_summary_declaration as _play_summary
         summary = _play_summary(card)
         if summary:
             self._log_card_play_summary(summary, player_id, discarded, 1 if discarded else 0)
@@ -22041,7 +22043,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 tid for tid in dict.fromkeys(candidate_ids)
                 if self._target_can_be_selected(actor_id, tid, allow_self='self_target' in flags)
             ]
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             return forced_random_target(self, actor_id, candidates)
         needs_target = self._v2_play_requires_choice_target(top_card) or self._root_play_requires_owner_target(top_card)
         if not needs_target:
@@ -22061,7 +22063,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             tid for tid in dict.fromkeys(candidate_ids)
             if self._target_can_be_selected(actor_id, tid, allow_self=True)
         ]
-        from engine_runtime_support import forced_random_target
+        from gtn.rules.declared_card_effects import forced_random_target
         return forced_random_target(self, actor_id, candidates)
 
     def _auto_play_zone_top_payload(self, player_id, card, params, log, choice, context):
@@ -23658,7 +23660,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return 0
         params = params if isinstance(params, dict) else {}
         if not params.get('bypass_mask'):
-            from engine_runtime_support import blocks_special_effect_interference
+            from gtn.rules.declared_card_effects import blocks_special_effect_interference
             if blocks_special_effect_interference(self, target_id):
                 return 0
         if self._status_application_blocked(target_id, status):

@@ -187,7 +187,7 @@ TRACKED = frozenset({
     'tests/test_fated_draw_timeout.py',
     'static/js/story.js', 'static/js/story-clear-settlement.js',
     'tests/test_same_name_penalty_lifecycle.py',
-    'engine_runtime_support.py', 'mod_loader.py', 'mod_validator_v2.py', 'tools/build_copyright_source.py',
+    'mod_loader.py', 'mod_validator_v2.py', 'tools/build_copyright_source.py',
     'static/css/battle-pass.css', 'static/css/story.css',
     'scripts/build_moderation_rules.py',
     'tools/normalize_self_destroy_wording.py', 'tests/test_opening_events_and_blood_knife.py',
@@ -445,7 +445,8 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                                        'solo_local_bundle.py', 'solo_local_runner.py'} | set(ROOT_LEAF_MOVES)
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
                    'achievement_i18n.json', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
-                   'official_statuses.py', 'moderation.py', 'game_engine_urf.py', 'atomic_registry.py'})
+                   'official_statuses.py', 'moderation.py', 'game_engine_urf.py', 'atomic_registry.py',
+                   'engine_runtime_support.py'})
 RETIRED_MODE_ASSETS = frozenset({
     'static/assets/ui-icons/sell-equipment.svg',
     'tests/test_infinite_fire_mod_exclusions.py',
@@ -502,6 +503,7 @@ NEW_SOURCE = frozenset({
     'gtn/rules/battle_log.py', 'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py',
     'gtn/rules/pile_placement.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/turn_start.py',
     'gtn/rules/turn_end.py',
+    'gtn/rules/card_declarations.py', 'gtn/rules/declared_card_effects.py', 'gtn/rules/pending_card_effects.py',
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),
     'gtn/content/__init__.py', 'gtn/content/player_ids.py', 'gtn/content/playerid_blacklist.txt',
@@ -2979,9 +2981,6 @@ def worker(tree: Path, enabled: bool) -> None:
             importlib.import_module(name)  # verify provenance even if entrypoint loads lazily
         for name in (*ROOT_LEAF_MOVES.values(), *BATCH34_SLICE_MODULES):
             importlib.import_module(name)  # batch34 module provenance
-        runtime = importlib.import_module('engine_runtime_support')
-        status = importlib.import_module('gtn.rules.status_projection')
-        assert runtime.project_effective_mask_statuses is status.project_effective_mask_statuses
         receipt = {}
         for name in ('gtn', 'mod_spec_v2', 'gtn.application.community_ops', 'gtn.application.maintenance_notice',
                      'gtn.application.draft_projection',
@@ -2991,7 +2990,8 @@ def worker(tree: Path, enabled: bool) -> None:
                      'gtn.rules.atomic_catalog', 'gtn.rules.attack_hit_scaling', 'gtn.rules.battle_log',
                      'gtn.rules.counter_resolution', 'gtn.rules.damage_log',
                      'gtn.rules.draft_options',
-                     'engine_runtime_support', 'gtn.rules.runtime_inputs', 'gtn.rules.status_projection',
+                     'gtn.rules.card_declarations', 'gtn.rules.declared_card_effects',
+                     'gtn.rules.pending_card_effects', 'gtn.rules.runtime_inputs', 'gtn.rules.status_projection',
                      'gtn.rules.team_projection', 'gtn.rules.turn_end', 'gtn.rules.turn_start',
                      'gtn.storage.keybindings', *MATCH_LEAVES.values(),
                      *COSMETIC_LEAVES.values(), 'gtn.transport.cosmetics_http',

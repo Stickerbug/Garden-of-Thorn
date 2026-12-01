@@ -355,9 +355,12 @@ def worker(tree: Path, dep) -> None:
     dep.install_readonly_audit()
     with redirect_stdout(sys.stderr), ExitStack() as stack:
         trace = dep.Trace(stack)
-        import engine_runtime_support
+        if (tree / 'gtn/rules/pending_card_effects.py').is_file():
+            from gtn.rules import pending_card_effects as pending
+        else:
+            import engine_runtime_support as pending
         # Some no-source/queued damage paths generate a UUID even if no offer survives.
-        stack.enter_context(patch.object(engine_runtime_support, 'uuid', SimpleNamespace(uuid4=trace.uuid4)))
+        stack.enter_context(patch.object(pending, 'uuid', SimpleNamespace(uuid4=trace.uuid4)))
         ids = equipment_defs(trace, stack)
         metrics = {}
         for cls in (trace.duel, trace.teams):

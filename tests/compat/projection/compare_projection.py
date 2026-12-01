@@ -397,7 +397,10 @@ def worker(tree):
     sys.path.insert(0, str(tree))
     install_readonly_audit()
     import cards
-    import engine_runtime_support as runtime
+    if (tree / 'gtn/rules/declared_card_effects.py').is_file():
+        from gtn.rules import declared_card_effects as runtime
+    else:
+        import engine_runtime_support as runtime
     from game_engine import GameEngine
     from game_engine_2v2 import GameEngine2v2
 

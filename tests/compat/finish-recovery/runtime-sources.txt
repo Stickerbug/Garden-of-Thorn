@@ -1,7 +1,6 @@
 app.py
 cards.py
 db.py
-engine_runtime_support.py
 game_engine.py
 game_engine_2v2.py
 gtn/__init__.py
@@ -87,13 +86,16 @@ gtn/rules/__init__.py
 gtn/rules/atomic_catalog.py
 gtn/rules/attack_hit_scaling.py
 gtn/rules/battle_log.py
+gtn/rules/card_declarations.py
 gtn/rules/counter_resolution.py
 gtn/rules/damage_log.py
+gtn/rules/declared_card_effects.py
 gtn/rules/draft_options.py
 gtn/rules/damage_types.py
 gtn/rules/formal_logic.py
 gtn/rules/formal_logic_runtime.py
 gtn/rules/official_statuses.py
+gtn/rules/pending_card_effects.py
 gtn/rules/rank_system.py
 gtn/rules/reality_events.py
 gtn/rules/runtime_inputs.py

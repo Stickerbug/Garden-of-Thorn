@@ -16,7 +16,7 @@ from pathlib import Path
 
 from gtn.rules import official_statuses
 from cards import CARD_DEFS, CardDef, CardInstance
-from engine_runtime_support import effective_status_value, status_alias_declaration
+from gtn.rules.status_projection import effective_status_value, status_alias_declaration
 from game_engine import ELIXIR_RECOVERY, GameEngine
 from game_engine_2v2 import GameEngine2v2
 

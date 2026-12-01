@@ -533,7 +533,7 @@ class GameEngine2v2(GameEngine):
                 )
             )
         if counter_card.card_def.response_trigger == 'hand_charge':
-            from engine_runtime_support import card_applies_hand_charge
+            from gtn.rules.card_declarations import card_applies_hand_charge
             return (
                 responder_id is not None
                 and target_player_id is not None
@@ -1351,7 +1351,8 @@ class GameEngine2v2(GameEngine):
                             silent: bool = False):
         if not self._is_valid_player_id(player_id):
             return 0
-        from engine_runtime_support import blocks_special_effect_damage, maybe_defer_direct_damage, try_declared_damage_absorb
+        from gtn.rules.declared_card_effects import blocks_special_effect_damage, try_declared_damage_absorb
+        from gtn.rules.pending_card_effects import maybe_defer_direct_damage
         if maybe_defer_direct_damage(
             self,
             player_id,
@@ -1667,7 +1668,7 @@ class GameEngine2v2(GameEngine):
             if sluggish_reduction > 0:
                 self.log_msg(f"{self.pn(player_id)}的迟缓减少{min(sluggish_reduction, DRAW_PER_TURN)}张抽牌")
             self._clear_sluggish_after_draw(player_id)
-            from engine_runtime_support import declared_elixir_recovery_aura
+            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura
             pincer_overload = 0
             overload_log = None
             for owner_id, owner_state in enumerate(self.players):
@@ -1689,7 +1690,7 @@ class GameEngine2v2(GameEngine):
                     player=self.pn(player_id),
                 ))
             aura_delta = 0
-            from engine_runtime_support import declared_elixir_recovery_aura as _declared_elixir_aura
+            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura as _declared_elixir_aura
             for owner_id, owner_state in enumerate(self.players):
                 for eq in owner_state.equipment:
                     if not self._equipment_runtime_active(eq):
@@ -1800,7 +1801,7 @@ class GameEngine2v2(GameEngine):
         if ps.health <= 0:
             self._advance_turn()
             return
-        from engine_runtime_support import queue_turn_start_choices
+        from gtn.rules.pending_card_effects import queue_turn_start_choices
         if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
             return
         self._enter_player_action_phase(player_id)
@@ -1821,7 +1822,7 @@ class GameEngine2v2(GameEngine):
             self._clear_sluggish_after_draw(player_id)
             pincer_overload = 0
             overload_log = None
-            from engine_runtime_support import declared_elixir_recovery_aura as _declared_elixir_aura_2
+            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura as _declared_elixir_aura_2
             for owner_id, owner_state in enumerate(self.players):
                 for eq in owner_state.equipment:
                     if not self._equipment_runtime_active(eq):
@@ -1841,7 +1842,7 @@ class GameEngine2v2(GameEngine):
                     player=self.pn(player_id),
                 ))
             aura_delta = 0
-            from engine_runtime_support import declared_elixir_recovery_aura as _declared_elixir_aura
+            from gtn.rules.declared_card_effects import declared_elixir_recovery_aura as _declared_elixir_aura
             for owner_id, owner_state in enumerate(self.players):
                 for eq in owner_state.equipment:
                     if not self._equipment_runtime_active(eq):
@@ -1943,7 +1944,7 @@ class GameEngine2v2(GameEngine):
         if ps.health <= 0:
             self._advance_turn()
             return
-        from engine_runtime_support import queue_turn_start_choices
+        from gtn.rules.pending_card_effects import queue_turn_start_choices
         if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
             return
         if self._bio_queue_dna_turn_start(player_id, '_bio_enter_player_action_phase'):
@@ -1962,7 +1963,7 @@ class GameEngine2v2(GameEngine):
         if not self._is_valid_player_id(target_id):
             return 0
         ps = self.players[target_id]
-        from engine_runtime_support import maybe_defer_attack_damage
+        from gtn.rules.pending_card_effects import maybe_defer_attack_damage
         if maybe_defer_attack_damage(
             self,
             target_id,
@@ -2091,7 +2092,7 @@ class GameEngine2v2(GameEngine):
             if dmg > 0:
                 if self._consume_absorb_attack_damage(target_id, source_card, dmg, attacker_id):
                     continue
-                from engine_runtime_support import try_declared_damage_absorb
+                from gtn.rules.declared_card_effects import try_declared_damage_absorb
                 if try_declared_damage_absorb(self, target_id, dmg, "attack"):
                     continue
             old_health = ps.health
@@ -2116,7 +2117,7 @@ class GameEngine2v2(GameEngine):
             self._run_v2_after_damage_hooks(damage_context, dmg)
             # 树根扣装备层现在由 Root 卡的 ``on_damage_taken`` 装备事件执行。
             if dmg > 0 and ps.toxic > 0 and not immune:
-                from engine_runtime_support import effective_poison_coating
+                from gtn.rules.status_projection import effective_poison_coating
                 ps.poison += effective_poison_coating(self, target_id)
             self._game_over_defer_depth += 1
             try:
@@ -2297,7 +2298,7 @@ class GameEngine2v2(GameEngine):
         if target_str == 'random':
             enemies = self.get_enemies(player_id)
             enemies = [enemy_id for enemy_id in enemies if self._is_valid_enemy_target(player_id, enemy_id)]
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             return forced_random_target(self, player_id, enemies)
         if target_str == 'teammate':
             teammate_id = self.get_teammate(player_id)
@@ -2365,17 +2366,17 @@ class GameEngine2v2(GameEngine):
         if target_str == 'random_friendly':
             team = self.teams[self.team_of(player_id)]
             alive = [p for p in team if self.players[p].health > 0]
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             target_id = forced_random_target(self, player_id, alive)
             return [target_id] if target_id >= 0 else []
         if target_str == 'random_enemy':
             enemies = [i for i in self.get_enemies(player_id) if self._is_valid_enemy_target(player_id, i)]
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             target_id = forced_random_target(self, player_id, enemies)
             return [target_id] if target_id >= 0 else []
         if target_str == 'random_player':
             alive = [i for i, p in enumerate(self.players) if p.health > 0]
-            from engine_runtime_support import forced_random_target
+            from gtn.rules.declared_card_effects import forced_random_target
             target_id = forced_random_target(self, player_id, alive)
             return [target_id] if target_id >= 0 else []
         tid = self._resolve_target(player_id, target_str)

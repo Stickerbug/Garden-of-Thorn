@@ -30,7 +30,7 @@ def public_ally_request(engine: 'GameEngine2v2', for_player: int) -> Optional[di
 
 
 def project_team_state(engine: 'GameEngine2v2', for_player: int) -> dict:
-    from engine_runtime_support import refresh_dynamic_costs
+    from gtn.rules.declared_card_effects import refresh_dynamic_costs
     from gtn.rules.status_projection import effective_blind, project_effective_mask_statuses
     refresh_dynamic_costs(engine)
     engine._refresh_equipment_derived_player_flags()

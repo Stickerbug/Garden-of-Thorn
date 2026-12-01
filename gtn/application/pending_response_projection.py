@@ -114,7 +114,7 @@ def _response_trigger_types_for_card(engine, played_card):
         if would_destroy or played_def.id in ('Sewage', 'MagicSewage'):
             add('equipment_destroy')
         try:
-            from engine_runtime_support import card_applies_hand_charge
+            from gtn.rules.card_declarations import card_applies_hand_charge
             if card_instance is not None and card_applies_hand_charge(card_instance):
                 add('hand_charge')
         except Exception:

@@ -41,9 +41,20 @@ def ordered(actual, *expected):
             raise AssertionError((tuple(expected), list(actual))) from None
 
 
+def runtime_modules(trace):
+    tree = Path(trace.cards.__file__).resolve().parent
+    if (tree / 'gtn/rules/card_declarations.py').is_file():
+        from gtn.rules import card_declarations, declared_card_effects
+
+        return card_declarations, declared_card_effects
+    import engine_runtime_support as support
+
+    return support, support
+
+
 def resolution_taps(stack, trace, engine, counter):
     """Capture action stage/observations only for the real engine, not predictions/views."""
-    import engine_runtime_support as support
+    declarations, effects = runtime_modules(trace)
 
     methods = {
         '_spend_resource': 'spent',
@@ -103,8 +114,8 @@ def resolution_taps(stack, trace, engine, counter):
         if hasattr(cls, name):
             stack.enter_context(patch.object(cls, name, tap(getattr(cls, name), tag)))
 
-    read_declaration = support.response_resolution_declaration
-    run_after = support.run_response_after_resolution
+    read_declaration = declarations.response_resolution_declaration
+    run_after = effects.run_response_after_resolution
 
     @wraps(read_declaration)
     def declaration(card):
@@ -119,8 +130,8 @@ def resolution_taps(stack, trace, engine, counter):
                                    owner.players[responder].untargetable, bool(steps)])
         return run_after(owner, responder, response, original, steps, **kwargs)
 
-    stack.enter_context(patch.object(support, 'response_resolution_declaration', declaration))
-    stack.enter_context(patch.object(support, 'run_response_after_resolution', after))
+    stack.enter_context(patch.object(declarations, 'response_resolution_declaration', declaration))
+    stack.enter_context(patch.object(effects, 'run_response_after_resolution', after))
 
 
 def play(trace, engine, seat, card, label):
@@ -141,13 +152,14 @@ def respond(trace, engine, seat, counter, label):
 
 
 def shipments(trace):
-    from engine_runtime_support import response_resolution_declaration
+    declarations, _ = runtime_modules(trace)
 
     definitions = trace.cards.CARD_DEFS
     assert 'Basic' in definitions and 'Bubble' in definitions
     # Match shipped declarations rather than adding a new production card/atom.
     bloom_guards = [card.id for card in definitions.values()
-                    if card.response_trigger == 'bloom' and response_resolution_declaration(card).get('negate_bloom')]
+                    if card.response_trigger == 'bloom'
+                    and declarations.response_resolution_declaration(card).get('negate_bloom')]
     nitros = [card.id for card in definitions.values() if 'mark:ocean:nitro' in card.flags]
     assert len(bloom_guards) == len(nitros) == 1, (bloom_guards, nitros)
     return bloom_guards[0], nitros[0]

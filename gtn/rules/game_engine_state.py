@@ -233,10 +233,10 @@ def reset_card_after_play(card: CardInstance):
         card.fusion_multiplier = float(card.fission_level)
         card.fission_hit = 0
         # Round 10: the properties zeroed on leaving play come from the card data
-        # (``reset_properties``); the built-in fallback in engine_runtime_support
+        # (``reset_properties``); the built-in fallback in card_declarations
         # covers card definitions that never load a data resource (unit tests,
         # legacy saves).  See docs §13.1.
-        from engine_runtime_support import card_reset_properties
+        from gtn.rules.card_declarations import card_reset_properties
         for reset_prop in card_reset_properties(card):
             if hasattr(card, reset_prop):
                 setattr(card, reset_prop, 0)
@@ -723,7 +723,7 @@ class PlayerState:
         return None
 
     def hand_limit(self) -> int:
-        from engine_runtime_support import card_has_flag
+        from gtn.rules.card_declarations import card_has_flag
         own_golden_leaf = sum(
             1
             for e in self.equipment
@@ -739,7 +739,7 @@ class PlayerState:
         return max(0, HAND_LIMIT + own_golden_leaf + int(getattr(self, 'extra_hand_limit_bonus', 0) or 0) - air_penalty)
 
     def zero_e_cards_ignore_hand_limit(self) -> bool:
-        from engine_runtime_support import card_has_flag
+        from gtn.rules.card_declarations import card_has_flag
         return bool(getattr(self, 'external_zero_e_ignore_hand_limit', False)) or any(
             card_has_flag(getattr(e, 'card_instance', None), 'zero_e_ignore_hand_limit')
             and getattr(e, 'effect_target', self.player_id) == self.player_id
@@ -749,7 +749,7 @@ class PlayerState:
 
     def m_cost_cards_ignore_hand_limit(self) -> bool:
         """魔法黄金叶（2026-10-02 平衡）：带 M 消耗的牌不占手牌上限。"""
-        from engine_runtime_support import card_has_flag
+        from gtn.rules.card_declarations import card_has_flag
         return bool(getattr(self, 'external_m_cost_ignore_hand_limit', False)) or any(
             card_has_flag(getattr(e, 'card_instance', None), 'm_cost_ignore_hand_limit')
             and getattr(e, 'effect_target', self.player_id) == self.player_id

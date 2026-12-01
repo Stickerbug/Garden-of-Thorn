@@ -122,7 +122,8 @@ def resolve_accepted_counter(
     engine._note_achievement_counter_success(responder_id)
     engine._dispatch_own_card_countered(player_id, responder_id, card)
 
-    from engine_runtime_support import response_resolution_declaration, run_response_after_resolution
+    from gtn.rules.card_declarations import response_resolution_declaration
+    from gtn.rules.declared_card_effects import run_response_after_resolution
 
     resolution = response_resolution_declaration(counter)
     clamped_props = [

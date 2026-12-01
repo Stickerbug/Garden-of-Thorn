@@ -44,7 +44,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         return False
 
-    from engine_runtime_support import cleanup_turn_end
+    from gtn.rules.declared_card_effects import cleanup_turn_end
 
     cleanup_turn_end(engine, player_id)
     engine._decay_equipment_armor_end_turn(player_id)
