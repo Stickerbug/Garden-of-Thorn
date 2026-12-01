@@ -27,6 +27,92 @@ pub(crate) fn copy_replay_json_snapshot<'py>(data: &Bound<'py, PyAny>) -> Option
     copy_json_tree::<true>(data, 48).ok().flatten()
 }
 
+/// Diff already-normalized replay values without converting them out of Python.
+#[pyfunction]
+pub(crate) fn replay_state_delta<'py>(
+    previous: &Bound<'py, PyAny>,
+    current: &Bound<'py, PyAny>,
+    unchanged: &Bound<'py, PyAny>,
+) -> Option<Bound<'py, PyAny>> {
+    diff_json_tree(previous, current, 48)
+        .map(|patch| patch.map_or_else(|| unchanged.clone(), Bound::into_any))
+}
+
+// Outer None requests the compatibility path. Inner None means no change.
+fn diff_json_tree<'py>(
+    previous: &Bound<'py, PyAny>,
+    current: &Bound<'py, PyAny>,
+    depth: usize,
+) -> Option<Option<Bound<'py, PyDict>>> {
+    let child_depth = depth.checked_sub(1)?;
+    // Use Python equality, including the container shortcut for shared objects
+    // and direct scalar equality for NaN, booleans and mixed numeric types.
+    if previous.eq(current).ok()? {
+        return Some(None);
+    }
+    let py = current.py();
+    let patch = PyDict::new(py);
+    if let (Ok(previous), Ok(current)) = (
+        previous.downcast_exact::<PyDict>(),
+        current.downcast_exact::<PyDict>(),
+    ) {
+        let changed = PyDict::new(py);
+        let mut added = 0;
+        for (key, value) in current.iter() {
+            if let Some(prior) = previous.get_item(&key).ok()? {
+                if let Some(child) = diff_json_tree(&prior, &value, child_depth)? {
+                    changed.set_item(key, child).ok()?;
+                }
+            } else {
+                let child = PyDict::new(py);
+                child.set_item(pyo3::intern!(py, "$set"), value).ok()?;
+                changed.set_item(key, child).ok()?;
+                added += 1;
+            }
+        }
+        patch.set_item(pyo3::intern!(py, "$dict"), changed).ok()?;
+        if previous.len() != current.len() - added {
+            let removed = PyList::empty(py);
+            for (key, _) in previous.iter() {
+                if !current.contains(&key).ok()? {
+                    removed.append(key).ok()?;
+                }
+            }
+            patch.set_item(pyo3::intern!(py, "$remove"), removed).ok()?;
+        }
+    } else if let (Ok(previous), Ok(current)) = (
+        previous.downcast_exact::<PyList>(),
+        current.downcast_exact::<PyList>(),
+    ) {
+        let pairs = previous.iter().zip(current.iter());
+        if previous.len() == current.len() {
+            let changed = PyDict::new(py);
+            for (index, (prior, value)) in pairs.enumerate() {
+                if let Some(child) = diff_json_tree(&prior, &value, child_depth)? {
+                    changed.set_item(index.to_string(), child).ok()?;
+                }
+            }
+            patch.set_item(pyo3::intern!(py, "$items"), changed).ok()?;
+        } else {
+            let mut prefix = 0;
+            for (prior, value) in pairs {
+                if !prior.eq(&value).ok()? {
+                    break;
+                }
+                prefix += 1;
+            }
+            let tail = current.as_sequence().get_slice(prefix, current.len()).ok()?;
+            let range = PyDict::new(py);
+            range.set_item(pyo3::intern!(py, "start"), prefix).ok()?;
+            range.set_item(pyo3::intern!(py, "items"), tail).ok()?;
+            patch.set_item(pyo3::intern!(py, "$list"), range).ok()?;
+        }
+    } else {
+        patch.set_item(pyo3::intern!(py, "$set"), current).ok()?;
+    }
+    Some(Some(patch))
+}
+
 fn copy_json_tree<'py, const INT_KEYS: bool>(
     data: &Bound<'py, PyAny>,
     depth: usize,

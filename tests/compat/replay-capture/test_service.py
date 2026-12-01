@@ -1,4 +1,5 @@
 """An in-memory exercise of the recording use case's explicit ports."""
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -35,6 +36,24 @@ def test_native_replay_int_keys_match_json_without_changing_chat_copy(monkeypatc
     assert snapshot(legacy) is None
     monkeypatch.setattr(replay_capture, '_copy_replay_json_tree', snapshot)
     assert replay_json_safe(legacy) == {'1': 'replaced'}
+
+
+def test_native_replay_delta_preserves_patch_order_and_depth_fallback():
+    native = pytest.importorskip('_gtn_rules')
+    delta = getattr(native, 'replay_state_delta', None)
+    if delta is None:
+        pytest.skip('installed Rust extension predates replay state deltas')
+
+    unchanged = replay_capture._DELTA_UNCHANGED
+    before = {'items': [1, 2], 'equal': [True], 'drop_z': 0, 'drop_a': 0}
+    after = {'items': [1, 3, 4], 'equal': [1], 'added': {'状态': 2}}
+    assert json.dumps(delta(before, after, unchanged)) == json.dumps(replay_capture._state_delta(before, after))
+    assert delta(after, after, unchanged) is unchanged
+
+    deep_before, deep_after = 1, 2
+    for _ in range(50):
+        deep_before, deep_after = [deep_before], [deep_after]
+    assert delta(deep_before, deep_after, unchanged) is None
 
 
 def test_public_projection_fallback_and_expensive_delta_use_a_full_frame(monkeypatch):

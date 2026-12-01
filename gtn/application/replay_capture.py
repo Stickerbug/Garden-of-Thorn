@@ -13,12 +13,14 @@ _DELTA_UNCHANGED = object()
 _SETUP_PHASES = frozenset(('draft', 'event_select', 'event_reveal', 'event_sub_choice', 'sub_choice'))
 
 _copy_replay_json_tree = None
+_native_replay_state_delta = None
 if os.getenv('GTN_RUST_RULES') == '1':
     import _gtn_rules
 
     _copy_replay_json_tree = getattr(
         _gtn_rules, 'copy_replay_json_snapshot', _gtn_rules.copy_replay_json_tree,
     )
+    _native_replay_state_delta = getattr(_gtn_rules, 'replay_state_delta', None)
 
 
 class _ReplayEngine(Protocol):
@@ -204,7 +206,11 @@ class ReplayCapture:
         stored_bytes = None
         is_full = True
         if not force_full:
-            patch = _state_delta(previous, current)
+            patch = None
+            if _native_replay_state_delta is not None:
+                patch = _native_replay_state_delta(previous, current, _DELTA_UNCHANGED)
+            if patch is None:
+                patch = _state_delta(previous, current)
             if patch is _DELTA_UNCHANGED:
                 patch = {'$dict': {}}
             delta = {'delta': True, 'patch': patch}
