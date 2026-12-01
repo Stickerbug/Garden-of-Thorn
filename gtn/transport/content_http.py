@@ -137,6 +137,24 @@ class ContentHttpPorts:
     validate_community_mod_url: Callable[[], Any]
 
 
+def _build_catalog_loadout(
+    ports: ContentHttpPorts, disabled_mods: str, community_fields: dict[str, Any], community_mod: Any,
+) -> tuple[bool, dict[str, Any]]:
+    include_all_mods = str(request.args.get('include_all_mods', '')).strip().lower() in {'1', 'true', 'yes', 'all'}
+    runtime_mode = str(request.args.get('mode', '') or '').strip().lower() or None
+    match_mode = request.args.get('match_mode')
+    loadout_disabled_mods = (
+        sorted(ports.disabled_entertainment_mod_filenames(disabled_mods)) if include_all_mods else disabled_mods
+    )
+    return include_all_mods, ports.build_mod_loadout(
+        loadout_disabled_mods,
+        community_mod=community_mod,
+        community_hash=community_fields.get('community_mod_hash', ''),
+        runtime_mode=runtime_mode,
+        match_mode=match_mode,
+    )
+
+
 def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Callable[..., Any]]:
     """Register the twelve content browsing views in their original order."""
 
@@ -160,17 +178,8 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             community_fields, community_mod = ports.resolve_community_loadout(request.args)
         except Exception as exc:
             return ports._json_error(str(exc), 400)
-        include_all_mods = str(request.args.get('include_all_mods', '')).strip().lower() in {'1', 'true', 'yes', 'all'}
-        runtime_mode = str(request.args.get('mode', '') or '').strip().lower() or None
-        match_mode = request.args.get('match_mode')
-        entertainment_disabled = ports.disabled_entertainment_mod_filenames(disabled_mods) if include_all_mods else set()
-        loadout_disabled_mods = sorted(entertainment_disabled) if include_all_mods else disabled_mods
-        loadout = ports.build_mod_loadout(
-            loadout_disabled_mods,
-            community_mod=community_mod,
-            community_hash=community_fields.get('community_mod_hash', ''),
-            runtime_mode=runtime_mode,
-            match_mode=match_mode,
+        include_all_mods, loadout = _build_catalog_loadout(
+            ports, disabled_mods, community_fields, community_mod,
         )
         hidden_entertainment_cards = ports.hidden_disabled_entertainment_card_ids(disabled_mods) if include_all_mods else set()
         allowed_card_ids = (set(ports.CARD_DEFS().keys()) - hidden_entertainment_cards) if include_all_mods else loadout['allowed_card_ids']
@@ -297,17 +306,8 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             community_fields, community_mod = ports.resolve_community_loadout(request.args)
         except Exception as exc:
             return ports._json_error(str(exc), 400)
-        include_all_mods = str(request.args.get('include_all_mods', '')).strip().lower() in {'1', 'true', 'yes', 'all'}
         disabled_mods = request.args.get('disabled_mods', '')
-        match_mode = request.args.get('match_mode')
-        entertainment_disabled = ports.disabled_entertainment_mod_filenames(disabled_mods) if include_all_mods else set()
-        loadout = ports.build_mod_loadout(
-            sorted(entertainment_disabled) if include_all_mods else disabled_mods,
-            community_mod=community_mod,
-            community_hash=community_fields.get('community_mod_hash', ''),
-            runtime_mode=str(request.args.get('mode', '') or '').strip().lower() or None,
-            match_mode=match_mode,
-        )
+        _, loadout = _build_catalog_loadout(ports, disabled_mods, community_fields, community_mod)
         allowed_card_ids = loadout['allowed_card_ids']
         events = []
         for event_id in sorted(ports.GameEngine().OPENING_EVENTS.keys()):
