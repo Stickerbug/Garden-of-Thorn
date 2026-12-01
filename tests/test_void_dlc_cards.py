@@ -3,12 +3,16 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from cards import CARD_DEFS, CardInstance
+from cards import CARD_DEFS, CardDef, CardInstance, normalize_card_flag, normalize_card_flags
 from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
+from gtn.application.mod_loadout_runtime import ModLoadoutRuntime
+from gtn.content.card_i18n import apply_card_i18n_defaults
 from mod_loader import load_mod
+from mod_loadout_v2 import LoadoutResult
 from mod_runtime_v2 import resolve_v2_target
 
 
@@ -177,6 +181,20 @@ class VoidDlcCardTests(unittest.TestCase):
         self.assertEqual(engine.players[0].magic, 48)
 
     def test_capacitor_starts_with_three_charge_without_resetting_saved_zero(self):
+        void_dlc = next(mod for mod in self.mods if mod.filename == "Void Cards DLC.gtnmod")
+        resource = next(card for card in void_dlc.registries["cards"] if card.id == "void:capacitor")
+        definitions = {}
+        runtime = ModLoadoutRuntime(SimpleNamespace(
+            card_defs=lambda: definitions,
+            card_def_type=lambda: CardDef,
+            normalize_card_flag=normalize_card_flag,
+            normalize_card_flags=normalize_card_flags,
+            apply_card_i18n_defaults=apply_card_i18n_defaults,
+        ))
+        loadout = LoadoutResult(registries={"cards": {resource.id: resource.to_dict()}})
+        self.assertEqual(runtime.register_v2_loadout_cards(loadout), ["Capacitor"])
+        CARD_DEFS["Capacitor"] = definitions["Capacitor"]
+
         engine = self.action_engine()
         capacitor = CardInstance("Capacitor")
 

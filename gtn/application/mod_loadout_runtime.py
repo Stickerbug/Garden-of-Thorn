@@ -543,6 +543,7 @@ class ModLoadoutRuntime:
                 copy_count=_v2_int(resource.get('copy_count', 0), 0),
                 swift_value=_v2_int(resource.get('swift_value', 0), 0),
                 magic_swift_value=_v2_int(resource.get('magic_swift_value', 0), 0),
+                charge_value=max(0, _v2_int(resource.get('charge_value', 0), 0)),
                 fission_level=max(1, _v2_int(resource.get('fission_level', _v2_int(resource.get('fission_count', 0), 0) + 1), 1)),
                 fusion_level=max(1, _v2_int(resource.get('fusion_level', resource.get('fusion_multiplier', 1)), 1)),
                 damage=_v2_int(resource.get('damage', 0), 0),
