@@ -109,7 +109,7 @@ def _blood_sugar_steps(params):
 
     Card text: 选择1项：分别对目标造成1电击×5并对自己造成1D×5；
     或分别对目标造成1D×5并对自己造成1电击×5。
-    每次造成实际伤害时，回复受伤者2H（5子瓣）。
+    每次造成实际伤害时，回复受伤者2H。
     """
     target = params.get("target", "target")
     raw_hits = params.get("hits", 5)
@@ -140,7 +140,7 @@ def _blood_sugar_steps(params):
 def _blood_diamond_steps(params):
     """``bio:blood_diamond`` = 3 damage x4, 1 Bleed per positive hit.
 
-    Card text: 对目标造成3[[icon:D]]×4（4子瓣）；每次造成实际伤害时，
+    Card text: 对目标造成3[[icon:D]]×4；每次造成实际伤害时，
     对目标施加1层流血。
     """
     target = params.get("target", "target")

@@ -490,16 +490,16 @@ _reg(CardDef('Stinger', 'Stinger', '刺', 4, 0, 'thorn', 5, 'Common',
              '一击造成大量伤害。', '造成20D', flags={'precision'}))
 
 _reg(CardDef('Sand', 'Sand', '沙子', 2, 0, 'thorn', 5, 'Common',
-             '因为是一把，所以可以造成多次伤害。', '造成3D×4（4子瓣）'))
+             '因为是一把，所以可以造成多次伤害。', '造成3D×4'))
 
 _reg(CardDef('Wing', 'Wing', '翅膀', 3, 0, 'thorn', 5, 'Common',
-             '回旋的翅膀连续两次打击对手。', '造成8D×2（2子瓣）'))
+             '回旋的翅膀连续两次打击对手。', '造成8D×2'))
 
 _reg(CardDef('Light', 'Light', '轻', 0, 0, 'thorn', 5, 'Common',
-             '轻如鸿毛，却能伤人两次。', '造成2D×2（2子瓣）'))
+             '轻如鸿毛，却能伤人两次。', '造成2D×2'))
 
 _reg(CardDef('Dust', 'Dust', '灰尘', 1, 0, 'thorn', 0, 'Common',
-             '轻轻一吹，四散无踪。', '造成1D×2（2子瓣）',
+             '轻轻一吹，四散无踪。', '造成1D×2',
              flags={'symbiosis'}))
 
 _reg(CardDef('Fang', 'Fang', '尖牙', 2, 0, 'thorn', 5, 'Common',

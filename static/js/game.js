@@ -4264,7 +4264,7 @@ function getLocalizedCardTextTokenRules() {
 }
 
 function buildInlineCardDict(defId, modifierText = '') {
-    const resolvedDefId = findCardDefIdByAnyName(defId) || defId;
+    const resolvedDefId = findCardDefIdByAnyName(defId, getCardDefSource()) || defId;
     const cardDict = {
         def_id: resolvedDefId,
         instance_flags: [],
@@ -4754,6 +4754,7 @@ function renderComputedCardTextTokenHtml(token) {
 
 function colorizeCardText(value, options = {}) {
     const text = String(value || '')
+        .replace(/[ \t]*[（(]\s*[0-9０-９]+\s*(?:子瓣|子弁|花瓣|petals?|pétales?|pétalas?|лепест(?:ок|ка|ков))\s*[）)]/gi, '')
         .replace(/\bSwiftness\b/gi, 'Swift')
         .replace(/(?:魔法球|Mana\s*Orb)（萌芽、共生）|(?:魔法球|Mana\s*Orb)\(\s*萌芽\s*[+＋、,，]\s*共生\s*\)|\[(?:魔法球|Mana\s*Orb)\]\s*\[\s*萌芽\s*[+＋、,，]\s*共生\s*\]/gi, '[[card:ManaOrb|flag=sprout|flag=symbiosis]]')
         .replace(/(?:轻|Light)（萌芽、共生）|(?:轻|Light)\(\s*萌芽\s*[+＋、,，]\s*共生\s*\)|\[(?:轻|Light)\]\s*\[\s*萌芽\s*[+＋、,，]\s*共生\s*\]/gi, '[[card:Light|flag=sprout|flag=symbiosis]]');
@@ -4788,6 +4789,16 @@ function colorizeCardText(value, options = {}) {
             }
             html += `<span class="card-token inline-icon-token${cls ? ` ${escapeHtml(cls)}` : ''}"${termAttr}>${renderInlineIconHtml(iconKey, iconKey)}</span>`;
             i += iconMarker[0].length;
+            continue;
+        }
+        const tagMarker = rest.match(/^\[\[tag:([^\]\r\n]+)\]\]/i);
+        if (tagMarker) {
+            const flag = normalizeCardFlag(tagMarker[1]);
+            const custom = getCustomTagDef(flag);
+            const color = CARD_FLAG_TERM_COLORS[flag] || safeRegistryColor(custom?.color, '');
+            const style = color ? ` style="color:${escapeHtml(color)}"` : '';
+            html += `<span class="card-token" data-term-key="flag:${escapeHtml(flag)}"${style}>${escapeHtml(getFlagLabel(flag))}</span>`;
+            i += tagMarker[0].length;
             continue;
         }
         const statusMarker = rest.match(/^\[\[status:([^\]\r\n]+)\]\]/i);
@@ -5340,12 +5351,17 @@ function localizedCardNameFromAny(name) {
     return name;
 }
 
-function findCardDefIdByAnyName(name) {
+function findCardDefIdByAnyName(name, defs = CARD_DEFS) {
     const needle = String(name || '').trim();
     if (!needle) return null;
-    if (CARD_DEFS[needle]) return needle;
+    if (defs[needle]) return needle;
+    const entries = Object.entries(defs);
+    if (needle.includes(':')) {
+        const entry = entries.find(([, cd]) => cd?.resource_id === needle || cd?.v2_resource?.id === needle);
+        if (entry) return entry[0];
+    }
     const normalizedNeedle = needle.toLowerCase();
-    for (const [defId, cd] of Object.entries(CARD_DEFS || {})) {
+    for (const [defId, cd] of entries) {
         if (!cd) continue;
         const names = [
             defId,
@@ -13148,7 +13164,7 @@ function getCardEffectTextForInstance(cardDict, cardDef) {
     const nextCopyCount = Math.max(0, nextHits - 1);
     if (nextCopyCount > baseCopyCount && baseCopyCount > 0) {
         text = text.replace(
-            new RegExp(`(将)${baseCopyCount}(张\\s*\\[\\[card:[^\\]]+\\]\\])`, 'g'),
+            new RegExp(`(将|生成)${baseCopyCount}(张\\s*\\[\\[card:[^\\]]+\\]\\])`, 'g'),
             `$1${nextCopyCount}$2`
         );
     }
@@ -13160,7 +13176,6 @@ function getCardEffectTextForInstance(cardDict, cardDef) {
             .replace(new RegExp(`${baseHits}(?=\\s*破損)`, 'g'), String(nextHits));
     }
     text = text.replace(new RegExp(`${baseHits}(\\s*层\\s*\\d+\\s*级\\s*(?:回合回复|魔力回合回复))`, 'g'), `${nextHits}$1`);
-    text = text.replace(new RegExp(`([（(])\\s*${baseHits}\\s*(子瓣|petals?|pétales?|pétalas|лепестка|лепестков|子弁)([^）)]*[）)])`, 'gi'), `$1${nextHits}$2$3`);
     return text;
 }
 

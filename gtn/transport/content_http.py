@@ -203,9 +203,13 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
                 'response_title_i18n': getattr(card_def, 'response_title_i18n', {}) or {},
                 'response_content_i18n': getattr(card_def, 'response_content_i18n', {}) or {},
             }
+            resource = getattr(card_def, 'v2_resource', {}) or {}
+            resource_id = resource.get('id')
+            if resource_id and resource_id != def_id:
+                card_payload['resource_id'] = resource_id
             if getattr(card_def, 'v2_mod_id', ''):
                 card_payload['v2_mod_id'] = getattr(card_def, 'v2_mod_id', '')
-                card_payload['v2_resource'] = getattr(card_def, 'v2_resource', {}) or {}
+                card_payload['v2_resource'] = resource
             card_payload.update(ports.card_text(def_id, card_payload))
             result[def_id] = card_payload
         return ports._public_data_cache_put('cards', cache_key, result)
