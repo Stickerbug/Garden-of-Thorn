@@ -9,7 +9,8 @@
 import unittest
 
 import app  # noqa: F401  装载模组
-from game_engine import CardInstance, GameEngine
+from game_engine import CardInstance, GameEngine, PlayerState
+from game_engine_2v2 import GameEngine2v2
 
 
 class AnkaPrevTurnRestoreTests(unittest.TestCase):
@@ -55,14 +56,38 @@ class AnkaPrevTurnRestoreTests(unittest.TestCase):
         self.assertEqual(90, p1.health)
 
     def test_first_own_turn_falls_back_to_current_snapshot(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_type.__name__):
+                engine = engine_type()
+                engine.draft_picks = [['Basic', 'Bone', 'Rose'] * 5 for _ in engine.players]
+                engine.opening_event_picks = [1] * len(engine.players)
+                self.assertTrue(engine.start_game(skip_pregame_validation=True, mulligan=False))
+
+                actor = engine.current_player
+                player = engine.players[actor]
+                opening_health = player.turn_start_snapshot['health']
+                self.assertEqual(120, opening_health)
+                player.health = 30
+
+                engine._restore_turn_start_payload(actor, CardInstance('Ankh'), {}, None, None, None)
+
+                self.assertEqual(opening_health, player.health)
+
+    def test_serialized_resource_snapshot_can_be_restored_without_status_history(self):
+        original = self.build().players[0]
+        saved = original.to_dict()
+        saved['turn_start_snapshot'] = {'health': 80, 'elixir': 6, 'magic': 4}
+        saved.pop('turn_start_statuses')
+        player = PlayerState.from_dict(saved)
         engine = self.build()
-        ps = engine.players[0]
-        engine.current_player = 0
-        engine._save_turn_start_snapshot(0)  # 首个回合，无上一份
-        ps.health = 30
-        card = CardInstance('Bone')
-        engine._restore_turn_start_payload(0, card, {}, None, None, None)
-        self.assertEqual(100, ps.health)
+        engine.players[0] = player
+        player.health = 60
+        engine._save_turn_start_snapshot(0)
+        player.health = 30
+
+        engine._restore_turn_start_snapshot(0, use_previous=True)
+
+        self.assertEqual((80, 6, 4), (player.health, player.elixir, player.magic))
 
 
 if __name__ == '__main__':

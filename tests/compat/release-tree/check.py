@@ -200,6 +200,7 @@ TRACKED = frozenset({
     'tests/test_custom_status_coloring.py', 'tests/test_declarative_status_fields.py',
     'tests/test_feedback_fixes_batch.py', 'tests/test_void_dlc_cards.py', 'tests/test_secondary_attack_targeting.py',
     'tests/test_void_transform_and_nuke.py', 'tests/test_garden_new_cards.py',
+    'tests/test_anka_prev_turn_restore.py',
     'tools/extract_card_text_rules.py', 'tools/extract_op_schema.py', 'tools/migrate_builtin_statuses.py',
     'tools/mod_atom_report.py', 'tools/migrate_removed_atomic_ops.py', 'tools/status_table.py', 'tools/sync_core_status_defs.py',
 })

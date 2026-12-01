@@ -17,9 +17,13 @@ def record_resources(player: PlayerState) -> dict[str, int]:
 
 
 def record_turn_start(player: PlayerState) -> None:
-    player.prev_turn_start_snapshot = dict(getattr(player, 'turn_start_snapshot', {}) or {}) or None
-    statuses = getattr(player, 'turn_start_statuses', None)
-    player.prev_turn_start_statuses = dict(statuses) if isinstance(statuses, dict) else None
+    if player.__dict__.pop('_turn_start_snapshot_is_placeholder', False):
+        player.prev_turn_start_snapshot = None
+        player.prev_turn_start_statuses = None
+    else:
+        player.prev_turn_start_snapshot = dict(getattr(player, 'turn_start_snapshot', {}) or {}) or None
+        statuses = getattr(player, 'turn_start_statuses', None)
+        player.prev_turn_start_statuses = dict(statuses) if isinstance(statuses, dict) else None
     player.turn_start_snapshot = record_resources(player)
     # An empty snapshot clears current statuses on restore. None denotes an older match
     # without a stored status snapshot.

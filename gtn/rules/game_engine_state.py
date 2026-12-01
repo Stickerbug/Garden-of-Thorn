@@ -386,6 +386,8 @@ class PlayerState:
         self.achievement_total_damage_output: int = 0
         self.achievement_death_round = None
         self.achievement_self_caused_death: bool = False
+        # Keep the initial resources in projections until the first actual turn is recorded.
+        self._turn_start_snapshot_is_placeholder = True
         self.turn_start_snapshot: Dict[str, int] = {
             'health': self.health,
             'elixir': self.elixir,
@@ -681,6 +683,8 @@ class PlayerState:
             'elixir': ps.elixir,
             'magic': ps.magic,
         })
+        # Serialized legacy resources may be valid turn history even without status history.
+        ps.__dict__.pop('_turn_start_snapshot_is_placeholder', None)
         prev_snap = d.get('prev_turn_start_snapshot')
         ps.prev_turn_start_snapshot = dict(prev_snap) if isinstance(prev_snap, dict) else None
         prev_statuses = d.get('prev_turn_start_statuses')
