@@ -73,8 +73,24 @@ class MagicLeafSelfTargetTests(unittest.TestCase):
         """反馈 #146：魔法叶牌面写「选择一个目标」，就不能只允许敌方。"""
         leaf = self.card_defs['MagicLeaf']
         self.assertTrue((leaf.v2_resource or {}).get('trigger_allow_self'))
-        engine = GameEngine()
-        self.assertFalse(engine._equipment_trigger_forbids_self_target(leaf))
+        with patch.dict(CARD_DEFS, {'MagicLeaf': leaf}):
+            for engine_type, target in ((GameEngine, 0), (GameEngine2v2, 1)):
+                with self.subTest(engine=engine_type.__name__):
+                    engine = engine_type()
+                    player = engine.players[0]
+                    player.magic = 4
+                    card = CardInstance('MagicLeaf')
+                    equipment = EquipmentInstance(card, 0)
+                    equipment.turns_equipped = 1
+                    player.equipment = [equipment]
+                    health = engine.players[target].health
+
+                    result = engine.use_trigger(0, card.instance_id, target_player_id=target)
+
+                    self.assertTrue(result['success'], result)
+                    self.assertLess(engine.players[target].health, health)
+                    self.assertEqual((player.magic, equipment.uses_this_turn), (1, 1))
+                    self.assertIsNone(getattr(engine, 'pending_ally_request', None))
 
     def test_2v2_trigger_respects_blocked_targets(self):
         engine = GameEngine2v2()

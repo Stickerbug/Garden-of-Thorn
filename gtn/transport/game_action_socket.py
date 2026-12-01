@@ -948,7 +948,6 @@ def on_use_trigger(data):
         if sid not in _PORTS.players():
             return
         player = _PORTS.players()[sid]
-        player_name = player.get('nickname', '?')
         room_id = player.get('room_id')
         room = _PORTS.rooms().get(room_id)
         if room is None:
@@ -989,7 +988,7 @@ def on_use_trigger(data):
         _PORTS._stamp_pending_interactions()(room)
     finally:
         busy_lock.release()
-    if result.get('success') or result.get('needs_ally_consent') or result.get('needs_choice') or result.get('needs_response') or result.get('needs_v2_ui'):
+    if result.get('success') or result.get('needs_choice') or result.get('needs_response') or result.get('needs_v2_ui'):
         _PORTS.record_valid_player_action()(room, pidx, 'use_trigger')
         trigger_replay_payload = {
             'equipment_instance_id': equipment_instance_id,
@@ -997,12 +996,6 @@ def on_use_trigger(data):
             'target_player_id': target_player_id,
             'result': result,
         }
-        if result.get('needs_ally_consent'):
-            trigger_replay_payload['ally_consent_request'] = {
-                'card': result.get('card') or {},
-                'from_player': pidx,
-                'from_name': player_name,
-            }
         _PORTS.record_room_replay_action()(
             room,
             'use_trigger',
@@ -1013,22 +1006,7 @@ def on_use_trigger(data):
         with _PORTS._lock():
             _PORTS._sync_room_action_timer_after_state_change()(room)
         _PORTS.emit_turn_timer_update()(room)
-    if result.get('needs_ally_consent'):
-        _PORTS.broadcast_game_state()(room)
-        target_pidx = result.get('target_player_id')
-        if isinstance(target_pidx, int) and 0 <= target_pidx < len(room.player_sids):
-            target_sid = room.player_sids[target_pidx]
-            if _PORTS.room_player_session_is_current()(room, target_sid):
-                _PORTS.socketio().emit('ally_consent_request', {
-                    'card': result.get('card'),
-                    'from_player': pidx,
-                    'from_name': player_name,
-                    **_PORTS.room_event_context()(room),
-                }, room=target_sid)
-            else:
-                engine.pending_ally_request = None
-                _PORTS.emit()('server_error', {'message': 'Teammate is not online'})
-    elif result.get('needs_response'):
+    if result.get('needs_response'):
         _PORTS._add_room_action_timer_bonus()(room, expected_player=pidx)
         _PORTS.broadcast_game_state()(room)
         _PORTS.emit_or_resolve_pending_response()(room, reason='use_trigger')

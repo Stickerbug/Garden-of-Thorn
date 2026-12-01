@@ -13963,42 +13963,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return card is not None and card.def_id == a
         return a == b
 
-    def _effect_tree_uses_event_target(self, value):
-        if isinstance(value, str) and value in (
-            'event_target', 'target', 'choice_target', 'selected_target', 'chosen_target'
-        ):
-            return True
-        if isinstance(value, list):
-            return any(self._effect_tree_uses_event_target(item) for item in value)
-        if isinstance(value, dict):
-            # Round 36 / 批次 AD-1：``op`` 是步骤名、``type`` 是请求伞的判别值
-            # （``{"op":"request","type":"target"}``），不能当成目标选择器。
-            return any(
-                self._effect_tree_uses_event_target(item)
-                for key, item in value.items()
-                if key not in ('op', 'type')
-            )
-        return False
-
-    @staticmethod
-    def _equipment_trigger_uses_effect_target(card_def) -> bool:
-        resource = getattr(card_def, 'v2_resource', None) or {}
-        return bool(isinstance(resource, dict) and resource.get('trigger_uses_effect_target'))
-
-    def _equipment_trigger_forbids_self_target(self, card_def):
-        if (
-            not card_def
-            or 'self_only' in getattr(card_def, 'flags', set())
-            or self._equipment_trigger_uses_effect_target(card_def)
-        ):
-            return False
-        resource = getattr(card_def, 'v2_resource', None) or {}
-        if isinstance(resource, dict) and resource.get('trigger_allow_self'):
-            return False
-        events = getattr(card_def, 'v2_events', None) or {}
-        event_def = events.get('on_equipment_trigger')
-        return self._effect_tree_uses_event_target(event_def)
-
     def _random_selectable_candidates(self, player_id: int, selector: Optional[dict] = None) -> List[int]:
         """Selectable players for the generic ``random_selectable`` selector.
 
@@ -16465,29 +16429,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _spend_resource(self, player_id: int, resource: str, amount: int, source_card: Optional[CardInstance] = None) -> int:
         return stat_events.spend_resource(self, player_id, resource, amount, source_card)
-
-    def _equipment_trigger_max_uses(self, eq: EquipmentInstance) -> int:
-        if eq is None:
-            return 0
-        events = getattr(eq.card_def, 'v2_events', None)
-        if isinstance(events, dict):
-            event_def = events.get('on_equipment_trigger')
-            if isinstance(event_def, dict):
-                value = event_def.get('max_uses_per_turn', event_def.get('max_uses', 0))
-                try:
-                    return max(0, int(value or 0))
-                except Exception:
-                    return 0
-        for effect in getattr(eq.card_def, 'effects', []) or []:
-            if not isinstance(effect, dict) or effect.get('type') != 'on_equipment_trigger':
-                continue
-            params = effect.get('params', {}) or {}
-            value = params.get('max_uses_per_turn', params.get('max_uses', 0))
-            try:
-                return max(0, int(value or 0))
-            except Exception:
-                return 0
-        return 0
 
     def _event_requirement_matches(self, requirement, context: dict) -> bool:
         """Evaluate a data declared event filter (``events.<hook>.require``).

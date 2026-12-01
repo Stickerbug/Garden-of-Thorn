@@ -2,12 +2,42 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
-from cards import card_trigger_ready_turns
+from gtn.rules.runtime_inputs import equipment_trigger_parameters, equipment_trigger_ready_turns
 
 if TYPE_CHECKING:
+    from cards import CardDef
     from game_engine import GameEngine
+
+
+def _uses_event_target(value: Any) -> bool:
+    if isinstance(value, str):
+        return value in ('event_target', 'target', 'choice_target', 'selected_target', 'chosen_target')
+    if isinstance(value, list):
+        return any(_uses_event_target(item) for item in value)
+    if isinstance(value, dict):
+        # Instruction names and request kinds are not target selectors.
+        return any(_uses_event_target(item) for key, item in value.items() if key not in ('op', 'type'))
+    return False
+
+
+def _chosen_trigger_forbids_self(definition: CardDef) -> bool:
+    if 'self_only' in getattr(definition, 'flags', set()):
+        return False
+    resource = getattr(definition, 'v2_resource', None) or {}
+    if isinstance(resource, dict) and resource.get('trigger_allow_self'):
+        return False
+    events = getattr(definition, 'v2_events', None) or {}
+    return _uses_event_target(events.get('on_equipment_trigger'))
+
+
+def _max_trigger_uses(params: dict) -> int:
+    value = params.get('max_uses_per_turn', params.get('max_uses', 0))
+    try:
+        return max(0, int(value or 0))
+    except Exception:
+        return 0
 
 
 def activate_equipment_trigger(
@@ -24,7 +54,8 @@ def activate_equipment_trigger(
     has_trigger = engine._has_card_event(definition, 'equipment_trigger')
     if definition.trigger_cost_e < 0 and not has_trigger:
         return {'success': False, 'error': '该装备没有触发效果'}
-    if equipment.turns_equipped < card_trigger_ready_turns(definition):
+    params = equipment_trigger_parameters(definition)
+    if equipment.turns_equipped < equipment_trigger_ready_turns(params):
         return {'success': False, 'error': '装备需要装备一回合后才能触发'}
 
     cost_e = max(0, int(definition.trigger_cost_e or 0))
@@ -34,11 +65,12 @@ def activate_equipment_trigger(
         return {'success': False, 'error': '能量不足'}
     if cost_m > owner.magic:
         return {'success': False, 'error': '魔力不足'}
-    max_uses = engine._equipment_trigger_max_uses(equipment)
+    max_uses = _max_trigger_uses(params)
     if max_uses > 0 and int(getattr(equipment, 'uses_this_turn', 0)) >= max_uses:
         return {'success': False, 'error': f'该装备本回合最多触发{max_uses}次'}
 
-    if engine._equipment_trigger_uses_effect_target(definition):
+    uses_effect_target = isinstance(resource, dict) and bool(resource.get('trigger_uses_effect_target'))
+    if uses_effect_target:
         target_id = engine._equipment_effect_target_id(equipment, player_id)
         target_available = (
             engine._valid_player_id(target_id)
@@ -49,7 +81,7 @@ def activate_equipment_trigger(
         target_available = engine._target_can_be_selected(player_id, target_id, allow_self=True)
     if not target_available:
         return {'success': False, 'error': '没有可选中的玩家'}
-    if engine._equipment_trigger_forbids_self_target(definition) and target_id == player_id:
+    if target_id == player_id and not uses_effect_target and _chosen_trigger_forbids_self(definition):
         return {'success': False, 'error': '不能选择自己作为目标'}
 
     pending_before = getattr(engine, 'pending_v2_ui', None)

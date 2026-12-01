@@ -1198,13 +1198,6 @@ class GameEngine2v2(GameEngine):
         if not accepted:
             self.log_msg(f"{self.pn(target_player_id)}拒绝{self.pn(player_id)}对其使用{card.name_cn}")
             return {'success': True, 'declined': True}
-        if req.get('action') == 'trigger':
-            return self.use_trigger(
-                player_id,
-                req['equipment_instance_id'],
-                target_player_id=target_player_id,
-                ally_approved=True,
-            )
         choice = dict(req.get('choice') or {})
         choice['_ally_approved'] = True
         return self.play_card(player_id, req['card_instance_id'], target_player_id=target_player_id, choice=choice)

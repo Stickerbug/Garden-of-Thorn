@@ -11,6 +11,8 @@ from gtn.rules.draft_options import (
     generate_draft_options as generate_draft_options,
 )
 
+from gtn.rules.runtime_inputs import equipment_trigger_parameters, equipment_trigger_ready_turns
+
 ERROR_CARD_ID = 'Error'
 MAX_CARD_LAYER = 64
 MAX_CARD_EXTRA_HITS = 32
@@ -79,25 +81,7 @@ def card_trigger_ready_turns(card_def: Any) -> int:
     Cards whose description omits "已装备1回合时" declare ``ready_turns: 0`` in
     their ``on_equipment_trigger`` event and can be triggered immediately.
     """
-    events = getattr(card_def, 'v2_events', None)
-    if isinstance(events, dict):
-        event_def = events.get('on_equipment_trigger')
-        if isinstance(event_def, dict):
-            value = event_def.get('ready_turns', event_def.get('requires_equipped_turns', 1))
-            try:
-                return max(0, int(value))
-            except (TypeError, ValueError):
-                return 1
-    for effect in getattr(card_def, 'effects', []) or []:
-        if not isinstance(effect, dict) or effect.get('type') != 'on_equipment_trigger':
-            continue
-        params = effect.get('params') or {}
-        value = params.get('ready_turns', params.get('requires_equipped_turns', 1))
-        try:
-            return max(0, int(value))
-        except (TypeError, ValueError):
-            return 1
-    return 1
+    return equipment_trigger_ready_turns(equipment_trigger_parameters(card_def))
 
 
 @dataclass
