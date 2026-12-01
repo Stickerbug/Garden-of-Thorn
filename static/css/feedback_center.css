@@ -1103,6 +1103,10 @@ html.fc-scroll-locked body {
   padding: 20px 22px 18px;
 }
 
+.fc-dialog .fc-error {
+  overflow-wrap: anywhere;
+}
+
 .fc-dialog-head {
   display: flex;
   justify-content: space-between;

@@ -1849,6 +1849,18 @@
     $('fc-create-dialog').showModal();
   }
 
+  function revealCreateError() {
+    const dialog = $('fc-create-dialog');
+    const error = $('fc-create-error');
+    if (!dialog.open || !error.textContent) return;
+    const dialogBounds = dialog.getBoundingClientRect();
+    const errorBounds = error.getBoundingClientRect();
+    if (errorBounds.top < dialogBounds.top || errorBounds.bottom > dialogBounds.bottom) {
+      error.focus({ preventScroll: true });
+      error.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
   /* #235：配图上传（≤3 张，每张 ≤300KB，客户端先拦截超限）。 */
   const createImageIds = [];
 
@@ -1914,6 +1926,7 @@
         }
       }
       renderCreateImagePreview();
+      revealCreateError();
     });
   }
 
@@ -1922,7 +1935,11 @@
     const title = $('fc-create-title-input').value.trim();
     const body = $('fc-create-body').value.trim();
     const replayId = $('fc-create-replay').value.trim();
-    if (!title || !body) { $('fc-create-error').textContent = '标题与内容不能为空'; return; }
+    if (!title || !body) {
+      $('fc-create-error').textContent = '标题与内容不能为空';
+      revealCreateError();
+      return;
+    }
     const payload = { kind: $('fc-create-kind').value, title, body };
     if (replayId) payload.replay_id = replayId;
     if (createImageIds.length) payload.attachment_ids = createImageIds.map(entry => entry.id);
@@ -1936,7 +1953,10 @@
       applyStaticText();
       await loadIssues({ reset: true });
       await openIssue(data.issue.id);
-    } catch (err) { $('fc-create-error').textContent = err.message; }
+    } catch (err) {
+      $('fc-create-error').textContent = err.message;
+      revealCreateError();
+    }
   }
 
   function reportTarget(config) {

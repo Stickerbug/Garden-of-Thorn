@@ -1,71 +1,112 @@
 import pathlib
 import re
+import shutil
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 STORY_JS = ROOT / "static" / "js" / "story.js"
 STORY_CSS = ROOT / "static" / "css" / "story.css"
-VERSION_FILE = ROOT / "static_version.txt"
+STORY_TEMPLATE = ROOT / "templates" / "story.html"
 
 
 class StoryMobileCombatFitTest(unittest.TestCase):
-    """回归：手机竖屏下怪物超过 4 只 / 手牌到第 10 张时点不到。
+    def test_first_combat_render_measures_after_showing_the_board(self):
+        source = STORY_JS.read_text(encoding="utf-8")
+        self.assertIn("showView('story-combat');\n        fitVisibleStoryCombat();", source)
 
-    `static/js/story.js` 的敌人组与手牌扇原本只靠 CSS clamp 定尺寸，
-    390px 竖屏下 6 只怪物与 10 张手牌都会跑到视口外，被 body{overflow:hidden} 裁掉。
-    现在由 `fitStoryEnemyActors()` / `fitStoryHandLayout()` 按容器可用宽度重排。
-    """
+    def test_crowded_combat_keeps_cards_and_enemies_reachable(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ModuleNotFoundError as exc:
+            if exc.name != "playwright":
+                raise
+            self.skipTest("Playwright is needed for browser geometry")
 
-    @classmethod
-    def setUpClass(cls):
-        cls.js = STORY_JS.read_text(encoding="utf-8")
-        cls.css = STORY_CSS.read_text(encoding="utf-8")
+        source = STORY_JS.read_text(encoding="utf-8")
+        fitting = source[source.index("    function syncStoryEnemyGroupLayout()"):
+                         source.index("    function ensureStorySummonedActor(")]
+        fitting += source[source.index("    function fitVisibleStoryCombat()"):
+                          source.index("    function scheduleStoryViewportLayout()")]
+        template = STORY_TEMPLATE.read_text(encoding="utf-8")
+        board = re.search(r'<section id="story-combat".*?</section>', template, re.S)[0]
+        html = (
+            '<!doctype html><html lang="zh-CN" data-ui-style="classic">'
+            '<meta name="viewport" content="width=device-width, initial-scale=0.7, viewport-fit=cover">'
+            f'<style>{STORY_CSS.read_text(encoding="utf-8")}</style>'
+            f'<div class="story-app"><main class="story-main">{board}</main></div>'
+        )
+        with sync_playwright() as playwright:
+            chromium = shutil.which("chromium")
+            if not chromium and not pathlib.Path(playwright.chromium.executable_path).is_file():
+                self.skipTest("Chromium is needed for browser geometry")
+            with playwright.chromium.launch(executable_path=chromium) as browser:
+                for width, height in ((844, 390), (390, 844), (568, 320)):
+                    with self.subTest(width=width, height=height):
+                        page = browser.new_page(
+                            viewport={"width": width, "height": height},
+                            is_mobile=True, has_touch=True, reduced_motion="reduce",
+                        )
+                        try:
+                            page.route("**/*", lambda route: route.fulfill(
+                                body=html, content_type="text/html"
+                            ) if route.request.is_navigation_request() else route.abort())
+                            page.goto("http://story-layout.invalid/")
+                            page.add_script_tag(content="const $ = id => document.getElementById(id);\n" + fitting)
+                            geometry = page.evaluate(CROWDED_FIT)
+                        finally:
+                            page.close()
+                        self.assertLessEqual(geometry["nineCardStep"], geometry["eightCardStep"] + 1)
+                        self.assertGreaterEqual(geometry["enemyToHandGap"], 7)
+                        self.assertEqual(geometry["reachableEnemyCount"], 6)
+                        self.assertTrue(geometry["lastCardInView"])
 
-    def test_enemy_fit_measures_container_and_scales_actors(self):
-        self.assertIn("function fitStoryEnemyActors(group, actors, baseScale) {", self.js)
-        start = self.js.index("function fitStoryEnemyActors(group, actors, baseScale) {")
-        body = self.js[start:start + 2600]
-        self.assertIn("const available = group.clientWidth;", body)
-        self.assertIn("const gap = parseFloat(window.getComputedStyle(group).columnGap) || 0;", body)
-        self.assertIn("actor.style.setProperty('--story-fighter-scale', String(scale));", body)
-        self.assertIn("actor.style.marginInline = ", body)
 
-    def test_enemy_fit_wraps_when_one_row_would_be_too_small(self):
-        self.assertIn("const STORY_ENEMY_MAX_ROWS = 2;", self.js)
-        self.assertIn("const shouldWrap = count >= 3 && singleRowScale < .55;", self.js)
-        self.assertIn("group.classList.toggle('is-wrapped', perRow < count);", self.js)
-        self.assertIn(".story-enemy-group.is-wrapped {", self.css)
-        self.assertIn("flex-wrap: wrap;", self.css)
+CROWDED_FIT = """() => {
+    const hand = $('story-hand');
+    const enemies = $('story-enemy-group');
+    $('story-combat').classList.remove('hidden');
+    function addCard() {
+        const card = document.createElement('div');
+        card.className = 'story-hand-card';
+        card.innerHTML = '<button class="story-card card">测试牌</button>';
+        hand.append(card);
+    }
+    for (let i = 0; i < 8; i++) addCard();
+    for (let i = 0; i < 6; i++) {
+        const actor = document.createElement('article');
+        actor.className = 'story-actor story-actor-enemy classic-fighter';
+        actor.innerHTML = '<div class="story-actor-name classic-fighter-name">测试怪物</div>'
+            + '<div class="story-portrait story-enemy-placeholder">?</div>'
+            + '<div class="story-health-wrap"><div class="story-health-track"></div>64/64</div>'
+            + '<div class="story-intent"><span class="story-intent-entry is-attack">攻击×4</span></div>';
+        enemies.append(actor);
+    }
+    const step = () => hand.children[1].offsetLeft - hand.firstElementChild.offsetLeft;
+    fitVisibleStoryCombat();
+    const eightCardStep = step();
+    addCard();
+    fitVisibleStoryCombat();
+    const nineCardStep = step();
+    addCard();
+    hand.lastElementChild.classList.add('is-selected');
+    fitVisibleStoryCombat();
 
-    def test_hand_fit_spreads_cards_across_the_hand_bar(self):
-        self.assertIn("function fitStoryHandLayout(hand) {", self.js)
-        start = self.js.index("function fitStoryHandLayout(hand) {")
-        body = self.js[start:start + 2600]
-        self.assertIn("const available = Math.max(0, target.clientWidth - paddingLeft - paddingRight);", body)
-        self.assertIn("let step = (available - width) / (count - 1);", body)
-        self.assertIn("const margin = (step - width) / 2;", body)
-        self.assertIn("card.style.width = ", body)
-        self.assertIn("card.style.marginInline = ", body)
-
-    def test_hand_fit_runs_after_the_fan_is_rendered(self):
-        self.assertIn("fitStoryHandLayout(hand);\n        syncStoryCursorCard(state);", self.js)
-
-    def test_resize_reapplies_both_fits(self):
-        self.assertIn("window.addEventListener('resize', () => {", self.js)
-        start = self.js.index("window.addEventListener('resize', () => {")
-        body = self.js[start:start + 400]
-        self.assertIn("syncStoryEnemyGroupLayout();", body)
-        self.assertIn("fitStoryHandLayout();", body)
-
-    def test_enemy_layout_sync_calls_the_fit(self):
-        start = self.js.index("function syncStoryEnemyGroupLayout() {")
-        body = self.js[start:start + 900]
-        self.assertIn("fitStoryEnemyActors(group, actors, baseScale);", body)
-
-    def test_version_bumped(self):
-        version = VERSION_FILE.read_text(encoding="utf-8").strip()
-        # 版本号会持续追加新后缀，这里只校验该轮标记仍在串里
-        self.assertIn("-story-mobile-fit-1", version)
+    const handBox = hand.getBoundingClientRect();
+    const lastCardBox = hand.lastElementChild.getBoundingClientRect();
+    const reachableEnemyCount = [...enemies.children].filter((actor) => {
+        actor.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const portrait = actor.querySelector('.story-portrait').getBoundingClientRect();
+        return document.elementFromPoint(portrait.x + portrait.width / 2, portrait.y + portrait.height / 2)
+            ?.closest('.story-actor-enemy') === actor;
+    }).length;
+    return {
+        eightCardStep,
+        nineCardStep,
+        enemyToHandGap: handBox.top - enemies.getBoundingClientRect().bottom,
+        reachableEnemyCount,
+        lastCardInView: lastCardBox.width > 0 && lastCardBox.right <= handBox.right + 1,
+    };
+}"""
 
 
 if __name__ == "__main__":

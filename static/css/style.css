@@ -20349,6 +20349,7 @@ button.armor-meter:focus-visible {
 
 @media (max-aspect-ratio: 1/1) {
   .battle-classic {
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 44px minmax(0, 1fr) minmax(110px, 22vh) 54px;
   }
   .classic-top-title {
@@ -20385,6 +20386,9 @@ button.armor-meter:focus-visible {
   .classic-hand-card {
     width: clamp(58px, 17vw, 82px);
     margin-inline: 2px;
+  }
+  html:not(.classic-mobile-canvas) .classic-hand-card {
+    flex-shrink: 0;
   }
   .classic-extra-controls {
     max-width: calc(100vw - 150px);

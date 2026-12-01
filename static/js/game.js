@@ -6948,6 +6948,8 @@ function updateClassicMobileCanvas() {
     } else if (Math.max(width, height) >= 1180) {
         scale = Math.min(containScale * 1.1, 1.28);
     }
+    // After rotation, a cover boost can clip the minimal controls along the short axis.
+    if (rotate && currentUiStyle === 'minimal') scale = containScale;
     root.style.setProperty('--battle-mobile-vw', `${width}px`);
     root.style.setProperty('--battle-mobile-vh', `${height}px`);
     root.style.setProperty('--classic-mobile-scale', String(Math.max(0.1, Math.min(1.35, scale))));
@@ -43543,7 +43545,6 @@ if (window.__GTN_CARD_EXPORTER_RENDERER__) {
 
     const handleBattleViewportResize = () => {
         updateAspectRatioLayout();
-        battleMobileStableViewport = null;
         updateClassicMobileCanvas();
     };
     window.addEventListener('resize', () => {
@@ -43558,7 +43559,11 @@ if (window.__GTN_CARD_EXPORTER_RENDERER__) {
         window.visualViewport.addEventListener('resize', handleBattleViewportResize);
         window.visualViewport.addEventListener('scroll', updateClassicMobileCanvas);
     }
-    window.addEventListener('orientationchange', () => setTimeout(handleBattleViewportResize, 80));
+    window.addEventListener('orientationchange', () => setTimeout(() => {
+        // A rotation needs fresh dimensions even if the soft keyboard is open.
+        battleMobileStableViewport = null;
+        handleBattleViewportResize();
+    }, 80));
     document.addEventListener('focusin', onBattleMobileInputFocusIn, true);
     document.addEventListener('focusout', onBattleMobileInputFocusOut, true);
     debugLog('[LOAD] game.js loaded, onEndTurn=', typeof onEndTurn);

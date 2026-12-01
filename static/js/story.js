@@ -63,6 +63,7 @@
     let cardPlayInFlight = false;
     let storyAimPointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     let storyAimFrame = 0;
+    let storyViewportLayoutFrame = 0;
     let storyCursorCard = null;
     let toastTimer = null;
     let developerModeOpen = false;
@@ -176,6 +177,7 @@
         '#story-reward',
         '#story-reward-options',
         '#story-hand',
+        '#story-enemy-group',
         '#story-pile-grid',
         '#story-card-choice-grid',
         '#story-codex-tabs',
@@ -6245,6 +6247,7 @@
                 if (!position) return;
                 element.scrollTop = position.top;
                 element.scrollLeft = position.left;
+                if (element.id === 'story-hand') revealStoryHandSelection(element);
             });
         };
         restore();
@@ -6353,88 +6356,110 @@
         group.style.setProperty('--story-enemy-count', String(count));
         const baseScale = Math.max(.48, Math.min(.82, 1.03 - count * .13));
         group.style.setProperty('--story-enemy-scale', String(baseScale));
-        fitStoryEnemyActors(group, actors, baseScale);
-    }
-
-    // 手机竖屏时敌方区域只有一百多像素宽，怪物超过 3 只就会溢出竞技场列、
-    // 被 body 的 overflow:hidden 裁掉（第 5 只之后根本点不到）。
-    // 这里按「可用宽度 / 每行数量」算出每只的占位，必要时折成两行，
-    // 同时压低视觉缩放并用负外边距收回多出来的布局宽度。
-    const STORY_ENEMY_MAX_ROWS = 2;
-
-    function fitStoryEnemyActors(group, actors, baseScale) {
-        actors.forEach((actor) => {
-            actor.style.marginInline = '';
-            actor.style.removeProperty('--story-fighter-scale');
-        });
-        const count = actors.length;
-        const available = group.clientWidth;
-        if (!count || !available) return;
-        const gap = parseFloat(window.getComputedStyle(group).columnGap) || 0;
-        const widths = actors.map((actor) => actor.offsetWidth || 0);
-        const widest = Math.max(...widths);
-        if (widest * count + gap * (count - 1) <= available + .5) {
-            group.classList.remove('is-wrapped');
-            return;
+        group.classList.add('is-fitting');
+        try {
+            fitStoryEnemyActors(group, actors);
+        } finally {
+            group.classList.remove('is-fitting');
         }
-        const singleRowSlot = (available - gap * (count - 1)) / count;
-        const singleRowScale = Math.min(baseScale, singleRowSlot / widest);
-        const shouldWrap = count >= 3 && singleRowScale < .55;
-        const perRow = shouldWrap
-            ? Math.max(2, Math.ceil(count / STORY_ENEMY_MAX_ROWS))
-            : count;
-        group.classList.toggle('is-wrapped', perRow < count);
-        const slot = Math.max(28, (available - gap * (perRow - 1)) / perRow);
-        actors.forEach((actor, index) => {
-            const width = widths[index] || widest || slot;
-            const scale = Math.max(.3, Math.min(baseScale, slot / width));
-            actor.style.setProperty('--story-fighter-scale', String(scale));
-            // 外边距按「目标占位」而不是按缩放比计算：缩放下限会留着，
-            // 但每只的布局宽度必须刚好等于 slot，否则一行放不下就会多折一行。
-            actor.style.marginInline = `${((slot - width) / 2).toFixed(1)}px`;
-        });
     }
 
-    // 手牌同理：扇形宽度只由 CSS 决定，10 张牌在 390px 竖屏下会到 700px 左右，
-    // 后面的牌落在视口外，永远点不到。超宽时用「卡宽 + 重叠步进」铺满整条手牌栏。
+    function fitStoryEnemyActors(group, actors) {
+        const scrollTop = group.scrollTop;
+        group.classList.remove('is-compact', 'is-scrollable');
+        const hand = $('story-hand');
+        const arena = group.parentElement;
+        const available = group.clientWidth;
+        if (!actors.length || !available || !arena || !hand) return;
+        const arenaRect = arena.getBoundingClientRect();
+        const groupRect = group.getBoundingClientRect();
+        const arenaStyle = window.getComputedStyle(arena);
+        const topPadding = parseFloat(arenaStyle.paddingTop) || 0;
+        const bottomPadding = parseFloat(arenaStyle.paddingBottom) || 0;
+        const top = arenaRect.top + topPadding;
+        const bottom = Math.min(arenaRect.bottom - bottomPadding, hand.getBoundingClientRect().top - 8);
+        let previousRight = groupRect.left;
+        const fits = actors.every((actor) => {
+            const rect = actor.getBoundingClientRect();
+            if (rect.left < previousRight - 1 || rect.right > groupRect.right + 1
+                || rect.top < top - 1 || rect.bottom > bottom + 1) return false;
+            previousRight = rect.right;
+            return true;
+        });
+        if (fits) return;
+
+        // Compact tiles reserve their real height and the hand keeps its own area.
+        const gap = 4;
+        const minColumn = actors.some((actor) => actor.classList.contains('has-mechanical-track')) ? 104 : 72;
+        const capacity = Math.floor((available + gap) / (minColumn + gap));
+        const columns = Math.max(1, Math.min(actors.length, capacity));
+        const topOffset = Math.min(0, 46 - topPadding);
+        group.style.setProperty('--story-enemy-columns', String(columns));
+        group.style.setProperty('--story-enemy-top-offset', `${topOffset}px`);
+        group.style.setProperty('--story-enemy-height', `${Math.max(0, bottom - top - topOffset)}px`);
+        group.classList.add('is-compact');
+        if (group.scrollHeight > group.clientHeight) {
+            group.classList.add('is-scrollable');
+            group.scrollTop = scrollTop;
+        }
+    }
+
     function fitStoryHandLayout(hand) {
         const target = hand || $('story-hand');
-        if (!target) return;
-        const cards = [...target.querySelectorAll(':scope > .story-hand-card')];
+        if (!target?.clientWidth) return;
+        const scrollLeft = target.scrollLeft;
+        target.classList.remove('is-fitted', 'is-scrollable');
+        const cards = target.querySelectorAll(':scope > .story-hand-card');
         if (!cards.length) return;
-        cards.forEach((card) => {
-            card.style.width = '';
-            card.style.marginInline = '';
-        });
+
         const styles = window.getComputedStyle(target);
         const paddingLeft = parseFloat(styles.paddingLeft) || 0;
         const paddingRight = parseFloat(styles.paddingRight) || 0;
-        const available = Math.max(0, target.clientWidth - paddingLeft - paddingRight);
-        if (!available) return;
-        const count = cards.length;
-        const natural = Math.max(...cards.map(
-            (card) => parseFloat(window.getComputedStyle(card).width) || 0,
-        ));
-        if (!natural) return;
-        const naturalTotal = natural * count;
-        if (naturalTotal <= available + .5) return;
-        // 每张牌至少露出 26px 才点得到；先按这个下限推卡宽，卡太宽时再压缩。
-        const minVisibleStep = 26;
-        let width = Math.min(natural, Math.max(40, available - minVisibleStep * (count - 1)));
-        if (count === 1) {
-            cards[0].style.width = `${Math.min(natural, available).toFixed(1)}px`;
-            return;
+        const available = target.clientWidth - paddingLeft - paddingRight;
+        if (available <= 0) return;
+        const cardStyles = window.getComputedStyle(cards[0]);
+        const naturalWidth = parseFloat(cardStyles.width) || 0;
+        if (!naturalWidth) return;
+        const gap = parseFloat(styles.columnGap) || 0;
+        const naturalStep = naturalWidth + gap
+            + (parseFloat(cardStyles.marginInlineStart) || 0)
+            + (parseFloat(cardStyles.marginInlineEnd) || 0);
+        const intervals = cards.length - 1;
+        if (naturalWidth + naturalStep * intervals <= available + .5) return;
+
+        // Keep the natural fan whenever it fits. A tighter fan must still expose
+        // enough of each card to select it, even when that requires scrolling.
+        const minStep = Math.min(26, naturalStep);
+        const minWidth = Math.min(40, naturalWidth);
+        const needsScroll = intervals > 0 && minWidth + minStep * intervals > available + .5;
+        const width = intervals > 0
+            ? Math.min(naturalWidth, Math.max(minWidth, available - minStep * intervals))
+            : Math.min(naturalWidth, Math.max(1, available));
+        const step = intervals > 0 && !needsScroll
+            ? Math.min(naturalStep, Math.max(minStep, (available - width) / intervals))
+            : minStep;
+        target.style.setProperty('--story-hand-fit-width', `${width}px`);
+        target.style.setProperty('--story-hand-fit-margin', `${intervals ? (step - width - gap) / 2 : 0}px`);
+        target.classList.add('is-fitted');
+        if (needsScroll) {
+            target.classList.add('is-scrollable');
+            target.scrollLeft = scrollLeft;
+            revealStoryHandSelection(target);
         }
-        let step = (available - width) / (count - 1);
-        if (step < 14) {
-            width = Math.max(30, available - 14 * (count - 1));
-            step = (available - width) / (count - 1);
+    }
+
+    function revealStoryHandSelection(hand) {
+        if (!hand?.classList.contains('is-scrollable') || !hand.clientWidth) return;
+        const selected = hand.querySelector(':scope > .story-hand-card.is-selected');
+        if (!selected) return;
+        const viewport = hand.getBoundingClientRect();
+        const card = selected.getBoundingClientRect();
+        const inset = Math.min(12, Math.max(0, (viewport.width - card.width) / 2));
+        if (card.left < viewport.left + inset) {
+            hand.scrollLeft += card.left - viewport.left - inset;
+        } else if (card.right > viewport.right - inset) {
+            hand.scrollLeft += card.right - viewport.right + inset;
         }
-        const margin = (step - width) / 2;
-        cards.forEach((card) => {
-            card.style.width = `${width.toFixed(1)}px`;
-            card.style.marginInline = `${margin.toFixed(1)}px`;
-        });
     }
 
     function ensureStorySummonedActor(event, nextRun) {
@@ -8577,9 +8602,18 @@
             destroyStoryCursorCard();
             return;
         }
-        if (storyCursorCard?.cardId === String(card.instance_id) && storyCursorCard.source === source) return;
-        destroyStoryCursorCard();
         const rect = cardElement.getBoundingClientRect();
+        const originX = rect.left + rect.width / 2;
+        const originY = rect.top + rect.height / 2;
+        if (storyCursorCard?.source === source) {
+            if (storyCursorCard.returning || rect.width <= 0 || rect.height <= 0) return;
+            Object.assign(storyCursorCard, { width: rect.width, height: rect.height, originX, originY });
+            storyCursorCard.element.style.width = `${rect.width}px`;
+            storyCursorCard.element.style.height = `${rect.height}px`;
+            positionStoryCursorCard(storyAimPointer.x, storyAimPointer.y);
+            return;
+        }
+        destroyStoryCursorCard();
         if (rect.width <= 0 || rect.height <= 0) return;
         const follower = document.createElement('div');
         follower.className = 'story-cursor-card';
@@ -8594,13 +8628,12 @@
         $('story-combat')?.append(follower);
         source.classList.add('has-cursor-follower');
         storyCursorCard = {
-            cardId: String(card.instance_id),
             element: follower,
             source,
             width: rect.width,
             height: rect.height,
-            originX: rect.left + rect.width / 2,
-            originY: rect.top + rect.height / 2,
+            originX,
+            originY,
             returning: false,
             timer: 0,
         };
@@ -8761,6 +8794,24 @@
         storyAimFrame = requestAnimationFrame(() => {
             storyAimFrame = 0;
             updateAimArrow(state);
+        });
+    }
+
+    function fitVisibleStoryCombat() {
+        const combatView = $('story-combat');
+        if (!combatView || combatView.classList.contains('hidden')) return;
+        fitStoryHandLayout();
+        syncStoryEnemyGroupLayout();
+    }
+
+    function scheduleStoryViewportLayout() {
+        if (storyViewportLayoutFrame) return;
+        storyViewportLayoutFrame = requestAnimationFrame(() => {
+            storyViewportLayoutFrame = 0;
+            fitVisibleStoryCombat();
+            syncStoryCursorCard(activeRun?.state);
+            scheduleStoryAimUpdate();
+            scheduleVisibleStoryCardEffectFits();
         });
     }
 
@@ -14453,7 +14504,6 @@
         livingEnemies.forEach((enemyItem) => {
             enemyGroup?.append(createEnemyActor(enemyItem, selectedTargetKind, selectableTargetIds));
         });
-        syncStoryEnemyGroupLayout();
         const hand = $('story-hand');
         hand?.replaceChildren();
         hand?.classList.toggle('has-selected-card', Boolean(selected));
@@ -14517,8 +14567,6 @@
             });
             hand?.append(wrapper);
         });
-        fitStoryHandLayout(hand);
-        syncStoryCursorCard(state);
         const targetKind = selected ? cardTargetKind(selected) : '';
         const cursorMode = selected ? storyCursorCardMode(selected) : '';
         $('story-player-target')?.classList.toggle('is-play-target', !cursorMode && targetKind === 'self');
@@ -14572,6 +14620,9 @@
             || coopMyReady
         );
         showView('story-combat');
+        fitVisibleStoryCombat();
+        if (preserveScroll) restoreStoryScrollPositions(scrollPositions);
+        syncStoryCursorCard(state);
         scheduleStoryAimUpdate(state);
         if (combat.opening_redraw_pending) {
             queueMicrotask(() => {
@@ -14582,7 +14633,6 @@
                 if (!storyCombatEntranceAnimating) openPendingStoryCardChoice(state);
             });
         }
-        if (preserveScroll) restoreStoryScrollPositions(scrollPositions);
     }
 
     function choiceButton(label, onClick, options = {}) {
@@ -16976,9 +17026,19 @@
             const card = selectedCombatCard(activeRun?.state);
             const cursorMode = storyCursorCardMode(card);
             if (!card || !cursorMode || cardPlayInFlight || actionInFlight) return;
-            const hand = event.target?.closest?.('#story-hand');
-            if (hand) {
-                if (!event.target?.closest?.('.story-hand-card')) {
+            const target = event.target;
+            let insideHand = Boolean(target?.closest?.('#story-hand'));
+            // A short landscape hand exposes the arena through its empty space.
+            if (!insideHand && event.detail > 0 && !target?.closest?.('.story-portrait, button, a, [role="button"]')) {
+                const hand = $('story-hand');
+                if (hand && window.getComputedStyle(hand).pointerEvents === 'none') {
+                    const { left, right, top, bottom } = hand.getBoundingClientRect();
+                    insideHand = event.clientX >= left && event.clientX < right
+                        && event.clientY >= top && event.clientY < bottom;
+                }
+            }
+            if (insideHand) {
+                if (!target?.closest?.('.story-hand-card')) {
                     event.preventDefault();
                     event.stopImmediatePropagation();
                     returnStoryCursorCard(() => {
@@ -17147,7 +17207,10 @@
             syncStorySettingsDraft();
             updateStorySettingsControls(activeRun);
         });
-        document.addEventListener('fullscreenchange', () => updateStorySettingsControls(activeRun));
+        document.addEventListener('fullscreenchange', () => {
+            updateStorySettingsControls(activeRun);
+            scheduleStoryViewportLayout();
+        });
         $('story-restart-floor')?.addEventListener('click', () => {
             $('story-restart-floor-dialog')?.showModal();
         });
@@ -17181,12 +17244,14 @@
         };
         document.addEventListener('mousemove', moveAim);
         document.addEventListener('pointermove', moveAim);
-        window.addEventListener('resize', () => {
-            scheduleStoryAimUpdate();
-            scheduleVisibleStoryCardEffectFits();
-            syncStoryEnemyGroupLayout();
-            fitStoryHandLayout();
-        });
+        window.addEventListener('resize', scheduleStoryViewportLayout);
+        const combatView = $('story-combat');
+        if (combatView && typeof ResizeObserver === 'function') {
+            new ResizeObserver(scheduleStoryViewportLayout).observe(combatView);
+        }
+        for (const id of ['story-hand', 'story-enemy-group']) {
+            $(id)?.addEventListener('scroll', () => scheduleStoryAimUpdate(), { passive: true });
+        }
         window.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && storyChatOpen) {
                 event.preventDefault();
