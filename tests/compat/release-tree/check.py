@@ -132,6 +132,7 @@ TRACKED = frozenset({
     'tests/test_first_bloom_sewage.py',
     'tests/test_match_context_isolation.py',
     'tests/test_pregame_disconnect_timeout.py',
+    'tests/test_turn_boundary_settlement.py',
     'tests/test_leisure_sessions.py', 'tests/test_leisure_ticket_resume_371.py',
     'tests/test_rank_card_pricing.py', 'tests/test_pvp_economy.py', 'tests/test_admin_console.py',
     'docs/ACCOUNT_INTEGRITY.md', 'docs/PVP_ECONOMY.md',

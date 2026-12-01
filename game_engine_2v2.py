@@ -476,7 +476,7 @@ class GameEngine2v2(GameEngine):
         if self._is_valid_player_id(player_id) and self.players[player_id].health <= 0:
             self._advance_dead_current_player_if_ready()
             return
-        if settle_turn_end(self, player_id, team_play=True):
+        if settle_turn_end(self, player_id):
             self._advance_turn()
 
     def _check_game_over(self):

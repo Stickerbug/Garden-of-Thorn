@@ -29,6 +29,44 @@ class TurnBoundarySettlementTests(unittest.TestCase):
             player.discard = []
         return engine
 
+    def test_shared_end_turn_rules_in_duel_and_team(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_type.__name__):
+                engine = engine_type()
+                engine.phase = 'action'
+                engine.round_num = 2
+                engine.first_player = engine.current_player = 0
+                player = engine.players[0]
+                player.heal_block = 3
+                player.custom_vars['hel_crit_multiplier_turn_bonus'] = 0.5
+                retained = CardInstance(def_id='Basic')
+                retained.hand_blind_turns = 1
+                retained.instance_flags.add('ocean_blinded')
+                retained.custom_vars['formal_logic_temporary_cost_e'] = 1
+                player.hand.append(retained)
+                void_cards = [CardInstance(def_id='Basic') for _ in range(3)]
+                for card, flag in zip(void_cards, ('void', 'ethereal', 'nothingness')):
+                    card.instance_flags.add(flag)
+                    player.hand.append(card)
+                engine.reality_events = {13}
+                triggers = ('target_turn_end', 'owner_turn_end', 'any_turn_end')
+                for trigger in triggers:
+                    engine._register_timed_effect(
+                        0, 0, trigger, 1, [{'op': 'log', 'params': {'message': trigger}}],
+                    )
+
+                self.assertTrue(engine.end_turn(0)['success'])
+
+                self.assertEqual(engine.timed_effects, [])
+                self.assertEqual([line for line in engine.log if line in triggers], list(triggers))
+                self.assertEqual(player.heal_block, 3)
+                self.assertEqual(player.custom_vars['hel_crit_multiplier_turn_bonus'], 0)
+                self.assertEqual(retained.hand_blind_turns, 0)
+                self.assertNotIn('ocean_blinded', retained.flags)
+                self.assertNotIn('formal_logic_temporary_cost_e', retained.custom_vars)
+                self.assertEqual(retained.swift_value, 1)
+                self.assertEqual(player.exile, void_cards)
+
     def test_pending_bandage_expires_at_owners_current_turn_end(self):
         engine = self._prime_1v1()
         player = engine.players[0]

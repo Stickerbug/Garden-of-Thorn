@@ -13099,7 +13099,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return {'success': True}
 
     def _end_player_turn(self, player_id: int):
-        if not settle_turn_end(self, player_id, team_play=False):
+        if not settle_turn_end(self, player_id):
             return
         if player_id == self.first_player:
             self._start_player_turn(1 - self.first_player)
