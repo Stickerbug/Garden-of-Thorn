@@ -764,61 +764,84 @@ class PlayerState:
                 return e
         return None
 
+    def _hand_equipment_rules(
+        self, *, bonus: bool = False, zero_e: bool = False, paid_m: bool = False,
+    ) -> tuple[int, bool, bool]:
+        """Count each limit bonus and stop looking for exemptions once granted."""
+        extra_limit = 0
+        ignore_zero_e = zero_e and bool(getattr(self, 'external_zero_e_ignore_hand_limit', False))
+        ignore_m_cost = paid_m and bool(getattr(self, 'external_m_cost_ignore_hand_limit', False))
+        if not (bonus or (zero_e and not ignore_zero_e) or (paid_m and not ignore_m_cost)):
+            return extra_limit, ignore_zero_e, ignore_m_cost
+        for equipment in self.equipment:
+            need_zero_e = zero_e and not ignore_zero_e
+            need_paid_m = paid_m and not ignore_m_cost
+            if not (bonus or need_zero_e or need_paid_m):
+                break
+            if getattr(equipment, 'effect_target', self.player_id) != self.player_id:
+                continue
+            card = getattr(equipment, 'card_instance', None)
+            adds_limit = bonus and card_has_flag(card, 'hand_limit_bonus')
+            grants_zero_e = need_zero_e and card_has_flag(card, 'zero_e_ignore_hand_limit')
+            grants_paid_m = need_paid_m and card_has_flag(card, 'm_cost_ignore_hand_limit')
+            if not (adds_limit or grants_zero_e or grants_paid_m):
+                continue
+            if int((getattr(equipment, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0) > 0:
+                continue
+            extra_limit += adds_limit
+            ignore_zero_e = ignore_zero_e or grants_zero_e
+            ignore_m_cost = ignore_m_cost or grants_paid_m
+        return extra_limit, ignore_zero_e, ignore_m_cost
+
+    def _measure_hand(self, *, usage: bool = True, limit: bool = True) -> tuple[int, int]:
+        equipment_bonus, ignore_zero_e, ignore_m_cost = self._hand_equipment_rules(
+            bonus=limit, zero_e=usage, paid_m=usage,
+        )
+        limit_value = (
+            HAND_LIMIT + equipment_bonus + int(getattr(self, 'extra_hand_limit_bonus', 0) or 0)
+            if limit else 0
+        )
+        used = 0
+        hand = self.hand if usage else (getattr(self, 'hand', None) or ())
+        for card in hand:
+            if limit and card_has_flag(card, 'hand_penalty'):
+                limit_value -= 1
+            if not usage or card.def_id == ERROR_CARD_ID:
+                continue
+            if ignore_zero_e and int(getattr(card, 'cost_e', 0) or 0) == 0:
+                continue
+            if ignore_m_cost and int(getattr(card, 'cost_m', 0) or 0) > 0:
+                continue
+            used += 1
+        return used, max(0, limit_value)
+
     def hand_limit(self) -> int:
-        own_golden_leaf = sum(
-            1
-            for e in self.equipment
-            if card_has_flag(getattr(e, 'card_instance', None), 'hand_limit_bonus')
-            and getattr(e, 'effect_target', self.player_id) == self.player_id
-            and max(0, int((getattr(e, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0)) <= 0
-        )
-        air_penalty = sum(
-            1
-            for c in getattr(self, 'hand', []) or []
-            if card_has_flag(c, 'hand_penalty')
-        )
-        return max(0, HAND_LIMIT + own_golden_leaf + int(getattr(self, 'extra_hand_limit_bonus', 0) or 0) - air_penalty)
+        return self._measure_hand(usage=False)[1]
 
     def zero_e_cards_ignore_hand_limit(self) -> bool:
-        return bool(getattr(self, 'external_zero_e_ignore_hand_limit', False)) or any(
-            card_has_flag(getattr(e, 'card_instance', None), 'zero_e_ignore_hand_limit')
-            and getattr(e, 'effect_target', self.player_id) == self.player_id
-            and max(0, int((getattr(e, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0)) <= 0
-            for e in self.equipment
-        )
+        return self._hand_equipment_rules(zero_e=True)[1]
 
     def m_cost_cards_ignore_hand_limit(self) -> bool:
         """魔法黄金叶（2026-10-02 平衡）：带 M 消耗的牌不占手牌上限。"""
-        return bool(getattr(self, 'external_m_cost_ignore_hand_limit', False)) or any(
-            card_has_flag(getattr(e, 'card_instance', None), 'm_cost_ignore_hand_limit')
-            and getattr(e, 'effect_target', self.player_id) == self.player_id
-            and max(0, int((getattr(e, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0)) <= 0
-            for e in self.equipment
-        )
+        return self._hand_equipment_rules(paid_m=True)[2]
 
     def rule_hand_size(self) -> int:
-        ignore_zero_e = self.zero_e_cards_ignore_hand_limit()
-        ignore_m_cost = self.m_cost_cards_ignore_hand_limit()
-        total = 0
-        for c in self.hand:
-            if c.def_id == ERROR_CARD_ID:
-                continue
-            if ignore_zero_e and int(getattr(c, 'cost_e', 0) or 0) == 0:
-                continue
-            if ignore_m_cost and int(getattr(c, 'cost_m', 0) or 0) > 0:
-                continue
-            total += 1
-        return total
+        return self._measure_hand(limit=False)[0]
+
+    def _available_hand_slots(self) -> int:
+        used, limit = self._measure_hand()
+        return limit - used
 
     def can_add_to_hand(self) -> bool:
-        return self.rule_hand_size() < self.hand_limit()
+        used, limit = self._measure_hand()
+        return used < limit
 
     def add_to_hand(self, card: CardInstance, trigger_enter_hand: bool = True):
         self.hand.append(card)
         callback = getattr(self, '_enter_hand_callback', None)
         if trigger_enter_hand and callback:
             callback(self.player_id, card)
-        while self.rule_hand_size() > self.hand_limit() and self.hand:
+        while self._available_hand_slots() < 0 and self.hand:
             overflow_card = (
                 _first_non_attract(self.hand, exclude=card)
                 if _has_draw_flag(card, 'attract') else None
@@ -835,7 +858,7 @@ class PlayerState:
     def enforce_hand_limit(self) -> List[CardInstance]:
         """Discard existing overflow after a persistent hand-limit rule changes."""
         overflow = []
-        while self.rule_hand_size() > self.hand_limit() and self.hand:
+        while self._available_hand_slots() < 0 and self.hand:
             overflow_card = _first_non_attract(reversed(self.hand))
             if overflow_card is None:
                 overflow_card = self.hand[-1]

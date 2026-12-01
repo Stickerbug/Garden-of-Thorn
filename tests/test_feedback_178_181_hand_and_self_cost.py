@@ -1,4 +1,4 @@
-"""反馈 #178（血玉米文案）与 #181（布加迪手牌上限 -2）的回归守卫。"""
+"""血玉米的失去生命文案与布加迪的手牌上限回归。"""
 
 import json
 import zipfile
@@ -71,7 +71,7 @@ def test_blood_corn_self_cost_is_health_loss_not_damage():
 
 # ---------------------------------------------------------------- #181 布加迪
 
-def test_bugatti_lowers_target_hand_limit_by_two():
+def test_bugatti_lowers_target_hand_limit_by_one():
     _register(HEL, ("Bugatti",))
     engine = _engine()
     bugatti = CardInstance("Bugatti")
@@ -80,7 +80,7 @@ def test_bugatti_lowers_target_hand_limit_by_two():
     assert engine.players[1].hand_limit() == 7
     result = engine.play_card(0, bugatti.instance_id, {"target_player": 1})
     assert result.get("success"), result
-    assert engine.players[1].hand_limit() == 5
+    assert engine.players[1].hand_limit() == 6
     assert engine.players[0].hand_limit() == 7  # 只影响目标
 
 
