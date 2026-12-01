@@ -5,7 +5,8 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING
 
-from cards import CardInstance
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance
+from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import V2ZoneError, normalize_zone_name
@@ -485,3 +486,371 @@ def move_card_batch_zone_payload(
         return
     label = '弃牌堆' if target_zone == 'discard' else '放逐区'
     engine.log_msg(f"{engine.pn(player_id)}将{moved}张牌移入{label}")
+
+
+def _move_card_steal_payload(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    # Round 33 / 批次 AB：``move_card(mode:"steal")`` 的实现体（旧
+    # ``steal_enemy_card``）——从对手手牌里拿一张进自己手牌，选择来源
+    # （``choice.target_instance_id``）与"夺取失败"战报逐字一致。
+    ps = self.players[player_id]
+    target_id = self._choice_target_from_choice(choice, -1) if isinstance(choice, dict) else -1
+    if target_id < 0 and isinstance(context, dict):
+        try:
+            target_id = int(context.get('target_id', -1))
+        except Exception:
+            target_id = -1
+    if target_id < 0:
+        target_id = self._resolve_target(player_id, params.get('target', 'enemy'))
+    if not (0 <= target_id < len(self.players)):
+        self.log_msg(log or f"{self.pn(player_id)}夺取失败")
+        self._clear_hand_reveal_for_player(player_id)
+        return
+    opp = self.players[target_id]
+    if choice and 'target_instance_id' in choice:
+        target = opp.find_hand_card(choice['target_instance_id'])
+        if not self._card_visible_to_player(target, player_id, target_id) or not self._card_selectable_by_action(target):
+            target = None
+        if target and ps.can_add_to_hand():
+            opp.hand.remove(target)
+            ps.add_to_hand(target)
+            self.log_msg(log or f"{self.pn(player_id)}从{self.pn(target_id)}手牌中获得1张牌")
+        else:
+            self.log_msg(log or f"{self.pn(player_id)}夺取失败")
+    else:
+        self.log_msg(log or f"{self.pn(player_id)}未选择要夺取的牌")
+
+    self._clear_hand_reveal_for_player(player_id)
+
+
+def _request_zone_payload(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    """``request(type:"zone")`` 的实现体（旧 ``choose_from_zone``）。
+
+    Round 29 / 批次 X：从牌堆 / 弃牌堆 / 放逐区"选一张进手牌"的三条原子合并成一条。
+    Round 36 / 批次 AD-1：改名进请求伞的私有实现体，参数面与实现逐字未动。
+
+    覆盖 ``choose_from_deck`` / ``choose_from_discard`` / ``choose_from_exile``：
+    ``zone`` 选区域（默认 ``deck``）。三段实现逐条搬过来，区别原样保留：
+
+    * 牌堆：``choice.target_instance_id`` 命中即取；没命中且写了 ``selector``
+      时回落到选择器命中的第一张；``choice.target_def_id`` 走 ``by_id`` 选择器。
+    * 弃牌堆：与牌堆同构，取到的牌额外打 ``symbiosis`` 标记（旧实现写死）；
+      ``target_instance_id`` 失败时不回落选择器。
+    * 放逐区：只认 ``choice.target_def_id``（旧实现如此）。
+
+    取牌都要过 ``_card_selectable_by_action`` 与手牌上限（``can_add_to_hand``）。
+    """
+    zone = str(params.get('zone', params.get('from', 'deck')) or 'deck').strip().lower()
+    zone = {'draw': 'deck', 'draw_pile': 'deck', 'discard_pile': 'discard',
+            'exile_pile': 'exile', 'banished': 'exile'}.get(zone, zone)
+    if zone not in ('deck', 'discard', 'exile'):
+        return
+    ps = self.players[player_id]
+    pile = getattr(ps, zone)
+    zone_label = {'deck': '牌堆', 'discard': '弃牌堆', 'exile': '放逐区'}[zone]
+    add_symbiosis = zone == 'discard'
+    selector = params.get('selector')
+    if isinstance(selector, dict):
+        matched = [c for c in self._match_card_selector(player_id, pile, selector, card) if self._card_selectable_by_action(c)]
+        if self.debug_selector_log:
+            self.log_msg(f"选择器命中({zone_label})：{len(matched)}")
+    if choice and 'target_instance_id' in choice and zone != 'exile':
+        target = next((c for c in pile if c.instance_id == choice['target_instance_id']), None)
+        if target is None and isinstance(selector, dict) and zone == 'deck':
+            matched = [c for c in self._match_card_selector(player_id, pile, selector, card) if self._card_selectable_by_action(c)]
+            target = matched[0] if matched else None
+    elif choice and 'target_def_id' in choice:
+        sel = {'selector': 'by_id', 'id': choice['target_def_id']}
+        matched = [c for c in self._match_card_selector(player_id, pile, sel, card) if self._card_selectable_by_action(c)]
+        target = matched[0] if matched else None
+        if target is None and isinstance(selector, dict) and zone == 'discard':
+            matched2 = [c for c in self._match_card_selector(player_id, pile, selector, card) if self._card_selectable_by_action(c)]
+            target = matched2[0] if matched2 else None
+    else:
+        self.log_msg(log or f"{self.pn(player_id)}未选择牌")
+        return
+    if target and self._card_selectable_by_action(target) and ps.can_add_to_hand():
+        pile.remove(target)
+        if add_symbiosis:
+            target.instance_flags.add('symbiosis')
+        ps.add_to_hand(target)
+        if log:
+            self.log_msg(log)
+    else:
+        self.log_msg(log or f"{self.pn(player_id)}从{zone_label}取牌失败")
+
+
+def _move_card_give_payload(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    """``move_card(mode:"give")``：凭空造牌进 hand/deck。
+
+    Round 33 / 批次 AB：旧 ``give_card_to_hand`` 与 ``give_card_to_deck``
+    合并成这一份实现——两段除"目的区"外的每一步（目标解析、``card``/
+    ``card_id``/``id``/``def_id`` 定义引用、``amount``、``flags``、
+    ``position``、手牌上限的 ``overflow``/``missing`` 策略、唯一牌提示、
+    ``log``）逐字保留。统一参数 ``target_zone``（``hand`` 缺省 / ``deck``）。
+    """
+
+    zone = normalize_zone_name(
+        params.get('target_zone', params.get('zone', 'hand')),
+        allow_equipment=False, op='move_card(mode:"give")', param='target_zone',
+    )
+    if zone not in ('hand', 'deck'):
+        raise V2ZoneError(f'move_card(mode:"give") 只能造进 hand/deck，收到 {zone!r}')
+    forwarded = dict(params)
+    forwarded.pop('to', None)
+    forwarded['zone'] = zone
+    # Round 14 / batch 2: 目的区自洽校验 + 位置词表校验 + ``target`` 集合语义。
+    # 标量选择器（self/target/enemy）仍旧只解析出一个目标，旧数据行为不变；
+    # 多目标选择器（all_players/play_targets…）改为每个目标各给一张。
+    self._assert_step_zone(forwarded, zone, op='move_card')
+    if zone == 'deck':
+        position = self._step_zone_position(forwarded, op='move_card')
+    else:
+        self._step_zone_position_or_none(forwarded, op='move_card')
+        position = 'top'
+    self._give_cards_to_zone(player_id, card, forwarded, log, context, zone, position, op='move_card')
+
+
+def _give_cards_to_zone(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, context: dict | None, zone: str, position: str, *, op: str,
+) -> None:
+    target_ids = self._step_target_ids(player_id, card, params, context, op=op)
+    raw_ref = ''
+    for key in ('card', 'card_id', 'id', 'def_id'):
+        value = params.get(key)
+        if value not in (None, ''):
+            raw_ref = value
+            break
+    card_ref = self._resolve_card_id_ref(player_id, raw_ref, card)
+    if not card_ref or not target_ids:
+        return
+    amount = max(1, self._eval_int(player_id, params.get('amount', 1), card, 1))
+    missing_skip = str(params.get('missing') or '').strip().lower() == 'skip'
+    overflow_discard = str(params.get('overflow') or '').strip().lower() == 'discard'
+    for target_id in target_ids:
+        if card_ref == ERROR_CARD_ID or missing_skip:
+            if card_ref not in CARD_DEFS:
+                continue
+        card_def = CARD_DEFS.get(card_ref) or CARD_DEFS.get(ERROR_CARD_ID)
+        if not card_def:
+            continue
+        if card_def.id == ERROR_CARD_ID and missing_skip:
+            continue
+        if card_def.id != ERROR_CARD_ID and not self._card_allowed(card_def.id):
+            continue
+        ts = self.players[target_id]
+        for _ in range(amount):
+            if zone == 'hand' and card_def.id != ERROR_CARD_ID and not ts.can_add_to_hand() and not overflow_discard:
+                # ``overflow: discard`` mirrors PlayerState.add_to_hand, which
+                # sends the new card to the discard pile when the hand is full.
+                break
+            new_card = CardInstance(def_id=card_def.id)
+            self._apply_setup_modifiers_to_card(target_id, new_card)
+            if zone == 'deck':
+                raw_flags = params.get('flags')
+                if raw_flags:
+                    new_card.instance_flags = getattr(new_card, 'instance_flags', set()) or set()
+                    new_card.instance_flags.update(normalize_card_flags(raw_flags))
+            if not self._can_normally_acquire_card(target_id, new_card):
+                self.log_msg(f"{self.pn(target_id)}已拥有唯一牌{new_card.name_cn}，未获得额外实例")
+                break
+            if zone == 'hand':
+                ts.add_to_hand(new_card)
+            else:
+                place_card_in_pile(ts.deck, new_card, position, randint=random.randint)
+            self._remember_created_card(new_card, context)
+        if log and card_def.id != ERROR_CARD_ID:
+            # 反馈 #150：这里曾经直接打印模板原文，`{target}` 会原样出现在战报里。
+            self.log_msg(self._format_step_log(
+                log,
+                target=self.pn(target_id),
+                source=self.pn(player_id),
+                name=card_def.name_cn,
+                amount=amount,
+                count=amount,
+            ))
+
+
+def _move_card_remove_payload(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    """``move_card(mode:"remove")``：把区域里的一张牌**直接移除**。
+
+    Round 53 / 批次 AQ：旧 ``remove_specific_card`` 的"真删除"分支（手牌 /
+    抽牌堆 / 弃牌堆 / 放逐区）并进 ``move_card``——逐行搬过来：
+    目标玩家走 ``target``、区域走 ``zone``（缺省手牌）、牌引用走 ``card``
+    （实例 / ``{"ref": …}`` / ``by_id`` 选择器都照旧，引用不在该区域时用
+    选择器回落取第一张匹配），删除后默认播报"X的Y从Z中被消除"。
+
+    装备区不在这里：那是 ``equipment_op(mode:"destroy")`` 的活（走
+    ``_destroy_equipment``，有护甲/装备保护判定与"摧毁"战报）。
+    """
+
+    target_id = self._resolve_target(player_id, params.get('target', 'self'))
+    if not self._valid_player_id(target_id):
+        return
+    zone = str(params.get('zone', params.get('from', 'hand')) or 'hand')
+    card_ref = params.get('card', params.get('card_id', ''))
+    ts = self.players[target_id]
+    if zone == 'equipment':
+        raise V2ZoneError(
+            'move_card(mode:"remove") 不处理装备区；装备请用 '
+            'equipment_op(mode:"destroy", …)'
+        )
+    zone_map = {'hand': ts.hand, 'deck': ts.deck, 'discard': ts.discard, 'exile': ts.exile}
+    if zone not in zone_map:
+        raise V2ZoneError(
+            f'move_card(mode:"remove") 不支持区域 {zone!r}；只支持 '
+            f'{"/".join(sorted(zone_map))}（装备区走 equipment_op）'
+        )
+    target_zone = zone_map[zone]
+    target_card = self._resolve_card_ref(player_id, card_ref, card)
+    matched = [target_card] if target_card in target_zone else []
+    if not matched:
+        sel = card_ref if isinstance(card_ref, dict) and card_ref.get('selector') else {'selector': 'by_id', 'id': card_ref}
+        matched = self._match_card_selector(player_id, target_zone, sel, card)
+    if matched:
+        removed_card = matched[0]
+        target_zone.remove(removed_card)
+        self.log_msg(log or f"{self.pn(target_id)}的{removed_card.name_cn}从{zone}中被消除")
+
+
+def _move_card_give_orb_payload(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    # Round 33 / 批次 AB：``move_card(mode:"orb")`` 的实现体——旧
+    # ``give_magic_orb_to_hand``（法球带 symbiosis/exile/void 三个标记，
+    # 手牌满或唯一牌检查前直接返回，与旧实现逐字一致）。
+    raw_zone = str(params.get('target_zone', params.get('zone', 'hand')) or 'hand').strip().lower()
+    if normalize_zone_name(raw_zone, allow_equipment=False, op='move_card(mode:"orb")', param='target_zone') != 'hand':
+        raise V2ZoneError(f'move_card(mode:"orb") 只能进 hand，收到 {raw_zone!r}')
+    target_id = self._resolve_target(player_id, params.get('target', 'self'))
+    if not (0 <= target_id < len(self.players)):
+        return
+    ts = self.players[target_id]
+    requested_id = str(params.get('card') or self.SETUP_PRODUCT_CARDS[2])
+    card_def = CARD_DEFS.get(requested_id) or CARD_DEFS.get(self.SETUP_PRODUCT_CARDS[2]) \
+        or CARD_DEFS.get(ERROR_CARD_ID)
+    if not card_def or (card_def.id != ERROR_CARD_ID and not ts.can_add_to_hand()):
+        return
+    if card_def.id != ERROR_CARD_ID and not self._card_allowed(card_def.id):
+        return
+    new_card = CardInstance(def_id=card_def.id)
+    new_card.instance_flags.update(normalize_card_flags(['symbiosis', 'exile', 'ethereal', 'void']))
+    self._apply_setup_modifiers_to_card(target_id, new_card)
+    ts.add_to_hand(new_card)
+    self._remember_created_card(new_card, context)
+    if log and card_def.id != ERROR_CARD_ID:
+        self.log_msg(log)
+
+
+def _move_card_random_payload(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    """Move random selectable cards from a zone into the target's hand.
+
+    Round 33 / 批次 AB：``move_card(mode:"random")`` 的实现体（旧
+    ``random_zone_card_to_hand``）——统一参数里来源区写 ``source_zone``，
+    目的区固定 ``hand``；旧 ``zone``/``zones`` 写法继续认。
+
+    ``zone``（或 ``zones``）接受 hand/deck/discard/exile，``count`` 是张数，
+    ``tag`` 是给每张移出的牌打的 flag（升华牌永远不可选，和其它"选一张牌"
+    的效果一致）。手牌满就停下，不会溢出。
+
+    Round 14 / batch 2: 区域名走统一词表（``draw``/``draw_pile``/
+    ``exile_pile`` 仍是别名），未知区域显式报错；``equipment`` 不是合法的
+    取牌区（要拆装备请用 ``destroy_equipment``）；``target`` 按选择器集合
+    解析，多目标时按顺序取第一个可用目标。
+    """
+    forwarded = dict(params)
+    source_zone = forwarded.get('source_zone', forwarded.get('from'))
+    if source_zone not in (None, ''):
+        forwarded['zone'] = source_zone
+        forwarded.pop('zones', None)
+    raw_zone_target = str(forwarded.get('target_zone', 'hand') or 'hand').strip().lower()
+    if normalize_zone_name(raw_zone_target, allow_equipment=False, op='move_card(mode:"random")', param='target_zone') != 'hand':
+        raise V2ZoneError(f'move_card(mode:"random") 只能取进 hand，收到 {raw_zone_target!r}')
+    target_ids = self._step_target_ids(
+        player_id, card, forwarded, context, op='move_card', default='target',
+    )
+    zone_names = self._step_zone_names(
+        forwarded, op='move_card', allow_equipment=False, default='discard',
+    )
+    if not target_ids or not zone_names:
+        return
+    target_id = target_ids[0]
+    count = max(0, self._eval_int(player_id, params.get('count', 1), card, 1))
+    tag = str(params.get('tag', '') or '').strip()
+    tag = normalize_card_flag(tag) if tag else ''
+    target = self.players[target_id]
+    zones = [zone for zone_name in zone_names if isinstance(zone := getattr(target, zone_name, None), list)]
+    if count <= 0 or not zones:
+        return
+    single_zone = len(zones) == 1
+    moved = 0
+    for _ in range(count):
+        if not target.can_add_to_hand():
+            break
+        # Preserve the flattened choice order without building a tuple for every card.
+        candidates_by_zone = [
+            [candidate for candidate in (zone if type(zone) is list else list(zone))
+             if self._card_selectable_by_action(candidate)]
+            for zone in zones
+        ]
+        if single_zone:
+            zone, candidates = zones[0], candidates_by_zone[0]
+            if not candidates:
+                break
+            picked = random.choice(candidates)
+        else:
+            total = sum(map(len, candidates_by_zone))
+            if not total:
+                break
+            index = random.choice(range(total))
+            for zone, candidates in zip(zones, candidates_by_zone):
+                if index < len(candidates):
+                    picked = candidates[index]
+                    break
+                index -= len(candidates)
+        zone.remove(picked)
+        if tag:
+            picked.instance_flags.add(tag)
+            picked.disabled_flags.discard(tag)
+        target.add_to_hand(picked)
+        moved += 1
+        per_card = params.get('per_card') or params.get('on_card') or params.get('after_each')
+        if isinstance(per_card, list) and per_card:
+            # Blood chromosome deals 2 damage to itself after every random
+            # card it pulls out of the discard pile.
+            self._run_effect_list(player_id, card, per_card, choice, context)
+    if params.get('silent') or log is False:
+        return
+    if log:
+        if moved > 0:
+            self.log_msg(self._format_step_log(
+                log, target=self.pn(target_id), source=self.pn(player_id), amount=moved, count=moved,
+            ))
+        elif params.get('empty_log'):
+            self.log_msg(self._format_step_log(
+                params.get('empty_log'), target=self.pn(target_id),
+                source=self.pn(player_id), amount=0, count=0,
+            ))
+        return
+    zone_label = '/'.join(self._zone_log_label(zone_name) for zone_name in zone_names)
+    if moved > 0:
+        extra = f"并使其获得{self._card_flag_log_text(tag)}" if tag else ''
+        self.log_msg(f"{self.pn(target_id)}从{zone_label}中随机获得{moved}张牌{extra}")
+    else:
+        self.log_msg(f"{self.pn(target_id)}的{zone_label}没有可加入手牌的牌")
