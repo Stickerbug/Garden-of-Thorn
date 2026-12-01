@@ -360,13 +360,16 @@ def refresh_dynamic_costs(engine) -> None:
             "legacy_vars": ["void_dlc_nut_dynamic_cost"],
             "reset": ["cost_e_override"]}}}
 
-    The helper only walks cards that declare the block, so it never touches the
-    cost of unrelated cards (the Nut no longer has a dynamic deck-count cost;
-    the block clears overrides stored by older builds / saves).
+    The block clears overrides stored by older builds or saves when one of
+    the declared keys is removed.
     """
     for player in getattr(engine, "players", []) or []:
         for zone_name in ("hand", "deck", "discard", "exile"):
             for card in list(getattr(player, zone_name, []) or []):
+                if type(card) is CardInstance:
+                    custom = getattr(card, "custom_vars", None)
+                    if type(custom) is dict and not custom:
+                        continue
                 declaration = _data_declaration(getattr(card, "card_def", None), COST_REFRESH_EVENT)
                 if not declaration:
                     continue
