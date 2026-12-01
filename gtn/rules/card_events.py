@@ -143,7 +143,8 @@ def dispatch_zone_owner_events(
     for zone_name, event in zone_events:
         zone = getattr(player, zone_name, [])
         for card in list(zone):
-            if card in zone and engine._has_card_event(card.card_def, event):
+            # An earlier listener can move cards out of this snapshot's zone.
+            if engine._has_card_event(card.card_def, event) and card in zone:
                 engine._run_card_event(player_id, card, event, None,
                                        {'source_id': player_id, 'target_id': player_id, 'zone': zone_name})
 
