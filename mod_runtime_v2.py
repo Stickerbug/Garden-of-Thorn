@@ -2966,7 +2966,10 @@ def _step_dicts(step: Any, params: Any = None) -> List[Dict[str, Any]]:
         nested = step.get("params")
         if isinstance(nested, dict) and nested is not step:
             out.append(nested)
-    if isinstance(params, dict) and not any(params is item for item in out):
+    if isinstance(params, dict):
+        for existing in out:
+            if params is existing:
+                return out
         out.append(params)
     return out
 
@@ -3035,8 +3038,9 @@ def step_is_silent(step: Any, params: Any = None) -> bool:
     for source in _step_dicts(step, params):
         if source.get("log") is False:
             return True
-        if any(source.get(key) for key in SILENT_KEYS):
-            return True
+        for key in SILENT_KEYS:
+            if source.get(key):
+                return True
     return False
 
 
