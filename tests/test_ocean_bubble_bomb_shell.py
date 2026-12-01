@@ -67,12 +67,12 @@ class OceanBubbleBombShellTests(unittest.TestCase):
 
     def test_package_metadata_assets_and_locales(self):
         self.assertEqual(self.mod.info.author, "huanxiang0273, XinYu")
-        self.assertEqual(self.mod.info.version, "1.1.0")
+        self.assertEqual(self.mod.info.version, "1.1.2")
         self.assertTrue(NEW_CARD_IDS <= self.mod_cards.keys())
 
         bubble_bomb = self.mod_cards["BubbleBomb"]
         self.assertEqual(bubble_bomb.card_type, "guard")
-        self.assertEqual((bubble_bomb.cost_e, bubble_bomb.cost_m, bubble_bomb.count), (4, 0, 3))
+        self.assertEqual((bubble_bomb.cost_e, bubble_bomb.cost_m, bubble_bomb.count), (6, 0, 3))
         self.assertEqual(bubble_bomb.response_trigger, "thorn")
         self.assertIn("exile", bubble_bomb.flags)
 
@@ -198,8 +198,9 @@ class OceanBubbleBombShellTests(unittest.TestCase):
                             effect = (player.attack_blocked, player.shovel_active, player.skip_turn)
                             self.assertEqual(effect, expected if seat == attacker else (0, False, 0))
 
-    def test_shell_grants_ten_shield_to_selected_target(self):
+    def test_shell_grants_nine_shield_to_selected_target(self):
         for engine, target_id in ((self.action_engine(), 1), (self.action_engine(GameEngine2v2), 2)):
+            engine.response_pacing = True
             shell = CardInstance("Shell")
             engine.players[0].hand = [shell]
             if isinstance(engine, GameEngine2v2):
@@ -213,9 +214,13 @@ class OceanBubbleBombShellTests(unittest.TestCase):
                 result = engine.play_card(0, shell.instance_id, self.target_choice(target_id))
 
             self.assertTrue(result.get("success"), result)
+            self.assertTrue(result.get("needs_response"), result)
+            self.assertTrue((engine.pending_response or {}).get("forced_wait"))
+            settled = engine.resolve_forced_response()
+            self.assertTrue(settled.get("success"), settled)
             self.assertEqual(
                 engine._custom_status_value(target_id, "jungle:shield", "shield"),
-                10,
+                9,
             )
 
 
