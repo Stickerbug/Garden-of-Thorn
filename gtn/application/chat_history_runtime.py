@@ -21,9 +21,11 @@ ADMIN_GAME_CHAT_VISIBLE_LIMIT = 500
 _ChatItem = dict[str, Any]
 _ChatCache = deque[_ChatItem]
 
-_copy_replay_json_tree = None
+_native_copy_room_chat_entry = None
 if os.getenv('GTN_RUST_RULES') == '1':
-    from _gtn_rules import copy_replay_json_tree as _copy_replay_json_tree
+    import _gtn_rules
+
+    _native_copy_room_chat_entry = getattr(_gtn_rules, 'copy_room_chat_entry', None)
 
 
 @dataclass(frozen=True)
@@ -134,27 +136,9 @@ def update_room_chat_message_id_locked(room, local_chat_id, message_id):
     return False
 
 
-def _has_shared_chat_containers(entry: _ChatItem) -> bool:
-    """The native JSON copier cannot retain aliases between containers."""
-    pending = [entry]
-    seen = set()
-    while pending:
-        container = pending.pop()
-        identity = id(container)
-        if identity in seen:
-            return True
-        seen.add(identity)
-        values = container.values() if type(container) is dict else container
-        for value in values:
-            kind = type(value)
-            if kind is dict or kind is list:
-                pending.append(value)
-    return False
-
-
 def _copy_room_chat_entry(entry: _ChatItem) -> _ChatItem:
-    if type(entry) is dict and not _has_shared_chat_containers(entry):
-        copied = _copy_replay_json_tree(entry)
+    if type(entry) is dict:
+        copied = _native_copy_room_chat_entry(entry)
         if copied is not None:
             return copied
     return copy.deepcopy(entry)
@@ -168,7 +152,7 @@ def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_
         pidx = room.player_index(sid) if sid is not None else -1
     except Exception:
         pidx = -1
-    copy_entry = _copy_room_chat_entry if _copy_replay_json_tree is not None else copy.deepcopy
+    copy_entry = _copy_room_chat_entry if _native_copy_room_chat_entry is not None else copy.deepcopy
     visible = []
     for entry in items:
         if not isinstance(entry, dict):

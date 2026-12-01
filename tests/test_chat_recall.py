@@ -495,9 +495,9 @@ class RoomChatProjectionTests(unittest.TestCase):
         native = mock.Mock(side_effect=deepcopy)
         for sid, spectator, limit, ids in projections:
             with self.subTest(sid=sid, spectator=spectator, limit=limit):
-                with mock.patch.object(chat_history_runtime, '_copy_replay_json_tree', None):
+                with mock.patch.object(chat_history_runtime, '_native_copy_room_chat_entry', None):
                     expected = chat_history_runtime.room_chat_history_for_sid(room, sid, spectator, limit)
-                with mock.patch.object(chat_history_runtime, '_copy_replay_json_tree', native):
+                with mock.patch.object(chat_history_runtime, '_native_copy_room_chat_entry', native):
                     projected = chat_history_runtime.room_chat_history_for_sid(room, sid, spectator, limit)
                 self.assertEqual([item['id'] for item in projected['items']], ids)
                 self.assertEqual(json.dumps(projected, ensure_ascii=False), json.dumps(expected, ensure_ascii=False))
@@ -519,13 +519,19 @@ class RoomChatProjectionTests(unittest.TestCase):
         cyclic['self'] = cyclic
         extended = ExtendedRow(text='扩展')
         legacy = {'replay_refs': ('R-9', {3: b'opaque'})}
-        room = SimpleNamespace(chat_history=[aliased, cyclic, extended, legacy], player_index=lambda sid: 0)
-        native = mock.Mock(return_value=None)
+        wide = {'items': [[] for _ in range(18)]}
+        wide['items'].append(wide['items'][-1])
+        room = SimpleNamespace(chat_history=[aliased, cyclic, extended, legacy, wide], player_index=lambda sid: 0)
+        copy_native = chat_history_runtime._native_copy_room_chat_entry
+        native = mock.Mock(wraps=copy_native) if copy_native is not None else mock.Mock(return_value=None)
 
-        with mock.patch.object(chat_history_runtime, '_copy_replay_json_tree', native):
+        with mock.patch.object(chat_history_runtime, '_native_copy_room_chat_entry', native):
             projected = chat_history_runtime.room_chat_history_for_sid(room, 'a')['items']
 
-        native.assert_called_once_with(legacy)
+        self.assertEqual(
+            [id(call.args[0]) for call in native.call_args_list],
+            [id(aliased), id(cyclic), id(legacy), id(wide)],
+        )
         self.assertIs(projected[0]['first'], projected[0]['second']['nested'])
         self.assertIsNot(projected[0]['first'], shared)
         self.assertIs(projected[1]['self'], projected[1])
@@ -533,6 +539,11 @@ class RoomChatProjectionTests(unittest.TestCase):
         self.assertIs(type(projected[2]), ExtendedRow)
         self.assertEqual(projected[3], legacy)
         self.assertIsNot(projected[3]['replay_refs'][1], legacy['replay_refs'][1])
+        self.assertIs(projected[4]['items'][-1], projected[4]['items'][-2])
+        self.assertIsNot(projected[4]['items'][-1], wide['items'][-1])
+        if copy_native is not None:
+            distinct = {'items': wide['items'][:-1]}
+            self.assertEqual(copy_native(distinct), distinct)
 
 
 class ChatRecallUiTests(unittest.TestCase):

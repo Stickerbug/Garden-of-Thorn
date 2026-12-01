@@ -4,6 +4,7 @@ use pyo3::{ffi, prelude::*};
 use pyo3::types::{
     PyBool, PyDict, PyFloat, PyInt, PyList, PySequenceMethods, PyString,
 };
+use std::collections::HashSet;
 use std::ptr::{addr_of_mut, null_mut};
 
 #[pyfunction]
@@ -19,12 +20,34 @@ pub(crate) fn packet_has_binary(data: &Bound<'_, PyAny>) -> Option<bool> {
 
 #[pyfunction]
 pub(crate) fn copy_replay_json_tree<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
-    copy_json_tree::<false>(data, 48).ok().flatten()
+    copy_json_tree::<false>(data, 48, &mut |_| true).ok().flatten()
 }
 
 #[pyfunction]
 pub(crate) fn copy_replay_json_snapshot<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
-    copy_json_tree::<true>(data, 48).ok().flatten()
+    copy_json_tree::<true>(data, 48, &mut |_| true).ok().flatten()
+}
+
+#[pyfunction]
+pub(crate) fn copy_room_chat_entry<'py>(data: &Bound<'py, PyDict>) -> Option<Bound<'py, PyAny>> {
+    // A memoized deepcopy handles rows whose containers share an identity.
+    // Typical rows keep all visited containers in this stack buffer.
+    let mut seen = [null_mut(); 12];
+    let mut count = 0;
+    let mut overflow = HashSet::new();
+    let mut visit_container = |ptr| {
+        if seen[..count].contains(&ptr) {
+            return false;
+        }
+        if let Some(slot) = seen.get_mut(count) {
+            *slot = ptr;
+            count += 1;
+            true
+        } else {
+            overflow.insert(ptr)
+        }
+    };
+    copy_json_tree::<false>(data.as_any(), 48, &mut visit_container).ok().flatten()
 }
 
 /// Copy a plain-text prediction log, keeping each immutable line in Python.
@@ -204,25 +227,29 @@ fn diff_json_tree<'py>(
 fn copy_json_tree<'py, const INT_KEYS: bool>(
     data: &Bound<'py, PyAny>,
     depth: usize,
+    visit: &mut impl FnMut(*mut ffi::PyObject) -> bool,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     if depth == 0 {
         // Deep or circular values belong to the compatibility encoder.
         return Ok(None);
     }
     if let Ok(dict) = data.downcast_exact::<PyDict>() {
+        if !visit(data.as_ptr()) {
+            return Ok(None);
+        }
         // Reject custom keys before copying or replacing a colliding key.
         if dict
             .iter()
             .any(|(key, _)| !key.is_exact_instance_of::<PyString>())
         {
             if INT_KEYS {
-                return copy_json_dict_with_int_keys(dict, depth - 1);
+                return copy_json_dict_with_int_keys(dict, depth - 1, visit);
             }
             return Ok(None);
         }
         let copied = dict.copy()?;
         for (key, value) in copied.iter() {
-            let Some(child) = copy_json_tree::<INT_KEYS>(&value, depth - 1)? else {
+            let Some(child) = copy_json_tree::<INT_KEYS>(&value, depth - 1, visit)? else {
                 return Ok(None);
             };
             if !child.is(&value) {
@@ -232,13 +259,16 @@ fn copy_json_tree<'py, const INT_KEYS: bool>(
         return Ok(Some(copied.into_any()));
     }
     if let Ok(list) = data.downcast_exact::<PyList>() {
+        if !visit(data.as_ptr()) {
+            return Ok(None);
+        }
         let copied = list
             .as_sequence()
             .get_slice(0, list.len())?
             .into_any()
             .downcast_into::<PyList>()?;
         for (index, value) in copied.iter().enumerate() {
-            let Some(child) = copy_json_tree::<INT_KEYS>(&value, depth - 1)? else {
+            let Some(child) = copy_json_tree::<INT_KEYS>(&value, depth - 1, visit)? else {
                 return Ok(None);
             };
             if !child.is(&value) {
@@ -261,6 +291,7 @@ fn copy_json_tree<'py, const INT_KEYS: bool>(
 fn copy_json_dict_with_int_keys<'py>(
     dict: &Bound<'py, PyDict>,
     child_depth: usize,
+    visit: &mut impl FnMut(*mut ffi::PyObject) -> bool,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let copied = PyDict::new(dict.py());
     for (key, value) in dict.iter() {
@@ -271,7 +302,7 @@ fn copy_json_dict_with_int_keys<'py>(
         } else {
             return Ok(None);
         };
-        let Some(child) = copy_json_tree::<true>(&value, child_depth)? else {
+        let Some(child) = copy_json_tree::<true>(&value, child_depth, visit)? else {
             return Ok(None);
         };
         // JSON takes the last value for duplicate keys, at the first key's position.

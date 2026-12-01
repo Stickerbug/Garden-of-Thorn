@@ -163,7 +163,7 @@ mod python_payload;
 mod python {
     use super::python_payload::{
         apply_replay_state_delta, copy_prediction_log, copy_replay_json_snapshot,
-        copy_replay_json_tree, packet_has_binary, replay_state_delta,
+        copy_replay_json_tree, copy_room_chat_entry, packet_has_binary, replay_state_delta,
     };
     use super::{MulliganPicks, OrderedDeck, OrderedPile, PileCommand};
     use pyo3::exceptions::PyValueError;
@@ -348,6 +348,7 @@ mod python {
         module.add_function(wrap_pyfunction!(copy_prediction_log, module)?)?;
         module.add_function(wrap_pyfunction!(copy_replay_json_tree, module)?)?;
         module.add_function(wrap_pyfunction!(copy_replay_json_snapshot, module)?)?;
+        module.add_function(wrap_pyfunction!(copy_room_chat_entry, module)?)?;
         module.add_function(wrap_pyfunction!(replay_state_delta, module)?)?;
         module.add_function(wrap_pyfunction!(apply_replay_state_delta, module)?)?;
         module.add_class::<DeckCommand>()?;
