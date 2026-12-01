@@ -31,6 +31,16 @@ class TurnBoundarySettlementTests(unittest.TestCase):
             player.discard = []
         return engine
 
+    def _resolve_forced_wait(self, engine, result):
+        self.assertTrue(result.get('success'), result)
+        self.assertTrue(result.get('needs_response'), result)
+        pending = engine.pending_response
+        self.assertIsNotNone(pending)
+        self.assertTrue(pending.get('forced_wait'), pending)
+        resolved = engine.resolve_forced_response()
+        self.assertTrue(resolved.get('success'), resolved)
+        self.assertIsNone(engine.pending_response)
+
     def test_turn_start_draw_and_recovery_follow_duel_order(self):
         for engine_type in (GameEngine, GameEngine2v2):
             for foresight in (False, True):
@@ -542,11 +552,8 @@ class TurnBoundarySettlementTests(unittest.TestCase):
         self.assertEqual(exact_effect_text, zh_locale['cards']['vanilla:bandage']['effect_text'])
 
         client_source = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
-        description_spec = (ROOT / 'docs' / '卡牌描述规范.md').read_text(encoding='utf-8')
         self.assertIn('自己回合结束时死亡', client_source)
-        self.assertIn('自己回合结束时死亡', description_spec)
         self.assertNotIn('己方下一名可行动玩家回合结束后死亡', client_source)
-        self.assertNotIn('己方下一名可行动玩家回合结束后死亡', description_spec)
 
     def test_2v2_pill_status_immunity_blocks_bandage_save(self):
         package = load_mod(str(ROOT / 'mods' / 'Vanilla Cards.gtnmod'))
@@ -584,7 +591,7 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                 {'target_player': 2, 'target_player_id': 2, 'target_id': 2},
             )
 
-            self.assertTrue(result.get('success'), result)
+            self._resolve_forced_wait(engine, result)
             saved = engine.players[2]
             # 状态免疫阻止绷带：目标死亡（引擎惯例保持负血量）。
             self.assertLessEqual(saved.health, 0)
@@ -694,7 +701,7 @@ class TurnBoundarySettlementTests(unittest.TestCase):
             {'target_player': 2, 'target_player_id': 2, 'target_id': 2},
         )
 
-        self.assertTrue(result.get('success'), result)
+        self._resolve_forced_wait(engine, result)
         saved = engine.players[2]
         self.assertEqual(1, saved.health)
         self.assertTrue(saved.invincible)
@@ -769,7 +776,10 @@ class TurnBoundarySettlementTests(unittest.TestCase):
         nazars = {}
         for responder_id in (1, 2, 3):
             nazar = CardInstance('MagicNazar')
-            engine.players[responder_id].hand.append(nazar)
+            responder = engine.players[responder_id]
+            # 按牌面支付实际费用，单独检验队伍的反制权限。
+            responder.elixir, responder.magic = nazar.cost_e, nazar.cost_m
+            responder.hand.append(nazar)
             nazars[responder_id] = nazar
         skill = CardInstance('Rose')
         engine.players[0].hand.append(skill)

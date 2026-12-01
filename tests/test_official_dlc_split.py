@@ -61,6 +61,12 @@ PARENT_AUTHORS = {
     "Void": "Eric",
 }
 
+PARENT_PATCH_RELEASES = {
+    "Ocean": "1.1.2",
+    "Jungle": "1.0.2",
+    "Sewers": "1.0.2",
+}
+
 
 def read_spec(path):
     with zipfile.ZipFile(path) as archive:
@@ -71,7 +77,7 @@ def parent_filename(family):
     return "Void Card Addition.gtnmod" if family == "Void" else f"{family} Cards Addition.gtnmod"
 
 
-def test_selected_dlc_cards_are_merged_into_v110_parent_packages():
+def test_selected_dlc_cards_are_merged_into_parent_packages():
     for family, (expected_cards, namespace, author, expected_assets) in MERGED_DLC.items():
         parent_path = MODS / parent_filename(family)
         retired_dlc_path = MODS / f"{family} Cards DLC.gtnmod"
@@ -79,7 +85,7 @@ def test_selected_dlc_cards_are_merged_into_v110_parent_packages():
         assert not parent.errors, (parent_path.name, parent.errors)
         assert not retired_dlc_path.exists()
         assert expected_cards <= {card.id for card in parent.cards}
-        assert parent.info.version == "1.1.0"
+        assert parent.info.version == PARENT_PATCH_RELEASES.get(family, "1.1.0"), parent_path.name
         assert parent.info.author == author
         assert build_v2_loadout([parent]).ok
 
@@ -109,7 +115,7 @@ def test_unmerged_dlc_cards_remain_in_independent_packages():
         dlc_ids = {card.id for card in dlc.cards}
         assert dlc_ids == expected_cards
         assert parent_ids.isdisjoint(expected_cards)
-        assert parent.info.version == "1.0.0"
+        assert parent.info.version == PARENT_PATCH_RELEASES.get(family, "1.0.0"), parent_path.name
         assert parent.info.author == PARENT_AUTHORS[family]
 
         manifest = dlc.manifest.to_dict()
