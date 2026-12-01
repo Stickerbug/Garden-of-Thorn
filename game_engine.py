@@ -75,7 +75,7 @@ from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.card_play import (
     check_hand_play_permission, check_hand_play_start, choice_is_cancelled,
-    commit_card_play, legacy_play_rule, play_legacy_card_effect,
+    commit_card_play, keep_automatic_play_target, legacy_play_rule, play_legacy_card_effect,
     request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
 )
@@ -7638,6 +7638,13 @@ class GameEngine(reality_events.RealityEngineMixin):
             }
             generated_choice = self._default_choice_for_pending(preview_pending)
             if isinstance(generated_choice, dict):
+                generated_choice = keep_automatic_play_target(
+                    self, player_id, card, generated_choice,
+                    choice_type=preview_pending['choice_type'],
+                    selected_target_id=self._choice_target_from_choice(choice),
+                )
+                if generated_choice is None:
+                    return {'success': False, 'error': '没有可选中的玩家'}
                 choice = {**(choice or {}), **generated_choice}
         card_flags = self._effective_card_flags(card)
         if self._ocean_spikeball_should_boost(player_id, card):

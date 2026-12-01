@@ -4,7 +4,8 @@ import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.card_play import (
-    check_hand_play_permission, check_hand_play_start, commit_card_play, request_card_play_input,
+    check_hand_play_permission, check_hand_play_start, commit_card_play,
+    keep_automatic_play_target, request_card_play_input,
 )
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
@@ -1059,6 +1060,16 @@ class GameEngine2v2(GameEngine):
             }
             generated_choice = self._default_choice_for_pending(preview_pending)
             if isinstance(generated_choice, dict):
+                selected_target_id = (
+                    target_player_id if target_player_id >= 0 else self._choice_target_from_choice(choice)
+                )
+                generated_choice = keep_automatic_play_target(
+                    self, player_id, card, generated_choice,
+                    choice_type=preview_pending['choice_type'],
+                    selected_target_id=selected_target_id,
+                )
+                if generated_choice is None:
+                    return {'success': False, 'error': '没有可选中的玩家'}
                 choice = {**(choice or {}), **generated_choice}
                 generated_target = self._choice_target_from_choice(generated_choice, target_player_id)
                 if generated_target >= 0:

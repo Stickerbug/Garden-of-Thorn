@@ -47,6 +47,29 @@ def check_hand_play_permission(
     return {'success': False, 'error': reason}
 
 
+def keep_automatic_play_target(
+    engine: GameEngine, player_id: int, card: CardInstance, generated_choice: dict,
+    *, choice_type: str, selected_target_id: int,
+) -> dict | None:
+    """Keep the play target when a separate hand picker identifies its owner."""
+    if (
+        choice_type != 'choose_card_from_hand'
+        or selected_target_id < 0
+        or not engine._card_has_flag(card, 'combined_choice_target')
+    ):
+        return generated_choice
+    if not engine._target_can_be_selected(
+        player_id, selected_target_id, alive_required=not engine._play_allows_dead_target(card),
+    ):
+        return None
+    return {
+        **generated_choice,
+        'target_player': selected_target_id,
+        'target_player_id': selected_target_id,
+        'target_id': selected_target_id,
+    }
+
+
 def request_card_play_input(
     engine: GameEngine, player_id: int, card: CardInstance, choice: dict | None,
 ) -> dict | None:

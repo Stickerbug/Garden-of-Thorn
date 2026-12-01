@@ -1,10 +1,11 @@
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from cards import CARD_DEFS, CardDef, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
+from gtn.application.room import create_live_room_engine
 from mod_loader import load_mod
 
 
@@ -69,6 +70,7 @@ class OceanSapphirePlayabilityTests(unittest.TestCase):
         cls.sapphire_def = next(
             card for card in mod.cards if card.id == 'Sapphire'
         ).to_card_def()
+        cls.nitro_def = next(card.to_card_def() for card in mod.cards if card.id == 'Nitro')
 
     def setUp(self):
         legacy_sapphire = make_card_def(
@@ -273,6 +275,46 @@ class OceanSapphirePlayabilityTests(unittest.TestCase):
                 self.assertEqual(player.elixir, 10)
                 self.assertIs(player.find_hand_card(sapphire.instance_id), sapphire)
                 engine._bio_after_card_payment.assert_not_called()
+
+    def test_automatic_sapphire_keeps_its_selected_player_through_the_hand_picker(self):
+        with patch.dict(CARD_DEFS, {'Nitro': self.nitro_def}):
+            for mode, enemy, default_enemy in (('1v1', 1, 1), ('2v2', 3, 2)):
+                for scenario in ('selected', 'stale', 'missing'):
+                    with self.subTest(mode=mode, scenario=scenario):
+                        engine = create_live_room_engine(mode)
+                        actor = self.prepare_engine(engine)
+                        opponent = engine.players[enemy]
+                        opponent.elixir = 30
+                        sapphire, attack, nitro = CardInstance('Sapphire'), CardInstance('Basic'), CardInstance('Nitro')
+                        actor.hand = [sapphire, attack]
+                        opponent.hand = [nitro] if scenario == 'selected' else []
+                        if scenario == 'stale':
+                            opponent.untargetable = 1
+                        choice = None if scenario == 'missing' else target_choice(enemy)
+
+                        engine._bio_queue_auto_play(0, sapphire, choice)
+                        engine._bio_drain_auto_play_queue()
+
+                        if scenario == 'selected':
+                            pending = engine.pending_response
+                            self.assertIsNotNone(pending)
+                            self.assertEqual(pending['target_player_id'], enemy)
+                            self.assertFalse(pending['forced_wait'])
+                            self.assertEqual(pending['original_choice']['target_instance_id'], attack.instance_id)
+                            self.assertTrue(engine.handle_response(enemy, None)['success'])
+                            self.assertEqual(actor.custom_vars['auto_play_queue'][0]['target_id'], enemy)
+                            self.assertIn(attack, actor.exile)
+                        else:
+                            self.assertIsNone(engine.pending_response)
+                            self.assertEqual((actor.elixir, actor.hand), (10, [sapphire, attack]))
+                            self.assertFalse(actor.custom_vars.get('auto_play_queue'))
+                            if scenario == 'missing':
+                                pending = engine.pending_choice
+                                self.assertIsNotNone(pending)
+                                self.assertEqual(pending['choice_type'], 'choose_card_from_hand')
+                                self.assertEqual(pending['original_choice']['target_player'], default_enemy)
+                            else:
+                                self.assertIsNone(engine.pending_choice)
 
     def test_cancelling_sapphire_does_not_count_as_playing_it(self):
         engine = GameEngine()
