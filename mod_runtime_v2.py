@@ -4285,6 +4285,10 @@ def _try_run_engine_atomic_op(engine, context: Dict[str, Any], op: str, params: 
     return {"success": True}
 
 
+_ENGINE_STEP_FIELDS = frozenset({"op", "log", "then", "else", "steps", "body", "condition", "cond"})
+_LEGACY_ENGINE_STEP_FIELDS = _ENGINE_STEP_FIELDS | {"type"}
+
+
 def _engine_effect_from_step(
     engine,
     context: Dict[str, Any],
@@ -4298,9 +4302,7 @@ def _engine_effect_from_step(
     )
     # 键 ``type`` 有两种身份：旧写法 ``{"type": <op 名>}`` 里它是 op 名（要剔除），
     # 而伞原子 ``{"op":"request","type":"target"}`` 里它是判别参数（要保留）。
-    reserved_keys = {"op", "log", "then", "else", "steps", "body", "condition", "cond"}
-    if not isinstance(step.get("op"), str):
-        reserved_keys.add("type")
+    reserved_keys = _ENGINE_STEP_FIELDS if isinstance(step.get("op"), str) else _LEGACY_ENGINE_STEP_FIELDS
     raw_params = step.get("params") if isinstance(step.get("params"), dict) else {
         key: value
         for key, value in step.items()

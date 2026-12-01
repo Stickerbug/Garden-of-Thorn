@@ -249,6 +249,10 @@ _PLAYER_CALLBACK_BINDINGS = (
 )
 
 
+_CHOICE_EFFECT_BRANCHES = ('then', 'else', 'body', 'effects', 'a', 'b')
+_CHOICE_EFFECT_PARAMETER_KEYS = ('params', *_CHOICE_EFFECT_BRANCHES)
+
+
 class GameEngine(reality_events.RealityEngineMixin):
     # Round 40 / 批次 AE-2：``assembler_effect`` 与其兜底奖励表
     # （``DEFAULT_ASSEMBLER_REWARDS``）已删除——重构机改成卡数据里的通用步骤
@@ -7082,7 +7086,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return False
         if choice.get('cancelled') and params.get('continue_on_cancel'):
             return True
-        request_kind = self._request_kind_any(effect)
+        request_kind = self._request_kind_of(effect)
         if request_kind == 'target' or choice_type == 'choose_target':
             return self._choice_target_from_choice(choice) >= 0
         if request_kind == 'confirm' or choice_type == 'confirm':
@@ -7318,7 +7322,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         selected_target = self._selected_choice_target(-1)
         if request_type == 'steal_enemy_card' and selected_target >= 0:
             return selected_target
-        request_kind = self._request_kind_any(effect)
+        request_kind = self._request_kind_of(effect)
         if request_kind:
             # 合并前：``request_card`` / ``choose_from_zone`` 默认取自己区域的牌，
             # ``request_target`` / ``request_confirm`` 不在默认表里（返回 None）。
@@ -11668,6 +11672,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             if key not in {'type', 'op', 'log'}
         }
 
+    _default_effect_params = _effect_params
+
     # Round 36 / 批次 AD-1：请求族伞原子 ``request`` 的判别参数（``type``）。
     #   target        —— 旧 ``request_target``（弹选目标窗口）
     #   card          —— 旧 ``request_card``（弹选牌窗口）
@@ -11708,15 +11714,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return str(params.get('type') or '').strip().lower()
         return ''
 
-    def _request_kind_any(self, effect) -> str:
-        """请求伞 ``type``（``_request_kind_of`` 的调用别名）。
-
-        Round 36 / 批次 AD-1 收尾后旧 op 名已全部退役，这里只是保留一个
-        语义化入口，方便调用点读起来仍是"请求族的 kind"。
-        """
-
-        return self._request_kind_of(effect)
-
     def _is_choice_gate_effect(self, effect) -> bool:
         """这一步会不会先弹窗、且"取消"要中断后续效果（旧 ``request_*`` 三兄弟）。"""
 
@@ -11724,7 +11721,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return False
         return (
             self._effect_type(effect) == 'request'
-            and self._request_kind_any(effect) in self.REQUEST_CHOICE_TYPES
+            and self._request_kind_of(effect) in self.REQUEST_CHOICE_TYPES
         )
 
     def _walk_choice_effects(self, effects):
@@ -11735,8 +11732,17 @@ class GameEngine(reality_events.RealityEngineMixin):
             if effect_type in self.EVENT_EFFECT_TYPES:
                 continue
             yield effect
-            params = self._effect_params(effect)
-            for key in ('then', 'else', 'body', 'effects', 'a', 'b'):
+            resolve_params = self._effect_params
+            # A stock flat leaf has no nested steps, so its copied params are unused.
+            if (
+                type(effect) is dict
+                and effect.keys().isdisjoint(_CHOICE_EFFECT_PARAMETER_KEYS)
+                and type(resolve_params) is MethodType
+                and resolve_params.__func__ is GameEngine._default_effect_params
+            ):
+                continue
+            params = resolve_params(effect)
+            for key in _CHOICE_EFFECT_BRANCHES:
                 nested = params.get(key)
                 if isinstance(nested, list):
                     yield from self._walk_choice_effects(nested)
@@ -11869,7 +11875,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             ) or (
                 # Round 36 / 批次 AD-1：``request(type:"zone")`` 承接旧
                 # ``choose_from_zone``，仍然算"要弹取牌窗口"的效果。
-                self._request_kind_any(effect) == 'zone'
+                self._request_kind_of(effect) == 'zone'
             )
             if effect_type == 'destroy_equipment':
                 # Round 31 / 批次 Z：规范名只在"真要点选"时算选择效果。
