@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Container
+import math
+
+from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ContextManager, Protocol
 
 from gtn.rules.reality_events import REALITY_EVENTS, REALITY_EVENT_COUNT
 
@@ -244,3 +246,191 @@ def start_match_pregame(room: GameRoom, shared_profile: _ModProfile | None = Non
         ports.emit_game_phase(room, sid, 'mod_draw')
     ports.send_mod_draw_state(room)
     ports.broadcast_lobby()
+
+
+@dataclass(frozen=True)
+class ModDrawPorts:
+    ban_limits: Callable[[], Mapping[str, int]]
+    protect_limit: Callable[[], int]
+    timeout_seconds: Callable[[], float]
+    wall_now: Callable[[], float]
+    load_all_mods: Callable[[], list[Any]]
+    match_key: Callable[[GameRoom], str]
+    match_payload: Callable[[GameRoom], dict[str, Any]]
+    room_mod_payload: Callable[[GameRoom], dict[str, Any]]
+    ban_limit: Callable[[GameRoom], int]
+    protection_limit: Callable[[GameRoom], int]
+    mod_payload: Callable[[str], dict[str, str]]
+    has_blocking_disconnect: Callable[[GameRoom], bool]
+    is_current_session: Callable[[GameRoom, str], bool]
+    state_payload: Callable[[GameRoom, int], dict[str, Any]]
+    seat_emit: _SeatEmitter
+    lock: Callable[[], ContextManager[Any]]
+    players: Callable[[], Mapping[str, dict[str, Any]]]
+    rooms: Callable[[], Mapping[int | str, GameRoom]]
+    emit_error: Callable[[dict[str, str]], None]
+    normalize_selection: Callable[..., tuple[list[str], list[str]]]
+    send_state: Callable[[GameRoom], None]
+    complete_draw: Callable[[GameRoom], bool]
+
+
+@dataclass(frozen=True)
+class ModDrawRuntime:
+    """Apply protected choices and deliver the ranked mod-draw phase by seat."""
+
+    ports: ModDrawPorts
+
+    def mod_draw_ban_limit(self, room):
+        return int(self.ports.ban_limits().get(getattr(room, 'mode', '1v1'), 1))
+
+    def mod_draw_protect_limit(self, room):
+        return int(self.ports.protect_limit())
+
+    def _normalize_mod_draw_selection(self, room, raw_bans, raw_protections, pidx):
+        """归一化禁用/保留选择：候选内去重、限上限；同一模组同席不可既禁又留（保留优先）。"""
+        candidates = set(getattr(room, 'mod_draw_candidates', []) or [])
+        protections = []
+        for item in (raw_protections if isinstance(raw_protections, (list, tuple)) else ()):
+            name = str(item or '').strip()
+            if not name or name not in candidates or name in protections:
+                continue
+            protections.append(name)
+        protections = protections[:self.ports.protection_limit(room)]
+        banned = []
+        for item in (raw_bans if isinstance(raw_bans, (list, tuple)) else ()):
+            name = str(item or '').strip()
+            if not name or name not in candidates or name in banned or name in protections:
+                continue
+            banned.append(name)
+        banned = banned[:self.ports.ban_limit(room)]
+        return banned, protections
+
+    def mod_draw_mod_payload(self, filename):
+        name = filename
+        name_cn = filename
+        name_en = filename
+        info = None
+        for mod in self.ports.load_all_mods():
+            if str(getattr(mod, 'filename', '') or '') != filename:
+                continue
+            info = getattr(mod, 'info', None)
+            break
+        if info is not None:
+            name = str(getattr(info, 'name', '') or filename)
+            name_cn = str(getattr(info, 'name_cn', '') or name)
+            name_en = str(getattr(info, 'name_en', '') or name)
+        return {
+            'filename': filename,
+            'name': name,
+            'name_cn': name_cn,
+            'name_en': name_en,
+        }
+
+    def mod_draw_state_payload(self, room, pidx, *, skipped=False, only_vanilla=False, now=None):
+        now = float(now if now is not None else self.ports.wall_now())
+        deadline = None
+        if hasattr(room, 'pregame_deadlines'):
+            deadline = room.pregame_deadlines.get((-1, 'mod_draw'))
+        remaining = None
+        if deadline is not None:
+            remaining = int(math.ceil(max(0.0, float(deadline) - now)))
+        bans = getattr(room, 'mod_draw_bans', {}) or {}
+        protections = getattr(room, 'mod_draw_protections', {}) or {}
+        submitted = getattr(room, 'mod_draw_submitted', {}) or {}
+        return {
+            'room_id': room.room_id,
+            'match_key': self.ports.match_key(room),
+            'mode': room.mode,
+            **self.ports.match_payload(room),
+            'your_id': pidx,
+            'player_names': list(getattr(room.engine, 'player_names', []) or []),
+            'candidates': [
+                self.ports.mod_payload(filename)
+                for filename in (getattr(room, 'mod_draw_candidates', []) or [])
+            ],
+            'bans': {
+                # 只下发自己的禁用清单——不再向对局双方泄露彼此的选择；
+                # 其他玩家只给数量（ban_counts），最终启用清单由服务器结算
+                str(pidx): list(bans.get(pidx, []) or []),
+            },
+            'ban_counts': {
+                str(index): len(list(values or []))
+                for index, values in bans.items()
+            },
+            'protections': {
+                str(pidx): list(protections.get(pidx, []) or []),
+            },
+            'protection_counts': {
+                str(index): len(list(values or []))
+                for index, values in protections.items()
+            },
+            'submitted': {
+                str(index): bool(value)
+                for index, value in submitted.items()
+            },
+            'max_bans': self.ports.ban_limit(room),
+            'max_protections': self.ports.protection_limit(room),
+            'your_bans': list(bans.get(pidx, []) or []),
+            'your_protections': list(protections.get(pidx, []) or []),
+            'remaining': remaining,
+            'total': self.ports.timeout_seconds(),
+            'paused': self.ports.has_blocking_disconnect(room),
+            'skipped': bool(skipped),
+            'only_vanilla': bool(only_vanilla),
+            **self.ports.room_mod_payload(room),
+        }
+
+    def send_mod_draw_state(self, room, targets=None):
+        if not getattr(room, 'mod_draw_active', False):
+            return
+        if targets is None:
+            targets = range(len(getattr(room, 'player_sids', []) or []))
+        for pidx in targets:
+            if pidx < 0 or pidx >= len(room.player_sids):
+                continue
+            sid = room.player_sids[pidx]
+            if not self.ports.is_current_session(room, sid):
+                continue
+            self.ports.seat_emit('mod_draw_state', self.ports.state_payload(room, pidx), room=sid)
+
+    def apply_choice(self, sid, data, *, submit):
+        # Updates require a bans list before room lookup. Submission may keep the current choice.
+        raw_bans = None
+        if not submit:
+            raw_bans = (data or {}).get('bans')
+            if not isinstance(raw_bans, (list, tuple)):
+                self.ports.emit_error({'message': '禁用选择格式错误', 'reason': 'mod_draw_invalid_bans'})
+                return
+        with self.ports.lock():
+            player = self.ports.players().get(sid)
+            room = self.ports.rooms().get(player.get('room_id')) if player else None
+            if room is None or not getattr(room, 'mod_draw_active', False):
+                self.ports.emit_error({'message': '本局不在模组抽取阶段', 'reason': 'mod_draw_inactive'})
+                return
+            pidx = room.player_index(sid)
+            if pidx < 0 or not self.ports.is_current_session(room, sid):
+                return
+            if (getattr(room, 'mod_draw_submitted', {}) or {}).get(pidx):
+                self.ports.emit_error({'message': '已提交禁用选择，无法再修改', 'reason': 'mod_draw_already_submitted'})
+                return
+            if submit:
+                raw_bans = (data or {}).get('bans')
+            if (
+                not submit
+                or isinstance(raw_bans, (list, tuple))
+                or isinstance((data or {}).get('protections'), (list, tuple))
+            ):
+                banned, protections = self.ports.normalize_selection(
+                    room, raw_bans, (data or {}).get('protections'), pidx,
+                )
+                room.mod_draw_bans[pidx] = banned
+                if not hasattr(room, 'mod_draw_protections'):
+                    room.mod_draw_protections = {}
+                room.mod_draw_protections[pidx] = protections
+            if submit:
+                room.mod_draw_submitted[pidx] = True
+            self.ports.send_state(room)
+            if submit:
+                submitted = getattr(room, 'mod_draw_submitted', {}) or {}
+                if all(bool(submitted.get(index)) for index in range(len(room.player_sids))):
+                    self.ports.complete_draw(room)

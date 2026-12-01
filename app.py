@@ -6057,125 +6057,36 @@ resolve_room_rematch_loadout = _room_match_loadout_runtime.resolve_room_rematch_
 casual_room_shared_profile_for_room = _room_match_loadout_runtime.casual_room_shared_profile_for_room
 
 
-def mod_draw_ban_limit(room):
-    return int(MOD_DRAW_BAN_LIMITS.get(getattr(room, 'mode', '1v1'), 1))
-
-
-def mod_draw_protect_limit(room):
-    return int(MOD_DRAW_PROTECT_LIMIT)
-
-
-def _normalize_mod_draw_selection(room, raw_bans, raw_protections, pidx):
-    """归一化禁用/保留选择：候选内去重、限上限；同一模组同席不可既禁又留（保留优先）。"""
-    candidates = set(getattr(room, 'mod_draw_candidates', []) or [])
-    protections = []
-    for item in (raw_protections if isinstance(raw_protections, (list, tuple)) else ()):
-        name = str(item or '').strip()
-        if not name or name not in candidates or name in protections:
-            continue
-        protections.append(name)
-    protections = protections[:mod_draw_protect_limit(room)]
-    banned = []
-    for item in (raw_bans if isinstance(raw_bans, (list, tuple)) else ()):
-        name = str(item or '').strip()
-        if not name or name not in candidates or name in banned or name in protections:
-            continue
-        banned.append(name)
-    banned = banned[:mod_draw_ban_limit(room)]
-    return banned, protections
-
-
-def mod_draw_mod_payload(filename):
-    name = filename
-    name_cn = filename
-    name_en = filename
-    info = None
-    for mod in load_all_mods():
-        if str(getattr(mod, 'filename', '') or '') != filename:
-            continue
-        info = getattr(mod, 'info', None)
-        break
-    if info is not None:
-        name = str(getattr(info, 'name', '') or filename)
-        name_cn = str(getattr(info, 'name_cn', '') or name)
-        name_en = str(getattr(info, 'name_en', '') or name)
-    return {
-        'filename': filename,
-        'name': name,
-        'name_cn': name_cn,
-        'name_en': name_en,
-    }
-
-
-def mod_draw_state_payload(room, pidx, *, skipped=False, only_vanilla=False, now=None):
-    now = float(now if now is not None else time.time())
-    deadline = None
-    if hasattr(room, 'pregame_deadlines'):
-        deadline = room.pregame_deadlines.get((-1, 'mod_draw'))
-    remaining = None
-    if deadline is not None:
-        remaining = int(math.ceil(max(0.0, float(deadline) - now)))
-    bans = getattr(room, 'mod_draw_bans', {}) or {}
-    protections = getattr(room, 'mod_draw_protections', {}) or {}
-    submitted = getattr(room, 'mod_draw_submitted', {}) or {}
-    return {
-        'room_id': room.room_id,
-        'match_key': room_match_key(room),
-        'mode': room.mode,
-        **room_match_payload(room),
-        'your_id': pidx,
-        'player_names': list(getattr(room.engine, 'player_names', []) or []),
-        'candidates': [
-            mod_draw_mod_payload(filename)
-            for filename in (getattr(room, 'mod_draw_candidates', []) or [])
-        ],
-        'bans': {
-            # 只下发自己的禁用清单——不再向对局双方泄露彼此的选择；
-            # 其他玩家只给数量（ban_counts），最终启用清单由服务器结算
-            str(pidx): list(bans.get(pidx, []) or []),
-        },
-        'ban_counts': {
-            str(index): len(list(values or []))
-            for index, values in bans.items()
-        },
-        'protections': {
-            str(pidx): list(protections.get(pidx, []) or []),
-        },
-        'protection_counts': {
-            str(index): len(list(values or []))
-            for index, values in protections.items()
-        },
-        'submitted': {
-            str(index): bool(value)
-            for index, value in submitted.items()
-        },
-        'max_bans': mod_draw_ban_limit(room),
-        'max_protections': mod_draw_protect_limit(room),
-        'your_bans': list(bans.get(pidx, []) or []),
-        'your_protections': list(protections.get(pidx, []) or []),
-        'remaining': remaining,
-        'total': MOD_DRAW_TIMEOUT_SECONDS,
-        'paused': _room_has_blocking_disconnect(room),
-        'skipped': bool(skipped),
-        'only_vanilla': bool(only_vanilla),
-        **room_mod_payload(room),
-    }
-
-
-def send_mod_draw_state(room, targets=None):
-    if not getattr(room, 'mod_draw_active', False):
-        return
-    if targets is None:
-        targets = range(len(getattr(room, 'player_sids', []) or []))
-    for pidx in targets:
-        if pidx < 0 or pidx >= len(room.player_sids):
-            continue
-        sid = room.player_sids[pidx]
-        if not room_player_session_is_current(room, sid):
-            continue
-        socketio.emit('mod_draw_state', mod_draw_state_payload(room, pidx), room=sid)
-
-
+_mod_draw_runtime = _match_launch.ModDrawRuntime(_match_launch.ModDrawPorts(
+    ban_limits=lambda: MOD_DRAW_BAN_LIMITS,
+    protect_limit=lambda: MOD_DRAW_PROTECT_LIMIT,
+    timeout_seconds=lambda: MOD_DRAW_TIMEOUT_SECONDS,
+    wall_now=lambda: time.time(),
+    load_all_mods=lambda: load_all_mods(),
+    match_key=lambda room: room_match_key(room),
+    match_payload=lambda room: room_match_payload(room),
+    room_mod_payload=lambda room: room_mod_payload(room),
+    ban_limit=lambda room: mod_draw_ban_limit(room),
+    protection_limit=lambda room: mod_draw_protect_limit(room),
+    mod_payload=lambda filename: mod_draw_mod_payload(filename),
+    has_blocking_disconnect=lambda room: _room_has_blocking_disconnect(room),
+    is_current_session=lambda room, sid: room_player_session_is_current(room, sid),
+    state_payload=lambda room, pidx: mod_draw_state_payload(room, pidx),
+    seat_emit=lambda *args, **kwargs: socketio.emit(*args, **kwargs),
+    lock=lambda: _lock,
+    players=lambda: players,
+    rooms=lambda: rooms,
+    emit_error=lambda payload: emit('server_error', payload),
+    normalize_selection=lambda *args: _normalize_mod_draw_selection(*args),
+    send_state=lambda room: send_mod_draw_state(room),
+    complete_draw=lambda room: _complete_mod_draw_locked(room),
+))
+mod_draw_ban_limit = _mod_draw_runtime.mod_draw_ban_limit
+mod_draw_protect_limit = _mod_draw_runtime.mod_draw_protect_limit
+_normalize_mod_draw_selection = _mod_draw_runtime._normalize_mod_draw_selection
+mod_draw_mod_payload = _mod_draw_runtime.mod_draw_mod_payload
+mod_draw_state_payload = _mod_draw_runtime.mod_draw_state_payload
+send_mod_draw_state = _mod_draw_runtime.send_mod_draw_state
 
 
 _REALITY_BAN_PORTS = _match_launch.RealityBanPorts(
@@ -13592,29 +13503,7 @@ def on_mod_draw_update_bans(data):
     data = socket_guard('mod_draw_update_bans', data, require_player=True, allow_empty=True)
     if data is None:
         return
-    raw_bans = (data or {}).get('bans')
-    if not isinstance(raw_bans, (list, tuple)):
-        emit('server_error', {'message': '禁用选择格式错误', 'reason': 'mod_draw_invalid_bans'})
-        return
-    with _lock:
-        player = players.get(sid)
-        room = rooms.get(player.get('room_id')) if player else None
-        if room is None or not getattr(room, 'mod_draw_active', False):
-            emit('server_error', {'message': '本局不在模组抽取阶段', 'reason': 'mod_draw_inactive'})
-            return
-        pidx = room.player_index(sid)
-        if pidx < 0 or not room_player_session_is_current(room, sid):
-            return
-        if (getattr(room, 'mod_draw_submitted', {}) or {}).get(pidx):
-            emit('server_error', {'message': '已提交禁用选择，无法再修改', 'reason': 'mod_draw_already_submitted'})
-            return
-        banned, protections = _normalize_mod_draw_selection(
-            room, raw_bans, (data or {}).get('protections'), pidx)
-        room.mod_draw_bans[pidx] = banned
-        if not hasattr(room, 'mod_draw_protections'):
-            room.mod_draw_protections = {}
-        room.mod_draw_protections[pidx] = protections
-        send_mod_draw_state(room)
+    _mod_draw_runtime.apply_choice(sid, data, submit=False)
 
 
 @socketio.on('mod_draw_submit')
@@ -13623,31 +13512,7 @@ def on_mod_draw_submit(data):
     data = socket_guard('mod_draw_submit', data, require_player=True, allow_empty=True)
     if data is None:
         return
-    with _lock:
-        player = players.get(sid)
-        room = rooms.get(player.get('room_id')) if player else None
-        if room is None or not getattr(room, 'mod_draw_active', False):
-            emit('server_error', {'message': '本局不在模组抽取阶段', 'reason': 'mod_draw_inactive'})
-            return
-        pidx = room.player_index(sid)
-        if pidx < 0 or not room_player_session_is_current(room, sid):
-            return
-        if (getattr(room, 'mod_draw_submitted', {}) or {}).get(pidx):
-            emit('server_error', {'message': '已提交禁用选择，无法再修改', 'reason': 'mod_draw_already_submitted'})
-            return
-        raw_bans = (data or {}).get('bans')
-        if isinstance(raw_bans, (list, tuple)) or isinstance((data or {}).get('protections'), (list, tuple)):
-            banned, protections = _normalize_mod_draw_selection(
-                room, raw_bans, (data or {}).get('protections'), pidx)
-            room.mod_draw_bans[pidx] = banned
-            if not hasattr(room, 'mod_draw_protections'):
-                room.mod_draw_protections = {}
-            room.mod_draw_protections[pidx] = protections
-        room.mod_draw_submitted[pidx] = True
-        send_mod_draw_state(room)
-        submitted = getattr(room, 'mod_draw_submitted', {}) or {}
-        if all(bool(submitted.get(index)) for index in range(len(room.player_sids))):
-            _complete_mod_draw_locked(room)
+    _mod_draw_runtime.apply_choice(sid, data, submit=True)
 
 
 _install_app_session_socket(socketio, _APP_SESSION_SOCKET_PORTS, ("update_mod_settings",))
