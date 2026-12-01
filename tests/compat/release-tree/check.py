@@ -34,6 +34,12 @@ ATOM_TOOL_NAMES = (
     'smoke_all_cards.py',
 )
 RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
+RETIRED_CONTENT_PATCH_TOOLS = frozenset({
+    'tools/patch_dual_addend_texts.py',
+    'tools/patch_spec_conformance.py',
+    'tools/patch_text_redundancy.py',
+    'tools/patch_yinyang_skin_fit.py',
+})
 RETIRED_VOID_TOOLS = frozenset('.codex-tmp/' + name for name in (
     'check_void_actions.py', 'list_void_actions.py', 'prune_void_actions.py', 'show_action_branch.py',
 ))
@@ -618,7 +624,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     assert not git(ROOT, 'diff', '--cached', '--name-only', '-z', 'HEAD', '--'), 'real index changed; no staging expected'
     modified = utf8z(git(ROOT, 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '--'))
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
-    removed = (REMOVED_ROOT | RETIRED_DOCS | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS
+    removed = (REMOVED_ROOT | RETIRED_DOCS | RETIRED_ATOM_TOOLS | RETIRED_CONTENT_PATCH_TOOLS | RETIRED_SOLO_ASSETS
                | RETIRED_VOID_TOOLS | RETIRED_SCRATCH_PROBES | RETIRED_MODE_ASSETS)
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
