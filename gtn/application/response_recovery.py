@@ -4,8 +4,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .pending_response_projection import pending_response_player_id
-from .response_pass import team_response_pass_stalled
+
+def team_response_pass_stalled(
+    pending: dict[str, Any], live_pending: object, result: object, before_count: int, *,
+    after_count: int | None = None,
+) -> bool:
+    """An open window must shrink after a successful pass."""
+    if live_pending is not pending:
+        return False
+    if not isinstance(result, dict) or not result.get('success'):
+        return True
+    if after_count is None:
+        after_count = len(pending.get('counter_cards') or [])
+    return after_count >= before_count
 
 
 class _ReportEvent(Protocol):
@@ -91,6 +102,8 @@ class RoomResponseRecovery:
                 if responders:
                     responder_id = responders[0]
                 else:
+                    from .pending_response_projection import pending_response_player_id
+
                     player_id = pending_response_player_id(pending)
                     responder_id = 1 - player_id if player_id in (0, 1) else player_id
                 before_count = len(pending.get('counter_cards') or [])

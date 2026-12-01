@@ -38,7 +38,7 @@ FROZEN_SLICE = '2bdde5fccf7ecf0e2c726a9a84cab182b7cc0cce7fb65eda3c4c31090e7bae2b
 
 def source_check() -> dict:
     """Verify the frozen scaling kernel and its position in both hit loops."""
-    path = NEXT / 'gtn' / 'rules' / 'attack_hit_scaling.py'
+    path = NEXT / 'gtn' / 'rules' / 'attack_damage.py'
     module = ast.parse(path.read_text(encoding='utf-8-sig'), path.name)
     helper, = (n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == SCALING)
     assert [a.arg for a in helper.args.args] == ['engine', 'dmg', 'attacker_id']
@@ -54,8 +54,7 @@ def source_check() -> dict:
     lifted = [InlineEngine().visit(copy.deepcopy(n)) for n in scope[:-1]]
     helper_digest = hash_text('\n'.join(ast.dump(n, include_attributes=False) for n in lifted))
     assert helper_digest == FROZEN_SLICE, 'shared formula is not the task-79 slice'
-    shared = ast.parse((NEXT / 'gtn/rules/attack_damage.py').read_text(encoding='utf-8'))
-    driver, = (n for n in shared.body if isinstance(n, ast.FunctionDef) and n.name == '_resolve_attack')
+    driver, = (n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == '_resolve_attack')
     scaling, = (n for n in ast.walk(driver) if isinstance(n, ast.Call)
                 and isinstance(n.func, ast.Name) and n.func.id == SCALING)
     settlement, = (n for n in ast.walk(driver) if isinstance(n, ast.Call)

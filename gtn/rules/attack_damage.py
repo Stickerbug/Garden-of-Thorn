@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cards import clamp_card_power, clamp_damage_hits
-from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
 from gtn.rules.damage_types import DAMAGE_TAG_BATTERY, DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL
 
 if TYPE_CHECKING:
@@ -137,6 +136,30 @@ def _card_attack_power(card: CardInstance | None) -> int:
         return clamp_card_power(getattr(card, 'power_value', 0) or 0)
     except Exception:
         return 0
+
+
+def scale_outgoing_attack_hit_after_power(
+    engine: GameEngine, dmg: int, attacker_id: int
+) -> int:
+    """Consume the one-shot attacker multiplier in place, then scale this hit."""
+    if 0 <= attacker_id < len(engine.players):
+        multiplier = float(getattr(engine.players[attacker_id], 'damage_multiplier', 1.0) or 1.0)
+        if multiplier != 1.0:
+            dmg = int(math.ceil(dmg * multiplier))
+            engine.players[attacker_id].damage_multiplier = 1.0
+        try:
+            puppeteer_multiplier = float(
+                (getattr(engine.players[attacker_id], 'custom_vars', {}) or {}).get(
+                    'void_puppeteer_damage_multiplier', 1.0
+                ) or 1.0
+            )
+        except Exception:
+            puppeteer_multiplier = 1.0
+        if puppeteer_multiplier != 1.0:
+            dmg = int(math.ceil(dmg * puppeteer_multiplier))
+    dmg = engine._apply_corruption_multiplier_to_damage(dmg, log=False)
+    dmg = engine._apply_damage_dealt_equipment_multiplier(dmg, attacker_id)
+    return dmg
 
 
 def _resolve_attack(engine: GameEngine, attack: _Attack) -> int:

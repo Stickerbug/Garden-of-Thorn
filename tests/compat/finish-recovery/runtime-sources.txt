@@ -34,6 +34,7 @@ gtn/application/match_summary.py
 gtn/application/mod_loadout_runtime.py
 gtn/application/mod_unlocks.py
 gtn/application/pending_response_projection.py
+gtn/application/response_recovery.py
 gtn/application/pvp_economy.py
 gtn/application/ranked_availability.py
 gtn/application/reconnect_candidates.py
@@ -85,7 +86,6 @@ gtn/minigames/minigame_suika_service.py
 gtn/rules/__init__.py
 gtn/rules/atomic_catalog.py
 gtn/rules/attack_damage.py
-gtn/rules/attack_hit_scaling.py
 gtn/rules/battle_log.py
 gtn/rules/card_declarations.py
 gtn/rules/card_events.py

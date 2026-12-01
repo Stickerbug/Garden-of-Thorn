@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .pending_response_projection import _counter_card_responder_id
-from .response_pass import team_response_pass_stalled
+from .response_recovery import team_response_pass_stalled
 
 
 def _room_player_dead(room, player_index):

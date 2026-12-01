@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .response_pass import team_response_pass_stalled
+from .response_recovery import team_response_pass_stalled
 
 @dataclass(frozen=True)
 class RoomTimingPorts:
