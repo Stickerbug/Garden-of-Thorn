@@ -1,5 +1,5 @@
 """Pending response and replay interaction payloads, without host orchestration."""
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -9,6 +9,41 @@ from .replay_capture import replay_json_safe as _replay_json_safe
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+
+
+def pending_response_player_id(pending: dict[str, Any]) -> int:
+    try:
+        return int(pending.get('player_id', -1))
+    except Exception:
+        return -1
+
+
+def _counter_card_responder_id(counter_card: object) -> int:
+    if not isinstance(counter_card, dict):
+        return -1
+    try:
+        return int(counter_card.get('responder_id', -1))
+    except Exception:
+        return -1
+
+
+def group_response_counter_cards(
+    pending: dict[str, Any], responder_ids: Iterable[int], *, only_player_index: int | None = None,
+) -> dict[int, list[dict[str, Any]]]:
+    """Keep announced seats in order, including seats with no candidate cards."""
+    by_responder = {
+        responder_id: []
+        for responder_id in responder_ids
+        if only_player_index is None or responder_id == only_player_index
+    }
+    for counter_card in pending.get('counter_cards', []) or []:
+        responder_id = _counter_card_responder_id(counter_card)
+        if responder_id < 0:
+            continue
+        if only_player_index is not None and responder_id != only_player_index:
+            continue
+        by_responder.setdefault(responder_id, []).append(counter_card)
+    return by_responder
 
 
 def _response_destroy_target_equipments(engine, played_card, pending, responder_id):
@@ -200,25 +235,10 @@ class PendingResponseProjection:
         if not pending:
             return []
         played_card = pending.get('card') or {}
-        try:
-            player_id = int(pending.get('player_id', -1))
-        except Exception:
-            player_id = -1
+        player_id = pending_response_player_id(pending)
         requests = []
         if room.mode == '2v2':
-            by_responder = {
-                responder_id: []
-                for responder_id in self.pending_responder_ids(room, pending)
-            }
-            for counter_card in pending.get('counter_cards', []) or []:
-                if not isinstance(counter_card, dict):
-                    continue
-                try:
-                    responder_id = int(counter_card.get('responder_id', -1))
-                except Exception:
-                    continue
-                if responder_id >= 0:
-                    by_responder.setdefault(responder_id, []).append(counter_card)
+            by_responder = group_response_counter_cards(pending, self.pending_responder_ids(room, pending))
             for responder_id, counter_cards in by_responder.items():
                 requests.append({
                     'responder_id': responder_id,

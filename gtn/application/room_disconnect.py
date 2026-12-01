@@ -11,6 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from .pending_response_projection import _counter_card_responder_id
+
 
 def _room_player_dead(room, player_index):
     try:
@@ -55,15 +57,6 @@ def _room_has_blocking_disconnect(room):
     if not disconnected:
         return False
     return any(sid in disconnected for sid in _room_blocking_player_sids(room))
-
-
-def _counter_card_responder_id(counter_card):
-    if not isinstance(counter_card, dict):
-        return -1
-    try:
-        return int(counter_card.get('responder_id', -1))
-    except Exception:
-        return -1
 
 
 def _clear_engine_turn_card_tracking(engine, player_index=None):

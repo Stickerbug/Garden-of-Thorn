@@ -11285,6 +11285,8 @@ from gtn.application.pending_response_projection import (
     _response_destroy_target_equipments,
     _response_trigger_types_for_card,
     collect_response_counter_cards,
+    group_response_counter_cards,
+    pending_response_player_id,
 )
 
 
@@ -11304,29 +11306,12 @@ def emit_pending_response_requests(room, only_player_index=None):
     if not pending:
         return 0
     played_card = pending.get('card') or {}
-    try:
-        player_id = int(pending.get('player_id', -1))
-    except Exception:
-        player_id = -1
+    player_id = pending_response_player_id(pending)
     sent = 0
     if room.mode == '2v2':
-        by_responder = {
-            responder_id: []
-            for responder_id in _pending_response_responder_ids(room, pending)
-            if only_player_index is None or responder_id == only_player_index
-        }
-        for counter_card in pending.get('counter_cards', []) or []:
-            if not isinstance(counter_card, dict):
-                continue
-            try:
-                responder_id = int(counter_card.get('responder_id', -1))
-            except Exception:
-                responder_id = -1
-            if responder_id < 0:
-                continue
-            if only_player_index is not None and responder_id != only_player_index:
-                continue
-            by_responder.setdefault(responder_id, []).append(counter_card)
+        by_responder = group_response_counter_cards(
+            pending, _pending_response_responder_ids(room, pending), only_player_index=only_player_index,
+        )
         for responder_id, counter_cards in by_responder.items():
             if 0 <= responder_id < len(room.player_sids):
                 responder_sid = room.player_sids[responder_id]
@@ -11383,11 +11368,7 @@ def _pending_response_responder_ids(room, pending):
             if responder_id >= 0 and responder_id not in responders:
                 responders.append(responder_id)
         return responders
-    try:
-        player_id = int(pending.get('player_id', -1))
-    except Exception:
-        player_id = -1
-    responder_id = 1 - player_id
+    responder_id = 1 - pending_response_player_id(pending)
     return [responder_id] if 0 <= responder_id < len(getattr(room, 'player_sids', []) or []) else []
 
 

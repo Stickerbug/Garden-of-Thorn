@@ -2700,9 +2700,12 @@ def batch40_runtime_contract(svc, tree: Path) -> dict:
     for name in (*card_functions, '_STORY_SHIELD_EFFECT_TYPES'):
         assert getattr(engine, name) is getattr(cards, name), name
     room_functions = own_functions(disconnect)
-    assert len(room_functions) == 16
+    assert len(room_functions) == 15
     for name in room_functions:
         assert getattr(svc, name) is getattr(disconnect, name), name
+    responses = importlib.import_module('gtn.application.pending_response_projection')
+    assert svc._counter_card_responder_id is disconnect._counter_card_responder_id
+    assert disconnect._counter_card_responder_id is responses._counter_card_responder_id
     composition = svc._room_disconnect
     assert type(composition) is disconnect.RoomDisconnect
     assert disconnect.RoomDisconnect.__dataclass_params__.frozen

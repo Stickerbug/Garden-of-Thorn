@@ -320,6 +320,62 @@ class SoloIsolationTests(unittest.TestCase):
         self.assertEqual(engine.pending_response, original_pending)
 
 
+    def test_team_counter_projection_preserves_order_and_reconnect_audience(self):
+        card_a = {'instance_id': 10, 'responder_id': '2'}
+        card_b = {'instance_id': 11, 'responder_id': 2}
+        pending = {
+            'player_id': '0',
+            'responder_ids': ['3', '1', '3', -1, 'invalid', 4],
+            'target_player_id': 2,
+            'counter_cards': [
+                None, card_a, {'responder_id': 'invalid'}, card_b,
+                {'responder_id': -1}, card_a,
+            ],
+        }
+        predictor = Mock(return_value={})
+        room = SimpleNamespace(
+            room_id='team-counter-projection',
+            mode='2v2',
+            engine=SimpleNamespace(pending_response=pending, build_response_damage_prediction=predictor),
+            player_sids=['source-sid', 'empty-sid', 'counter-sid', 'disconnected-sid'],
+            disconnected_players={'disconnected-sid': {}},
+        )
+        original_pending = copy.deepcopy(pending)
+        parties = {sid: {'room_id': room.room_id} for sid in room.player_sids}
+        counters = [card_a, card_b, card_a]
+        empty_payload = {
+            'card': {}, 'player_id': 0, 'target_player_id': 2,
+            'counter_cards': [], 'damage_prediction': {},
+        }
+        card_payload = {**empty_payload, 'counter_cards': counters}
+        room_context = app.room_event_context(room)
+
+        with patch.dict(app.players, parties), patch.object(app.socketio, 'emit') as emit:
+            self.assertEqual(app.emit_pending_response_requests(room), 2)
+            self.assertEqual(app.emit_pending_response_requests(room, only_player_index=2), 1)
+            self.assertEqual(app.emit_pending_response_requests(room, only_player_index=3), 0)
+            self.assertEqual(app.build_replay_pending_response_requests(room), [
+                {'responder_id': 3, 'data': empty_payload},
+                {'responder_id': 1, 'data': empty_payload},
+                {'responder_id': 4, 'data': empty_payload},
+                {'responder_id': 2, 'data': card_payload},
+            ])
+            self.assertEqual(
+                [(call.args[0], call.kwargs['room'], call.args[1]) for call in emit.call_args_list],
+                [
+                    ('response_request', 'empty-sid', {**empty_payload, **room_context}),
+                    ('response_request', 'counter-sid', {**card_payload, **room_context}),
+                    ('response_request', 'counter-sid', {**card_payload, **room_context}),
+                ],
+            )
+
+        self.assertEqual(
+            [call.args for call in predictor.call_args_list],
+            [(1, []), (2, counters), (2, counters), (3, []), (1, []), (4, []), (2, counters)],
+        )
+        self.assertEqual(pending, original_pending)
+
+
     def test_budget_overflow_rolls_back_without_enabling_budget_globally(self):
         original_budget = app.SOLO_ACTION_WORK_BUDGET
         original_health = self.engine.players[0].health
