@@ -43,6 +43,38 @@ pub enum PileCommand {
     Draw(usize),
 }
 
+#[derive(Clone)]
+pub struct MulliganPicks {
+    picks: Vec<Option<Vec<i64>>>,
+    outstanding: usize,
+}
+
+impl MulliganPicks {
+    pub fn new(seats: usize) -> Self {
+        Self {
+            picks: vec![None; seats],
+            outstanding: seats,
+        }
+    }
+
+    pub fn record(&mut self, seat: usize, picks: Vec<i64>) -> Option<bool> {
+        let slot = self.picks.get_mut(seat)?;
+        if slot.is_some() {
+            return None;
+        }
+        *slot = Some(picks);
+        self.outstanding -= 1;
+        Some(self.outstanding == 0)
+    }
+
+    pub fn fill_unsubmitted(&mut self) {
+        for slot in &mut self.picks {
+            slot.get_or_insert_with(Vec::new);
+        }
+        self.outstanding = 0;
+    }
+}
+
 pub struct OrderedDeck {
     pile: OrderedPile<i64>,
     positions: HashMap<i64, usize>,
@@ -126,23 +158,21 @@ fn visit_reordered_positions(
 
 #[cfg(feature = "python")]
 mod python {
-    use super::{OrderedDeck, OrderedPile, PileCommand};
+    use super::{MulliganPicks, OrderedDeck, OrderedPile, PileCommand};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
     use pyo3::types::{PyInt, PyList, PyModule};
 
     fn read_ids(values: &Bound<'_, PyList>) -> Option<Vec<i64>> {
-        values
-            .iter()
-            .map(|value| {
-                // Python booleans, subclasses and unbounded ints keep their host semantics.
-                if value.is_exact_instance_of::<PyInt>() {
-                    value.extract::<i64>().ok()
-                } else {
-                    None
-                }
-            })
-            .collect()
+        let mut ids = Vec::with_capacity(values.len());
+        for value in values.iter() {
+            // Python booleans, subclasses and unbounded ints keep their host semantics.
+            if !value.is_exact_instance_of::<PyInt>() {
+                return None;
+            }
+            ids.push(value.extract::<i64>().ok()?);
+        }
+        Some(ids)
     }
 
     #[pyfunction]
@@ -177,6 +207,58 @@ mod python {
         deck.place(returned.iter(), true);
         let remaining = PyList::new(pile.py(), deck.into_cards())?;
         Ok((drawn, remaining))
+    }
+
+    #[pyclass(name = "MulliganPicks", module = "_gtn_rules")]
+    struct PythonMulligan(MulliganPicks);
+
+    #[pymethods]
+    impl PythonMulligan {
+        #[new]
+        fn new(seats: usize) -> Self {
+            Self(MulliganPicks::new(seats))
+        }
+
+        fn has_submitted(&self, seat: usize) -> bool {
+            self.0.picks.get(seat).is_some_and(Option::is_some)
+        }
+
+        fn record(&mut self, seat: usize, picks: &Bound<'_, PyList>) -> Option<bool> {
+            self.0.record(seat, read_ids(picks)?)
+        }
+
+        fn fill_unsubmitted(&mut self) {
+            self.0.fill_unsubmitted();
+        }
+
+        fn snapshot<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            let picks = self
+                .0
+                .picks
+                .iter()
+                .map(|slot| slot.as_ref().map(|ids| PyList::new(py, ids)).transpose())
+                .collect::<PyResult<Vec<_>>>()?;
+            PyList::new(py, picks)
+        }
+
+        fn view<'py>(
+            &self,
+            py: Python<'py>,
+            seat: isize,
+        ) -> PyResult<(Bound<'py, PyList>, Option<Bound<'py, PyList>>)> {
+            let submitted = PyList::new(py, self.0.picks.iter().map(Option::is_some))?;
+            let own = usize::try_from(seat)
+                .ok()
+                .and_then(|index| self.0.picks.get(index))
+                .and_then(Option::as_ref)
+                .map(|ids| PyList::new(py, ids))
+                .transpose()?;
+            Ok((submitted, own))
+        }
+
+        fn __deepcopy__(&self, _memo: &Bound<'_, PyAny>) -> Self {
+            Self(self.0.clone())
+        }
     }
 
     #[pyclass(name = "OrderedDeck", module = "_gtn_rules")]
@@ -232,18 +314,36 @@ mod python {
 
     #[pymodule]
     fn _gtn_rules(module: &Bound<'_, PyModule>) -> PyResult<()> {
-        module.add("ABI_VERSION", 3)?;
+        module.add("ABI_VERSION", 4)?;
         module.add_function(wrap_pyfunction!(reorder_deck_indices, module)?)?;
         module.add_function(wrap_pyfunction!(place_pile_cards, module)?)?;
         module.add_function(wrap_pyfunction!(exchange_opening_cards, module)?)?;
         module.add_class::<DeckCommand>()?;
+        module.add_class::<PythonMulligan>()?;
         module.add_class::<PythonDeck>()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{reorder_deck, OrderedDeck, PileCommand};
+    use super::{reorder_deck, MulliganPicks, OrderedDeck, PileCommand};
+
+    #[test]
+    fn mulligan_preserves_seat_order_and_does_not_count_repeats() {
+        let mut picks = MulliganPicks::new(4);
+        assert_eq!(picks.record(2, vec![44, 3]), Some(false));
+        assert_eq!(picks.record(2, vec![]), None);
+        assert_eq!(picks.record(4, vec![]), None);
+        assert_eq!(picks.record(0, vec![]), Some(false));
+        let mut timeout = picks.clone();
+        timeout.fill_unsubmitted();
+        assert_eq!(
+            timeout.picks,
+            [Some(vec![]), Some(vec![]), Some(vec![44, 3]), Some(vec![])]
+        );
+        assert_eq!(picks.record(3, vec![]), Some(false));
+        assert_eq!(picks.record(1, vec![4]), Some(true));
+    }
 
     #[test]
     fn partial_order_ignores_unknown_and_repeated_ids() {

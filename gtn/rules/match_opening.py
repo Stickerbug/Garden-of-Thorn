@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import random
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -15,6 +16,11 @@ from gtn.rules.pile_placement import prepare_opening_exchange
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+
+
+_native_mulligan_type = None
+if os.getenv('GTN_RUST_RULES') == '1':
+    from _gtn_rules import MulliganPicks as _native_mulligan_type
 
 
 OPENING_EVENTS = {
@@ -362,10 +368,119 @@ def deal_opening_hands(engine: GameEngine, *, apply_opening_events: bool = True)
 def enter_mulligan_or_start(engine: GameEngine) -> bool:
     if not engine.mulligan_enabled:
         return engine._finish_game_start()
-    engine.mulligan_picks = [None] * len(engine.players)
+    if _native_mulligan_type is None:
+        engine.mulligan_picks = [None] * len(engine.players)
+    else:
+        state = _native_mulligan_type(len(engine.players))
+        engine.__dict__.pop('mulligan_picks', None)
+        engine._native_mulligan = state
     engine.phase = 'mulligan'
     engine.log_msg('调度阶段：可将任意手牌塞入抽牌堆，洗牌后抽取等量')
     return True
+
+
+def public_mulligan_state(engine: GameEngine, for_player: int) -> dict | None:
+    if not getattr(engine, 'mulligan_enabled', False):
+        return None
+    active = engine.phase == 'mulligan'
+    picks = engine.__dict__.get('mulligan_picks')
+    if picks is None:
+        native = engine._native_mulligan
+        if native is not None and type(for_player) is int:
+            seat = for_player if 0 <= for_player < len(engine.players) else -1
+            submitted, your_pick = native.view(seat)
+            return {'active': active, 'submitted': submitted, 'your_pick': your_pick}
+        picks = getattr(engine, 'mulligan_picks', None)
+    picks = picks or []
+    your_pick = picks[for_player] if 0 <= for_player < len(picks) else None
+    return {
+        'active': active,
+        'submitted': [pick is not None for pick in picks],
+        'your_pick': list(your_pick) if your_pick is not None else None,
+    }
+
+
+def submit_mulligan(engine: GameEngine, player_id: int, instance_ids=None) -> dict:
+    """Collect one seat's selection and start the match after the last submission."""
+    if engine.phase != 'mulligan':
+        return {'success': False, 'error': '不在调度阶段'}
+    if not engine._valid_player_id(player_id):
+        return {'success': False, 'error': '无效玩家'}
+    native = engine._native_mulligan
+    if native is not None and type(player_id) is int:
+        submitted = native.has_submitted(player_id)
+    else:
+        submitted = engine.mulligan_picks[player_id] is not None
+    if submitted:
+        return {'success': False, 'error': '已完成调度'}
+
+    player = engine.players[player_id]
+    picked: list[int] = []
+    if instance_ids:
+        seen_ids: set[int] = set()
+        for raw_id in instance_ids:
+            try:
+                iid = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if iid in seen_ids or player.find_hand_card(iid) is None:
+                continue
+            seen_ids.add(iid)
+            picked.append(iid)
+
+    complete = native.record(player_id, picked) if native is not None and type(player_id) is int else None
+    if complete is None:
+        picks = engine.mulligan_picks
+        picks[player_id] = picked
+        if native is not None:
+            # Older or custom states can hold card IDs beyond the native representation.
+            engine.mulligan_picks = picks
+        complete = all(pick is not None for pick in picks)
+    if complete:
+        engine._resolve_mulligans()
+    return {'success': True, 'picked': picked, 'resolved': engine.phase != 'mulligan'}
+
+
+def force_finish_mulligan(engine: GameEngine) -> bool:
+    """Finish setup, treating each missing selection as empty."""
+    if engine.phase != 'mulligan':
+        return False
+    native = engine._native_mulligan
+    if native is not None:
+        native.fill_unsubmitted()
+    else:
+        picks = engine.mulligan_picks
+        for player_id in range(len(engine.players)):
+            if picks[player_id] is None:
+                picks[player_id] = []
+    engine._resolve_mulligans()
+    return True
+
+
+def resolve_mulligans(engine: GameEngine) -> None:
+    # Draw replacements before returning and shuffling, without enter-hand triggers.
+    picks = engine.mulligan_picks
+    if engine._native_mulligan is not None:
+        engine.mulligan_picks = picks
+    for player_id, pick in enumerate(picks):
+        player = engine.players[player_id]
+        stuffed = []
+        for iid in pick or []:
+            card = player.find_hand_card(iid)
+            if card is None:
+                continue
+            player.hand.remove(card)
+            stuffed.append(card)
+        if not stuffed:
+            continue
+        drawn = try_opening_exchange(player, len(stuffed), stuffed)
+        if drawn is None:
+            drawn = engine._draw_opening_swap_cards(player_id, len(stuffed))
+            for card in stuffed:
+                player.deck.append(card)
+        random.shuffle(player.deck)
+        engine.log_msg(f"{engine.pn(player_id)}调度{len(stuffed)}张牌，重抽{len(drawn)}张")
+    engine._finish_game_start()
 
 
 def start_opening_turn(engine: GameEngine) -> None:

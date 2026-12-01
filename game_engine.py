@@ -269,6 +269,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     OPENING_EVENT_COLORS = match_opening.OPENING_EVENT_COLORS
     MAGIC_CARD_POOL = ['MagicBone', 'MagicStinger', 'MagicSewage', 'MagicNazar', 'MagicBubble']
     compact_initial_decks_on_write = False
+    _native_mulligan = None
 
     DEEPCOPY_SHARED_ATTRS = (
         'v2_loadout',
@@ -284,6 +285,29 @@ class GameEngine(reality_events.RealityEngineMixin):
         '_solo_undo_stack',
         '_solo_redo_stack',
     )
+
+    @property
+    def mulligan_picks(self) -> list[list[int] | None]:
+        native = self._native_mulligan
+        if native is not None:
+            return native.snapshot()
+        try:
+            return self.__dict__['mulligan_picks']
+        except KeyError:
+            raise AttributeError('mulligan_picks') from None
+
+    @mulligan_picks.setter
+    def mulligan_picks(self, picks: list[list[int] | None]) -> None:
+        self.__dict__.pop('_native_mulligan', None)
+        self.__dict__['mulligan_picks'] = picks
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__
+        if self._native_mulligan is not None:
+            # Keep snapshots readable by hosts that have no native extension.
+            state = state.copy()
+            state['mulligan_picks'] = state.pop('_native_mulligan').snapshot()
+        return state
 
     def __deepcopy__(self, memo):
         existing = memo.get(id(self))
@@ -3494,16 +3518,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def get_public_state(self, for_player: int) -> dict:
         return project_duel_state(self, for_player)
 
-    def _public_mulligan_state(self, for_player: int) -> Optional[dict]:
-        if not getattr(self, 'mulligan_enabled', False):
-            return None
-        picks = getattr(self, 'mulligan_picks', None) or []
-        your_pick = picks[for_player] if 0 <= for_player < len(picks) else None
-        return {
-            'active': self.phase == 'mulligan',
-            'submitted': [pick is not None for pick in picks],
-            'your_pick': list(your_pick) if your_pick is not None else None,
-        }
+    _public_mulligan_state = match_opening.public_mulligan_state
 
     def start_event_select_first(self):
         """Start event_select phase before draft. Called after matching."""
@@ -3819,73 +3834,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         match_opening.start_opening_turn(self)
         return True
 
-    def submit_mulligan(self, player_id: int, instance_ids=None) -> dict:
-        """调度阶段的一名玩家提交（空列表 = 不调度）。全员提交后自动结算。"""
-        if self.phase != 'mulligan':
-            return {'success': False, 'error': '不在调度阶段'}
-        if not self._valid_player_id(player_id):
-            return {'success': False, 'error': '无效玩家'}
-        if self.mulligan_picks[player_id] is not None:
-            return {'success': False, 'error': '已完成调度'}
-        ps = self.players[player_id]
-        picked: List[int] = []
-        seen_ids = set()
-        for raw_id in instance_ids or []:
-            try:
-                iid = int(raw_id)
-            except (TypeError, ValueError):
-                continue
-            if iid in seen_ids:
-                continue
-            if ps.find_hand_card(iid) is None:
-                continue
-            seen_ids.add(iid)
-            picked.append(iid)
-        self.mulligan_picks[player_id] = picked
-        if all(pick is not None for pick in self.mulligan_picks):
-            self._resolve_mulligans()
-        return {
-            'success': True,
-            'picked': picked,
-            'resolved': self.phase != 'mulligan',
-        }
-
-    def force_finish_mulligan(self) -> bool:
-        """未提交的玩家一律视为不调度；已进入对局则无事可做。"""
-        if self.phase != 'mulligan':
-            return False
-        for player_id in range(len(self.players)):
-            if self.mulligan_picks[player_id] is None:
-                self.mulligan_picks[player_id] = []
-        self._resolve_mulligans()
-        return True
-
-    def _resolve_mulligans(self):
-        # 统一结算：等量补抽 → 塞回 → 洗牌（先抽再洗：补抽发生在所选牌
-        # 塞回之前，调度必然拿到新牌，不会把刚塞回的牌又抽回来）。
-        # 补抽刻意绕过「到手牌时」触发（萌芽连锁 / 玉米成长 / after_draw
-        # 钩子），防止调度被用来白赚抽牌收益。
-        for player_id, pick in enumerate(self.mulligan_picks):
-            ps = self.players[player_id]
-            stuffed = []
-            for iid in (pick or []):
-                card = ps.find_hand_card(iid)
-                if card is None:
-                    continue
-                ps.hand.remove(card)
-                stuffed.append(card)
-            if not stuffed:
-                continue
-            drawn = match_opening.try_opening_exchange(ps, len(stuffed), stuffed)
-            if drawn is None:
-                drawn = self._draw_opening_swap_cards(player_id, len(stuffed))
-                for card in stuffed:
-                    ps.deck.append(card)
-            random.shuffle(ps.deck)
-            self.log_msg(
-                f"{self.pn(player_id)}调度{len(stuffed)}张牌，重抽{len(drawn)}张"
-            )
-        self._finish_game_start()
+    submit_mulligan = match_opening.submit_mulligan
+    force_finish_mulligan = match_opening.force_finish_mulligan
+    _resolve_mulligans = match_opening.resolve_mulligans
 
     def _draw_opening_swap_cards(self, player_id: int, count: int) -> List[CardInstance]:
         if not self._valid_player_id(player_id):

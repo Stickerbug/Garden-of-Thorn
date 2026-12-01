@@ -12,7 +12,7 @@ def _load_native_pile_rules():
     from _gtn_rules import ABI_VERSION, exchange_opening_cards, place_pile_cards, reorder_deck_indices
 
     if (
-        type(ABI_VERSION) is not int or ABI_VERSION != 3
+        type(ABI_VERSION) is not int or ABI_VERSION != 4
         or not callable(reorder_deck_indices) or not callable(place_pile_cards)
         or not callable(exchange_opening_cards)
     ):
