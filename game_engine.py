@@ -81,6 +81,10 @@ from gtn.rules.queued_auto_play import (
     _bio_queue_auto_play as _enqueue_follow_up_play,
     queue_copy_play as _queue_copy_play,
 )
+from gtn.rules.match_opening import (
+    begin_match_setup, deal_opening_hands, enter_mulligan_or_start,
+    roll_opening_pressure_player, start_opening_turn,
+)
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     apply_common_turn_start, draw_turn_start_cards, recover_turn_start_elixir,
@@ -4188,26 +4192,16 @@ class GameEngine(reality_events.RealityEngineMixin):
         self, *, skip_pregame_validation: bool = False, mulligan: bool = True,
         training_decks: Optional[Tuple[List[CardInstance], List[CardInstance]]] = None,
     ):
-        self.mulligan_enabled = bool(mulligan)
-        if self._game_start_applied:
+        if not begin_match_setup(self, skip_pregame_validation=skip_pregame_validation, mulligan=mulligan):
             return False
-        if not skip_pregame_validation:
-            valid, reason, details = self.validate_pregame_ready()
-            if not valid:
-                self._last_pregame_validation_error = {'reason': reason, 'details': details}
-                return False
-        self._game_start_applied = True
-        self._clear_turn_card_tracking()
-        self.phase = 'playing'
         if training_decks is not None:
             # Training uses the player's ordered decks and skips opening choices.
             self.opening_event_picks = [None, None]
             self.opening_event_sub_choices = [None, None]
             self.first_player = 0
         else:
-            force_first = [i for i in range(2) if self.opening_event_picks[i] == 7]
-            # 先手压制：双选时也生效，从选择者中随机一人拿先手。
-            self.first_player = random.choice(force_first) if force_first else random.randint(0, 1)
+            pressure_player = roll_opening_pressure_player(self)
+            self.first_player = pressure_player if pressure_player is not None else random.randint(0, 1)
         self.current_player = self.first_player
         for i in range(2):
             ps = self.players[i]
@@ -4257,42 +4251,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                 ps.max_health = override_hp
                 ps.base_max_health = override_hp
                 self._reset_achievement_match_stats(i)
-        # Built-in setup effects are applied before the opening draw. This lets
-        # deck conversions such as Light trigger normal draw-time rules.
-        if training_decks is None:
-            self._apply_builtin_opening_events_before_initial_draw()
-        # 2026-10-27 改版：初始能量归零；第1回合的抽牌阶段在开局结算——
-        # 先手抽 DRAW_PER_TURN、后手抽 DRAW_PER_TURN+2（不触发任何抽取效果），
-        # 调度阶段紧随其后（见下方 mulligan 分支），第1回合的回复在各自回合
-        # 开始时结算（先手-2）。
-        for i in range(2):
-            ps = self.players[i]
-            ps.elixir = 0
-        for i in range(2):
-            ps = self.players[i]
-            ps.elixir = 0
-            hand_size = DRAW_PER_TURN + (0 if i == self.first_player else 2)
-            # 先手压制（2026-10-27修订）：+1张与+4E都并入第1回合的抽牌/回复，
-            # 不再单独改变起手与初始能量。
-            if str((getattr(self, 'opening_event_picks', []) or [None, None])[i]) == '7':
-                hand_size += 1
-            self._draw_opening_swap_cards(i, hand_size)
-        # Keep v2/custom opening events deferred for now because some may
-        # intentionally operate on the opening hand.
-        if training_decks is None:
-            self._apply_deferred_opening_events_after_initial_draw()
-        # 操纵现实：开局终置（事件19双方+10灼烧；事件6泰坦倍率初始化）。
+        deal_opening_hands(self, apply_opening_events=training_decks is None)
         self.reality_game_start_setup()
-        if self.mulligan_enabled:
-            # 新开局规则：初始手牌就绪后进入调度阶段——玩家可把任意手牌
-            # 塞入抽牌堆并洗牌、再抽取等量（首次抽牌不触发「到手牌时」
-            # 效果，详见 _resolve_mulligans）。全员提交后由 _finish_game_start
-            # 继续开局流程。
-            self.mulligan_picks = [None] * len(self.players)
-            self.phase = 'mulligan'
-            self.log_msg("调度阶段：可将任意手牌塞入抽牌堆，洗牌后抽取等量")
-            return True
-        return self._finish_game_start()
+        return enter_mulligan_or_start(self)
 
     def _finish_game_start(self) -> bool:
         self._save_all_match_start_snapshots()
@@ -4300,28 +4261,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self.log_msg(f"游戏开始！{self.pn(self.first_player)}先手。")
         self.log_msg(f"=== 第{self.round_num}回合 ===")
         self._apply_late_round_fire_pressure()
-        if getattr(self, 'v2_event_hooks', None):
-            # Round 66 / 批次 BD：``on_game_start`` / ``on_match_start``（同义组）
-            # ——开局流程全部就位（牌堆、初始手牌、开局事件、快照）后触发一次。
-            self._run_v2_event_hooks(
-                'on_game_start',
-                {
-                    'source_player': self.first_player,
-                    'target_player': self.first_player,
-                    'vars': {'first_player': self.first_player, 'round': self.round_num},
-                    'current_event': 'game_start',
-                    'current_action': {
-                        'first_player': self.first_player,
-                        'round': self.round_num,
-                    },
-                },
-                None,
-            )
-        # Turn-start effects may pause for a choice before
-        # _enter_player_action_phase() is reached.  The active player and their
-        # timer must already be authoritative while that choice is open.
-        self.phase = 'action'
-        self._start_player_turn(self.first_player)
+        start_opening_turn(self)
         return True
 
     def submit_mulligan(self, player_id: int, instance_ids=None) -> dict:
@@ -4663,20 +4603,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _is_builtin_opening_event(self, event_id) -> bool:
         return isinstance(event_id, int) or (isinstance(event_id, str) and event_id.isdigit())
-
-    def _apply_builtin_opening_events_before_initial_draw(self):
-        if getattr(self, '_ordered_skip_opening_events', False):
-            return
-        for i in range(len(self.players)):
-            if self._is_builtin_opening_event(self.opening_event_picks[i]):
-                self._apply_opening_event(i)
-
-    def _apply_deferred_opening_events_after_initial_draw(self):
-        if getattr(self, '_ordered_skip_opening_events', False):
-            return
-        for i in range(len(self.players)):
-            if not self._is_builtin_opening_event(self.opening_event_picks[i]):
-                self._apply_opening_event(i)
 
     def preview_setup_cards(self, player_id: int) -> List[dict]:
         if not (0 <= player_id < len(self.players)):

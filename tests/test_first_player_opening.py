@@ -9,6 +9,7 @@
 """
 
 import unittest
+from unittest.mock import patch
 
 from cards import (
     FIRST_PLAYER_ELIXIR,
@@ -18,19 +19,21 @@ from cards import (
 )
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
+from gtn.rules.match_opening import roll_opening_pressure_player
 
 
-def _start_engine(opening=(1, 1)):
-    engine = GameEngine()
+def _start_engine(opening=(1, 1), *, engine=None, mulligan=False):
+    if engine is None:
+        engine = GameEngine()
     engine.phase = 'draft'
-    for player_id in range(2):
+    for player_id in range(len(engine.players)):
         engine.opening_event_picks[player_id] = opening[player_id]
         engine.player_draft_started[player_id] = True
         engine.opening_event_sub_choices[player_id] = None
         first_allowed = engine.fated_draw_pool_defs()[0]
         engine.draft_picks[player_id] = [first_allowed] * engine.draft_target_count(player_id)
         engine.player_ready[player_id] = True
-    engine.start_game(skip_pregame_validation=True, mulligan=False)
+    engine.start_game(skip_pregame_validation=True, mulligan=mulligan)
     return engine
 
 
@@ -92,26 +95,74 @@ class FirstPlayerOpeningTests(unittest.TestCase):
 
 
 class OpeningPressure2v2Tests(unittest.TestCase):
-    def _engine_with_picks(self, picks):
+    def test_team_recovery_follows_each_seats_first_turn_after_mulligan(self):
         engine = GameEngine2v2()
-        for pid, pick in enumerate(picks):
-            engine.opening_event_picks[pid] = pick
-        return engine
+        engine.v2_event_hooks = [
+            {'hook': 'after_draw', 'steps': [{'op': 'log', 'message': 'after draw probe'}]},
+            {'hook': 'on_game_start', 'steps': [{'op': 'log', 'message': 'game start probe'}]},
+        ]
+        _start_engine((7, 7, 1, 1), engine=engine, mulligan=True)
+        self.assertEqual(engine.phase, 'mulligan')
+        self.assertIn(engine.first_player, (0, 1))
+        self.assertEqual(sum('【先手压制】' in line for line in engine.log), 2)
+        self.assertEqual([player.elixir for player in engine.players], [0, 0, 0, 0])
+        for seat, player in enumerate(engine.players):
+            self.assertEqual(len(player.hand), (3 if seat == engine.first_player else 5) + (seat in (0, 1)))
 
-    def test_no_pickers_means_nobody_effective(self):
-        engine = self._engine_with_picks([1, 1, 1, 1])
-        self.assertEqual(engine._effective_first_pressure_players(), set())
+        first = engine.players[engine.first_player]
+        swapped_card = first.hand[0]
+        replacement = first.deck[0]
+        for seat in range(len(engine.players)):
+            selection = [swapped_card.instance_id] if seat == engine.first_player else []
+            self.assertTrue(engine.submit_mulligan(seat, selection)['success'])
+        self.assertEqual(engine.phase, 'action')
+        self.assertIn(replacement, first.hand)
+        self.assertIn(swapped_card, first.deck)
+        self.assertNotIn('after draw probe', engine.log)
+        self.assertEqual(engine.log.count('game start probe'), 1)
+        self.assertEqual([p.match_start_snapshot['elixir'] for p in engine.players], [0, 0, 0, 0])
+        for player in engine.players:
+            self.assertEqual(player.blood_shield, player.max_health * 3 // 4)
 
-    def test_effective_player_is_randomly_chosen_from_all_pickers(self):
-        seen = set()
-        for _ in range(60):
-            # 两队各一人选择：不再按队伍人数比较，四个选择者都可能生效
-            engine = self._engine_with_picks([7, 1, 7, 7])
-            effective = engine._effective_first_pressure_players()
-            self.assertEqual(len(effective), 1)
-            self.assertIn(next(iter(effective)), {0, 2, 3})
-            seen.add(next(iter(effective)))
-        self.assertTrue({0, 2, 3} <= seen)
+        started = set()
+        for seat in engine.turn_order:
+            self.assertEqual(engine.current_player, seat)
+            started.add(seat)
+            for player_id, player in enumerate(engine.players):
+                expected = (3 if player_id == engine.first_player else 5) + (4 if player_id in (0, 1) else 0)
+                self.assertEqual(player.elixir, expected if player_id in started else 0)
+            if len(started) < len(engine.players):
+                self.assertTrue(engine.end_turn(seat)['success'])
+
+    def test_custom_opening_event_sees_initial_hand_in_both_modes(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_type.__name__):
+                engine = engine_type()
+                event_id = 'test:opening_hand_observer'
+                steps = [
+                    {'op': 'player_var_change', 'mode': 'set', 'name': 'opening_hand_seen',
+                     'value': {'op': 'zone_count', 'zone': 'hand', 'target': 'self'}},
+                    {'op': 'resource_op', 'resource': 'e', 'delta': 2, 'target': 'self'},
+                ]
+                engine.v2_opening_event_defs = {event_id: {'events': {'on_apply': {'steps': steps}}}}
+                opening = [7, event_id] + [1] * (len(engine.players) - 2)
+
+                _start_engine(opening, engine=engine, mulligan=True)
+
+                self.assertEqual(engine.players[1].custom_vars.get('opening_hand_seen'), 5)
+                self.assertEqual(engine.players[1].elixir, 2)
+
+    def test_no_pressure_pickers_leaves_first_seat_open(self):
+        engine = GameEngine2v2()
+        engine.opening_event_picks = [1, 1, 1, 1]
+        self.assertIsNone(roll_opening_pressure_player(engine))
+
+    def test_first_seat_is_rolled_among_all_pressure_pickers(self):
+        engine = GameEngine2v2()
+        engine.opening_event_picks = [7, 1, 7, 7]
+        with patch('gtn.rules.match_opening.random.choice', return_value=3) as choose:
+            self.assertEqual(roll_opening_pressure_player(engine), 3)
+        choose.assert_called_once_with([0, 2, 3])
 
 
 if __name__ == '__main__':

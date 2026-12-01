@@ -94,6 +94,7 @@ gtn/rules/draft_options.py
 gtn/rules/damage_types.py
 gtn/rules/formal_logic.py
 gtn/rules/formal_logic_runtime.py
+gtn/rules/match_opening.py
 gtn/rules/official_statuses.py
 gtn/rules/pending_card_effects.py
 gtn/rules/rank_system.py

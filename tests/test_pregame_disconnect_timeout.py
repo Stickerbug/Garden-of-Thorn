@@ -93,7 +93,7 @@ class PregameDisconnectTimeoutTests(unittest.TestCase):
     @staticmethod
     def _start_game(room, first_player):
         with (
-            mock.patch.object(room.engine, '_effective_first_pressure_players', return_value={first_player}),
+            mock.patch('game_engine_2v2.roll_opening_pressure_player', return_value=first_player),
             mock.patch.object(gtn, 'record_room_replay_keyframe'),
             mock.patch.object(gtn, '_broadcast_game_state_now'),
             mock.patch.object(gtn, 'emit_initial_pending_interaction'),

@@ -6,6 +6,10 @@ from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.team_projection import project_team_state, public_ally_request
+from gtn.rules.match_opening import (
+    begin_match_setup, deal_opening_hands, enter_mulligan_or_start,
+    roll_opening_pressure_player, start_opening_turn,
+)
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     apply_common_turn_start, draw_turn_start_cards, recover_turn_start_elixir,
@@ -20,8 +24,7 @@ from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
     BASE_MAX_HEALTH,
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
-    INITIAL_MAGIC, FIRST_PLAYER_ELIXIR, SECOND_PLAYER_HEALTH,
-    INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE,
+    INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
     create_deck_from_draft, ERROR_CARD_ID, clamp_card_power, clamp_damage_hits,
     card_trigger_ready_turns,
 )
@@ -222,33 +225,15 @@ class GameEngine2v2(GameEngine):
         all_done = all(len(self.draft_picks[i]) >= self.draft_target_count(i) for i in range(4))
         return {'success': True, 'picks': self.draft_picks[player_id], 'all_done': all_done}
 
-    def _effective_first_pressure_players(self) -> Set[int]:
-        # 先手压制：所有选择者（不分队伍）中随机一人获得先手；无人选择则无人生效。
-        pickers = [pid for pid in range(len(self.players)) if self.opening_event_picks[pid] == 7]
-        if not pickers:
-            return set()
-        return {random.choice(pickers)}
-
     def start_game(self, *, skip_pregame_validation: bool = False, mulligan: bool = True):
-        self.mulligan_enabled = bool(mulligan)
-        if self._game_start_applied:
+        if not begin_match_setup(self, skip_pregame_validation=skip_pregame_validation, mulligan=mulligan):
             return False
-        if not skip_pregame_validation:
-            valid, reason, details = self.validate_pregame_ready()
-            if not valid:
-                self._last_pregame_validation_error = {'reason': reason, 'details': details}
-                return False
-        self._game_start_applied = True
-        self._clear_turn_card_tracking()
-        self.phase = 'playing'
-        force_first = sorted(self._effective_first_pressure_players())
-        self._first_pressure_effective_players = set(force_first)
-        if force_first:
-            self.first_player = force_first[0]
+        pressure_player = roll_opening_pressure_player(self)
+        if pressure_player is not None:
+            self.first_player = pressure_player
         else:
             first_team = random.randint(0, 1)
-            first_in_team = random.choice(self.teams[first_team])
-            self.first_player = first_in_team
+            self.first_player = random.choice(self.teams[first_team])
 
         self.turn_order = self._build_turn_order(self.first_player)
         self.turn_index = 0
@@ -267,39 +252,8 @@ class GameEngine2v2(GameEngine):
         for pid in range(4):
             self._enforce_unique_cards_for_player(pid)
         self._enforce_team_unique_cards()
-        for i in range(4):
-            self._apply_opening_event(i)
-
-        for i in range(4):
-            ps = self.players[i]
-            if i == self.first_player:
-                ps.elixir = FIRST_PLAYER_ELIXIR
-                hand_size = FIRST_PLAYER_HAND_SIZE
-                if self.opening_event_picks[i] == 7:
-                    # 先手压制：所有选择者（不论是否赢得先手）第一回合多 4E、
-                    # 起手多 1 张牌；先手归属只由随机争夺决定。
-                    hand_size = FIRST_PLAYER_HAND_SIZE + 1
-                    ps.elixir = FIRST_PLAYER_ELIXIR + 4
-                # 对局开始时不触发任何抽取效果（萌芽/玉米等），
-                # 与调度补抽同口径（_draw_opening_swap_cards 绕过到手回调）。
-                self._draw_opening_swap_cards(i, hand_size)
-            else:
-                hand_size = INITIAL_HAND_SIZE
-                if self.opening_event_picks[i] == 7:
-                    # 同上：非先手选择者同样获得压制增益（+1 张、+4E）。
-                    hand_size = INITIAL_HAND_SIZE + 1
-                    ps.elixir = INITIAL_ELIXIR + 4
-                # 对局开始时不触发任何抽取效果（萌芽/玉米等），
-                # 与调度补抽同口径（_draw_opening_swap_cards 绕过到手回调）。
-                self._draw_opening_swap_cards(i, hand_size)
-
-        if self.mulligan_enabled:
-            # 新开局规则（调度）：与 1v1 相同，进入 mulligan 阶段等待全员提交。
-            self.mulligan_picks = [None] * 4
-            self.phase = 'mulligan'
-            self.log_msg("调度阶段：可将任意手牌塞入抽牌堆，洗牌后抽取等量")
-            return True
-        return self._finish_game_start()
+        deal_opening_hands(self)
+        return enter_mulligan_or_start(self)
 
     def _finish_game_start(self) -> bool:
         self._save_all_match_start_snapshots()
@@ -315,36 +269,8 @@ class GameEngine2v2(GameEngine):
         self.log_msg("血盾生效：开局血量不会低于最大生命的3/4（每回合开始时统一衰减）" + (
             f"，当前护盾值{shield_samples}" if shield_samples else ""))
         self.log_msg(f"=== 第{self.round_num}回合 ===")
-        if getattr(self, 'v2_event_hooks', None):
-            # Round 66 / 批次 BD：``on_game_start`` / ``on_match_start``（同义组）
-            # ——2v2 开局流程全部就位后触发一次。
-            self._run_v2_event_hooks(
-                'on_game_start',
-                {
-                    'source_player': self.first_player,
-                    'target_player': self.first_player,
-                    'vars': {'first_player': self.first_player, 'round': self.round_num},
-                    'current_event': 'game_start',
-                    'current_action': {
-                        'first_player': self.first_player,
-                        'round': self.round_num,
-                    },
-                },
-                None,
-            )
-        # A turn-start choice can suspend _start_player_turn().  Expose the
-        # selected action player before that suspension so nobody sees a
-        # timerless, unowned opening turn.
-        self.phase = 'action'
-        self._start_player_turn(self.first_player)
+        start_opening_turn(self)
         return True
-
-    def _apply_opening_event(self, player_id: int):
-        if self.opening_event_picks[player_id] == 7:
-            effective = getattr(self, '_first_pressure_effective_players', set())
-            if player_id not in effective:
-                return
-        return super()._apply_opening_event(player_id)
 
     def _enforce_team_unique_cards(self):
         for team in self.teams:
@@ -1728,9 +1654,9 @@ class GameEngine2v2(GameEngine):
         if self.round_num > 1 and foresight_draw_count is not None:
             resume_turn_start_draw(self, player_id, foresight_draw_count)
         settle_turn_start_status_damage(self, player_id)
-        if self.round_num > 1 and turn_skip_reason != 'ocean_action':
+        if turn_skip_reason != 'ocean_action':
             recover_turn_start_elixir(self, player_id)
-            settle_turn_start_overload(self, player_id)
+        settle_turn_start_overload(self, player_id)
         for owner_id, owner_state in enumerate(self.players):
             for eq in list(owner_state.equipment):
                 if not self._equipment_runtime_active(eq):
