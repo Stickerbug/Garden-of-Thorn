@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+import re
 import sqlite3
 from typing import Protocol, cast
 
@@ -11,18 +12,19 @@ from flask.typing import ResponseReturnValue
 
 
 Payload = dict[str, object]
+_ORDER_NUMBER = re.compile(r'[A-Za-z0-9_-]{1,128}')
 
 
 class AfdianService(Protocol):
     def bind_code_for(self, user_id: int, /) -> str: ...
     def public_plans(self) -> list[Payload]: ...
     def get_page_url(self) -> str: ...
-    def config(self) -> Mapping[str, str]: ...
     def sponsor_progress(self, user_id: int, /) -> Payload: ...
     def ledger_for_user(self, user_id: int, /) -> Iterable[Mapping[str, object]]: ...
     def reset_bind_code(self, user_id: int, /) -> str: ...
     def requery_recent(self, *, pages: int) -> Payload: ...
-    def ingest_order(self, order: Payload, /, *, via: str) -> Payload: ...
+    def webhook_route_matches(self, route_key: str, /) -> bool: ...
+    def ingest_webhook_order(self, out_trade_no: str, /) -> Payload | None: ...
 
 
 class _RenderTemplate(Protocol):
@@ -136,18 +138,24 @@ def install_afdian_api(app: Flask, *, ports: AfdianHttpPorts) -> None:
 
     @app.route('/api/afdian/webhook/<secret>', methods=['POST'])
     def api_afdian_webhook(secret: str) -> ResponseReturnValue:
-        """爱发电订单回调（webhook 本身无签名，用路径密钥防伪造）。
-        按官方要求正常返回 {"ec":200}；内部异常返回 5xx 让爱发电择机重推。"""
-        expected = ports.service().config()['webhook_secret']
-        if not expected or str(secret or '') != expected:
+        """收到无签名的通知后，向爱发电核验订单再入账。"""
+        if not ports.service().webhook_route_matches(secret):
             return ports.jsonify()({'ec': 403, 'em': 'forbidden'}), 403
         if not ports.db_available():
             return ports.jsonify()({'ec': 500, 'em': 'db unavailable'}), 500
         try:
-            payload = ports.current_request().get_json(silent=True) or {}
-            data = payload.get('data') or {}
-            if data.get('type') == 'order' and data.get('order'):
-                ports.service().ingest_order(data.get('order') or {}, via='webhook')
+            payload = ports.current_request().get_json(silent=True)
+            data = payload.get('data') if isinstance(payload, Mapping) else None
+            if isinstance(data, Mapping) and data.get('type') == 'order':
+                order = data.get('order')
+                number = order.get('out_trade_no') if isinstance(order, Mapping) else None
+                if not isinstance(number, str) or not _ORDER_NUMBER.fullmatch(number):
+                    return ports.jsonify()({'ec': 400, 'em': 'invalid order number'}), 400
+                result = ports.service().ingest_webhook_order(number)
+                if result is None:
+                    return ports.jsonify()({'ec': 503, 'em': 'order not verified'}), 503
+                if result.get('status') == 'error':
+                    return ports.jsonify()({'ec': 500, 'em': 'settlement failed'}), 500
         except sqlite3.OperationalError as exc:
             if 'locked' in str(exc).lower() or 'busy' in str(exc).lower():
                 return ports.jsonify()({'ec': 500, 'em': 'busy'}), 500

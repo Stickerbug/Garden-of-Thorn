@@ -400,32 +400,52 @@ def ingest_order(order: Dict[str, Any], *, via: str = 'webhook') -> Dict[str, An
     now = _now_iso()
     with db.get_db_connection() as conn:
         ensure_schema(conn)
+        conn.execute('BEGIN IMMEDIATE')
         tombstone = conn.execute(
             'SELECT reason FROM afdian_order_tombstones WHERE out_trade_no = ?',
             (out_trade_no,)).fetchone()
         if tombstone is not None:
             return {'status': 'ignored', 'out_trade_no': out_trade_no,
                     'detail': '???????????????'}
-        existing = conn.execute(
-            'SELECT * FROM afdian_orders WHERE out_trade_no = ?', (out_trade_no,)).fetchone()
-        if existing is None:
-            game_user_id = _user_id_for_code(conn, code)
-            conn.execute(
-                '''INSERT INTO afdian_orders (
-                    out_trade_no, afdian_user_id, user_private_id, plan_id, plan_name, month,
-                    total_amount, show_amount, remark, bind_code, game_user_id, dew_amount,
-                    status, via, order_created_at, received_at, sku_json
-                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                (out_trade_no,
-                 str(order.get('user_id') or ''), str(order.get('user_private_id') or ''),
-                 plan_id, '', month,
-                 str(order.get('total_amount') or '0.00'),
-                 str(order.get('show_amount') or '0.00'),
-                 remark, code, game_user_id, 0,
-                 'pending', via, str(order.get('created_at') or ''), now,
-                 json.dumps(skus, separators=(',', ':'), ensure_ascii=False)))
-            conn.commit()
-        elif str(existing['status']) == 'credited':
+        game_user_id = _user_id_for_code(conn, code)
+        # A previous, unsettled receipt may have come from an unsigned webhook.
+        # Refresh its order fields before settlement, preserving an established
+        # game account when the provider identity and binding code agree.
+        saved = conn.execute(
+            '''INSERT INTO afdian_orders (
+                out_trade_no, afdian_user_id, user_private_id, plan_id, month,
+                total_amount, show_amount, remark, bind_code, game_user_id,
+                status, via, order_created_at, received_at, sku_json
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(out_trade_no) DO UPDATE SET
+                   afdian_user_id=excluded.afdian_user_id,
+                   user_private_id=excluded.user_private_id,
+                   plan_id=excluded.plan_id,
+                   plan_name='',
+                   month=excluded.month,
+                   total_amount=excluded.total_amount,
+                   show_amount=excluded.show_amount,
+                   remark=excluded.remark,
+                   bind_code=excluded.bind_code,
+                   game_user_id=CASE
+                       WHEN afdian_orders.afdian_user_id=excluded.afdian_user_id
+                           AND afdian_orders.bind_code=excluded.bind_code
+                       THEN COALESCE(afdian_orders.game_user_id, excluded.game_user_id)
+                       ELSE excluded.game_user_id
+                   END,
+                   order_created_at=excluded.order_created_at,
+                   sku_json=excluded.sku_json
+               WHERE afdian_orders.status NOT IN ('credited', 'manual')''',
+            (out_trade_no,
+             str(order.get('user_id') or ''), str(order.get('user_private_id') or ''),
+             plan_id, month,
+             str(order.get('total_amount') or '0.00'),
+             str(order.get('show_amount') or '0.00'),
+             remark, code, game_user_id,
+             'pending', via, str(order.get('created_at') or ''), now,
+             json.dumps(skus, separators=(',', ':'), ensure_ascii=False))).rowcount
+        conn.commit()
+        if not saved:
             return {'status': 'duplicate', 'out_trade_no': out_trade_no, 'detail': '已入账'}
     return _settle(out_trade_no, via=via)
 
@@ -575,6 +595,29 @@ def _api_post(path: str, params: Dict[str, Any], *, timeout: float = 10.0) -> Di
         headers={'Content-Type': 'application/x-www-form-urlencoded'})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode('utf-8'))
+
+
+def webhook_route_matches(route_key: str) -> bool:
+    legacy_route = os.environ.get('GTN_AFDIAN_WEBHOOK_LEGACY_ROUTE', '').strip()
+    return any(
+        value and secrets.compare_digest(route_key.encode(), value.encode())
+        for value in (config()['webhook_secret'], legacy_route)
+    )
+
+
+def ingest_webhook_order(out_trade_no: str) -> Dict[str, Any] | None:
+    """Use the unsigned notification only to select an order at Afdian."""
+    response = _api_post('query-order', {'out_trade_no': out_trade_no}, timeout=5.0)
+    if int(response.get('ec') or 0) != 200:
+        raise RuntimeError('Afdian order verification failed')
+    orders = (response.get('data') or {}).get('list') or []
+    matches = [
+        order for order in orders
+        if isinstance(order, dict) and order.get('out_trade_no') == out_trade_no
+    ]
+    if len(matches) != 1:
+        return None
+    return ingest_order(matches[0], via='webhook')
 
 
 def requery_recent(pages: int = 2) -> Dict[str, Any]:

@@ -338,19 +338,58 @@ class AfdianWebhookRouteTests(unittest.TestCase):
         gc.collect()
         self.temp_dir.cleanup()
 
-    def test_webhook_secret_and_ingest(self):
+    def test_webhook_settles_only_the_verified_provider_order(self):
         code = afdian_service.bind_code_for(self.user['id'])
-        with mock.patch.object(afdian_service, 'requery_recent', lambda **kw: {'ok': False}):
-            afdian_service.admin_set_plan('plan_small', 1000, '¥10 档')
-        with mock.patch.dict(os.environ, {'GTN_AFDIAN_WEBHOOK_SECRET': 's3cret'}):
+        provider_order = {
+            'out_trade_no': 'AFD-WH1', 'user_id': 'provider-user', 'plan_id': 'plan_small',
+            'status': 2, 'remark': f'绑定码 {code}', 'total_amount': '10.00',
+        }
+        notification = {'out_trade_no': 'AFD-WH1', 'total_amount': '50.00', 'remark': ''}
+        path = '/api/afdian/webhook/s3cret'
+
+        def send_notice(order):
+            return self.client.post(path, json={'data': {'type': 'order', 'order': order}})
+
+        with (
+            mock.patch.dict(os.environ, {
+                'GTN_AFDIAN_WEBHOOK_SECRET': 'current-route',
+                'GTN_AFDIAN_WEBHOOK_LEGACY_ROUTE': 's3cret',
+            }),
+            mock.patch.object(afdian_service, '_api_post') as query,
+        ):
             wrong = self.client.post('/api/afdian/webhook/nope', json={})
             self.assertEqual(wrong.status_code, 403)
-            payload = {'ec': 200, 'em': 'ok', 'data': {'type': 'order', 'order': {
-                'out_trade_no': 'AFD-WH1', 'plan_id': 'plan_small', 'month': 1,
-                'status': 2, 'remark': f'绑定码 {code}', 'total_amount': '10.00'}}}
-            ok = self.client.post('/api/afdian/webhook/s3cret', json=payload)
+            self.assertEqual(self.client.post(path, json={}).get_json()['ec'], 200)
+            self.assertEqual(self.client.post('/api/afdian/webhook/current-route', json={}).get_json()['ec'], 200)
+            self.assertEqual(send_notice({'out_trade_no': 'AFD-WH1,AFD-WH2'}).status_code, 400)
+            query.assert_not_called()
+
+            query.return_value = {'ec': 200, 'data': {'list': [dict(
+                provider_order, out_trade_no='AFD-WH2',
+            )]}}
+            self.assertEqual(send_notice(notification).status_code, 503)
+            query.assert_called_once_with('query-order', {'out_trade_no': 'AFD-WH1'}, timeout=5.0)
+
+            query.return_value = {'ec': 200, 'data': {'list': [dict(provider_order, status=1)]}}
+            self.assertEqual(send_notice(notification).status_code, 200)
+            query.return_value = {'ec': 400005}
+            self.assertEqual(send_notice(notification).status_code, 500)
+            with db.get_db_connection() as conn:
+                self.assertEqual(conn.execute('SELECT COUNT(*) FROM afdian_orders').fetchone()[0], 0)
+
+            # A legacy unmatched row must use the verified amount and binding
+            # when the official order is received again.
+            with db.get_db_connection() as conn:
+                conn.execute(
+                    'INSERT INTO afdian_orders(out_trade_no, total_amount, received_at) VALUES (?,?,?)',
+                    ('AFD-WH1', '20.00', '2026-09-24T00:00:00Z'),
+                )
+                conn.commit()
+            query.return_value = {'ec': 200, 'data': {'list': [provider_order]}}
+            ok = send_notice(notification)
             self.assertEqual(ok.status_code, 200)
             self.assertEqual(ok.get_json()['ec'], 200)
+            self.assertEqual(send_notice(notification).get_json()['ec'], 200)
         self.assertEqual(db.get_user_golden_dew(self.user['id']), 0)
         self.assertEqual(afdian_service.sponsor_progress(self.user['id'])['total_fen'], 1000)
 
