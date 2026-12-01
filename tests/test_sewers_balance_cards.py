@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
@@ -144,7 +145,22 @@ class SewersBalanceCardsTests(unittest.TestCase):
         owner_before = engine.players[0].health
         teammate_before = engine.players[1].health
 
-        engine._continue_honey_control_if_needed(2)
+        opened_at = 1000.0
+        with patch("game_engine_2v2.time.time", return_value=opened_at):
+            engine._continue_honey_control_if_needed(2)
+
+        pending = engine.pending_response
+        self.assertIsNotNone(pending)
+        self.assertTrue(pending["forced_wait"])
+        self.assertEqual(pending["target_player_id"], 0)
+        self.assertEqual(pending["forced_deadline"], opened_at + 2.0)
+        self.assertEqual(engine.players[0].health, owner_before)
+        self.assertEqual(engine.players[1].health, teammate_before)
+
+        # The server invokes this resolver when the waiting window expires.
+        result = engine.resolve_forced_response()
+        self.assertTrue(result.get("success"), result)
+        self.assertIsNone(engine.pending_response)
 
         self.assertLess(engine.players[0].health, owner_before)
         self.assertEqual(engine.players[1].health, teammate_before)

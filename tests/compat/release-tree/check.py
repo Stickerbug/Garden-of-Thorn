@@ -63,6 +63,7 @@ TRACKED = frozenset({
     'tests/test_dew_conversion.py',
     'tests/test_coop_engine_seats.py',
     'tests/test_counter_window_timing.py',
+    'tests/test_sewers_balance_cards.py',
     'tests/test_play_prediction_sim_2026_09_29.py',
     'tests/test_feedback_100_rebound_exile.py',
     'tests/test_feedback_166_magic_quantum_swap.py',
