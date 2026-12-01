@@ -35,6 +35,12 @@ ATOM_TOOL_NAMES = (
 )
 RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
 RETIRED_CONTENT_PATCH_TOOLS = frozenset({
+    'tools/allcards14_i18n.py',
+    'tools/allcards14_i18n_missing.py',
+    'tools/apply_allcards_balance_14.py',
+    'tools/apply_allcards_events_14.py',
+    'tools/apply_allcards_i18n_14.py',
+    'tools/apply_missing_translations.py',
     'tools/fix_locale_card_names.py',
     'tools/mark_dlc_entertainment.py',
     'tools/normalize_dlc_card_art.py',
@@ -130,7 +136,6 @@ TRACKED = frozenset({
     'tests/test_pregame_security.py',
     'tests/test_2v2_draft_overpick.py',
     'tests/test_status_immunity_application.py',
-    'tools/apply_allcards_balance_14.py',
     'tools/export_cards_xlsx.py',
     'tools/op_long_tail_report.py',
     'tools/remove_engine_atoms.py',
