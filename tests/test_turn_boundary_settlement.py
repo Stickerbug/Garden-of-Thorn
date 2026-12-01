@@ -991,24 +991,38 @@ class TurnBoundarySettlementTests(unittest.TestCase):
         self.assertEqual(engine.phase, 'action')
 
     def test_dna_choice_pauses_and_resumes_boundary(self):
-        engine = self._prime_1v1()
-        player = engine.players[0]
-        selected = CardInstance('Basic')
-        player.hand = [selected]
-        dna_equipment = EquipmentInstance(CardInstance('Basic'), 0)
-        player.equipment = [dna_equipment]
-        engine._bio_active_equipment_targeting = lambda *_args: [(0, dna_equipment)]
-        engine._bio_dna_candidates_for_card = lambda _card: ['Basic']
+        for engine_type in (GameEngine, GameEngine2v2):
+            for foresight in (False, True):
+                with self.subTest(engine=engine_type.__name__, foresight=foresight):
+                    engine = engine_type()
+                    engine.round_num = 2
+                    player = engine.players[0]
+                    selected = CardInstance('Basic')
+                    player.hand = [selected]
+                    player.deck = [CardInstance('Bone') for _ in range(3)]
+                    player.foresight = int(foresight)
+                    dna_equipment = EquipmentInstance(CardInstance('Basic'), 0)
+                    player.equipment = [dna_equipment]
+                    engine._bio_active_equipment_targeting = lambda *_args: [(0, dna_equipment)]
+                    engine._bio_dna_candidates_for_card = lambda _card: ['Basic']
 
-        engine._start_player_turn(0)
+                    with patch.object(engine, '_enter_player_action_phase', wraps=engine._enter_player_action_phase) as enter:
+                        engine._start_player_turn(0)
+                        if foresight:
+                            self.assertEqual(engine.pending_choice['choice_type'], 'foresight_replace')
+                            self.assertTrue(engine.resolve_choice(0, {'selected_instance_ids': []})['success'])
 
-        self.assertIsNotNone(engine.pending_choice)
-        self.assertTrue(engine.pending_choice.get('bio_dna_turn_start'))
-        self.assertTrue(engine._turn_boundary_active)
-        engine.resolve_choice(0, {'target_instance_id': selected.instance_id})
-        self.assertIsNone(engine.pending_choice)
-        self.assertFalse(engine._turn_boundary_active)
-        self.assertEqual(engine.phase, 'action')
+                        self.assertTrue(engine.pending_choice.get('bio_dna_turn_start'))
+                        self.assertTrue(engine._turn_boundary_active)
+                        enter.assert_not_called()
+
+                        result = engine.resolve_choice(0, {'target_instance_id': selected.instance_id})
+                        self.assertTrue(result['success'])
+                        enter.assert_called_once_with(0)
+
+                    self.assertIsNone(engine.pending_choice)
+                    self.assertFalse(engine._turn_boundary_active)
+                    self.assertEqual(engine.phase, 'action')
 
 
 if __name__ == '__main__':

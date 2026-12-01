@@ -16,7 +16,7 @@ from gtn.rules.match_opening import (
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     CORAL_SKIP_MESSAGE, consume_coral_turn_skip, draw_turn_start_cards, prepare_turn_start,
-    prepare_turn_start_draw, resume_turn_start_draw, run_turn_start_equipment_events,
+    prepare_turn_start_draw, queue_turn_start_action_inputs, resume_turn_start_draw, run_turn_start_equipment_events,
     settle_turn_start_after_draw, settle_turn_start_equipment, settle_turn_start_healing_and_status_hook,
     settle_turn_start_resources, turn_start_draw_count,
 )
@@ -732,16 +732,22 @@ class GameEngine2v2(GameEngine):
             return
         self._skip_current_turn_after_start = False
         self._bio_turn_start_setup(player_id)
-        self._apply_turn_start_effects_2v2(player_id)
+        if self._apply_turn_start_effects_2v2(player_id):
+            self._continue_turn_start_2v2(player_id)
+
+    def _continue_turn_start_2v2(self, player_id: int, *, resumed_after_foresight: bool = False) -> None:
         # Turn-start damage can kill this player and recursively advance through
         # other dead seats. Do not let this stale start flow advance once more.
-        if self.game_over or self.current_player != player_id or ps.health <= 0:
+        if self.game_over or self.current_player != player_id or self.players[player_id].health <= 0:
             return
         if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
             return
-        if self._bio_queue_dna_turn_start(player_id, '_bio_continue_start_player_turn'):
+        dna_resume = '_bio_enter_player_action_phase' if resumed_after_foresight else '_bio_continue_start_player_turn'
+        if queue_turn_start_action_inputs(
+            self, player_id, '_bio_enter_player_action_phase', dna_resume_handler=dna_resume,
+        ):
             return
-        self._bio_continue_start_player_turn(player_id)
+        self._enter_player_action_phase(player_id)
 
     def _bio_continue_start_player_turn(self, player_id: int):
         ps = self.players[player_id]
@@ -1320,7 +1326,7 @@ class GameEngine2v2(GameEngine):
 
 
 
-    def _apply_turn_start_effects_2v2(self, player_id: int):
+    def _apply_turn_start_effects_2v2(self, player_id: int) -> bool:
         ps = prepare_turn_start(self, player_id, run_reality_hooks=False)
         self._save_turn_start_snapshot(player_id)
         self._antennae_reveal[player_id] = None
@@ -1332,7 +1338,7 @@ class GameEngine2v2(GameEngine):
         ps.custom_vars['\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54'] = 0
         early_owner_turn_start_equipment = prepare_turn_start_draw(self, player_id, ps, stop_after_turn_hook=True)
         if early_owner_turn_start_equipment is None:
-            return
+            return False
         self._defer_turn_start_death_checks = True
         skip_draw_recovery = consume_coral_turn_skip(ps)
         if skip_draw_recovery:
@@ -1353,19 +1359,14 @@ class GameEngine2v2(GameEngine):
                     'turn_skip_reason': turn_skip_reason,
                     'early_owner_turn_start_equipment': set(early_owner_turn_start_equipment),
                 }
-                return
+                return False
             draw_turn_start_cards(self, player_id, draw_count, sluggish_reduction)
             if not settle_turn_start_after_draw(self, player_id, equipment_events=True):
-                return
+                return False
         elif not skip_draw_recovery:
             if not settle_turn_start_after_draw(self, player_id, equipment_events=False):
-                return
-        if not self._settle_turn_start_2v2(player_id, early_owner_turn_start_equipment, turn_skip_reason):
-            return
-        from gtn.rules.pending_card_effects import queue_turn_start_choices
-        if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
-            return
-        self._enter_player_action_phase(player_id)
+                return False
+        return self._settle_turn_start_2v2(player_id, early_owner_turn_start_equipment, turn_skip_reason)
 
     def _resume_turn_start_2v2(self, player_id: int, foresight_result: Optional[dict] = None):
         state = getattr(self, '_pending_turn_start_2v2_state', None) or {}
@@ -1374,16 +1375,10 @@ class GameEngine2v2(GameEngine):
         turn_skip_reason = str(state.get('turn_skip_reason') or ('stunned' if state.get('turn_will_be_skipped') else ''))
         self._defer_turn_start_death_checks = True
         draw_count = int((foresight_result or {}).get('draw_count', 0) or 0)
-        if not self._settle_turn_start_2v2(
+        if self._settle_turn_start_2v2(
             player_id, early_owner_equipment, turn_skip_reason, foresight_draw_count=draw_count,
         ):
-            return
-        from gtn.rules.pending_card_effects import queue_turn_start_choices
-        if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
-            return
-        if self._bio_queue_dna_turn_start(player_id, '_bio_enter_player_action_phase'):
-            return
-        self._enter_player_action_phase(player_id)
+            self._continue_turn_start_2v2(player_id, resumed_after_foresight=True)
 
     def _settle_turn_start_2v2(
         self, player_id: int, early_owner_turn_start_equipment: Set[int], turn_skip_reason: str,

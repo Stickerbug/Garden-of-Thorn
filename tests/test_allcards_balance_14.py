@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from cards import CARD_DEFS, CardInstance
-from game_engine import GameEngine
+from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
 
@@ -30,6 +30,7 @@ PACKAGES = {
     "Ankh": "Desert Cards Addition.gtnmod",
     "Magic Pearl": "Ocean Cards Addition.gtnmod",
     "Magic Trident": "Ocean Cards Addition.gtnmod",
+    "Fan": "Void Cards DLC.gtnmod",
     "Mecha Antennae": "Factory Cards Addition.gtnmod",
     "Sugar": "Bio Cards Addition.gtnmod",
     "Blood Diamond": "Bio Cards Addition.gtnmod",
@@ -469,6 +470,34 @@ class AllCardsBalance14Tests(unittest.TestCase):
         engine.players[1].hand = []
         engine._run_ocean_auto_cards_turn_start(0)
         self.assertEqual(95, engine.players[1].health)
+
+    def test_magic_pearl_autoplays_once_when_turn_starts(self):
+        for engine_type, target_id in ((GameEngine, 1), (GameEngine2v2, 2)):
+            for fan_burn in (None, 0, 1):
+                with self.subTest(engine=engine_type.__name__, fan_burn=fan_burn):
+                    engine = self.action_engine(engine_type)
+                    engine.round_num = 1
+                    result = self.play(engine, 0, CardInstance('Magic Pearl'), self.target_choice(target_id))
+                    self.assertTrue(result.get('success'), result)
+                    target = engine.players[target_id]
+                    target.health = 100
+                    if fan_burn is not None:
+                        # Without Burn, Fan's turn-start declaration opens no window.
+                        engine.players[0].fire = fan_burn
+                        engine.players[0].equipment.append(EquipmentInstance(CardInstance('Fan'), 0))
+
+                    engine._start_player_turn(0)
+                    if fan_burn:
+                        self.assertEqual(target.health, 100)
+                        pending = engine.pending_v2_ui
+                        self.assertIsNotNone(pending)
+                        result = engine.handle_v2_ui_response(
+                            0, pending['request_id'], {'button': 'confirm', 'values': {'activate': 'no'}},
+                        )
+                        self.assertTrue(result.get('success'), result)
+
+                    self.assertIsNone(engine.pending_v2_ui)
+                    self.assertEqual(target.health, 94)
 
     def test_magic_pearl_text_and_queue_step_follow_workbook_14(self):
         import json

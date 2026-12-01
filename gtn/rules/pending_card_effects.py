@@ -496,11 +496,11 @@ def queue_turn_start_choices(engine, player_id: int, resume_handler: str) -> boo
         "resume_handler": str(resume_handler or ""),
         "entries": entries,
     }
-    result = _run_turn_start_state(engine, state)
+    result = _run_turn_start_state(engine, state, resume_if_empty=False)
     return bool(isinstance(result, dict) and result.get("needs_v2_ui"))
 
 
-def _run_turn_start_state(engine, state: dict) -> dict:
+def _run_turn_start_state(engine, state: dict, *, resume_if_empty: bool = True) -> dict:
     entries = state.get("entries") if isinstance(state.get("entries"), list) else []
     while entries:
         entry = entries.pop(0)
@@ -539,7 +539,10 @@ def _run_turn_start_state(engine, state: dict) -> dict:
             control_id=str(control.get("id") or "choice"),
             display_card_instance_id=entry.get("equipment_instance_id"),
         )
-    return _finish_resume_handler(engine, state)
+    if resume_if_empty:
+        return _finish_resume_handler(engine, state)
+    # The initial caller continues directly when no window was opened.
+    return {"success": True}
 
 
 def _resume_turn_start(engine, state: dict, purpose: str, value: Any, cancelled: bool) -> dict:

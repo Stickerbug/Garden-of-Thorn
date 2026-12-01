@@ -110,6 +110,17 @@ def settle_turn_start_healing_and_status_hook(
     return True
 
 
+def queue_turn_start_action_inputs(
+    engine: GameEngine, player_id: int, equipment_resume_handler: str, *, dna_resume_handler: str | None = None,
+) -> bool:
+    """Pause for an equipment choice or DNA before entering the action phase."""
+    from gtn.rules.pending_card_effects import queue_turn_start_choices
+
+    if queue_turn_start_choices(engine, player_id, equipment_resume_handler):
+        return True
+    return engine._bio_queue_dna_turn_start(player_id, dna_resume_handler or equipment_resume_handler)
+
+
 def turn_start_draw_count(engine: GameEngine, player_id: int, sluggish_reduction: int) -> int:
     from gtn.rules.formal_logic_runtime import consume_draw_reduction
 

@@ -102,7 +102,8 @@ from gtn.rules import stat_events
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     consume_coral_turn_skip, draw_turn_start_cards, finish_duel_turn_start,
-    prepare_turn_start, prepare_turn_start_draw, resume_turn_start_draw, run_turn_start_equipment_events,
+    prepare_turn_start, prepare_turn_start_draw, queue_turn_start_action_inputs,
+    resume_turn_start_draw, run_turn_start_equipment_events,
     settle_before_duel_action, settle_turn_start_after_draw, settle_turn_start_healing_and_status_hook,
     turn_start_draw_count,
 )
@@ -4608,10 +4609,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
             return
-        from gtn.rules.pending_card_effects import queue_turn_start_choices
-        if queue_turn_start_choices(self, player_id, '_bio_continue_start_player_turn'):
-            return
-        if self._bio_queue_dna_turn_start(player_id, '_bio_continue_start_player_turn'):
+        if queue_turn_start_action_inputs(self, player_id, '_bio_continue_start_player_turn'):
             return
         self._bio_continue_start_player_turn(player_id)
 
@@ -16470,10 +16468,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         if not settle_before_duel_action(self, player_id, ps):
             return
-        from gtn.rules.pending_card_effects import queue_turn_start_choices
-        if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
-            return
-        if self._bio_queue_dna_turn_start(player_id, '_bio_enter_player_action_phase'):
+        if queue_turn_start_action_inputs(self, player_id, '_bio_enter_player_action_phase'):
             return
         self._enter_player_action_phase(player_id)
 
