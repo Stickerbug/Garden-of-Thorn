@@ -1,7 +1,18 @@
 """An in-memory exercise of the recording use case's explicit ports."""
 from types import SimpleNamespace
 
-from gtn.application.replay_capture import ReplayCapture, ReplayLimits
+from gtn.application.replay_capture import ReplayCapture, ReplayLimits, replay_json_safe
+
+
+def test_replay_snapshot_detaches_each_occurrence_of_a_shared_subtree():
+    row = {'cards': [7]}
+    snapshot = replay_json_safe({'first': row, 'again': row})
+
+    row['cards'].append(8)
+    snapshot['first']['cards'].append(9)
+
+    assert snapshot == {'first': {'cards': [7, 9]}, 'again': {'cards': [7]}}
+    assert replay_json_safe({'legacy': {1: ('drawn',)}}) == {'legacy': {'1': ['drawn']}}
 
 
 def test_public_projection_fallback_and_expensive_delta_use_a_full_frame():

@@ -3,11 +3,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import os
 from typing import Any, Callable, Protocol
 
 
 ReplayPayload = dict[str, Any]
 _DELTA_UNCHANGED = object()
+
+_copy_replay_json_tree = None
+if os.getenv('GTN_RUST_RULES') == '1':
+    from _gtn_rules import copy_replay_json_tree as _copy_replay_json_tree
 
 
 class _ReplayEngine(Protocol):
@@ -48,6 +53,12 @@ class ReplayLimits:
 
 def replay_json_safe(value: Any) -> Any:
     try:
+        if _copy_replay_json_tree is not None:
+            kind = type(value)
+            if kind is dict or kind is list:
+                copied = _copy_replay_json_tree(value)
+                if copied is not None:
+                    return copied
         return json.loads(json.dumps(value, ensure_ascii=False, default=str))
     except Exception:
         return {'unserializable': True, 'repr': repr(value)[:500]}

@@ -12,7 +12,7 @@ def _load_native_opening_exchange():
     from _gtn_rules import ABI_VERSION, exchange_opening_cards
 
     if (
-        type(ABI_VERSION) is not int or ABI_VERSION != 5
+        type(ABI_VERSION) is not int or ABI_VERSION != 6
         or not callable(exchange_opening_cards)
     ):
         raise RuntimeError('Unsupported GTN Rust rules ABI')
