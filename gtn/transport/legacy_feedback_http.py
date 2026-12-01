@@ -5,10 +5,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 import sqlite3
-from typing import Literal, Protocol, TypedDict
+from typing import Any, Literal, Protocol, TypedDict
 
 from flask import Flask, jsonify, request
 from flask.typing import ResponseReturnValue
+
+from gtn.content.text_moderation import VALID_REPORT_OBJECT_TYPES, report_category_allowed
+from gtn.infrastructure.security import validate_str
 
 
 _UserId = int | None
@@ -106,6 +109,77 @@ class LegacyFeedbackPorts:
     normalize_message: Callable[[str], str]
     hold_replay: _HoldReplay
     update_feedback_status: Callable[[_UserId, object, object], _DbResult]
+
+
+def install_report_submit_api(
+    app: Flask,
+    *,
+    db_available: Callable[[], bool],
+    db_unavailable_response: Callable[[], ResponseReturnValue],
+    require_account_json: Callable[[], tuple[_UserId, str | None, ResponseReturnValue | None]],
+    json_error: Callable[[str, int], ResponseReturnValue],
+    target_user: Callable[[object, object], tuple[_UserId, str | None]],
+    collect_evidence: Callable[..., list[dict[str, Any]]],
+    create_report_entry: Callable[..., _DbResult],
+    record_suspicious_event: Callable[..., object],
+    client_ip: Callable[[], str],
+    admin_event: _AdminEvent,
+) -> Callable[[], ResponseReturnValue]:
+    """Register account report submission at its legacy host slot."""
+
+    @app.route('/api/report', methods=['POST'])
+    def api_report():
+        if not db_available():
+            return db_unavailable_response()
+        user_id, username, error_response = require_account_json()
+        if error_response:
+            return error_response
+        data = request.get_json(silent=True) or {}
+        try:
+            object_type = validate_str(data.get('object_type', ''), min_len=1, max_len=40, pattern=r'[A-Za-z0-9_.:\-]+', name='object_type')
+            object_id = validate_str(data.get('object_id', ''), min_len=1, max_len=120, name='object_id')
+            category = validate_str(data.get('category', ''), min_len=1, max_len=60, pattern=r'[A-Za-z0-9_.:\-]+', name='category')
+            reason_text = validate_str(data.get('reason_text', ''), max_len=300, name='reason_text', truncate=True)
+        except ValueError as exc:
+            return json_error(str(exc), 400)
+        if object_type not in VALID_REPORT_OBJECT_TYPES:
+            return json_error('举报对象类型无效', 400)
+        if not report_category_allowed(object_type, category):
+            return json_error('举报分类无效', 400)
+        target_user_id, target_username = target_user(data.get('target_user_id'), data.get('target_username', ''))
+        risk_level = 0
+        evidence = collect_evidence(object_type, object_id, reporter_user_id=user_id)
+        for item in evidence:
+            if item.get('evidence_type') != 'chat_context':
+                continue
+            message = (item.get('data') or {}).get('message') or {}
+            risk_level = max(risk_level, int(message.get('risk_level') or 0))
+            if not target_user_id and message.get('sender_user_id'):
+                target_user_id = message.get('sender_user_id')
+            if not target_username and message.get('sender_name'):
+                target_username = message.get('sender_name')
+        report, error = create_report_entry(
+            user_id,
+            object_type,
+            object_id,
+            category,
+            reason_text=reason_text,
+            target_user_id=target_user_id,
+            target_username=target_username,
+            risk_level=risk_level,
+            evidence=evidence,
+        )
+        if error:
+            record_suspicious_event('report_rejected', error, user_id=user_id, ip=client_ip(), severity='low', extra={
+                'object_type': object_type,
+                'object_id': object_id,
+                'category': category,
+            })
+            return json_error(error, 429 if '频繁' in error or '上限' in error or '重复' in error else 400)
+        admin_event('report', f"{username} reported {object_type}:{object_id} category={category}", user_id=user_id)
+        return jsonify({'success': True, 'report': report})
+
+    return api_report
 
 
 def install_legacy_feedback_api(app: Flask, *, ports: LegacyFeedbackPorts) -> None:

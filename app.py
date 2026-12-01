@@ -500,7 +500,7 @@ from gtn.transport.game_action_socket import (
 )
 from gtn.transport.keybindings_http import KeybindingsHttpPorts, install_keybindings_api
 from gtn.transport.leaderboard_http import LeaderboardHttpPorts, install_leaderboard_api
-from gtn.transport.legacy_feedback_http import LegacyFeedbackPorts, install_legacy_feedback_api
+from gtn.transport.legacy_feedback_http import LegacyFeedbackPorts, install_legacy_feedback_api, install_report_submit_api
 from gtn.transport.minigame_http import (
     MinigameApiPorts,
     install_minigame_2048_api,
@@ -11698,57 +11698,19 @@ install_changelog_api(
 )
 
 
-@app.route('/api/report', methods=['POST'])
-def api_report():
-    if not DB_AVAILABLE:
-        return db_unavailable_response()
-    user_id, username, error_response = _require_account_json()
-    if error_response:
-        return error_response
-    data = request.get_json(silent=True) or {}
-    try:
-        object_type = validate_str(data.get('object_type', ''), min_len=1, max_len=40, pattern=r'[A-Za-z0-9_.:\-]+', name='object_type')
-        object_id = validate_str(data.get('object_id', ''), min_len=1, max_len=120, name='object_id')
-        category = validate_str(data.get('category', ''), min_len=1, max_len=60, pattern=r'[A-Za-z0-9_.:\-]+', name='category')
-        reason_text = validate_str(data.get('reason_text', ''), max_len=300, name='reason_text', truncate=True)
-    except ValueError as exc:
-        return _json_error(str(exc), 400)
-    if object_type not in VALID_REPORT_OBJECT_TYPES:
-        return _json_error('举报对象类型无效', 400)
-    if not report_category_allowed(object_type, category):
-        return _json_error('举报分类无效', 400)
-    target_user_id, target_username = _report_target_user(data.get('target_user_id'), data.get('target_username', ''))
-    risk_level = 0
-    evidence = _collect_report_evidence(object_type, object_id, reporter_user_id=user_id)
-    for item in evidence:
-        if item.get('evidence_type') != 'chat_context':
-            continue
-        message = (item.get('data') or {}).get('message') or {}
-        risk_level = max(risk_level, int(message.get('risk_level') or 0))
-        if not target_user_id and message.get('sender_user_id'):
-            target_user_id = message.get('sender_user_id')
-        if not target_username and message.get('sender_name'):
-            target_username = message.get('sender_name')
-    report, error = create_report_entry(
-        user_id,
-        object_type,
-        object_id,
-        category,
-        reason_text=reason_text,
-        target_user_id=target_user_id,
-        target_username=target_username,
-        risk_level=risk_level,
-        evidence=evidence,
-    )
-    if error:
-        record_suspicious_event('report_rejected', error, user_id=user_id, ip=_client_ip(), severity='low', extra={
-            'object_type': object_type,
-            'object_id': object_id,
-            'category': category,
-        })
-        return _json_error(error, 429 if '频繁' in error or '上限' in error or '重复' in error else 400)
-    admin_event('report', f"{username} reported {object_type}:{object_id} category={category}", user_id=user_id)
-    return jsonify({'success': True, 'report': report})
+api_report = install_report_submit_api(
+    app,
+    db_available=lambda: DB_AVAILABLE,
+    db_unavailable_response=lambda: db_unavailable_response(),
+    require_account_json=lambda: _require_account_json(),
+    json_error=lambda message, status: _json_error(message, status),
+    target_user=lambda target_id, username: _report_target_user(target_id, username),
+    collect_evidence=lambda *args, **kwargs: _collect_report_evidence(*args, **kwargs),
+    create_report_entry=lambda *args, **kwargs: create_report_entry(*args, **kwargs),
+    record_suspicious_event=lambda *args, **kwargs: record_suspicious_event(*args, **kwargs),
+    client_ip=lambda: _client_ip(),
+    admin_event=lambda *args, **kwargs: admin_event(*args, **kwargs),
+)
 
 
 # Keep host dependencies late-bound so request-time configuration and patches are honored.
