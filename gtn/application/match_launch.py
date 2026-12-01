@@ -6,11 +6,15 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from gtn.rules.reality_events import REALITY_EVENTS, REALITY_EVENT_COUNT
+
 if TYPE_CHECKING:
     from .room import GameRoom
 
 _ModProfile = dict[str, Any]
 _UnlockState = dict[str, Any]
+_REALITY_BAN_DEADLINE = (-1, 'reality_ban')
+_REALITY_BAN_SECONDS = 30
 
 
 class _SeatEmitter(Protocol):
@@ -27,6 +31,18 @@ class EventSelectPorts:
     emit_game_phase: Callable[[GameRoom, str, str], None]
     send_event_state: Callable[[GameRoom, int], None]
     broadcast_lobby: Callable[[], None]
+
+
+@dataclass(frozen=True)
+class RealityBanPorts:
+    sample_candidates: Callable[[list[int], int], list[int]]
+    wall_now: Callable[[], float]
+    iso_now: Callable[[], str]
+    emit_game_phase: Callable[[GameRoom, str, str, dict[str, Any]], None]
+    record_replay_keyframe: Callable[[GameRoom, str], None]
+    record_replay_action: Callable[[GameRoom, str, int | None, dict[str, Any]], None]
+    report_error: Callable[[str], None]
+    begin_event_select: Callable[[GameRoom], None]
 
 
 @dataclass(frozen=True)
@@ -66,6 +82,77 @@ def begin_event_select(room: GameRoom, *, ports: EventSelectPorts) -> None:
         ports.emit_game_phase(room, sid, 'event_select')
         ports.send_event_state(room, pidx)
     ports.broadcast_lobby()
+
+
+def _send_reality_ban_state(room: GameRoom, ports: RealityBanPorts) -> None:
+    candidates = getattr(room, 'reality_candidates', []) or []
+    payload = {
+        'candidates': [{'id': cid, **REALITY_EVENTS.get(cid, {})} for cid in candidates],
+        'submitted': dict(getattr(room, 'reality_submitted', {}) or {}),
+        'bans': {str(seat): ban for seat, ban in (getattr(room, 'reality_bans', {}) or {}).items()},
+        'deadline': (getattr(room, 'pregame_deadlines', {}) or {}).get(_REALITY_BAN_DEADLINE),
+    }
+    for sid in room.player_sids:
+        ports.emit_game_phase(room, sid, 'reality_ban', payload)
+
+
+def begin_reality_ban(room: GameRoom, *, ports: RealityBanPorts) -> None:
+    """Open the phase under the caller's room lock."""
+    candidates = sorted(ports.sample_candidates(list(REALITY_EVENTS), REALITY_EVENT_COUNT))
+    room.reality_ban_active = True
+    room.reality_candidates = candidates
+    room.reality_bans = {}
+    room.reality_submitted = {}
+    if hasattr(room, 'pregame_deadlines'):
+        room.pregame_deadlines[_REALITY_BAN_DEADLINE] = ports.wall_now() + _REALITY_BAN_SECONDS
+    ports.record_replay_keyframe(room, 'reality_ban_start')
+    _send_reality_ban_state(room, ports)
+
+
+def complete_reality_ban(room: GameRoom, *, ports: RealityBanPorts) -> bool:
+    if not getattr(room, 'reality_ban_active', False):
+        return False
+    room.reality_ban_active = False
+    candidates = list(getattr(room, 'reality_candidates', []) or [])
+    banned = {int(ban) for ban in (getattr(room, 'reality_bans', {}) or {}).values() if ban}
+    active = [cid for cid in candidates if cid not in banned]
+    result = {'candidates': candidates, 'banned': sorted(banned), 'active': active}
+    room.reality_last_result = {**result, 'completed_at': ports.iso_now()}
+    if hasattr(room, 'pregame_deadlines'):
+        room.pregame_deadlines.pop(_REALITY_BAN_DEADLINE, None)
+    room.reality_candidates = []
+    room.reality_bans = {}
+    room.reality_submitted = {}
+    try:
+        room.engine.reality_events = {int(cid) for cid in active}
+    except Exception as exc:
+        ports.report_error(f'reality apply failed: {exc}')
+    for sid in room.player_sids:
+        ports.emit_game_phase(room, sid, 'reality_ban_complete', result)
+    ports.record_replay_action(room, 'reality_events', None, {'active': list(active)})
+    ports.begin_event_select(room)
+    return True
+
+
+def submit_reality_ban(
+    room: GameRoom, seat: int, raw_ban: Any, *, ports: RealityBanPorts,
+) -> dict[str, str] | None:
+    """Submit for a current seat in an active ban phase under the room lock."""
+    if (getattr(room, 'reality_submitted', {}) or {}).get(seat):
+        return {'message': '已提交禁用，无法再修改', 'reason': 'reality_ban_submitted'}
+    try:
+        ban = int(raw_ban) if raw_ban else 0
+    except (TypeError, ValueError):
+        ban = 0
+    if ban and ban not in (getattr(room, 'reality_candidates', []) or []):
+        return {'message': '无效的禁用事件', 'reason': 'reality_ban_invalid'}
+
+    room.reality_bans[seat] = ban or None
+    room.reality_submitted[seat] = True
+    _send_reality_ban_state(room, ports)
+    if all(room.reality_submitted.get(index) for index in range(len(room.player_sids))):
+        complete_reality_ban(room, ports=ports)
+    return None
 
 
 def start_match_pregame(room: GameRoom, shared_profile: _ModProfile | None = None, *,

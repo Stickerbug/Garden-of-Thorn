@@ -6179,80 +6179,24 @@ def send_mod_draw_state(room, targets=None):
 
 
 
-# ---------------------------------------------------------------------------
-# 操纵现实（2026-10-24）：开局随机三个全局事件，双方各可 ban 一个。
-# ---------------------------------------------------------------------------
-
-REALITY_BAN_SECONDS = 30
+_REALITY_BAN_PORTS = _match_launch.RealityBanPorts(
+    sample_candidates=lambda candidates, count: random.sample(candidates, count),
+    wall_now=lambda: time.time(),
+    iso_now=lambda: iso_now(),
+    emit_game_phase=lambda room, sid, phase, payload: emit_room_game_phase(room, sid, phase, **payload),
+    record_replay_keyframe=lambda room, label: record_room_replay_keyframe(room, label),
+    record_replay_action=lambda room, action, actor, payload: record_room_replay_action(room, action, actor, payload),
+    report_error=lambda message: admin_event('error', message),
+    begin_event_select=lambda room: _casual_room_begin_event_select(room),
+)
 
 
 def _begin_reality_ban_locked(room):
-    import random as _random
-    from gtn.rules.reality_events import REALITY_EVENTS, REALITY_EVENT_COUNT
-    candidates = sorted(_random.sample(list(REALITY_EVENTS.keys()), REALITY_EVENT_COUNT))
-    room.reality_ban_active = True
-    room.reality_candidates = candidates
-    room.reality_bans = {}
-    room.reality_submitted = {}
-    if hasattr(room, 'pregame_deadlines'):
-        room.pregame_deadlines[(-1, 'reality_ban')] = time.time() + REALITY_BAN_SECONDS
-    record_room_replay_keyframe(room, 'reality_ban_start')
-    for pidx in range(len(room.player_sids)):
-        send_reality_ban_state(room, pidx)
-
-
-def send_reality_ban_state(room, pidx=None):
-    from gtn.rules.reality_events import REALITY_EVENTS
-    candidates = list(getattr(room, 'reality_candidates', []) or [])
-    payload = {
-        'candidates': [
-            {'id': cid, **{k: v for k, v in REALITY_EVENTS.get(cid, {}).items()}}
-            for cid in candidates
-        ],
-        'submitted': dict(getattr(room, 'reality_submitted', {}) or {}),
-        'bans': {str(k): v for k, v in (getattr(room, 'reality_bans', {}) or {}).items()},
-        'deadline': (getattr(room, 'pregame_deadlines', {}) or {}).get((-1, 'reality_ban')),
-    }
-    targets = range(len(room.player_sids)) if pidx is None else [pidx]
-    for index in targets:
-        sid = room.player_sids[index]
-        emit_room_game_phase(room, sid, 'reality_ban', **payload)
+    _match_launch.begin_reality_ban(room, ports=_REALITY_BAN_PORTS)
 
 
 def _complete_reality_ban_locked(room):
-    if not getattr(room, 'reality_ban_active', False):
-        return False
-    room.reality_ban_active = False
-    candidates = list(getattr(room, 'reality_candidates', []) or [])
-    banned = set()
-    for ban in (getattr(room, 'reality_bans', {}) or {}).values():
-        if ban:
-            banned.add(int(ban))
-    active = [cid for cid in candidates if cid not in banned]
-    room.reality_last_result = {
-        'candidates': candidates,
-        'banned': sorted(banned),
-        'active': active,
-        'completed_at': iso_now(),
-    }
-    if hasattr(room, 'pregame_deadlines'):
-        room.pregame_deadlines.pop((-1, 'reality_ban'), None)
-    room.reality_candidates = []
-    room.reality_bans = {}
-    room.reality_submitted = {}
-    try:
-        room.engine.reality_events = set(int(x) for x in active)
-    except Exception as exc:
-        admin_event('error', f'reality apply failed: {exc}')
-    for sid in room.player_sids:
-        emit_room_game_phase(room, sid, 'reality_ban_complete', **{
-            'candidates': candidates,
-            'banned': sorted(banned),
-            'active': list(active),
-        })
-    record_room_replay_action(room, 'reality_events', None, {'active': list(active)})
-    _casual_room_begin_event_select(room)
-    return True
+    return _match_launch.complete_reality_ban(room, ports=_REALITY_BAN_PORTS)
 
 
 @socketio.on('reality_ban_pick')
@@ -6270,24 +6214,9 @@ def on_reality_ban_pick(data):
         pidx = room.player_index(sid)
         if pidx < 0 or not room_player_session_is_current(room, sid):
             return
-        if (getattr(room, 'reality_submitted', {}) or {}).get(pidx):
-            emit('server_error', {'message': '已提交禁用，无法再修改', 'reason': 'reality_ban_submitted'})
-            return
-        raw = (data or {}).get('ban')
-        try:
-            ban_id = int(raw) if raw else 0
-        except (TypeError, ValueError):
-            ban_id = 0
-        if ban_id and ban_id not in (getattr(room, 'reality_candidates', []) or []):
-            emit('server_error', {'message': '无效的禁用事件', 'reason': 'reality_ban_invalid'})
-            return
-        # 每人最多 ban 一个（0 = 跳过）。
-        room.reality_bans[pidx] = ban_id or None
-        room.reality_submitted[pidx] = True
-        send_reality_ban_state(room)
-        submitted = getattr(room, 'reality_submitted', {}) or {}
-        if all(bool(submitted.get(index)) for index in range(len(room.player_sids))):
-            _complete_reality_ban_locked(room)
+        error = _match_launch.submit_reality_ban(room, pidx, (data or {}).get('ban'), ports=_REALITY_BAN_PORTS)
+        if error is not None:
+            emit('server_error', error)
 
 
 # Late-bound callbacks preserve app's existing hook and monkeypatch points.
