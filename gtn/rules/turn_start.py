@@ -99,12 +99,6 @@ def run_turn_start_equipment_events(
                                        {'source_id': owner_id, 'target_id': player_id})
 
 
-def reset_equipment_uses(engine: GameEngine) -> None:
-    for owner in engine.players:
-        for equipment in getattr(owner, 'equipment', []):
-            equipment.uses_this_turn = 0
-
-
 def settle_turn_start_healing_and_status_hook(
     engine: GameEngine, player_id: int, early_equipment: set[int],
 ) -> bool:
@@ -230,15 +224,13 @@ def settle_turn_start_resources(
     _settle_turn_start_overload(engine, player_id)
 
 
-def finish_duel_turn_start(
-    engine: GameEngine, player_id: int, player: PlayerState, early_equipment: set[int],
-    *, recover_elixir: bool = True, resumed_after_choice: bool = False,
+def settle_turn_start_equipment(
+    engine: GameEngine, player_id: int, early_equipment: set[int], *, resumed_after_choice: bool,
 ) -> bool:
-    """Finish the duel turn-start pass and report whether play can continue."""
-    settle_turn_start_resources(
-        engine, player_id, recover_elixir=recover_elixir, recover_first_turn=not resumed_after_choice,
-    )
-    reset_equipment_uses(engine)
+    """Advance effective equipment, then drain newly eligible turn events."""
+    for owner in engine.players:
+        for equipment in getattr(owner, 'equipment', []):
+            equipment.uses_this_turn = 0
     for owner_id, equipment in engine._iter_equipment_targeting_player(player_id):
         if engine._equipment_turn_start_key(equipment) in early_equipment:
             continue
@@ -246,6 +238,8 @@ def finish_duel_turn_start(
         target_id = int(getattr(equipment, 'effect_target', owner_id))
         if not (0 <= target_id < len(engine.players)):
             target_id = player_id
+        # The regular path gives target events priority; resumed choices start
+        # with owner events. The boundary drain runs any remaining listeners.
         if not resumed_after_choice and engine._has_card_event(equipment.card_def, 'target_turn_start'):
             if engine._run_card_event(owner_id, equipment.card_instance, 'target_turn_start', None,
                                       {'source_id': owner_id, 'target_id': target_id}):
@@ -257,6 +251,19 @@ def finish_duel_turn_start(
     if engine.pending_choice is not None or getattr(engine, 'pending_v2_ui', None):
         return False
     engine._defer_turn_start_death_checks = False
+    return True
+
+
+def finish_duel_turn_start(
+    engine: GameEngine, player_id: int, player: PlayerState, early_equipment: set[int],
+    *, recover_elixir: bool = True, resumed_after_choice: bool = False,
+) -> bool:
+    """Finish the duel turn-start pass and report whether play can continue."""
+    settle_turn_start_resources(
+        engine, player_id, recover_elixir=recover_elixir, recover_first_turn=not resumed_after_choice,
+    )
+    if not settle_turn_start_equipment(engine, player_id, early_equipment, resumed_after_choice=resumed_after_choice):
+        return False
     if player.health <= 0:
         engine._check_yggdrasil(player_id)
         engine._check_game_over()

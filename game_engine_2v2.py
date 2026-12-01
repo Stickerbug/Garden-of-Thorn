@@ -15,9 +15,9 @@ from gtn.rules.match_opening import (
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     CORAL_SKIP_MESSAGE, consume_coral_turn_skip, draw_turn_start_cards, prepare_turn_start,
-    prepare_turn_start_draw, reset_equipment_uses, resume_turn_start_draw, run_turn_start_equipment_events,
-    settle_turn_start_after_draw, settle_turn_start_healing_and_status_hook, settle_turn_start_resources,
-    turn_start_draw_count,
+    prepare_turn_start_draw, resume_turn_start_draw, run_turn_start_equipment_events,
+    settle_turn_start_after_draw, settle_turn_start_equipment, settle_turn_start_healing_and_status_hook,
+    settle_turn_start_resources, turn_start_draw_count,
 )
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
@@ -1433,7 +1433,6 @@ class GameEngine2v2(GameEngine):
         *, foresight_draw_count: Optional[int] = None,
     ) -> bool:
         ps = self.players[player_id]
-        reset_equipment_uses(self)
         self._turn_start_skipped_player_id = player_id if turn_skip_reason else None
         try:
             run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
@@ -1446,35 +1445,10 @@ class GameEngine2v2(GameEngine):
         if self.round_num > 1 and foresight_draw_count is not None:
             resume_turn_start_draw(self, player_id, foresight_draw_count)
         settle_turn_start_resources(self, player_id, recover_elixir=turn_skip_reason != 'ocean_action')
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in list(owner_state.equipment):
-                if not self._equipment_runtime_active(eq):
-                    continue
-                if getattr(eq, 'effect_target', owner_id) != player_id:
-                    continue
-                if self._equipment_turn_start_key(eq) not in early_owner_turn_start_equipment:
-                    eq.turns_equipped += 1
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in list(owner_state.equipment):
-                if not self._equipment_runtime_active(eq):
-                    continue
-                if getattr(eq, 'effect_target', owner_id) != player_id:
-                    continue
-                if self._equipment_turn_start_key(eq) in early_owner_turn_start_equipment:
-                    continue
-                handled = False
-                if self._has_card_event(eq.card_def, 'target_turn_start'):
-                    handled = self._run_card_event(owner_id, eq.card_instance, 'target_turn_start', None,
-                                                   {'source_id': owner_id, 'target_id': player_id})
-                if self._has_card_event(eq.card_def, 'owner_turn_start'):
-                    handled = self._run_card_event(owner_id, eq.card_instance, 'owner_turn_start', None,
-                                                   {'source_id': owner_id, 'target_id': player_id}) or handled
-                if handled or eq.card_def.effects:
-                    continue
-        self._drain_turn_start_event_sources(player_id)
-        if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
+        if not settle_turn_start_equipment(
+            self, player_id, early_owner_turn_start_equipment, resumed_after_choice=foresight_draw_count is not None,
+        ):
             return False
-        self._defer_turn_start_death_checks = False
         self._finish_sealed_equipment_turn_start(player_id)
         if ps.health <= 0:
             self._check_yggdrasil(player_id)

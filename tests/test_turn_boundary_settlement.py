@@ -4,7 +4,9 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from cards import CARD_DEFS, CardDef, CardInstance
 from game_engine import EquipmentInstance, GameEngine, PlayerState
@@ -108,6 +110,50 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                     self.assertEqual((player.forced_skip_turn, player.skip_turn), (forced_skip, 1))
                     self.assertEqual(player.foresight, 1)
                     self.assertTrue(any('被魔法珊瑚影响，跳过本回合行动' in msg for msg in engine.log))
+
+    def test_turn_start_equipment_follows_duel_order(self):
+        observer_id = 'fixture:turn_start_use_observer'
+        listener_id = 'fixture:non_stacking_turn_start_listener'
+        observer = replace(CARD_DEFS['Basic'], id=observer_id, v2_events={
+            'on_any_turn_start': {'steps': [{
+                'op': 'player_var_change', 'mode': 'set', 'target': 'self', 'name': 'uses_before_reset',
+                'value': {'op': 'equipment_prop', 'equipment': 'current_equipment', 'prop': 'uses_this_turn'},
+            }]},
+        })
+        listener_messages = ['targeted equipment tick', 'owner equipment tick']
+        listener = replace(CARD_DEFS['Basic'], id=listener_id, flags=['non_stackable'], v2_events={
+            f'on_{event}_turn_start': {'steps': [{'op': 'log', 'message': message}]}
+            for event, message in zip(('target', 'owner'), listener_messages)
+        })
+        with patch.dict(CARD_DEFS, {observer_id: observer, listener_id: listener}):
+            for engine_type in (GameEngine, GameEngine2v2):
+                for foresight in (False, True):
+                    with self.subTest(engine=engine_type.__name__, foresight=foresight):
+                        engine = engine_type()
+                        engine.round_num = 2
+                        player = engine.players[0]
+                        player.foresight = int(foresight)
+                        player.hand = [CardInstance('Basic')]
+                        player.deck = [CardInstance('Bone') for _ in range(3)]
+                        observer_eq = EquipmentInstance(CardInstance(observer_id), 0)
+                        observer_eq.uses_this_turn = 3
+                        first = EquipmentInstance(CardInstance(listener_id), 0)
+                        second = EquipmentInstance(CardInstance(listener_id), 0)
+                        first.custom_vars['non_stack_equipped_order'] = 1
+                        second.custom_vars['non_stack_equipped_order'] = 2
+                        player.equipment = [observer_eq, first, second]
+
+                        engine._start_player_turn(0)
+                        if foresight:
+                            self.assertEqual(engine.pending_choice['choice_type'], 'foresight_replace')
+                            self.assertTrue(engine.resolve_choice(0, {'selected_instance_ids': []})['success'])
+
+                        expected = listener_messages[::-1] if foresight else listener_messages
+                        self.assertEqual({
+                            'uses': (player.custom_vars.get('uses_before_reset'), observer_eq.uses_this_turn),
+                            'equipped_turns': (first.turns_equipped, second.turns_equipped),
+                            'events': [msg for msg in engine.log if msg in listener_messages],
+                        }, {'uses': (3, 0), 'equipped_turns': (1, 0), 'events': expected})
 
     def test_shared_end_turn_rules_in_duel_and_team(self):
         for engine_type in (GameEngine, GameEngine2v2):
