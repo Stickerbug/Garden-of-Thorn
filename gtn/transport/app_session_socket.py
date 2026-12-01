@@ -1433,6 +1433,105 @@ def on_reconnect_decline(data):
             ai_action_lock.release()
     _PORTS.broadcast_lobby()()
 
+
+def player_accepts_game_invites(player):
+    return bool(player) and player.get('accept_game_invites', True) is not False
+
+
+def player_is_admin_inviter(player):
+    """管理员身份（大厅邀请豁免用）：账号角色 admin 或管理员标记。"""
+    if not player:
+        return False
+    if player.get('is_admin_player'):
+        return True
+    return str(player.get('role_type') or '').strip().lower() == 'admin'
+
+
+def sid_has_pending_admin_invite(target_sid):
+    """该玩家是否有管理员发来的待处理对局邀请（AFK检测豁免用）。
+
+    Callers hold ``_lock``."""
+    for inviter_sid, invited_sid in (_PORTS.invites() or {}).items():
+        if invited_sid != target_sid:
+            continue
+        if _PORTS.player_is_admin_inviter()(_PORTS.players().get(inviter_sid)):
+            return True
+    return False
+
+
+def players_share_account(one, two) -> bool:
+    """两个在线会话是否属于同一个账号（Round 110：同账号多标签页）。
+
+    注册账号比 ``user_id``；游客沿用现有约定——同一个昵称视为同一账号
+    （``_same_login_identity`` 也是这么比的）。调用方自行持锁。
+    """
+    if not isinstance(one, dict) or not isinstance(two, dict):
+        return False
+    user_a, user_b = one.get('user_id'), two.get('user_id')
+    try:
+        if user_a and user_b and int(user_a) == int(user_b):
+            return True
+    except (TypeError, ValueError):
+        pass
+    name_a = str(one.get('nickname') or '').strip().lower()
+    name_b = str(two.get('nickname') or '').strip().lower()
+    return bool(name_a) and name_a == name_b
+
+
+def resolve_invite_target_for(current_sid, inviter_sid, same_account):
+    """Allow the invited session or a sibling tab on the same account to respond."""
+    invited_sid = _PORTS.invites().get(inviter_sid)
+    if not invited_sid:
+        return None
+    if invited_sid == current_sid:
+        return current_sid
+    invited_player = _PORTS.players().get(invited_sid)
+    current_player = _PORTS.players().get(current_sid)
+    if invited_player is None or current_player is None:
+        return None
+    if not same_account(invited_player, current_player):
+        return None
+    _PORTS.invites()[inviter_sid] = current_sid
+    return current_sid
+
+
+def clear_pending_match_invites_for_sids_locked(sids):
+    participant_sids = {sid for sid in (sids or []) if sid}
+    if not participant_sids:
+        return
+    team_leaders = set(participant_sids)
+    for sid in participant_sids:
+        team = _PORTS.teams().get(sid)
+        if team and team.get('leader'):
+            team_leaders.add(team['leader'])
+    for inviter_sid, target_sid in list(_PORTS.invites().items()):
+        if inviter_sid in participant_sids or target_sid in participant_sids:
+            del _PORTS.invites()[inviter_sid]
+            _PORTS.invite_special_modes().pop(inviter_sid, None)
+    for match_key in list(_PORTS.pending_team_matches()):
+        if any(leader_sid in team_leaders for leader_sid in match_key):
+            del _PORTS.pending_team_matches()[match_key]
+
+
+def disband_team_for_sid_locked(sid):
+    """Disband after a voluntary leave or a lobby mode change."""
+    if sid not in _PORTS.teams():
+        return False
+    team = _PORTS.teams()[sid]
+    leader = team['leader']
+    members = list(team['members'])
+    pending_team_matches = _PORTS.pending_team_matches()
+    keys_to_remove = [key for key in pending_team_matches if key[0] == leader or key[1] == leader]
+    for key in keys_to_remove:
+        del pending_team_matches[key]
+    for member_sid in members:
+        if member_sid in _PORTS.teams():
+            del _PORTS.teams()[member_sid]
+        if member_sid in _PORTS.players():
+            _PORTS.socketio().emit('team_disbanded', {}, room=member_sid)
+    return True
+
+
 def on_invite(data):
     sid = _PORTS.request().sid
     data = _PORTS.socket_guard()('invite', data, require_player=True)

@@ -459,7 +459,14 @@ from gtn.transport.app_session_socket import (
     _reserve_phelren_reconnect_accept_locked as _reserve_phelren_reconnect_accept_locked,
     _wait_for_phelren_staging_handoff as _wait_for_phelren_staging_handoff,
     AppSessionSocketPorts,
+    clear_pending_match_invites_for_sids_locked,
+    disband_team_for_sid_locked,
     install_app_session_socket as _install_app_session_socket,
+    player_accepts_game_invites,
+    player_is_admin_inviter,
+    players_share_account,
+    resolve_invite_target_for as _resolve_invite_target_for,
+    sid_has_pending_admin_invite,
 )
 from gtn.transport.auth_http import (
     AuthHttpPorts,
@@ -3824,31 +3831,6 @@ def room_allows_guest_spectators(room):
     return True
 
 
-def player_accepts_game_invites(player):
-    return bool(player) and player.get('accept_game_invites', True) is not False
-
-
-def player_is_admin_inviter(player):
-    """管理员身份（大厅邀请豁免用）：账号角色 admin 或管理员标记。"""
-    if not player:
-        return False
-    if player.get('is_admin_player'):
-        return True
-    return str(player.get('role_type') or '').strip().lower() == 'admin'
-
-
-def sid_has_pending_admin_invite(target_sid):
-    """该玩家是否有管理员发来的待处理对局邀请（AFK检测豁免用）。
-
-    Callers hold ``_lock``."""
-    for inviter_sid, invited_sid in (invites or {}).items():
-        if invited_sid != target_sid:
-            continue
-        if player_is_admin_inviter(players.get(inviter_sid)):
-            return True
-    return False
-
-
 def minigame_2048_player_declines_invites(player) -> bool:
     """小游戏里的「拒绝对局邀请」偏好：**按账号存，所有小游戏共用**。
 
@@ -3899,72 +3881,14 @@ def player_is_lobby_match_available(sid):
     return True
 
 
-def players_share_account(one, two) -> bool:
-    """两个在线会话是否属于同一个账号（Round 110：同账号多标签页）。
-
-    注册账号比 ``user_id``；游客沿用现有约定——同一个昵称视为同一账号
-    （``_same_login_identity`` 也是这么比的）。调用方自行持锁。
-    """
-
-    if not isinstance(one, dict) or not isinstance(two, dict):
-        return False
-    user_a, user_b = one.get('user_id'), two.get('user_id')
-    try:
-        if user_a and user_b and int(user_a) == int(user_b):
-            return True
-    except (TypeError, ValueError):
-        pass
-    name_a = str(one.get('nickname') or '').strip().lower()
-    name_b = str(two.get('nickname') or '').strip().lower()
-    return bool(name_a) and name_a == name_b
-
-
 def resolve_invite_target_for(current_sid, inviter_sid):
-    """当前会话能不能替这个邀请接受/拒绝；能就返回"被邀请的那个 sid"。
-
-    自己就是被邀请方时原样返回；如果是**同账号的另一个标签页**（例如 2048 小游戏页），
-    也允许，并把邀请改绑到当前 sid（这样接受后建的房间属于当前会话，
-    旧标签页导航回大厅时按现有重连逻辑接上）。
-    """
-
-    sid = current_sid
-    invited_sid = invites.get(inviter_sid)
-    if not invited_sid:
-        return None
-    if invited_sid == sid:
-        return sid
-    invited_player = players.get(invited_sid)
-    current_player = players.get(sid)
-    if invited_player is None or current_player is None:
-        return None
-    if not players_share_account(invited_player, current_player):
-        return None
-    invites[inviter_sid] = sid
-    return sid
+    return _resolve_invite_target_for(current_sid, inviter_sid, players_share_account)
 
 
 def resolve_pending_invite_for_sid(inviter_sid):
     """socket 处理处的薄封装（拿 ``request.sid`` 当前会话）。"""
 
     return resolve_invite_target_for(request.sid, inviter_sid)
-
-
-def clear_pending_match_invites_for_sids_locked(sids):
-    participant_sids = {sid for sid in (sids or []) if sid}
-    if not participant_sids:
-        return
-    team_leaders = set(participant_sids)
-    for sid in participant_sids:
-        team = teams.get(sid)
-        if team and team.get('leader'):
-            team_leaders.add(team['leader'])
-    for inviter_sid, target_sid in list(invites.items()):
-        if inviter_sid in participant_sids or target_sid in participant_sids:
-            del invites[inviter_sid]
-            invite_special_modes.pop(inviter_sid, None)
-    for match_key in list(pending_team_matches):
-        if any(leader_sid in team_leaders for leader_sid in match_key):
-            del pending_team_matches[match_key]
 
 
 def is_admin_player_secret(raw):
@@ -13390,18 +13314,8 @@ def on_set_mode(data):
         players[sid]['match_type'] = match_type
         players[sid]['match_mode'] = match_mode
         refresh_player_mod_unlock_state(players[sid], force=True)
-        if (mode != '2v2' or previous_match_mode != match_mode) and sid in teams:
-            team = teams[sid]
-            leader = team['leader']
-            members = list(team['members'])
-            keys_to_remove = [k for k in pending_team_matches if k[0] == leader or k[1] == leader]
-            for k in keys_to_remove:
-                del pending_team_matches[k]
-            for member_sid in members:
-                if member_sid in teams:
-                    del teams[member_sid]
-                if member_sid in players:
-                    socketio.emit('team_disbanded', {}, room=member_sid)
+        if mode != '2v2' or previous_match_mode != match_mode:
+            disband_team_for_sid_locked(sid)
         broadcast_lobby()
         if mod_unlock_required_for_match_mode(players[sid]):
             socketio.emit('mod_unlock_required', {
@@ -13623,19 +13537,8 @@ def on_leave_team(data=None):
     if data is None:
         return
     with _lock:
-        if sid not in teams:
+        if not disband_team_for_sid_locked(sid):
             return
-        team = teams[sid]
-        leader = team['leader']
-        members = list(team['members'])
-        keys_to_remove = [k for k in pending_team_matches if k[0] == leader or k[1] == leader]
-        for k in keys_to_remove:
-            del pending_team_matches[k]
-        for member_sid in members:
-            if member_sid in teams:
-                del teams[member_sid]
-            if member_sid in players:
-                socketio.emit('team_disbanded', {}, room=member_sid)
         broadcast_lobby()
 
 
