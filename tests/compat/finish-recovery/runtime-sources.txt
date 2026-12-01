@@ -98,6 +98,7 @@ gtn/rules/direct_damage.py
 gtn/rules/draft_options.py
 gtn/rules/damage_types.py
 gtn/rules/effect_targets.py
+gtn/rules/equipment_placement.py
 gtn/rules/equipment_triggers.py
 gtn/rules/formal_logic.py
 gtn/rules/formal_logic_runtime.py

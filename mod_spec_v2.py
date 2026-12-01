@@ -191,15 +191,13 @@ _CORE_LOGIC_OPS = {
     "auto_play",
     # Round 33 / 35：下面这几个旧名字已经退役（进 REMOVED_ATOMIC_OPS，写出来
     # 是显式报错），但它们的 ``_atomic_*`` 处理器**保留**给直接调用者：
-    # ``place_as_equip``（formal_logic_runtime 直呼）、``status_add_named`` /
-    # ``add_tag`` / ``add_tag_to_zone``（tests 直呼）、``copy_card_instance``
+    # ``status_add_named`` / ``add_tag`` / ``add_tag_to_zone``（tests 直呼）、``copy_card_instance``
     # （``copy_card`` 伞的 as_instance 段转交 + 测试 spy）、
     # ``give_card_to_hand`` / ``create_copies_to_deck_top``（tests 直呼）。
     # 只有"退役 + 保留处理器"的名字才需要在这里额外登记，其余引擎原子
     # ``_CORE_LOGIC_OPS`` 已经全覆盖。
     "add_tag",
     "add_tag_to_zone",
-    "place_as_equip",
     "status_add_named",
     "copy_card_instance",
     "create_copies_to_deck_top",
@@ -284,8 +282,7 @@ _CORE_LOGIC_OPS = {
     # Round 35：装备族剩下的五个旧名（``add_equipment_armor`` /
     # ``remove_equip_protection`` / ``add_equipment_to_zone`` / ``for_each_equipment``
     # / ``destroy_equipment``）一并迁进 ``equipment_op`` 的 mode，名字进
-    # REMOVED_ATOMIC_OPS；只有 ``place_as_equip`` 的处理器因为
-    # formal_logic_runtime 直呼而保留（登记在上面）。
+    # REMOVED_ATOMIC_OPS。形式逻辑也调用共用的装备落位规则。
     # Round 42 / 批次 AF：``equip_protection``（counter_equip_protect 的旧别名）
     # 与 ``counter_equip_protect`` 一起退役——装备保护层数由
     # ``player_prop_change(mode:"add", property:"equipment_protection")`` 写。

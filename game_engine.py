@@ -91,6 +91,7 @@ from gtn.rules.match_opening import (
 )
 from gtn.rules.direct_damage import deal_direct_damage
 from gtn.rules.effect_targets import recorded_play_targets, resolve_bound_target, resolve_group_targets
+from gtn.rules.equipment_placement import place_equipment, register_equipment
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules import stat_events
 from gtn.rules.turn_end import settle_turn_end
@@ -13655,16 +13656,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return None
 
     def _selected_choice_target(self, default=-1):
-        choice = getattr(self, '_active_choice', None) or {}
-        if not isinstance(choice, dict):
-            return default
-        for key in ('target_player', 'target_player_id', 'target_id'):
-            if key in choice:
-                try:
-                    return int(choice.get(key))
-                except Exception:
-                    return default
-        return default
+        return self._choice_target_from_choice(getattr(self, '_active_choice', None), default)
 
     def _find_card_location(self, needle):
         if needle is None:
@@ -17643,58 +17635,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._end_player_turn(player_id)
         return result
 
-    def _atomic_place_as_equip(self, player_id, card, params, log, choice, context):
-        source = self.players[player_id]
-        target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
-        if target_card is None:
-            return
-        owner_expr = params.get('owner', params.get('equip_owner'))
-        owner_id = self._resolve_target(player_id, owner_expr) if owner_expr is not None else player_id
-        if owner_id < 0 or owner_id >= len(self.players):
-            owner_id = player_id
-        owner = self.players[owner_id]
-        if target_card in source.hand:
-            source.hand.remove(target_card)
-        else:
-            self._remove_card_from_current_zone(target_card)
-        if self._find_equipment_for_card(owner_id, target_card) is None:
-            target_card.durability = target_card.card_def.durability if getattr(target_card.card_def, 'durability', 0) > 0 else 3
-            eq = EquipmentInstance(target_card, owner_id)
-            if 'effect_target' in params:
-                effect_target = self._resolve_target(player_id, params.get('effect_target'))
-                if not (0 <= effect_target < len(self.players)) and isinstance(context, dict):
-                    try:
-                        effect_target = int(context.get('target_id', -1))
-                    except Exception:
-                        effect_target = -1
-                if 0 <= effect_target < len(self.players):
-                    eq.effect_target = effect_target
-            else:
-                selected_target = self._selected_choice_target(-1)
-                if not (0 <= selected_target < len(self.players)) and isinstance(context, dict):
-                    try:
-                        selected_target = int(context.get('target_id', -1))
-                    except Exception:
-                        selected_target = -1
-                if 0 <= selected_target < len(self.players):
-                    eq.effect_target = selected_target
-            owner.equipment.append(eq)
-            self._note_equipment_equipped(getattr(eq, 'owner', owner_id), eq)
-            if self._equipment_uses_non_stack_rule(eq):
-                self._ensure_non_stack_equipment_order(eq)
-            self._note_achievement_equipment_count(owner_id)
-            self._refresh_hand_limit_bonuses()
-            self._refresh_equipment_derived_player_flags(owner_id)
-            self.log_msg(log or f"{self.pn(owner_id)}装备了{target_card.name_cn}")
-            if self._card_has_flag(target_card, 'electric_web_arm_on_place'):
-                arm_target = int(getattr(eq, 'effect_target', owner_id))
-                if not (0 <= arm_target < len(self.players)):
-                    arm_target = owner_id
-                self._apply_electric_web_arm(owner_id, eq, arm_target, 2)
-        if target_card is card:
-            card._placed_as_equipment = True
-            card._placed_as_equipment_owner = owner_id
-
     def _atomic_status_add_named(self, player_id, card, params, log, choice, context):
         """Round 31 / 批次 Z：``status_add_named`` 现在用 ``mode`` 区分加/设。
 
@@ -18108,7 +18048,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return self._equipment_op_exile_payload(player_id, card, forwarded, log, choice, context)
         forwarded.pop('mode', None)
         if mode in ('', 'place', 'equip', 'self'):
-            return self._equipment_op_place_payload(player_id, card, forwarded, log, choice, context)
+            return place_equipment(self, player_id, card, forwarded, log, context)
         if mode in ('give', 'create', 'to_zone', 'zone'):
             return self._equipment_op_give_payload(player_id, card, forwarded, log, choice, context)
         if mode in ('armor', 'add_armor', 'shield'):
@@ -18126,60 +18066,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._log_mod_runtime_error(
             'equipment_op', RuntimeError(f'unsupported mode: {mode}'), player_id, card,
         )
-
-    def _equipment_op_place_payload(self, player_id, card, params, log, choice, context):
-        # Round 33 / 批次 AC：``equipment_op(mode:"place")`` 的实现体（旧
-        # ``place_as_equip``：把牌置入装备栏并跑装备步骤）。
-        source = self.players[player_id]
-        target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
-        if target_card is None:
-            return
-        owner_expr = params.get('owner', params.get('equip_owner'))
-        owner_id = self._resolve_target(player_id, owner_expr) if owner_expr is not None else player_id
-        if owner_id < 0 or owner_id >= len(self.players):
-            owner_id = player_id
-        owner = self.players[owner_id]
-        if target_card in source.hand:
-            source.hand.remove(target_card)
-        else:
-            self._remove_card_from_current_zone(target_card)
-        if self._find_equipment_for_card(owner_id, target_card) is None:
-            target_card.durability = target_card.card_def.durability if getattr(target_card.card_def, 'durability', 0) > 0 else 3
-            eq = EquipmentInstance(target_card, owner_id)
-            if 'effect_target' in params:
-                effect_target = self._resolve_target(player_id, params.get('effect_target'))
-                if not (0 <= effect_target < len(self.players)) and isinstance(context, dict):
-                    try:
-                        effect_target = int(context.get('target_id', -1))
-                    except Exception:
-                        effect_target = -1
-                if 0 <= effect_target < len(self.players):
-                    eq.effect_target = effect_target
-            else:
-                selected_target = self._selected_choice_target(-1)
-                if not (0 <= selected_target < len(self.players)) and isinstance(context, dict):
-                    try:
-                        selected_target = int(context.get('target_id', -1))
-                    except Exception:
-                        selected_target = -1
-                if 0 <= selected_target < len(self.players):
-                    eq.effect_target = selected_target
-            owner.equipment.append(eq)
-            self._note_equipment_equipped(getattr(eq, 'owner', owner_id), eq)
-            if self._equipment_uses_non_stack_rule(eq):
-                self._ensure_non_stack_equipment_order(eq)
-            self._note_achievement_equipment_count(owner_id)
-            self._refresh_hand_limit_bonuses()
-            self._refresh_equipment_derived_player_flags(owner_id)
-            self.log_msg(log or f"{self.pn(owner_id)}装备了{target_card.name_cn}")
-            if self._card_has_flag(target_card, 'electric_web_arm_on_place'):
-                arm_target = int(getattr(eq, 'effect_target', owner_id))
-                if not (0 <= arm_target < len(self.players)):
-                    arm_target = owner_id
-                self._apply_electric_web_arm(owner_id, eq, arm_target, 2)
-        if target_card is card:
-            card._placed_as_equipment = True
-            card._placed_as_equipment_owner = owner_id
 
     def _equipment_op_give_payload(self, player_id, card, params, log, choice, context):
         # Round 33 / 批次 AC：``equipment_op(mode:"give")`` 的实现体（旧
@@ -18215,13 +18101,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     eq.effect_target = effect_target
             else:
                 eq.effect_target = owner_id
-            self.players[owner_id].equipment.append(eq)
-            self._note_equipment_equipped(owner_id, eq)
-            if self._equipment_uses_non_stack_rule(eq):
-                self._ensure_non_stack_equipment_order(eq)
-            self._note_achievement_equipment_count(owner_id)
-            self._refresh_hand_limit_bonuses()
-            self._refresh_equipment_derived_player_flags(owner_id)
+            register_equipment(self, owner_id, eq)
             self._remember_created_card(new_card, context if isinstance(context, dict) else None)
             if self._step_silent(params, log):
                 continue

@@ -7,6 +7,7 @@ import uuid
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from cards import CARD_DEFS, CardInstance, _new_instance_id
+from gtn.rules.equipment_placement import place_equipment
 from gtn.rules.formal_logic import (
     FormalLogicError,
     LogicExpr,
@@ -743,12 +744,12 @@ def _run_formal_logic_actions(engine, state: dict) -> dict:
             )
             target_id = _action_player_id(state, action.get("target_id"), owner_id)
             if card is not None and _valid_player(engine, owner_id) and _valid_player(engine, target_id):
-                engine._atomic_place_as_equip(
+                place_equipment(
+                    engine,
                     owner_id,
                     card,
                     {"owner": owner_id, "effect_target": target_id},
                     "",
-                    {"target_player_id": target_id},
                     {"target_id": target_id},
                 )
             continue

@@ -817,8 +817,6 @@ HANDLER_KEPT_ACTIONS = {
                                   "tests/test_unique_card_rule.py 直呼处理器"),
     "give_card_to_hand": (18, '{"op":"move_card","mode":"give","target_zone":"hand","card":"<牌id>","amount":1,"target":"self"}',
                           "造牌入手并进 move_card(mode:\"give\")；tests/test_unique_card_rule.py 直呼处理器"),
-    "place_as_equip": (71, '{"op":"equipment_op","mode":"place","owner":"self","effect_target":"target"}',
-                       "置入装备栏并进 equipment_op(mode:\"place\")；formal_logic_runtime 直呼处理器"),
     "status_add_named": (152, '{"op":"status_op","action":"add","status":"<状态id>","amount":1,"target":"self"}',
                          "叠层状态（mode:\"set\" 即设为 N 层）并进 status_op(action:\"add\")；"
                          "tests/test_status_immunity_application.py 直呼处理器"),
@@ -1002,7 +1000,7 @@ KEPT_EXPLICIT = {
     "health_op": "Round 32 新合并体：生命族唯一实现（mode=heal|lose|set|swap|fatal）",
     "turn_mod_add": "每回合修正（kind=e_regen|m_regen|draw）",
     "global_mult": "全场倍率（kind=damage|heal|cost）",
-    "place_as_equip": "把牌作为装备加入（71 处使用，签名冻结）",
+    "equipment_op": "用 mode 选择装备落位、生成与其他装备操作",
     "add_equipment_to_zone": "从卡 id 造装备进装备区",
     "add_equipment_armor": "所有装备获得护甲（层数）",
     "seal_equipment": "尘封装备（层数）",

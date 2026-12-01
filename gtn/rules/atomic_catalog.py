@@ -11,7 +11,7 @@ ENGINE_ATOM_NAMES: tuple[str, ...] = (
     'crit_multiplier_add', 'deal_damage', 'defer_game_over', 'delayed_effect',
     'direct_damage', 'discard_choice_then_draw', 'draw', 'equipment_op',
     'equipment_prop_change', 'for_each', 'give_card_to_hand', 'health_op', 'if_else',
-    'log', 'move_card', 'multiply_next_damage', 'on_event', 'pick', 'place_as_equip',
+    'log', 'move_card', 'multiply_next_damage', 'on_event', 'pick',
     'player_prop_change', 'player_stat_change', 'player_var_change', 'random',
     'repeat', 'request', 'resource_op', 'reveal', 'shuffle', 'snapshot',
     'status_add_named', 'status_op', 'tag_op', 'turn_control',
