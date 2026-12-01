@@ -1,4 +1,4 @@
-"""Resolve card selections and move batches between their live zones."""
+"""Resolve card selections and move cards between their live zones."""
 
 from __future__ import annotations
 
@@ -6,11 +6,228 @@ import random
 from typing import TYPE_CHECKING
 
 from cards import CardInstance
-from gtn.rules.pile_placement import place_cards_in_pile
+from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from mod_runtime_v2 import V2ZoneError, normalize_zone_name
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+
+
+def _detach_for_destination(
+    engine: GameEngine, card: CardInstance, forced_owner_ids: list[int], fallback_owner_id: int,
+) -> int:
+    owner_id, _ = engine._remove_card_from_current_zone(card)
+    if forced_owner_ids:
+        return forced_owner_ids[0]
+    return fallback_owner_id if owner_id is None else owner_id
+
+
+def _move_card_to_hand(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    is_magnet = str(getattr(card, 'def_id', '') or '').lower().endswith('magnet')
+    # Round 14 / batch 2: 目的区自洽 + 位置词表校验；``target`` 现在按集合解析，
+    # 单张牌按顺序放进第一个装得下的手牌（``first: true`` 只试第一个目标）。
+    self._assert_step_zone(params, 'hand', op='move_card')
+    self._step_zone_position_or_none(params, op='move_card')
+    target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'selected_card'}), card)
+    if not target_card:
+        if is_magnet:
+            self._clear_hand_reveal_for_player(player_id)
+        return
+    target_id = -1
+    for candidate in self._step_target_ids(
+        player_id, card, params, context, op='move_card', default='self',
+    ):
+        if self.players[candidate].can_add_to_hand():
+            target_id = candidate
+            break
+    if target_id < 0:
+        overflow = str(params.get('overflow') or '').strip().lower()
+        if overflow == 'discard':
+            # ``overflow: discard`` 与 ``give_card_to_hand`` 同名同义：
+            # 手牌满时不再"什么也不做"，而是把这张牌放进弃牌堆。
+            self._move_card_to_discard(
+                player_id,
+                card,
+                {
+                    'card': params.get('card', {'ref': 'selected_card'}),
+                    'count_as_active_discard': False,
+                    'silent': True,
+                    'log': False,
+                },
+                False,
+                choice,
+                context,
+            )
+        if is_magnet:
+            self._clear_hand_reveal_for_player(player_id)
+        return
+    owner_id, zone_name = self._remove_card_from_current_zone(target_card)
+    # 反馈 #75：跨玩家把牌拿进手牌＝获得一张新实例。已拥有同名唯一牌时按
+    # “强制获得唯一牌”的既有规则处理：保留这张牌，并向牌组加入 1 张虚空。
+    unique_penalty = (
+        owner_id is not None
+        and int(owner_id) != int(target_id)
+        and self._forced_unique_copy_needs_penalty(target_id, target_card)
+    )
+    self.players[target_id].add_to_hand(target_card)
+    # Round 14 / batch 2: 写 ``log`` 模板时按 §0.3 占位符渲染（旧数据不写它，
+    # 所以战报文本不变；``move_card(zone:"hand", log:…)`` 因此也能打印）。
+    if isinstance(log, str) and log:
+        self.log_msg(self._format_step_log(
+            log,
+            target=self.pn(target_id),
+            source=self.pn(player_id),
+            card=target_card.name_cn,
+            amount=1,
+            count=1,
+        ))
+        log = None
+    if is_magnet:
+        if owner_id is not None and owner_id != target_id and zone_name == 'hand':
+            self.log_msg(log or f"{self.pn(player_id)}用磁铁从{self.pn(owner_id)}手牌中获得了{target_card.name_cn}")
+        self._clear_hand_reveal_for_player(player_id)
+    if unique_penalty:
+        try:
+            self._apply_forced_unique_copy_penalty(
+                target_id,
+                target_card,
+                message=(
+                    f"{self.pn(target_id)}已拥有唯一牌{target_card.name_cn}，"
+                    "新获得的副本被放逐，将1张虚空加入手中"
+                ),
+            )
+        except Exception:
+            pass
+
+
+def _move_card_to_deck(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    # Round 14 / batch 2: 目的区自洽 + 位置词表（top/bottom/random/random_top）+
+    # 新增 ``owner``（目的玩家，缺省仍旧按牌的当前位置归堆）。
+    self._assert_step_zone(params, 'deck', op='move_card')
+    position = self._step_zone_position(params, op='move_card')
+    target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
+    if not target_card:
+        return
+    forced_owner_ids = self._step_target_ids(
+        player_id, card, params, context, op='move_card', keys=('owner',),
+    ) if params.get('owner') is not None else []
+    owner_id = _detach_for_destination(self, target_card, forced_owner_ids, player_id)
+    place_card_in_pile(
+        self.players[owner_id].deck, target_card, position, randint=random.randint,
+    )
+    if params.get('silent') or params.get('no_log'):
+        return
+    self.log_msg(log or f"{target_card.name_cn}移入牌堆{position}")
+
+
+def _move_card_to_discard(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    # Round 14 / batch 2: 目的区自洽 + 位置词表校验（hand/discard/exile 无位置
+    # 概念，取值仍需合法）；``owner`` 是新增的目的玩家参数，旧数据不写它时
+    # 仍旧按牌的当前位置归堆。
+    #
+    # Round 29：本方法从"公开原子 move_to_discard"降为 ``move_card(zone:"discard")``
+    # 的实现体（私有名去掉 ``_atomic_`` 前缀，不再单独登记为 op）。
+    self._assert_step_zone(params, 'discard', op='move_card')
+    self._step_zone_position_or_none(params, op='move_card')
+    target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
+    if not target_card:
+        return
+    owner_before, _, _ = self._find_card_location(target_card)
+    current_iid = getattr(card, 'instance_id', None)
+    chosen_cards = (context or {}).get('chosen_cards') if isinstance(context, dict) else None
+    active_discard = (
+        target_card is not card
+        and getattr(target_card, 'instance_id', None) != current_iid
+        and isinstance(chosen_cards, list)
+        and any(getattr(chosen, 'instance_id', None) == getattr(target_card, 'instance_id', None) for chosen in chosen_cards)
+    )
+    # ``count_as_active_discard`` tri-states the ocean payoff counter:
+    # unset -> only "chosen by the player" discards count, ``false`` never
+    # counts, ``true`` always counts (cards that discard a whole zone on
+    # purpose still count as an active discard).
+    count_param = params.get('count_as_active_discard', None)
+    if count_param is None:
+        note_active_discard = active_discard
+    elif isinstance(count_param, str):
+        token = count_param.strip().lower()
+        if token in ('false', 'never', 'no', 'off'):
+            note_active_discard = False
+        elif token in ('true', 'always', 'force', 'yes', 'on'):
+            note_active_discard = True
+        else:
+            note_active_discard = active_discard
+    else:
+        note_active_discard = bool(count_param)
+    forced_owner_ids = self._step_target_ids(
+        player_id, card, params, context, op='move_card', keys=('owner',),
+    ) if params.get('owner') is not None else []
+    fallback_owner_id = owner_before if owner_before is not None else player_id
+    owner_id = _detach_for_destination(self, target_card, forced_owner_ids, fallback_owner_id)
+    self._discard_card_and_note(owner_id, target_card, note_active_discard)
+    if params.get('silent') or params.get('hide_log') or (isinstance(context, dict) and context.get('suppress_detail_logs')):
+        return
+    self.log_msg(log or f"{target_card.name_cn}移入弃牌堆")
+
+
+def _move_card_to_exile(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    """Move a card reference into the exile zone (``move_card(zone:"exile")``)."""
+    self._assert_step_zone(params, 'exile', op='move_card')
+    self._step_zone_position_or_none(params, op='move_card')
+    target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
+    if target_card is None:
+        return
+    forced_owner_ids = self._step_target_ids(
+        player_id, card, params, context, op='move_card', keys=('owner',),
+    ) if params.get('owner') is not None else []
+    owner_id = _detach_for_destination(self, target_card, forced_owner_ids, player_id)
+    self._put_card_in_exile(owner_id, target_card)
+    if params.get('silent') or params.get('hide_log') or log is False:
+        return
+    self.log_msg(log or f"{target_card.name_cn}被放逐")
+
+
+def _move_card_swap_hands_payload(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    # Round 33 / 批次 AB：``move_card(mode:"swap_hands")`` 的实现体（旧
+    # ``swap_hands``：两名玩家的手牌互换，参数与战报不变）。
+    t1 = self._resolve_target(player_id, params.get('target1', 'self'))
+    t2 = self._resolve_target(player_id, params.get('target2', 'enemy'))
+    self.players[t1].hand, self.players[t2].hand = self.players[t2].hand, self.players[t1].hand
+    self.log_msg(log or f"{self.pn(t1)}与{self.pn(t2)}交换手牌")
+
+
+def _remove_card_from_current_zone(self: GameEngine, target_card: CardInstance) -> tuple[int | None, str]:
+    owner_id, zone_name, card_obj = self._find_card_location(target_card)
+    if owner_id is None or card_obj is None:
+        return None, ''
+    ps = self.players[owner_id]
+    if zone_name == 'equipment':
+        for eq in list(ps.equipment):
+            if eq.card_instance is card_obj or eq.card_instance.instance_id == card_obj.instance_id:
+                self._cleanup_equipment_derived_effects(owner_id, eq, run_destroy_event=False)
+                ps.equipment.remove(eq)
+                self._refresh_equipment_derived_player_flags(owner_id)
+                self._refresh_hand_limit_bonuses()
+                return owner_id, zone_name
+        return owner_id, zone_name
+    zone = getattr(ps, zone_name, None)
+    if isinstance(zone, list) and card_obj in zone:
+        zone.remove(card_obj)
+    return owner_id, zone_name
 
 
 def resolve_step_card_batch(

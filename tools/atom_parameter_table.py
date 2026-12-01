@@ -13,7 +13,7 @@
 2. ``mod_spec_v2.ENGINE_ATOM_OPS`` —— 有 ``_atomic_*`` 实现的 op。
 3. ``mod_runtime_v2.run_v2_step`` / ``eval_v2_value`` / ``check_v2_condition`` ——
    运行时原生的步骤 / 值表达式 / 条件 op，以及它们各自读的参数键。
-4. ``game_engine*.py`` 的 ``_atomic_*`` 方法，以及它们调用的共享助手里的 ``params.get(...)``。
+4. 引擎的 ``_atomic_*`` 方法和相应规则模块的共享助手，提取其中的 ``params.get(...)``。
 5. ``mods/*.gtnmod`` 的根 ``mod.json`` —— 真实用例（首次出现的卡 id + 最小 JSON 片段）与使用次数。
 6. ``docs/引擎原子与数据步骤清单.md`` —— 分类与语义（本表不重新发明语义；清单里抽不到的标"需人工"）。
 
@@ -41,7 +41,7 @@ import mod_spec_v2  # noqa: E402
 
 DOC_LIST = ROOT / "docs" / "引擎原子与数据步骤清单.md"
 DEFAULT_OUT = ROOT / "docs" / "原子参数表.md"
-ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py")
+ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py", "gtn/rules/card_movement.py")
 MODS_DIR = ROOT / "mods"
 
 # Round 82 / 批次 CC：**引擎侧的参数读取点搭桥表**——``op -> [game_engine 方法名]``。
