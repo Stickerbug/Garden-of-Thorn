@@ -240,7 +240,7 @@ class GameEngine2v2(GameEngine):
                 ps = self.players[pid]
                 for zone in (ps.hand, ps.deck, ps.discard):
                     for card in list(zone):
-                        if 'team_unique' in self._effective_card_flags(card):
+                        if self._has_uniqueness_flag(card, team=True):
                             grouped.setdefault(card.def_id, []).append((pid, zone, card))
             for _def_id, entries in grouped.items():
                 if len(entries) <= 1:

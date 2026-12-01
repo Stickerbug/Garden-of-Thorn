@@ -6461,7 +6461,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 continue
             if not self._card_selectable_by_action(c):
                 continue
-            if 'unique' in self._effective_card_flags(c):
+            if self._has_uniqueness_flag(c):
                 continue
             return True
         return False
@@ -6774,7 +6774,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return False
 
     def _can_normally_acquire_card(self, player_id: int, card: Optional[CardInstance]) -> bool:
-        if card is None or 'unique' not in self._effective_card_flags(card):
+        if card is None or not self._has_uniqueness_flag(card):
             return True
         return not self._player_owns_card_def(
             player_id,
@@ -6789,7 +6789,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         *,
         source_owned: bool = False,
     ) -> bool:
-        if copied_card is None or 'unique' not in self._effective_card_flags(copied_card):
+        if copied_card is None or not self._has_uniqueness_flag(copied_card):
             return False
         return bool(
             source_owned
@@ -6925,14 +6925,14 @@ class GameEngine(reality_events.RealityEngineMixin):
             )
             seen_def_ids = set()
             for owned in active_cards:
-                if 'unique' not in self._effective_card_flags(owned):
+                if not self._has_uniqueness_flag(owned):
                     continue
                 if owned.def_id in seen_def_ids:
                     self._enforce_unique_cards_for_player(player_id, preferred_card=owned)
                 else:
                     seen_def_ids.add(owned.def_id)
             return True
-        if 'unique' not in self._effective_card_flags(preferred_card):
+        if not self._has_uniqueness_flag(preferred_card):
             return True
         if not self._player_owns_card_def(
             player_id,
@@ -8982,7 +8982,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if choice and 'target_instance_id' in choice:
             target = ps.find_hand_card(choice['target_instance_id']) or self._find_card_by_instance_id(choice['target_instance_id'])
         if target and self._card_selectable_by_action(target) and ps.can_add_to_hand():
-            if card is not None and 'mimic_special_cost' in self._effective_card_flags(card) and 'unique' in self._effective_card_flags(target):
+            if card is not None and 'mimic_special_cost' in self._effective_card_flags(card) and self._has_uniqueness_flag(target):
                 # 设计 9.22：拟态无法复制唯一牌。
                 self.log_msg(f"{self.pn(player_id)}的{card.name_cn}无法复制唯一牌{target.name_cn}")
                 return
@@ -10524,7 +10524,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             target = ps.find_hand_card(choice['target_instance_id'])
             if target:
                 # 设计 9.22：拟态无法复制带唯一 tag 的牌（不再复制后补虚空）。
-                if 'unique' in self._effective_card_flags(target):
+                if self._has_uniqueness_flag(target):
                     self.log_msg(f"{self.pn(player_id)}的{card.name_cn}无法复制唯一牌{target.name_cn}")
                     return
                 if not self._pay_mimic_special_cost(player_id, target, card):
@@ -14198,6 +14198,30 @@ class GameEngine(reality_events.RealityEngineMixin):
         if getattr(self, '_ordered_all_exile', False):
             flags.add('exile')
         return flags
+
+    _default_effective_card_flags = _effective_card_flags
+
+    def _has_uniqueness_flag(self, card: CardInstance | None, *, team: bool = False) -> bool:
+        flag = 'team_unique' if team else 'unique'
+        effective_flags = self._effective_card_flags
+        if (type(card) is CardInstance and type(effective_flags) is MethodType
+                and effective_flags.__func__ is GameEngine._default_effective_card_flags):
+            definition = card.card_def
+            if type(definition) is CardDef:
+                flags = getattr(definition, 'flags', None)
+                added = getattr(card, 'instance_flags', None)
+                modifiers = getattr(card, 'setup_modifiers', None)
+                disabled = getattr(card, 'disabled_flags', None)
+                if (type(flags) is set and type(added) is set and not added
+                        and type(modifiers) is set and not modifiers
+                        and type(disabled) is set and not disabled):
+                    # Engine overlays can add precision, stealth and exile.
+                    if not flags:
+                        return False
+                    # Legacy values keep their full normalization, even after a match.
+                    if all(type(value) is str for value in flags):
+                        return card_flags_include(flags, flag)
+        return flag in effective_flags(card)
 
     @staticmethod
     def _actual_card_elixir_cost(card: Optional[CardInstance]) -> int:
