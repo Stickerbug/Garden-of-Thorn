@@ -436,7 +436,7 @@ NEW_SOURCE = frozenset({
     BATCH49_RECONNECT_SOURCE, BATCH49_REBUILD_SOURCE,
     MATCH_RECORDS_SOURCE, 'gtn/application/solo_history.py', 'gtn/storage/replay_timeline.py',
     'gtn/application/match_eligibility.py',
-    'gtn/application/match_outcome.py',
+    'gtn/application/match_outcome.py', 'gtn/application/automatic_counter.py',
     'gtn/application/match_results.py',
     'gtn/application/match_summary.py',
     'gtn/application/admin_status.py', 'gtn/application/team_profiles.py',

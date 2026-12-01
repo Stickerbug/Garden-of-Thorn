@@ -11280,6 +11280,7 @@ def send_solo_state(sid, perspective=None, *, broadcast_spectators=True, force_f
     return True
 
 
+from gtn.application.automatic_counter import find_stand_ready_counter
 from gtn.application.pending_response_projection import (
     PendingResponseProjection,
     _response_destroy_target_equipments,
@@ -11629,40 +11630,11 @@ def _fire_stand_ready_counters_for_engine(engine, mode='1v1', room_id=None):
     if not isinstance(pending, dict) or getattr(engine, 'game_over', False):
         return False
     try:
-        if mode == '2v2':
-            for entry in list(pending.get('counter_cards') or []):
-                responder_id = int(entry.get('responder_id', -1))
-                card_def = CARD_DEFS.get(str(entry.get('def_id', '') or ''))
-                if card_def is None or 'stand_ready' not in (getattr(card_def, 'flags', set()) or set()):
-                    continue
-                responder = engine.players[responder_id] if 0 <= responder_id < len(engine.players) else None
-                if responder is None:
-                    continue
-                instance_id = int(entry.get('instance_id', -1))
-                hand_card = responder.find_hand_card(instance_id)
-                if hand_card is None or not engine._can_pay_counter_card(responder_id, hand_card):
-                    continue
-                result = engine.handle_response(responder_id, instance_id)
-                if isinstance(result, dict) and result.get('success'):
-                    return True
-                return False
-        else:
-            try:
-                responder_id = 1 - int(pending.get('player_id', 0))
-            except Exception:
-                return False
-            # _response_trigger_types_for_card 期待 dict 载荷（读 def_id 等），
-            # 此前误传 CardInstance 导致 AttributeError 被吞、自动打出从未触发。
-            played_card = pending.get('card') or {}
-            for trigger_type in _response_trigger_types_for_card(engine, played_card):
-                for counter_card in engine.get_counter_cards(responder_id, trigger_type):
-                    card_def = counter_card.card_def
-                    if 'stand_ready' not in (getattr(card_def, 'flags', set()) or set()):
-                        continue
-                    result = engine.handle_response(responder_id, counter_card.instance_id)
-                    if isinstance(result, dict) and result.get('success'):
-                        return True
-                    return False
+        selected = find_stand_ready_counter(engine, pending, mode)
+        if selected is None:
+            return False
+        result = engine.handle_response(*selected)
+        return isinstance(result, dict) and bool(result.get('success'))
     except ActionWorkBudgetExceeded:
         raise
     except Exception as exc:

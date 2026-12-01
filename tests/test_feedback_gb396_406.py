@@ -14,6 +14,8 @@ GB-400 蓄势待发（导弹）自动打出只在房间路径接线，单人对�
 
 import threading
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, call
 
 from gtn.content.story.story_content import STORY_CARDS, story_reward_card_ids
 from gtn.rules.story_engine import (
@@ -192,6 +194,50 @@ class Gb400StandReadySoloTests(unittest.TestCase):
             all(c.instance_id != missile.instance_id for c in engine.players[1].hand),
             '导弹应已自动打出',
         )
+
+    def test_one_vs_one_autofire_stops_at_first_candidate(self):
+        import app
+
+        played = app.CardInstance('Basic').to_dict()
+        cards = [app.CardInstance(card_id) for card_id in ('Basic', 'Missile', 'Missile')]
+        engine = SimpleNamespace(
+            pending_response={'player_id': 0, 'card': played},
+            get_counter_cards=Mock(return_value=cards),
+            handle_response=Mock(return_value={'success': False}),
+        )
+
+        self.assertFalse(app._fire_stand_ready_counters_for_engine(engine))
+        engine.get_counter_cards.assert_called_once_with(1, 'thorn')
+        engine.handle_response.assert_called_once_with(1, cards[1].instance_id)
+
+        engine.get_counter_cards.reset_mock()
+        self.assertEqual(app.collect_response_counter_cards(engine, 1, played), cards)
+        self.assertEqual(engine.get_counter_cards.call_args_list, [
+            call(1, 'thorn'), call(1, 'targeted'), call(1, 'any'),
+        ])
+
+    def test_two_vs_two_autofire_respects_window_order_and_payment(self):
+        import app
+
+        unpayable = app.CardInstance('Missile')
+        ready = app.CardInstance('Missile')
+        hand_lookup = Mock(side_effect=[unpayable, ready])
+        engine = SimpleNamespace(
+            players=[None, None, SimpleNamespace(find_hand_card=hand_lookup), None],
+            pending_response={
+                'counter_cards': [
+                    {'def_id': 'Missile', 'responder_id': seat, 'instance_id': card.instance_id}
+                    for seat, card in ((-1, ready), (2, unpayable), (2, ready), (2, unpayable))
+                ],
+            },
+            _can_pay_counter_card=Mock(side_effect=[False, True]),
+            handle_response=Mock(return_value={'success': False}),
+        )
+
+        self.assertFalse(app._fire_stand_ready_counters_for_engine(engine, mode='2v2'))
+        self.assertEqual(hand_lookup.call_args_list, [call(unpayable.instance_id), call(ready.instance_id)])
+        self.assertEqual(engine._can_pay_counter_card.call_args_list, [call(2, unpayable), call(2, ready)])
+        engine.handle_response.assert_called_once_with(2, ready.instance_id)
 
 
 if __name__ == '__main__':

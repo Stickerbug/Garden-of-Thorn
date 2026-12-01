@@ -1,5 +1,5 @@
 """Pending response and replay interaction payloads, without host orchestration."""
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -151,19 +151,26 @@ def _response_trigger_types_for_card(engine, played_card):
     return trigger_types
 
 
+def iter_response_counter_cards(
+    engine: 'GameEngine', responder_id: int, played_card: dict[str, Any] | None,
+) -> Iterator[CardInstance]:
+    """Read each trigger's eligible cards only when the caller reaches it."""
+    for trigger_type in _response_trigger_types_for_card(engine, played_card):
+        yield from engine.get_counter_cards(responder_id, trigger_type)
+
+
 def collect_response_counter_cards(
     engine: 'GameEngine', responder_id: int, played_card: dict[str, Any] | None,
 ) -> list[CardInstance]:
     """Collect the engine's eligible counters in trigger order, keeping the first occurrence."""
     counter_cards = []
     seen_instances = set()
-    for trigger_type in _response_trigger_types_for_card(engine, played_card):
-        for counter_card in engine.get_counter_cards(responder_id, trigger_type):
-            key = getattr(counter_card, 'instance_id', None)
-            if key in seen_instances:
-                continue
-            seen_instances.add(key)
-            counter_cards.append(counter_card)
+    for counter_card in iter_response_counter_cards(engine, responder_id, played_card):
+        key = getattr(counter_card, 'instance_id', None)
+        if key in seen_instances:
+            continue
+        seen_instances.add(key)
+        counter_cards.append(counter_card)
     return counter_cards
 
 
