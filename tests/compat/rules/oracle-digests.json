@@ -29,13 +29,6 @@
       "events": 38,
       "sha256": "59cf94a03acb3e05e7bd5c8cbb6991b78314c93f5c241a353f8322987f61f4f3"
     },
-    "urf_native": {
-      "steps": 6,
-      "rng_calls": 21,
-      "clock_reads": 0,
-      "events": 62,
-      "sha256": "11bb899d5df7432afa4e30753f1dacfb4eecc8d5d18b804be31581c92f03c3da"
-    },
     "training_dispatch": {
       "steps": 8,
       "rng_calls": 0,

@@ -10,7 +10,7 @@ from cards import ERROR_CARD_ID, CardInstance
 class SpectatorPresenceTests(unittest.TestCase):
     def test_spectator_views_strip_error_cards_without_mutating_engine_piles(self):
         zones = ('hand', 'deck', 'discard', 'exile')
-        for mode, count in (('1v1', 2), ('2v2', 4), ('urf', 2)):
+        for mode, count in (('1v1', 2), ('2v2', 4)):
             with self.subTest(mode=mode):
                 sids = [f'spec-error-{mode}-{seat}' for seat in range(count)]
                 room = app.GameRoom(778166, sids, None, mode=mode)
@@ -412,7 +412,7 @@ class SpectatorPresenceTests(unittest.TestCase):
     def test_lobby_lists_spectator_with_the_watched_mode(self):
         sid = f'spectator-list-{id(self)}'
         room_id = 900_000 + (id(self) % 10_000)
-        room = SimpleNamespace(room_id=room_id, mode='random_deck', spectators=[sid])
+        room = SimpleNamespace(room_id=room_id, mode='2v2', spectators=[sid])
         with app._lock:
             app.rooms[room_id] = room
             app.players[sid] = {
@@ -424,7 +424,7 @@ class SpectatorPresenceTests(unittest.TestCase):
         try:
             listed = next(item for item in app.get_lobby_list() if item['sid'] == sid)
             self.assertEqual(listed['status'], 'spectating')
-            self.assertEqual(listed['spectating_mode'], 'random_deck')
+            self.assertEqual(listed['spectating_mode'], '2v2')
             self.assertEqual(app.room_spectator_players(room)[0]['nickname'], 'ListSpectator')
         finally:
             with app._lock:

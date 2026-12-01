@@ -126,7 +126,8 @@ def get_user_achievement_center(
     try:
         uid = int(user_id)
     except (TypeError, ValueError):
-        return {'achievements': [], 'unlocked_count': 0, 'total_count': len(achievement_definitions())}
+        return {'achievements': [], 'unlocked_count': 0,
+                'total_count': sum(not defn.get('retired') for defn in achievement_definitions())}
     with get_db_connection() as conn:
         user = conn.execute('SELECT * FROM users WHERE id = ?', (uid,)).fetchone()
         now = utc_now()
@@ -169,9 +170,12 @@ def get_user_achievement_center(
                 row_map = {row['achievement_id']: row for row in rows}
         items = []
         for defn in achievement_definitions():
+            row = row_map.get(defn['id'])
+            if defn.get('retired') and not (row and int(row['unlocked'] or 0)):
+                continue
             payload = _achievement_public_payload()(
                 defn,
-                row_map.get(defn['id']),
+                row,
                 lang=lang,
                 progress_override=cumulative_metrics.get(str(defn.get('metric') or '')),
             )
@@ -308,7 +312,7 @@ def _unlock_achievement_conn(
     _award_achievement_reward_conn: _Live[_AwardDew], _award_achievement_title_conn: _Live[_AwardTitle],
 ) -> _Payload | None:
     defn = achievement_def_map().get(str(achievement_id or ''))
-    if not defn:
+    if not defn or defn.get('retired'):
         return None
     uid = int(user_id)
     if not _reputation_allows_achievement_conn()(conn, uid):
@@ -367,6 +371,8 @@ def _update_achievement_progress_conn(
     conn: Connection, user_id: Any, defn: _Definition, value: Any, now: str, *,
     _reputation_allows_achievement_conn: _Live[_Allowed], _unlock_achievement_conn: _Live[_Unlock],
 ) -> _Payload | None:
+    if defn.get('retired'):
+        return None
     uid = int(user_id)
     if not _reputation_allows_achievement_conn()(conn, uid):
         return None
@@ -461,10 +467,6 @@ def process_match_achievements(
                 'mode_1v1_win': 1 if mode == '1v1' and uid in winner_ids else 0,
                 'mode_2v2_played': 1 if mode == '2v2' else 0,
                 'mode_2v2_win': 1 if mode == '2v2' and uid in winner_ids else 0,
-                'mode_urf_played': 1 if mode == 'urf' else 0,
-                'mode_urf_win': 1 if mode == 'urf' and uid in winner_ids else 0,
-                'mode_random_deck_played': 1 if mode == 'random_deck' else 0,
-                'mode_random_deck_win': 1 if mode == 'random_deck' and uid in winner_ids else 0,
             }
             for defn in achievement_definitions():
                 metric = defn.get('metric')

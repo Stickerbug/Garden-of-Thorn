@@ -8,7 +8,7 @@ import pathlib
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-FILES = ("game_engine.py", "game_engine_2v2.py", "game_engine_urf.py")
+FILES = ("game_engine.py", "game_engine_2v2.py")
 
 
 def show(name):

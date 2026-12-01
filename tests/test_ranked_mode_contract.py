@@ -331,9 +331,6 @@ def test_lobby_ui_exposes_four_core_match_modes_and_keeps_special_modes_casual()
         'ranked_2v2',
     ):
         assert f'data-mode="{match_mode}"' in template
-    # 特殊模式（无限火力/随机卡组）不再占模板页签，入口在 JS 的模式表里
-    for special_mode in ('casual_urf', 'casual_random_deck'):
-        assert f"'{special_mode}'" in source
     assert "match_mode: preferredMode" in source
     assert "isRankedMatchMode(currentMode)" in source
     assert "socket.emit('set_mode', { mode: engineModeForMatchMode(newMode), match_mode: newMode })" in source

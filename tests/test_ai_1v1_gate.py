@@ -11,7 +11,7 @@ class Ai1v1TestGateTests(unittest.TestCase):
         self.client = gtn.app.test_client()
 
     def test_ai_does_not_become_a_formal_matchmaking_mode(self):
-        self.assertEqual(gtn.PVP_MODES, ('1v1', '2v2', 'urf', 'random_deck'))
+        self.assertEqual(gtn.PVP_MODES, ('1v1', '2v2'))
 
     def test_anonymous_session_never_receives_public_ai_access(self):
         with (

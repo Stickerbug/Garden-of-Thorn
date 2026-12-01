@@ -962,8 +962,8 @@ const I18N = {
         equip_info: '{0} ({1} turns)', equip_corruption: '[Corrupted]', equip_trigger_cost: '{0} Trigger: {1}E', status_poison: 'Poison', status_fire: 'Burn', status_toxic: 'Toxic', status_armor: 'Armor',
         status_triangle: 'Triangle', status_dodge: 'Dodge', status_nazar: 'Nazar', status_equip_protect: 'Equip Protect', status_invincible: 'Invincible', status_immune: 'Status Immune', status_stunned: 'Stunned',
         status_attack_blocked: 'Attack Blocked', status_attack_only: 'Attack Only', status_untargetable: 'Untargetable', status_bandage: 'Bandage', status_sponge: 'Sponge', status_shovel: 'Shovel', status_sluggish: 'Sluggish', status_overload: 'Overload', status_foresight: 'Foresight', status_fracture: 'Fracture', status_stagnation: 'Stagnation', status_blind: 'Blind', status_heal_block: 'Heal Block', status_weakness: 'Weakness', status_bleed: 'Bleed', status_fragment: 'Fragment', status_fragment_stacks: 'Fragment',
-        flag_precision: 'Precision', flag_exile: 'Exile', flag_non_stackable: 'Non-stack', flag_indestructible: 'Indestructible', flag_sprout: 'Sprout', flag_symbiosis: 'Symbiosis', flag_attract: 'Attract', flag_void: 'Void', flag_self_only: 'No target', flag_uncancellable: 'Uncancellable', flag_infinite_exclude: 'Removed from Infinite Fire', flag_rebound: 'Rebound', flag_copy: 'Copy', flag_unique: 'Unique', flag_swift: 'Swift', flag_temp_swift: 'Temporary Swift', flag_temp_heavy: 'Temporary Heavy', flag_temp_magic_heavy: 'Temporary Magic Heavy', flag_floating: 'Floating', flag_stealth: 'Stealth', flag_revealed: 'Revealed', flag_sublime: 'Sublime', flag_team_limited: 'Team Limited', flag_team_unique: 'Team Unique', flag_power: 'Power', flag_magic_swift: 'Magic Swift', flag_wide_strike: 'Wide Strike', flag_self_target: 'Self-target', flag_charge: 'Charge', flag_ocean_blinded: 'Obscured',
-    tag_precision: 'Precision', tag_exile: 'Exile', tag_non_stackable: 'Non-stack', tag_indestructible: 'Indestructible', tag_sprout: 'Sprout', tag_symbiosis: 'Symbiosis', tag_attract: 'Attract', tag_void: 'Void', tag_self_only: 'No target', tag_uncancellable: 'Uncancellable', tag_infinite_exclude: 'Removed from Infinite Fire', tag_rebound: 'Rebound', tag_copy: 'Copy', tag_unique: 'Unique', tag_swift: 'Swift', tag_heavy: 'Heavy', tag_temp_swift: 'Temporary Swift', tag_temp_heavy: 'Temporary Heavy', tag_temp_magic_heavy: 'Temporary Magic Heavy', tag_floating: 'Floating', tag_stealth: 'Stealth', tag_revealed: 'Revealed', tag_sublime: 'Sublime', tag_team_limited: 'Team Limited', tag_team_unique: 'Team Unique', tag_power: 'Power', tag_magic_swift: 'Magic Swift', tag_wide_strike: 'Wide Strike', tag_self_target: 'Self-target', tag_charge: 'Charge', tag_ocean_blinded: 'Obscured',
+        flag_precision: 'Precision', flag_exile: 'Exile', flag_non_stackable: 'Non-stack', flag_indestructible: 'Indestructible', flag_sprout: 'Sprout', flag_symbiosis: 'Symbiosis', flag_attract: 'Attract', flag_void: 'Void', flag_self_only: 'No target', flag_uncancellable: 'Uncancellable', flag_rebound: 'Rebound', flag_copy: 'Copy', flag_unique: 'Unique', flag_swift: 'Swift', flag_temp_swift: 'Temporary Swift', flag_temp_heavy: 'Temporary Heavy', flag_temp_magic_heavy: 'Temporary Magic Heavy', flag_floating: 'Floating', flag_stealth: 'Stealth', flag_revealed: 'Revealed', flag_sublime: 'Sublime', flag_team_limited: 'Team Limited', flag_team_unique: 'Team Unique', flag_power: 'Power', flag_magic_swift: 'Magic Swift', flag_wide_strike: 'Wide Strike', flag_self_target: 'Self-target', flag_charge: 'Charge', flag_ocean_blinded: 'Obscured',
+    tag_precision: 'Precision', tag_exile: 'Exile', tag_non_stackable: 'Non-stack', tag_indestructible: 'Indestructible', tag_sprout: 'Sprout', tag_symbiosis: 'Symbiosis', tag_attract: 'Attract', tag_void: 'Void', tag_self_only: 'No target', tag_uncancellable: 'Uncancellable', tag_rebound: 'Rebound', tag_copy: 'Copy', tag_unique: 'Unique', tag_swift: 'Swift', tag_heavy: 'Heavy', tag_temp_swift: 'Temporary Swift', tag_temp_heavy: 'Temporary Heavy', tag_temp_magic_heavy: 'Temporary Magic Heavy', tag_floating: 'Floating', tag_stealth: 'Stealth', tag_revealed: 'Revealed', tag_sublime: 'Sublime', tag_team_limited: 'Team Limited', tag_team_unique: 'Team Unique', tag_power: 'Power', tag_magic_swift: 'Magic Swift', tag_wide_strike: 'Wide Strike', tag_self_target: 'Self-target', tag_charge: 'Charge', tag_ocean_blinded: 'Obscured',
         gallery_title: 'Compendium', gallery_cards: 'Cards', gallery_tags: 'Tags', gallery_events: 'Opening Events', gallery_statuses: 'States', gallery_attrs: 'Attributes', gallery_search: 'Search', gallery_no_items: 'No entries.', gallery_cards_with_tag: 'Cards with this tag', gallery_card_count: '{0} cards',
         gallery_type: 'Type', gallery_cost: 'Cost', gallery_tags_label: 'Tags', gallery_description: 'Description', gallery_effect: 'Effect', gallery_trigger: 'Trigger',
         choose_convert_count: 'Choose convert count', choose_magic_card_n: 'Choose magic card #{0}', choose_source_card_n: 'Choose source card #{0}', choose_light_cards: 'Choose Attack cards to convert', choose_yggdrasil_card: 'Choose Yggdrasil card', opening_sequence_title: 'Floral Arrangement', opening_sequence_message: 'Drag cards to rearrange your draw pile. The top card is drawn first.',
@@ -1042,7 +1042,6 @@ const I18N = {
         mode_switch_confirm: 'Switching mode will leave your current team.\nContinue?',
         waiting_for_team: 'Waiting for another team...',
         all_players_draft_status: 'Draft Status',
-        urf_replace: 'Replace Card', urf_sell: 'Sell Equipment',
         mulligan_title: 'Opening Swap', mulligan_hint: 'Select any hand cards to shuffle back into your deck, then draw the same number (draw triggers do not fire).',
         mulligan_confirm: 'Swap Selected ({0})', mulligan_pass: 'Keep Hand', mulligan_waiting: 'Swap submitted. Waiting for other players...',
         mulligan_countdown: 'Auto-confirm in {0}s', mulligan_ready: 'Ready', mulligan_pending: 'Choosing...',
@@ -1101,7 +1100,7 @@ I18N.zh = { ...I18N.en,
     status_equip_protect: '装备保护', status_invincible: '无敌', status_immune: '状态免疫', status_stunned: '眩晕', status_attack_blocked: '禁攻', status_attack_only: '仅攻击',
     status_untargetable: '不可选中', status_bandage: '绷带', status_sponge: '海绵', status_shovel: '铲子',
     status_sluggish: '迟缓', status_overload: '超载', status_foresight: '预知', status_fracture: '破损', status_stagnation: '滞留', status_blind: '失明', status_heal_block: '禁疗', status_weakness: '虚弱', status_bleed: '流血', status_fragment: '碎片', status_fragment_stacks: '碎片',
-    flag_precision: '精准', flag_exile: '放逐', flag_non_stackable: '不叠加', flag_indestructible: '不可摧毁', flag_sprout: '萌芽', flag_symbiosis: '共生', flag_attract: '吸附', flag_void: '虚无', flag_self_only: '不选择目标', flag_uncancellable: '不可取消', flag_infinite_exclude: '无限火力移除', flag_rebound: '回转', flag_copy: '副本', flag_unique: '唯一', flag_swift: '迅捷', flag_temp_swift: '暂时迅捷', flag_temp_heavy: '暂时沉重', flag_temp_magic_heavy: '暂时魔力沉重', flag_floating: '漂浮', flag_stealth: '隐匿', flag_revealed: '被揭示', flag_sublime: '崇高', flag_team_limited: '队伍限定', flag_team_unique: '队伍独一', flag_power: '威力', flag_magic_swift: '魔力迅捷', flag_wide_strike: '广域打击', flag_self_target: '自刃', flag_charge: '电荷', flag_ocean_blinded: '蒙蔽',
+    flag_precision: '精准', flag_exile: '放逐', flag_non_stackable: '不叠加', flag_indestructible: '不可摧毁', flag_sprout: '萌芽', flag_symbiosis: '共生', flag_attract: '吸附', flag_void: '虚无', flag_self_only: '不选择目标', flag_uncancellable: '不可取消', flag_rebound: '回转', flag_copy: '副本', flag_unique: '唯一', flag_swift: '迅捷', flag_temp_swift: '暂时迅捷', flag_temp_heavy: '暂时沉重', flag_temp_magic_heavy: '暂时魔力沉重', flag_floating: '漂浮', flag_stealth: '隐匿', flag_revealed: '被揭示', flag_sublime: '崇高', flag_team_limited: '队伍限定', flag_team_unique: '队伍独一', flag_power: '威力', flag_magic_swift: '魔力迅捷', flag_wide_strike: '广域打击', flag_self_target: '自刃', flag_charge: '电荷', flag_ocean_blinded: '蒙蔽',
     choose_convert_count: '选择转化数量', choose_magic_card_n: '选择第 {0} 张魔法牌', choose_source_card_n: '选择第 {0} 张源牌', choose_light_cards: '选择要转化的攻击牌', choose_yggdrasil_card: '选择世界树之叶牌', opening_sequence_title: '花序编排', opening_sequence_message: '拖动卡牌调整抽牌堆顺序，最上方的牌最先抽取。',
     convert_label: '转化', convert_per_type: '每种最多 {0} 张', selected_count: '已选择 {0}/{1}', max_selection_warning: '不能超过 {0}',
     foresight_replace_title: '预知', foresight_replace_desc: '选择最多{0}张手牌丢弃，然后抽对应张牌', foresight_replace_confirm: '替换',
@@ -1145,7 +1144,7 @@ I18N.zh = { ...I18N.en,
     error_attack_blocked: '本回合无法使用攻击牌',
     error_attack_only: '本回合只能使用攻击牌',
     error_waiting_response_ui: '等待响应',
-    tag_precision: '精准', tag_exile: '放逐', tag_non_stackable: '不叠加', tag_indestructible: '不可摧毁', tag_sprout: '萌芽', tag_symbiosis: '共生', tag_attract: '吸附', tag_void: '虚无', tag_self_only: '不选择目标', tag_uncancellable: '不可取消', tag_infinite_exclude: '无限火力移除', tag_rebound: '回转', tag_copy: '副本', tag_unique: '唯一', tag_swift: '迅捷', tag_heavy: '沉重', tag_temp_swift: '暂时迅捷', tag_temp_heavy: '暂时沉重', tag_temp_magic_heavy: '暂时魔力沉重', tag_floating: '漂浮', tag_stealth: '隐匿', tag_revealed: '被揭示', tag_sublime: '崇高', tag_team_limited: '队伍限定', tag_team_unique: '队伍独一', tag_power: '威力', tag_magic_swift: '魔力迅捷', tag_wide_strike: '广域打击', tag_self_target: '自刃', tag_charge: '电荷', tag_ocean_blinded: '蒙蔽',
+    tag_precision: '精准', tag_exile: '放逐', tag_non_stackable: '不叠加', tag_indestructible: '不可摧毁', tag_sprout: '萌芽', tag_symbiosis: '共生', tag_attract: '吸附', tag_void: '虚无', tag_self_only: '不选择目标', tag_uncancellable: '不可取消', tag_rebound: '回转', tag_copy: '副本', tag_unique: '唯一', tag_swift: '迅捷', tag_heavy: '沉重', tag_temp_swift: '暂时迅捷', tag_temp_heavy: '暂时沉重', tag_temp_magic_heavy: '暂时魔力沉重', tag_floating: '漂浮', tag_stealth: '隐匿', tag_revealed: '被揭示', tag_sublime: '崇高', tag_team_limited: '队伍限定', tag_team_unique: '队伍独一', tag_power: '威力', tag_magic_swift: '魔力迅捷', tag_wide_strike: '广域打击', tag_self_target: '自刃', tag_charge: '电荷', tag_ocean_blinded: '蒙蔽',
     gallery_title: '图鉴', gallery_cards: '卡牌', gallery_tags: '标签', gallery_events: '配装倾向', gallery_statuses: '状态', gallery_attrs: '属性', gallery_search: '搜索', gallery_no_items: '暂无条目。', gallery_cards_with_tag: '拥有此标签的卡牌', gallery_card_count: '{0} 张卡牌',
     gallery_type: '类型', gallery_cost: '费用', gallery_tags_label: '标签', gallery_description: '描述', gallery_effect: '效果', gallery_trigger: '触发',
     mode_select: '模式', mode_1v1: '1v1', mode_2v2: '2v2', mode_urf: '无限火力', mode_random_deck: '随机卡组',
@@ -1164,7 +1163,6 @@ I18N.zh = { ...I18N.en,
     mode_switch_confirm: '切换模式将离开当前队伍，\n是否确认？',
     waiting_for_team: '等待另一支队伍...',
     all_players_draft_status: '选牌状态',
-    urf_replace: '替换手牌', urf_sell: '售卖装备',
     mulligan_title: '开局调度', mulligan_hint: '选择任意手牌塞回抽牌堆洗牌，再抽取等量（首次抽牌不触发「到手牌时」效果）',
     mulligan_confirm: '调度所选（{0}张）', mulligan_pass: '保持手牌', mulligan_waiting: '已提交调度，等待其他玩家……',
     mulligan_countdown: '{0}秒后自动确认', mulligan_ready: '已完成', mulligan_pending: '调度中…', blood_shield_status: '血盾{0}',
@@ -1253,7 +1251,7 @@ I18N.fr = { ...I18N.en,
     solo_deck_a: 'Votre deck', solo_deck_b: 'Deck adverse', search_cards: 'Chercher cartes', pause_edit: 'Pause édition',
     set_next_draw: 'Fixer prochaine pioche', solo_saved: 'Decks sauvegardés', solo_need_15: 'Les deux decks d’entraînement doivent contenir 0 à 50 cartes',
     edit_tags: 'Modifier tags', tag_precision: 'Précision', tag_exile: 'Exil', tag_non_stackable: 'Non-cumul',
-    tag_indestructible: 'Indestructible', tag_sprout: 'Pousse', tag_symbiosis: 'Symbiose', tag_attract: 'Attraction', tag_void: 'Vide', tag_self_only: 'Sans cible', tag_uncancellable: 'Non annulable', tag_rebound: 'Retour', tag_copy: 'Copie', tag_unique: 'Unique', tag_swift: 'Rapidité', tag_heavy: 'Lourdeur', tag_stealth: 'Furtif', tag_revealed: 'Révélé', tag_infinite_exclude: 'Retiré d’Infinite Fire',
+    tag_indestructible: 'Indestructible', tag_sprout: 'Pousse', tag_symbiosis: 'Symbiose', tag_attract: 'Attraction', tag_void: 'Vide', tag_self_only: 'Sans cible', tag_uncancellable: 'Non annulable', tag_rebound: 'Retour', tag_copy: 'Copie', tag_unique: 'Unique', tag_swift: 'Rapidité', tag_heavy: 'Lourdeur', tag_stealth: 'Furtif', tag_revealed: 'Révélé',
     fusion_layer: 'Fusion', fission_layer: 'Fission',
     app_subtitle: 'Combat de cartes multijoueur en ligne',
     nickname_placeholder: 'Saisir un pseudo',
@@ -1341,7 +1339,7 @@ I18N.ja = { ...I18N.en,
     solo_deck_a: '自分のデッキ', solo_deck_b: '相手デッキ', search_cards: 'カード検索', pause_edit: '中断して編集',
     set_next_draw: '次のドロー設定', solo_saved: '練習デッキを保存しました', solo_need_15: '練習デッキは両方とも0〜50枚にしてください',
     edit_tags: 'タグ編集', tag_precision: '精密', tag_exile: '追放', tag_non_stackable: '非重複',
-    tag_indestructible: '破壊不可', tag_sprout: '萌芽', tag_symbiosis: '共生', tag_attract: '誘引', tag_void: '虚無', tag_self_only: '対象選択なし', tag_uncancellable: 'キャンセル不可', tag_copy: '複製', tag_unique: '唯一', tag_swift: '迅捷', tag_heavy: '重化', tag_stealth: '隠密', tag_revealed: '公開', tag_infinite_exclude: 'Infinite Fireから削除', tag_rebound: '回転',
+    tag_indestructible: '破壊不可', tag_sprout: '萌芽', tag_symbiosis: '共生', tag_attract: '誘引', tag_void: '虚無', tag_self_only: '対象選択なし', tag_uncancellable: 'キャンセル不可', tag_copy: '複製', tag_unique: '唯一', tag_swift: '迅捷', tag_heavy: '重化', tag_stealth: '隠密', tag_revealed: '公開', tag_rebound: '回転',
     fusion_layer: '融合', fission_layer: '分裂',
     app_subtitle: 'オンラインカード対戦',
     nickname_placeholder: 'ニックネームを入力',
@@ -1588,10 +1586,6 @@ Object.assign(I18N.zh, {
     rules_mode_1v1_text: '两名玩家进行标准对决。双方选择配装与卡牌并完成开局处理后轮流行动；攻击通常指向对手，其他效果按卡面选择目标。先使对手阵亡的一方获胜。这是学习目标、资源、反制、装备和状态结算的主要模式。',
     rules_mode_2v2_title: '2v2',
     rules_mode_2v2_text: '四名玩家分成两队，按既定顺序轮流行动。开局各自获得血盾（初始为最大生命的floor(2/3)）：血量不会低于自己的血盾值；血盾在自己的每个回合开始时衰减（floor(2/3)→floor(1/3)→0，为0后不再变动）。卡牌可能选择敌方、自己或队友；反制牌可在非自己的回合、且响应条件满足时使用，因此也能响应队友的行动。玩家阵亡后跳过其回合，但仍可能被复活；一队全部阵亡时另一队获胜。',
-    rules_mode_urf_title: '无限火力',
-    rules_mode_urf_text: '1v1快速模式，不进行配装和选牌。双方从当前模组的加权随机牌池获得手牌，牌库不会耗尽；每回合可替换1张手牌，并可售卖1件可售装备。手牌上限为10，装备上限为3，部分会破坏模式循环的牌不会进入牌池。',
-    rules_mode_random_title: '随机卡组',
-    rules_mode_random_text: '1v1随机构筑模式，不进行配装和选牌。系统按当前模组与卡牌权重生成一套15张牌的卡组，其中包含6张攻击、4张技能、3张装备和2张反制；双方使用完全相同的这套卡组进行标准对决。',
     rules_keywords_title: '常见关键词',
     rules_keywords_text: '<b>放逐</b>使牌进入放逐区，通常不再返回牌堆。<b>精准</b>使攻击遇到闪避时仍造成一半伤害。<b>不可摧毁</b>使装备不受普通摧毁效果影响。<b>萌芽</b>在牌进入手牌时触发额外抽牌。<b>共生</b>使牌不受连续使用同名牌的费用增加。其他标签、状态和特殊效果可从卡牌说明或图鉴查看。',
     rules_examples_title: '示例',
@@ -1609,7 +1603,6 @@ Object.assign(I18N.zh, {
     tag_desc_void: '此牌在回合结束时仍留在手中，则进入放逐区。',
     tag_desc_self_only: '打出此牌时不进入目标选择，效果按卡牌自身规则结算。',
     tag_desc_uncancellable: '此牌弹出选择窗口时不能取消，玩家必须完成选择。',
-    tag_desc_infinite_exclude: '此牌不会进入无限火力的随机牌库。',
     tag_desc_copy: '此牌进入手中时，将对应层数张带有放逐的复制加入手中。',
     tag_desc_unique: '如果有同名牌，则将其放逐，将一张虚空加入手中。',
     tag_desc_swift: '此牌的E花费减少X，最低为0E。',
@@ -1641,10 +1634,6 @@ Object.assign(I18N.en, {
     rules_mode_1v1_text: 'A standard duel between two players. After loadouts, drafting, and setup, players alternate turns. Attacks usually target the opponent, while other cards follow their target text. The first player to defeat the opponent wins.',
     rules_mode_2v2_title: '2v2',
     rules_mode_2v2_text: 'Four players form two teams and act in a fixed order. Each player starts with a blood shield (initially floor(2/3) of their max health): health cannot drop below their own shield value, and it decays at the start of each of their own turns (2/3 → 1/3 → 0 of max health, then stays at 0). Cards may target enemies, yourself, or allies. A Guard may be used outside its holder’s own turn when its response condition is met, including during an ally’s action. Defeated players skip turns but may be revived. A team loses when all its players are defeated.',
-    rules_mode_urf_title: 'Infinite Fire',
-    rules_mode_urf_text: 'A fast 1v1 mode without loadouts or drafting. Both players draw from an endless weighted pool built from the selected mods. Once per turn, replace one hand card and sell one eligible equipment. Hand limit is 10, equipment limit is 3, and cards that break the mode loop are excluded.',
-    rules_mode_random_title: 'Random Deck',
-    rules_mode_random_text: 'A 1v1 mode without loadouts or drafting. The game creates one weighted 15-card deck from the selected mods: 6 Thorn, 4 Bloom, 3 Root, and 2 Guard cards. Both players use the exact same deck under standard battle rules.',
     rules_keywords_title: 'Common Keywords',
     rules_keywords_text: '<b>Exile</b> means the card goes to exile after being played or resolved instead of the discard pile. <b>Precision</b> means if the attack is dodged, it deals half damage instead of failing completely. <b>Indestructible</b> means equipment cannot be destroyed by destroy effects. <b>Sprout</b> draws extra cards when drawn. <b>Symbiosis</b> ignores same-name card cost penalties. Some modes or mods may add more keywords; the card text is authoritative.',
     rules_examples_title: 'Examples',
@@ -1678,7 +1667,6 @@ Object.assign(I18N.en, {
     tag_desc_void: 'End-turn keyword. If this card remains in hand at end of turn, it is exiled.',
     tag_desc_self_only: 'Targeting keyword. This card does not open a target picker when played; its effect resolves by its own rules.',
     tag_desc_uncancellable: 'Choice keyword. Selection windows from this card do not show a cancel button; the player must complete the choice. This prevents checking hidden information for 0 cost and canceling, such as with Magnet.',
-    tag_desc_infinite_exclude: 'Mode keyword. This card is excluded from Infinite Fire random pools because it conflicts with that mode.',
     tag_desc_copy: 'Draw keyword. When this card enters your hand, add N exile copies to your hand.',
     tag_desc_unique: 'A player can have only one copy of a Unique card with the same name across their hand, deck, discard pile, and equipment. Owned cards are removed from later draft choices. Mimic cannot copy Unique cards; any extra copy produced by other effects is exiled and adds 1 Void to your hand.',
     tag_desc_swift: 'Cost keyword. This card\'s E cost is reduced by X (minimum 0E).',
@@ -1710,10 +1698,6 @@ Object.assign(I18N.fr, {
     rules_mode_1v1_text: 'Duel standard entre deux joueurs. Après la préparation et le draft, les joueurs agissent à tour de rôle. Le premier à vaincre son adversaire gagne.',
     rules_mode_2v2_title: '2v2',
     rules_mode_2v2_text: 'Quatre joueurs forment deux équipes et jouent dans un ordre fixe. Chaque joueur commence avec un bouclier de sang (initialement floor(2/3) de sa vie maximale) : la vie ne peut pas descendre sous son propre bouclier, qui décroît au début de chacun de ses tours (2/3 → 1/3 → 0 de la vie max, puis reste à 0). Les cartes peuvent viser ennemis, soi-même ou alliés selon leur texte. Un contre peut être utilisé hors de votre propre tour si sa condition est remplie, y compris pendant l’action d’un allié. Un joueur vaincu saute ses tours mais peut être ressuscité. Une équipe perd lorsque tous ses joueurs sont vaincus.',
-    rules_mode_urf_title: 'Feu infini',
-    rules_mode_urf_text: 'Mode 1v1 rapide sans préparation ni draft. Les cartes viennent d’une réserve aléatoire pondérée et inépuisable créée avec les mods sélectionnés. Une fois par tour, vous pouvez remplacer une carte et vendre un équipement valide. La main est limitée à 10 cartes et les équipements à 3.',
-    rules_mode_random_title: 'Deck aléatoire',
-    rules_mode_random_text: 'Mode 1v1 sans préparation ni draft. Le jeu crée un deck pondéré de 15 cartes : 6 Thorn, 4 Bloom, 3 Root et 2 Guard. Les deux joueurs utilisent exactement le même deck.',
     rules_keywords_title: 'Mots-clés courants',
     rules_keywords_text: '<b>Exil</b> signifie que la carte va dans l’exil après avoir été jouée ou résolue. <b>Précision</b> signifie qu’une attaque esquivée inflige la moitié des dégâts. <b>Indestructible</b> signifie qu’un équipement ne peut pas être détruit par les effets de destruction. <b>Germination</b> pioche des cartes supplémentaires quand la carte est piochée. <b>Symbiose</b> ignore les pénalités de coût des cartes de même nom. Le texte de la carte fait foi.',
     rules_examples_title: 'Exemples',
@@ -1764,10 +1748,6 @@ Object.assign(I18N.ja, {
     rules_mode_1v1_text: '2人で行う標準対局です。配装、カード選択、準備の後に交互に行動し、先に相手を倒した側が勝利します。',
     rules_mode_2v2_title: '2v2',
     rules_mode_2v2_text: '4人が2チームに分かれ、決められた順番で行動します。開始時、各プレイヤーにブラッドシールド（初期値は最大体力の切り捨て(2/3)）が付与されます。体力は自分のシールド値を下回らず、シールドは自分の各ターン開始時に減少します（2/3→1/3→0、以降は変動なし）。カード本文に従って敵、自分、味方を対象にできます。反制カードは自分以外の手番に条件を満たせば、味方の行動中でも使用できます。倒れたプレイヤーの手番は飛ばされますが、復活することがあります。チーム全員が倒れると敗北です。',
-    rules_mode_urf_title: '無限火力',
-    rules_mode_urf_text: '配装とカード選択を行わない高速1v1です。選択中のModから作られた、重み付きで枯渇しないランダムカードプールを使います。各ターンに手札1枚を交換し、売却可能な装備1個を売れます。手札上限は10、装備上限は3です。',
-    rules_mode_random_title: 'ランダムデッキ',
-    rules_mode_random_text: '配装とカード選択を行わない1v1です。選択中のModから、Thorn 6枚、Bloom 4枚、Root 3枚、Guard 2枚の計15枚を生成し、両プレイヤーが同じデッキを使います。',
     rules_keywords_title: '主なキーワード',
     rules_keywords_text: '<b>追放</b>は、プレイまたは解決後に捨て札ではなく追放領域へ行くことを示します。<b>精密</b>は、回避されたときに半分のダメージを与えることを示します。<b>破壊不可</b>は破壊効果で装備が破壊されないことを示します。<b>萌芽</b>は引いたときに追加ドローします。<b>共生</b>は同名カードの費用ペナルティを受けません。最終的な効果はカード本文を優先します。',
     rules_examples_title: '例',
@@ -1808,7 +1788,6 @@ Object.assign(I18N.fr, {
     tag_desc_void: 'Mot-clé de fin de tour. Si cette carte reste en main à la fin du tour, elle est exilée.',
     tag_desc_self_only: 'Mot-clé de ciblage. Cette carte n’ouvre pas de sélection de cible et résout son effet selon ses propres règles.',
     tag_desc_uncancellable: 'Mot-clé de choix. Les fenêtres de choix de cette carte n’affichent pas de bouton Annuler ; le joueur doit terminer le choix. Cela évite de consulter une information cachée gratuitement puis d’annuler, par exemple avec Aimant.',
-    tag_desc_infinite_exclude: 'Mot-clé de mode. Cette carte est exclue de la réserve aléatoire d’Infinite Fire car elle entre en conflit avec ce mode.',
     tag_desc_copy: 'Mot-clé de pioche. Quand cette carte entre en main, ajoute N copies exilées.',
     tag_desc_unique: 'Un joueur ne peut avoir qu’un exemplaire d’une carte Unique du même nom entre sa main, sa pioche, sa défausse et ses équipements. Les cartes possédées disparaissent des choix suivants. Le Mimétisme ne peut pas copier les cartes Uniques ; tout exemplaire supplémentaire créé par un autre effet est exilé et ajoute 1 Vide à votre main.',
     tag_desc_swift: 'Mot-clé de coût. Le coût E de cette carte est réduit de X (minimum 0E).',
@@ -1827,7 +1806,6 @@ Object.assign(I18N.fr, {
     flag_power: 'Puissance', tag_power: 'Puissance',
     flag_self_only: 'Sans cible', tag_self_only: 'Sans cible',
     flag_uncancellable: 'Non annulable', tag_uncancellable: 'Non annulable',
-    flag_infinite_exclude: 'Retiré d’Infinite Fire', tag_infinite_exclude: 'Retiré d’Infinite Fire',
     flag_rebound: 'Retour', tag_rebound: 'Retour',
     flag_attract: 'Attraction', tag_attract: 'Attraction',
     flag_void: 'Vide', tag_void: 'Vide',
@@ -1848,7 +1826,6 @@ Object.assign(I18N.ja, {
     tag_desc_void: 'ターン終了キーワード。このカードがターン終了時に手札に残っている場合、追放されます。',
     tag_desc_self_only: '対象選択キーワード。このカードは使用時に対象選択を開かず、カード自身のルールで解決します。',
     tag_desc_uncancellable: '選択制限キーワード。このカードの選択画面にはキャンセルボタンが表示されず、必ず選択を完了します。Magnet のように0コストで非公開情報を見てからキャンセルすることを防ぎます。',
-    tag_desc_infinite_exclude: 'モード制限キーワード。このカードは Infinite Fire のランダムカードプールに入りません。',
     tag_desc_copy: 'ドローキーワード。このカードが手札に入った時、追放コピーをN枚手札に加える。',
     tag_desc_unique: '同名の唯一カードは、手札・デッキ・捨て札・装備を合わせて各プレイヤーにつき1枚までです。所持後は選択肢に出ず、擬態でも複製できません。その他の効果で余分な複製が作られた場合、その複製は追放され、虚空を1枚手札に加えます。',
     tag_desc_swift: 'コストキーワード。このカードのE消費がX減少（最低0E）。',
@@ -1867,7 +1844,6 @@ Object.assign(I18N.ja, {
     flag_power: '威力', tag_power: '威力',
     flag_self_only: '対象選択なし', tag_self_only: '対象選択なし',
     flag_uncancellable: 'キャンセル不可', tag_uncancellable: 'キャンセル不可',
-    flag_infinite_exclude: 'Infinite Fire除外', tag_infinite_exclude: 'Infinite Fire除外',
     flag_rebound: '回転', tag_rebound: '回転',
     flag_attract: '吸引', tag_attract: '吸引',
     flag_void: '虚無', tag_void: '虚無',
@@ -2239,10 +2215,6 @@ Object.assign(I18N.ja, {
 });
 Object.assign(I18N.en, {
     tutorial_player_you: 'You', tutorial_player_opponent: 'Practice Opponent',
-    error_urf_equip_limit: 'Infinite Fire equipment limit is {0}. Sell equipment first.',
-    error_urf_replace_used: 'You already replaced a card this turn',
-    error_urf_sell_used: 'You already sold equipment this turn',
-    error_indestructible_sell: 'Indestructible equipment cannot be sold',
     error_invalid_player: 'Invalid player',
     error_not_draft_phase: 'Not in draft phase',
     error_no_reroll: 'No rerolls remaining',
@@ -2256,10 +2228,6 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.zh, {
     tutorial_player_you: '你', tutorial_player_opponent: '练习对手',
-    error_urf_equip_limit: '无限火力装备上限为 {0}，请先售卖装备',
-    error_urf_replace_used: '本回合已经替换过手牌',
-    error_urf_sell_used: '本回合已经售卖过装备',
-    error_indestructible_sell: '不可摧毁装备不能被售卖',
     error_invalid_player: '无效玩家',
     error_not_draft_phase: '不在选牌阶段',
     error_no_reroll: '没有重选次数',
@@ -2273,10 +2241,6 @@ Object.assign(I18N.zh, {
 });
 Object.assign(I18N.fr, {
     tutorial_player_you: 'Vous', tutorial_player_opponent: 'Adversaire d’entraînement',
-    error_urf_equip_limit: 'Limite d’équipement Infinite Fire : {0}. Vendez d’abord un équipement.',
-    error_urf_replace_used: 'Vous avez déjà remplacé une carte ce tour-ci',
-    error_urf_sell_used: 'Vous avez déjà vendu un équipement ce tour-ci',
-    error_indestructible_sell: 'Un équipement indestructible ne peut pas être vendu',
     error_invalid_player: 'Joueur invalide',
     error_not_draft_phase: 'Pas en phase de sélection',
     error_no_reroll: 'Aucune relance restante',
@@ -2290,10 +2254,6 @@ Object.assign(I18N.fr, {
 });
 Object.assign(I18N.ja, {
     tutorial_player_you: 'あなた', tutorial_player_opponent: '練習相手',
-    error_urf_equip_limit: 'Infinite Fire の装備上限は {0} です。先に装備を売却してください。',
-    error_urf_replace_used: 'このターンはすでに手札を入れ替えました',
-    error_urf_sell_used: 'このターンはすでに装備を売却しました',
-    error_indestructible_sell: '破壊不可の装備は売却できません',
     error_invalid_player: '無効なプレイヤーです',
     error_not_draft_phase: '選択フェーズではありません',
     error_no_reroll: 'リロール回数がありません',
@@ -2312,8 +2272,6 @@ Object.assign(I18N.en, {
     compact_view_draw_deck: 'Draw',
     compact_view_discard: 'Discard',
     compact_view_exile: 'Exile',
-    compact_urf_replace: 'Swap',
-    compact_urf_sell: 'Sell',
     compact_set_next_draw: 'Next',
     compact_pause_edit: 'Edit',
     compact_surrender: 'Give Up',
@@ -2333,8 +2291,6 @@ Object.assign(I18N.zh, {
     compact_view_draw_deck: '抽牌',
     compact_view_discard: '弃牌',
     compact_view_exile: '放逐',
-    compact_urf_replace: '换牌',
-    compact_urf_sell: '售卖',
     compact_set_next_draw: '设抽',
     compact_pause_edit: '编辑',
     compact_surrender: '投降',
@@ -2354,8 +2310,6 @@ Object.assign(I18N.fr, {
     compact_view_draw_deck: 'Pioche',
     compact_view_discard: 'Défausse',
     compact_view_exile: 'Exil',
-    compact_urf_replace: 'Swap',
-    compact_urf_sell: 'Vendre',
     compact_set_next_draw: 'Suiv.',
     compact_pause_edit: 'Editer',
     compact_surrender: 'Abandon',
@@ -2375,8 +2329,6 @@ Object.assign(I18N.ja, {
     compact_view_draw_deck: '山札',
     compact_view_discard: '捨札',
     compact_view_exile: '放逐',
-    compact_urf_replace: '交換',
-    compact_urf_sell: '売却',
     compact_set_next_draw: '次',
     compact_pause_edit: '編集',
     compact_surrender: '降参',
@@ -2640,8 +2592,7 @@ Object.assign(I18N.ja, {
 // French and Japanese inherit the English table, so newer keywords must be
 // overridden explicitly instead of silently falling back to English.
 Object.assign(I18N.fr, {
-    flag_attract: 'Attraction', flag_void: 'Vide', flag_self_only: 'Sans cible', flag_uncancellable: 'Non annulable',
-    flag_infinite_exclude: 'Retiré d’Infinite Fire', flag_rebound: 'Retour', flag_temp_swift: 'Rapidité temporaire',
+    flag_attract: 'Attraction', flag_void: 'Vide', flag_self_only: 'Sans cible', flag_uncancellable: 'Non annulable', flag_rebound: 'Retour', flag_temp_swift: 'Rapidité temporaire',
     flag_temp_heavy: 'Lourdeur temporaire', flag_temp_magic_heavy: 'Lourdeur magique temporaire', flag_floating: 'Flottement',
     flag_sublime: 'Sublime', flag_team_limited: 'Limité à l’équipe', flag_team_unique: 'Unique d’équipe',
     flag_power: 'Puissance', flag_magic_swift: 'Rapidité magique', flag_wide_strike: 'Frappe large',
@@ -2653,8 +2604,7 @@ Object.assign(I18N.fr, {
     tag_charge: 'Charge', tag_ocean_blinded: 'Obscurci',
 });
 Object.assign(I18N.ja, {
-    flag_attract: '誘引', flag_void: '虚無', flag_self_only: '対象選択なし', flag_uncancellable: 'キャンセル不可',
-    flag_infinite_exclude: 'Infinite Fireから削除', flag_rebound: '回転', flag_temp_swift: '一時迅捷',
+    flag_attract: '誘引', flag_void: '虚無', flag_self_only: '対象選択なし', flag_uncancellable: 'キャンセル不可', flag_rebound: '回転', flag_temp_swift: '一時迅捷',
     flag_temp_heavy: '一時鈍重', flag_temp_magic_heavy: '一時魔力鈍重', flag_floating: '浮遊',
     flag_sublime: '崇高', flag_team_limited: 'チーム限定', flag_team_unique: 'チーム唯一',
     flag_power: '威力', flag_magic_swift: '魔力迅捷', flag_wide_strike: '広域打撃',
@@ -3141,16 +3091,10 @@ function getLobbySpecialModeLabel(mode) {
     return labels[String(mode || '')] || String(mode || '');
 }
 
-function normalizeGameModeKey(mode) {
-    const raw = String(mode || '1v1');
-    if (raw === 'randomDeck' || raw === 'random-deck' || raw === 'random') return 'random_deck';
-    return raw;
-}
-
 function normalizeMatchModeKey(mode) {
-    const raw = normalizeGameModeKey(mode || 'casual_1v1');
-    if (raw === '1v1' || raw === '2v2' || raw === 'urf' || raw === 'random_deck') return `casual_${raw}`;
-    return ['casual_1v1', 'casual_2v2', 'ranked_1v1', 'ranked_2v2', 'casual_urf', 'casual_random_deck'].includes(raw)
+    const raw = String(mode || 'casual_1v1');
+    if (raw === '1v1' || raw === '2v2') return `casual_${raw}`;
+    return ['casual_1v1', 'casual_2v2', 'ranked_1v1', 'ranked_2v2'].includes(raw)
         ? raw
         : 'casual_1v1';
 }
@@ -3835,7 +3779,6 @@ const CARD_FLAG_STYLES = {
     void: { label: '', fg: '#8e44ad', bg: 'rgba(142,68,173,0.15)', cls: 'void' },
     self_only: { label: '', fg: '#2f3542', bg: 'rgba(47,53,66,0.12)', cls: 'self-only' },
     uncancellable: { label: '', fg: '#7f1d1d', bg: 'rgba(127,29,29,0.12)', cls: 'uncancellable' },
-    infinite_exclude: { label: '', fg: '#455A64', bg: 'rgba(69,90,100,0.12)', cls: 'infinite-exclude' },
     rebound: { label: '', fg: '#9B59B6', bg: 'rgba(155,89,182,0.14)', cls: 'rebound' },
     copy: { label: '', fg: '#e17055', bg: 'rgba(225,112,85,0.15)', cls: 'copy' },
     unique: { label: '', fg: '#fdcb6e', bg: 'rgba(253,203,110,0.15)', cls: 'unique' },
@@ -3877,7 +3820,6 @@ const CARD_FLAG_TERM_COLORS = {
     void: 'var(--color-void)',
     self_only: '#2f3542',
     uncancellable: '#7f1d1d',
-    infinite_exclude: '#455A64',
     rebound: '#9B59B6',
     copy: '#e17055',
     unique: '#fdcb6e',
@@ -3952,7 +3894,6 @@ const CARD_FLAG_ALIASES = {
     不选择目标: 'self_only',
     仅自己可用: 'self_only',
     不可取消: 'uncancellable',
-    无限火力移除: 'infinite_exclude',
     回转: 'rebound',
     副本: 'copy',
     唯一: 'unique',
@@ -4039,7 +3980,7 @@ const CARD_FLAG_ALIASES = {
 const _VANILLA_FLAGS = new Set([
     'precision', 'exile', 'non_stackable', 'indestructible', 'sprout',
     'symbiosis', 'attract', 'void', 'self_only', 'uncancellable',
-    'infinite_exclude', 'rebound', 'copy', 'unique',
+    'rebound', 'copy', 'unique',
     'swift', 'heavy', 'temp_swift', 'temp_heavy', 'temp_magic_heavy', 'floating', 'stealth', 'revealed', 'sublime', 'team_limited', 'team_unique',
     'power', 'magic_swift', 'unfading_power', 'unfading_fission', 'stand_ready',
     'charge', 'ocean_blinded', 'wide_strike', 'self_target',
@@ -4145,7 +4086,6 @@ function escapeHtml(value) {
 const CARD_TEXT_TOKEN_RULES = [
     { cls: 'tag-team-limited', re: /^(?:队伍限定|Team Limited)/i },
     { cls: 'tag-team-unique', re: /^(?:队伍独一|Team Unique)/i },
-    { cls: 'tag-infinite-exclude', re: /^(?:无限火力移除|Removed from Infinite Fire)/i },
     { cls: 'tag-non-stackable', re: /^(?:不(?:可)?叠加|Non-stack(?:able)?)/i },
     { cls: 'tag-indestructible', re: /^(?:不可摧毁|Indestructible)/i },
     { cls: 'tag-uncancellable', re: /^(?:不可取消|Uncancellable)/i },
@@ -4223,7 +4163,7 @@ const CARD_TEXT_TOKEN_RULES = [
 
 const CARD_TEXT_LOCALIZED_FLAG_SPECS = [
     ['team_limited', 'tag-team-limited'], ['team_unique', 'tag-team-unique'],
-    ['infinite_exclude', 'tag-infinite-exclude'], ['non_stackable', 'tag-non-stackable'],
+    ['non_stackable', 'tag-non-stackable'],
     ['indestructible', 'tag-indestructible'], ['uncancellable', 'tag-uncancellable'],
     ['self_only', 'tag-self-only'], ['magic_swift', 'tag-magic-swift'],
     ['temp_swift', 'tag-temp-swift'], ['heavy', 'tag-heavy'], ['temp_heavy', 'tag-temp-heavy'],
@@ -5013,7 +4953,6 @@ function getCardTextTokenTermKey(cls, text = '') {
     const tagMap = {
         'tag-team-limited': 'flag:team_limited',
         'tag-team-unique': 'flag:team_unique',
-        'tag-infinite-exclude': 'flag:infinite_exclude',
         'tag-non-stackable': 'flag:non_stackable',
         'tag-indestructible': 'flag:indestructible',
         'tag-uncancellable': 'flag:uncancellable',
@@ -5648,11 +5587,6 @@ function translateServerMessage(message) {
     if (message === '本回合无法使用攻击牌') return UI.error_attack_blocked;
     if (message === '本回合只能使用攻击牌') return UI.error_attack_only;
     if (message === '反制牌只能通过响应机制使用') return UI.error_waiting_response_ui;
-    if (message === '本回合已经替换过手牌') return UI.error_urf_replace_used || message;
-    if (message === '本回合已经售卖过装备') return UI.error_urf_sell_used || message;
-    if (message === '不可摧毁装备不能被售卖') return UI.error_indestructible_sell || message;
-    const urfLimit = String(message).match(/^无限火力装备上限为(\d+)，请先售卖装备$/);
-    if (urfLimit) return tf('error_urf_equip_limit', urfLimit[1]);
     return message;
 }
 
@@ -7084,8 +7018,6 @@ function updateCompactUiText() {
     setCompactButtonText('btn-spectate-view-deck', 'view_draw_deck', 'compact_view_draw_deck');
     setCompactButtonText('btn-spectate-view-discard', 'view_discard', 'compact_view_discard');
     setCompactButtonText('btn-spectate-view-exile', 'view_exile', 'compact_view_exile');
-    setCompactButtonText('btn-urf-replace', 'urf_replace', 'compact_urf_replace');
-    setCompactButtonText('btn-urf-sell', 'urf_sell', 'compact_urf_sell');
     setCompactButtonText('btn-solo-next-draw', 'set_next_draw', 'compact_set_next_draw');
     setCompactButtonText('btn-solo-edit', 'pause_edit', 'compact_pause_edit');
     setCompactButtonText('btn-prediction-target', 'prediction_target_button', 'prediction_target_button');
@@ -7093,8 +7025,6 @@ function updateCompactUiText() {
     setCompactButtonText('classic-view-discard', 'view_discard', 'compact_view_discard');
     setCompactButtonText('classic-view-exile', 'view_exile', 'compact_view_exile');
     setCompactButtonText('classic-switch-perspective', 'switch_perspective', 'switch_perspective');
-    setCompactButtonText('classic-urf-replace', 'urf_replace', 'compact_urf_replace');
-    setCompactButtonText('classic-urf-sell', 'urf_sell', 'compact_urf_sell');
     setCompactButtonText('classic-solo-next-draw', 'set_next_draw', 'compact_set_next_draw');
     setCompactButtonText('classic-solo-edit', 'pause_edit', 'compact_pause_edit');
     setCompactButtonText('btn-surrender', 'surrender', 'compact_surrender');
@@ -7687,10 +7617,6 @@ function updateStaticText() {
     if (classicSoloNextDraw) classicSoloNextDraw.textContent = UI.set_next_draw;
     const classicSoloEdit = $('classic-solo-edit');
     if (classicSoloEdit) classicSoloEdit.textContent = UI.pause_edit;
-    const classicUrfReplace = $('classic-urf-replace');
-    if (classicUrfReplace) classicUrfReplace.textContent = UI.urf_replace;
-    const classicUrfSell = $('classic-urf-sell');
-    if (classicUrfSell) classicUrfSell.textContent = UI.urf_sell;
     const soloTitle = $('solo-title');
     if (soloTitle) soloTitle.textContent = UI.solo_training;
     const btnSoloLoad = $('btn-solo-load');
@@ -8584,14 +8510,6 @@ function renderRulesBodyHtml() {
             <section class="rules-mode-item">
                 <h5>${escapeHtml(UI.rules_mode_2v2_title)}</h5>
                 <p>${paragraph('rules_mode_2v2_text')}</p>
-            </section>
-            <section class="rules-mode-item">
-                <h5>${escapeHtml(UI.rules_mode_urf_title)}</h5>
-                <p>${paragraph('rules_mode_urf_text')}</p>
-            </section>
-            <section class="rules-mode-item">
-                <h5>${escapeHtml(UI.rules_mode_random_title)}</h5>
-                <p>${paragraph('rules_mode_random_text')}</p>
             </section>
         </div>
         <h4>${escapeHtml(UI.rules_keywords_title)}</h4>
@@ -10906,10 +10824,8 @@ function beginPendingServerAction(name, options = {}) {
         applyOptimisticResourceOverride();
     }
     document.body.classList.add('server-action-pending');
-    ['btn-end-turn', 'btn-urf-replace', 'btn-urf-sell'].forEach(id => {
-        const btn = $(id);
-        if (btn) btn.disabled = true;
-    });
+    const endTurnButton = $('btn-end-turn');
+    if (endTurnButton) endTurnButton.disabled = true;
     document.querySelectorAll('.btn-equip-trigger').forEach(btn => { btn.disabled = true; });
     const timeoutMs = Math.max(2500, Number(options.timeoutMs) || SERVER_ACTION_TIMEOUT_MS);
     pendingServerActionTimer = setTimeout(() => {
@@ -14394,7 +14310,6 @@ function shouldDisplayCardFlag(flag, options = {}) {
     if (!normalized) return false;
     if (options.showSystemFlags) return true;
     if (normalized === 'ocean_no_auto') return false;
-    if (normalized === 'infinite_exclude') return false;
     if (normalized === 'multi_petal_fission') return false;
     // 双加数体系：暂时迅捷/沉重/魔沉已并入迅捷/沉重/魔力沉重的暂时位显示，
     // 不再作为独立标签出现（图鉴、卡面兜底列表一并隐藏）。
@@ -15923,7 +15838,6 @@ function getIntroFlagDescription(flag, custom = null) {
         void: lt({ zh: '回合结束仍留在手牌中时，会进入放逐区。', en: 'If still in hand at turn end, it is exiled.', fr: 'Si elle reste en main à la fin du tour, elle est exilée.', ja: 'ターン終了時に手札に残っていると放逐されます。' }),
         self_only: lt({ zh: '打出时不选择目标；效果按这张牌自身规则结算。', en: 'No target is selected when played; it resolves by its own rules.', fr: 'Aucune cible n’est choisie au jeu ; la carte se résout selon ses propres règles.', ja: '使用時に対象を選ばず、カード固有のルールで解決します。' }),
         uncancellable: lt({ zh: '相关选择窗口不能取消，避免免费查看隐藏信息后退出选择。', en: 'Its choice window cannot be cancelled, preventing free hidden-information checks.', fr: 'La fenêtre de choix ne peut pas être annulée, pour éviter de consulter gratuitement des informations cachées.', ja: '選択ウィンドウをキャンセルできず、隠し情報の無料確認を防ぎます。' }),
-        infinite_exclude: lt({ zh: '不会进入无限火力随机牌池。', en: 'Excluded from the Infinite Fire random pool.', fr: 'Exclue de la réserve aléatoire Infinite Fire.', ja: 'Infinite Fire のランダムプールに入りません。' }),
         rebound: lt({ zh: '打出并结算后立即回到手中。', en: 'Returns to hand immediately after being played and resolved.', fr: 'Revient en main immédiatement après avoir été jouée et résolue.', ja: '使用・解決後すぐ手札に戻ります。' }),
         copy: lt({ zh: '进入手中时，将层数张放逐复制加入手中。', en: 'When entering hand, adds that many exiled copies to hand.', fr: 'En entrant en main, ajoute autant de copies exilées en main.', ja: '手札に入る時、その層数分の放逐コピーを手札に加えます。' }),
         unique: lt({ zh: '通常只能获得1张同名唯一牌；已拥有时不再出现在选牌中。强制复制会保留副本，但每个多余副本会向牌组加入1张虚空。', en: 'Normally only one copy can be obtained; once owned, it no longer appears in draft choices. Forced copies remain, but each extra copy adds 1 Void to the deck.', fr: 'Un seul exemplaire peut normalement être obtenu et disparaît ensuite des choix. Les copies forcées restent, mais chacune ajoute 1 Vide au deck.', ja: '通常は同名を1枚だけ獲得でき、所持後は選択肢に出ません。強制複製は残りますが、余分な1枚ごとに虚空を1枚デッキへ加えます。' }),
@@ -17575,7 +17489,7 @@ function connectSocket(serverUrl, options = {}) {
         ));
         const counts = {
             casual_1v1: 0, casual_2v2: 0, ranked_1v1: 0,
-            ranked_2v2: 0, casual_urf: 0, casual_random_deck: 0,
+            ranked_2v2: 0,
         };
         nextData.players.forEach(player => {
             if (player.status === 'spectating') return;
@@ -22965,8 +22879,6 @@ function replayActionLabel(frame) {
         resolve_choice: '选择',
         v2_ui_response: '提交窗口',
         ally_consent_response: '回应队友请求',
-        urf_replace_card: '替换手牌',
-        urf_sell_equipment: '售卖装备',
         surrender: '投降',
         draft_pick: '选择卡牌',
         draft_reroll: '刷新',
@@ -26440,8 +26352,6 @@ function prepareReplayTimelineForVideoExport(sourceTimeline) {
         'end_turn',
         'v2_ui_response',
         'ally_consent_response',
-        'urf_replace_card',
-        'urf_sell_equipment',
     ]);
     let firstActionIndex = timeline.findIndex(frame => {
         const actionType = String(frame && frame.action && frame.action.type || '');
@@ -29710,11 +29620,11 @@ function renderLobby(data) {
         : lobbyPlayers.reduce((acc, player) => {
             if (player.status === 'spectating') return acc;
             const mode = normalizeMatchModeKey(player.match_mode || player.mode || 'casual_1v1');
-            if (['casual_1v1', 'casual_2v2', 'ranked_1v1', 'ranked_2v2', 'casual_urf', 'casual_random_deck'].includes(mode)) {
+            if (['casual_1v1', 'casual_2v2', 'ranked_1v1', 'ranked_2v2'].includes(mode)) {
                 acc[mode] = (acc[mode] || 0) + 1;
             }
             return acc;
-        }, { casual_1v1: 0, casual_2v2: 0, ranked_1v1: 0, ranked_2v2: 0, casual_urf: 0, casual_random_deck: 0 });
+        }, { casual_1v1: 0, casual_2v2: 0, ranked_1v1: 0, ranked_2v2: 0 });
 
     const modeTabs = $('lobby-mode-tabs');
     if (modeTabs) {
@@ -30951,16 +30861,6 @@ function isMyTurn() {
     return gameState.phase === 'action' && gameState.current_player === playerId;
 }
 
-function isUrfEquipmentSellable(eq) {
-    const inst = (eq && eq.card_instance) || {};
-    const cardDef = getCardDef(inst.def_id);
-    const flags = new Set([
-        ...((cardDef && cardDef.flags) || []),
-        ...((inst && inst.instance_flags) || []),
-    ]);
-    return !flags.has('indestructible');
-}
-
 function chatChannelOptionLabel(key) {
     return `[${t(key)}]`;
 }
@@ -31610,14 +31510,6 @@ function updateModeSpecificControls(gs) {
     const gameOver = gs?.phase === 'game_over';
     const soloNextDrawBtn = $('btn-solo-next-draw');
     const soloEditBtn = $('btn-solo-edit');
-    const viewDeckBtn = $('btn-view-deck');
-    const viewDiscardBtn = $('btn-view-discard');
-    const viewExileBtn = $('btn-view-exile');
-    const spectateViewDeckBtn = $('btn-spectate-view-deck');
-    const spectateViewDiscardBtn = $('btn-spectate-view-discard');
-    const spectateViewExileBtn = $('btn-spectate-view-exile');
-    const urfReplaceBtn = $('btn-urf-replace');
-    const urfSellBtn = $('btn-urf-sell');
     const surrenderBtn = $('btn-surrender');
     const predictionTargetBtn = $('btn-prediction-target');
     const spectateControls = $('spectate-controls');
@@ -31647,52 +31539,19 @@ function updateModeSpecificControls(gs) {
         surrenderBtn.style.display = showSurrender ? '' : 'none';
     }
     if (predictionTargetBtn) updatePredictionTargetButton(gs);
-    if (viewDeckBtn) {
-        const showViewDeck = gs?.mode !== 'urf';
-        viewDeckBtn.classList.toggle('hidden', !showViewDeck);
-        viewDeckBtn.style.display = showViewDeck ? '' : 'none';
+    for (const id of ['btn-view-deck', 'btn-view-discard', 'btn-view-exile']) {
+        const button = $(id);
+        if (button) {
+            button.classList.remove('hidden');
+            button.style.display = '';
+        }
     }
-    if (viewDiscardBtn) {
-        const showViewDiscard = gs?.mode !== 'urf';
-        viewDiscardBtn.classList.toggle('hidden', !showViewDiscard);
-        viewDiscardBtn.style.display = showViewDiscard ? '' : 'none';
-    }
-    if (viewExileBtn) {
-        const showViewExile = gs?.mode !== 'urf';
-        viewExileBtn.classList.toggle('hidden', !showViewExile);
-        viewExileBtn.style.display = showViewExile ? '' : 'none';
-    }
-    if (spectateViewDeckBtn) {
-        const showSpectateViewDeck = activeSpectating && gs?.mode !== 'urf';
-        spectateViewDeckBtn.classList.toggle('hidden', !showSpectateViewDeck);
-        spectateViewDeckBtn.style.display = showSpectateViewDeck ? '' : 'none';
-    }
-    if (spectateViewDiscardBtn) {
-        const showSpectateViewDiscard = activeSpectating && gs?.mode !== 'urf';
-        spectateViewDiscardBtn.classList.toggle('hidden', !showSpectateViewDiscard);
-        spectateViewDiscardBtn.style.display = showSpectateViewDiscard ? '' : 'none';
-    }
-    if (spectateViewExileBtn) {
-        const showSpectateViewExile = activeSpectating && gs?.mode !== 'urf';
-        spectateViewExileBtn.classList.toggle('hidden', !showSpectateViewExile);
-        spectateViewExileBtn.style.display = showSpectateViewExile ? '' : 'none';
-    }
-    if (urfReplaceBtn) {
-        const show = gs?.mode === 'urf' && !readonlyBattle && !gameOver;
-        urfReplaceBtn.textContent = UI.urf_replace || '替换手牌';
-        urfReplaceBtn.title = '';
-        urfReplaceBtn.classList.toggle('hidden', !show);
-        urfReplaceBtn.style.display = show ? '' : 'none';
-        urfReplaceBtn.disabled = !isMyTurn() || isActionBusy({ includeAnimation: false }) || !gs?.urf_replace_available;
-    }
-    if (urfSellBtn) {
-        const show = gs?.mode === 'urf' && !readonlyBattle && !gameOver;
-        const sellableEquipment = ((gs.you || {}).equipment || []).filter(isUrfEquipmentSellable);
-        urfSellBtn.textContent = UI.urf_sell || '售卖装备';
-        urfSellBtn.title = '';
-        urfSellBtn.classList.toggle('hidden', !show);
-        urfSellBtn.style.display = show ? '' : 'none';
-        urfSellBtn.disabled = !isMyTurn() || isActionBusy({ includeAnimation: false }) || !gs?.urf_sell_available || !sellableEquipment.length;
+    for (const id of ['btn-spectate-view-deck', 'btn-spectate-view-discard', 'btn-spectate-view-exile']) {
+        const button = $(id);
+        if (button) {
+            button.classList.toggle('hidden', !activeSpectating);
+            button.style.display = activeSpectating ? '' : 'none';
+        }
     }
     if (spectateControls) {
         spectateControls.classList.toggle('hidden', !showSpectateControls);
@@ -31766,8 +31625,6 @@ function updateClassicExtraControls(gs) {
         surrenderBtn.setAttribute('aria-label', UI.surrender || '投降');
     }
     if (!panel) return;
-    const isUrf = gs?.mode === 'urf';
-    const myTurn = isMyTurn();
     const busy = isActionBusy({ includeAnimation: false });
     let visibleCount = 0;
     const spectatePlayerCount = Array.isArray(gs?.spectate_players) ? gs.spectate_players.length : 0;
@@ -31798,18 +31655,6 @@ function updateClassicExtraControls(gs) {
     if (setClassicControlButton('classic-solo-edit', inSoloTraining && !inTutorial && !isSpectating, {
         text: UI.pause_edit,
         disabled: busy,
-    })) visibleCount += 1;
-
-    const showUrf = isUrf && !isSpectating && !gameOver;
-    if (setClassicControlButton('classic-urf-replace', showUrf, {
-        text: UI.urf_replace || '替换手牌',
-        disabled: !myTurn || busy || !gs?.urf_replace_available,
-    })) visibleCount += 1;
-
-    const sellableEquipment = ((gs?.you || {}).equipment || []).filter(isUrfEquipmentSellable);
-    if (setClassicControlButton('classic-urf-sell', showUrf, {
-        text: UI.urf_sell || '售卖装备',
-        disabled: !myTurn || busy || !gs?.urf_sell_available || !sellableEquipment.length,
     })) visibleCount += 1;
 
     panel.classList.toggle('hidden', visibleCount === 0);
@@ -33285,7 +33130,6 @@ function renderGame(data) {
         gameContainer.classList.toggle('mode-tutorial', !!gs.tutorial || tutorialMode);
         gameContainer.classList.toggle('mode-solo', !!gs.solo && !gs.ai_test);
         gameContainer.classList.toggle('mode-ai-test', !!gs.ai_test);
-        gameContainer.classList.toggle('mode-urf', gs.mode === 'urf');
         gameContainer.classList.toggle('mode-replay', (!!replayMode || !!gs.replay_mode) && !replayExportPlayerView);
     }
     const classicContainer = $('battle-classic');
@@ -33295,7 +33139,6 @@ function renderGame(data) {
             && !replayExportPlayerView
         ));
         classicContainer.classList.toggle('mode-2v2', !!is2v2);
-        classicContainer.classList.toggle('mode-urf', gs.mode === 'urf');
         classicContainer.classList.toggle('mode-replay', !!(replayMode || gs.replay_mode) && !replayExportPlayerView);
     }
 
@@ -33364,7 +33207,7 @@ function renderGame(data) {
     renderStatusTags('opp-status', opp);
     renderStatusTags('you-status', you);
     renderOppHand(opp);
-    renderPlayerHand(you, gs.mode);
+    renderPlayerHand(you);
     renderEquipment('opp-equip', opp, false);
     renderEquipment('you-equip', you, true);
 
@@ -33425,25 +33268,13 @@ function renderGame(data) {
     updateModeSpecificControls(gs);
     const oppInfo = $('opp-info');
     if (oppInfo) {
-        oppInfo.style.display = gs.mode === 'urf' ? 'none' : '';
-        if (gs.mode === 'urf') {
-            oppInfo.textContent = '';
-            oppInfo.title = '';
-            oppInfo.classList.remove('compact-info');
-        } else {
-            setPileInfoText(oppInfo, formatPlayerPileInfo(opp, true, true));
-        }
+        oppInfo.style.display = '';
+        setPileInfoText(oppInfo, formatPlayerPileInfo(opp, true, true));
     }
     const youInfo = $('you-info');
     if (youInfo) {
-        youInfo.style.display = gs.mode === 'urf' ? 'none' : '';
-        if (gs.mode === 'urf') {
-            youInfo.textContent = '';
-            youInfo.title = '';
-            youInfo.classList.remove('compact-info');
-        } else {
-            setPileInfoText(youInfo, formatPlayerPileInfo(you, true, false, true));
-        }
+        youInfo.style.display = '';
+        setPileInfoText(youInfo, formatPlayerPileInfo(you, true, false, true));
     }
     scheduleAdjust();
     renderClassicBattle(gs);
@@ -33932,43 +33763,28 @@ function createTeammateHandChip(cardDict, ownerState = null) {
     return el;
 }
 
-function calculateMinimalHandLayout(handCount, mode, availableWidth, mobileHandLayout, availableHeight, mobileCanvas) {
+function calculateMinimalHandLayout(handCount, availableWidth, mobileHandLayout, availableHeight, mobileCanvas) {
     const count = Math.max(0, Math.floor(Number(handCount) || 0));
     const width = Math.max(0, Number(availableWidth) || 0);
     const height = Math.max(1, Number(availableHeight) || 1);
-    const isUrf = mode === 'urf';
-    const gap = isUrf ? 3 : 4;
-    let columns;
-    let sizingSlots;
-
-    if (isUrf) {
-        const singleRowMinimum = (10 * 64) + (9 * gap);
-        const splitIntoFive = count > 5 && width > 0 && width < singleRowMinimum;
-        columns = splitIntoFive ? 5 : 10;
-        sizingSlots = columns;
-    } else {
-        // 反馈 #142：桌面端列数原来固定 7，而卡片宽度按「张数」扇出，
-        // 8~10 张时每行只放 7 张、最后一行只剩 1~3 张，看着像没铺满。
-        // 列数与实际槽位对齐（最多 10），触屏/窄屏仍保持 7 列。
-        const desktopSlots = Math.max(1, Math.min(10, count || 0));
-        columns = count > 21 ? Math.ceil(count / 3) : (mobileHandLayout ? 7 : desktopSlots);
-        sizingSlots = Math.max(columns, mobileHandLayout ? 7 : desktopSlots);
-    }
+    const gap = 4;
+    // Keep the desktop column count aligned with the size of the hand.
+    const desktopSlots = Math.max(1, Math.min(10, count || 0));
+    const columns = count > 21 ? Math.ceil(count / 3) : (mobileHandLayout ? 7 : desktopSlots);
+    const sizingSlots = Math.max(columns, mobileHandLayout ? 7 : desktopSlots);
 
     const rows = Math.max(1, Math.ceil(count / Math.max(1, columns)));
     const horizontalWidth = width > 0
         ? Math.max(1, (width - (Math.max(1, sizingSlots) - 1) * gap) / Math.max(1, sizingSlots))
-        : (isUrf ? 104 : 140);
+        : 140;
     const verticalWidth = Math.max(1, ((height * 0.55) / rows) * (63 / 88));
-    const maximumWidth = isUrf ? 116 : (mobileCanvas ? 156 : 140);
+    const maximumWidth = mobileCanvas ? 156 : 140;
     return {
         columns,
         rows,
         sizingSlots,
         cardWidth: Math.max(1, Math.min(horizontalWidth, verticalWidth, maximumWidth)),
-        layout: isUrf
-            ? (columns === 5 ? 'urf-5x2' : 'urf-10x1')
-            : (count > 21 ? 'normal-dense' : 'normal-7'),
+        layout: count > 21 ? 'normal-dense' : 'normal-7',
     };
 }
 
@@ -33995,7 +33811,7 @@ function measureMinimalHandAvailableHeight(container, fallbackHeight) {
     return Math.max(80, Math.min(fallbackHeight, measured));
 }
 
-function updateMinimalHandLayout(container = $('you-hand'), handCount = null, mode = null) {
+function updateMinimalHandLayout(container = $('you-hand'), handCount = null) {
     if (!container) return null;
     const count = handCount == null
         ? container.querySelectorAll(':scope > .card').length
@@ -34013,7 +33829,6 @@ function updateMinimalHandLayout(container = $('you-hand'), handCount = null, mo
     const availableHeight = measureMinimalHandAvailableHeight(container, viewportHeight);
     const layout = calculateMinimalHandLayout(
         count,
-        mode || (gameState && gameState.mode) || '',
         Math.max(0, availableWidth - 4),
         mobileHandLayout,
         availableHeight,
@@ -34027,7 +33842,7 @@ function updateMinimalHandLayout(container = $('you-hand'), handCount = null, mo
     return layout;
 }
 
-function renderPlayerHand(playerData, mode = null) {
+function renderPlayerHand(playerData) {
     const container = $('you-hand');
     if (!container) return;
     const oldRects = new Map();
@@ -34036,7 +33851,7 @@ function renderPlayerHand(playerData, mode = null) {
     });
     container.innerHTML = '';
     const hand = playerData.hand || [];
-    updateMinimalHandLayout(container, hand.length, mode);
+    updateMinimalHandLayout(container, hand.length);
     if (selectedPlayCardId != null && !hand.some(c => c.instance_id === selectedPlayCardId)) {
         clearSelectedPlayCard();
     }
@@ -41261,7 +41076,7 @@ function maybeShowGardenInitialDeckReveal(data) {
 }
 
 function toggleShortcutPile(pileType) {
-    if (!gameState || activeViewId !== 'view-game' || gameState.mode === 'urf') return false;
+    if (!gameState || activeViewId !== 'view-game') return false;
     const modal = $('modal');
     const content = $('modal-content');
     const modalActive = !!(modal && modal.classList.contains('active'));
@@ -41281,9 +41096,6 @@ function toggleShortcutPile(pileType) {
 }
 
 function onViewPile(pileType = 'deck') {
-    if (gameState && gameState.mode === 'urf') {
-        return;
-    }
     const isDeckPile = pileType === 'deck';
     const isDiscardPile = pileType === 'discard';
     const isExilePile = pileType === 'exile';
@@ -41418,31 +41230,6 @@ function onViewPile(pileType = 'deck') {
     content.appendChild(buttons);
     modal.classList.remove('hidden');
     modal.classList.add('active');
-}
-
-async function onUrfReplaceCard() {
-    if (!gameState || gameState.mode !== 'urf' || !isMyTurn()) return;
-    if (isActionBusy({ includeAnimation: false })) return;
-    const hand = (gameState.you || {}).hand || [];
-    if (!hand.length) return;
-    const options = hand.map(c => cardChoiceOption(c));
-    const sel = await simpleChoice(UI.urf_replace || '替换手牌', options);
-    if (sel < 0) return;
-    beginPendingServerAction('urf_replace', { timeoutMs: SERVER_ACTION_TIMEOUT_MS });
-    socket.emit('urf_replace_card', { card_instance_id: hand[sel].instance_id });
-}
-
-async function onUrfSellEquipment() {
-    if (!gameState || gameState.mode !== 'urf' || !isMyTurn()) return;
-    if (isActionBusy({ includeAnimation: false })) return;
-    const equipment = ((gameState.you || {}).equipment || []).filter(isUrfEquipmentSellable);
-    if (!equipment.length) return;
-    const options = equipment.map(eq => equipmentChoiceOption(eq));
-    const sel = await simpleChoice(UI.urf_sell || '售卖装备', options);
-    if (sel < 0) return;
-    const inst = (equipment[sel].card_instance || {});
-    beginPendingServerAction('urf_sell', { timeoutMs: SERVER_ACTION_TIMEOUT_MS });
-    socket.emit('urf_sell_equipment', { equipment_instance_id: inst.instance_id });
 }
 
 function onLobbyChatSend() {
@@ -43617,10 +43404,6 @@ async function init() {
     if ($('classic-leave-spectate')) {
         $('classic-leave-spectate').addEventListener('click', leaveSpectateAction);
     }
-    if ($('btn-urf-replace')) $('btn-urf-replace').addEventListener('click', onUrfReplaceCard);
-    if ($('classic-urf-replace')) $('classic-urf-replace').addEventListener('click', onUrfReplaceCard);
-    if ($('btn-urf-sell')) $('btn-urf-sell').addEventListener('click', onUrfSellEquipment);
-    if ($('classic-urf-sell')) $('classic-urf-sell').addEventListener('click', onUrfSellEquipment);
     $('btn-solo-next-draw').addEventListener('click', onSoloNextDraw);
     if ($('classic-solo-next-draw')) $('classic-solo-next-draw').addEventListener('click', onSoloNextDraw);
     $('btn-solo-edit').addEventListener('click', handleSoloPauseEdit);

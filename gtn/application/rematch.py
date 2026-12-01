@@ -6,13 +6,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from game_engine import GameEngine
-from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import GameEngineInfiniteFire
-
 from .match_mode import MOD_DRAW_MATCH_MODES, room_match_mode
+from .room import create_live_room_engine
 
 if TYPE_CHECKING:
+    from game_engine import GameEngine
     from .room import GameRoom
 
 _ModProfile = dict[str, Any]
@@ -35,12 +33,9 @@ class RematchPorts:
     reset_replay: Callable[[GameRoom], None]
     record_replay_keyframe: Callable[[GameRoom, str], None]
     begin_mod_draw: Callable[[GameRoom], None]
-    start_random_deck: Callable[[GameRoom], None]
     start_ordered: Callable[[GameRoom], bool]
     start_fancy: Callable[[GameRoom], bool]
     begin_reality_ban: Callable[[GameRoom], None]
-    publish_playing: Callable[[GameRoom], None]
-    broadcast_game_state: Callable[[GameRoom], None]
     publish_pregame: Callable[[GameRoom], None]
 
 
@@ -62,13 +57,7 @@ def _rebuild_room(room: GameRoom, snapshot: _ModSnapshot | None, ports: RematchP
     room._returned_lobby_names = {}
     room.pending_surrender_request = None
     ports.cancel_game_over_cleanup(room)
-    if room.mode == '2v2':
-        room.engine = GameEngine2v2()
-    elif room.mode == 'urf':
-        room.engine = GameEngineInfiniteFire()
-    else:
-        room.engine = GameEngine()
-    room.engine.response_pacing = True
+    room.engine = create_live_room_engine(room.mode)
     room.engine.available_builtin_setup_card_ids = ports.builtin_setup_card_ids(room.mode)
     room._history_recorded = False
     room.match_seq = int(getattr(room, 'match_seq', 1) or 1) + 1
@@ -124,18 +113,6 @@ def restart_voted_room_locked(room: GameRoom, *, ports: RematchPorts) -> Rematch
     _rebuild_room(room, snapshot, ports)
     if redraw_mods:
         ports.begin_mod_draw(room)
-    elif room.mode == 'urf':
-        if hasattr(room.engine, 'log'):
-            room.engine.log = []
-        if hasattr(room.engine, '_log_compaction_floor'):
-            room.engine._log_compaction_floor = 0
-        room.engine.start_game(mulligan=False)
-        room.started_at = ports.wall_now()
-        ports.record_replay_keyframe(room, 'game_start')
-        ports.publish_playing(room)
-        ports.broadcast_game_state(room)
-    elif room.mode == 'random_deck':
-        ports.start_random_deck(room)
     elif room_match_mode(room) == 'casual_1v1' and getattr(room, 'ordered_mode', False):
         if not ports.start_ordered(room):
             room._rematch_votes = set()

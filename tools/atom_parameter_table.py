@@ -42,7 +42,7 @@ import mod_spec_v2  # noqa: E402
 
 DOC_LIST = ROOT / "docs" / "引擎原子与数据步骤清单.md"
 DEFAULT_OUT = ROOT / "docs" / "原子参数表.md"
-ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py", "game_engine_urf.py")
+ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py")
 MODS_DIR = ROOT / "mods"
 
 # Round 82 / 批次 CC：**引擎侧的参数读取点搭桥表**——``op -> [game_engine 方法名]``。

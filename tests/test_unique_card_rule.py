@@ -10,7 +10,6 @@ from cards import (
     CARD_DEFS,
     CardDef,
     CardInstance,
-    create_random_weighted_deck_def_ids,
 )
 from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
@@ -52,7 +51,7 @@ class UniqueCardRuleTests(unittest.TestCase):
             UNIQUE_ID: make_def(UNIQUE_ID, flags={'unique'}),
             VOID_ID: make_def(
                 VOID_ID,
-                flags={'self_only', 'infinite_exclude'},
+                flags={'self_only'},
                 legacy_id='Void',
                 count=0,
             ),
@@ -334,14 +333,6 @@ class UniqueCardRuleTests(unittest.TestCase):
         self.assertTrue(any(card is snapshot_copy for card in player.exile))
         self.assertFalse(any(card is original for card in player.exile))
         self.assertEqual(1, sum(card.def_id == engine._void_resolve_card_def_id('void:void') for card in player.hand))
-
-    def test_random_deck_generation_never_repeats_a_unique_card(self):
-        for _ in range(30):
-            picked = create_random_weighted_deck_def_ids(
-                count=15,
-                allowed_def_ids={UNIQUE_ID, NORMAL_ID},
-            )
-            self.assertLessEqual(picked.count(UNIQUE_ID), 1)
 
 if __name__ == '__main__':
     unittest.main()

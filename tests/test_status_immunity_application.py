@@ -6,10 +6,9 @@ import zipfile
 from cards import CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import GameEngineInfiniteFire
 
 
-ENGINE_TYPES = (GameEngine, GameEngine2v2, GameEngineInfiniteFire)
+ENGINE_TYPES = (GameEngine, GameEngine2v2)
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 

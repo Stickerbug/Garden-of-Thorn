@@ -7,7 +7,6 @@ from unittest.mock import patch
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine, reset_card_after_play
 from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import is_infinite_excluded
 from mod_loader import load_mod
 
 
@@ -77,8 +76,6 @@ class DesertNewCardsTests(unittest.TestCase):
         self.assertEqual(self.mod_cards["MagicYggdrasil"].cost_e, 2)
         self.assertEqual(self.mod_cards["MagicYggdrasil"].cost_m, 10)
         self.assertIn("exile", self.mod_cards["MagicYggdrasil"].flags)
-        self.assertIn("infinite_exclude", self.mod_cards["MagicYggdrasil"].flags)
-        self.assertTrue(is_infinite_excluded(self.mod_cards["MagicYggdrasil"]))
 
     def test_new_cards_bundle_their_art(self):
         expected_art = {

@@ -81,7 +81,6 @@ CARD_PATCHES = {
         "effect_text": "造成2[[icon:electric_damage]]；展示目标所有手牌，从目标手牌中选择1张加入自己手牌",
     },
     "Wind": {
-        "flags": ["infinite_exclude"],
         "effect_text": "目标下回合的回合开始抽牌结算后，丢弃全场所有[[icon:E]]消耗不超过本次实际花费+1的手牌",
     },
     "Salt": {
@@ -167,7 +166,7 @@ CARD_PATCHES = {
     "Magic Fire": {"cost_m": 4},
     "Bugatti": {
         "cost_e": 1,
-        "flags": ["infinite_exclude", "unique"],
+        "flags": ["unique"],
         "effect_text": "装备存在时，目标手牌上限-2；目标回合开始正常抽牌后，抽至其手牌上限",
     },
     "Clover": {

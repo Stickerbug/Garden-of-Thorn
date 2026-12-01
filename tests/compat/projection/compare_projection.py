@@ -400,7 +400,6 @@ def worker(tree):
     import engine_runtime_support as runtime
     from game_engine import GameEngine
     from game_engine_2v2 import GameEngine2v2
-    from game_engine_urf import GameEngineInfiniteFire
 
     random.seed(SEED)
     register(cards)
@@ -413,10 +412,6 @@ def worker(tree):
     trial = prototype(GameEngine, team_method)
     effects = cost_and_effects(GameEngine, cards)
     team = team_comparison(GameEngine2v2, cards, trial)
-    urf = make_engine(GameEngineInfiniteFire, cards)
-    special = urf.get_public_state(1)
-    assert special['you']['deck_count'] == special['opponent']['deck_count'] == '∞'
-    assert special['mode'] == 'urf' and special['you']['player_id'] == 1
     adapter_exists = (tree / 'gtn/transport/log_delivery.py').is_file()
     if adapter_exists:
         from gtn.transport.log_delivery import slice_state_log_for_recipient
@@ -438,7 +433,6 @@ def worker(tree):
                      '2v2_trial': {'fee_lookup': 1232, 'serialize': 624}}, cases
     equal_round(raw, GameEngine2v2.get_public_state, trial, range(4))
     print(json.dumps({'contract': {'effects': effects, 'team_sha256': team, 'counts': cases,
-                                   'urf_sha256': digest(encoded(special).encode()),
                                    'cursor_sha256': digest(encoded(cursors).encode()), 'log_entries': log_entries},
                       's4_log_adapter_matches': adapter_exists,
                       'timing': sample_timings(raw, GameEngine2v2.get_public_state, trial)}, ensure_ascii=False))

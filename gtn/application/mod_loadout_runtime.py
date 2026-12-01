@@ -340,7 +340,7 @@ class ModLoadoutRuntime:
         return allowed
 
     def runtime_card_pool_issue(self, card_ids, mode='1v1'):
-        if mode not in ('1v1', '2v2', 'random_deck'):
+        if mode not in ('1v1', '2v2'):
             return ''
         counts = {card_type: 0 for card_type in self._ports.required_card_types()}
         for card_id in set(card_ids or []):

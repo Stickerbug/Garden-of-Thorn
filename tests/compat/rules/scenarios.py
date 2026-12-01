@@ -30,7 +30,6 @@ SCENARIOS = (
     'duel_armor_and_privacy',
     'team_rounds',
     'team_responders',
-    'urf_native',
     'training_dispatch',
 )
 
@@ -68,12 +67,10 @@ class Trace:
         import cards
         import game_engine as duel
         import game_engine_2v2 as teams
-        import game_engine_urf as urf
 
         self.cards = cards
         self.duel = duel.GameEngine
         self.teams = teams.GameEngine2v2
-        self.urf = urf.GameEngineInfiniteFire
         self.ms = EPOCH_MS
         self.clock_calls = []
         self.draws = []
@@ -321,21 +318,6 @@ class Trace:
             if response is None:
                 assert engine.players[2].health == 92
         assert bubble in engine.players[2].discard
-
-    def urf_native(self):
-        engine = self.new_match(self.urf)
-        self.step('URF native start', engine.start_game, engine)
-        assert engine.phase == 'action'
-        assert all(not p.deck and p.hand for p in engine.players)
-        for turn in range(4):
-            actor = engine.current_player
-            assert self.step(f'URF turn {turn}: end', lambda: engine.end_turn(actor), engine)['success']
-        controlled = self.arena(self.urf)
-        card = self.card('Basic')
-        victim = controlled.players[1]
-        victim.hand, victim.skip_turn, victim.honey_control_turns = [card], 1, 1
-        self.step('URF stunned honey turn starts', lambda: controlled._start_player_turn(1), controlled)
-        assert not victim.skip_turn and not victim.honey_control_turns and card in victim.hand
 
     def training_dispatch(self):
         def step(name, data):

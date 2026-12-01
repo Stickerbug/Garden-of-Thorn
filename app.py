@@ -147,7 +147,6 @@ from gtn.application.ai_training_capture import (
 )
 from game_engine import GameEngine, qualifies_backwater_achievement
 from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import GameEngineInfiniteFire
 from gtn.application import solo_history
 from gtn.application import match_eligibility as _match_eligibility
 from gtn.application import match_launch as _match_launch
@@ -158,6 +157,7 @@ from gtn.application.match_mode import (
     PVP_MODES,
     RANKED_MATCH_MODES,
     normalize_pvp_match_mode,
+    parse_pvp_match_mode,
     player_match_mode,
     pvp_match_mode_parts,
     room_match_key,
@@ -186,7 +186,7 @@ from gtn.application.seat_refill import SeatRefillPorts, send_game_state_to as _
 from gtn.application.team_profiles import add_team_profile_fields
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DECK_SIZE, build_draft_pool, generate_draft_options,
-    create_random_weighted_deck_def_ids, fixed_same_type_draw_ratio, same_type_draw_probabilities,
+    fixed_same_type_draw_ratio, same_type_draw_probabilities,
     ALL_MOD_SHARED_CARD_IDS,
     INITIAL_HEALTH, INITIAL_ELIXIR, INITIAL_MAGIC, FIRST_PLAYER_ELIXIR,
     SECOND_PLAYER_HEALTH, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, ERROR_CARD_ID,
@@ -592,8 +592,6 @@ RETIRED_OFFICIAL_MOD_FILENAMES = {
 # 2026-10-27 娱乐模式解禁所有模组：设计锁定清空（Bio/Sewers/Void/Arctic 恢复可用）。
 DESIGN_LOCKED_MOD_FILENAMES = set()
 DESIGN_LOCKED_MOD_REASON = ''
-# 入口隐藏的模式（列表页移除，set_mode 拒绝；进行中的对局不受影响）。
-HIDDEN_MATCH_MODES = {'casual_urf', 'casual_random_deck'}
 DEFAULT_ENABLED_OFFICIAL_MOD_FILENAMES = {
     VANILLA_MOD_FILENAME,
 }
@@ -4774,8 +4772,6 @@ SOCKET_EVENT_LIMITS = {
     'resolve_choice': (30, 30),
     'v2_ui_response': (30, 30),
     'use_trigger': (30, 30),
-    'urf_replace_card': (12, 60),
-    'urf_sell_equipment': (12, 60),
     'end_turn': (20, 30),
     'surrender': (6, 60),
     'surrender_consent_response': (10, 60),
@@ -5759,7 +5755,7 @@ def _notify_user_warning_record(item, active=True):
     return len(target_sids)
 
 
-CONTENT_DISABLE_SCOPES = ('all', '1v1', '2v2', 'urf', 'random_deck', 'solo', 'tutorial')
+CONTENT_DISABLE_SCOPES = ('all', *PVP_MODES, 'solo', 'tutorial')
 CONTENT_DISABLE_CACHE_SECONDS = 5.0
 CONTENT_DISABLE_FORCE_CARD_IDS = frozenset(BUILTIN_SETUP_CARD_IDS | {'Sewage'})
 _CONTENT_DISABLE_CACHE = {'ts': 0.0, 'rows': []}
@@ -9585,58 +9581,6 @@ def start_game(room):
         broadcast_lobby()
     finally:
         room._start_game_scheduled = False
-
-
-def start_random_deck_room(room):
-    deck_def_ids = create_random_weighted_deck_def_ids(DECK_SIZE, getattr(room.engine, 'allowed_card_ids', None))
-    if len(deck_def_ids) < DECK_SIZE:
-        raise ValueError('当前模组没有足够可用卡牌生成随机卡组')
-    if hasattr(room.engine, 'log'):
-        room.engine.log = []
-    if hasattr(room.engine, '_log_compaction_floor'):
-        room.engine._log_compaction_floor = 0
-    room.engine.opening_event_picks = [None, None]
-    room.engine.opening_event_sub_choices = [None, None]
-    room.engine.draft_picks = [list(deck_def_ids), list(deck_def_ids)]
-    room.engine.player_ready = [True, True]
-    room.engine.player_draft_started = [True, True]
-    if room.engine.start_game(skip_pregame_validation=True, mulligan=False) is False:
-        raise RuntimeError('随机卡组引擎启动失败')
-    room.started_at = time.time()
-    admin_event('game', f'room {room.room_id} started mode={room.mode} random_deck={deck_def_ids}')
-    record_room_replay_keyframe(room, 'game_start')
-    for sid in room.player_sids:
-        if sid in players:
-            players[sid]['status'] = 'in_game'
-            players[sid]['room_id'] = room.room_id
-            emit_room_game_phase(room, sid, 'playing')
-    _broadcast_game_state_now(room)
-    emit_initial_pending_interaction(room)
-    broadcast_lobby()
-    # 反馈 #341：天梯对局开始时向每位玩家发送段位预估（三列前后徽章+消耗卡）
-    if getattr(room, 'match_mode', '') in RANKED_MATCH_MODES:
-        try:
-            all_sids = list(room.player_sids)
-            user_ids = []
-            for s in all_sids:
-                p = players.get(s) or {}
-                user_ids.append(p.get('user_id') if p.get('is_registered_user') else None)
-            if all(uid is not None for uid in user_ids):
-                for pidx, s in enumerate(all_sids):
-                    if s not in players:
-                        continue
-                    p = players[s]
-                    try:
-                        preview = gr_preview_payload_for_sids(room.mode, all_sids, s)
-                        if preview.get('text'):
-                            socketio.emit('invite_gr_preview', {
-                                'text': preview.get('text'),
-                                'gr_preview': preview,
-                            }, room=s)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
 
 
 def _build_solo_card(entry):
@@ -13891,7 +13835,6 @@ _APP_SESSION_SOCKET_PORTS = AppSessionSocketPorts(
     soft_reject=lambda: soft_reject,
     special_public_fields=lambda: special_public_fields,
     start_casual_room_or_event_select=lambda: start_casual_room_or_event_select,
-    start_random_deck_room=lambda: start_random_deck_room,
     teams=lambda: teams,
     validate_int=lambda: validate_int,
     validate_nickname=lambda: validate_nickname,
@@ -13973,15 +13916,14 @@ def on_set_mode(data):
     with _lock:
         if sid not in players:
             return
-        mode, match_type, match_mode = pvp_match_mode_parts(requested)
-        if match_mode in HIDDEN_MATCH_MODES:
+        match_mode = parse_pvp_match_mode(requested)
+        if match_mode is None:
             emit('server_error', {
-                'message': '该模式已下线维护。',
-                'reason': 'mode_hidden',
+                'message': '不支持此对局模式。',
+                'reason': 'unsupported_mode',
             })
             return
-        if match_mode not in PVP_MATCH_MODES:
-            return
+        mode, match_type, match_mode = pvp_match_mode_parts(match_mode)
         try:
             if match_mode in MOD_DRAW_MATCH_MODES:
                 community_fields, mode_loadout, preferred_disabled = build_casual_mode_loadout(
@@ -18555,22 +18497,6 @@ def _ordered_start_match(room):
     return _fancy_start_game(room)
 
 
-def _start_rematch_random_deck(room: GameRoom) -> None:
-    try:
-        start_random_deck_room(room)
-    except Exception as exc:
-        admin_event('error', f'random deck rematch failed room={room.room_id}: {exc}')
-        for psid in room.player_sids:
-            if psid in players:
-                socketio.emit('server_error', {'message': f'随机卡组生成失败：{exc}'}, room=psid)
-
-
-def _publish_rematch_playing(room: GameRoom) -> None:
-    for psid in room.player_sids:
-        if psid in players:
-            emit_room_game_phase(room, psid, 'playing')
-
-
 def _publish_rematch_pregame(room: GameRoom) -> None:
     for pidx, psid in enumerate(room.player_sids):
         if psid in players:
@@ -18658,12 +18584,9 @@ def on_rematch(data=None):
                     reset_replay=reset_room_replay,
                     record_replay_keyframe=record_room_replay_keyframe,
                     begin_mod_draw=lambda active_room: start_casual_room_or_event_select(active_room, rematch=True),
-                    start_random_deck=_start_rematch_random_deck,
                     start_ordered=_ordered_start_match,
                     start_fancy=_fancy_start_match,
                     begin_reality_ban=_begin_reality_ban_locked,
-                    publish_playing=_publish_rematch_playing,
-                    broadcast_game_state=broadcast_game_state,
                     publish_pregame=_publish_rematch_pregame,
                 ))
                 if rejection is not None:

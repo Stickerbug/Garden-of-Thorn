@@ -86,7 +86,7 @@ class PregameSecurityTests(unittest.TestCase):
                     self.assertTrue(engine.submit_mulligan(pid, [])['success'])
                 self.assertEqual(engine.phase, 'action')
 
-    def test_random_deck_can_use_explicit_pregame_bypass(self):
+    def test_prebuilt_deck_can_use_explicit_pregame_bypass(self):
         engine = GameEngine()
         engine.draft_picks = [['Basic'] * DECK_SIZE, ['Basic'] * DECK_SIZE]
         engine.player_ready = [True, True]

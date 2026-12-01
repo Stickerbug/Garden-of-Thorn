@@ -261,7 +261,6 @@ def collect(mods_dir: pathlib.Path, *, only: str = "") -> dict:
 SOURCE_SCAN_FILES = (
     "game_engine.py",
     "game_engine_2v2.py",
-    "game_engine_urf.py",
     "mod_runtime_v2.py",
     "mod_spec_v2.py",
     "atomic_registry.py",
@@ -328,7 +327,7 @@ HOOK_DISPATCH_CALLS = (
     "_run_card_event_package_hook",   # 卡级事件镜像（批次 BE）
     "_fire_window_open_hook",         # 选择/响应窗口建立前（批次 BF）
 )
-HOOK_SOURCE_FILES = ("game_engine.py", "game_engine_2v2.py", "game_engine_urf.py", "mod_runtime_v2.py")
+HOOK_SOURCE_FILES = ("game_engine.py", "game_engine_2v2.py", "mod_runtime_v2.py")
 
 
 def _dispatched_event_hook_names() -> set:

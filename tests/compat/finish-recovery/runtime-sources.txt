@@ -5,7 +5,6 @@ db.py
 engine_runtime_support.py
 game_engine.py
 game_engine_2v2.py
-game_engine_urf.py
 gtn/__init__.py
 gtn/application/account_integrity.py
 gtn/application/achievement_flags.py
@@ -93,7 +92,6 @@ gtn/rules/damage_log.py
 gtn/rules/damage_types.py
 gtn/rules/formal_logic.py
 gtn/rules/formal_logic_runtime.py
-gtn/rules/infinite_pool.py
 gtn/rules/official_statuses.py
 gtn/rules/rank_system.py
 gtn/rules/reality_events.py

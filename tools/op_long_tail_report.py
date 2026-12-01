@@ -32,7 +32,7 @@ import atomic_registry  # noqa: E402
 import mod_atom_report  # noqa: E402
 import mod_spec_v2  # noqa: E402
 
-ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py", "game_engine_urf.py")
+ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py")
 # 家族前缀：形状相近、可以按同一套参数收敛的 op
 FAMILY_PREFIXES = (
     "move_to_", "move_cards_", "give_card_", "destroy_", "create_", "reveal_",

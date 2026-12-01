@@ -569,13 +569,6 @@ class GameEngine2v2(GameEngine):
             return
         self._advance_turn()
 
-    def _end_round(self):
-        self.round_num += 1
-        if self.game_over:
-            return
-        self._start_draw_phase()
-
-
     def _check_game_over(self):
         if self._game_over_defer_depth > 0:
             return
@@ -858,14 +851,6 @@ class GameEngine2v2(GameEngine):
         if not destroyed:
             return
 
-
-    def get_counter_cards(self, player_id: int, trigger_type: str) -> List[CardInstance]:
-        ps = self.players[player_id]
-        return [
-            c for c in ps.hand
-            if c.card_def.response_trigger == trigger_type
-            and self._counter_card_can_counter_pending(player_id, c)
-        ]
 
     def get_enemy_equipment(self, player_id: int) -> List[EquipmentInstance]:
         result = []
@@ -2533,37 +2518,6 @@ class GameEngine2v2(GameEngine):
             teammate_id = self.get_teammate(player_id)
             return teammate_id if self._is_valid_effect_target(player_id, teammate_id) else -1
         return player_id if self._is_valid_effect_target(player_id, player_id) else -1
-
-    def _effect_tree_uses_event_target(self, value):
-        if isinstance(value, str) and value in (
-            'event_target', 'target', 'choice_target', 'selected_target', 'chosen_target'
-        ):
-            return True
-        if isinstance(value, list):
-            return any(self._effect_tree_uses_event_target(item) for item in value)
-        if isinstance(value, dict):
-            # Round 36 / 批次 AD-1：``op`` 是步骤名、``type`` 是请求伞的判别值
-            # （``{"op":"request","type":"target"}``），不能当成目标选择器。
-            return any(
-                self._effect_tree_uses_event_target(item)
-                for key, item in value.items()
-                if key not in ('op', 'type')
-            )
-        return False
-
-    def _equipment_trigger_forbids_self_target(self, card_def):
-        if (
-            not card_def
-            or 'self_only' in getattr(card_def, 'flags', set())
-            or self._equipment_trigger_uses_effect_target(card_def)
-        ):
-            return False
-        resource = getattr(card_def, 'v2_resource', None) or {}
-        if isinstance(resource, dict) and resource.get('trigger_allow_self'):
-            return False
-        events = getattr(card_def, 'v2_events', None) or {}
-        event_def = events.get('on_equipment_trigger')
-        return self._effect_tree_uses_event_target(event_def)
 
     def _resolve_targets(self, player_id, target_str):
         # Round 15 / batch 3: ``target`` keeps the wide-strike snapshot the

@@ -12,7 +12,6 @@ import pytest
 from gtn.rules import official_statuses
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import GameEngineInfiniteFire
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +39,7 @@ def make_engine(engine_cls):
     return engine
 
 
-@pytest.mark.parametrize('engine_cls', [GameEngine, GameEngine2v2, GameEngineInfiniteFire])
+@pytest.mark.parametrize('engine_cls', [GameEngine, GameEngine2v2])
 def test_blazing_fire_converts_to_burn_on_own_turn_start(engine_cls):
     engine = make_engine(engine_cls)
     engine.players[0].custom_statuses['hel:blazing_fire'] = 3
@@ -60,9 +59,7 @@ def test_blazing_fire_converts_to_burn_on_own_turn_start(engine_cls):
 
 def test_multiplayer_turn_start_paths_all_call_blazing_fire():
     source_2v2 = (ROOT / 'game_engine_2v2.py').read_text(encoding='utf-8')
-    source_urf = (ROOT / 'game_engine_urf.py').read_text(encoding='utf-8')
     phase = "'on_turn_start_before_status_damage'"
     assert source_2v2.count(phase) == 2
-    assert source_urf.count(phase) == 1
     definition = official_statuses.engine_status_def('hel:blazing_fire')
     assert definition['events']['on_turn_start_before_status_damage']

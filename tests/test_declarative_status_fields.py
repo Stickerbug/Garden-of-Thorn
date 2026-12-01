@@ -19,7 +19,6 @@ from cards import CARD_DEFS, CardDef, CardInstance
 from engine_runtime_support import effective_status_value, status_alias_declaration
 from game_engine import ELIXIR_RECOVERY, GameEngine
 from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import GameEngineInfiniteFire
 
 
 STATUS_ID = 'probe:charged'
@@ -138,7 +137,7 @@ def test_official_fragile_clears_at_turn_start_through_declaration():
     assert 'jungle:fragile' not in engine.players[0].custom_statuses
 
 
-@pytest.mark.parametrize('engine_cls', [GameEngine, GameEngine2v2, GameEngineInfiniteFire])
+@pytest.mark.parametrize('engine_cls', [GameEngine, GameEngine2v2])
 def test_official_debt_declaration_loses_elixir_after_recovery(engine_cls):
     engine = make_engine(engine_cls)
     engine.players[0].custom_statuses['bio:debt'] = 2
@@ -782,7 +781,7 @@ def test_equipment_op_seal_without_tag_keeps_old_behavior():
     assert second.custom_vars.get('sewers_sealed') == 2
 
 
-@pytest.mark.parametrize('engine_cls', [GameEngine, GameEngine2v2, GameEngineInfiniteFire])
+@pytest.mark.parametrize('engine_cls', [GameEngine, GameEngine2v2])
 def test_declared_effective_layers_and_visible_layers_are_independent(engine_cls, monkeypatch):
     aliases = {
         'role': 'projection_fixture', 'canonical': STATUS_ID, 'aliases': ['Fixture Alias'],

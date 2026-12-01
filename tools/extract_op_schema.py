@@ -224,7 +224,6 @@ def main(argv=None) -> int:
         ROOT / "mod_spec_v2.py",
         ROOT / "game_engine.py",
         ROOT / "game_engine_2v2.py",
-        ROOT / "game_engine_urf.py",
     ]
     sources = [(path, path.read_text(encoding="utf-8", errors="replace"))
                for path in source_files if path.is_file()]

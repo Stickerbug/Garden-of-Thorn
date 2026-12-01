@@ -247,15 +247,14 @@ def worker():
         import cards
         import game_engine
         import game_engine_2v2
-        import game_engine_urf
         import mod_loader
         from compat.prediction.scenario import load_shipped_rules, sand_prediction_trace
-        for mod in (game_engine, game_engine_2v2, game_engine_urf, cards, mod_loader):
+        for mod in (game_engine, game_engine_2v2, cards, mod_loader):
             if Path(mod.__file__).resolve().parent != ORACLE:
                 raise AssertionError(f'unexpected oracle import {mod.__file__}')
         rules = load_shipped_rules(stack)
         check = unittest.TestCase()
-        base, team, urf = game_engine.GameEngine, game_engine_2v2.GameEngine2v2, game_engine_urf.GameEngineInfiniteFire
+        base, team = game_engine.GameEngine, game_engine_2v2.GameEngine2v2
         incumbent = base.__deepcopy__
         graph_cases = ('at-bound', 'over-bound', 'empty', 'typed-list', 'typed-row', 'mutable-row',
                        'early-alias', 'memo-log', 'memo-row')
@@ -273,7 +272,7 @@ def worker():
             random.seed(410662)
             with patch.object(base, '__deepcopy__', observed), patch.object(time, 'time', return_value=1700000000):
                 graphs = {(engine_type.__name__, mode): graph_contract(check, engine_type, mode, cards, rules)
-                          for engine_type, mode in [(base, case) for case in graph_cases] + [(team, 'at-bound'), (urf, 'empty')]}
+                          for engine_type, mode in [(base, case) for case in graph_cases] + [(team, 'at-bound')]}
                 before = calls.copy()
                 sand = sand_prediction_trace(check, rules)
                 calls['sand_clones'] = calls['clones'] - before['clones']

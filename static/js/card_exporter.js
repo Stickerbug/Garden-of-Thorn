@@ -27,7 +27,6 @@ const FLAG_NAMES = {
   sublime: '崇高',
   team_limited: '队伍限定',
   team_unique: '队伍独一',
-  infinite_exclude: '无限火力移除',
 };
 
 let allCards = [];

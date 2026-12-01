@@ -31,7 +31,7 @@ def apply_common_turn_start(engine: _TurnStartEngine, player_id: int, player: _P
     engine._apply_declared_status_decay(player_id, 'turn_start')
     engine._run_zone_owner_turn_start_events(player_id)
     engine._run_timed_effects_for_turn(player_id)
-    # Ordinary and URF targetability expires with the same layer and log convention.
+    # Targetability expires on the active player’s turn boundary.
     untargetable_layers = max(0, int(getattr(player, 'untargetable', 0) or 0))
     if untargetable_layers > 0:
         player.untargetable = max(0, untargetable_layers - 1)

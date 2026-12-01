@@ -41,8 +41,8 @@ def test_normal_hand_never_exceeds_three_rows_for_any_count():
 {layout_source}
 const result = {{}};
 for (const count of {json.dumps(counts)}) {{
-    const desktop = calculateMinimalHandLayout(count, 'normal', 1280, false, 620, false);
-    const touch = calculateMinimalHandLayout(count, 'normal', 1280, true, 620, false);
+    const desktop = calculateMinimalHandLayout(count, 1280, false, 620, false);
+    const touch = calculateMinimalHandLayout(count, 1280, true, 620, false);
     result[count] = {{
         desktopRows: desktop.rows,
         touchCols: touch.columns,
@@ -68,18 +68,6 @@ console.log(JSON.stringify(result));
         assert values["dense"] == ("normal-dense" if total > 21 else "normal-7"), (count, values)
 
 
-def test_urf_hand_switches_only_between_ten_columns_and_five_columns():
-    layout_source = source_between(
-        GAME_JS,
-        "function calculateMinimalHandLayout(",
-        "function updateMinimalHandLayout(",
-    )
-    assert "const isUrf = mode === 'urf'" in layout_source
-    assert "columns = splitIntoFive ? 5 : 10" in layout_source
-    assert "'urf-5x2'" in layout_source
-    assert "'urf-10x1'" in layout_source
-
-
 def test_minimal_hand_is_a_bounded_grid_and_side_panels_can_shrink():
     layout_css = source_between(
         STYLE_CSS,
@@ -97,12 +85,12 @@ def test_minimal_hand_is_a_bounded_grid_and_side_panels_can_shrink():
     assert "min-width: 0" in layout_css
 
 
-def test_render_and_resize_paths_refresh_the_layout_with_the_current_mode():
-    assert "renderPlayerHand(you, gs.mode)" in GAME_JS
+def test_render_and_resize_paths_refresh_the_shared_layout():
+    assert "renderPlayerHand(you)" in GAME_JS
     render_source = source_between(
         GAME_JS,
         "function renderPlayerHand(",
         "function canPlayCard(",
     )
-    assert "updateMinimalHandLayout(container, hand.length, mode)" in render_source
+    assert "updateMinimalHandLayout(container, hand.length)" in render_source
     assert "updateMinimalHandLayout();" in GAME_JS

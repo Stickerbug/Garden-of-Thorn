@@ -169,7 +169,7 @@ CARD_FLAG_ALIASES = {
 _VANILLA_FLAGS = {
     'precision', 'exile', 'non_stackable', 'indestructible', 'sprout',
     'symbiosis', 'attract', 'ethereal', 'void', 'self_only', 'uncancellable',
-    'infinite_exclude', 'rebound', 'copy', 'unique',
+    'rebound', 'copy', 'unique',
     'swift', 'stealth', 'revealed', 'rebound', 'nothingness',
     'team_limited', 'team_unique', 'power', 'magic_swift',
     'temp_swift', 'temp_heavy', 'temp_magic_heavy', 'heavy', 'wide_strike', 'self_target',
@@ -570,8 +570,7 @@ def _reg(card_def: CardDef):
 
 
 _reg(CardDef(ERROR_CARD_ID, 'Error', '错误', 0, 0, 'bloom', 0, 'Common',
-             '哎呀，你怎么会看到这张牌？', '这是一个错误，请联系服务器管理员',
-             flags={'infinite_exclude'}))
+             '哎呀，你怎么会看到这张牌？', '这是一个错误，请联系服务器管理员'))
 
 
 _reg(CardDef('Basic', 'Basic', '基本', 1, 0, 'thorn', 10, 'Common',
@@ -898,86 +897,6 @@ def ensure_first_bloom_draft_includes_sewage(
     else:
         result.append(sewage)
     return result
-
-
-def create_random_weighted_deck_def_ids(count: int = DECK_SIZE, allowed_def_ids: Optional[Set[str]] = None) -> List[str]:
-    by_type: Dict[str, Tuple[List[str], List[float]]] = {}
-    effective_weights = _effective_draft_weights(allowed_def_ids)
-    for def_id, card_def in CARD_DEFS.items():
-        if def_id == ERROR_CARD_ID:
-            continue
-        if allowed_def_ids is not None and def_id not in allowed_def_ids:
-            continue
-        if 'team_limited' in normalize_card_flags(getattr(card_def, 'flags', set()) or set()):
-            continue
-        weight_value = max(0.0, float(effective_weights.get(def_id, 0.0) or 0.0))
-        if weight_value <= 0:
-            continue
-        ids, weights = by_type.setdefault(card_def.card_type, ([], []))
-        ids.append(def_id)
-        weights.append(weight_value)
-    picked: List[str] = []
-
-    def pick_with_unique_rule(ids: List[str], weights: List[float], amount: int) -> List[str]:
-        available_ids = list(ids)
-        available_weights = list(weights)
-        selected: List[str] = []
-        for _ in range(max(0, int(amount or 0))):
-            if not available_ids:
-                break
-            chosen = random.choices(available_ids, weights=available_weights, k=1)[0]
-            selected.append(chosen)
-            card_def = CARD_DEFS.get(chosen)
-            if card_def is not None and 'unique' in normalize_card_flags(getattr(card_def, 'flags', set()) or set()):
-                index = available_ids.index(chosen)
-                del available_ids[index]
-                del available_weights[index]
-        return selected
-
-    for card_type, quota in DRAFT_RATIO.items():
-        ids, weights = by_type.get(card_type, ([], []))
-        if not ids:
-            continue
-        quota = max(0, int(quota or 0))
-        if card_type == 'bloom' and 'Sewage' in ids and quota > 0:
-            picked.append('Sewage')
-            quota -= 1
-        if quota > 0:
-            type_candidates = list(zip(ids, weights))
-            if (
-                'Sewage' in picked
-                and 'Sewage' in CARD_DEFS
-                and 'unique' in normalize_card_flags(getattr(CARD_DEFS['Sewage'], 'flags', set()) or set())
-            ):
-                type_candidates = [item for item in type_candidates if item[0] != 'Sewage']
-            if type_candidates:
-                type_ids, type_weights = zip(*type_candidates)
-                picked.extend(pick_with_unique_rule(list(type_ids), list(type_weights), quota))
-    if not picked:
-        return []
-    target_count = max(0, int(count or 0))
-    if len(picked) < target_count:
-        all_ids = []
-        all_weights = []
-        for ids, weights in by_type.values():
-            all_ids.extend(ids)
-            all_weights.extend(weights)
-        if all_ids:
-            already_unique = {
-                def_id
-                for def_id in picked
-                if def_id in CARD_DEFS
-                and 'unique' in normalize_card_flags(getattr(CARD_DEFS[def_id], 'flags', set()) or set())
-            }
-            filtered = [
-                (def_id, weight)
-                for def_id, weight in zip(all_ids, all_weights)
-                if def_id not in already_unique
-            ]
-            if filtered:
-                fill_ids, fill_weights = zip(*filtered)
-                picked.extend(pick_with_unique_rule(list(fill_ids), list(fill_weights), target_count - len(picked)))
-    return picked[:target_count]
 
 
 def create_deck_from_draft(picked_def_ids: List[str], allowed_def_ids: Optional[Set[str]] = None) -> List[CardInstance]:

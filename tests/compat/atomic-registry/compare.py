@@ -24,7 +24,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 CANDIDATE = HERE.parents[2]
-FROZEN_TRACE = '29151272c5e071bc69b715c27353074289107357f6410654a7f3260fa560fb64'
+FROZEN_TRACE = '7b2865f73abf97dc758220bfeeaa24b32be225039ed59f96d7b45262fc6e548e'
 PIN = '0e233ac09f5f1802488981a897b0900b59b7fc7d'
 ANCHORS = {
     'engineAtoms': (46, '2677b2df25521bd603565616322a6a8bac4ea4b5885ca2196ddc1cbaee6f5eb7'),
@@ -39,9 +39,9 @@ ROOT_MODULES = (
     'game_engine_urf', 'mod_i18n', 'mod_runtime_v2', 'mod_spec_v2',
     'mod_validator_v2', 'official_statuses', 'reality_events', 'runtime_budget', 'runtime_errors',
 )
-MOVED_ROOT_MODULES = ('damage_types', 'mod_i18n', 'official_statuses', 'reality_events', 'runtime_budget', 'runtime_errors')
-CLASSES = (('1v1', 'game_engine', 'GameEngine'), ('2v2', 'game_engine_2v2', 'GameEngine2v2'),
-           ('urf', 'game_engine_urf', 'GameEngineInfiniteFire'))
+ORACLE_ONLY_ROOT_MODULES = ('damage_types', 'game_engine_urf', 'mod_i18n', 'official_statuses',
+                            'reality_events', 'runtime_budget', 'runtime_errors')
+CLASSES = (('1v1', 'game_engine', 'GameEngine'), ('2v2', 'game_engine_2v2', 'GameEngine2v2'))
 HANDLER_PARAMS = ('self', 'player_id', 'card', 'params', 'log', 'choice', 'context')
 
 
@@ -70,7 +70,7 @@ def check_explicit(names):
 CLASS_FILES = tuple(module + '.py' for _, module, _ in CLASSES)
 CATALOG = 'gtn/rules/atomic_catalog.py'
 ENGINE_HELPERS = (
-    'gtn/rules/card_state_copy.py', 'gtn/rules/infinite_pool.py', 'gtn/rules/pile_placement.py',
+    'gtn/rules/card_state_copy.py', 'gtn/rules/pile_placement.py',
     'gtn/rules/prediction_outcome.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/team_projection.py',
 )
 ENGINE_STATE = 'gtn/rules/game_engine_state.py'
@@ -93,7 +93,7 @@ def clean_environment() -> dict[str, str]:
 
 def input_paths(tree: Path, *, candidate: bool) -> dict[str, Path]:
     modules = ROOT_MODULES if not candidate else tuple(
-        name for name in ROOT_MODULES if name not in MOVED_ROOT_MODULES)
+        name for name in ROOT_MODULES if name not in ORACLE_ONLY_ROOT_MODULES)
     names = tuple(name + '.py' for name in modules) + (CANDIDATE_ONLY if candidate else ())
     result = {name: tree / name for name in names}
     require(tree.resolve() == tree and all(p.resolve() == p and p.is_file() for p in result.values()),
@@ -217,7 +217,6 @@ def check_registry_api(registry: Any) -> list[str]:
     require(registry._engine_ops_cache is None, 'clear_cache did not invalidate discovery')
     fresh = registry.engine_atomic_ops()
     require(fresh == second and fresh is not second, 'cached and uncached discovery differ')
-    require(registry.ENGINE_MODULES == CLASS_FILES, 'legacy packaging probe layout declaration changed')
     return sorted(fresh)
 
 

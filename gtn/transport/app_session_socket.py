@@ -179,7 +179,6 @@ class AppSessionSocketPorts:
     soft_reject: Callable[[], Any]
     special_public_fields: Callable[[], Any]
     start_casual_room_or_event_select: Callable[[], Any]
-    start_random_deck_room: Callable[[], Any]
     teams: Callable[[], Any]
     validate_int: Callable[[], Any]
     validate_nickname: Callable[[], Any]
@@ -1837,25 +1836,6 @@ def on_accept_invite(data):
             # 操纵现实（修复 2026-10-25）：娱乐1v1不经过模组抽取链，
             # 此前 reality ban 从未被触发——在这里直接进入 ban 阶段。
             _PORTS._begin_reality_ban_locked()(room)
-        elif room.mode == 'urf':
-            room.engine.start_game(mulligan=False)
-            room.started_at = time.time()
-            _PORTS.record_room_replay_keyframe()(room, 'game_start')
-            _PORTS.admin_event()('game', f'room {room_id} started mode={room.mode}')
-            for psid in room.player_sids:
-                _PORTS.emit_room_game_phase()(room, psid, 'playing')
-            _PORTS.broadcast_game_state()(room)
-        elif room.mode == 'random_deck':
-            try:
-                _PORTS.start_random_deck_room()(room)
-            except Exception as exc:
-                _PORTS.rooms().pop(room_id, None)
-                inviter['room_id'] = None
-                inviter['status'] = 'lobby'
-                accepter['room_id'] = None
-                accepter['status'] = 'lobby'
-                _PORTS.emit_match_start_failed()([inviter_sid, sid], f'随机卡组生成失败：{exc}')
-                return
         else:
             room.engine.start_event_select_first()
             _PORTS.record_room_replay_keyframe()(room, 'event_select_start')

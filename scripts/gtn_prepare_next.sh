@@ -220,7 +220,7 @@ fi
 source venv/bin/activate
 python -m pip install -q --upgrade pip
 pip install -q -r requirements.txt
-python -m py_compile app.py db.py game_engine.py game_engine_2v2.py game_engine_urf.py
+python -m py_compile app.py db.py game_engine.py game_engine_2v2.py
 
 INSTANCE_ENV_TMP="$(mktemp "$ENV_DIR/.${SERVICE_NAME}.env.XXXXXX")"
 cat > "$INSTANCE_ENV_TMP" <<EOF

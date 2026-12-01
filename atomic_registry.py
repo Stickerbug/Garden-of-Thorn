@@ -11,8 +11,8 @@ from typing import Iterable, Set
 
 from gtn.rules.atomic_catalog import ENGINE_ATOM_NAMES
 
-# Physical layout of the legacy training pack; not a discovery input.
-ENGINE_MODULES = ("game_engine.py", "game_engine_2v2.py", "game_engine_urf.py")
+# Live engine entry points, separate from the explicit atomic name catalog.
+ENGINE_MODULES = ("game_engine.py", "game_engine_2v2.py")
 
 # Extra public names that are executed by dedicated engine code paths instead of
 # an ``_atomic_`` handler (kept explicit so validation stays predictable).

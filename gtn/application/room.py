@@ -10,9 +10,20 @@ from typing import Any, ClassVar, Protocol
 
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import GameEngineInfiniteFire
 
-from .match_mode import pvp_match_mode_parts
+from .match_mode import parse_pvp_match_mode, pvp_match_mode_parts
+
+
+def create_live_room_engine(mode: str) -> GameEngine:
+    if mode == '1v1':
+        engine = GameEngine()
+    elif mode == '2v2':
+        engine = GameEngine2v2()
+    else:
+        raise ValueError('不支持此对局模式')
+    # Solo and AI engines settle immediately. Live rooms preserve response timing.
+    engine.response_pacing = True
+    return engine
 
 
 _ProfileRow = dict[str, Any]
@@ -64,20 +75,16 @@ class GameRoom:
         self.player_sids = list(player_sids)
         self.mode = mode
         requested_match_mode = match_mode or f'{match_type}_{mode}'
-        canonical_mode, canonical_type, canonical_match_mode = pvp_match_mode_parts(requested_match_mode)
+        canonical_match_mode = parse_pvp_match_mode(requested_match_mode)
+        if canonical_match_mode is None:
+            raise ValueError('不支持此对局模式')
+        canonical_mode, canonical_type, canonical_match_mode = pvp_match_mode_parts(canonical_match_mode)
         if canonical_mode != mode:
             raise ValueError('对局类型与引擎模式不一致')
         self.match_type = canonical_type
         self.match_mode = canonical_match_mode
         self.beta_mode = bool(beta_mode)
-        if mode == '2v2':
-            self.engine = GameEngine2v2()
-        elif mode == 'urf':
-            self.engine = GameEngineInfiniteFire()
-        else:
-            self.engine = GameEngine()
-        # 反制窗口节奏只作用于真实对局房间（solo/AI 训练引擎保持即时结算）。
-        self.engine.response_pacing = True
+        self.engine = create_live_room_engine(mode)
         self.engine.allowed_card_ids = (
             ports.filter_content(allowed_card_ids, mode) if allowed_card_ids is not None else None
         )

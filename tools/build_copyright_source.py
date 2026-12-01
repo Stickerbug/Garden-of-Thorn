@@ -23,7 +23,7 @@ def files():
     card_locale_source = "gtn/content/card_i18n.py"
     if not (PROJECT / card_locale_source).is_file():
         card_locale_source = "card_i18n.py"
-    preferred=["cards.py","damage_types.py","game_engine.py","game_engine_2v2.py","game_engine_urf.py","mod_spec_v2.py","mod_validator_v2.py","mod_loader.py","mod_loadout_v2.py","mod_runtime_v2.py","replay_core.py","db.py","app.py",card_locale_source,locale_source,"moderation.py","security.py","r2_mods.py","runtime_errors.py","common_zh_chars.py","font_subsets.py","subset_fonts.py"]
+    preferred=["cards.py","damage_types.py","game_engine.py","game_engine_2v2.py","mod_spec_v2.py","mod_validator_v2.py","mod_loader.py","mod_loadout_v2.py","mod_runtime_v2.py","replay_core.py","db.py","app.py",card_locale_source,locale_source,"moderation.py","security.py","r2_mods.py","runtime_errors.py","common_zh_chars.py","font_subsets.py","subset_fonts.py"]
     result=[]; seen=set()
     def add(p):
         if p.is_file() and p.resolve() not in seen: result.append(p); seen.add(p.resolve())

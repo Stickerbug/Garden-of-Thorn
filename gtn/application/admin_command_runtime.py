@@ -2207,10 +2207,10 @@ def execute_admin_command(line, _internal=False, actor='adminconsole'):
                 '确认仍要停用时，在命令末尾加 force。'
             )}
         if cmd == 'contentdisable' and not options['force']:
-            check_modes = ('1v1', '2v2', 'random_deck') if options['scope'] == 'all' else (options['scope'],)
+            check_modes = ('1v1', '2v2') if options['scope'] == 'all' else (options['scope'],)
             pool_errors = []
             for check_mode in check_modes:
-                if check_mode not in ('1v1', '2v2', 'random_deck'):
+                if check_mode not in ('1v1', '2v2'):
                     continue
                 candidate = set(_PORTS.build_mod_loadout()([], runtime_mode=check_mode)['allowed_card_ids'])
                 if obj['kind'] == 'card':

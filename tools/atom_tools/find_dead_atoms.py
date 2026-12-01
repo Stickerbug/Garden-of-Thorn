@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT))
 
 PREFIXES = ("arctic", "bio", "desert", "garden", "jungle", "jurassic",
             "ocean", "sewers", "void", "hel", "factory", "vanilla")
-ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py", "game_engine_urf.py")
+ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py")
 PY_FILES = sorted(ROOT.glob("*.py"))
 
 atoms = set()

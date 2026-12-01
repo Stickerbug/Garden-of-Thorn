@@ -6,7 +6,6 @@ from unittest import mock
 import app as gtn
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import GameEngineInfiniteFire
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -101,7 +100,6 @@ class FirstTurnServerRecoveryTests(unittest.TestCase):
         engines = (
             (GameEngine(), {'skip_pregame_validation': True}, True),
             (GameEngine2v2(), {'skip_pregame_validation': True}, True),
-            (GameEngineInfiniteFire(), {}, False),
         )
         for engine, kwargs, waits_for_mulligan in engines:
             entered_phases = []

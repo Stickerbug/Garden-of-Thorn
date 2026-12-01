@@ -955,7 +955,7 @@ def admin_completions(line):
             if position == 3 and len(parts) > 2:
                 return card_values()[:40] if parts[2].lower() == 'card' else filtered(mod_values())
             if position >= 4:
-                values = ['mode=all', 'mode=1v1', 'mode=2v2', 'mode=urf', 'mode=random_deck', 'mode=solo']
+                values = ['mode=all', 'mode=1v1', 'mode=2v2', 'mode=solo', 'mode=tutorial']
                 if sub == 'disable':
                     values += ['duration=30m', 'duration=2h', 'duration=1d', 'duration=7d', 'duration=permanent', 'reason=', 'force']
                 else:
@@ -976,7 +976,7 @@ def admin_completions(line):
                 if position == 4 and len(parts) > 3:
                     return card_values()[:40] if parts[3].lower() == 'card' else filtered(mod_values())
                 if action == 'edit' and position >= 5:
-                    return filtered(['from=all', 'from=1v1', 'from=2v2', 'mode=all', 'mode=1v1', 'mode=2v2', 'mode=urf', 'mode=random_deck', 'mode=solo', 'duration=30m', 'duration=2h', 'duration=1d', 'duration=7d', 'duration=permanent', 'reason='])
+                    return filtered(['from=all', 'from=1v1', 'from=2v2', 'mode=all', 'mode=1v1', 'mode=2v2', 'mode=solo', 'duration=30m', 'duration=2h', 'duration=1d', 'duration=7d', 'duration=permanent', 'reason='])
     if cmd == 'moderation':
         if sub == 'mute' and position == 2:
             return filtered(online_values())

@@ -48,6 +48,35 @@ RETIRED_SOLO_ENDPOINTS = (
 )
 
 TRACKED = frozenset({
+    'README.md',
+    'mods/Bio Cards Addition.gtnmod',
+    'mods/Desert Cards Addition.gtnmod',
+    'mods/Desert Cards DLC.gtnmod',
+    'mods/Factory Cards Addition.gtnmod',
+    'mods/Garden Cards Addition.gtnmod',
+    'mods/Hel Cards Addition.gtnmod',
+    'mods/Jungle Cards Addition.gtnmod',
+    'mods/Jungle Cards DLC.gtnmod',
+    'mods/Jurassic Cards Addition.gtnmod',
+    'mods/Ocean Cards Addition.gtnmod',
+    'mods/Vanilla Cards.gtnmod',
+    'mods/Void Card Addition.gtnmod',
+    'mods/Void Cards DLC.gtnmod',
+    'scripts/blue_green_prepare.sh',
+    'scripts/gtn_prepare_next.sh',
+    'static/css/style.css',
+    'static/js/card_exporter.js',
+    'static_version.txt',
+    'templates/adminpage.html',
+    'tests/test_ai_1v1_gate.py',
+    'tests/test_desert_new_cards.py',
+    'tests/test_minimal_hand_layout_contract.py',
+    'tests/test_pregame_security.py',
+    'tests/test_status_immunity_application.py',
+    'tools/apply_allcards_balance_14.py',
+    'tools/export_cards_xlsx.py',
+    'tools/op_long_tail_report.py',
+    'tools/remove_engine_atoms.py',
     'HANDOFF.md',
     'mods/Arctic Cards Addition.gtnmod',
     'tests/test_feedback_78_autoplay_queue.py', 'tests/test_feedback_78_queue_invariants.py',
@@ -99,7 +128,7 @@ TRACKED = frozenset({
     'tests/test_yggdrasil_balance.py',
     'mod_runtime_v2.py', 'tests/test_reality_events.py', 'tests/test_coconut_damage_tracking.py',
     'tests/test_solo_isolation.py',
-    'app.py', 'atomic_registry.py', 'cards.py', 'db.py', 'game_engine.py', 'game_engine_2v2.py', 'game_engine_urf.py',
+    'app.py', 'atomic_registry.py', 'cards.py', 'db.py', 'game_engine.py', 'game_engine_2v2.py',
     'tests/test_leisure_sessions.py', 'tests/test_leisure_ticket_resume_371.py',
     'tests/test_rank_card_pricing.py', 'tests/test_pvp_economy.py', 'tests/test_admin_console.py',
     'docs/ACCOUNT_INTEGRITY.md', 'docs/PVP_ECONOMY.md',
@@ -176,7 +205,7 @@ RETIRED_DIAGNOSTICS = frozenset({
     'tmp_repro_pill_bandage.py', 'tmp_sim_entangle.py', 'tmp_sim_missile.py', 'tmp_sim_missile2.py',
 })
 MODE_SLICES = frozenset({
-    'gtn/application/rematch.py', 'gtn/rules/infinite_pool.py', 'gtn/rules/team_projection.py',
+    'gtn/application/rematch.py', 'gtn/rules/team_projection.py',
     'gtn/application/match_launch.py', 'gtn/application/seat_refill.py',
 })
 COSMETIC_LEAVES = {
@@ -410,7 +439,15 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                                        'solo_local_bundle.py', 'solo_local_runner.py'} | set(ROOT_LEAF_MOVES)
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
                    'achievement_i18n.json', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
-                   'official_statuses.py', 'moderation.py'})
+                   'official_statuses.py', 'moderation.py', 'game_engine_urf.py'})
+RETIRED_MODE_ASSETS = frozenset({
+    'static/assets/ui-icons/sell-equipment.svg',
+    'tests/test_infinite_fire_mod_exclusions.py',
+    'tests/test_urf_honey_stun.py',
+    'tests/test_urf_rebound_response.py',
+    'tests/test_urf_unique_draw.py',
+    'tests/test_urf_untargetable_decay.py',
+})
 LEGACY_PACKAGE_DIRS = tuple(f'gtn_{name}' for name in (
     'application', 'content', 'infrastructure', 'minigames', 'rules', 'storage', 'transport',
 ))
@@ -418,6 +455,7 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
                            'gtn/__init__.py', 'gtn/minigames/__init__.py', 'gtn/rules/__init__.py',
                            'gtn/storage/cosmetics/__init__.py', 'gtn/application/story/__init__.py'})
 NEW_SOURCE = frozenset({
+    'tests/test_retired_match_modes.py', 'tests/test_untargetable_decay.py',
     'docs/archive/HANDOFF-2026-11-08.md',
     'AGENTS.md', 'gtn/__init__.py', *MODE_SLICES, *COSMETIC_SOURCES, *LEISURE_FEEDBACK_SOURCES, *FEEDBACK_ASSET_SOURCES,
     *FEEDBACK_SERVICE_SOURCES, *CHAT_SPONSOR_SOURCES, *LEGACY_SOCIAL_STORY_SOURCES, *SOCIAL_COOP_SOURCES,
@@ -518,7 +556,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     assert not git(ROOT, 'diff', '--cached', '--name-only', '-z', 'HEAD', '--'), 'real index changed; no staging expected'
     modified = utf8z(git(ROOT, 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '--'))
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
-    removed = REMOVED_ROOT | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS | RETIRED_VOID_TOOLS
+    removed = REMOVED_ROOT | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS | RETIRED_VOID_TOOLS | RETIRED_MODE_ASSETS
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:
@@ -2091,7 +2129,7 @@ def batch36_runtime_contract(svc, db, host) -> dict:
         assert f'def on_{event}(' not in app_source, event
     assert app_source.count('_install_app_session_socket(') == 4
     handlers = svc.socketio.server.handlers['/']
-    assert len(handlers) == 77, len(handlers)
+    assert len(handlers) == 75, len(handlers)
     for event in events:
         handler = handlers[event]
         assert handler.__name__ == 'on_' + event, (event, handler.__name__)
@@ -2203,12 +2241,12 @@ def batch38_runtime_contract(svc, db, tree: Path) -> dict:
     assert ports._solo_action_work_budget() == svc.SOLO_ACTION_WORK_BUDGET
     assert ports._solo_view_perspective() is svc._solo_view_perspective
     events = ('predict_hand', 'play_card', 'response', 'ally_consent_response', 'resolve_choice',
-              'v2_ui_response', 'use_trigger', 'urf_replace_card', 'urf_sell_equipment',
+              'v2_ui_response', 'use_trigger',
               'end_turn', 'surrender', 'surrender_consent_response')
     assert tuple(socket_module._EVENT_HANDLERS) == events
     assert socket_module._MEASURED_EVENTS == events[1:]
     handlers = svc.socketio.server.handlers['/']
-    assert len(handlers) == 77
+    assert len(handlers) == 75
     names = tuple(handlers)
     start = names.index(events[0])
     assert names[start:start + len(events)] == events
@@ -2940,7 +2978,7 @@ def worker(tree: Path, enabled: bool) -> None:
                      'gtn.application.replay_capture', 'gtn.application.room', 'gtn.application.seat_refill',
                      'gtn.application.team_profiles',
                      'gtn.rules.atomic_catalog', 'gtn.rules.attack_hit_scaling', 'gtn.rules.battle_log',
-                     'gtn.rules.counter_resolution', 'gtn.rules.damage_log', 'gtn.rules.infinite_pool',
+                     'gtn.rules.counter_resolution', 'gtn.rules.damage_log',
                      'engine_runtime_support', 'gtn.rules.runtime_inputs', 'gtn.rules.status_projection',
                      'gtn.rules.team_projection', 'gtn.rules.turn_start',
                      'gtn.storage.keybindings', *MATCH_LEAVES.values(),
@@ -3000,8 +3038,8 @@ def worker(tree: Path, enabled: bool) -> None:
         assert 'r2_mods' not in sys.modules
         for attr in ('R2ConfigError', 'get_community_index', 'load_community_mod', 'create_presigned_mod_upload'):
             assert getattr(svc, attr) is getattr(r2_mods, attr), attr
-        for module, engine in (('game_engine_2v2', svc.GameEngine2v2), ('game_engine_urf', svc.GameEngineInfiniteFire)):
-            assert engine.__module__ == module and Path(sys.modules[module].__file__).resolve() == tree / f'{module}.py'
+        assert svc.GameEngine2v2.__module__ == 'game_engine_2v2'
+        assert Path(sys.modules['game_engine_2v2'].__file__).resolve() == tree / 'game_engine_2v2.py'
         for root, name in MATCH_LEAVES.items():
             assert getattr(svc, Path(root).stem) is sys.modules[name], name
         for name in COSMETIC_LEAVES.values():

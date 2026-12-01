@@ -1,14 +1,12 @@
 """Canonical PvP modes and pure match identity projections."""
 
-PVP_MODES = ('1v1', '2v2', 'urf', 'random_deck')
-DUEL_INVITE_MODES = ('1v1', 'urf', 'random_deck')
+PVP_MODES = ('1v1', '2v2')
+DUEL_INVITE_MODES = ('1v1',)
 PVP_MATCH_MODES = (
     'casual_1v1',
     'casual_2v2',
     'ranked_1v1',
     'ranked_2v2',
-    'casual_urf',
-    'casual_random_deck',
 )
 RANKED_MATCH_MODES = ('ranked_1v1', 'ranked_2v2')
 # 设计 2026-09-30：模组随机抽选（候选+双方禁用）挂到天梯；娱乐改为双方
@@ -16,27 +14,16 @@ RANKED_MATCH_MODES = ('ranked_1v1', 'ranked_2v2')
 MOD_DRAW_MATCH_MODES = ('ranked_1v1', 'ranked_2v2')
 
 
-def normalize_pvp_match_mode(value, default='casual_1v1'):
-    """Return the canonical matchmaking mode while preserving legacy clients.
-
-    ``mode`` remains the engine topology (1v1/2v2/urf/random_deck).  Ranked
-    intent is carried separately so an old client can never become ranked by
-    accident.
-    """
+def parse_pvp_match_mode(value: object) -> str | None:
+    """Accept only playable modes, including the short forms of casual games."""
     raw = str(value or '').strip().lower().replace('-', '_')
-    aliases = {
-        '1v1': 'casual_1v1',
-        '2v2': 'casual_2v2',
-        'urf': 'casual_urf',
-        'random': 'casual_random_deck',
-        'randomdeck': 'casual_random_deck',
-        'random_deck': 'casual_random_deck',
-    }
-    canonical = aliases.get(raw, raw)
-    if canonical in PVP_MATCH_MODES:
-        return canonical
-    fallback = str(default or 'casual_1v1').strip().lower().replace('-', '_')
-    return aliases.get(fallback, fallback) if aliases.get(fallback, fallback) in PVP_MATCH_MODES else 'casual_1v1'
+    canonical = f'casual_{raw}' if raw in PVP_MODES else raw
+    return canonical if canonical in PVP_MATCH_MODES else None
+
+
+def normalize_pvp_match_mode(value, default='casual_1v1'):
+    """Resolve a saved lobby preference to a playable mode."""
+    return parse_pvp_match_mode(value) or parse_pvp_match_mode(default) or 'casual_1v1'
 
 
 def pvp_match_mode_parts(value):

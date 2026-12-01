@@ -132,7 +132,7 @@ fi
 
 source venv/bin/activate
 pip install -q -r requirements.txt
-python -m py_compile app.py db.py game_engine.py game_engine_2v2.py game_engine_urf.py
+python -m py_compile app.py db.py game_engine.py game_engine_2v2.py
 
 GIT_SHA=""
 if command -v git >/dev/null 2>&1 \

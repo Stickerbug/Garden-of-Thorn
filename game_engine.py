@@ -147,7 +147,6 @@ CARD_FLAG_LABELS_ZH = {
     'nothingness': '虚无',
     'self_only': '不选择目标',
     'uncancellable': '不可取消',
-    'infinite_exclude': '无限火力移除',
     'rebound': '回转',
     'copy': '副本',
     'unique': '唯一',

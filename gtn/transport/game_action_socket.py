@@ -1,8 +1,8 @@
-"""批38 抽取：app.py 出牌/响应/选择/触发器/URF/回合结束/投降 Socket 事件处理器。
+"""批38 抽取：app.py 出牌/响应/选择/触发器/回合结束/投降 Socket 事件处理器。
 
-从 app.py 迁出 12 个 socket 事件处理器（predict_hand、play_card、response、
+从 app.py 迁出 10 个 socket 事件处理器（predict_hand、play_card、response、
 ally_consent_response、resolve_choice、v2_ui_response、use_trigger、
-urf_replace_card、urf_sell_equipment、end_turn、surrender、
+end_turn、surrender、
 surrender_consent_response）与仅由它们使用的 6 个顶层辅助函数
 （_room_action_precheck、_emit_classic_card_played、_play_prediction_cache_key、
 _play_prediction_choice_for_target、_visible_hand_instance_ids、
@@ -1042,80 +1042,6 @@ def on_use_trigger(data):
         _PORTS.soft_reject()(sid, 'use_trigger', code, result.get('error', 'Operation failed'), room=room, pidx=pidx, send_state=True)
 
 
-def on_urf_replace_card(data):
-    sid = _PORTS.request().sid
-    data = _PORTS.socket_guard()('urf_replace_card', data, require_player=True)
-    if data is None:
-        return
-    try:
-        card_instance_id = _PORTS.validate_instance_id()(data.get('card_instance_id'), name='card_instance_id')
-    except ValueError as exc:
-        _PORTS._security_illegal()(sid, 'urf_replace_card', str(exc))
-        return
-    with _PORTS._lock():
-        if sid not in _PORTS.players():
-            return
-        room_id = _PORTS.players()[sid].get('room_id')
-        room = _PORTS.rooms().get(room_id)
-        if room is None or room.mode != 'urf':
-            return
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
-    busy_lock = _PORTS._try_acquire_room_action()(room, sid, 'urf_replace_card', pidx)
-    if busy_lock is None:
-        return
-    try:
-        result = room.engine.replace_hand_card(pidx, card_instance_id)
-        _PORTS._stamp_pending_interactions()(room)
-    finally:
-        busy_lock.release()
-    if result.get('success'):
-        _PORTS.record_valid_player_action()(room, pidx, 'urf_replace_card')
-        _PORTS.record_room_replay_action()(room, 'urf_replace_card', pidx, {'card_instance_id': card_instance_id})
-        _PORTS.broadcast_game_state()(room)
-    else:
-        code = _PORTS.normalize_soft_reject_code()(result.get('error')) or 'CARD_NOT_PLAYABLE_NOW'
-        _PORTS.soft_reject()(sid, 'urf_replace_card', code, result.get('error', 'Operation failed'), room=room, pidx=pidx, send_state=True)
-
-
-def on_urf_sell_equipment(data):
-    sid = _PORTS.request().sid
-    data = _PORTS.socket_guard()('urf_sell_equipment', data, require_player=True)
-    if data is None:
-        return
-    try:
-        equipment_instance_id = _PORTS.validate_instance_id()(data.get('equipment_instance_id'), name='equipment_instance_id')
-    except ValueError as exc:
-        _PORTS._security_illegal()(sid, 'urf_sell_equipment', str(exc))
-        return
-    with _PORTS._lock():
-        if sid not in _PORTS.players():
-            return
-        room_id = _PORTS.players()[sid].get('room_id')
-        room = _PORTS.rooms().get(room_id)
-        if room is None or room.mode != 'urf':
-            return
-        pidx = room.player_index(sid)
-        if pidx < 0:
-            return
-    busy_lock = _PORTS._try_acquire_room_action()(room, sid, 'urf_sell_equipment', pidx)
-    if busy_lock is None:
-        return
-    try:
-        result = room.engine.sell_equipment(pidx, equipment_instance_id)
-        _PORTS._stamp_pending_interactions()(room)
-    finally:
-        busy_lock.release()
-    if result.get('success'):
-        _PORTS.record_valid_player_action()(room, pidx, 'urf_sell_equipment')
-        _PORTS.record_room_replay_action()(room, 'urf_sell_equipment', pidx, {'equipment_instance_id': equipment_instance_id})
-        _PORTS.broadcast_game_state()(room)
-    else:
-        code = _PORTS.normalize_soft_reject_code()(result.get('error')) or 'TRIGGER_NOT_PLAYABLE_NOW'
-        _PORTS.soft_reject()(sid, 'urf_sell_equipment', code, result.get('error', 'Operation failed'), room=room, pidx=pidx, send_state=True)
-
-
 def on_end_turn(data):
     sid = _PORTS.request().sid
     data = _PORTS.socket_guard()('end_turn', data, require_player=True, allow_empty=True)
@@ -1396,8 +1322,6 @@ _EVENT_HANDLERS = {
     "resolve_choice": on_resolve_choice,
     "v2_ui_response": on_v2_ui_response,
     "use_trigger": on_use_trigger,
-    "urf_replace_card": on_urf_replace_card,
-    "urf_sell_equipment": on_urf_sell_equipment,
     "end_turn": on_end_turn,
     "surrender": on_surrender,
     "surrender_consent_response": on_surrender_consent_response,
@@ -1410,8 +1334,6 @@ _MEASURED_EVENTS = (
     "resolve_choice",
     "v2_ui_response",
     "use_trigger",
-    "urf_replace_card",
-    "urf_sell_equipment",
     "end_turn",
     "surrender",
     "surrender_consent_response",

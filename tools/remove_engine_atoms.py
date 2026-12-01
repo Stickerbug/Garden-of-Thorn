@@ -15,7 +15,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-TARGETS = ("game_engine.py", "game_engine_2v2.py", "game_engine_urf.py")
+TARGETS = ("game_engine.py", "game_engine_2v2.py")
 
 
 def find_block(source: str, name: str):

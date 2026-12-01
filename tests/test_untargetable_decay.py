@@ -1,32 +1,18 @@
-"""反馈 #107：无限火力里“不可选中”层数必须在本人回合开始衰减。
-
-对照依据（当前工作区文件）：
-
-* 1v1：``game_engine.py:16525-16529``，``_run_timed_effects_for_turn`` 之后衰减
-  ``untargetable``，归零时写日志；
-* 2v2：``game_engine_2v2.py:1904-1908``，同一段逻辑；
-* URF：``game_engine_urf.py`` 的 ``_apply_turn_start_effects`` 是整段覆写，修复前
-  只有铲子分支（``game_engine_urf.py:433-436``）会碰 ``untargetable``，于是黄瓜
-  （``ocean:cucumber``：``events.on_response.resolution.suppress_responder_untargetable``
-  + ``after_resolution`` 的 ``status_op(action:add, status:untargetable, amount:1)``）
-  给出的一层不可选中会永久留在无限火力对局里。
-"""
+"""Targetability from responses expires at the next own turn."""
 
 import pytest
 
 from cards import CARD_DEFS, CardDef, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
-from game_engine_urf import GameEngineInfiniteFire
 
 
-ATTACK_TEST_CARD_ID = "__test_urf_untargetable_attack__"
-CUCUMBER_TEST_CARD_ID = "__test_urf_untargetable_cucumber__"
+ATTACK_TEST_CARD_ID = "__test_untargetable_attack__"
+CUCUMBER_TEST_CARD_ID = "__test_untargetable_cucumber__"
 
 
 def setup_module():
     # 攻击牌：任意一张攻击本人对手的“荆棘”牌都会开响应窗口（与
-    # tests/test_urf_rebound_response.py 的夹具同款）。
     CARD_DEFS[ATTACK_TEST_CARD_ID] = CardDef(
         id=ATTACK_TEST_CARD_ID,
         name_en="Untargetable Attack Test",
@@ -98,7 +84,7 @@ def turn_start_log(engine):
     return "\n".join(str(entry) for entry in getattr(engine, "log", []) or [])
 
 
-@pytest.mark.parametrize("engine_cls", [GameEngine, GameEngine2v2, GameEngineInfiniteFire])
+@pytest.mark.parametrize("engine_cls", [GameEngine, GameEngine2v2])
 def test_untargetable_layer_decays_on_own_turn_start_in_every_mode(engine_cls):
     """三引擎对照：本人回合开始时一层不可选中必须衰减为 0。"""
     engine = make_engine(engine_cls)
@@ -112,7 +98,7 @@ def test_untargetable_layer_decays_on_own_turn_start_in_every_mode(engine_cls):
     assert int(getattr(engine.players[1], "untargetable", 0) or 0) == 0
 
 
-@pytest.mark.parametrize("engine_cls", [GameEngine, GameEngine2v2, GameEngineInfiniteFire])
+@pytest.mark.parametrize("engine_cls", [GameEngine, GameEngine2v2])
 def test_untargetable_layers_decay_one_per_turn(engine_cls):
     """多层不可选中每回合只掉一层，且中途不写“结束”日志。"""
     engine = make_engine(engine_cls)
@@ -125,38 +111,3 @@ def test_untargetable_layers_decay_one_per_turn(engine_cls):
     engine._apply_turn_start_effects(1)
     assert engine.players[1].untargetable == 0
     assert "不可选中效果结束" in turn_start_log(engine)
-
-
-def test_urf_cucumber_response_layer_expires_on_next_turn_start():
-    """URF 里黄瓜响应给出的一层不可选中，在响应者下个回合开始归零（反馈 #107 主场景）。"""
-    engine = make_engine(GameEngineInfiniteFire)
-    attack = CardInstance(ATTACK_TEST_CARD_ID)
-    cucumber = CardInstance(CUCUMBER_TEST_CARD_ID)
-    engine.players[0].hand = [attack]
-    engine.players[1].hand = [cucumber]
-
-    play_result = engine.play_card(0, attack.instance_id, {"target_player": 1})
-    assert play_result.get("needs_response"), play_result
-
-    response_result = engine.handle_response(1, cucumber.instance_id)
-    assert response_result.get("success"), response_result
-    assert int(engine.players[1].untargetable or 0) == 1
-
-    engine._apply_turn_start_effects(1)
-
-    assert int(engine.players[1].untargetable or 0) == 0
-    assert "不可选中效果结束" in turn_start_log(engine)
-
-
-def test_urf_shovel_branch_still_clears_untargetable():
-    """补齐衰减块后，铲子分支原本的清除行为保持不变。"""
-    engine = make_engine(GameEngineInfiniteFire)
-    player = engine.players[0]
-    player.untargetable = 1
-    player.shovel_active = True
-
-    engine._apply_turn_start_effects(0)
-
-    assert int(player.untargetable or 0) == 0
-    assert not player.shovel_active
-    assert "铲子效果结束" in turn_start_log(engine)

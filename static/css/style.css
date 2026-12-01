@@ -647,8 +647,6 @@ html.home-touhou-active .top-action-buttons {
 .btn-switch-perspective::before,
 .btn-leave-spectate::before,
 .btn-prediction-target::before,
-#btn-urf-replace::before,
-#btn-urf-sell::before,
 #btn-solo-next-draw::before,
 #btn-solo-edit::before,
 .classic-mini-btn::before,
@@ -9250,10 +9248,6 @@ html.blind-level-4 .card-prediction-part.magic {
   color: #7F1D1D;
 }
 
-.card-token.tag-infinite-exclude {
-  color: #616161;
-}
-
 .card-token.tag-rebound {
   color: #C0392B;
 }
@@ -15676,8 +15670,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
 .btn-switch-perspective,
 .btn-leave-spectate,
 #btn-draft-reroll,
-#btn-urf-replace,
-#btn-urf-sell,
 #btn-solo-next-draw,
 #btn-solo-edit {
   display: inline-flex;
@@ -15697,8 +15689,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
 .btn-switch-perspective,
 .btn-leave-spectate,
 #btn-draft-reroll,
-#btn-urf-replace,
-#btn-urf-sell,
 #btn-solo-next-draw,
 #btn-solo-edit {
   min-width: 42px;
@@ -15712,8 +15702,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
 .btn-leave-spectate::before { --ui-icon-url: url("/static/assets/ui-icons/surrender.svg"); }
 .btn-prediction-target::before { --ui-icon-url: url("/static/assets/ui-icons/rank.svg"); }
 #btn-draft-reroll::before { --ui-icon-url: url("/static/assets/ui-icons/reload.svg"); }
-#btn-urf-replace::before { --ui-icon-url: url("/static/assets/ui-icons/reload.svg"); }
-#btn-urf-sell::before { --ui-icon-url: url("/static/assets/ui-icons/sell-equipment.svg"); }
 #btn-solo-next-draw::before { --ui-icon-url: url("/static/assets/ui-icons/draw-pile.svg"); }
 #btn-solo-edit::before { --ui-icon-url: url("/static/assets/ui-icons/settings.svg"); }
 
@@ -15721,15 +15709,11 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
 .btn-view-discard::before,
 .btn-view-exile::before,
 #btn-draft-reroll::before,
-#btn-urf-replace::before,
-#btn-urf-sell::before,
 #btn-solo-edit::before,
 #btn-solo-next-draw::before,
 #classic-view-deck::before,
 #classic-view-discard::before,
 #classic-view-exile::before,
-#classic-urf-replace::before,
-#classic-urf-sell::before,
 #classic-solo-edit::before,
 #classic-solo-next-draw::before {
   width: 1.55em;
@@ -15759,8 +15743,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
   .controls-group .btn-surrender,
   .controls-group .btn-switch-perspective,
   .controls-group .btn-leave-spectate,
-  .controls-group #btn-urf-replace,
-  .controls-group #btn-urf-sell,
   .controls-group #btn-solo-next-draw,
   .controls-group #btn-solo-edit {
     width: 42px;
@@ -15778,8 +15760,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
   .controls-group .btn-surrender::before,
   .controls-group .btn-switch-perspective::before,
   .controls-group .btn-leave-spectate::before,
-  .controls-group #btn-urf-replace::before,
-  .controls-group #btn-urf-sell::before,
   .controls-group #btn-solo-next-draw::before,
   .controls-group #btn-solo-edit::before {
     width: 24px;
@@ -16870,30 +16850,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
   }
 }
 
-.game-container.mode-urf .hand-area {
-  flex-wrap: nowrap;
-  justify-content: center;
-  align-items: flex-start;
-  overflow-x: hidden;
-  overflow-y: visible;
-  gap: clamp(2px, 0.35vw, 5px);
-  padding-bottom: 6px;
-}
-
-.game-container.mode-urf .hand-area .card {
-  width: clamp(64px, min(calc((100% - 36px) / var(--hand-card-slots, 10.35)), calc((100vh - 250px) * 63 / 88)), 116px);
-}
-
-@media (max-width: 900px) and (orientation: landscape) {
-  .game-container.mode-urf .hand-area {
-    gap: clamp(2px, 0.3vw, 4px);
-  }
-
-  .game-container.mode-urf .hand-area .card {
-    width: clamp(64px, min(calc((100% - 30px) / var(--hand-card-slots, 10.35)), calc((100vh - 226px) * 63 / 88)), 104px);
-  }
-}
-
 @media (min-aspect-ratio: 5/3) {
   .game-container {
     grid-template-columns: minmax(0, 1fr) clamp(180px, 28vw, 320px);
@@ -16968,20 +16924,12 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
     overflow-y: visible;
   }
 
-  .game-container:not(.mode-urf) .hand-area .card {
+  .game-container .hand-area .card {
     width: clamp(60px, calc((100% - 42px) / var(--hand-card-slots, 7.35)), 148px);
   }
 
   .game-container .controls-bar {
     min-height: 34px;
-  }
-
-  .game-container.mode-urf {
-    grid-template-columns: minmax(0, 1fr) clamp(168px, 24vw, 280px);
-  }
-
-  .game-container.mode-urf .hand-area .card {
-    width: clamp(64px, min(calc((100% - 30px) / var(--hand-card-slots, 10.35)), calc((100vh - 226px) * 63 / 88)), 104px);
   }
 
   .game-container.mode-2v2 {
@@ -17018,30 +16966,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
 
   .game-container.mode-2v2 .player-section {
     min-height: 0;
-  }
-}
-
-@media (max-aspect-ratio: 1/1) {
-  .game-container.mode-urf .hand-play-row {
-    align-items: flex-start;
-    padding-bottom: 4px;
-  }
-
-  .game-container.mode-urf .hand-area {
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-content: flex-start;
-    width: min(calc(100vw - 24px), 400px);
-    max-width: 100%;
-    margin: 0 auto;
-    gap: 3px;
-    padding: 2px 0 4px;
-    max-height: none;
-  }
-
-  .game-container.mode-urf .hand-area .card {
-    width: min(calc((100% - 12px) / 5), 78px);
   }
 }
 
@@ -17111,8 +17035,7 @@ button:not(:disabled):active,
 .card .card-costs,
 .card.card-small .card-costs,
 .teammate-hand-row .card .card-costs,
-.game-container.mode-spectate .card .card-costs,
-.game-container.mode-urf .hand-area .card .card-costs {
+.game-container.mode-spectate .card .card-costs {
   padding: 2cqi 2cqi 0.5cqi;
   min-height: 20cqi;
 }
@@ -17124,9 +17047,7 @@ button:not(:disabled):active,
 .teammate-hand-row .card .card-costs .cost-e,
 .teammate-hand-row .card .card-costs .cost-m,
 .game-container.mode-spectate .card .card-costs .cost-e,
-.game-container.mode-spectate .card .card-costs .cost-m,
-.game-container.mode-urf .hand-area .card .card-costs .cost-e,
-.game-container.mode-urf .hand-area .card .card-costs .cost-m {
+.game-container.mode-spectate .card .card-costs .cost-m {
   width: var(--card-cost-size);
   height: var(--card-cost-size);
   border-width: var(--card-cost-border);
@@ -17136,8 +17057,7 @@ button:not(:disabled):active,
 .card .card-costs .card-name,
 .card.card-small .card-costs .card-name,
 .teammate-hand-row .card .card-costs .card-name,
-.game-container.mode-spectate .card .card-costs .card-name,
-.game-container.mode-urf .hand-area .card .card-costs .card-name {
+.game-container.mode-spectate .card .card-costs .card-name {
   font-size: var(--card-name-font-scale);
   height: var(--card-name-height);
   min-height: var(--card-name-height);
@@ -17148,16 +17068,14 @@ button:not(:disabled):active,
 .card .card-name,
 .card.card-small .card-name,
 .teammate-hand-row .card .card-name,
-.game-container.mode-spectate .card .card-name,
-.game-container.mode-urf .hand-area .card .card-name {
+.game-container.mode-spectate .card .card-name {
   font-size: var(--card-name-font-scale);
 }
 
 .card .card-type-label,
 .card.card-small .card-type-label,
 .teammate-hand-row .card .card-type-label,
-.game-container.mode-spectate .card .card-type-label,
-.game-container.mode-urf .hand-area .card .card-type-label {
+.game-container.mode-spectate .card .card-type-label {
   font-size: var(--card-type-font-scale);
   padding: 0.5cqi 3cqi;
   border-radius: 2cqi;
@@ -17166,8 +17084,7 @@ button:not(:disabled):active,
 .card .card-english-name,
 .card.card-small .card-english-name,
 .teammate-hand-row .card .card-english-name,
-.game-container.mode-spectate .card .card-english-name,
-.game-container.mode-urf .hand-area .card .card-english-name {
+.game-container.mode-spectate .card .card-english-name {
   font-size: var(--card-english-font);
   margin-top: var(--card-english-margin-top);
   margin-bottom: 0.2cqi;
@@ -17226,8 +17143,7 @@ button:not(:disabled):active,
 .card .card-effect,
 .card.card-small .card-effect,
 .teammate-hand-row .card .card-effect,
-.game-container.mode-spectate .card .card-effect,
-.game-container.mode-urf .hand-area .card .card-effect {
+.game-container.mode-spectate .card .card-effect {
   font-size: var(--card-effect-font-scale);
   line-height: var(--card-effect-line-height, 1.3);
   padding: var(--card-effect-padding-y) var(--card-effect-padding-x) var(--card-effect-padding-bottom, var(--card-effect-padding-y));
@@ -17236,8 +17152,7 @@ button:not(:disabled):active,
 .card .card-flags,
 .card.card-small .card-flags,
 .teammate-hand-row .card .card-flags,
-.game-container.mode-spectate .card .card-flags,
-.game-container.mode-urf .hand-area .card .card-flags {
+.game-container.mode-spectate .card .card-flags {
   gap: 1.5cqi;
   padding: 1.5cqi 3cqi 3cqi;
 }
@@ -17245,16 +17160,14 @@ button:not(:disabled):active,
 .card .card-flags.card-flags-empty,
 .card.card-small .card-flags.card-flags-empty,
 .teammate-hand-row .card .card-flags.card-flags-empty,
-.game-container.mode-spectate .card .card-flags.card-flags-empty,
-.game-container.mode-urf .hand-area .card .card-flags.card-flags-empty {
+.game-container.mode-spectate .card .card-flags.card-flags-empty {
   min-height: calc(var(--card-flag-font-scale) + 5.7cqi + 2px);
 }
 
 .card .card-flag,
 .card.card-small .card-flag,
 .teammate-hand-row .card .card-flag,
-.game-container.mode-spectate .card .card-flag,
-.game-container.mode-urf .hand-area .card .card-flag {
+.game-container.mode-spectate .card .card-flag {
   font-size: var(--card-flag-font-scale);
   line-height: 1;
   padding: 0.6cqi 2.2cqi;
@@ -18838,8 +18751,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
 #classic-view-exile::before { --ui-icon-url: url("/static/assets/ui-icons/exile-pile.svg"); }
 #classic-switch-perspective::before { --ui-icon-url: url("/static/assets/ui-icons/replay.svg"); }
 #classic-leave-spectate::before { --ui-icon-url: url("/static/assets/ui-icons/surrender.svg"); }
-#classic-urf-replace::before { --ui-icon-url: url("/static/assets/ui-icons/reload.svg"); }
-#classic-urf-sell::before { --ui-icon-url: url("/static/assets/ui-icons/sell-equipment.svg"); }
 #classic-solo-next-draw::before { --ui-icon-url: url("/static/assets/ui-icons/draw-pile.svg"); }
 #classic-solo-edit::before { --ui-icon-url: url("/static/assets/ui-icons/settings.svg"); }
 
@@ -18854,8 +18765,7 @@ html[data-ui-style="minimal"] .btn-end-turn {
 #classic-view-discard,
 #classic-view-exile,
 #classic-solo-next-draw,
-#classic-leave-spectate,
-#classic-urf-replace {
+#classic-leave-spectate {
   background: var(--magic);
   color: #fff;
   border-color: var(--magic);
@@ -18865,23 +18775,10 @@ html[data-ui-style="minimal"] .btn-end-turn {
 #classic-view-discard:not(:disabled):hover,
 #classic-view-exile:not(:disabled):hover,
 #classic-solo-next-draw:not(:disabled):hover,
-#classic-leave-spectate:not(:disabled):hover,
-#classic-urf-replace:not(:disabled):hover {
+#classic-leave-spectate:not(:disabled):hover {
   background: #5dade2;
   color: #fff;
   border-color: var(--magic);
-}
-
-#classic-urf-sell {
-  background: var(--bloom);
-  color: #fff;
-  border-color: var(--bloom);
-}
-
-#classic-urf-sell:not(:disabled):hover {
-  background: #1dd1a1;
-  color: #fff;
-  border-color: var(--bloom);
 }
 
 .classic-mini-btn:not(:disabled):active {
@@ -20700,8 +20597,7 @@ button.armor-meter:focus-visible {
 .card .card-english-name,
 .card.card-small .card-english-name,
 .teammate-hand-row .card .card-english-name,
-.game-container.mode-spectate .card .card-english-name,
-.game-container.mode-urf .hand-area .card .card-english-name {
+.game-container.mode-spectate .card .card-english-name {
   font-size: var(--card-english-font) !important;
   line-height: 1.2;
   min-height: 0;
@@ -20805,10 +20701,6 @@ button.armor-meter:focus-visible {
     width: var(--card-w, clamp(54px, min(calc((100vw - 32px) / 7.35), calc((100dvh - 250px) * 63 / 88)), 112px));
   }
 
-  .game-container.mode-urf .hand-area .card {
-    width: clamp(58px, min(calc((100% - 18px) / var(--hand-card-slots, 10.2)), calc((100dvh - 226px) * 63 / 88)), 104px);
-  }
-
   .controls-bar {
     flex-wrap: wrap;
     justify-content: center;
@@ -20839,17 +20731,8 @@ button.armor-meter:focus-visible {
 }
 
 @media (max-width: 768px) and (orientation: portrait), (max-aspect-ratio: 1/1) {
-  .game-container:not(.mode-urf) .hand-area .card {
+  .game-container .hand-area .card {
     width: var(--card-w, clamp(52px, min(calc((100vw - 28px) / 5.35), calc((100dvh - 310px) * 63 / 88)), 92px));
-  }
-
-  .game-container.mode-urf .hand-area {
-    width: min(calc(100vw - 20px), 430px);
-    gap: 2px;
-  }
-
-  .game-container.mode-urf .hand-area .card {
-    width: min(calc((100% - 10px) / 5), 82px);
   }
 
   .player-info-bar {
@@ -20862,7 +20745,7 @@ button.armor-meter:focus-visible {
 }
 
 @media (max-width: 900px) and (orientation: landscape), (max-height: 560px) {
-  .game-container:not(.mode-urf) .hand-area .card {
+  .game-container .hand-area .card {
     width: var(--card-w, clamp(58px, min(calc((100% - 30px) / var(--hand-card-slots, 7.3)), calc((100dvh - 170px) * 63 / 88)), 128px));
   }
 
@@ -21203,7 +21086,7 @@ button.armor-meter:focus-visible {
     grid-template-rows: auto minmax(72px, 1fr) auto;
   }
 
-  .game-container:not(.mode-urf) .hand-area .card {
+  .game-container .hand-area .card {
     width: var(--card-w, clamp(50px, min(calc((100% - 26px) / var(--hand-card-slots, 7.6)), calc((100dvh - 154px) * 63 / 88)), 112px));
   }
 
@@ -21213,7 +21096,7 @@ button.armor-meter:focus-visible {
 }
 
 @media (max-width: 768px) and (orientation: portrait), (max-aspect-ratio: 1/1) {
-  .game-container:not(.mode-urf) .hand-area .card {
+  .game-container .hand-area .card {
     width: var(--card-w, clamp(46px, min(calc((100vw - 24px) / 5.55), calc((100dvh - 286px) * 63 / 88)), 82px));
   }
 
@@ -21258,19 +21141,8 @@ button.armor-meter:focus-visible {
     width: 100%;
   }
 
-  .game-container:not(.mode-urf) .hand-area .card {
+  .game-container .hand-area .card {
     width: var(--card-w, clamp(42px, min(calc((100% - 14px) / 7), calc((100dvh - 240px) * 63 / 88)), 78px));
-  }
-
-  .game-container.mode-urf .hand-area {
-    flex-wrap: wrap;
-    justify-content: center;
-    overflow-x: hidden;
-    gap: 2px;
-  }
-
-  .game-container.mode-urf .hand-area .card {
-    width: var(--card-w, clamp(42px, min(calc((100% - 10px) / 5), calc((100dvh - 220px) * 63 / 88)), 76px));
   }
 
   .game-container.mode-2v2 .hand-area .card {
@@ -21304,8 +21176,6 @@ button.armor-meter:focus-visible {
   .controls-group .btn-prediction-target,
   .controls-group .btn-switch-perspective,
   .controls-group .btn-leave-spectate,
-  .controls-group #btn-urf-replace,
-  .controls-group #btn-urf-sell,
   .controls-group #btn-solo-next-draw,
   .controls-group #btn-solo-edit,
   .classic-extra-controls .classic-mini-btn {
@@ -21335,8 +21205,6 @@ button.armor-meter:focus-visible {
   .controls-group .btn-prediction-target::before,
   .controls-group .btn-switch-perspective::before,
   .controls-group .btn-leave-spectate::before,
-  .controls-group #btn-urf-replace::before,
-  .controls-group #btn-urf-sell::before,
   .controls-group #btn-solo-next-draw::before,
   .controls-group #btn-solo-edit::before,
   .classic-extra-controls .classic-mini-btn::before {
@@ -21354,8 +21222,6 @@ button.armor-meter:focus-visible {
   .controls-group .btn-prediction-target,
   .controls-group .btn-switch-perspective,
   .controls-group .btn-leave-spectate,
-  .controls-group #btn-urf-replace,
-  .controls-group #btn-urf-sell,
   .controls-group #btn-solo-next-draw,
   .controls-group #btn-solo-edit,
   .classic-extra-controls .classic-mini-btn {
@@ -21373,8 +21239,6 @@ button.armor-meter:focus-visible {
   .controls-group .btn-prediction-target::before,
   .controls-group .btn-switch-perspective::before,
   .controls-group .btn-leave-spectate::before,
-  .controls-group #btn-urf-replace::before,
-  .controls-group #btn-urf-sell::before,
   .controls-group #btn-solo-next-draw::before,
   .controls-group #btn-solo-edit::before,
   .classic-mini-btn::before {
@@ -21995,8 +21859,7 @@ html.battle-mobile-input-focus.minimal-mobile-canvas[data-ui-style="minimal"] #v
 }
 
 /* Minimal hand layout: seven cards per row, capped at three rows. Larger
-   hands increase the column count instead of creating a fourth row. URF
-   independently switches between ten cards in one row and five in two rows. */
+   hands increase the column count instead of creating a fourth row. */
 html[data-ui-style="minimal"] #view-game .hand-area {
   display: grid;
   grid-template-columns: repeat(
@@ -22031,10 +21894,6 @@ html[data-ui-style="minimal"] #view-game .game-container .hand-area > .card {
   min-width: 0;
   width: min(100%, var(--minimal-hand-card-width, 140px)) !important;
   max-width: 100%;
-}
-
-html[data-ui-style="minimal"] #view-game .game-container.mode-urf .hand-area {
-  justify-content: center;
 }
 
 html[data-ui-style="minimal"] #view-game .game-container,
@@ -22210,7 +22069,6 @@ html[data-ui-style="minimal"][data-theme="dark"] .card,
 [data-theme="dark"] .card-token.tag-void { color: var(--color-void); }
 [data-theme="dark"] .card-token.tag-self-only { color: #C8D0DA; }
 [data-theme="dark"] .card-token.tag-uncancellable { color: #FF9292; }
-[data-theme="dark"] .card-token.tag-infinite-exclude { color: #B7C2CA; }
 [data-theme="dark"] .card-token.tag-rebound,
 [data-theme="dark"] .card-token.tag-unique,
 [data-theme="dark"] .card-token.tag-power { color: #F0786C; }

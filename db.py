@@ -290,8 +290,6 @@ def scale_dew_gain_conn(conn, amount):
 THORN_DEW_MODE_REWARDS = {
     '1v1': 60,
     '2v2': 60,
-    'random_deck': 25,
-    'urf': 25,
 }
 THORN_DEW_WIN_BONUS = 40
 THORN_DEW_DRAW_BONUS = 0
@@ -2619,7 +2617,7 @@ def admin_change_username(identifier, new_username):
 
 
 def list_achievement_definitions():
-    return [dict(item) for item in ACHIEVEMENT_DEFS]
+    return [dict(item) for item in ACHIEVEMENT_DEFS if not item.get('retired')]
 
 
 def admin_grant_user_achievement(identifier, achievement_id):
@@ -2630,6 +2628,8 @@ def admin_grant_user_achievement(identifier, achievement_id):
     defn = ACHIEVEMENT_DEF_MAP.get(aid)
     if not defn:
         return None, '成就不存在'
+    if defn.get('retired'):
+        return None, '该成就已退役'
     now = utc_now()
     with get_db_connection() as conn:
         before = conn.execute(

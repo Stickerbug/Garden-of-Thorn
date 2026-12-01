@@ -23,7 +23,7 @@ BUILTIN_TAG_CN = {
     "precision": "精准", "exile": "放逐", "non_stackable": "不叠加",
     "indestructible": "不可摧毁", "sprout": "萌芽", "symbiosis": "共生",
     "attract": "吸附", "void": "虚无", "self_only": "不选择目标",
-    "uncancellable": "不可取消", "infinite_exclude": "无限火力移除",
+    "uncancellable": "不可取消",
     "rebound": "回转", "copy": "副本", "unique": "唯一", "swift": "迅捷",
     "temp_swift": "暂时迅捷", "temp_heavy": "暂时沉重",
     "temp_magic_heavy": "暂时魔力沉重", "floating": "漂浮",
