@@ -27,6 +27,21 @@ pub(crate) fn copy_replay_json_snapshot<'py>(data: &Bound<'py, PyAny>) -> Option
     copy_json_tree::<true>(data, 48).ok().flatten()
 }
 
+/// Copy a plain-text prediction log, keeping each immutable line in Python.
+#[pyfunction]
+pub(crate) fn copy_prediction_log<'py>(
+    value: &Bound<'py, PyAny>,
+    memo: &Bound<'py, PyDict>,
+) -> Option<Bound<'py, PyList>> {
+    let lines = value.downcast_exact::<PyList>().ok()?;
+    for line in lines.iter() {
+        if !line.is_exact_instance_of::<PyString>() || memo.contains(line.as_ptr() as usize).ok()? {
+            return None;
+        }
+    }
+    lines.as_sequence().get_slice(0, lines.len()).ok()?.into_any().downcast_into().ok()
+}
+
 /// Diff already-normalized replay values without converting them out of Python.
 #[pyfunction]
 pub(crate) fn replay_state_delta<'py>(

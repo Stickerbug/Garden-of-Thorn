@@ -1,4 +1,4 @@
-"""Optional native card copies inside pending-response simulations."""
+"""Optional native copies inside pending-response simulations."""
 
 from contextvars import ContextVar
 import copy
@@ -26,11 +26,21 @@ def _load_native_copy():
 
 
 _native_copy = _load_native_copy()
+_native_log_copy = None
+if os.environ.get('GTN_RUST_RULES') == '1':
+    import _gtn_rules
+
+    _native_log_copy = getattr(_gtn_rules, 'copy_prediction_log', None)
+
 _prediction_memo = ContextVar('prediction_card_state_memo', default=None)
+_NATIVE_LOG_MIN_LINES = 128
+_DEFAULT_DEEPCOPY = copy.deepcopy
+_LIST_COPIER = copy._deepcopy_dispatch.get(list)
+_TEXT_COPIER = copy._deepcopy_dispatch.get(str)
 
 
 def copy_response_engine(engine):
-    if _native_copy is None:
+    if _native_copy is None and _native_log_copy is None:
         return copy.deepcopy(engine)
     memo = {}
     token = _prediction_memo.set(memo)
@@ -38,6 +48,24 @@ def copy_response_engine(engine):
         return copy.deepcopy(engine, memo)
     finally:
         _prediction_memo.reset(token)
+
+
+def copy_response_log(log, memo):
+    if (
+        _native_log_copy is not None and _prediction_memo.get() is memo
+        and type(log) is list and len(log) >= _NATIVE_LOG_MIN_LINES
+        and copy.deepcopy is _DEFAULT_DEEPCOPY
+        and copy._deepcopy_dispatch.get(list) is _LIST_COPIER
+        and copy._deepcopy_dispatch.get(str) is _TEXT_COPIER
+    ):
+        key = id(log)
+        if key not in memo:
+            cloned = _native_log_copy(log, memo)
+            if cloned is not None:
+                memo[key] = cloned
+                copy._keep_alive(log, memo)
+                return cloned
+    return copy.deepcopy(log, memo)
 
 
 def _copy_plain_attributes(source, destination, memo):

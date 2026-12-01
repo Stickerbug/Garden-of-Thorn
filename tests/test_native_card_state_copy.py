@@ -133,3 +133,25 @@ class NativeCardCopyTests(unittest.TestCase):
         self.assertIs(nested.variables_alias, nested.custom_vars)
         self.assertIsNot(nested.custom_vars, card.custom_vars)
         self.assertIsNot(nested.custom_vars['nested']['times'], card.custom_vars['nested']['times'])
+
+    @unittest.skipIf(card_state_copy._native_log_copy is None, 'optional Rust log copy is not enabled')
+    def test_native_prediction_log_keeps_list_identity_and_falls_back_for_custom_lines(self):
+        from game_engine import GameEngine
+
+        class CustomLine(str):
+            def __deepcopy__(self, memo):
+                return 'custom copy'
+
+        engine = GameEngine()
+        engine.log = [f'战报 {line}' for line in range(128)]
+        engine.log_alias = engine.log
+        with patch.object(card_state_copy, '_native_log_copy', wraps=card_state_copy._native_log_copy) as native:
+            cloned = card_state_copy.copy_response_engine(engine)
+            native.assert_called_once()
+            self.assertEqual(cloned.log, engine.log)
+            self.assertIs(cloned.log_alias, cloned.log)
+            self.assertIsNot(cloned.log, engine.log)
+            self.assertIs(cloned.log[0], engine.log[0])
+            engine.log.append(CustomLine('legacy'))
+            self.assertEqual(card_state_copy.copy_response_engine(engine).log[-1], 'custom copy')
+            self.assertEqual(native.call_count, 2)
