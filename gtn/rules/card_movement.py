@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from cards import CardInstance
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
+from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import V2ZoneError, normalize_zone_name
 
 if TYPE_CHECKING:
@@ -250,14 +251,8 @@ def resolve_step_card_batch(
     choice = choice if isinstance(choice, dict) else (getattr(engine, '_active_choice', None) or {})
 
     def _from_choice():
-        ids = []
-        if choice.get('target_instance_id') is not None:
-            ids.append(choice.get('target_instance_id'))
-        if isinstance(choice.get('target_instance_ids'), list):
-            ids.extend(choice.get('target_instance_ids'))
         cards = []
-        for instance_id in ids:
-            found = engine._find_card_by_instance_id(instance_id)
+        for found in iter_live_cards_by_instance_id(engine, choice_card_instance_ids(choice)):
             if found is not None and engine._card_selectable_by_action(found) and found not in cards:
                 cards.append(found)
         return cards

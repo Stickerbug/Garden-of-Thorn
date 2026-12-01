@@ -1,6 +1,94 @@
-"""Read player indices and card-event declarations from runtime inputs."""
+"""Read player indices, live card references and card-event declarations."""
 
+from collections.abc import Iterable
 from typing import Any
+
+
+_CARD_PILES = ("hand", "deck", "discard", "exile")
+_LIVE_CARD_ZONES = (*_CARD_PILES, "equipment")
+
+
+def choice_card_instance_ids(choice: dict) -> list[Any]:
+    """Collect single and multiple selection fields in submission order."""
+    single = choice.get("target_instance_id")
+    multiple = choice.get("target_instance_ids")
+    ids = [] if single is None else [single]
+    if isinstance(multiple, list):
+        ids.extend(multiple)
+    return ids
+
+
+def find_live_card_by_instance_id(engine: Any, instance_id: Any) -> Any:
+    try:
+        instance_id = int(instance_id)
+    except Exception:
+        return None
+    for player in getattr(engine, "players", ()):
+        for zone in _CARD_PILES:
+            for card in getattr(player, zone, ()):
+                if getattr(card, "instance_id", None) == instance_id:
+                    return card
+        for equipment in getattr(player, "equipment", ()):
+            card = getattr(equipment, "card_instance", None)
+            if getattr(card, "instance_id", None) == instance_id:
+                return card
+    return None
+
+
+def find_live_card_location(engine: Any, needle: Any) -> tuple[int | None, str, Any]:
+    if needle is None:
+        return None, "", None
+    needle_id = getattr(needle, "instance_id", None)
+    for owner_id, player in enumerate(engine.players):
+        for zone in _CARD_PILES:
+            for card in getattr(player, zone, ()):
+                if card is needle or (needle_id is not None and getattr(card, "instance_id", None) == needle_id):
+                    return owner_id, zone, card
+        for equipment in getattr(player, "equipment", ()):
+            card = getattr(equipment, "card_instance", None)
+            if card is needle or (needle_id is not None and getattr(card, "instance_id", None) == needle_id):
+                return owner_id, "equipment", card
+    return None, "", None
+
+
+def _find_live_card_batch(players: Any, instance_ids: list[int]) -> dict[int, Any] | None:
+    if type(players) not in (list, tuple):
+        return None
+    matches = dict.fromkeys(instance_ids)
+    remaining = len(matches)
+    for player in players:
+        for zone in _LIVE_CARD_ZONES:
+            cards = getattr(player, zone, ())
+            # Leave unusual iterators untouched so the caller can scan in request order.
+            if type(cards) not in (list, tuple):
+                return None
+            if zone == "equipment":
+                cards = (getattr(equipment, "card_instance", None) for equipment in cards)
+            for card in cards:
+                instance_id = getattr(card, "instance_id", None)
+                # Saved IDs can use other equality semantics or be unhashable.
+                if type(instance_id) is not int:
+                    return None
+                if instance_id in matches and matches[instance_id] is None:
+                    matches[instance_id] = card
+                    remaining -= 1
+                    if not remaining:
+                        return matches
+    return matches
+
+
+def iter_live_cards_by_instance_id(engine: Any, instance_ids: list[Any]) -> Iterable[Any]:
+    """Resolve IDs in request order; the first occurrence in seat/zone order wins."""
+    find_one = engine._find_card_by_instance_id
+    if (
+        len(instance_ids) >= 4
+        and getattr(find_one, "__func__", None) is find_live_card_by_instance_id
+        and all(type(iid) is int for iid in instance_ids)
+    ):
+        matches = _find_live_card_batch(engine.players, instance_ids)
+        if matches is not None:
+            return map(matches.__getitem__, instance_ids)
+    return map(find_one, instance_ids)
 
 
 def valid_player_index(engine: Any, player_id: Any) -> bool:

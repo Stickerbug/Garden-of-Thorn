@@ -84,6 +84,10 @@ from gtn.rules.counter_resolution import (
 )
 from gtn.rules.pile_placement import place_card_in_pile
 from gtn.rules import card_movement, equipment_placement, match_opening, queued_auto_play
+from gtn.rules.runtime_inputs import (
+    choice_card_instance_ids, find_live_card_by_instance_id, find_live_card_location,
+    iter_live_cards_by_instance_id,
+)
 from gtn.rules.direct_damage import deal_direct_damage
 from gtn.rules.effect_targets import (
     CHOSEN_EVENT_TARGET, event_target_references,
@@ -7088,12 +7092,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             ids = choice.get('target_instance_ids')
             if isinstance(ids, list) and current_iid in ids:
                 return False
-        selected_ids = []
-        if choice.get('target_instance_id') is not None:
-            selected_ids.append(choice.get('target_instance_id'))
-        if isinstance(choice.get('target_instance_ids'), list):
-            selected_ids.extend(choice.get('target_instance_ids'))
-        for instance_id in selected_ids:
+        for instance_id in choice_card_instance_ids(choice):
             selected_card = self._find_card_by_instance_id(instance_id)
             if selected_card is None or not self._card_selectable_by_action(selected_card):
                 return False
@@ -12224,37 +12223,8 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _selected_choice_target(self, default=-1):
         return self._choice_target_from_choice(getattr(self, '_active_choice', None), default)
 
-    def _find_card_location(self, needle):
-        if needle is None:
-            return None, '', None
-        needle_id = getattr(needle, 'instance_id', None)
-        for pid, ps in enumerate(self.players):
-            for zone_name in ('hand', 'deck', 'discard', 'exile'):
-                zone = getattr(ps, zone_name, [])
-                for card_obj in zone:
-                    if card_obj is needle or (needle_id is not None and getattr(card_obj, 'instance_id', None) == needle_id):
-                        return pid, zone_name, card_obj
-            for eq in getattr(ps, 'equipment', []):
-                card_obj = getattr(eq, 'card_instance', None)
-                if card_obj is needle or (needle_id is not None and getattr(card_obj, 'instance_id', None) == needle_id):
-                    return pid, 'equipment', card_obj
-        return None, '', None
-
-    def _find_card_by_instance_id(self, instance_id):
-        try:
-            iid = int(instance_id)
-        except Exception:
-            return None
-        for ps in self.players:
-            for zone_name in ('hand', 'deck', 'discard', 'exile'):
-                for card_obj in getattr(ps, zone_name, []):
-                    if getattr(card_obj, 'instance_id', None) == iid:
-                        return card_obj
-            for eq in getattr(ps, 'equipment', []):
-                card_obj = getattr(eq, 'card_instance', None)
-                if getattr(card_obj, 'instance_id', None) == iid:
-                    return card_obj
-        return None
+    _find_card_location = find_live_card_location
+    _find_card_by_instance_id = find_live_card_by_instance_id
 
     def _remember_created_card(self, card_obj, context=None):
         if card_obj is None:
@@ -14288,24 +14258,17 @@ class GameEngine(reality_events.RealityEngineMixin):
             if play_summary.get('suppress_detail_logs'):
                 context['suppress_detail_logs'] = True
         if isinstance(choice, dict):
-            instance_ids = []
-            if choice.get('target_instance_id') is not None:
-                instance_ids.append(choice.get('target_instance_id'))
-            if isinstance(choice.get('target_instance_ids'), list):
-                instance_ids.extend(choice.get('target_instance_ids'))
-            chosen_cards = []
-            seen_ids = set()
-            for instance_id in instance_ids:
+            ordered_ids = {}
+            for instance_id in choice_card_instance_ids(choice):
                 try:
                     iid = int(instance_id)
                 except Exception:
                     continue
-                if iid in seen_ids:
-                    continue
-                seen_ids.add(iid)
-                selected = self._find_card_by_instance_id(iid)
-                if selected is not None and self._card_selectable_by_action(selected):
-                    chosen_cards.append(selected)
+                ordered_ids[iid] = None
+            chosen_cards = [
+                selected for selected in iter_live_cards_by_instance_id(self, list(ordered_ids))
+                if selected is not None and self._card_selectable_by_action(selected)
+            ]
             if chosen_cards:
                 context['chosen_card'] = chosen_cards[0]
                 context['chosen_cards'] = chosen_cards

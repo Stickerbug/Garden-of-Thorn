@@ -16,6 +16,7 @@ from cards import (
     clamp_damage_hits,
 )
 from gtn.rules.damage_types import DAMAGE_TYPE_PHYSICAL
+from gtn.rules.runtime_inputs import find_live_card_by_instance_id as _find_card_by_instance_id
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from mod_spec_v2 import ATOMIC_OP_MACROS, REMOVED_ATOMIC_OPS, RENAMED_ATOMIC_OPS
 
@@ -4095,23 +4096,6 @@ def _equipment_prop(equipment: Any, prop: str):
     if prop in ("card", "card_instance"):
         return card
     return _card_prop(card, prop)
-
-
-def _find_card_by_instance_id(engine, instance_id: Any):
-    try:
-        target_instance_id = int(instance_id)
-    except Exception:
-        return None
-    for ps in getattr(engine, "players", []):
-        for zone in ("hand", "deck", "discard", "exile"):
-            for card in getattr(ps, zone, []):
-                if getattr(card, "instance_id", None) == target_instance_id:
-                    return card
-        for eq in getattr(ps, "equipment", []):
-            card = getattr(eq, "card_instance", None)
-            if getattr(card, "instance_id", None) == target_instance_id:
-                return card
-    return None
 
 
 def _card_selectable_by_action(engine, card: Any) -> bool:
