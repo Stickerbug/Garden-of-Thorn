@@ -16,6 +16,11 @@ DAMAGE_TAG_FRACTURE = "gtn:fracture"
 DAMAGE_TAG_BLEED = "gtn:bleed"
 DAMAGE_TAG_BATTERY = "gtn:battery"
 
+_MAGIC_DAMAGE_TYPES = frozenset((DAMAGE_TYPE_MAGIC, "magical", "spell"))
+_STATUS_DAMAGE_TAGS = frozenset((
+    DAMAGE_TAG_POISON, DAMAGE_TAG_FIRE, DAMAGE_TAG_FRACTURE, DAMAGE_TAG_BLEED,
+))
+
 _MAGIC_SOURCE_TEXT = {
     "poison",
     "fire",
@@ -54,8 +59,10 @@ _BATTERY_SOURCE_TEXT = {
 
 
 def normalize_damage_type(value: str | None) -> str:
+    if value is DAMAGE_TYPE_PHYSICAL or value is DAMAGE_TYPE_MAGIC:
+        return value
     text = str(value or "").strip().lower()
-    if text in {DAMAGE_TYPE_MAGIC, "magical", "spell"}:
+    if text in _MAGIC_DAMAGE_TYPES:
         return DAMAGE_TYPE_MAGIC
     return DAMAGE_TYPE_PHYSICAL
 
@@ -91,12 +98,7 @@ def status_damage_tag(source: str = "", damage_tag: str = "") -> str:
 
 
 def is_status_damage_tag(damage_tag: str = "") -> bool:
-    return str(damage_tag or "").strip().lower() in {
-        DAMAGE_TAG_POISON,
-        DAMAGE_TAG_FIRE,
-        DAMAGE_TAG_FRACTURE,
-        DAMAGE_TAG_BLEED,
-    }
+    return str(damage_tag or "").strip().lower() in _STATUS_DAMAGE_TAGS
 
 
 def damage_type_tag(damage_type: str) -> str:
