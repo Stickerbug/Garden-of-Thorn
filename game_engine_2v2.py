@@ -17,8 +17,7 @@ from gtn.rules.turn_start import (
     settle_turn_start_status_damage, turn_start_draw_count,
 )
 from gtn.rules.damage_types import (
-    DAMAGE_TAG_BATTERY, DAMAGE_TAG_DIRECT, DAMAGE_TAG_FIRE, DAMAGE_TAG_PHYSICAL, DAMAGE_TAG_POISON,
-    DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, infer_damage_type, is_status_damage_tag, status_damage_tag,
+    DAMAGE_TAG_BATTERY, DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL,
 )
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
@@ -1281,97 +1280,15 @@ class GameEngine2v2(GameEngine):
                             silent: bool = False):
         if not self._is_valid_player_id(player_id):
             return 0
-        from gtn.rules.declared_card_effects import blocks_special_effect_damage, try_declared_damage_absorb
-        from gtn.rules.pending_card_effects import maybe_defer_direct_damage
-        if maybe_defer_direct_damage(
-            self,
-            player_id,
-            amount,
-            source,
-            source_id,
-            damage_type,
-            damage_tag,
-        ):
-            return 0
-        ps = self.players[player_id]
-        if ps.invincible:
-            if not silent:
-                self.log_msg(f"{self.pn(player_id)}无敌，免疫{source}伤害！")
-            return 0
-        actual = amount
-        resolved_damage_type = infer_damage_type(source, 'direct', damage_tag or '', damage_type)
-        resolved_damage_tag = damage_tag or (status_damage_tag(source) if resolved_damage_type == DAMAGE_TYPE_MAGIC else DAMAGE_TAG_DIRECT)
-        if str(resolved_damage_tag).strip() in (DAMAGE_TAG_POISON, DAMAGE_TAG_FIRE, 'poison', '中毒', 'fire', 'burn', '灼烧') and self._is_status_immune(player_id):
-            return 0
-        actual = self._apply_corruption_multiplier_to_damage(actual)
-        actual = self._apply_damage_dealt_equipment_multiplier(
-            actual,
-            source_id,
-            include_flat_bonus=(resolved_damage_type == DAMAGE_TYPE_PHYSICAL and resolved_damage_tag == DAMAGE_TAG_PHYSICAL),
-            include_dizzy_multiplier=not is_status_damage_tag(resolved_damage_tag),
+        return super()._deal_direct_damage(
+            player_id, amount, source, source_id, damage_type=damage_type, damage_tag=damage_tag, silent=silent,
         )
-        damage_context = self._v2_damage_context(
-            player_id,
-            actual,
-            source_id,
-            damage_kind='direct',
-            damage_tag=resolved_damage_tag,
-            source=source,
-            damage_type=resolved_damage_type,
-        )
-        actual = self._run_v2_damage_modifiers(damage_context, actual)
-        if getattr(self, 'pending_v2_ui', None):
-            return 0
-        if actual <= 0:
-            return 0
-        if blocks_special_effect_damage(self, player_id):
-            if not silent:
-                self.log_msg(f"{self.pn(player_id)}的口罩免受{source}伤害")
-            return 0
-        if self._bio_indictment_converts_damage(
-            player_id,
-            actual,
-            resolved_damage_type,
-            resolved_damage_tag,
-            getattr(self, '_active_v2_card', None),
-        ):
-            return 0
-        actual = self._apply_universal_damage_shields(player_id, actual, source_id, source, resolved_damage_type)
-        if actual <= 0:
-            return 0
-        if try_declared_damage_absorb(self, player_id, actual, "direct"):
-            return 0
-        old_health = ps.health
-        ps.health -= actual
-        self._apply_shield_clamp_to_health(ps, player_id, old_health)
-        health_lost = max(0, int(old_health or 0) - max(0, int(ps.health or 0)))
-        self._bio_stem_cell_after_health_loss(player_id, health_lost)
-        self._note_achievement_health(player_id)
-        self._record_damage(
-            player_id, actual, source_id,
-            damage_type=resolved_damage_type, damage_tag=resolved_damage_tag,
-        )
-        if not silent:
-            self.log_msg(f"{self.pn(player_id)}受到{actual}点{source}伤害（H={old_health}→{ps.health}）")
-        if resolved_damage_type == DAMAGE_TYPE_PHYSICAL and health_lost > 0:
-            self._sewers_grow_toilet_paper_power(player_id)
-        if resolved_damage_tag == DAMAGE_TAG_POISON and health_lost > 0:
-            self._sewers_neem_after_poison_health_loss(player_id, health_lost)
-        self._run_v2_after_damage_hooks(damage_context, actual)
-        self._run_direct_damage_taken_equipment_events(
-            player_id,
-            source_id,
-            actual,
-            damage_type=resolved_damage_type,
-            damage_tag=resolved_damage_tag,
-            source=source,
-        )
-        if not getattr(self, '_defer_turn_start_death_checks', False):
-            self._check_yggdrasil(player_id)
-            if ps.health <= 0 and self._game_over_defer_depth <= 0:
-                self._on_player_death(player_id)
-            self._check_game_over()
-        return actual
+
+    def _finish_direct_damage(self, player_id: int) -> None:
+        self._check_yggdrasil(player_id)
+        if self.players[player_id].health <= 0 and self._game_over_defer_depth <= 0:
+            self._on_player_death(player_id)
+        self._check_game_over()
 
     def _on_player_death(self, player_id: int):
         ps = self.players[player_id]

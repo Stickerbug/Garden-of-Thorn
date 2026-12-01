@@ -150,13 +150,21 @@ def _apply_deferred_damage(engine, event: dict) -> int:
                 source_card=source_card,
                 ignore_untargetable=bool(event.get("ignore_untargetable")),
             ) or 0)
-        return int(engine._deal_direct_damage(
-            int(event.get("target_id", -1)),
+        from gtn.rules.direct_damage import settle_direct_damage
+
+        target_id = int(event.get("target_id", -1))
+        if not _valid_player(engine, target_id):
+            return 0
+        # The queued amount already includes the incoming damage multiplier.
+        return int(settle_direct_damage(
+            engine,
+            target_id,
             max(0, int(event.get("amount", 0) or 0)),
             str(event.get("source") or ""),
             event.get("source_id"),
             damage_type=event.get("damage_type"),
             damage_tag=event.get("damage_tag"),
+            silent=bool(event.get("silent", False)),
         ) or 0)
     finally:
         engine._void_dlc_damage_resume_depth = depth
@@ -233,7 +241,7 @@ def _run_damage_queue(engine) -> dict:
 
 
 def maybe_defer_direct_damage(engine, target_id: int, amount: int, source: str,
-                              source_id: Any, damage_type: Any, damage_tag: Any) -> bool:
+                              source_id: Any, damage_type: Any, damage_tag: Any, *, silent: bool = False) -> bool:
     if (
         max(0, int(getattr(engine, "_void_dlc_damage_resume_depth", 0) or 0)) > 0
         or not _valid_player(engine, target_id)
@@ -251,6 +259,8 @@ def maybe_defer_direct_damage(engine, target_id: int, amount: int, source: str,
         "damage_tag": damage_tag,
         "attempted_responders": [],
     }
+    if silent:
+        event["silent"] = True
     responder_id, options = _damage_response_options(engine, event)
     if responder_id < 0 or not options:
         return False

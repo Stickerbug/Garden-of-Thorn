@@ -117,6 +117,43 @@ class DamageShieldParityTests(unittest.TestCase):
                     self.assertEqual(attack, 7)
                     self.assertEqual(engine.players[target_id].health, 93)
 
+    def test_direct_damage_counts_blocked_and_applied_parts(self):
+        for engine_class in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_class.__name__):
+                engine = self.action_engine(engine_class)
+                target_id = self.enemy_target(engine)
+                engine.players[target_id].custom_statuses['jungle:shield'] = 7
+
+                dealt = engine._deal_direct_damage(target_id, 10, '测试', 0)
+
+                self.assertEqual(dealt, 3)
+                self.assertEqual(engine.players[target_id].health, 97)
+                self.assertEqual(engine.players[0].total_damage_dealt, 3)
+                self.assertEqual(engine.players[0].achievement_total_damage_output, 10)
+
+    def test_direct_damage_response_keeps_scaled_amount_and_silent_flag(self):
+        for engine_class in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_class.__name__):
+                engine = self.action_engine(engine_class)
+                engine.reality_events = {6}
+                engine.reality_vars['titan_damage_multiplier'] = 2.0
+                target_id = self.enemy_target(engine)
+                target = engine.players[target_id]
+                target.hand = [CardInstance('Horn')]
+
+                self.assertEqual(engine._deal_direct_damage(target_id, 3, '测试', silent=True), 0)
+                pending = engine.pending_v2_ui
+                self.assertIsNotNone(pending)
+                self.assertEqual(target.health, 100)
+                result = engine.handle_v2_ui_response(target_id, pending['request_id'], {
+                    'button': 'confirm', 'values': {'response': 'pass'},
+                })
+
+                self.assertTrue(result['success'], result)
+                self.assertIsNone(engine.pending_v2_ui)
+                self.assertEqual(target.health, 94)
+                self.assertFalse(any('点测试伤害' in line for line in engine.log))
+
     def test_copper_rod_response_absorbs_in_both_engines(self):
         for engine_class in (GameEngine, GameEngine2v2):
             with self.subTest(engine=engine_class.__name__):
