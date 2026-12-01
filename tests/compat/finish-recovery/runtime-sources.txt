@@ -108,7 +108,7 @@ gtn/rules/official_statuses.py
 gtn/rules/pending_card_effects.py
 gtn/rules/player_projection.py
 gtn/rules/player_snapshots.py
-gtn/rules/response_prediction.py
+gtn/rules/prediction.py
 gtn/rules/rank_system.py
 gtn/rules/reality_events.py
 gtn/rules/runtime_inputs.py

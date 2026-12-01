@@ -6,7 +6,6 @@ import re
 import copy
 import time
 from contextlib import contextmanager
-from contextvars import ContextVar
 from types import MethodType
 from typing import Any, List, Dict, Optional, Tuple, Set
 from cards import (
@@ -24,7 +23,7 @@ from gtn.rules import official_statuses, player_snapshots
 from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include
-from gtn.rules import response_prediction
+from gtn.rules import prediction
 from gtn.rules.draft_options import (
     commit_draft_pick, commit_draft_reroll, ensure_first_bloom_draft_includes_sewage, generate_draft_options,
 )
@@ -235,7 +234,6 @@ STATUS_FIELD_ALIASES = {
 }
 
 
-_OWNED_PLAY_PREDICTION = ContextVar('owned_play_prediction', default=None)
 _PLAYER_CALLBACK_BINDINGS = (
     ('_enter_hand_callback', '_handle_card_enter_hand'),
     ('_draw_callback', '_handle_draw_callback'),
@@ -1666,7 +1664,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return public
 
     def build_sewers_confusion_damage_prediction(self, responder_id: int, played_card, counter_cards=None):
-        return response_prediction.build_disguised_response_prediction(self, responder_id, played_card, counter_cards)
+        return prediction.build_disguised_response_prediction(self, responder_id, played_card, counter_cards)
 
     def _record_achievement_damage_output(self, source_id, amount):
         try:
@@ -7975,7 +7973,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return self._card_has_flag(card, 'magic_antimatter')
 
     def _pending_response_would_be_lethal_for(self, player_id: int) -> bool:
-        return response_prediction.pending_response_would_be_lethal_for(self, player_id)
+        return prediction.pending_response_would_be_lethal_for(self, player_id)
 
     def _counter_card_can_counter_pending(self, player_id: int, counter_card: CardInstance) -> bool:
         if getattr(getattr(counter_card, 'card_def', None), 'response_trigger', '') == 'equipment_destroy':
@@ -8191,15 +8189,9 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _simulate_pending_response_damage(self, responder_id: int, card_instance_id: Optional[int] = None,
                                           include_outcome: bool = False) -> dict:
-        return response_prediction.simulate_pending_response_damage(
+        return prediction.simulate_pending_response_damage(
             self, responder_id, card_instance_id, include_outcome=include_outcome,
         )
-
-    # ------------------------------------------------------------------
-    # 出牌预测（2026-09-29 通用方案）：与反制窗口预测同一套机制——deepcopy
-    # 引擎、在副本上真实打出这张牌、从日志+状态 diff 取结构化结果。跑的
-    # 就是引擎本身，改卡/改规则不会漂移；客户端手写镜像管线已删除。
-    # ------------------------------------------------------------------
 
     def _prediction_outcome_snapshot(self) -> dict:
         return _prediction_outcome.snapshot_players(self)
@@ -8208,67 +8200,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return _prediction_outcome.snapshot_name_map(self)
 
     def _prediction_drive_pending(self, player_id: int, max_steps: int = 40) -> None:
-        """把模拟中的暂停点全部按预测口径推进到底。
-
-        choice → 默认选择（AI 同款）；response → 无人反制（基线）；
-        request_ui → 取消（可选效果默认不触发）。"""
-        for _ in range(max_steps):
-            if getattr(self, 'game_over', False):
-                return
-            pending = getattr(self, 'pending_response', None)
-            if isinstance(pending, dict):
-                if pending.get('forced_wait'):
-                    try:
-                        self.resolve_forced_response()
-                    except Exception:
-                        self.pending_response = None
-                    continue
-                actor = int(pending.get('player_id', -1))
-                for rid in range(len(self.players)):
-                    if not isinstance(getattr(self, 'pending_response', None), dict):
-                        break
-                    if rid == actor or self.players[rid].health <= 0:
-                        continue
-                    try:
-                        self.handle_response(rid, None)
-                    except Exception:
-                        pass
-                if isinstance(getattr(self, 'pending_response', None), dict):
-                    self.pending_response = None
-                continue
-            pending_choice = getattr(self, 'pending_choice', None)
-            if isinstance(pending_choice, dict):
-                try:
-                    chooser = int(pending_choice.get('player_id', player_id))
-                except Exception:
-                    chooser = player_id
-                resolved = False
-                try:
-                    generated = self._default_choice_for_pending(pending_choice)
-                    if isinstance(generated, dict):
-                        result = self.resolve_choice(chooser, generated)
-                        resolved = bool(isinstance(result, dict) and result.get('success'))
-                except Exception:
-                    resolved = False
-                if not resolved:
-                    try:
-                        self.resolve_choice(chooser, {'cancel': True})
-                    except Exception:
-                        self.pending_choice = None
-                continue
-            pending_ui = getattr(self, 'pending_v2_ui', None)
-            if isinstance(pending_ui, dict):
-                try:
-                    chooser = int(pending_ui.get('player_id', player_id))
-                except Exception:
-                    chooser = player_id
-                request_id = pending_ui.get('request_id')
-                try:
-                    self.handle_v2_ui_response(chooser, request_id, {'button': 'cancel', 'values': {}})
-                except Exception:
-                    self.pending_v2_ui = None
-                continue
-            return
+        prediction.drive_pending_prediction(self, player_id, max_steps)
 
     def _prediction_extract_outcome(self, log_start: int, before: dict, name_to_pid: dict, spent: Optional[dict] = None) -> dict:
         return _prediction_outcome.extract_outcome(self, log_start, before, name_to_pid, spent)
@@ -8277,151 +8209,18 @@ class GameEngine(reality_events.RealityEngineMixin):
     _PREDICTION_SAFE_ZONE_TARGETS = frozenset({'self', 'source', 'owner', 'me'})
 
     def _prediction_reads_hidden_filtered_zone(self, player_id: int, card: CardInstance) -> bool:
-        """出牌预测的信息泄露检测（GS-291）。
-
-        带卡牌过滤的 zone_count（如机械导弹数对手手牌里的反制牌）在真实
-        引擎模拟里会拿到确切数字，等于把隐藏手牌构成提前泄露给预测方。
-        仅匹配「隐藏区 + 有过滤 + 目标可能不是出牌者自己」的计数；普通
-        手牌数（无过滤，公开信息）与自己区域的计数不受影响。
-        """
-        events = getattr(getattr(card, 'card_def', None), 'v2_events', None)
-        if not isinstance(events, dict):
-            return False
-
-        def walk(node):
-            if isinstance(node, dict):
-                if (
-                    str(node.get('op') or '') == 'zone_count'
-                    and str(node.get('zone') or '') in self._PREDICTION_HIDDEN_ZONES
-                    and any(
-                        key in node
-                        for key in ('card_type', 'quality', 'tags', 'flag', 'flags', 'name')
-                    )
-                ):
-                    target = node.get('target')
-                    target_text = target if isinstance(target, str) else json.dumps(target, ensure_ascii=False)
-                    if target_text.strip().lower() not in self._PREDICTION_SAFE_ZONE_TARGETS:
-                        return True
-                return any(walk(value) for value in node.values())
-            if isinstance(node, list):
-                return any(walk(item) for item in node)
-            return False
-
-        return any(walk(event_def) for event_def in events.values())
+        return prediction.reads_hidden_filtered_zone(self, card)
 
     def _predict_play_from_owned_snapshot(self, player_id: int, card_instance_id: int, choice: Optional[dict]) -> dict:
-        """Run one preview on a disposable training snapshot owned by the caller."""
         if type(self) is not GameEngine:
             return self.simulate_card_play_prediction(player_id, card_instance_id, choice)
-        token = _OWNED_PLAY_PREDICTION.set(self)
-        try:
-            return self.simulate_card_play_prediction(player_id, card_instance_id, choice)
-        finally:
-            _OWNED_PLAY_PREDICTION.reset(token)
+        return prediction.simulate_owned_card_play(self, player_id, card_instance_id, choice)
 
     def simulate_card_play_prediction(self, player_id: int, card_instance_id: int, choice: Optional[dict] = None) -> dict:
-        """出牌预测：在副本上把这张手牌真实打出（自动选择/无人反制/可选UI取消）。
-
-        返回 {'ok', 'def_id', 'target_player_id', 'players': {pid: {...}}, ...}，
-        与客户端预测行展示的口径一致。"""
-        result = {
-            'ok': False,
-            'player_id': int(player_id),
-            'card_instance_id': int(card_instance_id),
-            'def_id': '',
-            'target_player_id': None,
-            'players': {},
-            'error': '',
-        }
-        sim = None
-        try:
-            player_id = int(player_id)
-            card_instance_id = int(card_instance_id)
-            if not (0 <= player_id < len(self.players)):
-                result['error'] = 'invalid-player'
-                return result
-            card = self.players[player_id].find_hand_card(card_instance_id)
-            if card is None:
-                result['error'] = 'card-not-in-hand'
-                return result
-            # GS-291：效果读取他人手牌的「带过滤计数」（如机械导弹按对手
-            # 反制牌数量加伤）时，真实模拟会把隐藏信息提前写进预测值，
-            # 悬停即可免费探出对手手牌构成——这类卡不提供出牌预测。
-            if self._prediction_reads_hidden_filtered_zone(player_id, card):
-                result['error'] = 'hidden-info'
-                return result
-            result['def_id'] = str(getattr(card, 'def_id', '') or '')
-            if _OWNED_PLAY_PREDICTION.get() is self:
-                _OWNED_PLAY_PREDICTION.set(None)
-                sim = self
-            else:
-                sim = copy.deepcopy(self)
-            # 预测基线：丢弃未决交互。真实局里 pending_response（等待反制的
-            # 那张牌）会在模拟的 drive 阶段被消化，其效果日志与扣费混入
-            # 「这张悬停牌」的预测（串显）；预测只展示本牌效果，直接清掉。
-            for pending_attr in ('pending_response', 'pending_choice', 'pending_v2_ui'):
-                if getattr(sim, pending_attr, None) is not None:
-                    setattr(sim, pending_attr, None)
-            before = sim._prediction_outcome_snapshot()
-            names = sim._prediction_name_map()
-            # 卡费补回口径：只补这张牌本身的 cost+extra（play_card 同式计算），
-            # 效果性资源变化（吸魔/回费等）是引擎真值照常进入 diff
-            sim_card = sim.players[player_id].find_hand_card(card_instance_id)
-            paid_e = max(0, int(getattr(sim_card, 'cost_e', 0) or 0)
-                         + int(sim._get_extra_e_for_card(player_id, sim_card) or 0))
-            paid_m = max(0, int(getattr(sim_card, 'cost_m', 0) or 0))
-            spent = {player_id: {'elixir': paid_e, 'magic': paid_m}}
-            sim._auto_resolve_choices_for = player_id
-            sim._allow_out_of_turn_auto_play_for = player_id
-            log_start = len(sim.log)
-            play_choice = dict(choice or {}) if isinstance(choice, dict) else {}
-            target_id = -1
-            for key in ('target_player_id', 'target_player', 'target_id'):
-                try:
-                    raw = int(play_choice.get(key, -1))
-                except Exception:
-                    raw = -1
-                if raw >= 0:
-                    target_id = raw
-                    break
-            if target_id < 0:
-                target_id = sim._default_auto_target_choice(player_id, allow_self=False)
-            if 0 <= target_id < len(sim.players):
-                play_choice.setdefault('target_player_id', target_id)
-                play_choice.setdefault('target_player', target_id)
-                play_choice.setdefault('target_id', target_id)
-                result['target_player_id'] = int(target_id)
-            try:
-                import inspect
-                accepts_target = 'target_player_id' in inspect.signature(type(sim).play_card).parameters
-            except Exception:
-                accepts_target = False
-            try:
-                if accepts_target:
-                    play_result = sim.play_card(player_id, card_instance_id, target_player_id=target_id, choice=play_choice)
-                else:
-                    play_result = sim.play_card(player_id, card_instance_id, play_choice)
-            except Exception:
-                play_result = {'success': False}
-            played_ok = bool(isinstance(play_result, dict) and play_result.get('success'))
-            result['played'] = played_ok
-            sim._prediction_drive_pending(player_id)
-            # 费用补回只在真的打出并结算时生效：打出失败时费用根本没扣，
-            # 照样补回会把「没发生的支付」显示成「对自己获得 X 资源」。
-            result.update(sim._prediction_extract_outcome(
-                log_start, before, names, spent if played_ok else None,
-            ))
-            result['ok'] = True
-            return result
-        except Exception:
-            result['error'] = 'simulate-failed'
-            return result
-        finally:
-            self._release_prediction_copy_callbacks(sim)
-
+        return prediction.simulate_card_play(self, player_id, card_instance_id, choice)
 
     def build_response_damage_prediction(self, responder_id: int, counter_cards=None) -> dict:
-        return response_prediction.build_response_damage_prediction(self, responder_id, counter_cards)
+        return prediction.build_response_damage_prediction(self, responder_id, counter_cards)
 
     def _execute_counter_effect(self, responder_id: int, counter_card: CardInstance, original_card: CardInstance,
                                 original_player_id: Optional[int] = None, pending_damage_prediction: Optional[dict] = None):
