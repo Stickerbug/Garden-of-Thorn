@@ -1663,29 +1663,8 @@ class GameEngine2v2(GameEngine):
             return player_id
         return self._normalize_player_id(requested_target)
 
-    def _resolve_target(self, player_id, target_str):
+    def _resolve_mode_target(self, player_id, target_str):
         context = getattr(self, '_active_effect_context', {}) or {}
-        if self._is_random_selectable_selector(target_str):
-            return self._random_selectable_target(player_id, target_str if isinstance(target_str, dict) else {})
-        if self._is_lowest_health_enemy_selector(target_str):
-            return self._jurassic_lowest_selectable_enemy(player_id)
-        if self._is_equipment_target_selector(target_str):
-            return self._resolve_equipment_target_selector(player_id, target_str)
-        if self._is_equipment_owner_selector(target_str):
-            return self._resolve_equipment_owner_selector(player_id)
-        if self._is_team_members_selector(target_str):
-            members = self._resolve_team_members_selector(player_id, target_str)
-            return members[0] if members else -1
-        context_var_id = self._resolve_context_var_target(target_str)
-        if context_var_id is not None:
-            return context_var_id
-        raw_player_id = self._resolve_raw_player_selector(target_str)
-        if raw_player_id is not None:
-            return raw_player_id
-        if isinstance(target_str, dict) and target_str.get('ref') == 'card_owner':
-            target_card = self._resolve_card_ref(player_id, target_str.get('card'), None)
-            owner_id, _, _ = self._find_card_location(target_card)
-            return player_id if owner_id is None else owner_id
         if isinstance(target_str, int):
             return target_str if self._is_valid_effect_target(player_id, target_str) else -1
         if target_str in ('choice_target', 'selected_target', 'chosen_target'):
@@ -1728,7 +1707,7 @@ class GameEngine2v2(GameEngine):
             return teammate_id if self._is_valid_effect_target(player_id, teammate_id) else -1
         return player_id if self._is_valid_effect_target(player_id, player_id) else -1
 
-    def _resolve_targets(self, player_id, target_str):
+    def _resolve_mode_targets(self, player_id, target_str):
         # Round 15 / batch 3: ``target`` keeps the wide-strike snapshot the
         # runtime branch puts in the context (the single-player base class had
         # this branch, the 2v2 override used to drop it, so a migrated status /
@@ -1741,31 +1720,8 @@ class GameEngine2v2(GameEngine):
                     int(tid) for tid in wide_targets
                     if isinstance(tid, int) and self._is_valid_effect_target(player_id, tid)
                 ]
-        if self._is_random_selectable_selector(target_str):
-            tid = self._random_selectable_target(player_id, target_str if isinstance(target_str, dict) else {})
-            return [] if tid < 0 else [tid]
-        if self._is_lowest_health_enemy_selector(target_str):
-            tid = self._jurassic_lowest_selectable_enemy(player_id)
-            return [] if tid < 0 else [tid]
-        if self._is_equipment_target_selector(target_str):
-            tid = self._resolve_equipment_target_selector(player_id, target_str)
-            return [] if tid < 0 else [tid]
-        if self._is_equipment_owner_selector(target_str):
-            tid = self._resolve_equipment_owner_selector(player_id)
-            return [] if tid < 0 else [tid]
-        if self._is_team_members_selector(target_str):
-            return list(self._resolve_team_members_selector(player_id, target_str))
-        context_var_id = self._resolve_context_var_target(target_str)
-        if context_var_id is not None:
-            return [context_var_id] if self._valid_player_id(context_var_id) else []
-        raw_player_id = self._resolve_raw_player_selector(target_str)
-        if raw_player_id is not None:
-            return [raw_player_id] if self._valid_player_id(raw_player_id) else []
         if isinstance(target_str, int):
             return [target_str] if self._is_valid_effect_target(player_id, target_str) else []
-        if isinstance(target_str, dict) and target_str.get('ref') == 'card_owner':
-            tid = self._resolve_target(player_id, target_str)
-            return [] if tid < 0 else [tid]
         if target_str in ('choice_target', 'selected_target', 'chosen_target', 'event_target', 'target', 'event_source', 'source', 'last_actor', 'damage_source'):
             tid = self._resolve_target(player_id, target_str)
             return [] if tid < 0 else [tid]
@@ -1773,8 +1729,6 @@ class GameEngine2v2(GameEngine):
             selected = self._active_choice.get('target_player')
             if self._is_valid_effect_target(player_id, selected):
                 return [selected]
-        if target_str in ('all_players', 'all'):
-            return list(range(len(self.players)))
         if target_str in ('both', 'random_side'):
             return [i for i, p in enumerate(self.players) if p.health > 0]
         if target_str in ('friendly', 'self', None, ''):

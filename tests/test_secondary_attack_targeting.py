@@ -138,6 +138,50 @@ class SecondaryAttackTargetingTests(unittest.TestCase):
         self.assertIn(('test:targeted_counter', 2), counters)
         self.assertIn(('test:attack_counter', 2), counters)
 
+    def test_effect_groups_use_selected_seats_and_common_targeting_rules(self):
+        for engine_type, selected, others, allies in (
+            (GameEngine, [1], [1], [0]),
+            (GameEngine2v2, [3, 2], [2], [0, 1]),
+        ):
+            engine = self.action_engine(engine_type)
+            if engine_type is GameEngine2v2:
+                engine.players[0].custom_vars['bio_job_application_active'] = [1]
+                engine.players[3].health = 0
+            engine._active_choice = {'target_player': selected[-1]}
+            engine._active_effect_context = {'wide_strike_targets': selected}
+            for selector, targets in (
+                ('play_targets', selected),
+                ('target_players', selected),
+                ('all_selectable', [0, *others]),
+                ('all_others', others),
+                ('all_friendlies', allies),
+            ):
+                with self.subTest(mode=engine_type.__name__, selector=selector):
+                    self.assertEqual(engine._resolve_targets(0, selector), targets)
+            engine._active_effect_context = {}
+            self.assertEqual(engine._resolve_targets(0, 'play_targets'), [selected[-1]])
+
+    def test_status_clear_can_follow_prepared_bounce_targets(self):
+        for engine_type, selected in ((GameEngine, [1, 0]), (GameEngine2v2, [2, 3])):
+            with self.subTest(mode=engine_type.__name__):
+                engine = self.action_engine(engine_type)
+                marble = CardInstance('Marble')
+                for player in engine.players:
+                    player.poison = 2
+
+                selector = {'selector': 'bounce', 'source': 'target', 'count': 1}
+                step = {'op': 'status_op', 'action': 'clear', 'status': 'poison', 'target': selector}
+                engine._run_effect_list(
+                    0, marble, [step],
+                    {'target_player': selected[0], '_bounce_targets': selected[1:]},
+                    {'card': marble, 'target_id': selected[0]},
+                )
+
+                self.assertEqual(
+                    [player.poison for player in engine.players],
+                    [0 if player_id in selected else 2 for player_id in range(len(engine.players))],
+                )
+
     def test_one_vs_one_ricochet_can_trigger_targeted_response(self):
         engine = self.action_engine(GameEngine)
         carrot = CardInstance('Carrot')
