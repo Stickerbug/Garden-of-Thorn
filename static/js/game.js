@@ -9213,7 +9213,7 @@ async function showCardGallery(selectedId = null, mode = 'cards') {
     if (getVisibleViewId() !== 'view-card-gallery') return;
     const defs = getGalleryCardDefs();
     if (!gallerySelectedId || !isGalleryVisibleCardDef(defs[gallerySelectedId])) {
-        gallerySelectedId = Object.keys(defs).filter(id => isGalleryVisibleCardDef(defs[id])).sort(compareGalleryCards)[0] || null;
+        gallerySelectedId = Object.keys(defs).filter(id => isGalleryVisibleCardDef(defs[id])).sort((a, b) => compareGalleryCards(a, b, defs))[0] || null;
     }
     requestAnimationFrame(() => {
         if (getVisibleViewId() === 'view-card-gallery') renderCardGallery();
@@ -9738,8 +9738,7 @@ function getGalleryCardSortMembership(cd) {
     })[0] || null;
 }
 
-function compareGalleryCards(a, b) {
-    const defs = getGalleryCardDefs();
+function compareGalleryCards(a, b, defs = getGalleryCardDefs()) {
     const ca = typeof a === 'string' ? defs[a] : a;
     const cb = typeof b === 'string' ? defs[b] : b;
     if (!ca && !cb) return String(a || '').localeCompare(String(b || ''), 'en');
@@ -10032,7 +10031,7 @@ function renderCardGallery() {
             if (!gallerySelectedTypeKeys.has(cd.card_type)) return false;
             return !q || cardSearchText(id, defs).includes(q);
         })
-        .sort(compareGalleryCards);
+        .sort((a, b) => compareGalleryCards(a, b, defs));
     detail.innerHTML = `
         <div class="gallery-card-grid-shell">
             <div class="gallery-card-grid-main">
