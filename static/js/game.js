@@ -9555,22 +9555,29 @@ function getGalleryFlagEnglishLabel(flag) {
     return I18N.en[`tag_${normalized}`] || I18N.en[`flag_${normalized}`] || I18N.en[normalized] || normalized;
 }
 
-function getGalleryFlagUsers(flag) {
-    const normalized = normalizeCardFlag(flag);
-    const defs = Object.values(getGalleryCardDefs()).filter(isGalleryVisibleCardDef);
-    if (normalized === 'fusion_layer') return defs.filter(cd => cd && cd.id === 'Fusion');
-    if (normalized === 'fission_layer') return defs.filter(cd => cd && cd.id === 'Fission');
-    if (normalized === 'unfading') {
-        const merged = new Set([
-            ...getGalleryFlagUsers('unfading_power'),
-            ...getGalleryFlagUsers('unfading_fission'),
-        ]);
-        return [...merged];
+function collectGalleryFlagUsers(cards) {
+    const usersByFlag = new Map();
+    for (const card of cards) {
+        const flags = new Set([...normalizeFlagList(card.flags), ...normalizeFlagList(card.tags)]);
+        // Layer entries describe specific cards, regardless of their actual tags.
+        flags.delete('fusion_layer');
+        flags.delete('fission_layer');
+        if (card.id === 'Fusion') flags.add('fusion_layer');
+        if (card.id === 'Fission') flags.add('fission_layer');
+        for (const flag of flags) {
+            let users = usersByFlag.get(flag);
+            if (!users) {
+                users = [];
+                usersByFlag.set(flag, users);
+            }
+            users.push(card);
+        }
     }
-    return defs.filter(cd => {
-        const allFlags = [...normalizeFlagList(cd.flags || []), ...normalizeFlagList(cd.tags || [])];
-        return allFlags.includes(normalized);
-    });
+    usersByFlag.set('unfading', [...new Set([
+        ...(usersByFlag.get('unfading_power') || []),
+        ...(usersByFlag.get('unfading_fission') || []),
+    ])]);
+    return usersByFlag;
 }
 
 const GALLERY_CARD_TYPE_ORDER = { thorn: 0, bloom: 1, guard: 2, root: 3 };
@@ -9882,7 +9889,7 @@ function ensureGalleryCardFilterState() {
     gallerySelectedTypeKeys = new Set([...gallerySelectedTypeKeys].filter(key => typeKeys.includes(key)));
 }
 
-function getAllGalleryFlags() {
+function getAllGalleryFlags(cards) {
     const flags = new Set(
         Object.keys(CARD_FLAG_STYLES).filter(flag => shouldDisplayCardFlag(flag, { showSystemFlags: false }))
     );
@@ -9890,7 +9897,7 @@ function getAllGalleryFlags() {
         const normalized = normalizeCardFlag(flag);
         if (normalized && shouldDisplayCardFlag(normalized, { showSystemFlags: false })) flags.add(normalized);
     });
-    Object.values(getGalleryCardDefs()).filter(isGalleryVisibleCardDef).forEach(cd => [...(cd.flags || []), ...(cd.tags || [])].forEach(flag => {
+    cards.forEach(cd => [...(cd.flags || []), ...(cd.tags || [])].forEach(flag => {
         const normalized = normalizeCardFlag(flag);
         if (normalized && shouldDisplayCardFlag(normalized, { showSystemFlags: false })) flags.add(normalized);
     }));
@@ -10167,27 +10174,30 @@ function renderCardGallery() {
 function renderTagGallery(list, detail, q) {
     list.className = 'gallery-card-list';
     detail.className = 'gallery-detail';
-    const flags = getAllGalleryFlags().filter(flag => {
+    const defs = getGalleryCardDefs();
+    const cards = Object.values(defs).filter(isGalleryVisibleCardDef);
+    const flags = getAllGalleryFlags(cards).filter(flag => {
         const en = getGalleryFlagEnglishLabel(flag);
         const text = `${flag} ${getFlagLabel(flag)} ${en}`.toLowerCase();
         return !q || text.includes(q);
     });
     if (!flags.includes(gallerySelectedId)) gallerySelectedId = flags[0] || null;
     list.innerHTML = '';
+    if (!gallerySelectedId) {
+        detail.innerHTML = `<p>${UI.gallery_no_items}</p>`;
+        return;
+    }
+    const usersByFlag = collectGalleryFlagUsers(cards);
     flags.forEach(flag => {
-        const usedBy = getGalleryFlagUsers(flag);
+        const usedBy = usersByFlag.get(normalizeCardFlag(flag)) || [];
         const row = document.createElement('div');
         row.className = 'gallery-card-row' + (flag === gallerySelectedId ? ' active' : '');
         row.innerHTML = `<div class="gallery-row-title">${escapeHtml(getFlagLabel(flag))}</div><div class="gallery-row-meta">${escapeHtml(tf('gallery_card_count', usedBy.length))}</div>`;
         row.onclick = () => { gallerySelectedId = flag; renderCardGallery(); };
         list.appendChild(row);
     });
-    if (!gallerySelectedId) {
-        detail.innerHTML = `<p>${UI.gallery_no_items}</p>`;
-        return;
-    }
-    const usedBy = getGalleryFlagUsers(gallerySelectedId)
-        .sort(compareGalleryCards);
+    const usedBy = (usersByFlag.get(normalizeCardFlag(gallerySelectedId)) || [])
+        .sort((a, b) => compareGalleryCards(a, b, defs));
     const relatedLabel = isGalleryMechanicFlag(gallerySelectedId)
         ? (UI.gallery_related_cards || UI.gallery_cards_with_tag)
         : UI.gallery_cards_with_tag;
