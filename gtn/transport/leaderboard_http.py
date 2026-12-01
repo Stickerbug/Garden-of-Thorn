@@ -86,7 +86,8 @@ def install_leaderboard_api(app: Flask, *, ports: LeaderboardHttpPorts) -> None:
             with ports.cache_lock():
                 cached_payload = ports.cache().get(cache_key)
             if cached_payload is not None:
-                items = copy.deepcopy(cached_payload.get('items') or [])
+                # The cache owns a detached snapshot that the response only serializes.
+                items = cached_payload.get('items') or []
                 generated_at = float(cached_payload.get('generated_at') or window_start)
                 list_cached = True
             else:
@@ -109,7 +110,7 @@ def install_leaderboard_api(app: Flask, *, ports: LeaderboardHttpPorts) -> None:
                     with ports.cache_lock():
                         self_cached_marker = ports.self_rank_cache().get(self_cache_key, '__missing__')
                     if self_cached_marker != '__missing__':
-                        rank_payload = copy.deepcopy(self_cached_marker)
+                        rank_payload = self_cached_marker
                     else:
                         rank_payload = ports.get_leaderboard_rank(user_id, min_games=min_games, scope=scope)
                         with ports.cache_lock():
