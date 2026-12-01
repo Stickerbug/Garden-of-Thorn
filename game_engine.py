@@ -73,7 +73,10 @@ from gtn.rules.damage_types import (
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
-from gtn.rules.card_play import commit_card_play, request_card_play_input, settle_played_card_destination
+from gtn.rules.card_play import (
+    choice_is_cancelled, commit_card_play, request_card_play_input, request_deck_reorder,
+    resolve_deck_reorder, settle_played_card_destination,
+)
 from gtn.rules.counter_resolution import (
     iter_unprotected_equipment,
     resolve_accepted_counter,
@@ -104,7 +107,7 @@ from gtn.rules.turn_end import run_hand_owner_turn_end_events, settle_turn_end
 from gtn.rules.turn_start import (
     TurnStartDrawResult, consume_coral_turn_skip, drain_turn_start_event_sources, finish_duel_turn_start,
     prepare_turn_start, prepare_turn_start_draw, queue_turn_start_action_inputs,
-    resume_turn_start_draw, run_zone_owner_turn_start_events,
+    resolve_foresight_choice, resume_turn_start_draw, run_zone_owner_turn_start_events,
     settle_before_duel_action, settle_turn_start_after_draw, settle_turn_start_draw,
     settle_turn_start_before_status_damage,
 )
@@ -8673,103 +8676,13 @@ class GameEngine(reality_events.RealityEngineMixin):
             if int(pending.get('player_id', -1)) != int(player_id):
                 return {'success': False, 'error': '不是你的选择操作'}
             return self._bio_resolve_dna_choice(player_id, pending, choice)
-        # Handle foresight_replace choice
         if choice_type == 'foresight_replace':
-            self.pending_choice = None
-            ps = self.players[player_id]
-            foresight_info = getattr(self, '_pending_foresight', None) or {}
-            draw_budget = max(0, int(foresight_info.get('draw_count', 0) or 0))
-            select_limit = max(0, int(foresight_info.get('select_limit', 0) or 0))
-            resume_handler = str(foresight_info.get('resume_handler') or '').strip()
-            selected_ids = (choice or {}).get('selected_instance_ids', [])
-            selected_set = set(selected_ids[:select_limit])
-            discarded = 0
-            for card in list(ps.hand):
-                if card.instance_id not in selected_set:
-                    continue
-                ps.hand.remove(card)
-                self._discard_card(ps, card)
-                discarded += 1
-                self._record_ocean_active_discard(player_id, 1)
-                if discarded >= select_limit:
-                    break
-            replacement_drawn = 0
-            if discarded > 0:
-                replacement_drawn = len(self._draw_cards_with_v2_hooks(player_id, discarded, 'foresight_replace'))
-                self.log_msg(f"{self.pn(player_id)}因预知弃{discarded}张并抽{replacement_drawn}张牌")
-            ps.foresight = 0
-            self._pending_foresight = None
-            if resume_handler:
-                handler = getattr(self, f'_resume_{resume_handler}', None)
-                if callable(handler):
-                    handler(player_id, {'foresight_discarded': discarded, 'foresight_drawn': replacement_drawn, 'draw_count': draw_budget})
-            self._enforce_unique_cards_for_all()
-            return {'success': True, 'foresight_discarded': discarded, 'foresight_drawn': replacement_drawn}
-        # Handle reorder_deck choice (e.g. Magic Goggles)
+            return resolve_foresight_choice(self, player_id, choice)
         if choice_type == 'reorder_deck':
-            self.pending_choice = None
-            choice_cancelled = choice is None or (
-                isinstance(choice, dict) and (bool(choice.get('cancelled')) or bool(choice.get('cancel')))
-            )
-            if choice_cancelled:
-                if (pending.get('choice_params') or {}).get('cancellable') is False:
-                    self.pending_choice = pending
-                    return {'success': False, 'error': '此选择不能取消'}
-                card_data = pending.get('card')
-                card = CardInstance.from_dict(card_data) if isinstance(card_data, dict) else None
-                if card:
-                    ps = self.players[player_id]
-                    if ps.find_hand_card(card.instance_id) is None:
-                        ps.hand.insert(0, card)
-                return {'success': False, 'cancelled': True, 'error': '选择已取消'}
-            target_id = pending.get('target_player_id', 1 - player_id)
-            target_ps = self.players[target_id]
-            new_order = (choice or {}).get('new_order', [])
-            if new_order:
-                id_to_card = {c.instance_id: c for c in target_ps.deck}
-                new_deck = []
-                for iid in new_order:
-                    if iid in id_to_card:
-                        new_deck.append(id_to_card.pop(iid))
-                for c in id_to_card.values():
-                    new_deck.append(c)
-                target_ps.deck = new_deck
-                self.log_msg(f"{self.pn(player_id)}重排了对手的牌堆")
-            # Now properly consume the card (re-spend cost, remove from hand, discard)
-            card_data = pending.get('card')
-            if card_data:
-                card = CardInstance.from_dict(card_data) if isinstance(card_data, dict) else None
-                if card:
-                    ps = self.players[player_id]
-                    # Re-spend the cost that was refunded during pending
-                    dup_count = ps.cards_played_this_turn.get(card.def_id, 0)
-                    extra_e = self._get_extra_e_for_card(player_id, card)
-                    total_e = max(0, card.cost_e + extra_e)
-                    self._spend_resource(player_id, 'elixir', total_e, card)
-                    self._spend_resource(player_id, 'magic', card.cost_m, card)
-                    ps.cards_played_this_turn[card.def_id] = dup_count + 1
-                    if getattr(card, 'card_type', '') == 'thorn':
-                        ps.achievement_played_thorn = True
-                    # Remove from hand
-                    hand_card = ps.find_hand_card(card.instance_id)
-                    if hand_card:
-                        ps.remove_hand_card(card.instance_id)
-                    # Discard the card (bloom cards go to discard)
-                    if 'exile' in card.flags:
-                        self._put_card_in_exile(ps.player_id, card)
-                    else:
-                        self._discard_card(ps, card)
-                    self._garden_return_first_played_card(player_id, card)
-                    self._log_card_play(player_id, card)
-                    self._dispatch_card_event('card_used', player_id, card, target_id=player_id, choice=choice)
-                    self._run_v2_play_hook('after_play_card', player_id, card, choice)
-            self._enforce_unique_cards_for_all()
-            return {'success': True, 'reordered': True}
+            return resolve_deck_reorder(self, player_id, pending, choice)
         card = CardInstance.from_dict(pending['card'])
         ps = self.players[player_id]
-        choice_cancelled = choice is None or (
-            isinstance(choice, dict) and (bool(choice.get('cancelled')) or bool(choice.get('cancel')))
-        )
+        choice_cancelled = choice_is_cancelled(choice)
         if choice_type == 'choose_ocean_sapphire' and not choice_cancelled:
             live_card = ps.find_hand_card(card.instance_id)
             if live_card is None:
@@ -10293,32 +10206,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 奖励"专用原子）已删除，改成卡数据里的通用步骤组合 —— 见
     # ``mod_spec_v2.REMOVED_ATOMIC_OPS["assembler_effect"]`` 与
     # 《引擎原子与数据步骤清单》的替代写法说明。
-
-    def _request_reorder_deck_payload(self, player_id, card, params, log, choice, context):
-        """``request(type:"reorder_deck")`` 的实现体（旧 ``request_reorder_deck``）：
-        请求重排对手牌堆（Magic Goggles）。"""
-        target_id = self._resolve_target(player_id, params.get('target', 'enemy'))
-        target_ps = self.players[target_id]
-        deck_cards = [c.to_dict() for c in target_ps.deck]
-        if deck_cards:
-            self._fire_window_open_hook(
-                'on_choice_window', player_id, player_id, card,
-                window='choice', choice_type='reorder_deck',
-                def_id=getattr(card, 'def_id', ''),
-            )
-            self.pending_choice = {
-                'player_id': player_id,
-                'choice_type': 'reorder_deck',
-                'choice_params': {'cancellable': False},
-                'card': card.to_dict() if card else {},
-                'target_player_id': target_id,
-                'deck_cards': deck_cards,
-                'message': params.get('message', '调整对手牌堆顺序'),
-            }
-            if log:
-                self.log_msg(log)
-            else:
-                self.log_msg(f"{self.pn(player_id)}查看并重排{self.pn(target_id)}的牌堆")
 
     # Round 31 / 批次 Z：``reveal_tag_hand`` 已删除——``reveal_hand_cards`` 现在
     # 支持 ``tag`` 过滤 + ``amount`` 截断（并把被展示的牌标上 ``revealed`` 标签、
@@ -16082,40 +15969,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         finish_duel_turn_start(self, player_id, ps, early_equipment, recover_elixir=not skip_draw_recovery)
 
-    def _queue_foresight_replace_choice(self, player_id: int, draw_count: int, resume_handler: str) -> bool:
-        ps = self.players[player_id]
-        if ps.foresight <= 0:
-            return False
-        if self._is_status_immune(player_id) or not ps.deck or not ps.hand:
-            ps.foresight = 0
-            self.log_msg(f"{self.pn(player_id)}的预知效果清除")
-            return False
-        select_limit = min(ps.foresight, len(ps.hand), len(ps.deck))
-        if select_limit <= 0:
-            ps.foresight = 0
-            self.log_msg(f"{self.pn(player_id)}的预知效果清除")
-            return False
-        self._pending_foresight = {
-            'player_id': player_id,
-            'draw_count': draw_count,
-            'select_limit': select_limit,
-            'resume_handler': resume_handler,
-        }
-        self._fire_window_open_hook(
-            'on_choice_window', player_id, player_id, None,
-            window='choice', choice_type='foresight_replace', def_id='',
-        )
-        self.pending_choice = {
-            'player_id': player_id,
-            'choice_type': 'foresight_replace',
-            'card': None,
-            'choice_params': {'max_count': select_limit},
-            'hand_cards': [c.to_dict() for c in ps.hand],
-            'max_replace': select_limit,
-            'message': f'预知：选择最多{select_limit}张手牌丢弃，然后抽对应张牌',
-        }
-        return True
-
     def _resume_turn_start_after_foresight(
         self, player_id: int, foresight_result: Optional[dict] = None, skip_draw: bool = False,
     ):
@@ -16890,7 +16743,7 @@ class GameEngine(reality_events.RealityEngineMixin):
           交互由引擎的 pending_choice 流程在出牌前处理（合并前这三个
           ``_atomic_*`` 就是空操作）。
         * ``zone`` / ``forced_target`` / ``discount_copy`` / ``reorder_deck`` ——
-          交给各自的私有实现体（``_request_*_payload``，逐字搬运合并前的实现）。
+          交给对应的选项请求处理器。
 
         未知类别显式报错，不静默。
         """
@@ -16905,7 +16758,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if request_type == 'discount_copy':
             return self._request_discount_copy_payload(player_id, card, params, log, choice, context)
         if request_type == 'reorder_deck':
-            return self._request_reorder_deck_payload(player_id, card, params, log, choice, context)
+            return request_deck_reorder(self, player_id, card, params, log)
         raise V2ZoneError(
             f"request 只认 type=target/card/confirm/zone/forced_target/discount_copy/reorder_deck，"
             f"收到 {request_type!r}"

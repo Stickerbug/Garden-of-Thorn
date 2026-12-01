@@ -5,11 +5,11 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING
 
+from cards import CardInstance
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
 
 if TYPE_CHECKING:
-    from cards import CardInstance
     from game_engine import GameEngine
 
 
@@ -25,6 +25,90 @@ def request_card_play_input(
         if getattr(engine, 'pending_v2_ui', None) is not None:
             return {'success': True, 'needs_v2_ui': True, 'card': card.to_dict()}
     return None
+
+
+def choice_is_cancelled(choice: object) -> bool:
+    return choice is None or (
+        isinstance(choice, dict) and (bool(choice.get('cancelled')) or bool(choice.get('cancel')))
+    )
+
+
+def request_deck_reorder(
+    engine: GameEngine, player_id: int, card: CardInstance | None, params: dict, log: str | None,
+) -> None:
+    """Queue the choice opened by an effect that reveals a deck for reordering."""
+    target_id = engine._resolve_target(player_id, params.get('target', 'enemy'))
+    deck_cards = [c.to_dict() for c in engine.players[target_id].deck]
+    if not deck_cards:
+        return
+    engine._fire_window_open_hook(
+        'on_choice_window', player_id, player_id, card,
+        window='choice', choice_type='reorder_deck',
+        def_id=getattr(card, 'def_id', ''),
+    )
+    engine.pending_choice = {
+        'player_id': player_id,
+        'choice_type': 'reorder_deck',
+        'choice_params': {'cancellable': False},
+        'card': card.to_dict() if card else {},
+        'target_player_id': target_id,
+        'deck_cards': deck_cards,
+        'message': params.get('message', '调整对手牌堆顺序'),
+    }
+    engine.log_msg(log or f"{engine.pn(player_id)}查看并重排{engine.pn(target_id)}的牌堆")
+
+
+def resolve_deck_reorder(engine: GameEngine, player_id: int, pending: dict, choice: dict | None) -> dict:
+    """Apply the submitted order and finish the interrupted card play."""
+    engine.pending_choice = None
+    if choice_is_cancelled(choice):
+        if (pending.get('choice_params') or {}).get('cancellable') is False:
+            engine.pending_choice = pending
+            return {'success': False, 'error': '此选择不能取消'}
+        card_data = pending.get('card')
+        card = CardInstance.from_dict(card_data) if isinstance(card_data, dict) else None
+        if card:
+            ps = engine.players[player_id]
+            if ps.find_hand_card(card.instance_id) is None:
+                ps.hand.insert(0, card)
+        return {'success': False, 'cancelled': True, 'error': '选择已取消'}
+    target_id = pending.get('target_player_id', 1 - player_id)
+    target_ps = engine.players[target_id]
+    new_order = (choice or {}).get('new_order', [])
+    if new_order:
+        id_to_card = {c.instance_id: c for c in target_ps.deck}
+        new_deck = []
+        for iid in new_order:
+            if iid in id_to_card:
+                new_deck.append(id_to_card.pop(iid))
+        new_deck.extend(id_to_card.values())
+        target_ps.deck = new_deck
+        engine.log_msg(f"{engine.pn(player_id)}重排了对手的牌堆")
+    # Settle the fees refunded when the choice opened.
+    card_data = pending.get('card')
+    card = CardInstance.from_dict(card_data) if card_data and isinstance(card_data, dict) else None
+    if card:
+        player = engine.players[player_id]
+        dup_count = player.cards_played_this_turn.get(card.def_id, 0)
+        extra_e = engine._get_extra_e_for_card(player_id, card)
+        total_e = max(0, card.cost_e + extra_e)
+        engine._spend_resource(player_id, 'elixir', total_e, card)
+        engine._spend_resource(player_id, 'magic', card.cost_m, card)
+        player.cards_played_this_turn[card.def_id] = dup_count + 1
+        if getattr(card, 'card_type', '') == 'thorn':
+            player.achievement_played_thorn = True
+        if player.find_hand_card(card.instance_id):
+            player.remove_hand_card(card.instance_id)
+        if 'exile' in card.flags:
+            engine._put_card_in_exile(player.player_id, card)
+        else:
+            engine._discard_card(player, card)
+        engine._garden_return_first_played_card(player_id, card)
+        engine._log_card_play(player_id, card)
+        engine._dispatch_card_event('card_used', player_id, card, target_id=player_id, choice=choice)
+        engine._run_v2_play_hook('after_play_card', player_id, card, choice)
+    engine._enforce_unique_cards_for_all()
+    return {'success': True, 'reordered': True}
 
 
 def commit_card_play(

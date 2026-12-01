@@ -187,6 +187,79 @@ def queue_turn_start_action_inputs(
     return engine._bio_queue_dna_turn_start(player_id, dna_resume_handler or equipment_resume_handler)
 
 
+def _queue_foresight_choice(engine: GameEngine, player_id: int, draw_count: int, resume_handler: str) -> bool:
+    ps = engine.players[player_id]
+    if ps.foresight <= 0:
+        return False
+    if engine._is_status_immune(player_id) or not ps.deck or not ps.hand:
+        ps.foresight = 0
+        engine.log_msg(f"{engine.pn(player_id)}的预知效果清除")
+        return False
+    select_limit = min(ps.foresight, len(ps.hand), len(ps.deck))
+    if select_limit <= 0:
+        ps.foresight = 0
+        engine.log_msg(f"{engine.pn(player_id)}的预知效果清除")
+        return False
+    engine._pending_foresight = {
+        'player_id': player_id,
+        'draw_count': draw_count,
+        'select_limit': select_limit,
+        'resume_handler': resume_handler,
+    }
+    engine._fire_window_open_hook(
+        'on_choice_window', player_id, player_id, None,
+        window='choice', choice_type='foresight_replace', def_id='',
+    )
+    engine.pending_choice = {
+        'player_id': player_id,
+        'choice_type': 'foresight_replace',
+        'card': None,
+        'choice_params': {'max_count': select_limit},
+        'hand_cards': [c.to_dict() for c in ps.hand],
+        'max_replace': select_limit,
+        'message': f'预知：选择最多{select_limit}张手牌丢弃，然后抽对应张牌',
+    }
+    return True
+
+
+def resolve_foresight_choice(engine: GameEngine, player_id: int, choice: dict | None) -> dict:
+    """Replace the selected cards before resuming the interrupted turn start."""
+    engine.pending_choice = None
+    ps = engine.players[player_id]
+    foresight_info = getattr(engine, '_pending_foresight', None) or {}
+    draw_budget = max(0, int(foresight_info.get('draw_count', 0) or 0))
+    select_limit = max(0, int(foresight_info.get('select_limit', 0) or 0))
+    resume_handler = str(foresight_info.get('resume_handler') or '').strip()
+    selected_ids = (choice or {}).get('selected_instance_ids', [])
+    selected_set = set(selected_ids[:select_limit])
+    discarded = 0
+    for card in list(ps.hand):
+        if card.instance_id not in selected_set:
+            continue
+        ps.hand.remove(card)
+        engine._discard_card(ps, card)
+        discarded += 1
+        engine._record_ocean_active_discard(player_id, 1)
+        if discarded >= select_limit:
+            break
+    replacement_drawn = 0
+    if discarded > 0:
+        replacement_drawn = len(engine._draw_cards_with_v2_hooks(player_id, discarded, 'foresight_replace'))
+        engine.log_msg(f"{engine.pn(player_id)}因预知弃{discarded}张并抽{replacement_drawn}张牌")
+    ps.foresight = 0
+    engine._pending_foresight = None
+    if resume_handler:
+        handler = getattr(engine, f'_resume_{resume_handler}', None)
+        if callable(handler):
+            handler(player_id, {
+                'foresight_discarded': discarded,
+                'foresight_drawn': replacement_drawn,
+                'draw_count': draw_budget,
+            })
+    engine._enforce_unique_cards_for_all()
+    return {'success': True, 'foresight_discarded': discarded, 'foresight_drawn': replacement_drawn}
+
+
 def settle_turn_start_draw(
     engine: GameEngine, player_id: int, player: PlayerState, *, skip_draw_recovery: bool,
     foresight_resume_handler: str, allow_reality_choice: bool = False,
@@ -206,7 +279,7 @@ def settle_turn_start_draw(
             player_id, draw_count, f'reality-draw:{player_id}:{engine.round_num}',
         ):
             return TurnStartDrawResult.CHOICE_PENDING
-        if engine._queue_foresight_replace_choice(player_id, draw_count, foresight_resume_handler):
+        if _queue_foresight_choice(engine, player_id, draw_count, foresight_resume_handler):
             return TurnStartDrawResult.CHOICE_PENDING
         _draw_turn_start_cards(engine, player_id, draw_count, sluggish_reduction)
     # Delayed effects still settle on the first round, before any normal draw.
