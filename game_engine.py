@@ -91,7 +91,7 @@ from gtn.rules.match_opening import (
 )
 from gtn.rules.direct_damage import deal_direct_damage
 from gtn.rules.effect_targets import recorded_play_targets, resolve_bound_target, resolve_group_targets
-from gtn.rules.card_transform import transform_equipment, transform_zone_card
+from gtn.rules.card_transform import choose_weighted_card_id, transform_equipment, transform_zone_card
 from gtn.rules.equipment_placement import (
     TRANSFORMED_EQUIPMENT_CARD_ID, initialize_equipment_durability, place_equipment, register_equipment,
 )
@@ -20746,27 +20746,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         deck.insert(random.randint(0, len(deck)) if deck else 0, card)
 
     def _void_weighted_card_id(self, card_type: Optional[str] = None, exclude: Optional[Set[str]] = None) -> Optional[str]:
-        exclude = exclude or set()
-        allowed_ids = getattr(self, 'allowed_card_ids', None)
-        allowed_ids = set(allowed_ids or []) if allowed_ids is not None else None
-        weighted = []
-        for def_id, card_def in CARD_DEFS.items():
-            if def_id in exclude or def_id == ERROR_CARD_ID:
-                continue
-            if allowed_ids is not None and def_id not in allowed_ids:
-                continue
-            if card_type and getattr(card_def, 'card_type', '') != card_type:
-                continue
-            if int(getattr(card_def, 'count', 0) or 0) <= 0:
-                continue
-            card_flags = normalize_card_flags(getattr(card_def, 'flags', set()) or set())
-            if 'sublime' in card_flags:
-                continue
-            # 反馈 #101：队伍限定牌只允许在带队伍的模式（2v2）进入疤痕随机池。
-            if 'team_limited' in card_flags and not hasattr(self, 'team_of'):
-                continue
-            weighted.extend([def_id] * max(1, int(getattr(card_def, 'count', 0) or 0)))
-        return random.choice(weighted) if weighted else None
+        return choose_weighted_card_id(
+            card_type, exclude, getattr(self, 'allowed_card_ids', None), for_teams=hasattr(self, 'team_of'),
+        )
 
     def _void_resolve_card_def_id(self, raw_id: Any) -> Optional[str]:
         text = str(raw_id or '').strip()

@@ -2,14 +2,42 @@
 
 from __future__ import annotations
 
+import random
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from cards import CARD_DEFS, CardInstance, clamp_card_layer
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_layer
+from gtn.rules.card_flags import card_flags_include_any
 from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
     from gtn.rules.game_engine_state import EquipmentInstance
+
+
+_TEAM_EXCLUDED_FLAGS = frozenset({'sublime'})
+_NON_TEAM_EXCLUDED_FLAGS = frozenset({'sublime', 'team_limited'})
+
+
+def choose_weighted_card_id(
+    card_type: str | None, exclude: set[str] | None, allowed_ids: Iterable[str] | None, *, for_teams: bool,
+) -> str | None:
+    """Choose from the live registry in definition order, with one entry per copy."""
+    exclude = exclude or set()
+    allowed_ids = set(allowed_ids or ()) if allowed_ids is not None else None
+    excluded_flags = _TEAM_EXCLUDED_FLAGS if for_teams else _NON_TEAM_EXCLUDED_FLAGS
+    weighted = []
+    for def_id, card_def in CARD_DEFS.items():
+        if def_id == ERROR_CARD_ID or def_id in exclude:
+            continue
+        if allowed_ids is not None and def_id not in allowed_ids:
+            continue
+        if card_type and getattr(card_def, 'card_type', '') != card_type:
+            continue
+        count = int(getattr(card_def, 'count', 0) or 0)
+        if count > 0 and not card_flags_include_any(getattr(card_def, 'flags', None), excluded_flags):
+            weighted.extend([def_id] * count)
+    return random.choice(weighted) if weighted else None
 
 
 def _replacement_card(engine: GameEngine, owner_id: int, def_id: str) -> CardInstance:

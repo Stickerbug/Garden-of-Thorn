@@ -1,6 +1,6 @@
 """Canonical card flags and membership for stored declarations."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Set
 from typing import Any
 
 CARD_FLAG_ALIASES = {
@@ -120,5 +120,14 @@ def card_flags_include(flags: Any, flag: str) -> bool:
         return False
     for raw in _raw_flags(flags):
         if normalize_card_flag(raw) == flag:
+            return True
+    return False
+
+
+
+def card_flags_include_any(flags: Any, canonical_flags: Set[str]) -> bool:
+    """Test several canonical flags in one pass over the stored declarations."""
+    for raw in _raw_flags(flags):
+        if normalize_card_flag(raw) in canonical_flags:
             return True
     return False
