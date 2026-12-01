@@ -39,10 +39,10 @@ STATUS_STORAGE_ATTRIBUTES = MappingProxyType({
 # Built-in fallbacks for the effective status projections.  A pack that owns a
 # status may declare its own ``events.on_effective_status`` block; these tables
 # keep the historical wording working for data that does not (yet) declare it.
-_DEFAULT_STATUS_PROJECTIONS = {
-    "blind": [{"player_status": "blind"}],
-    "poison_coating": [{"player_status": "toxic"}],
-    "toxic_poison": [{"custom_status": ["jungle:toxic_poison", "toxic_poison", "剧毒"]}],
+_DEFAULT_STATUS_SOURCES = {
+    "blind": {"player_status": "blind"},
+    "poison_coating": {"player_status": "toxic"},
+    "toxic_poison": {"custom_status": ["jungle:toxic_poison", "toxic_poison", "剧毒"]},
 }
 
 
@@ -201,9 +201,7 @@ def effective_status_value(engine, player_id: int, status_key: str) -> Optional[
 def _default_status_value(engine, player_id: int, status_key: str) -> int:
     if not valid_player_index(engine, player_id):
         return 0
-    sources = _DEFAULT_STATUS_PROJECTIONS.get(status_key) or []
-    values = [_projection_source_value(engine, player_id, source) for source in sources]
-    return max(0, max(values) if values else 0)
+    return _projection_source_value(engine, player_id, _DEFAULT_STATUS_SOURCES.get(status_key))
 
 
 def effective_toxic_poison(engine, player_id: int) -> int:
