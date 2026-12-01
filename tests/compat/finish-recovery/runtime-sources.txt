@@ -200,6 +200,7 @@ gtn/transport/rank_http.py
 gtn/transport/replay_http.py
 gtn/transport/site_shell_http.py
 gtn/transport/social_http.py
+gtn/transport/socket_packet.py
 gtn/transport/story_http.py
 gtn/transport/thorn_dew_http.py
 gtn/transport/title_http.py

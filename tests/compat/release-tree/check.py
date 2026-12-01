@@ -522,6 +522,7 @@ NEW_SOURCE = frozenset({
     'gtn/storage/__init__.py', 'gtn/storage/keybindings.py', 'gtn/storage/synthetic_sqlite_pack.py',
     'gtn/transport/__init__.py', 'gtn/transport/community_http.py', 'gtn/transport/http_timing.py',
     'gtn/transport/latency_pong.py', 'gtn/transport/log_delivery.py', 'gtn/transport/minigame_http.py',
+    'gtn/transport/socket_packet.py',
     'web/.gitignore', 'web/package.json', 'web/pnpm-lock.yaml', 'web/src/maintenance-banner.ts',
     'web/static-artifact.cjs', 'web/tsconfig.json',
 })
@@ -3034,7 +3035,7 @@ def worker(tree: Path, enabled: bool) -> None:
                       *AUTH_MODULES, *SITE_SHELL_MODULES, *CONTENT_ADMIN_MODULES, *DECKS_STORY_COOP_MODULES,
                       *BATCH34_SLICE_MODULES, *ROOT_LEAF_MOVES.values(),
                      'gtn.transport.community_http', 'gtn.transport.latency_pong', 'gtn.transport.minigame_http',
-                     'gtn.transport.http_timing', 'gtn.transport.log_delivery',
+                     'gtn.transport.http_timing', 'gtn.transport.log_delivery', 'gtn.transport.socket_packet',
                      *('gtn.minigames.' + Path(root).stem for root in sorted(MINIGAME_ROOT))):
             module_path = tree.joinpath(*name.split('.'))
             path = (module_path / '__init__.py' if name in {'gtn', 'gtn.application.feedback', 'gtn.application.story', 'gtn.content.story'}

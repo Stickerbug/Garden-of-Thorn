@@ -125,6 +125,7 @@ from gtn.application.spectator_projection import (
 from gtn.transport.latency_pong import build_latency_pong
 from gtn.transport.log_delivery import slice_state_log_for_recipient as _slice_state_log_for_recipient
 from gtn.transport.leisure_ticket_http import install_leisure_ticket_api
+from gtn.transport.socket_packet import SocketPacket
 from gtn.minigames import leisure_ticket, leisure_ticket_settlement
 from gtn.storage.cosmetics import card_skins
 from gtn.application import battle_pass
@@ -1144,6 +1145,7 @@ SOCKET_ALLOWED_ORIGINS = (
 
 socketio = SocketIO(
     app,
+    serializer=SocketPacket,
     # None keeps Flask-SocketIO's same-origin protection. Additional explicit
     # HTTPS origins may be supplied as a comma-separated environment value.
     cors_allowed_origins=SOCKET_ALLOWED_ORIGINS,
