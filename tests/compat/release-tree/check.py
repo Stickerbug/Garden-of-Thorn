@@ -530,7 +530,7 @@ NEW_SOURCE = frozenset({
 REQUIRED_PROBES = frozenset({
     'tests/test_story_coop_storage.py',
     'tests/compat/release-tree/check.py', 'tests/compat/run_local_gates.py',
-    'tests/compat/host/compare.py',
+    'tests/compat/host/compare.py', 'tests/compat/host/rust-opening-wire.py',
     'tests/compat/atomic-registry/compare.py', 'tests/compat/attack-hit-scaling/compare.py',
     'tests/compat/minigame-package/compare.py', 'tests/compat/minigame-package/scenario.py',
     'tests/compat/turn-start/probe.py', 'tests/compat/turn-start/oracle.json',

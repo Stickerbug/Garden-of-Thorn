@@ -8,18 +8,27 @@ from cards import CardInstance
 
 def _load_native_pile_rules():
     if os.getenv('GTN_RUST_RULES') != '1':
-        return None, None
-    from _gtn_rules import ABI_VERSION, place_pile_cards, reorder_deck_indices
+        return None, None, None
+    from _gtn_rules import ABI_VERSION, exchange_opening_cards, place_pile_cards, reorder_deck_indices
 
     if (
-        type(ABI_VERSION) is not int or ABI_VERSION != 2
+        type(ABI_VERSION) is not int or ABI_VERSION != 3
         or not callable(reorder_deck_indices) or not callable(place_pile_cards)
+        or not callable(exchange_opening_cards)
     ):
         raise RuntimeError('Unsupported GTN Rust rules ABI')
-    return reorder_deck_indices, place_pile_cards
+    return reorder_deck_indices, place_pile_cards, exchange_opening_cards
 
 
-_native_deck_reorder, _native_place_cards = _load_native_pile_rules()
+_native_deck_reorder, _native_place_cards, _native_opening_exchange = _load_native_pile_rules()
+
+
+def prepare_opening_exchange(
+    pile: list[CardInstance], count: int, returned: list[CardInstance],
+) -> tuple[list[CardInstance], list[CardInstance]] | None:
+    if _native_opening_exchange is None or type(pile) is not list or not 0 < count <= len(pile):
+        return None
+    return _native_opening_exchange(pile, returned, count)
 
 
 def reorder_deck(pile: list[CardInstance], requested_ids: list[int]) -> list[CardInstance]:

@@ -24,7 +24,7 @@ impl<T> OrderedPile<T> {
         }
     }
 
-    pub fn draw(&mut self, count: usize) -> impl Iterator<Item = T> + '_ {
+    pub fn draw(&mut self, count: usize) -> impl ExactSizeIterator<Item = T> + '_ {
         self.cards.drain(..count.min(self.cards.len()))
     }
 
@@ -127,6 +127,19 @@ mod python {
         PyList::new(pile.py(), deck.into_cards())
     }
 
+    #[pyfunction]
+    fn exchange_opening_cards<'py>(
+        pile: &Bound<'py, PyList>,
+        returned: &Bound<'py, PyList>,
+        count: usize,
+    ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
+        let mut deck = OrderedPile::new(pile.iter());
+        let drawn = PyList::new(pile.py(), deck.draw(count))?;
+        deck.place(returned.iter(), true);
+        let remaining = PyList::new(pile.py(), deck.into_cards())?;
+        Ok((drawn, remaining))
+    }
+
     #[pyclass(module = "_gtn_rules")]
     struct OrderedDeck {
         pile: OrderedPile<i64>,
@@ -181,9 +194,10 @@ mod python {
 
     #[pymodule]
     fn _gtn_rules(module: &Bound<'_, PyModule>) -> PyResult<()> {
-        module.add("ABI_VERSION", 2)?;
+        module.add("ABI_VERSION", 3)?;
         module.add_function(wrap_pyfunction!(reorder_deck_indices, module)?)?;
         module.add_function(wrap_pyfunction!(place_pile_cards, module)?)?;
+        module.add_function(wrap_pyfunction!(exchange_opening_cards, module)?)?;
         module.add_class::<DeckCommand>()?;
         module.add_class::<OrderedDeck>()
     }

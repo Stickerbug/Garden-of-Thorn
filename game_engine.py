@@ -3876,9 +3876,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 stuffed.append(card)
             if not stuffed:
                 continue
-            drawn = self._draw_opening_swap_cards(player_id, len(stuffed))
-            for card in stuffed:
-                ps.deck.append(card)
+            drawn = match_opening.try_opening_exchange(ps, len(stuffed), stuffed)
+            if drawn is None:
+                drawn = self._draw_opening_swap_cards(player_id, len(stuffed))
+                for card in stuffed:
+                    ps.deck.append(card)
             random.shuffle(ps.deck)
             self.log_msg(
                 f"{self.pn(player_id)}调度{len(stuffed)}张牌，重抽{len(drawn)}张"
@@ -3886,31 +3888,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._finish_game_start()
 
     def _draw_opening_swap_cards(self, player_id: int, count: int) -> List[CardInstance]:
-        """调度补抽：与 PlayerState.draw_cards 相同的牌堆循环，但不触发
-        「到手牌时」效果（萌芽 / 到手回调 / after_draw 钩子）。"""
         if not self._valid_player_id(player_id):
             return []
-        ps = self.players[player_id]
-        drawn: List[CardInstance] = []
-        for _ in range(max(0, int(count or 0))):
-            if not ps.deck:
-                if not ps.discard:
-                    break
-                ps.deck = ps.discard[:]
-                ps.discard = []
-                random.shuffle(ps.deck)
-            card = ps.deck.pop(0)
-            if card.def_id == ERROR_CARD_ID:
-                ps.add_to_hand(card, trigger_enter_hand=False)
-                drawn.append(card)
-                continue
-            if not ps.can_add_to_hand():
-                reset_card_for_discard(card)
-                ps.discard.append(card)
-                continue
-            ps.add_to_hand(card, trigger_enter_hand=False)
-            drawn.append(card)
-        return drawn
+        return match_opening.draw_opening_cards(self.players[player_id], count)
 
     def _opening_event_enemy_targets(self, player_id: int):
         target_id = 1 - player_id

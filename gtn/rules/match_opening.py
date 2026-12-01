@@ -8,8 +8,10 @@ from typing import TYPE_CHECKING
 
 from cards import (
     BASE_MAX_HEALTH, DRAW_PER_TURN, INITIAL_ELIXIR, INITIAL_HEALTH, INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
-    CardInstance, create_deck_from_draft,
+    ERROR_CARD_ID, CardInstance, create_deck_from_draft,
 )
+from gtn.rules.game_engine_state import PlayerState, reset_card_for_discard
+from gtn.rules.pile_placement import prepare_opening_exchange
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -276,6 +278,67 @@ def _apply_opening_events(engine: GameEngine, *, builtin: bool) -> None:
     for seat in range(len(engine.players)):
         if engine._is_builtin_opening_event(engine.opening_event_picks[seat]) == builtin:
             engine._apply_opening_event(seat)
+
+
+def _accept_opening_card(player: PlayerState, card: CardInstance) -> bool:
+    if card.def_id != ERROR_CARD_ID and not player.can_add_to_hand():
+        reset_card_for_discard(card)
+        player.discard.append(card)
+        return False
+    player.add_to_hand(card, trigger_enter_hand=False)
+    return True
+
+
+def try_opening_exchange(
+    player: PlayerState, count: int, returned: list[CardInstance],
+) -> list[CardInstance] | None:
+    """Apply the callback-free opening draw and return cards under one pile operation."""
+    deck = player.deck
+    if (
+        type(player) is not PlayerState or type(player.hand) is not list or type(player.discard) is not list
+        or deck is player.hand or deck is player.discard
+    ):
+        return None
+    prepared = prepare_opening_exchange(deck, count, returned)
+    if prepared is None:
+        return None
+    cards, remaining = prepared
+    if any(type(card) is not CardInstance for card in cards + player.hand):
+        return None
+    drawn = []
+    consumed = 0
+    try:
+        for card in cards:
+            consumed += 1
+            if _accept_opening_card(player, card):
+                drawn.append(card)
+    except BaseException:
+        # The original path pops each card before accepting it into the hand.
+        del deck[:consumed]
+        raise
+    deck[:] = remaining
+    return drawn
+
+
+def draw_opening_cards(player: PlayerState, count: int) -> list[CardInstance]:
+    """Deal opening cards without enter-hand effects or ordinary draw callbacks."""
+    count = max(0, int(count or 0))
+    native = try_opening_exchange(player, count, [])
+    if native is not None:
+        return native
+
+    drawn = []
+    for _ in range(count):
+        if not player.deck:
+            if not player.discard:
+                break
+            player.deck = player.discard[:]
+            player.discard = []
+            random.shuffle(player.deck)
+        card = player.deck.pop(0)
+        if _accept_opening_card(player, card):
+            drawn.append(card)
+    return drawn
 
 
 def deal_opening_hands(engine: GameEngine, *, apply_opening_events: bool = True) -> None:
