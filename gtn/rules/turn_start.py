@@ -2,36 +2,56 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from cards import DRAW_PER_TURN, ELIXIR_RECOVERY
 from gtn.rules.damage_types import DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+    from gtn.rules.game_engine_state import PlayerState
 
 
-class _Participant(Protocol):
-    untargetable: int
+def prepare_turn_start(engine: GameEngine, player_id: int, *, run_reality_hooks: bool) -> PlayerState:
+    # Magic Tooth's damage cap and Magic Acceleration's play count reset on each own turn.
+    try:
+        engine.players[player_id].custom_vars.pop('jurassic_magic_tooth_damage_this_turn', None)
+    except Exception:
+        pass
+    if run_reality_hooks:
+        engine.reality_turn_start_before_recovery(player_id)
+        engine.reality_turn_start_tokens(player_id)
+        engine.reality_turn_reset_play_counter(player_id)
+    engine._reset_magic_acceleration_turn_count(player_id)
+    for expiring_id in engine._expiring_invincible_player_ids_on_turn_start(player_id):
+        engine._clear_invincible_state(expiring_id)
+        engine.log_msg(f"{engine.pn(expiring_id)}的无敌效果结束")
+    player = engine.players[player_id]
+    engine._decay_sealed_equipment_for_owner_turn(player_id)
+    engine._activate_pending_corruption()
+    engine._clear_forced_target_at_turn_start(player_id)
+    return player
 
 
-class _TurnStartEngine(Protocol):
-    def _apply_jungle_turn_start_statuses(self, player_id: int, /) -> None: ...
-    def _apply_declared_status_decay(self, player_id: int, timing: str, /) -> None: ...
-    def _run_zone_owner_turn_start_events(self, player_id: int, /) -> None: ...
-    def _run_timed_effects_for_turn(self, player_id: int, /) -> None: ...
-    def pn(self, player_id: int, /) -> str: ...
-    def log_msg(self, msg: str, /) -> None: ...
+def prepare_turn_start_draw(
+    engine: GameEngine, player_id: int, player: PlayerState, *, stop_after_turn_hook: bool,
+) -> set[int] | None:
+    """Return equipment settled before the draw, or None if turn start stopped."""
+    engine._reset_turn_damage_counters()
+    engine._run_v2_event_hooks('turn_start', {
+        'source_player': player_id,
+        'target_player': player_id,
+        'vars': {'player_id': player_id},
+        'current_action': {'player_id': player_id},
+    })
+    if stop_after_turn_hook and (engine.game_over or getattr(engine, 'pending_v2_ui', None)):
+        return None
+    engine._trigger_v2_status_events_for_player(player_id, 'on_turn_start', {'player_id': player_id})
+    if engine.game_over or getattr(engine, 'pending_v2_ui', None):
+        return None
 
-
-def apply_common_turn_start(engine: _TurnStartEngine, player_id: int, player: _Participant) -> None:
-    """Settle the first status, owner-zone, timer and targetability pass in order.
-
-    Keep the participant selected by the caller before mode hooks run. The
-    mode owns V2 stops, later re-drains, shovel cleanup, equipment and draws.
-    There is no stop check between these steps: the old pass still completed
-    when an effect in it opened a choice.
-    """
+    # These steps complete even when one of them opens a choice.
     engine._apply_jungle_turn_start_statuses(player_id)
     # Declared decay follows the earlier V2 and Jungle effects.
     engine._apply_declared_status_decay(player_id, 'turn_start')
@@ -43,6 +63,34 @@ def apply_common_turn_start(engine: _TurnStartEngine, player_id: int, player: _P
         player.untargetable = max(0, untargetable_layers - 1)
         if player.untargetable <= 0:
             engine.log_msg(f"{engine.pn(player_id)}的不可选中效果结束")
+
+    if player.shovel_active:
+        player.shovel_active = False
+    engine._clear_turn_start_action_statuses(player_id)
+    engine._run_timed_effects_for_turn(player_id, 'after_status_clear')
+    early_equipment = engine._run_owner_turn_start_action_status_equipment(player_id)
+    if engine.game_over or getattr(engine, 'pending_v2_ui', None):
+        return None
+    early_equipment |= engine._run_magic_yucca_pre_draw_equipment(player_id)
+    if engine.game_over or getattr(engine, 'pending_v2_ui', None):
+        return None
+    return early_equipment
+
+
+def run_turn_start_equipment_events(
+    engine: GameEngine, player_id: int, owners: Iterable[tuple[int, PlayerState]], event: str,
+) -> None:
+    for owner_id, owner in owners:
+        for equipment in list(getattr(owner, 'equipment', []) or []):
+            if engine._has_card_event(equipment.card_def, event):
+                engine._run_card_event(owner_id, equipment.card_instance, event, None,
+                                       {'source_id': owner_id, 'target_id': player_id})
+
+
+def reset_equipment_uses(engine: GameEngine) -> None:
+    for owner in engine.players:
+        for equipment in getattr(owner, 'equipment', []):
+            equipment.uses_this_turn = 0
 
 
 def turn_start_draw_count(engine: GameEngine, player_id: int, sluggish_reduction: int) -> int:
@@ -83,7 +131,7 @@ def settle_turn_start_after_draw(engine: GameEngine, player_id: int, *, equipmen
     return True
 
 
-def settle_turn_start_status_damage(engine: GameEngine, player_id: int) -> None:
+def _settle_turn_start_status_damage(engine: GameEngine, player_id: int) -> None:
     player = engine.players[player_id]
     if player.poison > 0:
         if not engine._is_status_immune(player_id):
@@ -98,7 +146,7 @@ def settle_turn_start_status_damage(engine: GameEngine, player_id: int) -> None:
         )
 
 
-def recover_turn_start_elixir(engine: GameEngine, player_id: int) -> None:
+def _recover_turn_start_elixir(engine: GameEngine, player_id: int) -> None:
     from gtn.rules.declared_card_effects import declared_elixir_recovery_aura
 
     player = engine.players[player_id]
@@ -140,7 +188,7 @@ def recover_turn_start_elixir(engine: GameEngine, player_id: int) -> None:
     engine._trigger_v2_status_events_for_player(player_id, 'on_turn_start_after_recovery', {'player_id': player_id})
 
 
-def settle_turn_start_overload(engine: GameEngine, player_id: int) -> None:
+def _settle_turn_start_overload(engine: GameEngine, player_id: int) -> None:
     player = engine.players[player_id]
     if player.overload > 0:
         if not engine._is_status_immune(player_id):
@@ -148,3 +196,45 @@ def settle_turn_start_overload(engine: GameEngine, player_id: int) -> None:
             player.elixir -= deduction
             engine.log_msg(f"{engine.pn(player_id)}的超载扣除{deduction}E")
         player.overload = 0
+
+
+def settle_turn_start_resources(
+    engine: GameEngine, player_id: int, *, recover_elixir: bool, recover_first_turn: bool = True,
+) -> None:
+    _settle_turn_start_status_damage(engine, player_id)
+    if recover_elixir and (recover_first_turn or engine.round_num > 1):
+        _recover_turn_start_elixir(engine, player_id)
+    _settle_turn_start_overload(engine, player_id)
+
+
+def finish_duel_turn_start(
+    engine: GameEngine, player_id: int, player: PlayerState, early_equipment: set[int],
+    *, recover_elixir: bool = True, resumed_after_choice: bool = False,
+) -> bool:
+    """Finish the duel turn-start pass and report whether play can continue."""
+    settle_turn_start_resources(
+        engine, player_id, recover_elixir=recover_elixir, recover_first_turn=not resumed_after_choice,
+    )
+    reset_equipment_uses(engine)
+    for owner_id, equipment in engine._iter_equipment_targeting_player(player_id):
+        if engine._equipment_turn_start_key(equipment) in early_equipment:
+            continue
+        equipment.turns_equipped += 1
+        target_id = int(getattr(equipment, 'effect_target', owner_id))
+        if not (0 <= target_id < len(engine.players)):
+            target_id = player_id
+        if not resumed_after_choice and engine._has_card_event(equipment.card_def, 'target_turn_start'):
+            if engine._run_card_event(owner_id, equipment.card_instance, 'target_turn_start', None,
+                                      {'source_id': owner_id, 'target_id': target_id}):
+                continue
+        if engine._has_card_event(equipment.card_def, 'owner_turn_start'):
+            engine._run_card_event(owner_id, equipment.card_instance, 'owner_turn_start', None,
+                                   {'source_id': owner_id, 'target_id': target_id})
+    engine._drain_turn_start_event_sources(player_id)
+    if engine.pending_choice is not None or getattr(engine, 'pending_v2_ui', None):
+        return False
+    engine._defer_turn_start_death_checks = False
+    if player.health <= 0:
+        engine._check_yggdrasil(player_id)
+        engine._check_game_over()
+    return not engine.game_over

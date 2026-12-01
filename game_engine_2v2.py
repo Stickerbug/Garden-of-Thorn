@@ -14,9 +14,9 @@ from gtn.rules.match_opening import (
 )
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
-    apply_common_turn_start, draw_turn_start_cards, recover_turn_start_elixir,
-    resume_turn_start_draw, settle_turn_start_after_draw, settle_turn_start_overload,
-    settle_turn_start_status_damage, turn_start_draw_count,
+    draw_turn_start_cards, prepare_turn_start, prepare_turn_start_draw, reset_equipment_uses,
+    resume_turn_start_draw, run_turn_start_equipment_events, settle_turn_start_after_draw,
+    settle_turn_start_resources, turn_start_draw_count,
 )
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
@@ -1363,27 +1363,7 @@ class GameEngine2v2(GameEngine):
         return all(p is not None for p in self.opening_event_picks)
 
     def _apply_turn_start_effects_2v2(self, player_id: int):
-        # 魔法牙每回合 20D 上限的计数器随回合清零。
-        try:
-            self.players[player_id].custom_vars.pop('jurassic_magic_tooth_damage_this_turn', None)
-        except Exception:
-            pass
-        # 设计 2026-09-29：魔力加速改为「每回合第奇数张无M费牌回1M」，计数按回合清零。
-        self._reset_magic_acceleration_turn_count(player_id)
-        # 设计 9.29：ygg 无敌到「触发玩家下个回合开始」消失——到期的可能是
-        # 以当前玩家为触发者的其他玩家，逐个清除。
-        for expiring_id in self._expiring_invincible_player_ids_on_turn_start(player_id):
-            self._clear_invincible_state(expiring_id)
-            self.log_msg(f"{self.pn(expiring_id)}的无敌效果结束")
-        ps = self.players[player_id]
-        # 血盾衰减已移至统一回合边界（_start_draw_phase →
-        # _decay_all_blood_shields_for_round，设计 2026-10-14：此前按各自
-        # 回合开始分别衰减，同队两人的盾在同一回合内不同时点掉档）。
-        self._decay_sealed_equipment_for_owner_turn(player_id)
-        self._activate_pending_corruption()
-        self._clear_forced_target_at_turn_start(player_id)
-        # 与 1v1 的 _apply_turn_start_effects 同位：自己回合开始时保存
-        # H/E/M+状态快照（安卡回退口径，平衡 2026-10-07）。
+        ps = prepare_turn_start(self, player_id, run_reality_hooks=False)
         self._save_turn_start_snapshot(player_id)
         self._antennae_reveal[player_id] = None
         if hasattr(self, '_antennae_reveal_targets'):
@@ -1392,28 +1372,8 @@ class GameEngine2v2(GameEngine):
         self._clear_turn_card_tracking(player_id)
         ps.magic_battery_m_this_turn = 0
         ps.custom_vars['\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54'] = 0
-        self._reset_turn_damage_counters()
-        self._run_v2_event_hooks('turn_start', {
-            'source_player': player_id,
-            'target_player': player_id,
-            'vars': {'player_id': player_id},
-            'current_action': {'player_id': player_id},
-        })
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        self._trigger_v2_status_events_for_player(player_id, 'on_turn_start', {'player_id': player_id})
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        apply_common_turn_start(self, player_id, ps)
-        if ps.shovel_active:
-            ps.shovel_active = False
-        self._clear_turn_start_action_statuses(player_id)
-        self._run_timed_effects_for_turn(player_id, 'after_status_clear')
-        early_owner_turn_start_equipment = self._run_owner_turn_start_action_status_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        early_owner_turn_start_equipment |= self._run_magic_yucca_pre_draw_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
+        early_owner_turn_start_equipment = prepare_turn_start_draw(self, player_id, ps, stop_after_turn_hook=True)
+        if early_owner_turn_start_equipment is None:
             return
         self._defer_turn_start_death_checks = True
         forced_turn_skip = bool(getattr(ps, 'forced_skip_turn', 0))
@@ -1473,24 +1433,14 @@ class GameEngine2v2(GameEngine):
         *, foresight_draw_count: Optional[int] = None,
     ) -> bool:
         ps = self.players[player_id]
-        for owner_state in self.players:
-            for eq in getattr(owner_state, 'equipment', []):
-                eq.uses_this_turn = 0
+        reset_equipment_uses(self)
         self._turn_start_skipped_player_id = player_id if turn_skip_reason else None
         try:
-            for owner_id, owner_state in enumerate(self.players):
-                for eq in list(owner_state.equipment):
-                    if self._has_card_event(eq.card_def, 'any_turn_start'):
-                        self._run_card_event(owner_id, eq.card_instance, 'any_turn_start', None,
-                                             {'source_id': owner_id, 'target_id': player_id})
+            run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
         finally:
             self._turn_start_skipped_player_id = None
-        for eid in self.get_all_enemies(player_id):
-            for eq in list(self.players[eid].equipment):
-                if self._has_card_event(eq.card_def, 'enemy_turn_start') and self._run_card_event(
-                        eid, eq.card_instance, 'enemy_turn_start', None,
-                        {'source_id': eid, 'target_id': player_id}):
-                    continue
+        enemies = ((enemy_id, self.players[enemy_id]) for enemy_id in self.get_all_enemies(player_id))
+        run_turn_start_equipment_events(self, player_id, enemies, 'enemy_turn_start')
         early_owner_turn_start_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
         if self.game_over or getattr(self, 'pending_v2_ui', None):
             self._defer_turn_start_death_checks = False
@@ -1498,10 +1448,7 @@ class GameEngine2v2(GameEngine):
         self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
         if self.round_num > 1 and foresight_draw_count is not None:
             resume_turn_start_draw(self, player_id, foresight_draw_count)
-        settle_turn_start_status_damage(self, player_id)
-        if turn_skip_reason != 'ocean_action':
-            recover_turn_start_elixir(self, player_id)
-        settle_turn_start_overload(self, player_id)
+        settle_turn_start_resources(self, player_id, recover_elixir=turn_skip_reason != 'ocean_action')
         for owner_id, owner_state in enumerate(self.players):
             for eq in list(owner_state.equipment):
                 if not self._equipment_runtime_active(eq):

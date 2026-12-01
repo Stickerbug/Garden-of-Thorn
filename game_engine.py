@@ -102,9 +102,9 @@ from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules import stat_events
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
-    apply_common_turn_start, draw_turn_start_cards, recover_turn_start_elixir,
-    resume_turn_start_draw, settle_turn_start_after_draw, settle_turn_start_overload,
-    settle_turn_start_status_damage, turn_start_draw_count,
+    draw_turn_start_cards, finish_duel_turn_start, prepare_turn_start, prepare_turn_start_draw,
+    resume_turn_start_draw, run_turn_start_equipment_events, settle_turn_start_after_draw,
+    turn_start_draw_count,
 )
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
@@ -16358,32 +16358,14 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._run_zone_owner_turn_start_events(player_id)
             self._run_timed_effects_for_turn(player_id)
             self._run_timed_effects_for_turn(player_id, 'after_status_clear')
-            for owner_id, owner_state in enumerate(self.players):
-                for eq in list(getattr(owner_state, 'equipment', []) or []):
-                    if self._has_card_event(eq.card_def, 'any_turn_start'):
-                        self._run_card_event(
-                            owner_id,
-                            eq.card_instance,
-                            'any_turn_start',
-                            None,
-                            {'source_id': owner_id, 'target_id': player_id},
-                        )
+            run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
             if hasattr(self, 'get_all_enemies'):
                 enemy_ids = list(self.get_all_enemies(player_id))
             else:
                 enemy_ids = [1 - player_id] if len(self.players) == 2 else []
-            for enemy_id in enemy_ids:
-                if not (0 <= enemy_id < len(self.players)):
-                    continue
-                for eq in list(getattr(self.players[enemy_id], 'equipment', []) or []):
-                    if self._has_card_event(eq.card_def, 'enemy_turn_start'):
-                        self._run_card_event(
-                            enemy_id,
-                            eq.card_instance,
-                            'enemy_turn_start',
-                            None,
-                            {'source_id': enemy_id, 'target_id': player_id},
-                        )
+            enemies = ((enemy_id, self.players[enemy_id]) for enemy_id in enemy_ids
+                       if 0 <= enemy_id < len(self.players))
+            run_turn_start_equipment_events(self, player_id, enemies, 'enemy_turn_start')
             for owner_id, eq in list(self._iter_equipment_targeting_player(player_id)):
                 effect_target_id = getattr(eq, 'effect_target', owner_id)
                 if not isinstance(effect_target_id, int) or not (0 <= effect_target_id < len(self.players)):
@@ -16714,51 +16696,13 @@ class GameEngine(reality_events.RealityEngineMixin):
         return handled
 
     def _apply_turn_start_effects(self, player_id: int):
-        # 魔法牙每回合 20D 上限的计数器随回合清零。
-        try:
-            self.players[player_id].custom_vars.pop('jurassic_magic_tooth_damage_this_turn', None)
-        except Exception:
-            pass
-        # 操纵现实（2026-10-25补）：回合开始钩子——事件2回复前清费；
-        # 事件7重抽充能/事件14虚无发放；事件15/16出牌计数按回合清零。
-        self.reality_turn_start_before_recovery(player_id)
-        self.reality_turn_start_tokens(player_id)
-        self.reality_turn_reset_play_counter(player_id)
-        # 设计 2026-09-29：魔力加速改为「每回合第奇数张无M费牌回1M」，计数按回合清零。
-        self._reset_magic_acceleration_turn_count(player_id)
-        # 设计 9.29：ygg 无敌到「触发玩家下个回合开始」消失——到期的可能是
-        # 以当前玩家为触发者的其他玩家，逐个清除。
-        for expiring_id in self._expiring_invincible_player_ids_on_turn_start(player_id):
-            self._clear_invincible_state(expiring_id)
-            self.log_msg(f"{self.pn(expiring_id)}的无敌效果结束")
-        ps = self.players[player_id]
-        self._decay_sealed_equipment_for_owner_turn(player_id)
-        self._activate_pending_corruption()
-        self._clear_forced_target_at_turn_start(player_id)
+        ps = prepare_turn_start(self, player_id, run_reality_hooks=True)
         opp_id = 1 - player_id
         opp = self.players[opp_id]
         self._save_turn_start_snapshot(player_id)
         self._antennae_reveal[player_id] = None
-        self._reset_turn_damage_counters()
-        self._run_v2_event_hooks('turn_start', {
-            'source_player': player_id,
-            'target_player': player_id,
-            'vars': {'player_id': player_id},
-            'current_action': {'player_id': player_id},
-        })
-        self._trigger_v2_status_events_for_player(player_id, 'on_turn_start', {'player_id': player_id})
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        apply_common_turn_start(self, player_id, ps)
-        if ps.shovel_active:
-            ps.shovel_active = False
-        self._clear_turn_start_action_statuses(player_id)
-        self._run_timed_effects_for_turn(player_id, 'after_status_clear')
-        early_owner_turn_start_equipment = self._run_owner_turn_start_action_status_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            return
-        early_owner_turn_start_equipment |= self._run_magic_yucca_pre_draw_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
+        early_equipment = prepare_turn_start_draw(self, player_id, ps, stop_after_turn_hook=False)
+        if early_equipment is None:
             return
         ocean_action_skip = int(ps.custom_vars.get('ocean_action_skip_turns', 0) or 0)
         skip_draw_recovery = ocean_action_skip > 0
@@ -16776,10 +16720,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                     pending['operation_id'] = f'reality-draw:{player_id}:{self.round_num}'
                     pending['player_id'] = player_id
                     self.pending_choice = pending
-                    self._pending_turn_start_early_owner_equipment = set(early_owner_turn_start_equipment)
+                    self._pending_turn_start_early_owner_equipment = set(early_equipment)
                     return
             if self._queue_foresight_replace_choice(player_id, draw_count, 'turn_start_after_foresight'):
-                self._pending_turn_start_early_owner_equipment = set(early_owner_turn_start_equipment)
+                self._pending_turn_start_early_owner_equipment = set(early_equipment)
                 return
             draw_turn_start_cards(self, player_id, draw_count, sluggish_reduction)
             if not settle_turn_start_after_draw(self, player_id, equipment_events=True):
@@ -16788,52 +16732,14 @@ class GameEngine(reality_events.RealityEngineMixin):
             # 首回合不抽普通牌，仍结算风等牌的延时效果。
             if not settle_turn_start_after_draw(self, player_id, equipment_events=False):
                 return
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in list(owner_state.equipment):
-                if self._has_card_event(eq.card_def, 'any_turn_start'):
-                    self._run_card_event(owner_id, eq.card_instance, 'any_turn_start', None,
-                                         {'source_id': owner_id, 'target_id': player_id})
-        for eq in list(opp.equipment):
-            if self._has_card_event(eq.card_def, 'enemy_turn_start') and self._run_card_event(
-                    opp_id, eq.card_instance, 'enemy_turn_start', None,
-                    {'source_id': opp_id, 'target_id': player_id}):
-                continue
-        early_owner_turn_start_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
+        run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
+        run_turn_start_equipment_events(self, player_id, ((opp_id, opp),), 'enemy_turn_start')
+        early_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
         if self.game_over or getattr(self, 'pending_v2_ui', None):
             self._defer_turn_start_death_checks = False
             return
         self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
-        settle_turn_start_status_damage(self, player_id)
-        if not skip_draw_recovery:
-            recover_turn_start_elixir(self, player_id)
-        settle_turn_start_overload(self, player_id)
-        for owner_state in self.players:
-            for eq in getattr(owner_state, 'equipment', []):
-                eq.uses_this_turn = 0
-        for owner_id, eq in self._iter_equipment_targeting_player(player_id):
-            eq_key = self._equipment_turn_start_key(eq)
-            if eq_key not in early_owner_turn_start_equipment:
-                eq.turns_equipped += 1
-            else:
-                continue
-            effect_target_id = int(getattr(eq, 'effect_target', owner_id))
-            if not (0 <= effect_target_id < len(self.players)):
-                effect_target_id = player_id
-            if self._has_card_event(eq.card_def, 'target_turn_start') and self._run_card_event(
-                    owner_id, eq.card_instance, 'target_turn_start', None,
-                    {'source_id': owner_id, 'target_id': effect_target_id}):
-                continue
-            if self._has_card_event(eq.card_def, 'owner_turn_start') and self._run_card_event(
-                    owner_id, eq.card_instance, 'owner_turn_start', None,
-                    {'source_id': owner_id, 'target_id': effect_target_id}):
-                continue
-        self._drain_turn_start_event_sources(player_id)
-        if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
-            return
-        self._defer_turn_start_death_checks = False
-        if ps.health <= 0:
-            self._check_yggdrasil(player_id)
-            self._check_game_over()
+        finish_duel_turn_start(self, player_id, ps, early_equipment, recover_elixir=not skip_draw_recovery)
 
     def _queue_foresight_replace_choice(self, player_id: int, draw_count: int, resume_handler: str) -> bool:
         ps = self.players[player_id]
@@ -16875,20 +16781,12 @@ class GameEngine(reality_events.RealityEngineMixin):
         ps = self.players[player_id]
         opp_id = 1 - player_id
         opp = self.players[opp_id]
-        early_owner_turn_start_equipment = getattr(self, '_pending_turn_start_early_owner_equipment', set()) or set()
+        early_equipment = getattr(self, '_pending_turn_start_early_owner_equipment', set()) or set()
         self._pending_turn_start_early_owner_equipment = set()
         self._defer_turn_start_death_checks = True
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in list(owner_state.equipment):
-                if self._has_card_event(eq.card_def, 'any_turn_start'):
-                    self._run_card_event(owner_id, eq.card_instance, 'any_turn_start', None,
-                                         {'source_id': owner_id, 'target_id': player_id})
-        for eq in list(opp.equipment):
-            if self._has_card_event(eq.card_def, 'enemy_turn_start') and self._run_card_event(
-                    opp_id, eq.card_instance, 'enemy_turn_start', None,
-                    {'source_id': opp_id, 'target_id': player_id}):
-                continue
-        early_owner_turn_start_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
+        run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
+        run_turn_start_equipment_events(self, player_id, ((opp_id, opp),), 'enemy_turn_start')
+        early_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
         if self.game_over or getattr(self, 'pending_v2_ui', None):
             self._defer_turn_start_death_checks = False
             return
@@ -16896,34 +16794,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if self.round_num > 1 and not skip_draw:
             draw_count = int((foresight_result or {}).get('draw_count', 0) or 0)
             resume_turn_start_draw(self, player_id, draw_count)
-        settle_turn_start_status_damage(self, player_id)
-        if self.round_num > 1:
-            recover_turn_start_elixir(self, player_id)
-        settle_turn_start_overload(self, player_id)
-        for owner_state in self.players:
-            for eq in getattr(owner_state, 'equipment', []):
-                eq.uses_this_turn = 0
-        for owner_id, eq in self._iter_equipment_targeting_player(player_id):
-            eq_key = self._equipment_turn_start_key(eq)
-            if eq_key not in early_owner_turn_start_equipment:
-                eq.turns_equipped += 1
-            else:
-                continue
-            effect_target_id = int(getattr(eq, 'effect_target', owner_id))
-            if not (0 <= effect_target_id < len(self.players)):
-                effect_target_id = player_id
-            if self._has_card_event(eq.card_def, 'owner_turn_start') and self._run_card_event(
-                    owner_id, eq.card_instance, 'owner_turn_start', None,
-                    {'source_id': owner_id, 'target_id': effect_target_id}):
-                continue
-        self._drain_turn_start_event_sources(player_id)
-        if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
-            return
-        self._defer_turn_start_death_checks = False
-        if ps.health <= 0:
-            self._check_yggdrasil(player_id)
-            self._check_game_over()
-        if self.game_over:
+        if not finish_duel_turn_start(self, player_id, ps, early_equipment, resumed_after_choice=True):
             return
         if getattr(self, '_skip_current_turn_after_start', False):
             self._skip_current_turn_after_start = False
