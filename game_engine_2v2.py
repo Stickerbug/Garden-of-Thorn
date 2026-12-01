@@ -1051,7 +1051,10 @@ class GameEngine2v2(GameEngine):
                 'player_id': player_id,
                 'choice_type': self._choice_type_for_effect(choice_request, card),
                 'choice_params': self._effect_params(choice_request),
-                'target_player_id': target_player_id if target_player_id >= 0 else None,
+                'target_player_id': (
+                    target_player_id if target_player_id >= 0
+                    else self._choice_target_id_for_request(player_id, choice_request)
+                ),
                 'original_choice': dict(choice) if isinstance(choice, dict) else None,
             }
             generated_choice = self._default_choice_for_pending(preview_pending)

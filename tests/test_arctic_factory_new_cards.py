@@ -2,9 +2,11 @@ import json
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
+from gtn.application.room import create_live_room_engine
 from mod_loader import load_mod
 
 
@@ -170,6 +172,38 @@ class ArcticFactoryNewCardsTests(unittest.TestCase):
         can_play, reason = engine.can_play_card(0, unaffordable_ruby)
         self.assertFalse(can_play)
         self.assertIn("没有可支付消耗", reason)
+
+    def test_automatic_ruby_does_not_target_an_enemy_in_live_matches(self):
+        ocean = load_mod(str(ROOT / "mods" / "Ocean Cards Addition.gtnmod"), resolve_assets=False)
+        self.assertEqual(ocean.errors, [])
+        nitro_def = next(card.to_card_def() for card in ocean.cards if card.id == "Nitro")
+        with patch.dict(CARD_DEFS, {"Nitro": nitro_def}):
+            for mode, opponent_id in (("1v1", 1), ("2v2", 2)):
+                with self.subTest(mode=mode):
+                    engine = create_live_room_engine(mode)
+                    engine.phase, engine.round_num = "action", 2
+                    engine.current_player = 0
+                    for player in engine.players:
+                        player.health = player.max_health = 100
+                        player.elixir = player.magic = 30
+                    ruby, attack, nitro = CardInstance("Ruby"), CardInstance("Basic"), CardInstance("Nitro")
+                    actor, opponent = engine.players[0], engine.players[opponent_id]
+                    actor.hand = [ruby, attack]
+                    opponent.hand = [nitro]
+
+                    engine._bio_queue_auto_play(0, ruby, None)
+                    with patch("game_engine.time.time", return_value=1000.0):
+                        engine._bio_drain_auto_play_queue()
+
+                    pending = engine.pending_response
+                    self.assertIsNotNone(pending)
+                    self.assertTrue(pending["forced_wait"], pending)
+                    self.assertEqual(pending["forced_deadline"], 1000.0 + engine.FORCED_WAIT_SECONDS)
+                    self.assertEqual(pending["target_player_id"], 0)
+                    self.assertEqual(pending["original_choice"]["target_instance_id"], attack.instance_id)
+                    self.assertTrue(engine.resolve_forced_response()["success"])
+                    self.assertEqual(attack.fusion_level, 2)
+                    self.assertEqual(opponent.hand, [nitro])
 
     def test_ruby_reserves_its_frost_cost_and_finishes_two_step_choice(self):
         engine = self.action_engine()
