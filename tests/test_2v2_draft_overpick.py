@@ -8,13 +8,13 @@ from game_engine_2v2 import GameEngine2v2
 
 
 class DraftOverPickTests(unittest.TestCase):
-    @staticmethod
-    def _draft_engine():
+    def _draft_engine(self):
         engine = GameEngine2v2()
-        engine.start_draft()
-        engine.player_draft_started = [True] * 4
-        for i in range(4):
-            engine._generate_draft_options_for_player(i)
+        engine.start_event_select_first()
+        for seat, options in enumerate(engine.opening_event_options):
+            self.assertTrue(engine.select_opening_event(seat, options[0]['id']))
+        for seat in range(len(engine.players)):
+            self.assertTrue(engine.start_draft_for_player(seat))
         return engine
 
     def test_overpick_is_rejected_at_target(self):
@@ -33,21 +33,26 @@ class DraftOverPickTests(unittest.TestCase):
         self.assertFalse(result.get('success'))
         self.assertEqual(len(engine.draft_picks[0]), target)
 
+        rerolls_before = engine.draft_rerolls[0]
+        self.assertFalse(engine.draft_reroll(0)['success'])
+        self.assertEqual(engine.draft_rerolls[0], rerolls_before)
+
     def test_overpick_does_not_block_pregame_start(self):
         """就算历史数据已经超限（16/15），开局校验应自愈裁掉而不是永久拒绝。"""
         engine = self._draft_engine()
         target = engine.draft_target_count(0)
-        options = [c.def_id for c in engine.draft_options[0]]
-        for _ in range(target):
-            engine.draft_pick(0, options[0])
-        engine.draft_picks[0].append(options[0])   # 模拟历史脏数据：16/15
-        for pidx in range(4):
-            while len(engine.draft_picks[pidx]) < engine.draft_target_count(pidx):
-                pick_options = engine.draft_options[pidx] or engine.draft_options[0]
-                engine.draft_pick(pidx, pick_options[0].def_id)
+        for seat in range(len(engine.players)):
+            for _ in range(engine.draft_target_count(seat)):
+                option = engine.draft_options[seat][0]
+                self.assertTrue(engine.draft_pick(seat, option.def_id)['success'])
+            if engine.opening_event_requires_sub_choice(seat):
+                engine.opening_event_sub_choices[seat] = {}
+            engine.player_ready[seat] = True
+        engine.draft_picks[0].append(engine.draft_picks[0][0])
+
         valid, reason, details = engine.validate_pregame_ready()
-        # 裁剪后不再因 draft_count_invalid 拒绝（其它校验项本测试不涉及）
-        self.assertFalse(reason.startswith('draft_count_invalid'), (reason, details))
+        self.assertTrue(valid, (reason, details))
+        self.assertEqual(len(engine.draft_picks[0]), target)
 
 
 if __name__ == '__main__':

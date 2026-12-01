@@ -72,6 +72,7 @@ TRACKED = frozenset({
     'tests/test_desert_new_cards.py',
     'tests/test_minimal_hand_layout_contract.py',
     'tests/test_pregame_security.py',
+    'tests/test_2v2_draft_overpick.py',
     'tests/test_status_immunity_application.py',
     'tools/apply_allcards_balance_14.py',
     'tools/export_cards_xlsx.py',

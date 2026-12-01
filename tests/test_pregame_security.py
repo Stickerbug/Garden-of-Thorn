@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from cards import DECK_SIZE
 from game_engine import GameEngine
@@ -71,6 +72,27 @@ class PregameSecurityTests(unittest.TestCase):
                 self.assertFalse(reroll_success)
                 self.assertEqual(engine.draft_picks[0], [])
                 self.assertEqual(engine.draft_rerolls[0], rerolls_before)
+
+    def test_draft_start_hook_runs_once_after_candidates_are_ready(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_type.__name__):
+                engine = engine_type()
+                self._select_events(engine)
+                engine.v2_event_hooks = [{}]
+
+                def observe(*_):
+                    self.assertTrue(engine.draft_options[0])
+                    self.assertTrue(engine.player_draft_started[0])
+
+                with patch.object(engine, '_run_v2_event_hooks', side_effect=observe) as hook:
+                    self.assertTrue(engine.start_draft_for_player(0))
+                    self.assertFalse(engine.start_draft_for_player(0))
+
+                hook.assert_called_once()
+                name, context, _ = hook.call_args.args
+                self.assertEqual(name, 'on_draft_start')
+                self.assertEqual((context['source_player'], context['target_player']), (0, 0))
+                self.assertEqual(context['vars']['draft_target'], engine.draft_target_count(0))
 
     def test_complete_draft_starts_normal_match(self):
         for engine_type in (GameEngine, GameEngine2v2):

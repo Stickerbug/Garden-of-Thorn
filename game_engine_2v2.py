@@ -5,7 +5,6 @@ from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
-from gtn.rules.draft_options import generate_draft_options
 from gtn.rules.team_projection import project_team_state, public_ally_request
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import apply_common_turn_start
@@ -14,11 +13,11 @@ from gtn.rules.damage_types import (
     DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, infer_damage_type, is_status_damage_tag, status_damage_tag,
 )
 from cards import (
-    CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DRAFT_REROLLS,
+    CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
     DRAW_PER_TURN, ELIXIR_RECOVERY, BASE_MAX_HEALTH,
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
     INITIAL_MAGIC, FIRST_PLAYER_ELIXIR, SECOND_PLAYER_HEALTH,
-    DECK_SIZE, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, build_draft_pool,
+    INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE,
     create_deck_from_draft, ERROR_CARD_ID, clamp_card_power, clamp_damage_hits,
     card_trigger_ready_turns,
 )
@@ -189,56 +188,6 @@ class GameEngine2v2(GameEngine):
 
     def get_public_state(self, for_player: int) -> dict:
         return project_team_state(self, for_player)
-
-    def start_event_select_first(self):
-        """Start event_select phase before draft. Called after matching."""
-        self.phase = 'event_select'
-        self.draft_rerolls = [DRAFT_REROLLS] * 4
-        self.player_ready = [False] * 4
-        self.player_draft_started = [False] * 4
-        self._generate_opening_events()
-
-    def start_draft_for_player(self, player_id: int):
-        """Initialize draft for a specific player after they select their event.
-        Called independently per player - no need to wait for others."""
-        if player_id < 0 or player_id >= len(self.players):
-            return False
-        if self.phase not in ('event_select', 'event_reveal', 'draft'):
-            return False
-        if self.player_draft_started[player_id]:
-            return False
-        if self.opening_event_picks[player_id] is None:
-            return False
-        if not all(pick is not None for pick in self.opening_event_picks):
-            return False
-        # Initialize draft pool and type order on first call
-        if not self.draft_pool:
-            self.draft_pool = build_draft_pool(self.allowed_card_ids)
-            self.draft_type_order = []
-            for card_type, count in DRAFT_RATIO.items():
-                self.draft_type_order.extend([card_type] * count)
-            random.shuffle(self.draft_type_order)
-        # Ensure draft_picks is initialized
-        if not self.draft_picks[player_id]:
-            self.draft_picks[player_id] = []
-        self.player_draft_started[player_id] = True
-        self.phase = 'draft'
-        # Generate draft options for this player
-        self._generate_draft_options_for_player(player_id)
-        return True
-
-    def start_draft(self):
-        self.phase = 'draft'
-        self.draft_pool = build_draft_pool(self.allowed_card_ids)
-        self.draft_picks = [[], [], [], []]
-        self.draft_rerolls = [DRAFT_REROLLS] * 4
-        self.draft_round = 0
-        self.draft_type_order = []
-        for card_type, count in DRAFT_RATIO.items():
-            self.draft_type_order.extend([card_type] * count)
-        random.shuffle(self.draft_type_order)
-        for i in range(4):
-            self._generate_draft_options_for_player(i)
 
     def draft_pick(self, player_id: int, card_def_id: str) -> dict:
         if player_id < 0 or player_id >= 4:
@@ -765,18 +714,10 @@ class GameEngine2v2(GameEngine):
             return {'success': False, 'error': '该玩家尚未开始选牌'}
         if self.draft_rerolls[player_id] <= 0:
             return {'success': False, 'error': '没有重选次数'}
-        self.draft_rerolls[player_id] -= 1
-        card_type = self.draft_type_order[len(self.draft_picks[player_id])]
-        self.draft_options[player_id] = generate_draft_options(
-            self._draft_pool_for_player(player_id),
-            card_type,
-            3,
-            forbidden_def_ids=self._draft_unique_def_ids_for_player(player_id),
-        )
+        if len(self.draft_picks[player_id]) >= self.draft_target_count(player_id):
+            return {'success': False, 'error': '选牌数已满'}
+        self._reroll_draft_options(player_id)
         return {'success': True, 'rerolls_left': self.draft_rerolls[player_id]}
-
-    def _draft_pool_for_player(self, player_id: int) -> List[CardInstance]:
-        return self.draft_pool
 
     def _is_valid_player_id(self, player_id) -> bool:
         return isinstance(player_id, int) and 0 <= player_id < self.num_players

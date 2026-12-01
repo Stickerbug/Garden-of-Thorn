@@ -67,10 +67,7 @@ class FirstBloomSewageTests(unittest.TestCase):
         )
 
     def test_reroll_of_first_bloom_returns_to_weighted_options(self):
-        for engine_type, module_name in (
-            (GameEngine, 'game_engine.generate_draft_options'),
-            (GameEngine2v2, 'game_engine_2v2.generate_draft_options'),
-        ):
+        for engine_type in (GameEngine, GameEngine2v2):
             with self.subTest(engine=engine_type.__name__):
                 engine = self.prepare_engine(engine_type())
                 engine.draft_options[0] = [
@@ -83,7 +80,7 @@ class FirstBloomSewageTests(unittest.TestCase):
                     CardInstance(def_id='Coffee'),
                     CardInstance(def_id='Chilli'),
                 ]
-                with patch(module_name, return_value=generated):
+                with patch('game_engine.generate_draft_options', return_value=generated):
                     result = engine.draft_reroll(0)
                 success = result.get('success') if isinstance(result, dict) else result
                 self.assertTrue(success)
@@ -91,6 +88,19 @@ class FirstBloomSewageTests(unittest.TestCase):
                     [card.def_id for card in engine.draft_options[0]],
                     ['ManaOrb', 'Coffee', 'Chilli'],
                 )
+
+    def test_reroll_avoids_previous_options_when_enough_remain(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_type.__name__):
+                engine = self.prepare_engine(engine_type())
+                engine.draft_pool.extend([CardInstance('Coffee'), CardInstance('Chilli')])
+                engine.draft_options[0] = engine.draft_pool[:3]
+                with patch('gtn.rules.draft_options.random.choices',
+                           side_effect=lambda population, **_: [population[0]]):
+                    result = engine.draft_reroll(0)
+                success = result.get('success') if isinstance(result, dict) else result
+                self.assertTrue(success)
+                self.assertEqual(engine.draft_options[0], engine.draft_pool[3:])
 
 
 if __name__ == '__main__':

@@ -11,7 +11,6 @@ from gtn.rules.formal_logic_runtime import (
     _automatic_play_target,
     _complete_inference,
     _special_card_for_formula,
-    boosted_draft_pool,
     can_play_formal_card,
     formula_for_card,
     formal_proxy_suppresses_effect,
@@ -24,6 +23,7 @@ from gtn.rules.formal_logic_runtime import (
     start_formal_logic_actions,
 )
 from game_engine import GameEngine
+from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
 
 
@@ -522,15 +522,17 @@ class TestFormalLogicRuntime:
         assert player.health == 60
 
     def test_great_mathematician_only_boosts_formal_cards(self):
-        engine = self.engine()
-        engine.opening_event_picks[0] = "formal_logic:great_mathematician"
-        formal = CardInstance("formal_logic:variable_0")
-        ordinary = CardInstance("Light")
-        formal.draft_weight = 2.0
-        ordinary.draft_weight = 2.0
-        boosted = boosted_draft_pool(engine, 0, [formal, ordinary])
-        assert boosted[0].draft_weight == 10.0
-        assert boosted[1].draft_weight == 2.0
+        for engine_type in (GameEngine, GameEngine2v2):
+            engine = engine_type()
+            engine.opening_event_picks[0] = GREAT_MATHEMATICIAN_ID
+            formal = CardInstance("formal_logic:variable_0")
+            ordinary = CardInstance("Light")
+            formal.draft_weight = ordinary.draft_weight = 2.0
+            engine.draft_pool = [formal, ordinary]
+            boosted = engine._draft_pool_for_player(0)
+            assert boosted[0].draft_weight == 10.0, engine_type.__name__
+            assert boosted[1].draft_weight == 2.0
+            assert formal.draft_weight == 2.0
 
     def test_great_mathematician_prompts_with_a_string_event_id(self):
         engine = self.engine()

@@ -3736,16 +3736,16 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def start_event_select_first(self):
         """Start event_select phase before draft. Called after matching."""
+        seats = len(self.players)
         self.phase = 'event_select'
-        self._reality_draft_copies = [[], []]
-        self.draft_rerolls = [DRAFT_REROLLS, DRAFT_REROLLS]
-        self.player_ready = [False, False]
-        self.player_draft_started = [False, False]
+        self._reality_draft_copies = [[] for _ in range(seats)]
+        self.draft_rerolls = [DRAFT_REROLLS] * seats
+        self.player_ready = [False] * seats
+        self.player_draft_started = [False] * seats
         self._generate_opening_events()
 
     def start_draft_for_player(self, player_id: int):
-        """Initialize draft for a specific player after they select their event.
-        Called independently per player - no need to wait for opponent."""
+        """Start this seat's draft once all opening events have been chosen."""
         if player_id < 0 or player_id >= len(self.players):
             return False
         if self.phase not in ('event_select', 'event_reveal', 'draft'):
@@ -3759,10 +3759,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         # Initialize draft pool and type order on first call
         if not self.draft_pool:
             self.draft_pool = build_draft_pool(self.allowed_card_ids)
-            self.draft_pool = [
-                c for c in self.draft_pool
-                if 'team_limited' not in normalize_card_flags(getattr(c.card_def, 'flags', set()) or set())
-            ]
+            if not hasattr(self, 'team_of'):
+                self.draft_pool = [
+                    card for card in self.draft_pool
+                    if 'team_limited' not in normalize_card_flags(getattr(card.card_def, 'flags', set()) or set())
+                ]
             self.draft_type_order = []
             # 操纵现实：事件1/9/17/19 改写类型配额；事件11魔法权重翻倍。
             reality_ratio = reality_events.reality_adjusted_draft_ratio(
@@ -3828,7 +3829,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ]
 
     def _draft_pool_for_player(self, player_id: int) -> List[CardInstance]:
-        """Return the draft pool with this mode's per-player weights."""
+        """Return the draft pool with the selected event's weights."""
         from gtn.rules.formal_logic_runtime import boosted_draft_pool
 
         return boosted_draft_pool(self, player_id, self.draft_pool)
@@ -3885,18 +3886,20 @@ class GameEngine(reality_events.RealityEngineMixin):
             return False
         if len(self.draft_picks[player_id]) >= self.draft_target_count(player_id):
             return False
+        self._reroll_draft_options(player_id)
+        return True
+
+    def _reroll_draft_options(self, player_id: int) -> None:
         old_ids = [c.def_id for c in self.draft_options[player_id]]
         self.draft_rerolls[player_id] -= 1
         card_type = self.draft_type_order[len(self.draft_picks[player_id])]
-        options = generate_draft_options(
+        self.draft_options[player_id] = generate_draft_options(
             self._draft_pool_for_player(player_id),
             card_type,
             3,
             exclude_def_ids=old_ids,
             forbidden_def_ids=self._draft_unique_def_ids_for_player(player_id),
         )
-        self.draft_options[player_id] = options
-        return True
 
     def _v2_opening_event_option(self, resource: dict) -> Optional[dict]:
         if not isinstance(resource, dict):
