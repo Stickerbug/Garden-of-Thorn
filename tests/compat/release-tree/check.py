@@ -199,6 +199,7 @@ TRACKED = frozenset({
     'tests/test_bio_new_cards.py', 'tests/test_blazing_fire_turn_start.py',
     'tests/test_custom_status_coloring.py', 'tests/test_declarative_status_fields.py',
     'tests/test_feedback_fixes_batch.py', 'tests/test_void_dlc_cards.py', 'tests/test_secondary_attack_targeting.py',
+    'tests/test_void_transform_and_nuke.py',
     'tools/extract_card_text_rules.py', 'tools/extract_op_schema.py', 'tools/migrate_builtin_statuses.py',
     'tools/mod_atom_report.py', 'tools/migrate_removed_atomic_ops.py', 'tools/status_table.py', 'tools/sync_core_status_defs.py',
 })
@@ -505,6 +506,7 @@ NEW_SOURCE = frozenset({
     'gtn/application/match_mode.py', 'gtn/application/replay_capture.py', 'gtn/application/room.py',
     'gtn/rules/__init__.py', 'gtn/rules/atomic_catalog.py', 'gtn/rules/attack_damage.py', 'gtn/rules/attack_hit_scaling.py',
     'gtn/rules/battle_log.py', 'gtn/rules/card_events.py', 'gtn/rules/card_flags.py', 'gtn/rules/card_play.py',
+    'gtn/rules/card_transform.py',
     'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py',
     'gtn/rules/pile_placement.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/turn_start.py',
     'gtn/rules/direct_damage.py', 'gtn/rules/effect_targets.py', 'gtn/rules/equipment_placement.py',

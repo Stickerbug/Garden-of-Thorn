@@ -91,7 +91,10 @@ from gtn.rules.match_opening import (
 )
 from gtn.rules.direct_damage import deal_direct_damage
 from gtn.rules.effect_targets import recorded_play_targets, resolve_bound_target, resolve_group_targets
-from gtn.rules.equipment_placement import place_equipment, register_equipment
+from gtn.rules.card_transform import transform_equipment, transform_zone_card
+from gtn.rules.equipment_placement import (
+    TRANSFORMED_EQUIPMENT_CARD_ID, initialize_equipment_durability, place_equipment, register_equipment,
+)
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules import stat_events
 from gtn.rules.turn_end import settle_turn_end
@@ -10317,43 +10320,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             target_zone.remove(removed_card)
             self.log_msg(log or f"{self.pn(target_id)}的{removed_card.name_cn}从{zone}中被消除")
 
-    def _move_card_transform_payload(self, player_id, card, params, log, choice, context):
-        """``move_card(mode:"transform")``：把区域里的一张牌**原地换成另一张牌**。
-
-        Round 55 / 批次 AS：旧 ``transform_cards`` 的"牌堆/手牌/弃牌堆/放逐区"
-        那一半并进 ``move_card``——找到 ``card`` 引用指向的那张牌所在的区与位置，
-        用一个**全新实例**替换它（``into`` 可以是卡定义 id，也可以是
-        ``{"op":"random_card", …}`` 这类取值表达式），位置保持不变；
-        新实例只带目标卡定义自己的规则（``_fresh_void_transformed_card``
-        会同步裂变/聚变层与开局修正），
-        装备区请用 ``equipment_op(mode:"transform")``。
-        """
-
-        target_card = self._resolve_card_ref(
-            player_id, params.get('card', params.get('card_ref')), card
-        )
-        if target_card is None:
-            return
-        owner_id, zone_name, _ = self._find_card_location(target_card)
-        if owner_id is None or zone_name == 'equipment':
-            return
-        zone_list = None
-        for key in ('hand', 'deck', 'discard', 'exile'):
-            if key == zone_name:
-                zone_list = getattr(self.players[owner_id], key)
-                break
-        if not isinstance(zone_list, list) or target_card not in zone_list:
-            return
-        into = params.get('into', params.get('new_card', params.get('to_card', params.get('card_id'))))
-        new_def_id = str(self._step_text_value(player_id, card, into) or '').strip()
-        if not new_def_id or new_def_id not in CARD_DEFS:
-            return
-        index = zone_list.index(target_card)
-        zone_list[index] = self._fresh_void_transformed_card(owner_id, new_def_id)
-        self._refresh_hand_limit_bonuses()
-        if log:
-            self.log_msg(log)
-
     def _move_card_give_orb_payload(self, player_id, card, params, log, choice, context):
         # Round 33 / 批次 AB：``move_card(mode:"orb")`` 的实现体——旧
         # ``give_magic_orb_to_hand``（法球带 symbiosis/exile/void 三个标记，
@@ -11351,7 +11317,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if mode in ('transform', 'replace', 'transmute'):
             # Round 55 / 批次 AS：``transform_cards`` 的牌堆那一半并进来——
             # 区域里某张牌原地换成一个新定义（位置不变）。
-            return self._move_card_transform_payload(player_id, card, params, log, choice, context)
+            return transform_zone_card(self, player_id, card, params, log)
         if mode in ('orb', 'give_orb', 'magic_orb'):
             return self._move_card_give_orb_payload(player_id, card, params, log, choice, context)
         if mode in ('random', 'random_pick', 'random_card'):
@@ -15782,7 +15748,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                 context[response_key] = extra_context[response_key]
         # Cross-target equipment events run from the affected player's context,
         # but costs and choices still belong to the equipment owner.
-        for equipment_key in ('selected_equipment_instance_id', 'selected_equipment_owner_id'):
+        for equipment_key in (
+            'selected_equipment_instance_id', 'selected_equipment_owner_id', TRANSFORMED_EQUIPMENT_CARD_ID,
+        ):
             if equipment_key in extra_context:
                 context[equipment_key] = extra_context[equipment_key]
         if event_name == 'on_play' and 'wide_strike' in self._effective_card_flags(card):
@@ -18058,7 +18026,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if mode in ('transform', 'replace', 'transmute'):
             # Round 55 / 批次 AS：``transform_cards`` 的装备那一半并进来——
             # 原地换成另一张牌定义，保留护甲/效果目标、重置回合簿记并重跑装备步骤。
-            return self._equipment_op_transform_payload(player_id, card, forwarded, log, choice, context)
+            return transform_equipment(self, player_id, card, forwarded, log)
         if mode in ('unprotect', 'remove_protection', 'protection_off'):
             return self._equipment_op_unprotect_payload(player_id, card, forwarded, log, choice, context)
         if mode in ('each', 'for_each', 'loop'):
@@ -18093,7 +18061,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 continue
             new_card = CardInstance(def_id=card_def.id)
             self._apply_setup_modifiers_to_card(owner_id, new_card)
-            new_card.durability = card_def.durability if getattr(card_def, 'durability', 0) > 0 else 3
+            initialize_equipment_durability(new_card)
             eq = EquipmentInstance(new_card, owner_id)
             if 'effect_target' in params:
                 effect_target = self._resolve_target(player_id, params.get('effect_target'))
@@ -20209,49 +20177,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return None
         return ps.equipment[0] if ps.equipment else None
 
-    def _equipment_op_transform_payload(self, player_id, card, params, log, choice, context):
-        """``equipment_op(mode:"transform")``：把一件装备**原地变成另一张牌**。
-
-        Round 55 / 批次 AS：旧 ``transform_cards`` 的装备那一半并进来——逐行搬：
-        解析 ``equipment`` 引用（缺省 ``current_equipment``，也认
-        ``{"ref": "<for_each 绑定>"}``）→ 保留护甲与效果目标 → 清掉衍生的效果
-        记账（不触发摧毁事件）→ 换成新定义的全新实例 → 回合簿记归零
-        （``turns_equipped`` / ``uses_this_turn`` / ``corruption_active`` /
-        ``custom_vars``）→ 按新卡的 ``self_only`` 重算效果目标 → 非叠加装备
-        重新排序 → 默认重跑新卡的装备步骤（``run_equip_effects:false`` 可关）。
-        """
-
-        eq = self._resolve_equipment_ref(
-            player_id, params.get('equipment', {'ref': 'current_equipment'}), card
-        )
-        if eq is None:
-            return
-        owner_id = int(getattr(eq, 'owner', player_id))
-        if not self._valid_player_id(owner_id):
-            owner_id = player_id
-        into = params.get('into', params.get('new_card', params.get('to_card', params.get('card_id'))))
-        new_def_id = str(self._step_text_value(player_id, card, into) or '').strip()
-        if not new_def_id or new_def_id not in CARD_DEFS:
-            return
-        armor = getattr(eq, 'armor', 0)
-        target = getattr(eq, 'effect_target', owner_id)
-        self._cleanup_equipment_derived_effects(owner_id, eq, run_destroy_event=False)
-        eq.card_instance = self._fresh_void_transformed_card(owner_id, new_def_id)
-        eq.armor = armor
-        eq.turns_equipped = 0
-        eq.uses_this_turn = 0
-        eq.corruption_active = False
-        eq.custom_vars = {}
-        flags = self._effective_card_flags(eq.card_instance)
-        eq.effect_target = owner_id if 'self_only' in flags else target
-        if self._equipment_uses_non_stack_rule(eq):
-            self._ensure_non_stack_equipment_order(eq)
-        if params.get('run_equip_effects', True) is not False:
-            self._run_void_transformed_equipment_on_equip(owner_id, eq)
-        self._refresh_hand_limit_bonuses()
-        if log:
-            self.log_msg(log)
-
     # Round 31 / 批次 Z：``destroy_all_destroyable_equipment`` 已并入
     # ``destroy_equipment(mode:"all", filter:"destroyable", record_count:true)``
     # （``target`` 缺省要显式写 ``"both"`` 才与旧默认一致）。
@@ -21200,57 +21125,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.players[actor_id].hand.remove(top_card)
             index = min(max(0, card_index), len(live_zone))
             live_zone.insert(index, top_card)
-
-    def _fresh_void_transformed_card(self, player_id: int, def_id: str) -> CardInstance:
-        """Create a clean replacement containing only the destination card's own rules."""
-        transformed = CardInstance(def_id)
-        card_def = transformed.card_def
-        transformed.fission_level = clamp_card_layer(getattr(card_def, 'fission_level', 1) or 1)
-        transformed.fusion_level = clamp_card_layer(getattr(card_def, 'fusion_level', 1) or 1)
-        transformed.fission_count = max(0, transformed.fission_level - 1)
-        transformed.fusion_multiplier = float(transformed.fusion_level)
-        self._apply_setup_modifiers_to_card(player_id, transformed)
-        return transformed
-
-    def _run_void_transformed_equipment_on_equip(self, owner_id: int, eq: EquipmentInstance) -> None:
-        """Run immediate equip effects without equipping the transformed card twice."""
-        event_def = self._get_v2_event_def(eq.card_def, 'on_play')
-        if not event_def:
-            return
-        if isinstance(event_def, dict):
-            raw_steps = event_def.get('steps', event_def.get('effects', []))
-        else:
-            raw_steps = event_def
-        if not isinstance(raw_steps, list):
-            return
-        steps = [
-            step for step in raw_steps
-            if not self._is_target_request_step(step)
-            and self._effect_type(step) != 'place_as_equip'
-        ]
-        if not steps:
-            return
-        target_id = self._equipment_effect_target_id(eq, owner_id)
-        selected_target = owner_id if self._card_is_self_only(eq.card_instance) else target_id
-        equip_choice = {
-            'target_player': selected_target,
-            'target_player_id': selected_target,
-            'target_id': selected_target,
-        }
-        self._run_v2_card_event(
-            owner_id,
-            eq.card_instance,
-            'on_play',
-            equip_choice,
-            {
-                'source_id': owner_id,
-                'target_id': selected_target,
-                'target_player': selected_target,
-                'target_player_explicit': True,
-                'equipment_owner_id': owner_id,
-            },
-            {'steps': steps},
-        )
 
     def _garden_equipment_targeting(self, player_id: int, *marks: str):
         if not self._valid_player_id(player_id):

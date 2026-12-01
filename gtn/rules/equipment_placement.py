@@ -11,6 +11,14 @@ if TYPE_CHECKING:
     from game_engine import GameEngine
 
 
+TRANSFORMED_EQUIPMENT_CARD_ID = '_transformed_equipment_card_id'
+
+
+def initialize_equipment_durability(card: CardInstance) -> None:
+    durability = getattr(card.card_def, 'durability', 0)
+    card.durability = durability if durability > 0 else 3
+
+
 def register_equipment(engine: GameEngine, owner_id: int, equipment: EquipmentInstance) -> None:
     engine.players[owner_id].equipment.append(equipment)
     engine._note_equipment_equipped(getattr(equipment, 'owner', owner_id), equipment)
@@ -28,6 +36,14 @@ def place_equipment(
     target_card = engine._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
     if target_card is None:
         return
+    if isinstance(context, dict) and context.get(TRANSFORMED_EQUIPMENT_CARD_ID) == target_card.instance_id:
+        owner_id, equipment = engine._find_equipment_by_card_instance_id(target_card.instance_id)
+        if equipment is not None:
+            # The transformed card already occupies its original equipment slot.
+            initialize_equipment_durability(target_card)
+            engine._refresh_hand_limit_bonuses()
+            engine._refresh_equipment_derived_player_flags(owner_id)
+            return
     owner_selector = params.get('owner', params.get('equip_owner'))
     owner_id = engine._resolve_target(player_id, owner_selector) if owner_selector is not None else player_id
     if not 0 <= owner_id < len(engine.players):
@@ -40,8 +56,7 @@ def place_equipment(
         engine._remove_card_from_current_zone(target_card)
 
     if engine._find_equipment_for_card(owner_id, target_card) is None:
-        durability = getattr(target_card.card_def, 'durability', 0)
-        target_card.durability = durability if durability > 0 else 3
+        initialize_equipment_durability(target_card)
         equipment = EquipmentInstance(target_card, owner_id)
 
         if 'effect_target' in params:

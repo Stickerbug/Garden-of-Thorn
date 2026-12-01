@@ -91,6 +91,7 @@ gtn/rules/card_declarations.py
 gtn/rules/card_events.py
 gtn/rules/card_flags.py
 gtn/rules/card_play.py
+gtn/rules/card_transform.py
 gtn/rules/counter_resolution.py
 gtn/rules/damage_log.py
 gtn/rules/declared_card_effects.py
