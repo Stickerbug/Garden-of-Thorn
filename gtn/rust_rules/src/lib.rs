@@ -37,29 +37,54 @@ impl<T> OrderedPile<T> {
     }
 }
 
-#[derive(Clone)]
 pub enum PileCommand {
     Place { cards: Vec<i64>, bottom: bool },
     Reorder(Vec<i64>),
     Draw(usize),
 }
 
-impl OrderedPile<i64> {
-    pub fn reorder(&mut self, requested: &[i64]) {
-        let positions = reorder_deck(self.cards.make_contiguous(), requested);
-        self.cards = positions.into_iter().map(|index| self.cards[index]).collect();
+pub struct OrderedDeck {
+    pile: OrderedPile<i64>,
+    positions: HashMap<i64, usize>,
+    reordered: VecDeque<i64>,
+}
+
+impl OrderedDeck {
+    pub fn new(cards: impl IntoIterator<Item = i64>) -> Self {
+        Self {
+            pile: OrderedPile::new(cards),
+            positions: HashMap::new(),
+            reordered: VecDeque::new(),
+        }
+    }
+
+    fn reorder(&mut self, requested: &[i64]) {
+        if requested.is_empty() {
+            return;
+        }
+        let deck = &self.pile.cards;
+        self.reordered.clear();
+        self.reordered.reserve(deck.len());
+        visit_reordered_positions(deck.iter().copied(), requested, &mut self.positions, |index| {
+            self.reordered.push_back(deck[index]);
+        });
+        std::mem::swap(&mut self.pile.cards, &mut self.reordered);
+    }
+
+    pub fn cards(&self) -> impl Iterator<Item = &i64> {
+        self.pile.cards()
     }
 
     /// Execute one deck's commands in order and return the draws in that order.
-    pub fn apply(&mut self, commands: &[PileCommand]) -> Vec<Vec<i64>> {
+    pub fn apply<'a>(&mut self, commands: impl IntoIterator<Item = &'a PileCommand>) -> Vec<Vec<i64>> {
         let mut draws = Vec::new();
         for command in commands {
             match command {
                 PileCommand::Place { cards, bottom } => {
-                    self.place(cards.iter().copied(), *bottom);
+                    self.pile.place(cards.iter().copied(), *bottom);
                 }
                 PileCommand::Reorder(ids) => self.reorder(ids),
-                PileCommand::Draw(count) => draws.push(self.draw(*count).collect()),
+                PileCommand::Draw(count) => draws.push(self.pile.draw(*count).collect()),
             }
         }
         draws
@@ -73,21 +98,35 @@ pub fn reorder_deck(deck: &[i64], requested: &[i64]) -> Vec<usize> {
     if requested.is_empty() {
         return (0..deck.len()).collect();
     }
+    let mut positions = HashMap::new();
+    let mut result = Vec::with_capacity(deck.len());
+    visit_reordered_positions(deck.iter().copied(), requested, &mut positions, |index| {
+        result.push(index);
+    });
+    result
+}
 
-    let mut positions = HashMap::with_capacity(deck.len());
-    for (index, &id) in deck.iter().enumerate() {
+fn visit_reordered_positions(
+    deck: impl ExactSizeIterator<Item = i64> + Clone,
+    requested: &[i64],
+    positions: &mut HashMap<i64, usize>,
+    mut visit: impl FnMut(usize),
+) {
+    positions.clear();
+    positions.reserve(deck.len());
+    for (index, id) in deck.clone().enumerate() {
         positions.insert(id, index);
     }
-
-    let mut result = Vec::with_capacity(positions.len());
-    result.extend(requested.iter().filter_map(|id| positions.remove(id)));
-    result.extend(deck.iter().filter_map(|id| positions.remove(id)));
-    result
+    for id in requested.iter().copied().chain(deck) {
+        if let Some(index) = positions.remove(&id) {
+            visit(index);
+        }
+    }
 }
 
 #[cfg(feature = "python")]
 mod python {
-    use super::{OrderedPile, PileCommand};
+    use super::{OrderedDeck, OrderedPile, PileCommand};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
     use pyo3::types::{PyInt, PyList, PyModule};
@@ -140,9 +179,9 @@ mod python {
         Ok((drawn, remaining))
     }
 
-    #[pyclass(module = "_gtn_rules")]
-    struct OrderedDeck {
-        pile: OrderedPile<i64>,
+    #[pyclass(name = "OrderedDeck", module = "_gtn_rules")]
+    struct PythonDeck {
+        deck: OrderedDeck,
     }
 
     fn deck_ids(values: &Bound<'_, PyList>) -> PyResult<Vec<i64>> {
@@ -174,21 +213,20 @@ mod python {
     }
 
     #[pymethods]
-    impl OrderedDeck {
+    impl PythonDeck {
         #[new]
         fn new(cards: &Bound<'_, PyList>) -> PyResult<Self> {
             Ok(Self {
-                pile: OrderedPile::new(deck_ids(cards)?),
+                deck: OrderedDeck::new(deck_ids(cards)?),
             })
         }
 
-        fn apply(&mut self, py: Python<'_>, commands: Vec<PyRef<'_, DeckCommand>>) -> Vec<Vec<i64>> {
-            let commands: Vec<_> = commands.into_iter().map(|command| command.0.clone()).collect();
-            py.allow_threads(|| self.pile.apply(&commands))
+        fn apply(&mut self, py: Python<'_>, commands: Vec<Py<DeckCommand>>) -> Vec<Vec<i64>> {
+            py.allow_threads(|| self.deck.apply(commands.iter().map(|command| &command.get().0)))
         }
 
         fn snapshot(&self) -> Vec<i64> {
-            self.pile.cards().copied().collect()
+            self.deck.cards().copied().collect()
         }
     }
 
@@ -199,13 +237,13 @@ mod python {
         module.add_function(wrap_pyfunction!(place_pile_cards, module)?)?;
         module.add_function(wrap_pyfunction!(exchange_opening_cards, module)?)?;
         module.add_class::<DeckCommand>()?;
-        module.add_class::<OrderedDeck>()
+        module.add_class::<PythonDeck>()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{reorder_deck, OrderedPile, PileCommand};
+    use super::{reorder_deck, OrderedDeck, PileCommand};
 
     #[test]
     fn partial_order_ignores_unknown_and_repeated_ids() {
@@ -226,16 +264,19 @@ mod tests {
 
     #[test]
     fn commands_share_one_pile_and_preserve_block_order() {
-        let mut deck = OrderedPile::new([10, 20, 30]);
-        deck.place([40, 50].into_iter(), false);
-        deck.place([60, 70].into_iter(), true);
+        let mut deck = OrderedDeck::new([10, 20, 30]);
+        deck.apply(&[
+            PileCommand::Place { cards: vec![40, 50], bottom: false },
+            PileCommand::Place { cards: vec![60, 70], bottom: true },
+        ]);
         let draws = deck.apply(&[
             PileCommand::Draw(2),
             PileCommand::Reorder(vec![70, 99, 30, 70]),
+            PileCommand::Reorder(vec![70, 99]),
             PileCommand::Draw(3),
             PileCommand::Draw(9),
         ]);
         assert_eq!(draws, [vec![40, 50], vec![70, 30, 10], vec![20, 60]]);
-        assert_eq!(deck.draw(1).next(), None);
+        assert_eq!(deck.apply(&[PileCommand::Draw(1)]), [Vec::<i64>::new()]);
     }
 }
