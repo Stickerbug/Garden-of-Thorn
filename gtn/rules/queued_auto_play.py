@@ -1,7 +1,9 @@
-"""Queue and settle follow-up plays while preserving each response window."""
+"""Queue automatic plays for follow-up actions and turn boundaries."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from typing import TYPE_CHECKING, Optional
 
@@ -10,6 +12,19 @@ from gtn.rules.game_engine_state import fresh_card_copy_from_dict
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+    from gtn.rules.game_engine_state import PlayerState
+
+
+AUTO_PLAY_QUEUE_KEY = 'auto_play_queue'
+AUTO_PLAY_QUEUE_LEGACY_KEYS = ('ocean_auto_cards',)
+AUTO_PLAY_QUEUE_MARKER = 'auto_play_no_queue'
+AUTO_PLAY_QUEUE_MAX_ENTRIES = 32
+AUTO_PLAY_DYNAMIC_TARGETS = (
+    'lowest_health_enemy',
+    'lowest_health_enemy_player',
+    'random_selectable',
+    'random_selectable_player',
+)
 
 
 _AUTO_PLAY_QUEUE_KEY = 'bio_auto_play_queue'
@@ -24,6 +39,36 @@ def _auto_play_waiting(engine: GameEngine) -> bool:
         or engine.pending_choice is not None
         or bool(getattr(engine, 'pending_v2_ui', None))
     )
+
+
+def _play_needs_input(result: dict) -> bool:
+    return bool(result.get('needs_response') or result.get('needs_choice') or result.get('needs_v2_ui'))
+
+
+@contextmanager
+def _automatic_play_context(engine: GameEngine, player_id: int, *, no_cost: bool) -> Iterator[None]:
+    previous_actor = getattr(engine, '_allow_out_of_turn_auto_play_for', None)
+    previous_choice = getattr(engine, '_auto_resolve_choices_for', None)
+    previous_cost = getattr(engine, '_auto_play_no_cost_for', None)
+    engine._allow_out_of_turn_auto_play_for = player_id
+    engine._auto_resolve_choices_for = player_id
+    engine._auto_play_no_cost_for = player_id if no_cost else previous_cost
+    try:
+        yield
+    finally:
+        engine._allow_out_of_turn_auto_play_for = previous_actor
+        engine._auto_resolve_choices_for = previous_choice
+        engine._auto_play_no_cost_for = previous_cost
+
+
+def _dispatch_queued_play(
+    engine: GameEngine, player_id: int, instance_id: int, choice: dict | None, *, target_id: int | None = None,
+) -> dict:
+    if not hasattr(engine, 'num_players'):
+        return engine.play_card(player_id, instance_id, choice)
+    if target_id is None:
+        target_id = engine._choice_target_from_choice(choice, -1)
+    return engine.play_card(player_id, instance_id, target_player_id=target_id, choice=choice)
 
 
 def _bio_queue_auto_play(self: GameEngine, player_id: int, card: CardInstance, choice: Optional[dict],
@@ -131,25 +176,9 @@ def _bio_drain_auto_play_queue(self: GameEngine) -> None:
             card = self.players[player_id].find_hand_card(instance_id)
             if card is None:
                 continue
-            previous_auto_actor = getattr(self, '_allow_out_of_turn_auto_play_for', None)
-            previous_auto_choice = getattr(self, '_auto_resolve_choices_for', None)
-            previous_no_cost = getattr(self, '_auto_play_no_cost_for', None)
-            self._allow_out_of_turn_auto_play_for = player_id
-            self._auto_resolve_choices_for = player_id
-            self._auto_play_no_cost_for = player_id if entry.get('no_cost') else previous_no_cost
-            try:
-                if hasattr(self, 'num_players'):
-                    target_id = self._choice_target_from_choice(entry.get('choice'), -1)
-                    result = self.play_card(player_id, card.instance_id, target_player_id=target_id, choice=entry.get('choice'))
-                else:
-                    result = self.play_card(player_id, card.instance_id, entry.get('choice'))
-            finally:
-                self._allow_out_of_turn_auto_play_for = previous_auto_actor
-                self._auto_resolve_choices_for = previous_auto_choice
-                self._auto_play_no_cost_for = previous_no_cost
-            if isinstance(result, dict) and (
-                result.get('needs_response') or result.get('needs_choice') or result.get('needs_v2_ui')
-            ):
+            with _automatic_play_context(self, player_id, no_cost=bool(entry.get('no_cost'))):
+                result = _dispatch_queued_play(self, player_id, card.instance_id, entry.get('choice'))
+            if isinstance(result, dict) and _play_needs_input(result):
                 break
         if not queue:
             self.custom_vars.pop(_AUTO_PLAY_QUEUE_KEY, None)
@@ -226,3 +255,261 @@ def _bio_after_card_used(self: GameEngine, player_id: int, card: CardInstance, t
                 self._bio_queue_auto_play(player_id, queued, auto_choice, no_cost=False, source='opal')
                 self.log_msg(f"{self.pn(player_id)}的蛋白石自动打出{queued.name_cn}")
     self._bio_drain_auto_play_queue()
+
+
+def _normalize_turn_start_entry(self: GameEngine, entry) -> dict | None:
+    """Upgrade a queue entry written by an older build to the current shape."""
+    if not isinstance(entry, dict):
+        return None
+    normalised = dict(entry)
+    normalised.setdefault(
+        'source',
+        'instance' if normalised.get('card_instance_id') is not None else 'snapshot',
+    )
+    # Older entries always exiled the played copy.
+    normalised.setdefault('exile', True)
+    normalised.setdefault('each_turn', True)
+    normalised.setdefault('cost', 'normal')
+    normalised.setdefault('marker', self.AUTO_PLAY_QUEUE_MARKER)
+    normalised.setdefault('require_selectable', True)
+    normalised.setdefault('allow_self', False)
+    normalised.setdefault('swift_value', 0)
+    normalised.setdefault('magic_swift_value', 0)
+    normalised.setdefault('log', '')
+    normalised.setdefault('target_id', -1)
+    return normalised
+
+
+def _turn_start_queue_entries(self: GameEngine, ps: PlayerState, create: bool = False) -> list:
+    """Return this player's auto-play queue, migrating the legacy key once."""
+    queue = ps.custom_vars.get(self.AUTO_PLAY_QUEUE_KEY)
+    if not isinstance(queue, list):
+        queue = []
+    for legacy_key in self.AUTO_PLAY_QUEUE_LEGACY_KEYS:
+        legacy = ps.custom_vars.get(legacy_key)
+        if isinstance(legacy, list) and legacy is not queue:
+            for raw_entry in legacy:
+                entry = _normalize_turn_start_entry(self, raw_entry)
+                if entry is not None:
+                    queue.append(entry)
+    if create or queue or self.AUTO_PLAY_QUEUE_KEY in ps.custom_vars:
+        ps.custom_vars[self.AUTO_PLAY_QUEUE_KEY] = queue
+        for legacy_key in self.AUTO_PLAY_QUEUE_LEGACY_KEYS:
+            # Deprecated alias pointing at the same list: one queue, one
+            # play per entry, no matter which name a reader uses.
+            ps.custom_vars[legacy_key] = queue
+    return queue
+
+
+def _is_dynamic_turn_start_target(self: GameEngine, target_spec) -> bool:
+    return self._selector_ref(target_spec) in self.AUTO_PLAY_DYNAMIC_TARGETS
+
+
+def _resolve_turn_start_auto_target(self: GameEngine, player_id: int, entry: dict) -> int:
+    """Resolve the target of a queued entry (dynamic entries at trigger time)."""
+    if not isinstance(entry, dict):
+        return -1
+    target_spec = entry.get('target_ref')
+    if target_spec is None:
+        target_spec = entry.get('target')
+    if target_spec is not None and _is_dynamic_turn_start_target(self, target_spec):
+        return self._resolve_target(player_id, target_spec)
+    try:
+        target_id = int(entry.get('target_id', -1))
+    except (TypeError, ValueError):
+        target_id = -1
+    return target_id
+
+
+def _remove_turn_start_entry(entries: list, entry) -> None:
+    for index, candidate in enumerate(entries):
+        if candidate is entry:
+            del entries[index]
+            return
+
+
+def register_turn_start_auto_play(self: GameEngine, player_id, card, params, log, choice, context) -> None:
+    """Register a card so it is played automatically at the owner's turn start."""
+    if not self._valid_player_id(player_id):
+        return
+    source_card = self._resolve_card_ref(
+        player_id, params.get('card', {'ref': 'current_card'}), card
+    )
+    if source_card is None:
+        source_card = card
+    if source_card is None:
+        return
+    markers = set(getattr(source_card, 'instance_flags', set()) or set())
+    if markers & {'ocean_no_auto', self.AUTO_PLAY_QUEUE_MARKER}:
+        # A copy produced by the queue never registers itself again.
+        return
+    if bool(params.get('once_per_play', True)):
+        try:
+            if int(getattr(source_card, 'fission_hit', 0) or 0) > 0:
+                # Fission replays the same play; only the first hit queues.
+                return
+        except Exception:
+            pass
+    ps = self.players[player_id]
+    queue = _turn_start_queue_entries(self, ps, create=True)
+    if bool(params.get('dedupe', False)):
+        # 表格14 R170（魔法珍珠）：效果是"每个回合开始时自动对其打出1张"，
+        # 不是"本局每打出过1次就多1张"。同一张牌的旧队列项先移除，只保留
+        # 最新一次（目标也会跟着更新到最近一次选择）。
+        source_def = str(getattr(source_card, 'def_id', '') or '')
+        queue[:] = [
+            existing for existing in queue
+            if not (
+                isinstance(existing, dict)
+                and str(existing.get('def_id') or '') == source_def
+            )
+        ]
+    max_entries = max(
+        1,
+        self._eval_int(
+            player_id,
+            params.get('max_entries', self.AUTO_PLAY_QUEUE_MAX_ENTRIES),
+            card,
+            self.AUTO_PLAY_QUEUE_MAX_ENTRIES,
+        ),
+    )
+    if len(queue) >= max_entries:
+        return
+    target_spec = params.get('target', 'target')
+    target_ref = None
+    if _is_dynamic_turn_start_target(self, target_spec):
+        target_id = -1
+        target_ref = target_spec
+    else:
+        target_id = self._resolve_target(player_id, target_spec)
+    source = str(params.get('source', 'snapshot') or 'snapshot').strip().lower()
+    if source not in ('snapshot', 'instance'):
+        source = 'snapshot'
+    entry = {
+        'def_id': str(getattr(source_card, 'def_id', '') or ''),
+        'source': source,
+        'target_id': int(target_id),
+        'target_ref': target_ref,
+        'swift_value': self._eval_int(player_id, params.get('swift_value', 0), card, 0),
+        'magic_swift_value': self._eval_int(
+            player_id, params.get('magic_swift_value', 0), card, 0
+        ),
+        'exile': bool(params.get('exile', False)),
+        'each_turn': bool(params.get('each_turn', True)),
+        'cost': str(params.get('cost', 'normal') or 'normal').strip().lower(),
+        'marker': str(params.get('marker') or self.AUTO_PLAY_QUEUE_MARKER),
+        'require_selectable': bool(params.get('require_selectable', True)),
+        'allow_self': bool(params.get('allow_self', False)),
+        'log': str(params.get('log') or ''),
+        'no_auto': True,
+    }
+    if source == 'instance':
+        entry['card_instance_id'] = int(getattr(source_card, 'instance_id', -1) or -1)
+    else:
+        entry['card'] = source_card.to_dict() if hasattr(source_card, 'to_dict') else None
+    queue.append(entry)
+
+
+def run_turn_start_auto_play(self: GameEngine, player_id: int) -> None:
+    """Play every queued auto-play entry of ``player_id`` for this turn."""
+    if not self._valid_player_id(player_id):
+        return
+    ps = self.players[player_id]
+    entries = _turn_start_queue_entries(self, ps)
+    if not isinstance(entries, list) or not entries:
+        return
+    for entry in list(entries):
+        if not isinstance(entry, dict):
+            _remove_turn_start_entry(entries, entry)
+            continue
+        if self.game_over or self.phase != 'action':
+            break
+        if bool(getattr(self, '_turn_boundary_active', False)) and not self._turn_boundary_claim(
+            ('ocean_auto_card', int(player_id), id(entry))
+        ):
+            continue
+        entry_def = str(entry.get('def_id') or '')
+        entry_exile = bool(entry.get('exile', True))
+        entry_each_turn = bool(entry.get('each_turn', True))
+        target_id = _resolve_turn_start_auto_target(self, player_id, entry)
+        if bool(entry.get('require_selectable', True)) and not self._target_can_be_selected(
+            player_id,
+            target_id,
+            allow_self=bool(entry.get('allow_self', False)),
+        ):
+            if not entry_each_turn:
+                _remove_turn_start_entry(entries, entry)
+            continue
+        uses_exiled_card = entry.get('card_instance_id') is not None
+        if uses_exiled_card:
+            try:
+                instance_id = int(entry.get('card_instance_id', -1))
+            except (TypeError, ValueError):
+                instance_id = -1
+            auto_card = next(
+                (
+                    candidate
+                    for candidate in ps.exile
+                    if int(getattr(candidate, 'instance_id', -1)) == instance_id
+                ),
+                None,
+            )
+        else:
+            snapshot = entry.get('card')
+            if not isinstance(snapshot, dict):
+                snapshot = {'def_id': entry_def}
+            auto_card = fresh_card_copy_from_dict(snapshot, entry_def)
+            auto_card.swift_value = max(
+                int(getattr(auto_card, 'swift_value', 0) or 0),
+                max(0, int(entry.get('swift_value', 0) or 0)),
+            )
+            auto_card.magic_swift_value = max(
+                int(getattr(auto_card, 'magic_swift_value', 0) or 0),
+                max(0, int(entry.get('magic_swift_value', 0) or 0)),
+            )
+        if auto_card is None:
+            if not entry_each_turn:
+                _remove_turn_start_entry(entries, entry)
+            continue
+        marker = str(entry.get('marker') or self.AUTO_PLAY_QUEUE_MARKER)
+        if marker:
+            auto_card.instance_flags.add(marker)
+        if entry_exile:
+            # ``ocean_no_auto`` + the ``exile`` flag send the played copy
+            # to the exile pile once the play finishes (legacy machinery),
+            # and suppress a second registration from older card data.
+            auto_card.instance_flags.add('ocean_no_auto')
+            auto_card.instance_flags.add('exile')
+        auto_card.disabled_flags.add('rebound')
+        can_auto_play, _ = self.can_play_card(player_id, auto_card)
+        if not can_auto_play:
+            if not entry_each_turn:
+                _remove_turn_start_entry(entries, entry)
+            continue
+        if uses_exiled_card:
+            ps.exile.remove(auto_card)
+        # Move the exact physical card directly to hand so a full hand does
+        # not treat the automatic play as an overflow draw.
+        ps.hand.append(auto_card)
+        auto_choice = {'target_player_id': target_id, 'target_player': target_id, 'target_id': target_id}
+        no_cost = str(entry.get('cost', 'normal') or 'normal').strip().lower() == 'free'
+        with _automatic_play_context(self, player_id, no_cost=no_cost):
+            try:
+                result = _dispatch_queued_play(self, player_id, auto_card.instance_id, auto_choice, target_id=target_id)
+            except Exception:
+                if auto_card in ps.hand:
+                    ps.hand.remove(auto_card)
+                    if entry_exile:
+                        self._put_card_in_exile(player_id, auto_card)
+                raise
+        needs_input = _play_needs_input(result)
+        if auto_card in ps.hand and not needs_input:
+            ps.hand.remove(auto_card)
+            if entry_exile:
+                self._put_card_in_exile(player_id, auto_card)
+        if not entry_each_turn:
+            _remove_turn_start_entry(entries, entry)
+        if not result.get('success') and not needs_input:
+            continue
+        if _auto_play_waiting(self):
+            break

@@ -424,33 +424,33 @@ class AllCardsBalance14Tests(unittest.TestCase):
         self.assertEqual(1, len(engine.players[1].deck))
 
     # ----------------------------------------------------------- Magic Pearl
-    def test_magic_pearl_entering_hand_grants_power_and_registers_autoplay(self):
+    def test_magic_pearl_registers_autoplay_on_play(self):
         engine = self.action_engine()
         pearl = CardInstance("Magic Pearl")
-        engine.players[0].hand = [pearl]
+        player = engine.players[0]
+        player.add_to_hand(pearl)
 
-        engine._handle_card_enter_hand(0, pearl)
-        self.assertEqual(2, pearl.power_value)
+        self.assertEqual(0, pearl.power_value)
+        self.assertFalse(player.custom_vars.get('auto_play_queue'))
 
-        result = self.play(engine, 0, pearl, self.target_choice(1))
+        result = engine.play_card(0, pearl.instance_id, self.target_choice(1))
         self.assertTrue(result.get("success"), result)
-        entries = engine.players[0].custom_vars.get("ocean_auto_cards") or []
+        entries = player.custom_vars['auto_play_queue']
+        self.assertIs(player.custom_vars['ocean_auto_cards'], entries)
         self.assertEqual(1, len(entries))
-        self.assertTrue(engine._def_id_is_magic_pearl(entries[0]["def_id"]), entries[0])
+        self.assertEqual(pearl.def_id, entries[0]['def_id'])
 
     def test_magic_pearl_autoplay_copy_does_not_gain_power(self):
         engine = self.action_engine()
         engine.players[1].health = 100
         pearl = CardInstance("Magic Pearl")
-        engine.players[0].hand = [pearl]
-        self.play(engine, 0, pearl, self.target_choice(1))
+        self.assertTrue(self.play(engine, 0, pearl, self.target_choice(1))['success'])
 
         engine.players[1].health = 100
         engine.players[1].hand = []
         engine._run_ocean_auto_cards_turn_start(0)
 
-        # The autoplay copy deals the base 5D instead of 7D.
-        self.assertEqual(95, engine.players[1].health)
+        self.assertEqual(94, engine.players[1].health)
 
     def test_magic_pearl_keeps_one_autoplay_copy_per_turn_after_repeated_plays(self):
         # 表格14 R170：文案是"回合开始时……自动对其打出一张"，没有
@@ -459,9 +459,8 @@ class AllCardsBalance14Tests(unittest.TestCase):
         engine.players[1].health = 200
         first = CardInstance("Magic Pearl")
         second = CardInstance("Magic Pearl")
-        engine.players[0].hand = [first, second]
-        self.play(engine, 0, first, self.target_choice(1))
-        self.play(engine, 0, second, self.target_choice(1))
+        self.assertTrue(self.play(engine, 0, first, self.target_choice(1))['success'])
+        self.assertTrue(self.play(engine, 0, second, self.target_choice(1))['success'])
 
         entries = engine.players[0].custom_vars.get("ocean_auto_cards") or []
         self.assertEqual(1, len(entries), entries)
@@ -469,7 +468,7 @@ class AllCardsBalance14Tests(unittest.TestCase):
         engine.players[1].health = 100
         engine.players[1].hand = []
         engine._run_ocean_auto_cards_turn_start(0)
-        self.assertEqual(95, engine.players[1].health)
+        self.assertEqual(94, engine.players[1].health)
 
     def test_magic_pearl_autoplays_once_when_turn_starts(self):
         for engine_type, target_id in ((GameEngine, 1), (GameEngine2v2, 2)):
@@ -499,7 +498,7 @@ class AllCardsBalance14Tests(unittest.TestCase):
                     self.assertIsNone(engine.pending_v2_ui)
                     self.assertEqual(target.health, 94)
 
-    def test_magic_pearl_text_and_queue_step_follow_workbook_14(self):
+    def test_magic_pearl_text_and_queue_match_published_card(self):
         import json
         import zipfile
 
@@ -538,7 +537,7 @@ class AllCardsBalance14Tests(unittest.TestCase):
 
         for language in ("zh", "en", "fr", "ja"):
             self.assertEqual(
-                pearl["effect_text_i18n"][language],
+                self.card_defs['Magic Pearl'].effect_text_i18n[language],
                 pearl_locales[language]["cards"]["ocean:magic_pearl"]["effect_text"],
             )
 
