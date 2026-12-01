@@ -8047,19 +8047,21 @@ def _build_lobby_update_payloads_locked():
     def payload_base_for_scope(beta_mode):
         key = runtime_scope_key(beta_mode)
         if key not in scope_payload_cache:
-            scope_payload_cache[key] = {
+            # Snapshot nested public fields before releasing the lock. The socket
+            # emitter reads this scope snapshot for each recipient without mutating it.
+            scope_payload_cache[key] = copy.deepcopy({
                 'players': get_lobby_list(beta_mode),
                 'ongoing_games': get_ongoing_games(beta_mode),
                 'teams': team_list_for_scope(beta_mode),
                 'mode_counts': mode_counts_for_scope(beta_mode),
                 'chat_history': _lobby_chat_history_payload_locked(LOBBY_CHAT_VISIBLE_LIMIT, beta_mode),
-            }
+            })
         return scope_payload_cache[key]
 
     payloads = []
     for sid, p in players.items():
         if p['status'] == 'lobby':
-            base = copy.deepcopy(payload_base_for_scope(p.get('beta_mode', False)))
+            base = payload_base_for_scope(p.get('beta_mode', False))
             payloads.append((sid, {
                 'players': base['players'],
                 'your_sid': sid,
