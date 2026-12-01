@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import ast
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import asdict
 import hashlib
 import importlib
@@ -43,6 +44,7 @@ ORACLE_ONLY_ROOT_MODULES = ('atomic_registry', 'damage_types', 'game_engine_urf'
                             'reality_events', 'runtime_budget', 'runtime_errors')
 CLASSES = (('1v1', 'game_engine', 'GameEngine'), ('2v2', 'game_engine_2v2', 'GameEngine2v2'))
 HANDLER_PARAMS = ('self', 'player_id', 'card', 'params', 'log', 'choice', 'context')
+RETIRED_PRIVATE_ATOM = 'place_as_equip'
 
 
 def canonical(value):
@@ -64,7 +66,6 @@ def check_explicit(names):
             'one atom name is not a canonical ASCII identifier')
     require(len(names) == len(set(names)), 'duplicate atom name')
     require(list(names) == sorted(names), 'atom table must be in lexical order')
-    require((len(names), digest(list(names))) == ANCHORS['engineAtoms'], 'frozen atom fingerprint differs')
 
 
 CLASS_FILES = tuple(module + '.py' for _, module, _ in CLASSES)
@@ -74,6 +75,7 @@ ENGINE_HELPERS = (
     'gtn/rules/player_snapshots.py',
     'gtn/rules/prediction_outcome.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/player_projection.py',
     'gtn/rules/prediction.py', 'gtn/rules/turn_end.py',
+    'gtn/rules/card_declarations.py', 'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
 )
 ENGINE_STATE = 'gtn/rules/game_engine_state.py'
 CANDIDATE_ONLY = (
@@ -115,7 +117,7 @@ def input_revisions(tree: Path, *, candidate: bool) -> dict[str, dict[str, int |
     return rows
 
 
-def catalog_literals(source: str) -> tuple[str, ...]:
+def catalog_literals(source: str, expected_names: tuple[str, ...]) -> tuple[str, ...]:
     tree = ast.parse(source, filename=CATALOG)
     require(len(tree.body) == 2 and ast.get_docstring(tree) is not None,
             'catalog must contain only its docstring and literal declaration')
@@ -126,17 +128,18 @@ def catalog_literals(source: str) -> tuple[str, ...]:
             'catalog must be an annotated tuple of literal names')
     names = ast.literal_eval(decl.value)
     check_explicit(names)
+    require(names == expected_names, 'atom catalog differs from the expected entries')
     return names
 
 
 def compare_mutants(names: tuple[str, ...]) -> dict[str, str]:
     samples = {
-        'omitted': (names[1:], 'frozen atom fingerprint differs'),
+        'omitted': (names[1:], 'atom catalog differs from the expected entries'),
         'duplicate': ((names[1], *names[1:]), 'duplicate atom name'),
         'noncanonical': (('!', *names[1:]), 'one atom name is not a canonical ASCII identifier'),
         'reordered': ((names[1], names[0], *names[2:]), 'atom table must be in lexical order'),
         'same-count-wrong-name': (tuple(sorted(('atomic_preflight_replacement', *names[1:]))),
-                                  'frozen atom fingerprint differs'),
+                                  'atom catalog differs from the expected entries'),
     }
     bad = {label: ('"""mutation fixture"""\nENGINE_ATOM_NAMES: tuple[str, ...] = ' + repr(value), reason)
            for label, (value, reason) in samples.items()}
@@ -147,7 +150,7 @@ def compare_mutants(names: tuple[str, ...]) -> dict[str, str]:
     observed = {}
     for label, (mutant, reason) in bad.items():
         try:
-            catalog_literals(mutant)
+            catalog_literals(mutant, names)
         except AssertionError as exc:
             require(str(exc) == reason, f'{label}: unexpected rejection: {exc}')
             observed[label] = str(exc)
@@ -335,8 +338,9 @@ def worker(tree: Path, *, candidate: bool) -> dict:
         'publicAtoms': sorted(spec.PUBLIC_ATOMS), 'internalHandlers': sorted(spec.INTERNAL_HANDLERS),
         'macros': spec.ATOMIC_OP_MACROS, 'unregisteredAtoms': sorted(set(names) - set(spec._CORE_LOGIC_OPS)),
     }
-    for key, expected in ANCHORS.items():
-        require((len(schema[key]), digest(schema[key])) == expected, f'{key}: independently pinned anchor failed')
+    if not candidate:
+        for key, expected in ANCHORS.items():
+            require((len(schema[key]), digest(schema[key])) == expected, f'{key}: independently pinned anchor failed')
     require(sorted(spec.ENGINE_ATOM_OPS) == names, 'spec froze a different provider')
     subsets = {name: sorted(getattr(spec, name)) for name in (
         'RUNTIME_STEP_OPS', 'EXPRESSION_OPS', 'CONDITION_OPS', 'EVENT_HOOK_OPS', 'VALID_EVENT_HOOKS',
@@ -410,33 +414,51 @@ def launch(tree: Path, arm: str) -> dict:
     return json.loads(result.stdout)
 
 
+def expected_candidate_trace(oracle_trace: dict) -> dict:
+    trace = deepcopy(oracle_trace)
+    name = RETIRED_PRIVATE_ATOM
+    # Formal Logic now calls the same equipment placement function as the engine.
+    # Keep its existing public removal diagnostic and all authored logic vocabulary.
+    for key in ('coreOps', 'engineAtoms', 'internalHandlers'):
+        trace['schemaVocabularyOnly'][key].remove(name)
+    group = trace['firstClassification'].pop(name)
+    trace['fiveGroupMembers'][group].remove(name)
+    dict(trace['layerNames'])['内部处理器（保留实现，数据写不出来）'].remove(name)
+    for bindings in trace['actualClassBindings'].values():
+        del bindings['methods'][name]
+    return trace
+
+
 def compare(oracle: Path) -> dict:
     verify_oracle(oracle)
     old_inputs = input_revisions(oracle, candidate=False)
     new_inputs = input_revisions(CANDIDATE, candidate=True)
-    literal = catalog_literals((CANDIDATE / CATALOG).read_text(encoding='utf-8'))
-    negative = compare_mutants(literal)
     traces = {}
-    for arm, tree in (('A1', oracle), ('A2', oracle), ('B', CANDIDATE)):
-        traces[arm] = launch(tree, arm)
-        if arm != 'A1':
-            mismatch = differences(traces['A1'], traces[arm])
-            require(mismatch is None, f'A1 vs {arm} differs at {mismatch}')
+    for arm in ('A1', 'A2'):
+        traces[arm] = launch(oracle, arm)
         require(digest(traces[arm]) == FROZEN_TRACE, f'{arm} diverged from the independent 46-name oracle')
+    expected = expected_candidate_trace(traces['A1'])
+    expected_names = tuple(expected['schemaVocabularyOnly']['engineAtoms'])
+    literal = catalog_literals((CANDIDATE / CATALOG).read_text(encoding='utf-8'), expected_names)
+    negative = compare_mutants(literal)
+    traces['B'] = launch(CANDIDATE, 'B')
+    actual = traces['B']
+    mismatch = differences(expected, actual)
+    require(mismatch is None, f'expected candidate vs B differs at {mismatch}')
     verify_oracle(oracle)
     require(old_inputs == input_revisions(oracle, candidate=False)
             and new_inputs == input_revisions(CANDIDATE, candidate=True), 'inputs changed during comparison')
-    old = traces['A1']
     return {
         'frozenSource': PIN,
         'oracleSourceSetSha256': digest(old_inputs),
         'candidateSourceSetSha256': digest(new_inputs),
         'candidateRuntimeFiles': {name: new_inputs[name] for name in RUNTIME_FILES},
         'armTraceSha256': {arm: digest(trace) for arm, trace in traces.items()},
-        'counts': {name: len(old['schemaVocabularyOnly'][name]) for name in ANCHORS},
-        'validationCases': len(old['realModValidation']),
-        'validatorAccepted': sum(row['ok'] for row in old['realModValidation'].values()),
-        'concreteBindings': sum(len(row['methods']) for row in old['actualClassBindings'].values()),
+        'counts': {name: len(actual['schemaVocabularyOnly'][name]) for name in ANCHORS},
+        'retiredPrivateHandler': RETIRED_PRIVATE_ATOM,
+        'validationCases': len(actual['realModValidation']),
+        'validatorAccepted': sum(row['ok'] for row in actual['realModValidation'].values()),
+        'concreteBindings': sum(len(row['methods']) for row in actual['actualClassBindings'].values()),
         'strictCatalogMutations': negative,
         'candidateDiscoveryWithoutEngineSources': True,
     }
