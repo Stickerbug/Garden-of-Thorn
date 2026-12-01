@@ -1,5 +1,6 @@
 """Resolve effective status layers, legacy names, and visible status fields."""
 
+from types import MappingProxyType
 from typing import Any, Dict, List, Optional
 
 from cards import CARD_DEFS
@@ -7,6 +8,33 @@ from gtn.rules.runtime_inputs import card_event_declarations, valid_player_index
 
 
 STATUS_PROJECTION_EVENT = "on_effective_status"
+
+# Attribute names retained from both historical engine status maps.
+STATUS_STORAGE_ATTRIBUTES = MappingProxyType({
+    'poison': 'poison', '中毒': 'poison', 'p': 'poison',
+    'burn': 'fire', 'fire': 'fire', '灼烧': 'fire', 'f': 'fire',
+    'toxic': 'toxic', '淬毒': 'toxic',
+    'dodge': 'dodge', '闪避': 'dodge',
+    'vulnerable': 'vulnerable',
+    'armor': 'armor',
+    'equip_protection': 'equipment_protection',
+    'equipment_protection': 'equipment_protection',
+    '装备摧毁保护': 'equipment_protection', '装备保护': 'equipment_protection',
+    'sluggish': 'sluggish', '迟缓': 'sluggish',
+    'overload': 'overload', '超载': 'overload',
+    'foresight': 'foresight', '预知': 'foresight',
+    'fracture': 'fracture', '破损': 'fracture',
+    'stagnation': 'stagnation', '滞留': 'stagnation',
+    'blind': 'blind', '失明': 'blind',
+    'heal_block': 'heal_block', '禁疗': 'heal_block',
+    'attack_blocked': 'attack_blocked', '禁攻': 'attack_blocked',
+    'attack_only': 'attack_only', '仅攻击': 'attack_only',
+    'weakness': 'weakness', '虚弱': 'weakness',
+    'bleed': 'bleed', '流血': 'bleed',
+    'fragment': 'fragment_stacks', 'fragment_stacks': 'fragment_stacks', '碎片': 'fragment_stacks',
+    'stunned': 'skip_turn', 'dizzy': 'skip_turn', 'skip_turn': 'skip_turn', '眩晕': 'skip_turn',
+    'untargetable': 'untargetable', '无法选中': 'untargetable',
+})
 
 # Built-in fallbacks for the effective status projections.  A pack that owns a
 # status may declare its own ``events.on_effective_status`` block; these tables

@@ -105,6 +105,7 @@ from gtn.rules.player_projection import (
     reveal_enemy_hand, reveal_hand_cards, visible_card_dicts,
 )
 from gtn.rules import stat_events
+from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
 from gtn.rules.turn_end import run_hand_owner_turn_end_events, settle_turn_end
 from gtn.rules.turn_start import (
     TurnStartDrawResult, consume_coral_turn_skip, drain_turn_start_event_sources, finish_duel_turn_start,
@@ -19419,31 +19420,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _status_attr_field(self, status: str) -> str:
         """Player attribute that stores *status* (union of both historic maps)."""
 
-        return {
-            'poison': 'poison', '中毒': 'poison', 'p': 'poison',
-            'burn': 'fire', 'fire': 'fire', '灼烧': 'fire', 'f': 'fire',
-            'toxic': 'toxic', '淬毒': 'toxic',
-            'dodge': 'dodge', '闪避': 'dodge',
-            'vulnerable': 'vulnerable',
-            'armor': 'armor',
-            'equip_protection': 'equipment_protection',
-            'equipment_protection': 'equipment_protection',
-            '装备摧毁保护': 'equipment_protection', '装备保护': 'equipment_protection',
-            'sluggish': 'sluggish', '迟缓': 'sluggish',
-            'overload': 'overload', '超载': 'overload',
-            'foresight': 'foresight', '预知': 'foresight',
-            'fracture': 'fracture', '破损': 'fracture',
-            'stagnation': 'stagnation', '滞留': 'stagnation',
-            'blind': 'blind', '失明': 'blind',
-            'heal_block': 'heal_block', '禁疗': 'heal_block',
-            'attack_blocked': 'attack_blocked', '禁攻': 'attack_blocked',
-            'attack_only': 'attack_only', '仅攻击': 'attack_only',
-            'weakness': 'weakness', '虚弱': 'weakness',
-            'bleed': 'bleed', '流血': 'bleed',
-            'fragment': 'fragment_stacks', 'fragment_stacks': 'fragment_stacks', '碎片': 'fragment_stacks',
-            'stunned': 'skip_turn', 'dizzy': 'skip_turn', 'skip_turn': 'skip_turn', '眩晕': 'skip_turn',
-            'untargetable': 'untargetable', '无法选中': 'untargetable',
-        }.get(str(status or '').strip(), '')
+        return STATUS_STORAGE_ATTRIBUTES.get(str(status or '').strip(), '')
 
     def _status_stack_value(self, target_id: int, status_id, *, ignore_immunity: bool = False) -> int:
         """Layers of *status_id* as the engine reads them (immunity suppresses).
