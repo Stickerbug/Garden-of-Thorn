@@ -14737,12 +14737,10 @@ function createClassicHandTilesRow(player, side) {
     } else {
         // 隐藏手牌瓦片带上归属座位，faceDown 分支才能解析对方皮肤卡背
         const tileOwnerId = Number(player.raw && player.raw.player_id);
-        for (let i = 0; i < hiddenCount; i += 1) {
-            row.appendChild(createClassicCardTile(
-                Number.isFinite(tileOwnerId) ? { owner_id: tileOwnerId } : {},
-                { faceDown: true },
-            ));
-        }
+        appendHandCardBacks(row, hiddenCount, () => createClassicCardTile(
+            Number.isFinite(tileOwnerId) ? { owner_id: tileOwnerId } : {},
+            { faceDown: true },
+        ));
     }
     visible.forEach(({ card, hideFlags }) => {
         if (card && card.__blind_for_teammate) {
@@ -33721,6 +33719,16 @@ function appendUnknownHandMarker(container) {
     container.appendChild(marker);
 }
 
+function appendHandCardBacks(container, count, createBack) {
+    if (!(count > 0)) return;
+    // Hidden cards share visual markup and have no per-instance handlers.
+    const first = createBack();
+    container.appendChild(first);
+    for (let i = 1; i < count; i++) {
+        container.appendChild(first.cloneNode(true));
+    }
+}
+
 function renderOppHand(oppData, containerId = 'opp-hand') {
     const container = $(containerId);
     if (!container) return;
@@ -33758,20 +33766,16 @@ function renderOppHand(oppData, containerId = 'opp-hand') {
             if (isSpectating && !useSpectate2v2Chip) attachFloatingCardPreview(el, cd, { prediction, ownerState: oppData });
             container.appendChild(el);
         });
-        for (let i = 0; i < hiddenCount; i++) {
-            const card = createCardElement({ owner_id: fallbackOwnerId }, { faceDown: true, small: true });
-            container.appendChild(card);
-        }
+        appendHandCardBacks(container, hiddenCount, () =>
+            createCardElement({ owner_id: fallbackOwnerId }, { faceDown: true, small: true }));
     } else {
         const count = oppData.hand_count || 0;
         if (getOwnBlindLevel() >= 3 && count > 0) {
             appendUnknownHandMarker(container);
             return;
         }
-        for (let i = 0; i < count; i++) {
-            const card = createCardElement({ owner_id: fallbackOwnerId }, { faceDown: true, small: true });
-            container.appendChild(card);
-        }
+        appendHandCardBacks(container, count, () =>
+            createCardElement({ owner_id: fallbackOwnerId }, { faceDown: true, small: true }));
     }
 }
 
