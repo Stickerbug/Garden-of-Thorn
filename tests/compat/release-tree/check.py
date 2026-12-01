@@ -41,6 +41,7 @@ RETIRED_CONTENT_PATCH_TOOLS = frozenset({
     'tools/apply_allcards_events_14.py',
     'tools/apply_allcards_i18n_14.py',
     'tools/apply_missing_translations.py',
+    'tools/build_void_dlc_cards.py',
     'tools/fix_locale_card_names.py',
     'tools/mark_dlc_entertainment.py',
     'tools/normalize_dlc_card_art.py',
@@ -59,6 +60,7 @@ RETIRED_CONTENT_PATCH_TOOLS = frozenset({
     'tools/refactor_rules/round1_void_main.py',
     'tools/refactor_rules/round2_capabilities.py',
     'tools/refactor_rules/round2_capabilities_b.py',
+    'tools/remove_engine_atoms.py',
 })
 RETIRED_VOID_TOOLS = frozenset('.codex-tmp/' + name for name in (
     'check_void_actions.py', 'list_void_actions.py', 'prune_void_actions.py', 'show_action_branch.py',
@@ -149,7 +151,6 @@ TRACKED = frozenset({
     'tests/test_status_immunity_application.py',
     'tools/export_cards_xlsx.py',
     'tools/op_long_tail_report.py',
-    'tools/remove_engine_atoms.py',
     'mods/Arctic Cards Addition.gtnmod',
     'tests/test_feedback_78_autoplay_queue.py', 'tests/test_feedback_78_queue_invariants.py',
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
