@@ -17,7 +17,7 @@ from cards import (
     DECK_SIZE, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, build_draft_pool,
     create_deck_from_draft, ERROR_CARD_ID, normalize_card_flag, normalize_card_flags,
     clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
-    card_trigger_ready_turns, YGGDRASIL_HEAL,
+    YGGDRASIL_HEAL,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from gtn.rules import official_statuses
@@ -86,6 +86,7 @@ from gtn.rules.match_opening import (
     roll_opening_pressure_player, start_opening_turn,
 )
 from gtn.rules.direct_damage import deal_direct_damage
+from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     apply_common_turn_start, draw_turn_start_cards, recover_turn_start_elixir,
@@ -23471,60 +23472,13 @@ class GameEngine(reality_events.RealityEngineMixin):
     def use_trigger(self, player_id: int, equipment_instance_id: int, target_player_id: int = -1) -> dict:
         if self.current_player != player_id:
             return {'success': False, 'error': '不是你的回合'}
-        ps = self.players[player_id]
-        eq = ps.find_equipment(equipment_instance_id)
-        if eq is None:
-            return {'success': False, 'error': '装备不存在'}
-        if not self._equipment_runtime_active(eq):
-            return {'success': False, 'error': '装备处于尘封状态'}
-        has_mod_trigger = self._has_card_event(eq.card_def, 'equipment_trigger')
-        if eq.card_def.trigger_cost_e < 0 and not has_mod_trigger:
-            return {'success': False, 'error': '该装备没有触发效果'}
-        required_turns = card_trigger_ready_turns(eq.card_def)
-        if eq.turns_equipped < required_turns:
-            return {'success': False, 'error': '装备需要装备一回合后才能触发'}
-        trigger_cost = max(0, int(eq.card_def.trigger_cost_e or 0))
-        trigger_cost_m = max(0, int(getattr(eq.card_def, 'trigger_cost_m', 0) or eq.card_def.v2_resource.get('trigger_cost_m', 0) or 0))
-        if trigger_cost > ps.elixir:
-            return {'success': False, 'error': '能量不足'}
-        if trigger_cost_m > ps.magic:
-            return {'success': False, 'error': '魔力不足'}
-        max_uses = self._equipment_trigger_max_uses(eq)
-        if max_uses > 0 and int(getattr(eq, 'uses_this_turn', 0)) >= max_uses:
-            return {'success': False, 'error': f'该装备本回合最多触发{max_uses}次'}
-        uses_effect_target = self._equipment_trigger_uses_effect_target(eq.card_def)
-        if uses_effect_target:
-            target_id = self._equipment_effect_target_id(eq, player_id)
-        else:
-            try:
-                target_id = int(target_player_id)
-            except Exception:
-                target_id = -1
-            if not (0 <= target_id < len(self.players)):
-                target_id = 1 - player_id
-        fixed_target_available = (
-            self._valid_player_id(target_id)
-            and int(getattr(self.players[target_id], 'health', 0) or 0) > 0
-        )
-        if uses_effect_target and not fixed_target_available:
-            return {'success': False, 'error': '没有可选中的玩家'}
-        if not uses_effect_target and not self._target_can_be_selected(player_id, target_id, allow_self=True):
-            return {'success': False, 'error': '没有可选中的玩家'}
-        if self._equipment_trigger_forbids_self_target(eq.card_def) and target_id == player_id:
-            return {'success': False, 'error': '不能选择自己作为目标'}
-        self._spend_resource(player_id, 'elixir', trigger_cost, eq.card_instance)
-        self._spend_resource(player_id, 'magic', trigger_cost_m, eq.card_instance)
-        eq.uses_this_turn = int(getattr(eq, 'uses_this_turn', 0)) + 1
-        self._log_equipment_trigger(player_id, eq)
-        choice = {'target_player': target_id, 'target_player_id': target_id, 'target_id': target_id}
-        if has_mod_trigger and self._run_card_event(player_id, eq.card_instance, 'equipment_trigger', choice,
-                                                    {'source_id': player_id, 'target_id': target_id}):
-            self._dispatch_card_event('equipment_triggered', player_id, eq.card_instance,
-                                      target_id=target_id, equipment=eq, equipment_owner_id=player_id)
-            self._check_game_over()
-            return {'success': True, 'target_player_id': target_id}
-        opp_id = target_id
-        self._dispatch_card_event('equipment_triggered', player_id, eq.card_instance,
-                                  target_id=opp_id, equipment=eq, equipment_owner_id=player_id)
-        self._check_game_over()
-        return {'success': True, 'target_player_id': target_id}
+        return activate_equipment_trigger(self, player_id, equipment_instance_id, target_player_id)
+
+    def _chosen_equipment_trigger_target(
+        self, player_id: int, _equipment: EquipmentInstance, requested_target: int,
+    ) -> int:
+        try:
+            target_id = int(requested_target)
+        except Exception:
+            target_id = -1
+        return target_id if 0 <= target_id < len(self.players) else 1 - player_id

@@ -502,7 +502,7 @@ NEW_SOURCE = frozenset({
     'gtn/rules/__init__.py', 'gtn/rules/atomic_catalog.py', 'gtn/rules/attack_damage.py', 'gtn/rules/attack_hit_scaling.py',
     'gtn/rules/battle_log.py', 'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py',
     'gtn/rules/pile_placement.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/turn_start.py',
-    'gtn/rules/direct_damage.py', 'gtn/rules/match_opening.py', 'gtn/rules/turn_end.py',
+    'gtn/rules/direct_damage.py', 'gtn/rules/equipment_triggers.py', 'gtn/rules/match_opening.py', 'gtn/rules/turn_end.py',
     'gtn/rules/card_declarations.py', 'gtn/rules/declared_card_effects.py', 'gtn/rules/pending_card_effects.py',
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),

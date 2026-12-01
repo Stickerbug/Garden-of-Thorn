@@ -4,6 +4,7 @@ import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
+from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.team_projection import project_team_state, public_ally_request
 from gtn.rules.match_opening import (
     begin_match_setup, deal_opening_hands, enter_mulligan_or_start,
@@ -21,7 +22,6 @@ from cards import (
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
     INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
     create_deck_from_draft, ERROR_CARD_ID, clamp_card_power,
-    card_trigger_ready_turns,
 )
 
 
@@ -618,12 +618,6 @@ class GameEngine2v2(GameEngine):
             'needs_response': True,
             'card': pending.get('card') or {},
         }
-
-    def _execute_trigger_effect(self, player_id: int, eq: EquipmentInstance, target_id: int):
-        destroyed = self._destroy_equipment(player_id, eq)
-        if not destroyed:
-            return
-
 
     def get_enemy_equipment(self, player_id: int) -> List[EquipmentInstance]:
         result = []
@@ -1650,75 +1644,24 @@ class GameEngine2v2(GameEngine):
         return super()._finish_attack_hit(target_id) or self.game_over
 
     def use_trigger(self, player_id: int, equipment_instance_id: int, target_player_id: int = -1, ally_approved: bool = False) -> dict:
-        target_player_id = self._normalize_player_id(target_player_id)
         if not self._is_valid_player_id(player_id):
             return {'success': False, 'error': '无效玩家'}
         if self.players[player_id].health <= 0:
             return {'success': False, 'error': '阵亡玩家无法行动'}
         if self.current_player != player_id and not self.is_ally(self.current_player, player_id):
             return {'success': False, 'error': '只能在己方回合触发装备'}
-        ps = self.players[player_id]
-        eq = ps.find_equipment(equipment_instance_id)
-        if eq is None:
-            return {'success': False, 'error': '装备不存在'}
-        if not self._equipment_runtime_active(eq):
-            return {'success': False, 'error': '装备处于尘封状态'}
-        uses_effect_target = self._equipment_trigger_uses_effect_target(eq.card_def)
-        if uses_effect_target:
-            target_player_id = self._equipment_effect_target_id(eq, player_id)
-        elif 'self_only' in eq.card_instance.flags:
-            target_player_id = player_id
-        has_mod_trigger = self._has_card_event(eq.card_def, 'equipment_trigger')
-        if eq.card_def.trigger_cost_e < 0 and not has_mod_trigger:
-            return {'success': False, 'error': '该装备没有触发效果'}
-        if eq.turns_equipped < card_trigger_ready_turns(eq.card_def):
-            return {'success': False, 'error': '装备需要装备一回合后才能触发'}
-        trigger_cost = max(0, int(eq.card_def.trigger_cost_e or 0))
-        trigger_cost_m = max(0, int(getattr(eq.card_def, 'trigger_cost_m', 0) or eq.card_def.v2_resource.get('trigger_cost_m', 0) or 0))
-        if trigger_cost > ps.elixir:
-            return {'success': False, 'error': '能量不足'}
-        if trigger_cost_m > ps.magic:
-            return {'success': False, 'error': '魔力不足'}
-        fixed_target_available = (
-            self._is_valid_player_id(target_player_id)
-            and int(getattr(self.players[target_player_id], 'health', 0) or 0) > 0
-        )
-        if uses_effect_target and not fixed_target_available:
-            return {'success': False, 'error': '没有可选中的玩家'}
-        if not uses_effect_target and not self._is_valid_effect_target(player_id, target_player_id):
-            return {'success': False, 'error': '没有可选中的玩家'}
-        if self._equipment_trigger_forbids_self_target(eq.card_def) and target_player_id == player_id:
-            return {'success': False, 'error': '不能选择自己作为目标'}
-        # 反馈 #333：装备触发目标为队友时不再要求队友同意——玩家是在主动使用
-        # 自己的装备（已确认选择目标），属于"自决行为"；旧的 needs_ally_consent
-        # 路径客户端不处理（只看到 success:true 但效果未执行），多花/花朵等
-        # 装备触发后出现"成功但什么都不发生"的体验。出牌打队友仍需同意。
-        if (
-            not uses_effect_target
-            and target_player_id != player_id
-            and self.is_ally(player_id, target_player_id)
-            and not ally_approved
-        ):
-            ally_approved = True
-        max_uses = self._equipment_trigger_max_uses(eq)
-        if max_uses > 0 and int(getattr(eq, 'uses_this_turn', 0)) >= max_uses:
-            return {'success': False, 'error': f'该装备本回合最多触发{max_uses}次'}
-        self._spend_resource(player_id, 'elixir', trigger_cost, eq.card_instance)
-        self._spend_resource(player_id, 'magic', trigger_cost_m, eq.card_instance)
-        eq.uses_this_turn = int(getattr(eq, 'uses_this_turn', 0)) + 1
-        if has_mod_trigger and self._run_card_event(player_id, eq.card_instance, 'equipment_trigger', None,
-                                                    {'source_id': player_id, 'target_id': target_player_id}):
-            self._dispatch_card_event('equipment_triggered', player_id, eq.card_instance,
-                                      target_id=target_player_id, equipment=eq, equipment_owner_id=player_id)
-            self._check_game_over()
+        result = activate_equipment_trigger(self, player_id, equipment_instance_id, target_player_id)
+        if result.get('success'):
             self._advance_dead_current_player_if_ready()
-            return {'success': True}
-        self._execute_trigger_effect(player_id, eq, target_player_id)
-        self._dispatch_card_event('equipment_triggered', player_id, eq.card_instance,
-                                  target_id=target_player_id, equipment=eq, equipment_owner_id=player_id)
-        self._check_game_over()
-        self._advance_dead_current_player_if_ready()
-        return {'success': True}
+            result.pop('target_player_id', None)
+        return result
+
+    def _chosen_equipment_trigger_target(
+        self, player_id: int, equipment: EquipmentInstance, requested_target: int,
+    ) -> int:
+        if 'self_only' in equipment.card_instance.flags:
+            return player_id
+        return self._normalize_player_id(requested_target)
 
     def _resolve_target(self, player_id, target_str):
         context = getattr(self, '_active_effect_context', {}) or {}

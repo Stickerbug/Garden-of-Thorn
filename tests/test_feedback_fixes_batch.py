@@ -5,8 +5,11 @@ import re
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
-from game_engine import GameEngine
+from cards import CARD_DEFS, CardDef, CardInstance
+from game_engine import EquipmentInstance, GameEngine
+from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
 
 from gtn.rules import official_statuses
@@ -73,6 +76,23 @@ class MagicLeafSelfTargetTests(unittest.TestCase):
         engine = GameEngine()
         self.assertFalse(engine._equipment_trigger_forbids_self_target(leaf))
 
+    def test_2v2_trigger_respects_blocked_targets(self):
+        engine = GameEngine2v2()
+        player = engine.players[0]
+        player.magic = 4
+        player.custom_vars['bio_job_application_active'] = [2]
+        with patch.dict(CARD_DEFS, {'MagicLeaf': self.card_defs['MagicLeaf']}):
+            card = CardInstance('MagicLeaf')
+            equipment = EquipmentInstance(card, 0)
+            equipment.turns_equipped = 1
+            player.equipment = [equipment]
+
+            result = engine.use_trigger(0, card.instance_id, target_player_id=2)
+
+        self.assertEqual(result, {'success': False, 'error': '没有可选中的玩家'})
+        self.assertEqual(player.equipment, [equipment])
+        self.assertEqual((player.magic, equipment.uses_this_turn), (4, 0))
+
     def test_english_text_matches_the_numbers(self):
         with zipfile.ZipFile(VANILLA_PACKAGE) as archive:
             data = json.loads(archive.read('mod.json').decode('utf-8'))
@@ -85,6 +105,62 @@ class MagicLeafSelfTargetTests(unittest.TestCase):
         self.assertNotIn('12D', text)
         self.assertIn('3M', text)
         self.assertNotIn('4M', text)
+
+
+class ManualEquipmentTriggerTests(unittest.TestCase):
+    @staticmethod
+    def definition(event):
+        return CardDef('test:manual_trigger', 'Test trigger', '测试装备', 0, 0, 'root', 1,
+                       'Common', '', '', trigger_cost_e=1, trigger_cost_m=1,
+                       v2_events={'on_equipment_trigger': event})
+
+    def test_unmatched_trigger_condition_does_not_destroy_equipment(self):
+        definition = self.definition({'ready_turns': 0, 'require': {'damage_kind': 'attack'}, 'steps': []})
+        with patch.dict(CARD_DEFS, {definition.id: definition}):
+            engine = GameEngine2v2()
+            owner = engine.players[0]
+            owner.elixir = owner.magic = 2
+            card = CardInstance(definition.id)
+            equipment = EquipmentInstance(card, 0)
+            owner.equipment = [equipment]
+
+            result = engine.use_trigger(0, card.instance_id, target_player_id=2)
+
+        self.assertTrue(result['success'], result)
+        self.assertEqual(owner.equipment, [equipment])
+        self.assertTrue(any('触发测试装备' in line for line in engine.log))
+
+    def test_trigger_response_carries_declared_window_and_pays_once(self):
+        definition = self.definition({'ready_turns': 0, 'max_uses_per_turn': 1, 'steps': [
+            {'op': 'request_ui', 'component': {'id': 'trigger-probe', 'type': 'confirm', 'controls': [],
+                                               'buttons': [{'id': 'ok', 'role': 'confirm'}]}},
+            {'op': 'log', 'message': 'trigger probe finished'},
+        ]})
+        with patch.dict(CARD_DEFS, {definition.id: definition}):
+            for engine_type in (GameEngine, GameEngine2v2):
+                with self.subTest(engine=engine_type.__name__):
+                    engine = engine_type()
+                    if engine_type is GameEngine2v2:
+                        engine.current_player = 1
+                    owner = engine.players[0]
+                    owner.elixir = owner.magic = 3
+                    card = CardInstance(definition.id)
+                    equipment = EquipmentInstance(card, 0)
+                    owner.equipment = [equipment]
+                    target_id = 2 if engine_type is GameEngine2v2 else 1
+
+                    result = engine.use_trigger(0, card.instance_id, target_player_id=target_id)
+                    self.assertTrue(result.get('needs_v2_ui'), result)
+                    pending = engine.pending_v2_ui
+                    self.assertEqual(pending['player_id'], 0)
+                    self.assertTrue(engine.handle_v2_ui_response(0, pending['request_id'], {
+                        'button': 'ok', 'values': {},
+                    })['success'])
+                    again = engine.use_trigger(0, card.instance_id, target_player_id=target_id)
+
+                    self.assertFalse(again['success'])
+                    self.assertEqual((owner.elixir, owner.magic, equipment.uses_this_turn), (2, 2, 1))
+                    self.assertEqual(engine.log.count('trigger probe finished'), 1)
 
 
 class BioStatusLocaleTests(unittest.TestCase):
