@@ -21,7 +21,9 @@ from cards import (
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from gtn.rules import official_statuses
+from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
+from gtn.rules.card_flags import card_flags_include
 from gtn.rules.card_state_copy import copy_response_engine
 from gtn.rules.draft_options import ensure_first_bloom_draft_includes_sewage, generate_draft_options
 from gtn.rules import reality_events
@@ -5722,11 +5724,9 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _card_has_flag(self, card_or_def, flag: str) -> bool:
         """Data flag check for a card instance or card def (non-mark namespace)."""
-        from gtn.rules.card_declarations import card_has_flag
         if isinstance(card_or_def, CardInstance):
             return card_has_flag(card_or_def, flag)
-        flags = normalize_card_flags(getattr(card_or_def, 'flags', set()) or set())
-        return str(flag) in flags
+        return card_flags_include(getattr(card_or_def, 'flags', None), str(flag))
 
     def _has_flag_equipment(self, player_id: int, flag: str) -> bool:
         """Does an active equipment declaring ``flag`` target ``player_id``?"""
@@ -7013,9 +7013,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return any(self._card_selectable_by_action(c) for c in ps.discard)
 
     def _equipment_uses_non_stack_rule(self, eq: Optional[EquipmentInstance]) -> bool:
-        if eq is None:
-            return False
-        return 'non_stackable' in self._effective_card_flags(getattr(eq, 'card_instance', None))
+        return card_has_flag(getattr(eq, 'card_instance', None), 'non_stackable')
 
     def _equipment_sealed_layers(self, eq: Optional[EquipmentInstance]) -> int:
         if eq is None:

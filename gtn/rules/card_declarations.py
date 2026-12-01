@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from cards import CardInstance, normalize_card_flags
+from cards import CardInstance
+from gtn.rules.card_flags import card_flags_include
 from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
     card_event_declarations as _data_declarations,
@@ -241,10 +242,11 @@ def card_has_flag(card: Optional[CardInstance], flag: str) -> bool:
     if card is None:
         return False
     card_def = getattr(card, "card_def", None)
-    flags = normalize_card_flags(getattr(card_def, "flags", set()) or set())
-    flags |= normalize_card_flags(getattr(card, "instance_flags", set()) or set())
-    flags -= normalize_card_flags(getattr(card, "disabled_flags", set()) or set())
-    return str(flag) in flags
+    flag = str(flag)
+    return (
+        card_flags_include(getattr(card_def, "flags", None), flag)
+        or card_flags_include(getattr(card, "instance_flags", None), flag)
+    ) and not card_flags_include(getattr(card, "disabled_flags", None), flag)
 
 
 _OPPONENT_AFFECTING_SELECTORS = frozenset({

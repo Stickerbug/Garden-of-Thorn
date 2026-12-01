@@ -25,8 +25,8 @@ from cards import (
     _new_instance_id,
     clamp_card_layer,
     clamp_card_power,
-    normalize_card_flags,
 )
+from gtn.rules.card_flags import card_flags_include
 from mod_runtime_v2 import LoopBreak, LoopContinue
 
 
@@ -140,12 +140,12 @@ def clear_spikeball_play_flags(card: CardInstance):
 
 
 def card_flag_active(card: Optional[CardInstance], flag: str) -> bool:
-    """卡级 flag 判定（卡面 flags ∪ 实例获得 − 禁用）。"""
+    """Read flags for routing power/fission writes to the permanent slot."""
     if card is None:
         return False
     return (
-        flag in normalize_card_flags(getattr(card, 'instance_flags', set()) or set())
-        or flag in normalize_card_flags(getattr(getattr(card, 'card_def', None), 'flags', set()) or set())
+        card_flags_include(getattr(card, 'instance_flags', None), flag)
+        or card_flags_include(getattr(getattr(card, 'card_def', None), 'flags', None), flag)
     )
 
 

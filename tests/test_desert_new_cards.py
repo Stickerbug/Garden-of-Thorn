@@ -270,6 +270,20 @@ class DesertNewCardsTests(unittest.TestCase):
                 ])
                 self.assertEqual(player.fire, 3)
 
+    def test_non_stackable_equipment_respects_namespaced_and_disabled_flags(self):
+        engine = self.action_engine()
+        first = EquipmentInstance(CardInstance('Topaz'), 0)
+        second = EquipmentInstance(CardInstance('Topaz'), 1)
+        first.card_instance.instance_flags.add('addon:non_stackable')
+        second.card_instance.instance_flags.add('vanilla:non_stackable')
+        engine.players[0].equipment = [first]
+        engine.players[1].equipment = [second]
+
+        self.assertTrue(engine._non_stack_equipment_is_active(first))
+        self.assertFalse(engine._non_stack_equipment_is_active(second))
+        second.card_instance.disabled_flags.add('addon:non_stackable')
+        self.assertTrue(engine._non_stack_equipment_is_active(second))
+
     def test_topaz_stacks_and_reverts_derived_armor_and_immunity(self):
         engine = self.action_engine()
         first = CardInstance("Topaz")

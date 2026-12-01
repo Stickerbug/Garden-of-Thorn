@@ -89,6 +89,7 @@ gtn/rules/attack_hit_scaling.py
 gtn/rules/battle_log.py
 gtn/rules/card_declarations.py
 gtn/rules/card_events.py
+gtn/rules/card_flags.py
 gtn/rules/card_play.py
 gtn/rules/counter_resolution.py
 gtn/rules/damage_log.py
