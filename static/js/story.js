@@ -8696,9 +8696,12 @@
         const now = Math.max(0, Math.floor(Number(current) || 0));
         const cost = Math.max(0, Math.floor(Number(spend) || 0));
         const slots = STORY_RESOURCE_SLOT_COUNT;
+        const label = `${kind.toUpperCase()} ${now}`;
+        if (!cost && container.childElementCount === slots
+            && container.getAttribute('aria-label') === label && !container.querySelector('.will-spend')) return;
         container.style.setProperty('--story-resource-slots', String(STORY_RESOURCE_SLOT_COUNT));
-        container.setAttribute('aria-label', `${kind.toUpperCase()} ${now}`);
-        container.title = `${kind.toUpperCase()} ${now}`;
+        container.setAttribute('aria-label', label);
+        container.title = label;
         setText(`${containerId}-total`, String(now));
         container.replaceChildren();
         const previewChunks = globalThis.GTN_RESOURCE_ORBS.buildPreviewChunks(
