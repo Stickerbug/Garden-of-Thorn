@@ -37,6 +37,43 @@ RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
 RETIRED_VOID_TOOLS = frozenset('.codex-tmp/' + name for name in (
     'check_void_actions.py', 'list_void_actions.py', 'prune_void_actions.py', 'show_action_branch.py',
 ))
+RETIRED_SCRATCH_PROBES = frozenset('.codex-tmp/' + name for name in (
+    'atoms_dump.txt',
+    'debug_card.py',
+    'debug_diamond.py',
+    'debug_fusion_probe.py',
+    'debug_lightning.py',
+    'dump_atoms.py',
+    'dump_card_steps.py',
+    'explore_choices.py',
+    'explore_choose_hand.py',
+    'explore_default_choice.py',
+    'explore_engine_create.py',
+    'explore_eval_value.py',
+    'explore_formats.py',
+    'explore_handle_response.py',
+    'explore_last_damage.py',
+    'explore_mods.py',
+    'explore_response.py',
+    'explore_same_name.py',
+    'explore_types.py',
+    'explore_v2_assign.py',
+    'explore_v2_exec.py',
+    'explore_v2_helpers.py',
+    'explore_v2_status.py',
+    'explore_v2ui.py',
+    'explore_v2ui2.py',
+    'fix_charge_filter.py',
+    'fix_cyanide_target.py',
+    'inspect_mod.py',
+    'list_advanced_ops.py',
+    'list_ops.py',
+    'list_rules.py',
+    'list_void_action_calls.py',
+    'migrate_hit_callbacks.py',
+    'show_deal_damage.py',
+    'show_void_cards.py',
+))
 RETIRED_DOCS = frozenset({
     'docs/COOP_ENGINE_REWRITE_PLAN.md', 'docs/aegis/plans/2026-11-19-tips-system.md',
     'docs/交接-卡专用原子重构.md', 'docs/交接-总览.md', 'docs/伤害预测排查-2026-09-29.md',
@@ -582,7 +619,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     modified = utf8z(git(ROOT, 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '--'))
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
     removed = (REMOVED_ROOT | RETIRED_DOCS | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS
-               | RETIRED_VOID_TOOLS | RETIRED_MODE_ASSETS)
+               | RETIRED_VOID_TOOLS | RETIRED_SCRATCH_PROBES | RETIRED_MODE_ASSETS)
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:
