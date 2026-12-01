@@ -3,6 +3,7 @@ import unittest
 import app
 from cards import CardInstance
 from game_engine import EquipmentInstance, GameEngine
+from game_engine_2v2 import GameEngine2v2
 
 
 class ResponseEquipmentTargetTests(unittest.TestCase):
@@ -179,6 +180,32 @@ class ResponseEquipmentTargetTests(unittest.TestCase):
             ],
         )
         self.assertNotIn('destroy_target_equipment', payload)
+
+    def test_armor_and_shared_protection_agree_in_admission_and_projection(self):
+        for engine_type, seat in ((GameEngine, 1), (GameEngine2v2, 2)):
+            engine = engine_type()
+            owner = engine.players[seat]
+            equipment = [EquipmentInstance(CardInstance('Disc'), owner=seat) for _ in range(5)]
+            equipment[0].card_instance.instance_flags.add('indestructible')
+            equipment[1].armor = 1
+            owner.equipment.extend(equipment)
+            original_armor = [item.armor for item in equipment]
+            spell = CardInstance('MagicSewage')
+            played = spell.to_dict()
+
+            for protection, expected in ((1, equipment[3:]), (3, [])):
+                with self.subTest(mode=engine_type.__name__, protection=protection):
+                    owner.equipment_protection = protection
+                    eligible = engine._equipment_destroy_response_player_ids(0, spell)
+                    projected = app._response_destroy_target_equipments(engine, played, {}, seat)
+                    self.assertEqual(eligible, [seat] if expected else [])
+                    self.assertEqual(
+                        [(item['owner_id'], item['card_instance']['instance_id']) for item in projected],
+                        [(seat, item.card_instance.instance_id) for item in expected],
+                    )
+                    self.assertEqual(owner.equipment, equipment)
+                    self.assertEqual([item.armor for item in equipment], original_armor)
+                    self.assertEqual(owner.equipment_protection, protection)
 
     def test_single_destroy_target_keeps_legacy_field_for_compatibility(self):
         engine = GameEngine()

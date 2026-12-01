@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cards import CARD_DEFS, CardInstance
+from gtn.rules.counter_resolution import iter_unprotected_equipment
 
 from .replay_capture import replay_json_safe as _replay_json_safe
 
@@ -88,17 +89,8 @@ def _response_destroy_target_equipments(engine, played_card, pending, responder_
         else:
             candidates = candidates[:1]
 
-    remaining_protection = max(
-        0,
-        int(getattr(player_state, 'equipment_protection', 0) or 0),
-    )
     destroyed = []
-    for equipment in candidates:
-        if int(getattr(equipment, 'armor', 0) or 0) > 0:
-            continue
-        if remaining_protection > 0:
-            remaining_protection -= 1
-            continue
+    for equipment in iter_unprotected_equipment(player_state, candidates):
         serialized = equipment.to_dict()
         serialized['owner_id'] = responder_id
         destroyed.append(serialized)

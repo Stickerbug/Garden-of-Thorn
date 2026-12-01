@@ -1,10 +1,28 @@
-"""Restore pending plays and settle accepted counter effects in order."""
+"""Equipment threat checks, pending plays and accepted counter effects."""
 
 from __future__ import annotations
 
-from typing import Callable, Protocol
+from collections.abc import Iterable, Iterator
+from typing import TYPE_CHECKING, Callable, Protocol
 
 from cards import CardInstance
+
+if TYPE_CHECKING:
+    from .game_engine_state import EquipmentInstance, PlayerState
+
+
+def iter_unprotected_equipment(
+    owner: PlayerState, candidates: Iterable[EquipmentInstance],
+) -> Iterator[EquipmentInstance]:
+    """Yield vulnerable targets in order without spending the owner's protection."""
+    remaining = max(0, int(getattr(owner, 'equipment_protection', 0) or 0))
+    for equipment in candidates:
+        if int(getattr(equipment, 'armor', 0) or 0) > 0:
+            continue
+        if remaining > 0:
+            remaining -= 1
+            continue
+        yield equipment
 
 
 def restore_pending_play_card(pending: dict, *, restore_bio_snapshot: bool) -> CardInstance:

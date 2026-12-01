@@ -68,7 +68,11 @@ from gtn.rules.damage_types import (
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
-from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
+from gtn.rules.counter_resolution import (
+    iter_unprotected_equipment,
+    resolve_accepted_counter,
+    restore_pending_play_card,
+)
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
@@ -8748,18 +8752,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not candidates:
             return False
 
-        remaining_shared_protection = max(
-            0,
-            int(getattr(owner, 'equipment_protection', 0) or 0),
-        )
-        for equipment in candidates:
-            if int(getattr(equipment, 'armor', 0) or 0) > 0:
-                continue
-            if remaining_shared_protection > 0:
-                remaining_shared_protection -= 1
-                continue
-            return True
-        return False
+        return next(iter_unprotected_equipment(owner, candidates), None) is not None
 
     def _equipment_destroy_response_player_ids(
             self,
