@@ -1,6 +1,8 @@
 """An in-memory exercise of the recording use case's explicit ports."""
 from types import SimpleNamespace
 
+import pytest
+
 from gtn.application import replay_capture
 from gtn.application.replay_capture import ReplayCapture, ReplayLimits, replay_json_safe
 
@@ -14,6 +16,25 @@ def test_replay_snapshot_detaches_each_occurrence_of_a_shared_subtree():
 
     assert snapshot == {'first': {'cards': [7, 9]}, 'again': {'cards': [7]}}
     assert replay_json_safe({'legacy': {1: ('drawn',)}}) == {'legacy': {'1': ['drawn']}}
+
+
+def test_native_replay_int_keys_match_json_without_changing_chat_copy(monkeypatch):
+    native = pytest.importorskip('_gtn_rules')
+    snapshot = getattr(native, 'copy_replay_json_snapshot', None)
+    if snapshot is None:
+        pytest.skip('installed Rust extension predates integer-key replay snapshots')
+
+    shared = [1]
+    data = {3: ['replaced'], 'middle': {7: 'value'}, '3': shared, -4: shared}
+    copied = snapshot(data)
+    assert list(copied.items()) == [('3', [1]), ('middle', {'7': 'value'}), ('-4', [1])]
+    assert copied['3'] is not shared and copied['3'] is not copied['-4']
+    assert native.copy_replay_json_tree(data) is None
+
+    legacy = {1: ('drawn',), '1': 'replaced'}
+    assert snapshot(legacy) is None
+    monkeypatch.setattr(replay_capture, '_copy_replay_json_tree', snapshot)
+    assert replay_json_safe(legacy) == {'1': 'replaced'}
 
 
 def test_public_projection_fallback_and_expensive_delta_use_a_full_frame(monkeypatch):

@@ -161,7 +161,7 @@ mod python_payload;
 
 #[cfg(feature = "python")]
 mod python {
-    use super::python_payload::{copy_replay_json_tree, packet_has_binary};
+    use super::python_payload::{copy_replay_json_snapshot, copy_replay_json_tree, packet_has_binary};
     use super::{MulliganPicks, OrderedDeck, OrderedPile, PileCommand};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
@@ -343,6 +343,7 @@ mod python {
         module.add_function(wrap_pyfunction!(exchange_opening_cards, module)?)?;
         module.add_function(wrap_pyfunction!(packet_has_binary, module)?)?;
         module.add_function(wrap_pyfunction!(copy_replay_json_tree, module)?)?;
+        module.add_function(wrap_pyfunction!(copy_replay_json_snapshot, module)?)?;
         module.add_class::<DeckCommand>()?;
         module.add_class::<PythonMulligan>()?;
         module.add_class::<PythonDeck>()

@@ -14,7 +14,11 @@ _SETUP_PHASES = frozenset(('draft', 'event_select', 'event_reveal', 'event_sub_c
 
 _copy_replay_json_tree = None
 if os.getenv('GTN_RUST_RULES') == '1':
-    from _gtn_rules import copy_replay_json_tree as _copy_replay_json_tree
+    import _gtn_rules
+
+    _copy_replay_json_tree = getattr(
+        _gtn_rules, 'copy_replay_json_snapshot', _gtn_rules.copy_replay_json_tree,
+    )
 
 
 class _ReplayEngine(Protocol):

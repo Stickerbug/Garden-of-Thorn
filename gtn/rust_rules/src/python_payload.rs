@@ -19,10 +19,15 @@ pub(crate) fn packet_has_binary(data: &Bound<'_, PyAny>) -> Option<bool> {
 
 #[pyfunction]
 pub(crate) fn copy_replay_json_tree<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
-    copy_json_tree(data, 48).ok().flatten()
+    copy_json_tree::<false>(data, 48).ok().flatten()
 }
 
-fn copy_json_tree<'py>(
+#[pyfunction]
+pub(crate) fn copy_replay_json_snapshot<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
+    copy_json_tree::<true>(data, 48).ok().flatten()
+}
+
+fn copy_json_tree<'py, const INT_KEYS: bool>(
     data: &Bound<'py, PyAny>,
     depth: usize,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
@@ -36,11 +41,14 @@ fn copy_json_tree<'py>(
             .iter()
             .any(|(key, _)| !key.is_exact_instance_of::<PyString>())
         {
+            if INT_KEYS {
+                return copy_json_dict_with_int_keys(dict, depth - 1);
+            }
             return Ok(None);
         }
         let copied = dict.copy()?;
         for (key, value) in copied.iter() {
-            let Some(child) = copy_json_tree(&value, depth - 1)? else {
+            let Some(child) = copy_json_tree::<INT_KEYS>(&value, depth - 1)? else {
                 return Ok(None);
             };
             if !child.is(&value) {
@@ -56,7 +64,7 @@ fn copy_json_tree<'py>(
             .into_any()
             .downcast_into::<PyList>()?;
         for (index, value) in copied.iter().enumerate() {
-            let Some(child) = copy_json_tree(&value, depth - 1)? else {
+            let Some(child) = copy_json_tree::<INT_KEYS>(&value, depth - 1)? else {
                 return Ok(None);
             };
             if !child.is(&value) {
@@ -74,6 +82,28 @@ fn copy_json_tree<'py>(
         || (data.is_exact_instance_of::<PyFloat>()
             && data.extract::<f64>().is_ok_and(f64::is_finite));
     Ok(scalar.then(|| data.clone()))
+}
+
+fn copy_json_dict_with_int_keys<'py>(
+    dict: &Bound<'py, PyDict>,
+    child_depth: usize,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let copied = PyDict::new(dict.py());
+    for (key, value) in dict.iter() {
+        let key = if key.is_exact_instance_of::<PyString>() {
+            key
+        } else if key.is_exact_instance_of::<PyInt>() && key.extract::<i64>().is_ok() {
+            key.str()?.into_any()
+        } else {
+            return Ok(None);
+        };
+        let Some(child) = copy_json_tree::<true>(&value, child_depth)? else {
+            return Ok(None);
+        };
+        // JSON takes the last value for duplicate keys, at the first key's position.
+        copied.set_item(key, child)?;
+    }
+    Ok(Some(copied.into_any()))
 }
 
 // Call with a live object while holding the GIL. No child escapes the scan.
