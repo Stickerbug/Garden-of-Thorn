@@ -49,6 +49,16 @@ RETIRED_CONTENT_PATCH_TOOLS = frozenset({
     'tools/patch_spec_conformance.py',
     'tools/patch_text_redundancy.py',
     'tools/patch_yinyang_skin_fit.py',
+    'tools/refactor_card_atoms.py',
+    'tools/refactor_rules/README.md',
+    'tools/refactor_rules/round1_bio_sewers.py',
+    'tools/refactor_rules/round1_desert_garden.py',
+    'tools/refactor_rules/round1_jungle_jurassic.py',
+    'tools/refactor_rules/round1_ocean.py',
+    'tools/refactor_rules/round1_void_dlc.py',
+    'tools/refactor_rules/round1_void_main.py',
+    'tools/refactor_rules/round2_capabilities.py',
+    'tools/refactor_rules/round2_capabilities_b.py',
 })
 RETIRED_VOID_TOOLS = frozenset('.codex-tmp/' + name for name in (
     'check_void_actions.py', 'list_void_actions.py', 'prune_void_actions.py', 'show_action_branch.py',
