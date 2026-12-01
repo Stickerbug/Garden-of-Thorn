@@ -1,3 +1,4 @@
+import copy
 import json
 import unittest
 import zipfile
@@ -7,6 +8,8 @@ from pathlib import Path
 from cards import CARD_DEFS, CardInstance, normalize_card_flag
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
+from gtn.application.room import create_live_room_engine
+from gtn.rules.game_engine_state import read_initial_deck_snapshot
 from mod_loader import ModCard, load_mod
 
 
@@ -469,6 +472,41 @@ class GardenNewCardsTests(unittest.TestCase):
         self.assertEqual(reveal.get("target_player_id"), 1)
         self.assertEqual(len(reveal.get("cards", [])), 2)
         self.assertIsNone(other_state.get("garden_initial_deck_reveal"))
+
+    def test_live_room_compacts_decks_and_keeps_antennae_reveal_private(self):
+        for mode in ('1v1', '2v2'):
+            with self.subTest(mode=mode):
+                engine = create_live_room_engine(mode)
+                engine.phase = 'draft'
+                engine.draft_picks = [['Basic', 'Bone', 'Rose'] * 5 for _ in engine.players]
+                self.assertTrue(engine.start_game(skip_pregame_validation=True, mulligan=False))
+                self.assertTrue(all(type(snapshot) is bytes for snapshot in engine._garden_initial_decks))
+
+                actor = engine.current_player
+                target = 1 - actor if mode == '1v1' else engine.get_enemies(actor)[0]
+                original = engine._garden_initial_decks[target]
+                self.assertIs(copy.deepcopy(engine)._garden_initial_decks[target], original)
+
+                engine.players[actor].magic = 5
+                antennae = CardInstance('MagicAntennae')
+                engine.players[actor].hand.append(antennae)
+                choice = self.target_choice(target)
+                if mode == '2v2':
+                    result = engine.play_card(actor, antennae.instance_id, target, choice)
+                else:
+                    result = engine.play_card(actor, antennae.instance_id, choice)
+                self.assertTrue(result.get('success'), result)
+                if (engine.pending_response or {}).get('forced_wait'):
+                    self.assertTrue(engine.resolve_forced_response().get('success'))
+
+                reveal = engine.get_public_state(actor)['garden_initial_deck_reveal']
+                self.assertEqual(reveal['cards'], read_initial_deck_snapshot(original))
+                for viewer in range(len(engine.players)):
+                    if viewer != actor:
+                        self.assertIsNone(engine.get_public_state(viewer)['garden_initial_deck_reveal'])
+                reveal['cards'].clear()
+                self.assertEqual(engine.get_public_state(actor)['garden_initial_deck_reveal']['cards'],
+                                 read_initial_deck_snapshot(original))
 
     def test_frontend_has_garden_support(self):
         game_js = (ROOT / "static" / "js" / "game.js").read_text(encoding="utf-8")

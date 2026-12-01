@@ -6,6 +6,7 @@ from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.card_play import commit_card_play, request_card_play_input
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.equipment_triggers import activate_equipment_trigger
+from gtn.rules.game_engine_state import InitialDeckSnapshot
 from gtn.rules.team_projection import project_team_state, public_ally_request
 from gtn.rules.match_opening import (
     begin_match_setup, deal_opening_hands, enter_mulligan_or_start,
@@ -111,7 +112,7 @@ class GameEngine2v2(GameEngine):
         self._yggdrasil_check: bool = True
         self._antennae_reveal: List[Optional[list]] = [None] * 4
         self._antennae_reveal_targets: List[Optional[int]] = [None] * 4
-        self._garden_initial_decks: List[List[dict]] = [[], [], [], []]
+        self._garden_initial_decks: List[InitialDeckSnapshot] = [[], [], [], []]
         self._garden_initial_deck_reveal: List[Optional[dict]] = [None, None, None, None]
         self._garden_initial_deck_reveal_serial: int = 0
         self.opening_event_options: List[List[dict]] = [[], [], [], []]

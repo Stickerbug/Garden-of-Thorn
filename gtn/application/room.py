@@ -23,6 +23,8 @@ def create_live_room_engine(mode: str) -> GameEngine:
         raise ValueError('不支持此对局模式')
     # Solo and AI engines settle immediately. Live rooms preserve response timing.
     engine.response_pacing = True
+    # Response previews may share encoded startup decks across isolated copies.
+    engine.compact_initial_decks_on_write = True
     return engine
 
 

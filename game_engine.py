@@ -303,6 +303,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         12: '#A34F5E',
     }
     MAGIC_CARD_POOL = ['MagicBone', 'MagicStinger', 'MagicSewage', 'MagicNazar', 'MagicBubble']
+    compact_initial_decks_on_write = False
+
     DEEPCOPY_SHARED_ATTRS = (
         'v2_loadout',
         'v2_ui_components',
@@ -1333,22 +1335,15 @@ class GameEngine(reality_events.RealityEngineMixin):
                 'magic': int(getattr(ps, 'magic', 0) or 0),
             }
             self._ensure_garden_initial_deck_storage()
-            cards = (
-                list(getattr(ps, 'hand', []) or [])
-                + list(getattr(ps, 'deck', []) or [])
-                + list(getattr(ps, 'discard', []) or [])
-                + list(getattr(ps, 'exile', []) or [])
-                + [
-                    eq.card_instance
-                    for eq in list(getattr(ps, 'equipment', []) or [])
-                    if getattr(eq, 'card_instance', None) is not None
-                ]
-            )
-            self._garden_initial_decks[player_id] = [
-                copy.deepcopy(card.to_dict())
-                for card in cards
-                if getattr(card, 'def_id', ERROR_CARD_ID) != ERROR_CARD_ID
-            ]
+            self._store_initial_deck_snapshot(player_id, self._garden_snapshot_current_cards(player_id))
+
+    def _store_initial_deck_snapshot(self, player_id: int, cards: list[dict]) -> None:
+        snapshot = (
+            compact_initial_deck_snapshot(cards)
+            if self.compact_initial_decks_on_write
+            else cards
+        )
+        self._garden_initial_decks[player_id] = snapshot
 
     def _ensure_garden_initial_deck_storage(self):
         player_count = len(self.players)
@@ -21463,7 +21458,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             cards = read_initial_deck_snapshot(self._garden_initial_decks[target_id])
             if not cards:
                 cards = self._garden_snapshot_current_cards(target_id)
-                self._garden_initial_decks[target_id] = copy.deepcopy(cards)
+                self._store_initial_deck_snapshot(target_id, copy.deepcopy(cards))
             label = '初始牌组'
         else:
             cards = self._garden_snapshot_current_cards(target_id, zones=(source,))
