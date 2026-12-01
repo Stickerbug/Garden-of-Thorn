@@ -82,6 +82,23 @@ class SocialUnreadTests(unittest.TestCase):
         self.assertEqual(counts['dm_unread_count'], 1)
 
         thread_id = sent['thread_id']
+        backdated = '2000-01-01T00:00:00Z'
+        with db.get_db_connection() as conn:
+            conn.executemany(
+                'INSERT INTO dm_messages (thread_id, sender_user_id, recipient_user_id, message, created_at, hidden) '
+                'VALUES (?, ?, ?, ?, ?, ?)',
+                [
+                    (thread_id, self.bob['id'], self.alice['id'], 'Latest visible ID', backdated, 0),
+                    (thread_id, self.alice['id'], self.bob['id'], 'Hidden tail', db.utc_now(), 1),
+                ],
+            )
+            conn.commit()
+        listing, error = db.list_dm_threads(self.bob['id'])
+        self.assertIsNone(error)
+        preview, = listing['threads']
+        self.assertEqual(preview['last_message'], 'Latest visible ID')
+        self.assertEqual(preview['last_message_at'], backdated)
+        self.assertEqual(preview['unread_count'], 1)
         _, error = db.get_dm_messages(self.bob['id'], thread_id, mark_read=True)
         self.assertIsNone(error)
         self.assertEqual(self.unread(self.bob)['dm_unread_count'], 0)

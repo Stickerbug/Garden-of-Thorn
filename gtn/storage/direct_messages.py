@@ -226,21 +226,18 @@ def list_dm_threads(
         rows = conn.execute(
             '''
             SELECT t.*,
-                   (
-                       SELECT message FROM dm_messages m
-                       WHERE m.thread_id = t.id AND m.hidden = 0
-                       ORDER BY m.id DESC LIMIT 1
-                   ) AS last_message,
-                   (
-                       SELECT created_at FROM dm_messages m
-                       WHERE m.thread_id = t.id AND m.hidden = 0
-                       ORDER BY m.id DESC LIMIT 1
-                   ) AS last_message_at,
+                   latest.message AS last_message,
+                   latest.created_at AS last_message_at,
                    (
                        SELECT COUNT(*) FROM dm_messages m
                        WHERE m.thread_id = t.id AND m.recipient_user_id = ? AND m.read_at IS NULL AND m.hidden = 0
                    ) AS unread_count
             FROM dm_threads t
+            LEFT JOIN dm_messages latest ON latest.id = (
+                SELECT MAX(m.id)
+                FROM dm_messages m
+                WHERE m.thread_id = t.id AND m.hidden = 0
+            )
             WHERE t.user_low_id = ? OR t.user_high_id = ?
             ORDER BY COALESCE(last_message_at, t.updated_at) DESC, t.id DESC
             LIMIT ?
