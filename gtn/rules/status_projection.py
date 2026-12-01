@@ -91,12 +91,13 @@ def status_alias_declaration(engine, key: Any) -> Optional[dict]:
     if not text:
         return None
     for declaration in status_alias_declarations(engine):
-        names = [
-            str(declaration.get("role") or "").strip(),
-            str(declaration.get("canonical") or "").strip(),
-        ]
-        names.extend(str(item).strip() for item in (declaration.get("aliases") or []))
-        if text in {name.lower() for name in names if name}:
+        role = str(declaration.get("role") or "").strip().lower()
+        canonical = str(declaration.get("canonical") or "").strip().lower()
+        matched = text == role or text == canonical
+        for alias in declaration.get("aliases") or ():
+            if text == str(alias).strip().lower():
+                matched = True
+        if matched:
             return declaration
     return None
 
