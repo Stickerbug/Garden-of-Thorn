@@ -15,6 +15,190 @@ if TYPE_CHECKING:
     from game_engine import GameEngine
 
 
+OPENING_EVENTS = {
+    1: {'id': 1, 'name': '生命强化', 'desc': '最大生命值+20', 'position': 1},
+    2: {'id': 2, 'name': '魔力转化', 'desc': '将最多3张牌转化为[[card:ManaOrb|flag=sprout|flag=symbiosis]]', 'position': 2},
+    3: {'id': 3, 'name': '光之洗礼', 'desc': '将最多5张攻击牌转化为[[card:Light|flag=sprout|flag=symbiosis]]', 'position': 2},
+    8: {'id': 8, 'name': '绝境求生', 'desc': '最大生命值-20，将一张牌变化为世界树之叶', 'position': 2},
+    4: {'id': 4, 'name': '烈焰预兆', 'desc': '开局对随机1名敌方玩家施加3层灼烧', 'position': 3},
+    5: {'id': 5, 'name': '命运抽签', 'desc': '少抽1张牌，然后从总抽牌库选择1张牌洗入牌库', 'position': 3},
+    6: {
+        'id': 6,
+        'name': '能量涌动',
+        'desc': '回合开始回复[[icon:E]]时，每剩余2[[icon:E]]（回复前），本回合额外回复1[[icon:E]]',
+        'position': 3,
+    },
+    7: {'id': 7, 'name': '先手压制', 'desc': '尽可能获得先手（多人同选时随机一人），第一回合多4E，起手多1张牌', 'position': 3},
+    # 9 多重瓣 已移除可选（2026-10-18 设计调整）；结算逻辑保留供历史回放。
+    10: {'id': 10, 'name': '魔力加速', 'desc': '每回合打出的第奇数张不消耗[[icon:M]]的牌，回复1[[icon:M]]', 'position': 1},
+    11: {'id': 11, 'name': '花序编排', 'desc': '调整自己抽牌堆的顺序；本局始终可见抽牌堆顺序', 'position': 2},
+    12: {'id': 12, 'name': '众生平等', 'desc': '自己回合结束时，对自己造成5[[icon:D]]，并对每名其他可选中玩家造成8[[icon:D]]', 'position': 3},
+}
+OPENING_EVENT_ORDER = {
+    1: 10, 2: 20, 3: 30, 8: 40,
+    9: 45, 10: 48, 12: 49, 4: 50, 5: 60, 11: 65, 6: 70, 7: 80,
+}
+# 已移除可选的历史配装：名称保留供统计/回放显示
+LEGACY_OPENING_EVENTS = {
+    9: {'id': 9, 'name': '多重瓣', 'desc': '多子瓣牌子瓣+1，将3张[[card:Dust|flag=exile]]随机洗入抽牌堆'},
+}
+OPENING_EVENT_COLORS = {
+    1: '#3FA66B',
+    2: '#5B5FC7',
+    3: '#D7B84F',
+    4: '#D96B3A',
+    5: '#8B6FD8',
+    6: '#3A8F68',
+    7: '#C45151',
+    8: '#5A8FCF',
+    9: '#B86AA2',
+    10: '#4E8FCF',
+    11: '#6F8F5B',
+    12: '#A34F5E',
+}
+
+
+def _opening_event_weight(value: object) -> float:
+    try:
+        return max(0.0, float(value))
+    except Exception:
+        return 1.0
+
+
+def v2_opening_event_payload(resource: dict, *, for_draw: bool = False) -> dict | None:
+    """Build metadata for the public catalog or the weighted in-match draw."""
+    if not isinstance(resource, dict):
+        return None
+    event_id = str(resource.get('id') or '').strip()
+    if not event_id:
+        return None
+    name_cn = str(resource.get('name_cn') or resource.get('name') or event_id)
+    name_en = str(resource.get('name_en') or resource.get('name') or name_cn)
+    desc_cn = str(
+        resource.get('description_cn') or resource.get('description') or resource.get('desc_cn') or resource.get('desc') or ''
+    )
+    desc_en = str(resource.get('description_en') or resource.get('desc_en') or desc_cn)
+    default_names = {'zh': name_cn, 'en': name_en}
+    default_descriptions = {'zh': desc_cn, 'en': desc_en}
+    names = resource.get('name_i18n')
+    descriptions = resource.get('description_i18n')
+    weight = resource.get('weight', 1)
+    try:
+        position = int(resource.get('position', 2))
+    except Exception:
+        position = 2
+    if for_draw:
+        weight = _opening_event_weight(weight)
+        names = dict(names or default_names)
+        descriptions = dict(descriptions or default_descriptions)
+    else:
+        names = names if isinstance(names, dict) else default_names
+        descriptions = descriptions if isinstance(descriptions, dict) else default_descriptions
+    return {
+        'id': event_id,
+        'name': name_cn,
+        'name_cn': name_cn,
+        'name_en': name_en,
+        'name_i18n': names,
+        'desc': desc_cn,
+        'description': desc_cn,
+        'desc_cn': desc_cn,
+        'desc_en': desc_en,
+        'desc_i18n': descriptions,
+        'position': position,
+        'weight': weight,
+        'v2': True,
+    }
+
+
+def _opening_event_catalog(engine: GameEngine) -> list[dict]:
+    events = [dict(event) for event in engine.OPENING_EVENTS.values()]
+    for resource in (getattr(engine, 'v2_opening_event_defs', {}) or {}).values():
+        option = v2_opening_event_payload(resource, for_draw=True)
+        if option:
+            events.append(option)
+    return events
+
+
+def _choose_opening_event(events: list[dict]) -> dict | None:
+    events = [event for event in events if event]
+    if not events:
+        return None
+    weights = [_opening_event_weight(event.get('weight', 1)) for event in events]
+    if any(weight > 0 for weight in weights):
+        return random.choices(events, weights=weights, k=1)[0]
+    return random.choice(events)
+
+
+def _pick_opening_event_options(engine: GameEngine, available: list[dict]) -> list[dict]:
+    def sort_key(event: dict) -> tuple[int, str]:
+        event_id = event.get('id')
+        try:
+            order = engine.OPENING_EVENT_ORDER.get(int(event_id), 500)
+        except Exception:
+            order = 500
+        return order, str(event_id)
+
+    options = []
+    for _ in range(min(3, len(available))):
+        picked = _choose_opening_event(available)
+        if not picked:
+            break
+        options.append(picked)
+        picked_id = str(picked.get('id'))
+        available = [event for event in available if str(event.get('id')) != picked_id]
+    options.sort(key=sort_key)
+    for event in options:
+        try:
+            event['color'] = engine.OPENING_EVENT_COLORS.get(int(event.get('id')), '#6B7280')
+        except Exception:
+            event['color'] = '#6B7280'
+    return options
+
+
+def _set_opening_event_options(engine: GameEngine, player_id: int, options: list[dict]) -> None:
+    engine.opening_event_options[player_id] = options
+    engine.opening_event_magic_options[player_id] = [[] for _ in options]
+
+
+def generate_opening_events(engine: GameEngine) -> None:
+    pool = _opening_event_catalog(engine)
+    for player_id in range(len(engine.players)):
+        _set_opening_event_options(engine, player_id, _pick_opening_event_options(engine, pool))
+
+
+def _can_choose_opening_event(engine: GameEngine, player_id: int) -> bool:
+    return (
+        0 <= player_id < len(engine.players)
+        and engine.phase in ('event_select', 'event_reveal')
+        and engine.opening_event_picks[player_id] is None
+    )
+
+
+def select_opening_event(engine: GameEngine, player_id: int, event_id: int | str) -> bool:
+    if not _can_choose_opening_event(engine, player_id):
+        return False
+    for option in engine.opening_event_options[player_id]:
+        if option and str(option.get('id')) == str(event_id):
+            engine.opening_event_picks[player_id] = option.get('id')
+            return True
+    return False
+
+
+def reroll_opening_event(engine: GameEngine, player_id: int) -> bool:
+    if not _can_choose_opening_event(engine, player_id) or engine.draft_rerolls[player_id] <= 0:
+        return False
+    old_ids = {str(event.get('id')) for event in engine.opening_event_options[player_id] if event}
+    # Use the final roll if the available pool cannot offer a different set.
+    for _ in range(20):
+        options = _pick_opening_event_options(engine, _opening_event_catalog(engine))
+        if {str(event.get('id')) for event in options if event} != old_ids:
+            break
+    _set_opening_event_options(engine, player_id, options)
+    engine.draft_rerolls[player_id] -= 1
+    return True
+
+
 def begin_match_setup(engine: GameEngine, *, skip_pregame_validation: bool, mulligan: bool) -> bool:
     engine.mulligan_enabled = bool(mulligan)
     if engine._game_start_applied:

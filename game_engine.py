@@ -87,10 +87,7 @@ from gtn.rules.queued_auto_play import (
     _bio_queue_auto_play as _enqueue_follow_up_play,
     queue_copy_play as _queue_copy_play,
 )
-from gtn.rules.match_opening import (
-    apply_duel_starting_health, begin_match_setup, deal_opening_hands, enter_mulligan_or_start, initialize_match_players,
-    roll_opening_pressure_player, start_opening_turn,
-)
+from gtn.rules import match_opening
 from gtn.rules.direct_damage import deal_direct_damage
 from gtn.rules.effect_targets import (
     CHOSEN_EVENT_TARGET, event_target_references,
@@ -264,47 +261,10 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 2s 内到达的响应由 app 层压到整 2s 再结算（2s 内完成也 2s 时结束）。
     FORCED_RESPONSE_WINDOW_SECONDS = 5.0
     FORCED_WAIT_SECONDS = 2.0
-    OPENING_EVENTS = {
-        1: {'id': 1, 'name': '生命强化', 'desc': '最大生命值+20', 'position': 1},
-        2: {'id': 2, 'name': '魔力转化', 'desc': '将最多3张牌转化为[[card:ManaOrb|flag=sprout|flag=symbiosis]]', 'position': 2},
-        3: {'id': 3, 'name': '光之洗礼', 'desc': '将最多5张攻击牌转化为[[card:Light|flag=sprout|flag=symbiosis]]', 'position': 2},
-        8: {'id': 8, 'name': '绝境求生', 'desc': '最大生命值-20，将一张牌变化为世界树之叶', 'position': 2},
-        4: {'id': 4, 'name': '烈焰预兆', 'desc': '开局对随机1名敌方玩家施加3层灼烧', 'position': 3},
-        5: {'id': 5, 'name': '命运抽签', 'desc': '少抽1张牌，然后从总抽牌库选择1张牌洗入牌库', 'position': 3},
-        6: {
-            'id': 6,
-            'name': '能量涌动',
-            'desc': '回合开始回复[[icon:E]]时，每剩余2[[icon:E]]（回复前），本回合额外回复1[[icon:E]]',
-            'position': 3,
-        },
-        7: {'id': 7, 'name': '先手压制', 'desc': '尽可能获得先手（多人同选时随机一人），第一回合多4E，起手多1张牌', 'position': 3},
-        # 9 多重瓣 已移除可选（2026-10-18 设计调整）；结算逻辑保留供历史回放。
-        10: {'id': 10, 'name': '魔力加速', 'desc': '每回合打出的第奇数张不消耗[[icon:M]]的牌，回复1[[icon:M]]', 'position': 1},
-        11: {'id': 11, 'name': '花序编排', 'desc': '调整自己抽牌堆的顺序；本局始终可见抽牌堆顺序', 'position': 2},
-        12: {'id': 12, 'name': '众生平等', 'desc': '自己回合结束时，对自己造成5[[icon:D]]，并对每名其他可选中玩家造成8[[icon:D]]', 'position': 3},
-    }
-    OPENING_EVENT_ORDER = {
-        1: 10, 2: 20, 3: 30, 8: 40,
-        9: 45, 10: 48, 12: 49, 4: 50, 5: 60, 11: 65, 6: 70, 7: 80,
-    }
-    # 已移除可选的历史配装：名称保留供统计/回放显示
-    LEGACY_OPENING_EVENTS = {
-        9: {'id': 9, 'name': '多重瓣', 'desc': '多子瓣牌子瓣+1，将3张[[card:Dust|flag=exile]]随机洗入抽牌堆'},
-    }
-    OPENING_EVENT_COLORS = {
-        1: '#3FA66B',
-        2: '#5B5FC7',
-        3: '#D7B84F',
-        4: '#D96B3A',
-        5: '#8B6FD8',
-        6: '#3A8F68',
-        7: '#C45151',
-        8: '#5A8FCF',
-        9: '#B86AA2',
-        10: '#4E8FCF',
-        11: '#6F8F5B',
-        12: '#A34F5E',
-    }
+    OPENING_EVENTS = match_opening.OPENING_EVENTS
+    OPENING_EVENT_ORDER = match_opening.OPENING_EVENT_ORDER
+    LEGACY_OPENING_EVENTS = match_opening.LEGACY_OPENING_EVENTS
+    OPENING_EVENT_COLORS = match_opening.OPENING_EVENT_COLORS
     MAGIC_CARD_POOL = ['MagicBone', 'MagicStinger', 'MagicSewage', 'MagicNazar', 'MagicBubble']
     compact_initial_decks_on_write = False
 
@@ -3657,7 +3617,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self.draft_rerolls = [DRAFT_REROLLS] * seats
         self.player_ready = [False] * seats
         self.player_draft_started = [False] * seats
-        self._generate_opening_events()
+        match_opening.generate_opening_events(self)
 
     def start_draft_for_player(self, player_id: int):
         """Start this seat's draft once all opening events have been chosen."""
@@ -3787,97 +3747,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             forbidden_def_ids=self._draft_unique_def_ids_for_player(player_id),
         )
 
-    def _v2_opening_event_option(self, resource: dict) -> Optional[dict]:
-        if not isinstance(resource, dict):
-            return None
-        event_id = str(resource.get('id') or '').strip()
-        if not event_id:
-            return None
-        name_cn = str(resource.get('name_cn') or resource.get('name') or event_id)
-        name_en = str(resource.get('name_en') or resource.get('name') or name_cn)
-        desc_cn = str(resource.get('description_cn') or resource.get('description') or resource.get('desc_cn') or resource.get('desc') or '')
-        desc_en = str(resource.get('description_en') or resource.get('desc_en') or desc_cn)
-        try:
-            position = int(resource.get('position', 2))
-        except Exception:
-            position = 2
-        try:
-            weight = max(0.0, float(resource.get('weight', 1)))
-        except Exception:
-            weight = 1.0
-        return {
-            'id': event_id,
-            'name': name_cn,
-            'name_cn': name_cn,
-            'name_en': name_en,
-            'name_i18n': dict(resource.get('name_i18n') or {'zh': name_cn, 'en': name_en}),
-            'desc': desc_cn,
-            'description': desc_cn,
-            'desc_cn': desc_cn,
-            'desc_en': desc_en,
-            'desc_i18n': dict(resource.get('description_i18n') or {'zh': desc_cn, 'en': desc_en}),
-            'position': position,
-            'weight': weight,
-            'v2': True,
-        }
-
-    def _all_opening_events(self) -> List[dict]:
-        events = [dict(e) for e in self.OPENING_EVENTS.values()]
-        for resource in (getattr(self, 'v2_opening_event_defs', {}) or {}).values():
-            option = self._v2_opening_event_option(resource)
-            if option:
-                events.append(option)
-        return events
-
-    def _opening_event_sort_key(self, event: dict):
-        event_id = event.get('id') if isinstance(event, dict) else ''
-        try:
-            order_key = self.OPENING_EVENT_ORDER.get(int(event_id), 500)
-        except Exception:
-            order_key = 500
-        return (order_key, str(event_id))
-
-    def _event_color(self, event_id) -> str:
-        try:
-            return self.OPENING_EVENT_COLORS.get(int(event_id), '#6B7280')
-        except Exception:
-            return '#6B7280'
-
-    def _choose_opening_event(self, events: List[dict]):
-        events = [event for event in events if event]
-        if not events:
-            return None
-        weights = []
-        for event in events:
-            try:
-                weights.append(max(0.0, float(event.get('weight', 1))))
-            except Exception:
-                weights.append(1.0)
-        if any(weight > 0 for weight in weights):
-            return random.choices(events, weights=weights, k=1)[0]
-        return random.choice(events)
-
-    def _generate_opening_events(self):
-        pool = self._all_opening_events()
-        for player_id in range(len(self.players)):
-            options = self._pick_opening_event_options(list(pool))
-            self.opening_event_options[player_id] = options
-            self.opening_event_magic_options[player_id] = [[] for _ in options]
-
-    def _pick_opening_event_options(self, available: List[dict]) -> List[dict]:
-        options = []
-        for _ in range(min(3, len(available))):
-            picked = self._choose_opening_event(available)
-            if not picked:
-                break
-            options.append(picked)
-            picked_id = str(picked.get('id'))
-            available = [ev for ev in available if str(ev.get('id')) != picked_id]
-        options.sort(key=self._opening_event_sort_key)
-        for ev in options:
-            ev['color'] = self._event_color(ev.get('id'))
-        return options
-
     def _card_allowed(self, def_id: str) -> bool:
         return self.allowed_card_ids is None or def_id in self.allowed_card_ids
 
@@ -3885,55 +3754,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         available_ids = getattr(self, 'available_builtin_setup_card_ids', self.BUILTIN_SETUP_CARD_IDS)
         return def_id in CARD_DEFS and def_id in available_ids
 
-    def _opening_event_ids_equal(self, left, right) -> bool:
-        return str(left) == str(right)
-
-    def select_opening_event(self, player_id: int, event_id: int) -> bool:
-        if player_id < 0 or player_id >= len(self.players):
-            return False
-        if self.phase not in ('event_select', 'event_reveal'):
-            return False
-        if self.opening_event_picks[player_id] is not None:
-            return False
-        for event in self.opening_event_options[player_id]:
-            if event and self._opening_event_ids_equal(event.get('id'), event_id):
-                self.opening_event_picks[player_id] = event.get('id')
-                return True
-        return False
+    def select_opening_event(self, player_id: int, event_id: int | str) -> bool:
+        return match_opening.select_opening_event(self, player_id, event_id)
 
     def reroll_opening_event(self, player_id: int) -> bool:
-        """Reroll opening event options, guaranteeing at least 1 different option.
-        Uses draft_rerolls (shared with draft phase)."""
-        if player_id < 0 or player_id >= len(self.players):
-            return False
-        if self.phase not in ('event_select', 'event_reveal'):
-            return False
-        if self.opening_event_picks[player_id] is not None:
-            return False
-        if self.draft_rerolls[player_id] <= 0:
-            return False
-        old_ids = set()
-        for event in self.opening_event_options[player_id]:
-            if event:
-                old_ids.add(str(event.get('id')))
-        # Generate new options, retrying until at least 1 is different
-        max_attempts = 20
-        for _ in range(max_attempts):
-            new_options = self._pick_opening_event_options(self._all_opening_events())
-            new_ids = set()
-            for event in new_options:
-                if event:
-                    new_ids.add(str(event.get('id')))
-            if new_ids != old_ids:
-                self.opening_event_options[player_id] = new_options
-                self.opening_event_magic_options[player_id] = [[] for _ in new_options]
-                self.draft_rerolls[player_id] -= 1
-                return True
-        # Fallback: just regenerate even if all same (shouldn't happen with enough events)
-        self.opening_event_options[player_id] = new_options
-        self.opening_event_magic_options[player_id] = [[] for _ in new_options]
-        self.draft_rerolls[player_id] -= 1
-        return True
+        return match_opening.reroll_opening_event(self, player_id)
 
     def both_events_selected(self) -> bool:
         return all(pick is not None for pick in self.opening_event_picks)
@@ -4072,7 +3897,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self, *, skip_pregame_validation: bool = False, mulligan: bool = True,
         training_decks: Optional[Tuple[List[CardInstance], List[CardInstance]]] = None,
     ):
-        if not begin_match_setup(self, skip_pregame_validation=skip_pregame_validation, mulligan=mulligan):
+        if not match_opening.begin_match_setup(self, skip_pregame_validation=skip_pregame_validation, mulligan=mulligan):
             return False
         if training_decks is not None:
             # Training uses the player's ordered decks and skips opening choices.
@@ -4080,14 +3905,14 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.opening_event_sub_choices = [None, None]
             self.first_player = 0
         else:
-            pressure_player = roll_opening_pressure_player(self)
+            pressure_player = match_opening.roll_opening_pressure_player(self)
             self.first_player = pressure_player if pressure_player is not None else random.randint(0, 1)
         self.current_player = self.first_player
-        initialize_match_players(self, training_decks=training_decks, apply_duel_deck_rules=True)
-        apply_duel_starting_health(self)
-        deal_opening_hands(self, apply_opening_events=training_decks is None)
+        match_opening.initialize_match_players(self, training_decks=training_decks, apply_duel_deck_rules=True)
+        match_opening.apply_duel_starting_health(self)
+        match_opening.deal_opening_hands(self, apply_opening_events=training_decks is None)
         self.reality_game_start_setup()
-        return enter_mulligan_or_start(self)
+        return match_opening.enter_mulligan_or_start(self)
 
     def _finish_game_start(self) -> bool:
         self._save_all_match_start_snapshots()
@@ -4095,7 +3920,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self.log_msg(f"游戏开始！{self.pn(self.first_player)}先手。")
         self.log_msg(f"=== 第{self.round_num}回合 ===")
         self._apply_late_round_fire_pressure()
-        start_opening_turn(self)
+        match_opening.start_opening_turn(self)
         return True
 
     def submit_mulligan(self, player_id: int, instance_ids=None) -> dict:

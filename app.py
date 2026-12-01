@@ -147,6 +147,7 @@ from gtn.application.ai_training_capture import (
     room_capture_summary,
 )
 from game_engine import GameEngine, qualifies_backwater_achievement
+from gtn.rules.match_opening import v2_opening_event_payload
 from game_engine_2v2 import GameEngine2v2
 from gtn.application import solo_history
 from gtn.application import match_eligibility as _match_eligibility
@@ -2959,39 +2960,6 @@ def v2_registry_payload(v2_loadout):
         'custom_tags': list((registries.get('tags') or {}).values()),
         'custom_statuses': list((registries.get('statuses') or {}).values()),
         'custom_opening_events': list((registries.get('opening_events') or {}).values()),
-    }
-
-
-def v2_opening_event_payload(resource):
-    if not isinstance(resource, dict):
-        return None
-    event_id = str(resource.get('id') or '').strip()
-    if not event_id:
-        return None
-    name_cn = str(resource.get('name_cn') or resource.get('name') or event_id)
-    name_en = str(resource.get('name_en') or resource.get('name') or name_cn)
-    desc_cn = str(resource.get('description_cn') or resource.get('description') or resource.get('desc_cn') or resource.get('desc') or '')
-    desc_en = str(resource.get('description_en') or resource.get('desc_en') or desc_cn)
-    name_i18n = resource.get('name_i18n') if isinstance(resource.get('name_i18n'), dict) else {'zh': name_cn, 'en': name_en}
-    desc_i18n = resource.get('description_i18n') if isinstance(resource.get('description_i18n'), dict) else {'zh': desc_cn, 'en': desc_en}
-    try:
-        position = int(resource.get('position', 2))
-    except Exception:
-        position = 2
-    return {
-        'id': event_id,
-        'name': name_cn,
-        'name_cn': name_cn,
-        'name_en': name_en,
-        'name_i18n': name_i18n,
-        'desc': desc_cn,
-        'description': desc_cn,
-        'desc_cn': desc_cn,
-        'desc_en': desc_en,
-        'desc_i18n': desc_i18n,
-        'position': position,
-        'weight': resource.get('weight', 1),
-        'v2': True,
     }
 
 
