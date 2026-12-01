@@ -6,7 +6,7 @@ anything. Existing host policy and invocation seams are supplied as callables.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, MutableMapping, Set
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
@@ -149,6 +149,13 @@ def _v2_card_type(value):
 def _v2_card_name_from_id(card_id):
     path = str(card_id or '').split(':')[-1]
     return ' '.join(part.capitalize() for part in path.replace('/', '_').split('_') if part) or str(card_id or 'Card')
+
+
+def _registered_card_ids(mod: Mod | V2Mod, card_defs: Mapping[str, CardDef]) -> Iterator[str]:
+    for card in mod.cards:
+        card_id = card.id
+        if card_id in card_defs:
+            yield card_id
 
 
 def has_mod_loadout_payload(data):
@@ -318,16 +325,17 @@ class ModLoadoutRuntime:
 
     def runtime_disabled_mod_card_ids(self, mod_filenames):
         disabled = set(mod_filenames or [])
-        result = set()
         if not disabled:
-            return result
+            return set()
+        card_defs = self._ports.card_defs()
+        shared_ids = self._ports.shared_card_ids()
+        result = set()
         for mod in self._ports.load_all_mods():
-            if mod.filename not in disabled:
-                continue
-            result.update(
-                card.id for card in mod.cards
-                if card.id in self._ports.card_defs() and card.id not in self._ports.shared_card_ids()
-            )
+            if mod.filename in disabled:
+                result.update(
+                    card_id for card_id in _registered_card_ids(mod, card_defs)
+                    if card_id not in shared_ids
+                )
         return result
 
     def apply_runtime_content_filter(self, card_ids, mode=None):
@@ -343,8 +351,9 @@ class ModLoadoutRuntime:
         if mode not in ('1v1', '2v2'):
             return ''
         counts = {card_type: 0 for card_type in self._ports.required_card_types()}
+        card_defs = self._ports.card_defs()
         for card_id in set(card_ids or []):
-            card_def = self._ports.card_defs().get(card_id)
+            card_def = card_defs.get(card_id)
             if not card_def or card_def.card_type not in counts:
                 continue
             counts[card_def.card_type] += max(0, int(getattr(card_def, 'count', 0) or 0))
@@ -394,17 +403,26 @@ class ModLoadoutRuntime:
         allowed = {self._ports.error_card_id()}
         if self._ports.vanilla_mod_filename() not in disabled:
             allowed.update(self._ports.builtin_setup_card_ids())
+        card_defs = self._ports.card_defs()
         for mod in self._ports.load_all_mods():
-            if mod.errors:
-                continue
-            if mod.filename in disabled:
-                continue
-            for card in mod.cards:
-                if card.id in self._ports.card_defs():
-                    allowed.add(card.id)
+            if not mod.errors and mod.filename not in disabled:
+                allowed.update(_registered_card_ids(mod, card_defs))
         if len(allowed) > 1:
-            allowed.update(card_id for card_id in self._ports.shared_card_ids() if card_id in self._ports.card_defs())
+            allowed.update(card_id for card_id in self._ports.shared_card_ids() if card_id in card_defs)
         return allowed
+
+    def _mod_source_fields(self, mod: Mod | V2Mod, vanilla_filename: str) -> Payload:
+        info = mod.info
+        name = info.name if info and info.name else mod.filename
+        return {
+            'filename': mod.filename,
+            'name': name,
+            'name_cn': (getattr(info, 'name_cn', '') if info else '') or name,
+            'name_en': (getattr(info, 'name_en', '') if info else '') or name,
+            'name_i18n': self._ports.deepcopy_names(getattr(info, 'name_i18n', {}) or {}) if info else {},
+            'sort_name': name or mod.filename,
+            'is_vanilla': mod.filename == vanilla_filename,
+        }
 
     def get_card_mod_sources(self, disabled_mods=None, include_all_installed=False):
         # include_all_installed（图鉴/导出工具口径）：全部已安装模组的来源都保留。
@@ -415,26 +433,14 @@ class ModLoadoutRuntime:
         else:
             disabled = set(self.ensure_valid_disabled_mods(disabled_mods))
         sources = {}
+        card_defs = self._ports.card_defs()
+        vanilla_filename = self._ports.vanilla_mod_filename()
         for mod in self._ports.load_all_mods():
             if mod.errors or mod.filename in disabled:
                 continue
-            info = mod.info
-            mod_name = info.name if info and info.name else mod.filename
-            mod_name_cn = info.name_cn if info and getattr(info, 'name_cn', '') else mod_name
-            mod_name_en = info.name_en if info and getattr(info, 'name_en', '') else mod_name
-            mod_name_i18n = self._ports.deepcopy_names(getattr(info, 'name_i18n', {}) or {}) if info else {}
-            mod_sort_name = mod_name or mod.filename
-            for card in mod.cards:
-                if card.id in self._ports.card_defs():
-                    sources[card.id] = {
-                        'filename': mod.filename,
-                        'name': mod_name,
-                        'name_cn': mod_name_cn,
-                        'name_en': mod_name_en,
-                        'name_i18n': mod_name_i18n,
-                        'sort_name': mod_sort_name,
-                        'is_vanilla': mod.filename == self._ports.vanilla_mod_filename(),
-                    }
+            source = self._mod_source_fields(mod, vanilla_filename)
+            for card_id in _registered_card_ids(mod, card_defs):
+                sources[card_id] = source.copy()
         return sources
 
     def entertainment_mod_filenames(self):
@@ -454,36 +460,25 @@ class ModLoadoutRuntime:
             return set()
         hidden = set()
         visible_elsewhere = set()
+        card_defs = self._ports.card_defs()
         for mod in self._ports.load_all_mods():
             if mod.errors:
                 continue
-            card_ids = {card.id for card in mod.cards if card.id in self._ports.card_defs()}
-            if mod.filename in disabled_entertainment:
-                hidden.update(card_ids)
-            else:
-                visible_elsewhere.update(card_ids)
+            target = hidden if mod.filename in disabled_entertainment else visible_elsewhere
+            target.update(_registered_card_ids(mod, card_defs))
         return hidden.difference(visible_elsewhere)
 
     def get_all_mod_shared_card_memberships(self, excluded_mod_filenames=None):
         excluded = set(excluded_mod_filenames or [])
         memberships = {card_id: [] for card_id in self._ports.shared_card_ids()}
+        vanilla_filename = self._ports.vanilla_mod_filename()
         for mod in self._ports.sort_mods_for_display(self._ports.load_all_mods()):
             if mod.errors or mod.filename in excluded:
                 continue
-            info = mod.info
-            mod_name = info.name if info and info.name else mod.filename
-            mod_name_cn = info.name_cn if info and getattr(info, 'name_cn', '') else mod_name
-            mod_name_en = info.name_en if info and getattr(info, 'name_en', '') else mod_name
-            mod_name_i18n = self._ports.deepcopy_names(getattr(info, 'name_i18n', {}) or {}) if info else {}
+            source = self._mod_source_fields(mod, vanilla_filename)
             entry = {
-                'key': 'vanilla' if mod.filename == self._ports.vanilla_mod_filename() else mod.filename,
-                'filename': mod.filename,
-                'name': mod_name,
-                'name_cn': mod_name_cn,
-                'name_en': mod_name_en,
-                'name_i18n': mod_name_i18n,
-                'sort_name': mod_name or mod.filename,
-                'is_vanilla': mod.filename == self._ports.vanilla_mod_filename(),
+                'key': 'vanilla' if source['is_vanilla'] else mod.filename,
+                **source,
                 'is_community': False,
             }
             for card_id in memberships:
@@ -566,6 +561,7 @@ class ModLoadoutRuntime:
         match_mode=None,
     ):
         mods = self._ports.load_all_mods()
+        card_defs = self._ports.card_defs()
         preferred_disabled = set(self._ports.normalize_disabled_mods(disabled_mods))
         disabled = set(preferred_disabled)
         automatically_disabled = set()
@@ -584,9 +580,9 @@ class ModLoadoutRuntime:
                 continue
             has_enabled_official_mod = True
             for card in mod.cards:
-                if card.id in self._ports.card_defs() and card.count > 0 and card.card_type in counts:
+                if card.id in card_defs and card.count > 0 and card.card_type in counts:
                     counts[card.card_type] += 1
-        if has_enabled_official_mod and 'Sewage' in self._ports.shared_card_ids() and 'Sewage' in self._ports.card_defs():
+        if has_enabled_official_mod and 'Sewage' in self._ports.shared_card_ids() and 'Sewage' in card_defs:
             counts['bloom'] += 1
         if not all(counts.get(card_type, 0) > 0 for card_type in self._ports.required_card_types()):
             disabled.discard(self._ports.vanilla_mod_filename())
@@ -611,9 +607,7 @@ class ModLoadoutRuntime:
             _h.update(f'{mod.filename}:{mod.validation_hash or ""}'.encode('utf-8'))
             if getattr(mod, 'format_version', 1) == 2:
                 v2_mods.append(mod)
-            for card in mod.cards:
-                if card.id in self._ports.card_defs():
-                    allowed_card_ids.add(card.id)
+            allowed_card_ids.update(_registered_card_ids(mod, card_defs))
         selected_community_mods = []
         if community_mods is not None:
             selected_community_mods = list(community_mods or [])
@@ -629,9 +623,7 @@ class ModLoadoutRuntime:
             _h.update(f'community:{selected_hash}'.encode('utf-8'))
             if getattr(community_item, 'format_version', 1) == 2:
                 v2_mods.append(community_item)
-            for card in community_item.cards:
-                if card.id in self._ports.card_defs():
-                    allowed_card_ids.add(card.id)
+            allowed_card_ids.update(_registered_card_ids(community_item, card_defs))
         if community_hash and not selected_community_hashes:
             _h.update(f'community:{community_hash}'.encode('utf-8'))
         legacy_hash = _h.hexdigest()
