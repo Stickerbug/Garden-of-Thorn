@@ -858,6 +858,65 @@ class TurnBoundarySettlementTests(unittest.TestCase):
         self.assertEqual(pending.skip_turn, 0)
         self.assertFalse(engine.game_over)
 
+    def test_magic_soil_affects_living_bound_target_after_shovel(self):
+        definitions = {}
+        for name, filename in (
+            ('MagicSoil', 'Jurassic Cards Addition.gtnmod'),
+            ('Shovel', 'Garden Cards Addition.gtnmod'),
+        ):
+            package = load_mod(str(ROOT / 'mods' / filename), resolve_assets=False)
+            self.assertEqual(package.errors, [])
+            definitions[name] = next(card.to_card_def() for card in package.cards if card.id == name)
+
+        with patch.dict(CARD_DEFS, definitions):
+            for engine_type, dead_target in (
+                (GameEngine, False), (GameEngine2v2, False), (GameEngine2v2, True),
+            ):
+                with self.subTest(engine=engine_type.__name__, dead_target=dead_target):
+                    engine = engine_type()
+                    engine.phase, engine.round_num = 'action', 2
+                    engine.first_player = engine.current_player = 0
+                    team = engine_type is GameEngine2v2
+                    target_id = 2 if team else 1
+                    if team:
+                        engine.turn_order, engine.turn_index = [0, 2, 1, 3], 0
+                    for player in engine.players:
+                        player.health = player.max_health = 100
+                        player.elixir = player.magic = 30
+                        player.deck = [CardInstance('Basic') for _ in range(5)]
+
+                    def play(actor, card, destination):
+                        choice = {'target_player': destination}
+                        if team:
+                            result = engine.play_card(actor, card.instance_id, destination, choice)
+                        else:
+                            result = engine.play_card(actor, card.instance_id, choice)
+                        self.assertTrue(result.get('success'), result)
+                        if result.get('needs_response'):
+                            self._resolve_forced_wait(engine, result)
+
+                    soil = CardInstance('MagicSoil')
+                    shovel = CardInstance('Shovel')
+                    target = engine.players[target_id]
+                    engine.players[0].hand = [soil]
+                    target.hand = [shovel]
+                    play(0, soil, target_id)
+                    equipment, = engine.players[0].equipment
+                    self.assertEqual(equipment.effect_target, target_id)
+                    self.assertTrue(engine.end_turn(0)['success'])
+                    self.assertEqual(engine.current_player, target_id)
+                    self.assertEqual(target.overload, 0)
+
+                    if dead_target:
+                        target.health = 0
+                        engine._run_owner_turn_end_equipment(target_id)
+                        self.assertIn(equipment, engine.players[0].equipment)
+                        self.assertEqual(target.overload, 0)
+                    else:
+                        play(target_id, shovel, target_id)
+                        self.assertNotEqual(engine.current_player, target_id)
+                        self.assertEqual((target.untargetable, target.overload), (1, 1))
+
     def test_turn_start_death_does_not_skip_living_player_or_soil_turn_end(self):
         soil_id = 'test:r15236_soil'
         previous = CARD_DEFS.get(soil_id)
