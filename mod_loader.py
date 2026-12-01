@@ -7,10 +7,13 @@ import hashlib
 import mimetypes
 import posixpath
 import zipfile
-from typing import Dict, List, Optional, Any
+from typing import TYPE_CHECKING, Dict, List, Optional, Any
 from mod_validator_v2 import validate_mod_v2
 from gtn.content.mod_i18n import SUPPORTED_LANGUAGES, apply_mod_locales, normalize_locale_code
-from cards import normalize_card_flag, normalize_card_flags
+from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
+
+if TYPE_CHECKING:
+    from cards import CardDef
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -18,6 +21,7 @@ def _get_base_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 MODS_DIR = os.path.join(_get_base_dir(), 'mods')
+VANILLA_MOD_FILENAME = 'Vanilla Cards.gtnmod'
 GAME_VERSION = 'v0.5.17'
 _MODS_CACHE_SIGNATURE = None
 _MODS_CACHE: List['Mod'] = []
@@ -25,7 +29,7 @@ _MODS_CACHE: List['Mod'] = []
 # Canonical display order for bundled mods. New bundled mods should be
 # appended here so every list keeps the same stable order.
 OFFICIAL_MOD_DISPLAY_ORDER = (
-    'Vanilla Cards.gtnmod',
+    VANILLA_MOD_FILENAME,
     'Garden Cards Addition.gtnmod',
     'Garden Cards DLC.gtnmod',
     'Factory Cards Addition.gtnmod',
@@ -855,7 +859,7 @@ def _hex_asset_filename(asset_id: str, ext: str) -> str:
     return asset_id.lower() + ext
 
 
-def load_mod(filepath: str) -> Mod:
+def load_mod(filepath: str, *, resolve_assets: bool = True) -> Mod:
     mod = Mod(filepath)
     try:
         if filepath.lower().endswith('.gtnmod'):
@@ -868,7 +872,8 @@ def load_mod(filepath: str) -> Mod:
                 package_locales = _read_gtnmod_locales(zf)
                 inline_locales = data.get('locales') if isinstance(data.get('locales'), dict) else {}
                 data['locales'] = {**inline_locales, **package_locales}
-                data = _attach_gtnmod_asset_urls(data, filepath, zf)
+                if resolve_assets:
+                    data = _attach_gtnmod_asset_urls(data, filepath, zf)
         else:
             with open(filepath, 'r', encoding='utf-8') as f:
                 data = json.load(f)
@@ -882,6 +887,22 @@ def load_mod(filepath: str) -> Mod:
         mod.errors.append(f'读取失败: {e}')
         return mod
     return load_mod_from_data(data, source=filepath, allow_scripts=True)
+
+
+def load_base_card_defs(card_ids: tuple[str, ...]) -> dict[str, 'CardDef']:
+    """Read the required Vanilla package without extracting artwork on import."""
+    path = os.path.join(MODS_DIR, VANILLA_MOD_FILENAME)
+    mod = load_mod(path, resolve_assets=False)
+    if mod.errors:
+        raise RuntimeError(f"Unable to load required Vanilla card package: {path}: {'; '.join(mod.errors)}")
+    if not isinstance(mod, V2Mod) or mod.manifest.id != 'vanilla':
+        raise RuntimeError(f"Expected the official Vanilla card package: {path}")
+
+    available = {card.id: card for card in mod.cards}
+    missing = [card_id for card_id in card_ids if card_id not in available]
+    if missing:
+        raise RuntimeError(f"Required Vanilla cards missing from {path}: {', '.join(missing)}")
+    return {card_id: available[card_id].to_card_def() for card_id in card_ids}
 
 
 def _mods_signature():

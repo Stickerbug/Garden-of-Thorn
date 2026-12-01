@@ -18,7 +18,16 @@ from cards import (
 from gtn.rules.damage_types import DAMAGE_TYPE_PHYSICAL
 from gtn.rules.runtime_inputs import find_live_card_by_instance_id as _find_card_by_instance_id
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
-from mod_spec_v2 import ATOMIC_OP_MACROS, REMOVED_ATOMIC_OPS, RENAMED_ATOMIC_OPS
+from mod_spec_v2 import (
+    ATOMIC_OP_MACROS,
+    INPUT_VALUE_TYPES,
+    REMOVED_ATOMIC_OPS,
+    RENAMED_ATOMIC_OPS,
+    REQUEST_UI_ON_INVALID_VALUES,
+    TEXT_INPUT_HARD_MAX_LENGTH,
+    TEXT_INPUT_MODERATIONS,
+    TEXT_INPUT_NORMALIZES,
+)
 
 
 STEP_BUDGET = 1000
@@ -3251,8 +3260,6 @@ def _build_ui_pause(engine, context: Dict[str, Any], params: Dict[str, Any]) -> 
     }
 
 
-REQUEST_UI_ON_INVALID_VALUES = ("close", "keep")
-
 
 def _request_ui_on_invalid(value: Any) -> str:
     """``request_ui`` 的 ``on_invalid`` 词表（写错显式报错）。"""
@@ -3347,20 +3354,14 @@ UI_CONTROL_TYPE_ALIASES = {
     "input": "text_input",
 }
 
-# ``input`` 伞的 ``value_type`` 词表（写错显式报错）。
-INPUT_VALUE_TYPES = ("text", "string", "number", "int", "float")
-
 # Round 85 / 批次 CG：``text_input``（自由文本输入）的长度上限。
 # 卡数据可以声明 ``max_length``，但**硬上限**由引擎兜住（防止有人写 10 万让客户端卡死）。
 TEXT_INPUT_DEFAULT_MAX_LENGTH = 64
-TEXT_INPUT_HARD_MAX_LENGTH = 200
-TEXT_INPUT_NORMALIZES = ("none", "trim", "lower", "trim_lower")
 TEXT_INPUT_DEFAULT_NORMALIZE = "trim"
 # Round 86 / 批次 CH：文本输入的**违禁词过滤**策略（接 ``moderation.py`` 的规则表）。
 #   ``mask``（默认）：等级 ≥3 打码后放行；等级 ≥4 直接拒；
 #   ``reject``：等级 ≥3 就拒；
 #   ``off``：不过滤（例如纯口令比对卡）。
-TEXT_INPUT_MODERATIONS = ("mask", "reject", "off")
 TEXT_INPUT_DEFAULT_MODERATION = "mask"
 
 

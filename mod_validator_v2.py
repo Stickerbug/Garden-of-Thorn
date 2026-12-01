@@ -10,12 +10,17 @@ from mod_spec_v2 import (
     DUAL_STEP_AND_EXPRESSION_OPS,
     EXPRESSION_OPS,
     FORMAT_VERSION,
+    INPUT_VALUE_TYPES,
     INTERNAL_HANDLERS,
     PUBLIC_ATOMS,
     REMOVED_ATOMIC_OPS,
     RENAMED_ATOMIC_OPS,
     RESERVED_NAMESPACES,
+    REQUEST_UI_ON_INVALID_VALUES,
     RUNTIME_STEP_OPS,
+    TEXT_INPUT_HARD_MAX_LENGTH,
+    TEXT_INPUT_MODERATIONS,
+    TEXT_INPUT_NORMALIZES,
     VALID_CAPABILITIES,
     VALID_EVENT_HOOKS,
     VALID_LOGIC_OPS,
@@ -31,16 +36,6 @@ from mod_spec_v2 import (
     split_resource_id,
 )
 from gtn.content.mod_i18n import locale_validation_warnings, normalize_locales, placeholder_mismatches
-# Round 94 / 批次 CQ：**发布期**校验直接复用运行时的词表，避免再抄一份。
-# ``mod_runtime_v2`` 只依赖 cards / damage_types / runtime_budget / mod_spec_v2，
-# 不反向依赖本模块，静态导入不会成环（见 tools/mod_atom_report 的 ui 参数对拍）。
-from mod_runtime_v2 import (
-    INPUT_VALUE_TYPES,
-    REQUEST_UI_ON_INVALID_VALUES,
-    TEXT_INPUT_HARD_MAX_LENGTH,
-    TEXT_INPUT_MODERATIONS,
-    TEXT_INPUT_NORMALIZES,
-)
 from gtn.rules import official_statuses
 
 

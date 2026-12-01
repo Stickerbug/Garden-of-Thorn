@@ -469,178 +469,34 @@ class CardInstance:
         return c
 
 
-CARD_DEFS: Dict[str, CardDef] = {}
+# Preserve the starting registry order for seeded draws and historical stats.
+_BASE_CARD_ORDER = (
+    'Basic', 'Bone', 'Stinger', 'Sand', 'Wing',
+    'Light', 'Dust', 'Fang', 'Triangle', 'MagicBone',
+    'MagicStinger', 'Fission', 'Fusion', 'Iris', 'Fire',
+    'Fries', 'Rose', 'ManaOrb', 'Coffee', 'Chilli',
+    'Chromosome', 'Sewage', 'MagicSewage', 'Mimic', 'Yggdrasil',
+    'Leaf', 'Yucca', 'Disc', 'Battery', 'MagicLeaf',
+    'MagicYucca', 'MagicBattery', 'Powder', 'GoldenLeaf', 'MagicGoldenLeaf',
+    'Pincer', 'Cancer', 'Corruption', 'Mark', 'Mine',
+    'Bubble', 'Nazar', 'MagicNazar', 'GoldenNazar', 'MagicBubble',
+)
 
 
-def _reg(card_def: CardDef):
-    CARD_DEFS[card_def.id] = card_def
+def _initial_card_defs() -> Dict[str, CardDef]:
+    from mod_loader import load_base_card_defs
+
+    definitions = {
+        ERROR_CARD_ID: CardDef(
+            ERROR_CARD_ID, 'Error', '错误', 0, 0, 'bloom', 0, 'Common',
+            '哎呀，你怎么会看到这张牌？', '这是一个错误，请联系服务器管理员',
+        ),
+    }
+    definitions.update(load_base_card_defs(_BASE_CARD_ORDER))
+    return definitions
 
 
-_reg(CardDef(ERROR_CARD_ID, 'Error', '错误', 0, 0, 'bloom', 0, 'Common',
-             '哎呀，你怎么会看到这张牌？', '这是一个错误，请联系服务器管理员'))
-
-
-_reg(CardDef('Basic', 'Basic', '基本', 1, 0, 'thorn', 10, 'Common',
-             '最基本的卡牌。', '造成8D'))
-
-_reg(CardDef('Bone', 'Bone', '骨头', 2, 0, 'thorn', 5, 'Common',
-             '坚固且好用。', '造成12D'))
-
-_reg(CardDef('Stinger', 'Stinger', '刺', 4, 0, 'thorn', 5, 'Common',
-             '一击造成大量伤害。', '造成20D', flags={'precision'}))
-
-_reg(CardDef('Sand', 'Sand', '沙子', 2, 0, 'thorn', 5, 'Common',
-             '因为是一把，所以可以造成多次伤害。', '造成3D×4'))
-
-_reg(CardDef('Wing', 'Wing', '翅膀', 3, 0, 'thorn', 5, 'Common',
-             '回旋的翅膀连续两次打击对手。', '造成8D×2'))
-
-_reg(CardDef('Light', 'Light', '轻', 0, 0, 'thorn', 5, 'Common',
-             '轻如鸿毛，却能伤人两次。', '造成2D×2'))
-
-_reg(CardDef('Dust', 'Dust', '灰尘', 1, 0, 'thorn', 0, 'Common',
-             '轻轻一吹，四散无踪。', '造成1D×2',
-             flags={'symbiosis'}))
-
-_reg(CardDef('Fang', 'Fang', '尖牙', 2, 0, 'thorn', 5, 'Common',
-             '吸取对手的生命来为你回复。', '对目标造成8D；造成实际伤害时，回复自己向下取整(实际伤害×50%)的H'))
-
-_reg(CardDef('Triangle', 'Triangle', '三角形', 2, 0, 'thorn', 8, 'Common',
-             '量变引起质变。', '造成8D；打出时本牌+1暂时威力；造成伤害时，自己手牌、抽牌堆、弃牌堆中的攻击牌+1暂时威力（含本牌）'))
-
-_reg(CardDef('MagicBone', 'Magic Bone', '魔法骨头', 0, 4, 'thorn', 5, 'Common',
-             '魔力凝聚的骨头，穿透力更强。', '造成15D'))
-
-_reg(CardDef('MagicStinger', 'Magic Stinger', '魔法刺', 0, 8, 'thorn', 5, 'Common',
-             '魔力加持的尖刺，威力巨大。', '造成30D', flags={'precision'}))
-
-_reg(CardDef('Fission', 'Fission', '裂变', 0, 0, 'bloom', 4, 'Common',
-             '将一次攻击分裂为多次。', '选择一张手中的攻击牌，将其裂变层数增加2',
-             flags={'exile', 'self_only', 'mark:fission'},
-             image='card-art/Fission.svg', image_url='card-art/Fission.svg',
-             upgraded_image='assets/cards/fission+1.svg', upgraded_image_url='assets/cards/fission+1.svg'))
-
-_reg(CardDef('Fusion', 'Fusion', '聚变', 0, 0, 'bloom', 4, 'Common',
-             '将相同的攻击聚合为一击。', '选择自己手中2张同名攻击牌，将其聚变层数相加，其他特殊效果层数分别保留最大值，合并为1张牌；每层额外聚变使原始花费增加50%（向下取整）',
-             flags={'self_only', 'mark:fusion'},
-             image='card-art/Fusion.svg', image_url='card-art/Fusion.svg'))
-
-_reg(CardDef('Iris', 'Iris', '鸢尾', 3, 0, 'bloom', 3, 'Common',
-             '美丽而致命。', '施加10层中毒'))
-
-_reg(CardDef('Fire', 'Fire', '火', 2, 0, 'bloom', 3, 'Common',
-             '缓慢但持久地灼烧对手。', '造成2层灼烧',
-             flags={'rebound'}))
-
-_reg(CardDef('Fries', 'Fries', '薯条', 2, 0, 'bloom', 5, 'Common',
-             '高热量食品，补充大量生命。', '+12H'))
-
-_reg(CardDef('Rose', 'Rose', '玫瑰', 1, 0, 'bloom', 10, 'Common',
-             '这花香可以为你回复生命。', '+7H'))
-
-_reg(CardDef('ManaOrb', 'Mana Orb', '魔法球', 1, 0, 'bloom', 5, 'Common',
-             '孕育魔力的小球。', '+3M'))
-
-_reg(CardDef('Coffee', 'Coffee', '咖啡', 0, 0, 'bloom', 5, 'Common',
-             '可以用来提神，当然，小心耐药性。', '回复目标1E；目标本局第一次受到此效果时，额外回复1E'))
-
-_reg(CardDef('Chilli', 'Chilli', '辣椒', 0, 0, 'bloom', 5, 'Common',
-             '太过辛辣，让你不得不用一张牌解辣。', '丢弃一张牌，然后抽一张牌',
-             flags={'self_only'}))
-
-_reg(CardDef('Chromosome', 'Chromosome', '染色体', 1, 0, 'bloom', 2, 'Common',
-             '从基因中提取记忆，寻找所需之牌。', '从弃牌堆中选择一张牌将其加入手中，并使其获得共生',
-             flags={'mark:chromosome'}))
-
-_reg(CardDef('Sewage', 'Sewage', '污水', 2, 0, 'bloom', 10, 'Common',
-             '腐蚀一切装备。', '选择目标一张装备摧毁',
-             flags={'mark:sewage'}))
-
-_reg(CardDef('MagicSewage', 'Magic Sewage', '魔法污水', 0, 6, 'bloom', 3, 'Common',
-             '至死方休！', '摧毁场上所有装备；每摧毁1张装备，回复自己1E',
-             flags={'self_only', 'mark:magicsewage'}))
-
-_reg(CardDef('Mimic', 'Mimic', '拟态', 0, 0, 'bloom', 2, 'Common',
-             '完美模仿。', '选择自己1张手牌，额外消耗其特殊效果超出初始值的层数总和一半的E（向上取整）；将其费用不变、特殊效果层数减半（向上取整）的复制加入手中',
-             flags={'exile', 'self_only', 'mark:mimic'}))
-
-_reg(CardDef('Yggdrasil', 'Yggdrasil', '世界树之叶', 2, 0, 'bloom', 0, 'Super',
-             '神奇的树叶。可以使人死而复生。',
-             f'回复目标{YGGDRASIL_HEAL}H；自己受到致命伤害时，将自己H设为5，抽3张牌，清除所有效果，无敌直到触发者的下一个回合开始或其阵亡，并放逐此牌；打出时可以选择阵亡玩家，使其复活并触发上述效果',
-             flags={'sublime'}))
-
-_reg(CardDef('Leaf', 'Leaf', '叶子', 1, 0, 'root', 5, 'Common',
-             '基础的装备之一，可以回复生命亦可造成伤害。',
-             '装备拥有者回合开始时，回复目标1H；若已装备一回合，可花费1E，触发：摧毁本装备；选择一个目标，对其造成8D',
-             trigger_cost_e=1))
-
-_reg(CardDef('Yucca', 'Yucca', '丝兰', 4, 0, 'root', 5, 'Common',
-             '在平缓的回合后积蓄更多生机。', '自己回合开始时+3H；若上个自己的回合造成的实际伤害低于10D，则额外+7H'))
-
-_reg(CardDef('Disc', 'Disc', '圆盘', 3, 0, 'root', 3, 'Common',
-             '坚实的护盾，减免来袭的伤害。', '+2A'))
-
-_reg(CardDef('Battery', 'Battery', '电池', 3, 0, 'root', 5, 'Common',
-             '受击时会漏电。', '目标受到D时，对攻击者造成3电伤'))
-
-_reg(CardDef('MagicLeaf', 'Magic Leaf', '魔法叶', 1, 0, 'root', 5, 'Common',
-             '不再能造成伤害了，但它可以回复魔力。',
-             '装备拥有者回合开始时，回复目标1M；可花费3M，触发：摧毁本装备；选择一个目标，对其造成8D',
-             trigger_cost_e=0, trigger_cost_m=3))
-
-_reg(CardDef('MagicYucca', 'Magic Yucca', '魔法丝兰', 4, 0, 'root', 5, 'Common',
-             '生成更多魔力。', '装备存在时，目标M上限+5；使用时及目标回合开始抽牌前，将一张[魔法球][共生+放逐+虚无]加入目标手牌'))
-
-_reg(CardDef('MagicBattery', 'Magic Battery', '魔法电池', 3, 0, 'root', 3, 'Common',
-             '每次受击都会激发魔力涌动。', '装备存在时，每当目标受到D，回复装备拥有者1M，每回合最多回复3M'))
-
-_reg(CardDef('Powder', 'Powder', '粉末', 4, 0, 'root', 5, 'Common',
-             '使你加快速度的神秘粉末。', '自己回合开始时+2E'))
-
-_reg(CardDef('GoldenLeaf', 'Golden Leaf', '黄金叶', 3, 0, 'root', 5, 'Common',
-             '这闪亮的叶子能为你带来额外的抽牌机会。', '手牌爆牌上限+1；自己回合开始时多抽一张牌'))
-
-_reg(CardDef('MagicGoldenLeaf', 'Magic Golden Leaf', '魔法黄金叶', 0, 1, 'root', 3, 'Epic',
-             '闪耀的叶片将魔力收束成更大的空间。', '装备存在时，目标手中所有0E卡牌不占用手牌上限'))
-
-_reg(CardDef('Pincer', 'Pincer', '螫针', 4, 0, 'root', 3, 'Common',
-             '毒素可以减缓对手行动，但小心别划伤自己。', '装备时，每回合对目标施加1层超载'))
-
-_reg(CardDef('Cancer', 'Cancer', '癌细胞', 4, 0, 'root', 2, 'Common',
-             '无法根除的恶性细胞。', '对目标施加1层淬毒', flags={'indestructible'}))
-
-_reg(CardDef('Corruption', 'Corruption', '腐化', 0, 0, 'root', 2, 'Common',
-             '伤敌一千，自损八百。', '自下个回合开始，全场所有伤害变为1.5倍（向上取整）', flags={'indestructible', 'self_only', 'unique', 'team_unique'}))
-
-_reg(CardDef('Mark', 'Mark', '标记', 4, 0, 'root', 3, 'Common',
-             '你被标记了！', '若已装备一回合，可花费0E，触发：摧毁本装备；对目标施加1层眩晕',
-             trigger_cost_e=0))
-
-_reg(CardDef('Mine', 'Mine', '地雷', 3, 0, 'root', 3, 'Common',
-             '它很危险，但需要一回合准备。',
-             '若已装备一回合，可花费0E，触发：摧毁本装备；选择一个目标，对其造成20D',
-             trigger_cost_e=0))
-
-_reg(CardDef('Bubble', 'Bubble', '泡泡', 2, 0, 'guard', 10, 'Common',
-             '闪！', '获得1层闪避（敌方使用攻击牌时）',
-             response_trigger='thorn'))
-
-_reg(CardDef('Nazar', 'Nazar', '邪眼护符', 5, 0, 'guard', 3, 'Common',
-             '邪眼的力量似乎为你减免了大部分伤害。', '使自己获得3层邪眼  响应：被作为攻击牌目标',
-             response_trigger='thorn'))
-
-_reg(CardDef('MagicNazar', 'Magic Nazar', '魔法邪眼', 2, 0, 'guard', 3, 'Common',
-             '有魔力的护符，让敌方的低耗技能化为虚无。', '使自己获得2层魔法邪眼  响应：敌方使用技能牌',
-             response_trigger='bloom'))
-
-_reg(CardDef('GoldenNazar', 'Golden Nazar', '黄金邪眼', 4, 0, 'guard', 5, 'Unusual',
-             '镀金的护符会为装备留下最后一道防线。', '响应：自身装备即将被摧毁；所有自身装备获得2层装备护甲。装备护甲：存在时，若装备将被摧毁，则使其不被摧毁并消耗1层装备护甲',
-             response_trigger='equipment_destroy'))
-
-_reg(CardDef('MagicBubble', 'Magic Bubble', '魔法泡泡', 0, 4, 'guard', 3, 'Common',
-             '泡泡的魔法版本。', '使所响应的技能牌失效  响应：敌方使用技能牌',
-             response_trigger='bloom'))
-
+CARD_DEFS = _initial_card_defs()
 
 
 DRAFT_RATIO = {'thorn': 6, 'bloom': 4, 'root': 3, 'guard': 2}

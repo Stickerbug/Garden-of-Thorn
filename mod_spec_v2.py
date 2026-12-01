@@ -6,6 +6,14 @@ from typing import Any, Dict, Tuple
 from gtn.rules.atomic_catalog import ENGINE_ATOM_NAMES as _ENGINE_ATOM_NAMES
 
 
+# Shared request UI fields used by both package validation and the runtime.
+INPUT_VALUE_TYPES = ("text", "string", "number", "int", "float")
+REQUEST_UI_ON_INVALID_VALUES = ("close", "keep")
+TEXT_INPUT_HARD_MAX_LENGTH = 200
+TEXT_INPUT_MODERATIONS = ("mask", "reject", "off")
+TEXT_INPUT_NORMALIZES = ("none", "trim", "lower", "trim_lower")
+
+
 FORMAT_VERSION = 2
 API_VERSION = "2.0"
 
