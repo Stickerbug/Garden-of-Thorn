@@ -7836,35 +7836,39 @@
         return null;
     }
 
-    function matchStoryRichStatus(rest) {
+    function createStoryRichStatusMatcher() {
         const quantity = String.raw`(?:[+\-−]?\d+(?:\.\d+)?\s*(?:层|层数|stack(?:s)?|点)?\s*)?`;
-        for (const def of storyStatusRichDefs()) {
-            const labels = def.labels.map(escapeStoryRegex).join('|');
-            const match = rest.match(
-                new RegExp(`^${quantity}(${labels})(?![A-Za-z])`, 'i')
-            );
-            if (!match || !match[0]) continue;
-            const labelMatch = match[0];
-            const matchedLabel = match[1];
-            const prefixLength = labelMatch.length - matchedLabel.length;
-            return {
-                raw: labelMatch,
-                prefix: labelMatch.slice(0, prefixLength),
-                label: matchedLabel,
-                def,
-            };
-        }
-        return null;
+        let rules = null;
+        return function matchStoryRichStatus(rest) {
+            rules ??= storyStatusRichDefs().map((def) => {
+                const labels = def.labels.map(escapeStoryRegex).join('|');
+                return { def, pattern: new RegExp(`^${quantity}(${labels})(?![A-Za-z])`, 'i') };
+            });
+            for (const { def, pattern } of rules) {
+                const match = pattern.exec(rest);
+                if (!match || !match[0]) continue;
+                const labelMatch = match[0];
+                const matchedLabel = match[1];
+                const prefixLength = labelMatch.length - matchedLabel.length;
+                return {
+                    raw: labelMatch,
+                    prefix: labelMatch.slice(0, prefixLength),
+                    label: matchedLabel,
+                    def,
+                };
+            }
+            return null;
+        };
     }
 
-    function matchStoryCompositeStatus(rest) {
+    function matchStoryCompositeStatus(rest, matchStatus) {
         // 海绵：等同于伤害向上取整一半的<中毒>
         for (const prefix of [
             '等同于伤害向上取整一半的',
             '等同于伤害向下取整一半的',
         ]) {
             if (!rest.startsWith(prefix)) continue;
-            const inner = matchStoryRichStatus(rest.slice(prefix.length));
+            const inner = matchStatus(rest.slice(prefix.length));
             if (inner && inner.raw === inner.label && inner.def.id === 'poison') {
                 return {
                     kind: 'compound',
@@ -7878,13 +7882,13 @@
         // 魔法刺果：其<易伤>层数×3的<护盾>
         if (rest.startsWith('其')) {
             const afterInner = rest.slice(1);
-            const inner = matchStoryRichStatus(afterInner);
+            const inner = matchStatus(afterInner);
             if (inner && inner.raw === inner.label && inner.def.id === 'vulnerable') {
                 const middle = afterInner.slice(inner.raw.length).match(
                     /^层数(?:[×xX*]\d+(?:\.\d+)?)?的/
                 );
                 if (middle) {
-                    const finalStatus = matchStoryRichStatus(
+                    const finalStatus = matchStatus(
                         afterInner.slice(inner.raw.length + middle[0].length)
                     );
                     if (
@@ -7915,7 +7919,7 @@
         );
         if (scope) {
             const afterScope = rest.slice(scope[0].length);
-            const status = matchStoryRichStatus(afterScope);
+            const status = matchStatus(afterScope);
             if (status && status.raw === status.label) {
                 let suffix = '';
                 const afterStatus = afterScope.slice(status.raw.length);
@@ -8040,10 +8044,10 @@
         return token;
     }
 
-    function appendStoryResourceFormulaToken(container, match) {
+    function appendStoryResourceFormulaToken(container, match, matchStatus) {
         const token = document.createElement('span');
         token.className = `story-inline-token story-inline-token-${match.unit.toLowerCase()}`;
-        if (match.prefix) appendStoryValueRichText(token, match.prefix);
+        if (match.prefix) appendStoryValueRichText(token, match.prefix, matchStatus);
         if (match.unit === 'S') {
             token.appendChild(document.createTextNode(storyShieldWord()));
         }
@@ -8052,7 +8056,7 @@
         attachStoryGenericTermAccess(token, 'resource', match.unit);
     }
 
-    function appendStoryValueRichText(container, value) {
+    function appendStoryValueRichText(container, value, matchStatus) {
         if (!container) return;
         const text = String(value || '');
         let cursor = 0;
@@ -8136,7 +8140,7 @@
             }
             const resourceFormula = matchStoryResourceFormula(rest);
             if (resourceFormula) {
-                appendStoryResourceFormulaToken(container, resourceFormula);
+                appendStoryResourceFormulaToken(container, resourceFormula, matchStatus);
                 cursor += resourceFormula.raw.length;
                 continue;
             }
@@ -8166,8 +8170,8 @@
                 cursor += 1;
                 continue;
             }
-            const statusMatch = matchStoryRichStatus(rest);
-            const compositeMatch = statusMatch ? null : matchStoryCompositeStatus(rest);
+            const statusMatch = matchStatus(rest);
+            const compositeMatch = statusMatch ? null : matchStoryCompositeStatus(rest, matchStatus);
             if (compositeMatch) {
                 appendStoryCompositeToken(container, compositeMatch);
                 cursor += compositeMatch.raw.length;
@@ -8247,21 +8251,22 @@
     function appendStoryRichText(container, value) {
         if (!container) return;
         const text = String(value || '');
+        const matchStatus = createStoryRichStatusMatcher();
         const pattern = /\[\[(card|status|trait|tag|relic|talent|enchantment_book|book|event|blessing|enemy|resource):([a-z0-9_.:-]+)\]\]/gi;
         let cursor = 0;
         let match = null;
         while ((match = pattern.exec(text))) {
-            if (match.index > cursor) appendStoryValueRichText(container, text.slice(cursor, match.index));
+            if (match.index > cursor) appendStoryValueRichText(container, text.slice(cursor, match.index), matchStatus);
             const kind = String(match[1]).toLowerCase();
             const id = match[2];
             const chip = kind === 'card'
                 ? createStoryInlineCardChip(id)
                 : createStoryInlineTermChip(kind, id);
             if (chip) container.append(chip);
-            else appendStoryValueRichText(container, match[1]);
+            else appendStoryValueRichText(container, match[1], matchStatus);
             cursor = pattern.lastIndex;
         }
-        if (cursor < text.length) appendStoryValueRichText(container, text.slice(cursor));
+        if (cursor < text.length) appendStoryValueRichText(container, text.slice(cursor), matchStatus);
     }
 
     const pendingStoryCardEffectFits = new Set();
