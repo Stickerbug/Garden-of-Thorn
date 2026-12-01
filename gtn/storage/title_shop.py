@@ -5,6 +5,8 @@ from datetime import datetime
 from sqlite3 import Connection, Row
 from typing import Protocol
 
+from .shop_selection import weighted_unique_shop_rows as _weighted_unique_title_ids
+
 
 _Payload = dict[str, object]
 _Result = tuple[_Payload | None, str | None]
@@ -19,10 +21,6 @@ _EnsureUserState = Callable[[Connection, int, str], Row]
 _Balance = Callable[[Row | None], dict[str, int]]
 
 
-class _UniformChooser(Protocol):
-    def uniform(self, a: float, b: float, /) -> float: ...
-
-
 class _ShopPayload(Protocol):
     def __call__(self, conn: Connection, user_id: int, state: Row, /, *, now: datetime) -> _Payload: ...
 
@@ -32,26 +30,6 @@ class _GrantTitle(Protocol):
         self, conn: Connection, user_id: int, title_id: str, /, *,
         acquired_source: str, acquired_ref: str, quantity: int, allow_duplicate: bool,
     ) -> str: ...
-
-
-def _weighted_unique_title_ids(
-    rows: Iterable[Row], count: int, *, new_chooser: Callable[[], _UniformChooser],
-) -> list[Row]:
-    pool = [row for row in rows if max(0, int(row['shop_weight'] or 0)) > 0]
-    chosen = []
-    chooser = new_chooser()
-    while pool and len(chosen) < count:
-        total = sum(max(0, int(row['shop_weight'] or 0)) for row in pool)
-        pick = chooser.uniform(0, total)
-        cursor = 0.0
-        selected_index = len(pool) - 1
-        for index, row in enumerate(pool):
-            cursor += max(0, int(row['shop_weight'] or 0))
-            if pick <= cursor:
-                selected_index = index
-                break
-        chosen.append(pool.pop(selected_index))
-    return chosen
 
 
 def _create_title_shop_set_conn(

@@ -5,6 +5,8 @@ from datetime import datetime
 from sqlite3 import Connection, Row
 from typing import Protocol
 
+from .shop_selection import weighted_unique_shop_rows as _weighted_unique_skin_ids
+
 
 _Payload = dict[str, object]
 _Result = tuple[_Payload | None, str | None]
@@ -20,10 +22,6 @@ _Balance = Callable[[Row | None], dict[str, int]]
 _GetShop = Callable[[int], _Result]
 
 
-class _UniformChooser(Protocol):
-    def uniform(self, a: float, b: float, /) -> float: ...
-
-
 CARD_SKIN_OFFER_COUNT = 3
 CARD_SKIN_REFRESH_BASE_COST = 700
 CARD_SKIN_REFRESH_COST_STEP = 300
@@ -31,27 +29,6 @@ CARD_SKIN_REFRESH_COST_STEP = 300
 
 def _card_skin_shop_date(now: datetime | None = None, *, shop_date_for: _ShopDate) -> str:
     return shop_date_for(now)
-
-
-def _weighted_unique_skin_ids(
-    rows: Iterable[Row], count: int, *, new_chooser: Callable[[], _UniformChooser],
-) -> list[Row]:
-    """与 _weighted_unique_title_ids 同算法：按权重不重复抽取。"""
-    pool = [row for row in rows if max(0, int(row['shop_weight'] or 0)) > 0]
-    chosen = []
-    chooser = new_chooser()
-    while pool and len(chosen) < count:
-        total = sum(max(0, int(row['shop_weight'] or 0)) for row in pool)
-        pick = chooser.uniform(0, total)
-        cursor = 0.0
-        selected_index = len(pool) - 1
-        for index, row in enumerate(pool):
-            cursor += max(0, int(row['shop_weight'] or 0))
-            if pick <= cursor:
-                selected_index = index
-                break
-        chosen.append(pool.pop(selected_index))
-    return chosen
 
 
 def _create_card_skin_shop_set_conn(

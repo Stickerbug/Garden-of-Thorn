@@ -550,6 +550,7 @@ NEW_SOURCE = frozenset({
     'gtn/rules/card_state_copy.py', 'tests/test_native_card_state_copy.py',
     'gtn/rules/draft_options.py',
     'gtn/application/draft_projection.py',
+    'gtn/storage/shop_selection.py',
     'tools/native_card_copy/card_state.c', 'tools/native_card_copy/pyproject.toml', 'tools/native_card_copy/setup.py',
     'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
     'gtn/rules/player_snapshots.py', 'gtn/rules/prediction_outcome.py', 'gtn/rules/prediction.py',
