@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import time
 
 from collections.abc import Callable
@@ -407,6 +408,14 @@ def install_shell_assets_api(app: Flask, *, ports: ShellAssetsHttpPorts) -> None
         response = send_from_directory(fonts_dir, filename, mimetype=mimetype)
         if filename.endswith('.woff2') or filename.endswith('.ttf'):
             response.headers['Cache-Control'] = 'public, max-age=604800'
+        return response
+
+    @app.route('/static/assets/mod-card-art/<filename>')
+    def serve_mod_card_art(filename):
+        response = app.send_static_file(f'assets/mod-card-art/{filename}')
+        # The extractor hashes both the package contents and its member path.
+        if re.fullmatch(r'[0-9a-f]{32}\.[a-z]+', filename) and response.mimetype.startswith('image/'):
+            response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
         return response
 
     @app.route('/api/mod-assets/<asset_id>')
