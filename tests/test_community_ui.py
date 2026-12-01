@@ -100,18 +100,17 @@ def test_announcement_panel_is_a_single_collapsible_list():
     later = INDEX.index('id="ann-list"', start)
     assert start < later
     game = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
-    assert 'function renderChangelogItems(items, announcements = null)' in game
+    assert 'function renderChangelogItems(items)' in game
     assert "document.createElement('details')" in game
     assert "details.className = 'ann-item'" in game
     assert 'function sortAnnouncementList()' in game
     assert 'window.GtnAnnouncementList' in game
     assert 'const entries = [...community, ...logs]' in game
-    assert "body: JSON.stringify({ types: ['announcement'] })" in game
     assert 'communityReadIds' in game
     assert 'window.GtnCommunity' in game
     assert 'function announcementAccordion(node, meta)' in PUBLIC_JS
     assert "details.ann-item[data-source=\"community\"]" in PUBLIC_JS
-    assert "body: JSON.stringify({ types: ['poll', 'chain'] })" in PUBLIC_JS
+    assert "body: JSON.stringify({ types: ['announcement', 'poll', 'chain'] })" in PUBLIC_JS
     # 旧的「公告正文容器 + 投票区块」两段式结构已经不存在。
     assert 'community-feed' not in PUBLIC_JS
     assert 'changelog-popover-body' not in game

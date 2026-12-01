@@ -89,6 +89,7 @@
     const polls = Array.isArray(state.feed?.polls) ? state.feed.polls : [];
     const chains = Array.isArray(state.feed?.chains) ? state.feed.chains : [];
     return [
+      ...announcementItems().map((item) => ({ type: 'announcements', receipt: announcementReceipt(item), id: Number(item?.id || 0) })),
       ...polls.map((item) => ({ type: 'polls', receipt: pollReceipt(item), id: Number(item?.id || 0) })),
       ...chains.map((item) => ({ type: 'chains', receipt: chainReceipt(item), id: Number(item?.id || 0) })),
     ].filter((item) => item.receipt && item.id > 0);
@@ -114,6 +115,19 @@
       .forEach((value) => serverReadChainIds.add(Number(value)));
   }
 
+  function announcementItems() {
+    return Array.isArray(state.feed?.announcements) ? state.feed.announcements : [];
+  }
+
+  function syncAnnouncements() {
+    const items = announcementItems();
+    const receipts = readAnnouncementReceipts();
+    const readIds = items.filter((item) => (
+      serverReadAnnouncementIds.has(Number(item.id)) || receipts.has(announcementReceipt(item))
+    )).map((item) => Number(item.id));
+    window.GtnAnnouncementList?.updateAnnouncements?.(items, readIds);
+  }
+
   function updateAnnouncementBadge() {
     // 2026-11-25：投票并入公告面板，独立入口按钮已移除；社区未读改成
     // 公告按钮上的一个小圆点（数字角标仍由 game.js 的更新日志徽标负责，
@@ -122,7 +136,7 @@
     if (!button) return;
     const read = readAnnouncementReceipts();
     const hasUnread = currentFeedItems().some((item) => (
-      !read.has(item.receipt) && !serverReadIds(item.type).has(item.id)
+      item.type !== 'announcements' && !read.has(item.receipt) && !serverReadIds(item.type).has(item.id)
     ));
     button.classList.toggle('has-community-unread', hasUnread);
   }
@@ -138,10 +152,11 @@
           'Content-Type': 'application/json',
           'X-Community-CSRF': csrf,
         },
-        body: JSON.stringify({ types: ['poll', 'chain'] }),
+        body: JSON.stringify({ types: ['announcement', 'poll', 'chain'] }),
       })
         .then((payload) => {
           applyServerRead(payload);
+          syncAnnouncements();
           updateAnnouncementBadge();
         })
         .catch(() => {})
@@ -151,6 +166,7 @@
     const receipts = readAnnouncementReceipts();
     currentFeedItems().forEach((item) => receipts.add(item.receipt));
     writeAnnouncementReceipts(receipts);
+    syncAnnouncements();
     updateAnnouncementBadge();
     return null;
   }
@@ -393,21 +409,19 @@
 
   async function loadFeed({ silent = false } = {}) {
     if (state.loadPromise) return state.loadPromise;
-    const epoch = state.epoch;
     if (!silent) setStatus('正在加载…');
     const promise = requestJson('/api/community/feed')
       .then((payload) => {
-        if (epoch !== state.epoch) return;
         state.feed = payload;
         state.csrfToken = String(payload.csrf_token || '');
         applyServerRead(payload);
+        syncAnnouncements();
         renderFeed();
         updateAnnouncementBadge();
         if (isCommunityPopoverOpen()) markCommunityItemsRead();
         if (!silent) setStatus('');
       })
       .catch((error) => {
-        if (epoch !== state.epoch) return;
         if (!silent) setStatus(error.message || '公告加载失败', 'error');
       })
       .finally(() => {

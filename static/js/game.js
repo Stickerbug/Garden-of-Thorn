@@ -7353,9 +7353,7 @@ function updateStaticText() {
     });
     const changelogTitle = $('changelog-popover-title');
     if (changelogTitle) changelogTitle.textContent = UI.about_changelog || '更新日志';
-    if (changelogCache && Array.isArray(changelogCache.items) && !$('changelog-popover')?.classList.contains('hidden')) {
-        renderChangelogItems(changelogCache.items);
-    }
+    if (isChangelogPopoverOpen()) renderChangelogItems(displayedChangelogItems);
     if (!$('title-shop-popover')?.classList.contains('hidden')) renderTitleShop();
     const skinTitle = $('skin-title');
     if (skinTitle) skinTitle.textContent = UI.skin_title || UI.skin;
@@ -8533,6 +8531,9 @@ function ensureTutorialButtons() {
 let changelogLoaded = false;
 let changelogLoadingPromise = null;
 let changelogCache = null;
+let displayedChangelogItems = [];
+let liveAnnouncements = [];
+let liveAnnouncementReadIds = [];
 const CHANGELOG_CACHE_KEY = 'gtn_changelog_cache_v1';
 const CHANGELOG_READ_VERSION_KEY = 'gtn_changelog_read_version_v1';
 const CHANGELOG_READ_DATE_KEY = 'gtn_changelog_read_latest_date_v1';
@@ -8655,32 +8656,52 @@ function sortAnnouncementList() {
     const list = $('ann-list');
     if (!list) return;
     const items = Array.from(list.querySelectorAll(':scope > details.ann-item'));
+    let cursor = items[0];
+    const focused = document.activeElement;
     items.sort((left, right) => {
         const leftPinned = left.dataset.pinned === '1' ? 0 : 1;
         const rightPinned = right.dataset.pinned === '1' ? 0 : 1;
         if (leftPinned !== rightPinned) return leftPinned - rightPinned;
         return String(right.dataset.time || '').localeCompare(String(left.dataset.time || ''));
     });
-    items.forEach(node => list.appendChild(node));
+    for (const node of items) {
+        if (node === cursor) cursor = node.nextElementSibling;
+        else list.insertBefore(node, cursor);
+    }
+    if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
     refreshAnnouncementEmpty();
 }
 
 window.GtnAnnouncementList = {
     sort: sortAnnouncementList,
     refreshEmpty: refreshAnnouncementEmpty,
+    updateAnnouncements(announcements, readIds) {
+        liveAnnouncements = announcements;
+        liveAnnouncementReadIds = readIds;
+        if (isChangelogPopoverOpen()) renderChangelogItems(displayedChangelogItems);
+        updateChangelogBadge();
+    },
 };
 
-function renderChangelogItems(items, announcements = null) {
+function renderChangelogItems(items) {
     const list = $('ann-list');
     if (!list) return;
-    list.querySelectorAll(':scope > details.ann-item[data-source="changelog"]').forEach(node => node.remove());
-    const logs = (Array.isArray(items) ? items : []).map(item => ({
+    const existingRows = new Map(Array.from(
+        list.querySelectorAll(':scope > details.ann-item[data-source="changelog"]'),
+        node => [node.dataset.key, node],
+    ));
+    const focused = document.activeElement;
+    let focusReplacement = null;
+    displayedChangelogItems = Array.isArray(items) ? items.slice(0, 20) : [];
+    const logs = displayedChangelogItems.map((item, index) => ({
+        key: `changelog:${index}:${item && item.date || ''}`,
         date: item && item.date || '',
         title: '',
         content: String(item && item.content || '').trim(),
         pinned: false,
     }));
-    const community = (Array.isArray(announcements) ? announcements : (changelogCache?.announcements || [])).map(item => ({
+    const community = liveAnnouncements.map(item => ({
+        key: `announcement:${item.id}`,
         date: item.published_at || item.starts_at || '',
         title: String(item.title || ''),
         content: String(item.body || '').trim(),
@@ -8690,12 +8711,25 @@ function renderChangelogItems(items, announcements = null) {
         if (left.pinned !== right.pinned) return left.pinned ? -1 : 1;
         return String(right.date).localeCompare(String(left.date));
     });
-    entries.slice(0, 50).forEach(item => {
+    entries.forEach(item => {
+        const previous = existingRows.get(item.key);
+        existingRows.delete(item.key);
+        const kind = item.title ? 'announcement' : 'changelog';
+        const date = String(item.date || '');
+        const titleText = item.title || announcementFirstLine(item.content) || '公告';
+        const dateLabel = announcementDateLabel(item.date);
+        if (previous && previous.dataset.kind === kind && previous.dataset.time === date
+            && (previous.dataset.pinned === '1') === item.pinned
+            && previous.querySelector('.ann-title')?.textContent === titleText
+            && previous.querySelector('.ann-meta')?.textContent === dateLabel
+            && previous.querySelector('.changelog-content')?.textContent === item.content) return;
+
         const details = document.createElement('details');
         details.className = 'ann-item';
         details.dataset.source = 'changelog';
-        details.dataset.kind = item.title ? 'announcement' : 'changelog';
-        details.dataset.time = String(item.date || '');
+        details.dataset.key = item.key;
+        details.dataset.kind = kind;
+        details.dataset.time = date;
         if (item.pinned) details.dataset.pinned = '1';
 
         const summary = document.createElement('summary');
@@ -8708,11 +8742,11 @@ function renderChangelogItems(items, announcements = null) {
         }
         const title = document.createElement('span');
         title.className = 'ann-title';
-        title.textContent = item.title || announcementFirstLine(item.content) || '公告';
+        title.textContent = titleText;
         summary.appendChild(title);
         const meta = document.createElement('span');
         meta.className = 'ann-meta';
-        meta.textContent = announcementDateLabel(item.date);
+        meta.textContent = dateLabel;
         summary.appendChild(meta);
         details.appendChild(summary);
 
@@ -8723,15 +8757,26 @@ function renderChangelogItems(items, announcements = null) {
         content.textContent = item.content;
         body.appendChild(content);
         details.appendChild(body);
-        list.appendChild(details);
+        if (previous) {
+            details.open = previous.open;
+            if (previous.contains(focused)) focusReplacement = summary;
+            previous.replaceWith(details);
+        } else {
+            list.appendChild(details);
+        }
     });
+    for (const previous of existingRows.values()) {
+        if (previous.contains(focused)) focusReplacement = $('btn-community-refresh');
+        previous.remove();
+    }
     sortAnnouncementList();
+    focusReplacement?.focus({ preventScroll: true });
 }
 
 function getChangelogUnreadCount(cache = changelogCache) {
-    if (!cache || !Array.isArray(cache.items)) return 0;
+    const items = Array.isArray(cache?.items) ? cache.items : [];
     let fileUnread = 0;
-    if (cache.items.length) {
+    if (items.length) {
         const receipt = readChangelogReadReceipt();
         const serverVersion = String(cache.serverVersion || '');
         const readVersion = String(receipt && receipt.version || '')
@@ -8741,18 +8786,18 @@ function getChangelogUnreadCount(cache = changelogCache) {
             const readDate = String(receipt && receipt.date || '')
                 || readChangelogMarker(CHANGELOG_READ_DATE_KEY)
                 || String(cache.readDate || '');
-            if (!readDate) fileUnread = cache.items.length;
+            if (!readDate) fileUnread = items.length;
             else {
-                const newerCount = cache.items.filter(item => String(item && item.date || '') > readDate).length;
+                const newerCount = items.filter(item => String(item && item.date || '') > readDate).length;
                 fileUnread = Math.max(newerCount, serverVersion ? 1 : 0);
             }
         }
     }
     const readIds = new Set([
-        ...(Array.isArray(cache.communityReadIds) ? cache.communityReadIds : []).map(Number),
-        ...(Array.isArray(cache.viewer?.read?.announcements) ? cache.viewer.read.announcements : []).map(Number),
+        ...(Array.isArray(cache?.communityReadIds) ? cache.communityReadIds : []).map(Number),
+        ...liveAnnouncementReadIds,
     ]);
-    const communityUnread = (Array.isArray(cache.announcements) ? cache.announcements : [])
+    const communityUnread = liveAnnouncements
         .filter(item => !readIds.has(Number(item.id))).length;
     return Math.min(fileUnread + communityUnread, 99);
 }
@@ -8775,40 +8820,18 @@ function isChangelogPopoverOpen() {
     return !!(pop && !pop.classList.contains('hidden'));
 }
 
-async function markChangelogRead() {
+function markChangelogRead() {
     if (!changelogCache || !Array.isArray(changelogCache.items)) return;
     const readVersion = String(changelogCache.serverVersion || currentChangelogCacheVersion());
     const readDate = String(changelogCache.items[0] && changelogCache.items[0].date || '');
     writeChangelogMarker(CHANGELOG_READ_VERSION_KEY, readVersion);
     writeChangelogMarker(CHANGELOG_READ_DATE_KEY, readDate);
     writeChangelogReadReceipt(readVersion, readDate);
-    const announcementIds = (Array.isArray(changelogCache.announcements) ? changelogCache.announcements : [])
-        .map(item => Number(item.id)).filter(id => Number.isInteger(id) && id > 0);
     changelogCache = { ...changelogCache, readVersion, readDate };
-    changelogCache.communityReadIds = announcementIds;
     try {
         localStorage.setItem(CHANGELOG_CACHE_KEY, JSON.stringify(changelogCache));
     } catch (_) {}
     updateChangelogBadge();
-    if (!changelogCache.csrfToken) return;
-    try {
-        const response = await fetch('/api/community/read', {
-            method: 'POST',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-Community-CSRF': changelogCache.csrfToken,
-            },
-            body: JSON.stringify({ types: ['announcement'] }),
-        });
-        const data = await response.json().catch(() => ({}));
-        if (response.ok && data.success) {
-            changelogCache = { ...changelogCache, viewer: data.viewer || changelogCache.viewer };
-            try { localStorage.setItem(CHANGELOG_CACHE_KEY, JSON.stringify(changelogCache)); } catch (_) {}
-            updateChangelogBadge();
-        }
-    } catch (_) {}
 }
 
 function loadCachedChangelog() {
@@ -8877,9 +8900,6 @@ async function loadChangelog(force = false, options = {}) {
                 version: cacheVersion,
                 serverVersion: data && data.version || '',
                 items,
-                announcements: Array.isArray(data.announcements) ? data.announcements : [],
-                viewer: data.viewer || {},
-                csrfToken: String(data.csrf_token || ''),
                 communityReadIds: Array.isArray(changelogCache?.communityReadIds) ? changelogCache.communityReadIds : [],
                 savedAt: Date.now(),
                 readVersion: readChangelogMarker(CHANGELOG_READ_VERSION_KEY),
@@ -8954,6 +8974,7 @@ function toggleChangelogPopover(force) {
         toggleTitleShopPopover(false);
         if (typeof toggleAccountPopover === 'function') toggleAccountPopover(false);
         if (typeof toggleFriendsPopover === 'function') toggleFriendsPopover(false);
+        if (liveAnnouncements.length) renderChangelogItems(displayedChangelogItems);
         Promise.resolve(loadChangelog()).then(markChangelogRead);
         if (window.GtnCommunity && typeof window.GtnCommunity.refresh === 'function') {
             try { window.GtnCommunity.refresh(); } catch (err) { console.warn('[community] refresh failed', err); }
