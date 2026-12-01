@@ -17636,134 +17636,28 @@ def _ordered_deck_error(message, status=400):
 
 install_deck_ordered_api(app, ports=_deck_http_ports)
 
-def _fancy_start_game(room):
-    """Start a prepared fancy match after event setup choices are complete."""
-    engine = room.engine
-    if getattr(engine, 'phase', None) not in ('event_select', 'event_reveal', 'draft'):
-        return False
-    if not all(bool(engine.player_ready[pidx]) for pidx in range(len(room.player_sids))):
-        return False
-    for sid in getattr(room, 'player_sids', []) or []:
-        if sid in players:
-            players[sid]['status'] = 'in_game'
-            players[sid]['room_id'] = room.room_id
-    if hasattr(engine, 'log'):
-        engine.log = []
-    if hasattr(engine, '_log_compaction_floor'):
-        engine._log_compaction_floor = 0
-    if engine.start_game(skip_pregame_validation=True, mulligan=True) is False:
-        admin_event('warning', f'ignored duplicate fancy game start room={room.room_id}', room_id=room.room_id)
-        return False
-    if getattr(engine, 'phase', None) == 'mulligan':
-        room._mulligan_deadline = time.time() + 60.0
-    room.started_at = time.time()
-    record_room_replay_keyframe(room, 'game_start')
-    mode_name = 'ordered' if room_match_mode(room) == 'casual_1v1' and getattr(room, 'ordered_mode', False) else 'fancy'
-    admin_event('game', f'room {room.room_id} started mode={mode_name}')
-    for psid in room.player_sids:
-        emit_room_game_phase(room, psid, 'playing')
-    _broadcast_game_state_now(room)
-    emit_initial_pending_interaction(room)
-    broadcast_lobby()
-    return True
-
-
-def _fancy_start_match(room):
-    """Prepare custom decks while retaining normal event setup processing."""
-    engine = room.engine
-    engine.start_event_select_first()
-    engine._fancy_prebuilt_deck = True
-    engine.draft_picks = [[], []]
-    engine.draft_pool = []
-    engine.opening_event_picks = [None, None]
-    for pidx, psid in enumerate(room.player_sids):
-        player = players.get(psid) or {}
-        uid = player.get('user_id')
-        deck = None
-        if uid:
-            with closing(get_db_connection()) as conn:
-                deck = fancy_decks.get_active_fancy_deck_conn(conn, uid)
-        if not deck:
-            emit_match_start_failed(
-                [psid], '你没有启用中的花样百出卡组，请先在娱乐1v1邀请窗口组卡组并启用',
-                reason='fancy_deck_missing',
-            )
-            return False
-        from cards import CARD_DEFS
-        unknown = [c for c in deck['cards'] if c not in CARD_DEFS]
-        if len(deck['cards']) != fancy_decks.FANCY_DECK_SIZE or unknown:
-            emit_match_start_failed(
-                [psid], '你的花样百出卡组包含当前不可用的卡牌，请重新保存',
-                reason='fancy_deck_invalid',
-            )
-            return False
-        engine.draft_picks[pidx] = list(deck['cards'])
-        try:
-            event_id = int(deck.get('opening_event_id') or 0) or None
-        except (TypeError, ValueError):
-            event_id = None
-        if event_id is not None:
-            options = engine.opening_event_options[pidx] or []
-            if not any(str(option.get('id')) == str(event_id) for option in options if isinstance(option, dict)):
-                base_event = engine.OPENING_EVENTS.get(event_id)
-                if not base_event:
-                    emit_match_start_failed(
-                        [psid], '你的花样百出卡组包含当前不可用的配装，请重新保存',
-                        reason='fancy_deck_invalid',
-                    )
-                    return False
-                engine.opening_event_options[pidx] = [*options, dict(base_event)]
-            engine.opening_event_picks[pidx] = event_id
-        engine.player_draft_started[pidx] = True
-
-    # The custom deck replaces the draft. Setup sub-choices remain interactive.
-    engine.phase = 'draft'
-    for pidx in range(len(room.player_sids)):
-        engine.player_ready[pidx] = not engine.needs_sub_choice(pidx)
-    record_room_replay_keyframe(room, 'fancy_setup_start')
-    for pidx in range(len(room.player_sids)):
-        schedule_pregame_state(room, pidx, allow_sub_choice=True)
-    if all(engine.player_ready):
-        _fancy_start_game(room)
-    return True
-
-
-def _ordered_start_match(room):
-    """乱中有序：40 张自组卡组，无天赋、无选卡，直接开局。"""
-    engine = room.engine
-    engine._ordered_all_exile = True
-    engine._ordered_skip_opening_events = True
-    engine.draft_picks = [[], []]
-    engine.draft_pool = []
-    engine.opening_event_options = [[], []]
-    engine.opening_event_picks = [None, None]
-    engine.opening_event_sub_choices = [{}, {}]
-    for pidx, psid in enumerate(room.player_sids):
-        player = players.get(psid) or {}
-        uid = player.get('user_id')
-        deck = None
-        if uid:
-            with closing(get_db_connection()) as conn:
-                deck = ordered_decks.get_active_ordered_deck_conn(conn, uid)
-        if not deck:
-            emit_match_start_failed(
-                [psid], '你没有启用中的乱中有序卡组，请先组40张卡组并启用',
-                reason='ordered_deck_missing',
-            )
-            return False
-        validation_error = ordered_decks.validate_ordered_cards(deck['cards'])
-        if validation_error:
-            emit_match_start_failed(
-                [psid], f'你的乱中有序卡组无效：{validation_error}',
-                reason='ordered_deck_invalid',
-            )
-            return False
-        engine.draft_picks[pidx] = list(deck['cards'])
-        engine.player_draft_started[pidx] = True
-        engine.player_ready[pidx] = True
-    engine.phase = 'draft'
-    record_room_replay_keyframe(room, 'ordered_setup_start')
-    return _fancy_start_game(room)
+_custom_deck_launch = _match_launch.CustomDeckLaunchRuntime(_match_launch.CustomDeckLaunchPorts(
+    players=lambda: players,
+    get_db_connection=lambda: get_db_connection(),
+    active_fancy_deck=lambda conn, uid: fancy_decks.get_active_fancy_deck_conn(conn, uid),
+    active_ordered_deck=lambda conn, uid: ordered_decks.get_active_ordered_deck_conn(conn, uid),
+    fancy_deck_size=lambda: fancy_decks.FANCY_DECK_SIZE,
+    validate_ordered_cards=lambda cards: ordered_decks.validate_ordered_cards(cards),
+    emit_start_failed=lambda sids, message, *, reason: emit_match_start_failed(sids, message, reason=reason),
+    record_keyframe=lambda room, event: record_room_replay_keyframe(room, event),
+    schedule_pregame=lambda room, pidx: schedule_pregame_state(room, pidx, allow_sub_choice=True),
+    start_prepared_game=lambda room: _fancy_start_game(room),
+    wall_now=lambda: time.time(),
+    match_mode=lambda room: room_match_mode(room),
+    report_event=lambda *args, **kwargs: admin_event(*args, **kwargs),
+    emit_game_phase=lambda room, sid, phase: emit_room_game_phase(room, sid, phase),
+    broadcast_game_state=lambda room: _broadcast_game_state_now(room),
+    emit_initial_interaction=lambda room: emit_initial_pending_interaction(room),
+    broadcast_lobby=lambda: broadcast_lobby(),
+))
+_fancy_start_game = _custom_deck_launch._fancy_start_game
+_fancy_start_match = _custom_deck_launch._fancy_start_match
+_ordered_start_match = _custom_deck_launch._ordered_start_match
 
 
 def _publish_rematch_pregame(room: GameRoom) -> None:
