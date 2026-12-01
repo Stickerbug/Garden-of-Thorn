@@ -96,6 +96,7 @@ RETIRED_DOCS = frozenset({
     'docs/原子全量清单.md', 'docs/原子参数表.md', 'docs/原子收敛与扩展计划.md',
     'docs/原子长尾与合并建议.md', 'docs/反馈中心与14号表格处理计划.md',
     'docs/更新日志-2026-11-12-草稿.md', 'docs/表格14差异清单.md', 'docs/默认值差异判定清单.md',
+    'docs/赛季-塔之诅咒-素材清单.md',
 })
 RETIRED_SOLO_ASSETS = frozenset({
     'static/js/solo-local.js', 'static/js/solo-local-worker.js',
