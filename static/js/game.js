@@ -32006,50 +32006,21 @@ function renderMiniPlayerSkin(containerId, playerData = {}, id = null, options =
     });
 }
 
-function renderClassicStatusList(player) {
-    const tmp = document.createElement('div');
-    renderStatusTagsToElement(tmp, player && player.raw ? player.raw : {});
-    tmp.querySelectorAll('.status-tag').forEach(tag => {
+function renderClassicStatusList(container, player) {
+    const tags = document.createDocumentFragment();
+    appendStatusTagNodes(tags, player?.raw || {});
+    tags.querySelectorAll('.status-tag').forEach(tag => {
         const value = tag.dataset.statusValue || '';
         const text = tag.querySelector('.status-tag-text');
         const fullText = text ? text.textContent : (tag.textContent || '');
         if (fullText) tag.dataset.statusFullText = fullText;
         tag.classList.add('classic-status-icon-only');
-        delete tag.dataset.termIntroBound;
-        delete tag.dataset.termIntroSuppressClick;
         tag.setAttribute('role', 'button');
         tag.tabIndex = 0;
         if (text) text.remove();
         if (value) tag.dataset.badge = value;
     });
-    return tmp.innerHTML || '';
-}
-
-function renderStatusTagsToElement(container, playerData) {
-    if (!container) return;
-    const tempId = `classic-status-${Math.random().toString(36).slice(2)}`;
-    container.id = tempId;
-    const restore = {
-        parent: container.parentNode,
-        next: container.nextSibling,
-    };
-    if (!container.parentNode) {
-        container.style.position = 'absolute';
-        container.style.left = '-9999px';
-        container.style.top = '-9999px';
-        document.body.appendChild(container);
-    }
-    renderStatusTags(tempId, playerData || {});
-    lastStatusSignatures.delete(tempId);
-    container.removeAttribute('id');
-    if (!restore.parent) {
-        container.remove();
-        container.style.position = '';
-        container.style.left = '';
-        container.style.top = '';
-    } else if (restore.next && container.nextSibling !== restore.next) {
-        restore.parent.insertBefore(container, restore.next);
-    }
+    container.replaceChildren(tags);
 }
 
 const CLASSIC_EQUIP_ORBIT_PERIOD_S = 20;
@@ -32784,7 +32755,7 @@ function renderClassicFighter(container, player, side, selectedCard = null, mask
     if (pilesEl) pilesEl.replaceWith(nextPiles);
     else if (statusEl) statusEl.before(nextPiles);
     else container.appendChild(nextPiles);
-    if (statusEl) statusEl.innerHTML = renderClassicStatusList(player);
+    if (statusEl) renderClassicStatusList(statusEl, player);
     if (tileSlot) tileSlot.replaceChildren();
     const tileRow = createClassicHandTilesRow(player, side);
     if (tileSlot && tileRow) tileSlot.appendChild(tileRow);
@@ -33584,6 +33555,10 @@ function renderStatusTags(containerId, playerData) {
     const container = $(containerId);
     if (!container) return;
     container.innerHTML = '';
+    appendStatusTagNodes(container, playerData, containerId);
+}
+
+function appendStatusTagNodes(container, playerData, containerId = null) {
     const tags = [];
     const p = playerData;
     const maskStatusValues = getOwnBlindLevel() >= 3;
@@ -33684,9 +33659,13 @@ function renderStatusTags(containerId, playerData) {
             });
         });
     }
-    const previousSignature = lastStatusSignatures.get(containerId);
-    const previousItems = new Set(previousSignature ? previousSignature.split('\u0001') : []);
-    const nextItems = [];
+    const previousSignature = containerId === null ? undefined : lastStatusSignatures.get(containerId);
+    const previousItems = previousSignature === undefined ? null : new Set(previousSignature ? previousSignature.split('\u0001') : []);
+    const nextItems = containerId === null ? null : [];
+    // The classic ring previously reparsed these attributes as HTML.
+    const attributeText = containerId === null
+        ? value => String(value).replace(/\r\n?|\u0000/g, code => code === '\u0000' ? '\uFFFD' : '\n')
+        : String;
     tags.forEach(t => {
         const el = document.createElement('span');
         el.className = 'status-tag';
@@ -33694,20 +33673,20 @@ function renderStatusTags(containerId, playerData) {
         el.style.setProperty('--status-bg', t.bg);
         const shownVal = maskStatusValues && t.val ? '?' : t.val;
         const fullText = shownVal ? `${t.name}:${shownVal}` : t.name;
-        nextItems.push(fullText);
+        nextItems?.push(fullText);
         const statusIcon = renderStatusIconHtml(t.key, t.name, t.iconKey, 'tag');
         el.innerHTML = `${statusIcon}<span class="status-tag-text">${escapeHtml(fullText)}</span>`;
-        el.title = hideStatusIntro ? '' : (t.title || '');
-        el.dataset.statusKey = t.key || '';
-        el.dataset.statusName = t.name || '';
-        el.dataset.statusValue = hideStatusIntro ? '' : (shownVal == null ? '' : String(shownVal));
-        if (previousSignature !== undefined && !previousItems.has(fullText)) {
+        el.title = hideStatusIntro ? '' : attributeText(t.title || '');
+        el.dataset.statusKey = attributeText(t.key || '');
+        el.dataset.statusName = attributeText(t.name || '');
+        el.dataset.statusValue = hideStatusIntro ? '' : (shownVal == null ? '' : attributeText(shownVal));
+        if (previousItems && !previousItems.has(fullText)) {
             el.classList.add('status-tag-changed');
         }
-        if (!hideStatusIntro) attachTermIntroToStatus(el, t);
+        if (nextItems && !hideStatusIntro) attachTermIntroToStatus(el, t);
         container.appendChild(el);
     });
-    lastStatusSignatures.set(containerId, nextItems.join('\u0001'));
+    if (nextItems) lastStatusSignatures.set(containerId, nextItems.join('\u0001'));
 }
 
 function appendUnknownHandMarker(container) {
