@@ -101,8 +101,7 @@ def normalize_card_flag(flag: Any) -> str:
 
 
 def _raw_flags(flags: Any) -> Iterable[Any]:
-    if not flags:
-        return ()
+    """Expand a nonempty flag container without normalizing the values."""
     if isinstance(flags, str):
         return flags.replace(',', ' ').split()
     if isinstance(flags, dict):
@@ -111,12 +110,14 @@ def _raw_flags(flags: Any) -> Iterable[Any]:
 
 
 def normalize_card_flags(flags: Any) -> set[str]:
+    if not flags:
+        return set()
     return {name for raw in _raw_flags(flags) if (name := normalize_card_flag(raw))}
 
 
 def card_flags_include(flags: Any, flag: str) -> bool:
     """Test a canonical flag without creating a normalized set."""
-    if not flag:
+    if not flag or not flags:
         return False
     for raw in _raw_flags(flags):
         if normalize_card_flag(raw) == flag:
@@ -127,6 +128,8 @@ def card_flags_include(flags: Any, flag: str) -> bool:
 
 def card_flags_include_any(flags: Any, canonical_flags: Set[str]) -> bool:
     """Test several canonical flags in one pass over the stored declarations."""
+    if not flags:
+        return False
     for raw in _raw_flags(flags):
         if normalize_card_flag(raw) in canonical_flags:
             return True
