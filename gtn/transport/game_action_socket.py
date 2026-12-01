@@ -230,13 +230,20 @@ def _emit_training_predictions(sid, engine, entries, request_payload):
             action_lock.release()
 
         def evaluate():
-            snapshot._begin_action_work_budget(max(1, _PORTS._solo_action_work_budget() // len(entries)))
-            source_log_len = len(snapshot.log) if len(entries) == 1 else None
-            return {
-                'predictions': _training_hand_predictions(snapshot, viewer_pid, entries),
-                'log_len': source_log_len if source_log_len is not None else len(snapshot.log), 'room_id': None,
-                'match_key': match_key, 'solo_revision': revision,
-            }
+            try:
+                snapshot._begin_action_work_budget(max(1, _PORTS._solo_action_work_budget() // len(entries)))
+                source_log_len = len(snapshot.log) if len(entries) == 1 else None
+                return {
+                    'predictions': _training_hand_predictions(snapshot, viewer_pid, entries),
+                    'log_len': source_log_len if source_log_len is not None else len(snapshot.log), 'room_id': None,
+                    'match_key': match_key, 'solo_revision': revision,
+                }
+            finally:
+                if snapshot is not engine:
+                    release = getattr(snapshot, '_release_prediction_player_callbacks', None)
+                    if release is not None:
+                        release()
+
 
         return evaluate
 

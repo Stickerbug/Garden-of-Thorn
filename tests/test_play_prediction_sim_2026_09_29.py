@@ -3,10 +3,13 @@
 
 2026-09-29 通用方案：deepcopy 引擎真实打出，日志+状态 diff 取结构化结果。
 """
+from copy import deepcopy
+import gc
 import os
 import sys
 import unittest
 from unittest.mock import patch
+from weakref import ref
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
@@ -30,6 +33,52 @@ class PlayPredictionSimTests(unittest.TestCase):
             player.magic = 20
             player.hand = []
         return engine
+
+    def test_prediction_releases_its_copy_when_outcome_extraction_fails(self):
+        engine = self.build_engine()
+        card = CardInstance('Bone')
+        engine.players[0].hand = [card]
+        original_copy = GameEngine.__deepcopy__
+        copies = []
+
+        def remember_copy(source, memo):
+            clone = original_copy(source, memo)
+            copies.append(ref(clone))
+            return clone
+
+        def fail_outcome(*_args, **_kwargs):
+            raise RuntimeError('synthetic failure')
+
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            with patch.object(GameEngine, '__deepcopy__', remember_copy), patch.object(
+                GameEngine, '_prediction_extract_outcome', fail_outcome,
+            ):
+                result = engine.simulate_card_play_prediction(0, card.instance_id, target_choice(1))
+            self.assertEqual(result['error'], 'simulate-failed')
+            self.assertEqual(len(copies), 1)
+            self.assertIsNone(copies[0]())
+        finally:
+            if enabled:
+                gc.enable()
+        self.assertIs(engine.players[0]._draw_callback.__self__, engine)
+
+    def test_cleanup_keeps_callbacks_from_other_owners_and_replacements(self):
+        engine = self.build_engine()
+        snapshot = deepcopy(engine)
+        player = snapshot.players[0]
+        self.assertIs(player._draw_callback.__self__, snapshot)
+        foreign = engine._handle_draw_callback
+        replacement = snapshot._handle_draw_callback
+        player._draw_callback = foreign
+        player._magic_gain_callback = replacement
+        snapshot._release_prediction_player_callbacks()
+        self.assertIs(player._draw_callback, foreign)
+        self.assertIs(player._magic_gain_callback, replacement)
+        self.assertIsNone(player._enter_hand_callback)
+        self.assertIsNone(player._heal_callback)
+        self.assertIs(engine.players[0]._draw_callback.__self__, engine)
 
     def test_basic_attack_prediction(self):
         engine = self.build_engine()

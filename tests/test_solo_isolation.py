@@ -1660,10 +1660,13 @@ class SoloSocketFlowTests(unittest.TestCase):
             history_counts = (len(live._solo_undo_stack), len(live._solo_redo_stack))
             original_copy = type(live).__deepcopy__
             copied = []
+            clones = []
 
             def track_copy(source, memo):
                 copied.append(source)
-                return original_copy(source, memo)
+                clone = original_copy(source, memo)
+                clones.append(clone)
+                return clone
 
             def request_predictions(entries):
                 client.emit('predict_hand', {
@@ -1680,14 +1683,18 @@ class SoloSocketFlowTests(unittest.TestCase):
                 self.assertEqual(copied, [live])
                 key = f'{actor}:{first_id}:{target}'
                 self.assertTrue(one[key]['played'])
+                self.assertIsNone(clones[0].players[0]._draw_callback)
 
                 copied.clear()
+                clones.clear()
                 two = request_predictions(choices)
                 self.assertEqual(len(copied), 3)
                 self.assertIs(copied[0], live)
                 self.assertIs(copied[1], copied[2])
                 self.assertIsNot(copied[1], live)
                 self.assertEqual(one[key], two[key])
+                self.assertTrue(all(clone.players[0]._draw_callback is None for clone in clones))
+                self.assertIs(live.players[0]._draw_callback.__self__, live)
 
                 hidden = dict(choices[0], player_id=target)
                 rejected = request_predictions([hidden])

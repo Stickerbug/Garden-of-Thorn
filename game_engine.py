@@ -7,6 +7,7 @@ import copy
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from types import MethodType
 from typing import Any, List, Dict, Optional, Tuple, Set
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DRAFT_REROLLS,
@@ -196,6 +197,12 @@ STATUS_FIELD_ALIASES = {
 
 
 _OWNED_PLAY_PREDICTION = ContextVar('owned_play_prediction', default=None)
+_PLAYER_CALLBACK_BINDINGS = (
+    ('_enter_hand_callback', '_handle_card_enter_hand'),
+    ('_draw_callback', '_handle_draw_callback'),
+    ('_heal_callback', '_jurassic_redirect_healing'),
+    ('_magic_gain_callback', '_jurassic_redirect_magic_gain'),
+)
 
 
 class GameEngine(reality_events.RealityEngineMixin):
@@ -3358,10 +3365,21 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _bind_player_callbacks(self):
         for ps in getattr(self, 'players', []):
-            ps._enter_hand_callback = self._handle_card_enter_hand
-            ps._draw_callback = self._handle_draw_callback
-            ps._heal_callback = self._jurassic_redirect_healing
-            ps._magic_gain_callback = self._jurassic_redirect_magic_gain
+            for attribute, handler in _PLAYER_CALLBACK_BINDINGS:
+                setattr(ps, attribute, getattr(self, handler))
+
+    def _release_prediction_player_callbacks(self):
+        """Break default callback cycles after this private prediction copy is finished."""
+        if type(self) is not GameEngine:
+            return
+        for player in self.players:
+            if type(player) is not PlayerState:
+                continue
+            for attribute, handler in _PLAYER_CALLBACK_BINDINGS:
+                callback = player.__dict__.get(attribute)
+                if (type(callback) is MethodType and callback.__self__ is self
+                        and callback.__func__ is getattr(GameEngine, handler)):
+                    player.__dict__[attribute] = None
 
     def _refresh_hand_limit_bonuses(self):
         from engine_runtime_support import card_has_flag, declared_card_value
@@ -8911,6 +8929,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if self.pending_response is None:
             return {'total': 0, 'parts': [], 'display': ''}
         target_id = self._response_prediction_target_id(responder_id)
+        sim = None
         try:
             sim = copy_response_engine(self)
             sim_target_id = sim._response_prediction_target_id(responder_id)
@@ -8969,6 +8988,10 @@ class GameEngine(reality_events.RealityEngineMixin):
             return result
         except Exception:
             return {'target_player_id': target_id, 'total': 0, 'parts': [], 'display': ''}
+        finally:
+            if type(sim) is GameEngine and sim is not self:
+                sim._release_prediction_player_callbacks()
+
 
     # ------------------------------------------------------------------
     # 出牌预测（2026-09-29 通用方案）：与反制窗口预测同一套机制——deepcopy
@@ -9108,6 +9131,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             'players': {},
             'error': '',
         }
+        sim = None
         try:
             player_id = int(player_id)
             card_instance_id = int(card_instance_id)
@@ -9190,6 +9214,10 @@ class GameEngine(reality_events.RealityEngineMixin):
         except Exception:
             result['error'] = 'simulate-failed'
             return result
+        finally:
+            if type(sim) is GameEngine and sim is not self:
+                sim._release_prediction_player_callbacks()
+
 
     def build_response_damage_prediction(self, responder_id: int, counter_cards=None) -> dict:
         baseline = self._simulate_pending_response_damage(responder_id, None, include_outcome=True)
