@@ -462,6 +462,7 @@ from gtn.transport.app_session_socket import (
     clear_pending_match_invites_for_sids_locked,
     disband_team_for_sid_locked,
     install_app_session_socket as _install_app_session_socket,
+    iter_disconnect_outcome_notices,
     player_accepts_game_invites,
     player_is_admin_inviter,
     players_share_account,
@@ -11089,25 +11090,14 @@ def reconnect_timeout(room_id, old_sid):
                 pregame_timeout = was_pregame and not getattr(room.engine, 'game_over', False)
                 if ended:
                     _cancel_room_reconnect_timers(room)
-                    for other_sid in room.player_sids:
-                        if room_player_session_is_current(room, other_sid):
-                            pending_emits.append(('opponent_disconnected', {
-                                'timeout': True,
-                                'game_over': True,
-                                **room_event_context(room),
-                            }, other_sid, room))
-                            pending_emits.append(('game_phase', {'phase': 'game_over'}, other_sid, room))
+                    for other_sid, payload in iter_disconnect_outcome_notices(room, game_over=True):
+                        pending_emits.append(('opponent_disconnected', payload, other_sid, room))
+                        pending_emits.append(('game_phase', {'phase': 'game_over'}, other_sid, room))
                 else:
-                    for other_sid in room.player_sids:
-                        if room_player_session_is_current(room, other_sid):
-                            pending_emits.append(('opponent_disconnected', {
-                                'timeout': True,
-                                'game_over': False,
-                                'stay': True,
-                                'player_defeated': True,
-                                'opponent_nickname': dc_info.get('nickname', '?'),
-                                **room_event_context(room),
-                            }, other_sid, room))
+                    for other_sid, payload in iter_disconnect_outcome_notices(
+                        room, game_over=False, nickname=lambda: dc_info.get('nickname', '?'),
+                    ):
+                        pending_emits.append(('opponent_disconnected', payload, other_sid, room))
                 admin_event('game', f'room {room_id} disconnect timeout result: {dc_info.get("nickname", "?")}')
                 if pregame_timeout:
                     if getattr(room, 'mod_draw_active', False):
@@ -11124,14 +11114,9 @@ def reconnect_timeout(room_id, old_sid):
             else:
                 _cancel_room_reconnect_timers(room)
                 if ended:
-                    for other_sid in room.player_sids:
-                        if room_player_session_is_current(room, other_sid):
-                            pending_emits.append(('opponent_disconnected', {
-                                'timeout': True,
-                                'game_over': True,
-                                **room_event_context(room),
-                            }, other_sid, room))
-                            pending_emits.append(('game_phase', {'phase': 'game_over'}, other_sid, room))
+                    for other_sid, payload in iter_disconnect_outcome_notices(room, game_over=True):
+                        pending_emits.append(('opponent_disconnected', payload, other_sid, room))
+                        pending_emits.append(('game_phase', {'phase': 'game_over'}, other_sid, room))
                     admin_event('game', f'room {room_id} disconnect timeout result: {dc_info.get("nickname", "?")}')
                     pending_emits.append(('broadcast_game_state', room, None))
                 for sid, p in players.items():

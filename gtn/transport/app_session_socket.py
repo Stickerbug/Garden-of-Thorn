@@ -11,6 +11,7 @@ import random
 import threading
 import time
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -1111,6 +1112,40 @@ def _reserve_phelren_reconnect_accept_locked(
     }
     return old_sid, True, wait_for_staging, False
 
+
+def _cancel_reconnect_timer_for_sid(room: "GameRoom", old_sid: str) -> None:
+    if old_sid in room.reconnect_timers:
+        room.reconnect_timers[old_sid].cancel()
+        del room.reconnect_timers[old_sid]
+
+
+def iter_disconnect_outcome_notices(
+    room: "GameRoom", *, game_over: bool, nickname: Callable[[], str | None] | None = None,
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Build each notice lazily for the current seats in room order."""
+    for sid in room.player_sids:
+        if not _PORTS.room_player_session_is_current()(room, sid):
+            continue
+        payload = {'timeout': True, 'game_over': game_over}
+        if not game_over:
+            payload.update({
+                'stay': True,
+                'player_defeated': True,
+                'opponent_nickname': nickname() if nickname is not None else '?',
+            })
+        payload.update(_PORTS.room_event_context()(room))
+        yield sid, payload
+
+
+def _emit_reconnect_decline_outcome_locked(
+    room: "GameRoom", *, game_over: bool, nickname: Callable[[], str | None] | None = None,
+) -> None:
+    for sid, payload in iter_disconnect_outcome_notices(room, game_over=game_over, nickname=nickname):
+        _PORTS.socketio().emit('opponent_disconnected', payload, room=sid)
+        if game_over:
+            _PORTS.emit_room_game_phase()(room, sid, 'game_over')
+
+
 def on_reconnect_accept(data):
     global _next_room_id
     sid = _PORTS.request().sid
@@ -1243,9 +1278,7 @@ def on_reconnect_accept(data):
         if not same_identity:
             player['status'] = 'lobby'
             return
-        if old_sid in room.reconnect_timers:
-            room.reconnect_timers[old_sid].cancel()
-            del room.reconnect_timers[old_sid]
+        _cancel_reconnect_timer_for_sid(room, old_sid)
         if hasattr(room, 'both_dc_timer') and room.both_dc_timer:
             room.both_dc_timer.cancel()
             room.both_dc_timer = None
@@ -1354,9 +1387,7 @@ def on_reconnect_decline(data):
                 dc_info = room.disconnected_players.get(old_sid, {})
                 dc_pidx = int(dc_info.get('player_index', -1)) if dc_info else -1
                 if _PORTS._room_player_dead()(room, dc_pidx):
-                    if old_sid in room.reconnect_timers:
-                        room.reconnect_timers[old_sid].cancel()
-                        del room.reconnect_timers[old_sid]
+                    _cancel_reconnect_timer_for_sid(room, old_sid)
                     room.disconnected_players.pop(old_sid, None)
                     player['status'] = 'lobby'
                     player['room_id'] = None
@@ -1365,9 +1396,7 @@ def on_reconnect_decline(data):
             if old_sid in room.disconnected_players:
                 dc_info = room.disconnected_players.get(old_sid, {})
                 dc_pidx = int(dc_info.get('player_index', -1)) if dc_info else -1
-                if old_sid in room.reconnect_timers:
-                    room.reconnect_timers[old_sid].cancel()
-                    del room.reconnect_timers[old_sid]
+                _cancel_reconnect_timer_for_sid(room, old_sid)
                 dc_name = dc_info.get('nickname', player.get('nickname', '?'))
                 if room.mode == '2v2':
                     room.disconnected_players.pop(old_sid, None)
@@ -1382,25 +1411,7 @@ def on_reconnect_decline(data):
                         _PORTS._complete_mod_draw_locked()(room)
                     if ended:
                         _PORTS._cancel_room_reconnect_timers()(room)
-                        for other_sid in room.player_sids:
-                            if _PORTS.room_player_session_is_current()(room, other_sid):
-                                _PORTS.socketio().emit('opponent_disconnected', {
-                                    'timeout': True,
-                                    'game_over': True,
-                                    **_PORTS.room_event_context()(room),
-                                }, room=other_sid)
-                                _PORTS.emit_room_game_phase()(room, other_sid, 'game_over')
-                    else:
-                        for other_sid in room.player_sids:
-                            if _PORTS.room_player_session_is_current()(room, other_sid):
-                                _PORTS.socketio().emit('opponent_disconnected', {
-                                    'timeout': True,
-                                    'game_over': False,
-                                    'stay': True,
-                                    'player_defeated': True,
-                                    'opponent_nickname': dc_name,
-                                    **_PORTS.room_event_context()(room),
-                                }, room=other_sid)
+                    _emit_reconnect_decline_outcome_locked(room, game_over=bool(ended), nickname=lambda: dc_name)
                     _PORTS.broadcast_game_state()(room)
                 else:
                     room.disconnected_players.pop(old_sid, None)
@@ -1420,14 +1431,7 @@ def on_reconnect_decline(data):
                     })
                     if ended:
                         _PORTS._cancel_room_reconnect_timers()(room)
-                        for other_sid in room.player_sids:
-                            if _PORTS.room_player_session_is_current()(room, other_sid):
-                                _PORTS.socketio().emit('opponent_disconnected', {
-                                    'timeout': True,
-                                    'game_over': True,
-                                    **_PORTS.room_event_context()(room),
-                                }, room=other_sid)
-                                _PORTS.emit_room_game_phase()(room, other_sid, 'game_over')
+                        _emit_reconnect_decline_outcome_locked(room, game_over=True)
                         _PORTS.broadcast_game_state()(room)
             player['status'] = 'lobby'
             player['room_id'] = None
