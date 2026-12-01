@@ -8042,35 +8042,41 @@ class GameEngine(reality_events.RealityEngineMixin):
     def build_response_damage_prediction(self, responder_id: int, counter_cards=None) -> dict:
         return prediction.build_response_damage_prediction(self, responder_id, counter_cards)
 
-    def _execute_counter_effect(self, responder_id: int, counter_card: CardInstance, original_card: CardInstance,
-                                original_player_id: Optional[int] = None, pending_damage_prediction: Optional[dict] = None):
+    def _execute_counter_effect(
+        self, responder_id: int, counter_card: CardInstance, original_card: CardInstance,
+        original_player_id: Optional[int] = None, pending_damage_prediction: Optional[dict] = None,
+        *, bind_original_attacker: bool = False,
+    ):
         ps = self.players[responder_id]
         opp = self.players[1 - responder_id]
         response_target_id = original_player_id if original_player_id is not None else 1 - responder_id
         from gtn.rules.card_declarations import response_resolution_declaration
         resolution = response_resolution_declaration(counter_card)
         if self._card_has_v2_event(counter_card.card_def, 'on_response'):
+            context = {
+                'event': 'response',
+                'source_id': responder_id,
+                'target_id': response_target_id,
+                'response_target_id': response_target_id,
+                'defender_id': responder_id,
+                'target_player_explicit': True,
+                'original_card_instance_id': getattr(original_card, 'instance_id', None),
+                'original_card_def_id': getattr(original_card, 'def_id', ''),
+                'original_card': original_card,
+                'incoming_damage': int((pending_damage_prediction or {}).get('total') or 0),
+                'first_damage': int((pending_damage_prediction or {}).get('first_hit') or ((pending_damage_prediction or {}).get('parts') or [0])[0] or 0),
+                'first_hit_damage': int((pending_damage_prediction or {}).get('first_hit') or ((pending_damage_prediction or {}).get('parts') or [0])[0] or 0),
+                'damage_amount': int((pending_damage_prediction or {}).get('total') or 0),
+                'incoming_damage_parts': list((pending_damage_prediction or {}).get('parts') or []),
+            }
+            if bind_original_attacker:
+                context['_counter_attacker_id'] = original_player_id
             self._run_v2_card_event(
                 responder_id,
                 counter_card,
                 'on_response',
                 {'target_player': response_target_id},
-                {
-                    'event': 'response',
-                    'source_id': responder_id,
-                    'target_id': response_target_id,
-                    'response_target_id': response_target_id,
-                    'defender_id': responder_id,
-                    'target_player_explicit': True,
-                    'original_card_instance_id': getattr(original_card, 'instance_id', None),
-                    'original_card_def_id': getattr(original_card, 'def_id', ''),
-                    'original_card': original_card,
-                    'incoming_damage': int((pending_damage_prediction or {}).get('total') or 0),
-                    'first_damage': int((pending_damage_prediction or {}).get('first_hit') or ((pending_damage_prediction or {}).get('parts') or [0])[0] or 0),
-                    'first_hit_damage': int((pending_damage_prediction or {}).get('first_hit') or ((pending_damage_prediction or {}).get('parts') or [0])[0] or 0),
-                    'damage_amount': int((pending_damage_prediction or {}).get('total') or 0),
-                    'incoming_damage_parts': list((pending_damage_prediction or {}).get('parts') or []),
-                },
+                context,
             )
         elif self._has_script_entry(counter_card.card_def, 'response'):
             self._run_effect_list(

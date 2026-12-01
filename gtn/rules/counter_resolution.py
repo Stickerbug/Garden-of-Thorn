@@ -81,7 +81,8 @@ class _CounterEngine(Protocol):
         self, player_id: int, card: CardInstance, params: dict, log: str, choice: dict | None, context: dict, /
     ) -> None: ...
     def _execute_counter_effect(
-        self, responder_id: int, counter: CardInstance, card: CardInstance, player_id: int, prediction: dict, /
+        self, responder_id: int, counter: CardInstance, card: CardInstance, player_id: int, prediction: dict, /,
+        *, bind_original_attacker: bool = False,
     ) -> None: ...
     def _is_status_immune(self, responder_id: int, /) -> bool: ...
     def _execute_card_effect(self, player_id: int, card: CardInstance, choice: dict | None, /) -> dict: ...
@@ -156,7 +157,9 @@ def resolve_accepted_counter(
     try:
         engine._prepare_ocean_charge_for_play(counter)
         engine._atomic_charge_self_damage(responder_id, counter, {}, '', None, {'target_id': responder_id})
-        engine._execute_counter_effect(responder_id, counter, card, player_id, pending_damage_prediction)
+        engine._execute_counter_effect(
+            responder_id, counter, card, player_id, pending_damage_prediction, bind_original_attacker=True,
+        )
         if watch is not None:
             watch.effect_resolved()
         is_precision = pending.get('is_precision', False)

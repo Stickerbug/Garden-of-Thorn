@@ -41,7 +41,8 @@ class DeadPlayerActionTests(unittest.TestCase):
         self.assertTrue(play_result.get('needs_response'))
 
         def lethal_counter(_responder_id, _counter_card, _original_card, original_player_id=None,
-                           _pending_damage_prediction=None):
+                           _pending_damage_prediction=None, *, bind_original_attacker=False):
+            self.assertTrue(bind_original_attacker)
             engine.players[original_player_id].health = 0
 
         engine._execute_counter_effect = lethal_counter

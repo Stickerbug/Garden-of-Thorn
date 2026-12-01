@@ -4419,6 +4419,20 @@ def _engine_target_selector(engine, context: Dict[str, Any], value: Any, *, wide
             # context and expands it itself.
             return value
         explicit_target = _explicit_target_id(engine, context)
+        if wide_ok and value == "event_target" and context.get("current_event") == "on_response":
+            action = context.get("current_action")
+            # The accepted play supplies this seat. A fresh target request or
+            # a loop binding must keep the ordinary target checks.
+            if (
+                isinstance(action, dict)
+                and "_counter_attacker_id" in action
+                and "target_player_id" not in action
+            ):
+                attacker_id = action["_counter_attacker_id"]
+                if type(attacker_id) is not int or not _valid_player(engine, attacker_id):
+                    return -1
+                if explicit_target == attacker_id and player_count > 2 and engine.players[attacker_id].health > 0:
+                    return {"ref": "player_id", "id": attacker_id}
         if explicit_target is not None:
             return explicit_target
         if player_count <= 2:

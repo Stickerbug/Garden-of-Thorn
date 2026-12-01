@@ -3,6 +3,7 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
@@ -163,6 +164,39 @@ class OceanBubbleBombShellTests(unittest.TestCase):
             [(player.shovel_active, player.skip_turn) for player in engine.players[1:]],
             [(False, 0), (False, 0), (False, 0)],
         )
+
+    def test_accepted_counters_affect_the_untargetable_original_attacker(self):
+        vanilla = load_mod(str(ROOT / "mods" / "Vanilla Cards.gtnmod"), resolve_assets=False)
+        self.assertEqual(vanilla.errors, [])
+        jelly = next(card.to_card_def() for card in vanilla.cards if card.id == "Jelly")
+
+        with patch.dict(CARD_DEFS, {"Jelly": jelly}):
+            for engine_type, attacker, defender in ((GameEngine, 0, 1), (GameEngine2v2, 1, 3)):
+                for card_id, expected in (("Jelly", (1, False, 0)), ("BubbleBomb", (0, True, 1))):
+                    with self.subTest(engine=engine_type.__name__, counter=card_id):
+                        engine = self.action_engine(engine_type)
+                        engine.current_player = attacker
+                        attack, counter = CardInstance("Basic"), CardInstance(card_id)
+                        source, responder = engine.players[attacker], engine.players[defender]
+                        source.untargetable = 2
+                        source.hand = [attack]
+                        responder.hand = [counter]
+                        choice = self.target_choice(defender)
+                        if engine_type is GameEngine2v2:
+                            played = engine.play_card(attacker, attack.instance_id, defender, choice)
+                        else:
+                            played = engine.play_card(attacker, attack.instance_id, choice)
+                        self.assertTrue(played.get("needs_response"), played)
+
+                        response = engine.handle_response(defender, counter.instance_id)
+                        self.assertTrue(response.get("success"), response)
+                        self.assertIsNone(engine.pending_response)
+                        self.assertEqual((responder.health, responder.elixir), (92, 30 - counter.cost_e))
+                        self.assertEqual(responder.achievement_counter_successes, 1)
+                        self.assertIn(counter, responder.exile if card_id == "BubbleBomb" else responder.discard)
+                        for seat, player in enumerate(engine.players):
+                            effect = (player.attack_blocked, player.shovel_active, player.skip_turn)
+                            self.assertEqual(effect, expected if seat == attacker else (0, False, 0))
 
     def test_shell_grants_ten_shield_to_selected_target(self):
         for engine, target_id in ((self.action_engine(), 1), (self.action_engine(GameEngine2v2), 2)):
