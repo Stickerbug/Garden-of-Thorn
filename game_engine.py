@@ -105,7 +105,7 @@ from gtn.rules.player_projection import (
     project_duel_state, public_pending_choice, reveal_card_set, reveal_cards,
     reveal_enemy_hand, reveal_hand_cards, visible_card_dicts,
 )
-from gtn.rules import stat_events
+from gtn.rules import stat_events, turn_start
 from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
 from gtn.rules.turn_end import run_hand_owner_turn_end_events, settle_turn_end
 from gtn.rules.turn_start import (
@@ -14744,34 +14744,8 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _equipment_turn_start_key(self, eq) -> int:
         return int(getattr(getattr(eq, 'card_instance', None), 'instance_id', id(eq)) or id(eq))
 
-    def _effect_tree_contains_heal(self, value, depth: int = 0) -> bool:
-        if depth > 16:
-            return False
-        if isinstance(value, dict):
-            op = str(value.get('op') or value.get('type') or '').strip()
-            if op == 'heal':
-                return True
-            return any(self._effect_tree_contains_heal(v, depth + 1) for v in value.values())
-        if isinstance(value, (list, tuple)):
-            return any(self._effect_tree_contains_heal(item, depth + 1) for item in value)
-        return False
-
-    def _owner_turn_start_equipment_heals(self, eq) -> bool:
-        if eq is None:
-            return False
-        card_def = getattr(eq, 'card_def', None)
-        if card_def is None:
-            return False
-        events = getattr(card_def, 'v2_events', None)
-        if isinstance(events, dict) and self._effect_tree_contains_heal(events.get('on_owner_turn_start')):
-            return True
-        for effect in getattr(card_def, 'effects', []) or []:
-            if isinstance(effect, dict) and effect.get('type') == 'on_owner_turn_start':
-                if self._effect_tree_contains_heal(effect):
-                    return True
-        if self._has_script_entry(card_def, 'owner_turn_start'):
-            return self._effect_tree_contains_heal(self._get_script_effects(card_def, 'owner_turn_start'))
-        return False
+    _effect_tree_contains_heal = turn_start.effect_tree_contains_heal
+    _owner_turn_start_equipment_heals = turn_start.owner_turn_start_equipment_heals
 
     _iter_equipment_targeting_player = equipment_placement.iter_equipment_targeting_player
 
@@ -14942,99 +14916,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         if returned:
             self.log_msg(f"{self.pn(player_id)}的齿轮效果：{len(returned)}张牌回到手中并获得共生")
 
-    def _effect_tree_contains_action_status(self, value, depth: int = 0) -> bool:
-        if depth > 30:
-            return False
-        action_statuses = {
-            'sluggish', '迟缓', 'foresight', '预知', 'blind', '失明',
-            'stunned', 'dizzy', 'skip_turn', '眩晕', 'attack_blocked', '禁攻',
-            'attack_only', '仅攻击', 'magic_blocked', '魔力封锁',
-        }
-        if isinstance(value, dict):
-            op = str(value.get('op') or value.get('type') or '')
-            status = value.get('status') or value.get('name') or value.get('id')
-            # Round 44 / batch AH: the web's "arm" step is data now
-            # (``player_var_change`` writing ``electric_web_draw_damage`` plus the
-            # equipment custom vars), so the driver keys on the mechanic's field
-            # instead of the retired op name -- the arming still has to run in the
-            # early pass, before the turn-start draw applies the web damage.
-            if op == 'player_var_change' and str(value.get('name') or '') == 'electric_web_draw_damage':
-                return True
-            if op in ('status_add_named', 'set_status_named') and str(status) in action_statuses:
-                return True
-            return any(self._effect_tree_contains_action_status(v, depth + 1) for v in value.values())
-        if isinstance(value, list):
-            return any(self._effect_tree_contains_action_status(v, depth + 1) for v in value)
-        return False
-
-    def _owner_turn_start_equipment_action_statuses(self, eq) -> bool:
-        card_def = getattr(eq, 'card_def', None)
-        if card_def is None:
-            return False
-        events = getattr(card_def, 'v2_events', None)
-        if isinstance(events, dict) and self._effect_tree_contains_action_status(events.get('on_owner_turn_start')):
-            return True
-        for effect in getattr(card_def, 'effects', []) or []:
-            if isinstance(effect, dict) and effect.get('type') == 'on_owner_turn_start':
-                if self._effect_tree_contains_action_status(effect):
-                    return True
-        if self._has_script_entry(card_def, 'owner_turn_start'):
-            return self._effect_tree_contains_action_status(self._get_script_effects(card_def, 'owner_turn_start'))
-        return False
-
-    def _run_owner_turn_start_action_status_equipment(self, player_id: int) -> set:
-        handled = set()
-        for owner_id, eq in self._iter_equipment_targeting_player(player_id):
-            if not self._owner_turn_start_equipment_action_statuses(eq):
-                continue
-            key = self._equipment_turn_start_key(eq)
-            if key in handled:
-                continue
-            eq.turns_equipped += 1
-            handled.add(key)
-            if self._has_card_event(eq.card_def, 'owner_turn_start'):
-                self._run_card_event(owner_id, eq.card_instance, 'owner_turn_start', None,
-                                     {'source_id': owner_id, 'target_id': player_id})
-        return handled
-
-    def _run_owner_turn_start_healing_equipment(self, player_id: int) -> set:
-        if not (0 <= player_id < len(self.players)):
-            return set()
-        ps = self.players[player_id]
-        handled = set()
-        for owner_id, eq in self._iter_equipment_targeting_player(player_id):
-            if not self._owner_turn_start_equipment_heals(eq):
-                continue
-            key = self._equipment_turn_start_key(eq)
-            if key in handled:
-                continue
-            eq.turns_equipped += 1
-            handled.add(key)
-            if self._has_card_event(eq.card_def, 'owner_turn_start') and self._run_card_event(
-                    owner_id, eq.card_instance, 'owner_turn_start', None,
-                    {'source_id': owner_id, 'target_id': player_id}):
-                continue
-        return handled
-
-    def _run_magic_yucca_pre_draw_equipment(self, player_id: int) -> set:
-        if not (0 <= player_id < len(self.players)):
-            return set()
-        handled = set()
-        for owner_id, eq in self._iter_equipment_targeting_player(player_id):
-            if 'early_owner_turn_start' not in self._effective_card_flags(getattr(eq, 'card_instance', None)):
-                continue
-            key = self._equipment_turn_start_key(eq)
-            if key in handled:
-                continue
-            eq.turns_equipped += 1
-            handled.add(key)
-            effect_target_id = int(getattr(eq, 'effect_target', owner_id))
-            if not (0 <= effect_target_id < len(self.players)):
-                effect_target_id = player_id
-            if self._has_card_event(eq.card_def, 'owner_turn_start'):
-                self._run_card_event(owner_id, eq.card_instance, 'owner_turn_start', None,
-                                     {'source_id': owner_id, 'target_id': effect_target_id})
-        return handled
+    _effect_tree_contains_action_status = turn_start.effect_tree_contains_action_status
+    _owner_turn_start_equipment_action_statuses = turn_start.owner_turn_start_equipment_action_statuses
+    _run_owner_turn_start_action_status_equipment = turn_start.run_owner_turn_start_action_status_equipment
+    _run_owner_turn_start_healing_equipment = turn_start.run_owner_turn_start_healing_equipment
+    _run_magic_yucca_pre_draw_equipment = turn_start.run_magic_yucca_pre_draw_equipment
 
     def _apply_turn_start_effects(self, player_id: int):
         ps = prepare_turn_start(self, player_id, run_reality_hooks=True)
