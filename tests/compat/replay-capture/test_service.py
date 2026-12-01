@@ -6,6 +6,7 @@ import pytest
 
 from gtn.application import replay_capture
 from gtn.application.replay_capture import ReplayCapture, ReplayLimits, replay_json_safe
+from gtn.storage import replay_timeline
 
 
 def test_replay_snapshot_detaches_each_occurrence_of_a_shared_subtree():
@@ -54,6 +55,33 @@ def test_native_replay_delta_preserves_patch_order_and_depth_fallback():
     for _ in range(50):
         deep_before, deep_after = [deep_before], [deep_after]
     assert delta(deep_before, deep_after, unchanged) is None
+
+
+def test_native_replay_merge_shares_unchanged_values_and_keeps_legacy_indices(monkeypatch):
+    native = pytest.importorskip('_gtn_rules')
+    apply = getattr(native, 'apply_replay_state_delta', None)
+    if apply is None:
+        pytest.skip('installed Rust extension predates replay patch application')
+    monkeypatch.setattr(replay_timeline, '_native_apply_replay_state_delta', apply)
+
+    untouched = {'deck': []}
+    retained = {'id': 1}
+    previous = {'log': ['first', 'second'], 'hand': [retained, {'id': 2}], 'keep': untouched, 'old': 1}
+    patch = {'$dict': {
+        'log': {'$list': {'start': 1, 'items': ['third', 'fourth']}},
+        'hand': {'$items': {'1': {'$dict': {'id': {'$set': 3}}}}},
+        'new': {'$set': None},
+    }, '$remove': ['old', 'missing']}
+    frame = {'delta': True, 'patch': patch}
+    merged = replay_timeline.merge_frame_state(previous, frame)
+
+    assert json.dumps(merged) == json.dumps(replay_timeline._apply_replay_state_delta(previous, patch))
+    assert merged['keep'] is untouched and merged['hand'][0] is retained
+    assert previous['hand'][1]['id'] == 2 and previous['old'] == 1
+
+    legacy = {'$items': {' 1 ': {'$set': None}}}
+    assert apply(previous['hand'], legacy) is None
+    assert replay_timeline.merge_frame_state(previous['hand'], {'delta': True, 'patch': legacy}) == [retained, None]
 
 
 def test_public_projection_fallback_and_expensive_delta_use_a_full_frame(monkeypatch):

@@ -53,6 +53,79 @@ pub(crate) fn replay_state_delta<'py>(
         .map(|patch| patch.map_or_else(|| unchanged.clone(), Bound::into_any))
 }
 
+/// Apply a normalized replay patch while sharing the untouched Python values.
+#[pyfunction]
+pub(crate) fn apply_replay_state_delta<'py>(
+    previous: &Bound<'py, PyAny>,
+    patch: &Bound<'py, PyAny>,
+) -> Option<Bound<'py, PyAny>> {
+    apply_delta(Some(previous), patch, 48)
+}
+
+fn apply_delta<'py>(
+    previous: Option<&Bound<'py, PyAny>>,
+    patch: &Bound<'py, PyAny>,
+    depth: usize,
+) -> Option<Bound<'py, PyAny>> {
+    let depth = depth.checked_sub(1)?;
+    let patch = patch.downcast_exact::<PyDict>().ok()?;
+    let py = patch.py();
+    if let Some(value) = patch.get_item(pyo3::intern!(py, "$set")).ok()? {
+        return Some(value);
+    }
+    if let Some(spec) = patch.get_item(pyo3::intern!(py, "$list")).ok()? {
+        let previous = previous?.downcast_exact::<PyList>().ok()?;
+        let spec = spec.downcast_exact::<PyDict>().ok()?;
+        let start = spec.get_item(pyo3::intern!(py, "start")).ok()??;
+        let items = spec.get_item(pyo3::intern!(py, "items")).ok()??;
+        let start = start.downcast_exact::<PyInt>().ok()?.extract::<isize>().ok()?;
+        let items = items.downcast_exact::<PyList>().ok()?;
+        let prefix = (start.max(0) as usize).min(previous.len());
+        let base = previous.as_sequence().get_slice(0, prefix).ok()?;
+        base.set_slice(prefix, prefix, items.as_any()).ok()?;
+        return Some(base.into_any());
+    }
+    if let Some(changes) = patch.get_item(pyo3::intern!(py, "$items")).ok()? {
+        let previous = previous?.downcast_exact::<PyList>().ok()?;
+        let base = previous.as_sequence().get_slice(0, previous.len()).ok()?
+            .into_any().downcast_into::<PyList>().ok()?;
+        for (index, child) in changes.downcast_exact::<PyDict>().ok()?.iter() {
+            // The compatibility reader handles indices beyond the normalized form.
+            let index = index.downcast_exact::<PyString>().ok()?.to_str().ok()?
+                .parse::<usize>().ok()?;
+            if index < base.len() {
+                let prior = base.get_item(index).ok()?;
+                let value = apply_delta(Some(&prior), &child, depth)?;
+                base.set_item(index, value).ok()?;
+            }
+        }
+        return Some(base.into_any());
+    }
+    if let Some(changes) = patch.get_item(pyo3::intern!(py, "$dict")).ok()? {
+        let base = previous?.downcast_exact::<PyDict>().ok()?.copy().ok()?;
+        if let Some(remove) = patch.get_item(pyo3::intern!(py, "$remove")).ok()? {
+            for key in remove.downcast_exact::<PyList>().ok()?.iter() {
+                if !key.is_exact_instance_of::<PyString>() {
+                    return None;
+                }
+                if base.contains(&key).ok()? {
+                    base.del_item(key).ok()?;
+                }
+            }
+        }
+        for (key, child) in changes.downcast_exact::<PyDict>().ok()?.iter() {
+            if !key.is_exact_instance_of::<PyString>() {
+                return None;
+            }
+            let prior = base.get_item(&key).ok()?;
+            let value = apply_delta(prior.as_ref(), &child, depth)?;
+            base.set_item(key, value).ok()?;
+        }
+        return Some(base.into_any());
+    }
+    None
+}
+
 // Outer None requests the compatibility path. Inner None means no change.
 fn diff_json_tree<'py>(
     previous: &Bound<'py, PyAny>,

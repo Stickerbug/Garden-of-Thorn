@@ -162,8 +162,8 @@ mod python_payload;
 #[cfg(feature = "python")]
 mod python {
     use super::python_payload::{
-        copy_prediction_log, copy_replay_json_snapshot, copy_replay_json_tree, packet_has_binary,
-        replay_state_delta,
+        apply_replay_state_delta, copy_prediction_log, copy_replay_json_snapshot,
+        copy_replay_json_tree, packet_has_binary, replay_state_delta,
     };
     use super::{MulliganPicks, OrderedDeck, OrderedPile, PileCommand};
     use pyo3::exceptions::PyValueError;
@@ -349,6 +349,7 @@ mod python {
         module.add_function(wrap_pyfunction!(copy_replay_json_tree, module)?)?;
         module.add_function(wrap_pyfunction!(copy_replay_json_snapshot, module)?)?;
         module.add_function(wrap_pyfunction!(replay_state_delta, module)?)?;
+        module.add_function(wrap_pyfunction!(apply_replay_state_delta, module)?)?;
         module.add_class::<DeckCommand>()?;
         module.add_class::<PythonMulligan>()?;
         module.add_class::<PythonDeck>()

@@ -1,6 +1,7 @@
 """Project saved replay frames and actions into the existing timeline format."""
 
 from dataclasses import dataclass
+import os
 from typing import Any
 
 _REPLAY_SETUP_ACTION_TYPES = {
@@ -21,6 +22,12 @@ _OPENING_EVENT_NAMES_CN = {
     '7': '先手压制',
     '8': '绝境求生',
 }
+
+_native_apply_replay_state_delta = None
+if os.getenv('GTN_RUST_RULES') == '1':
+    import _gtn_rules
+
+    _native_apply_replay_state_delta = getattr(_gtn_rules, 'apply_replay_state_delta', None)
 
 
 def safe_int(value: Any, default: int = 0) -> int:
@@ -297,7 +304,13 @@ def merge_frame_state(previous_state: Any, frame_state: Any) -> Any:
         merged.update(frame_state)
         return merged
     if frame_state.get('delta') is True:
-        return _apply_replay_state_delta(previous_state or {}, frame_state.get('patch') or {})
+        previous = previous_state or {}
+        patch = frame_state.get('patch') or {}
+        if _native_apply_replay_state_delta is not None:
+            merged = _native_apply_replay_state_delta(previous, patch)
+            if merged is not None:
+                return merged
+        return _apply_replay_state_delta(previous, patch)
     return frame_state
 
 
