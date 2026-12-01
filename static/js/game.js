@@ -4694,11 +4694,10 @@ function bindGalleryTermDescriptionInteractions(root) {
     });
 }
 
-function matchComputedCardTextToken(value) {
-    const text = String(value || '');
+const COMPUTED_CARD_TEXT_ICON_PATTERNS = (() => {
     const finalIcon = String.raw`\[\[icon:(H|E|M|D|damage|electric_damage|P|F|A|armor)\]\]`;
     const nestedIcon = String.raw`\[\[icon:[a-zA-Z0-9_:-]+\]\]`;
-    const iconPatterns = [
+    return [
         new RegExp(`^(等同于(?:(?![，；。！？\\r\\n]).)+?的)${finalIcon}`, 'i'),
         new RegExp(`^((?:向上取整|向下取整)(?:\\([^\\)\\r\\n]*\\)|（[^）\\r\\n]*）)(?:的|层)?)${finalIcon}`, 'i'),
         new RegExp(`^((?:(?:目标|自己|攻击者|本装备|对应)?${nestedIcon})(?:层数|数量|数值|消耗|回复量)(?:(?:的)?(?:两倍|\\d+(?:\\.\\d+)?倍)|[×x]\\d+(?:\\.\\d+)?)?的)${finalIcon}`, 'i'),
@@ -4707,7 +4706,16 @@ function matchComputedCardTextToken(value) {
         new RegExp(`^((?:(?:不少于|不超过|至多|至少)?(?:该|本次|目标|自己)?(?:消耗|伤害|回复量|层数)\\d+(?:\\.\\d+)?倍的))${finalIcon}`, 'i'),
         new RegExp(`^((?:其)?特殊效果超出初始值的层数总和一半的)${finalIcon}`, 'i'),
     ];
-    for (const pattern of iconPatterns) {
+})();
+
+const COMPUTED_CARD_TEXT_STATUS_PATTERNS = [
+    { re: /^(等同于(?:(?![，；。！？\r\n]).)+?的易损层数)/i, cls: 'status-fragile', termKey: 'status:fragile' },
+    { re: /^(等同于(?:(?![，；。！？\r\n]).)+?的护盾)/i, cls: 'status-shield', termKey: 'status:shield' },
+];
+
+function matchComputedCardTextToken(value) {
+    const text = String(value || '');
+    for (const pattern of COMPUTED_CARD_TEXT_ICON_PATTERNS) {
         const match = text.match(pattern);
         if (match && match[0] && match[2]) {
             return {
@@ -4716,11 +4724,7 @@ function matchComputedCardTextToken(value) {
             };
         }
     }
-    const statusPatterns = [
-        { re: /^(等同于(?:(?![，；。！？\r\n]).)+?的易损层数)/i, cls: 'status-fragile', termKey: 'status:fragile' },
-        { re: /^(等同于(?:(?![，；。！？\r\n]).)+?的护盾)/i, cls: 'status-shield', termKey: 'status:shield' },
-    ];
-    for (const spec of statusPatterns) {
+    for (const spec of COMPUTED_CARD_TEXT_STATUS_PATTERNS) {
         const match = text.match(spec.re);
         if (match && match[0]) {
             return {
@@ -4764,6 +4768,7 @@ function colorizeCardText(value, options = {}) {
         .replace(/\bSwiftness\b/gi, 'Swift')
         .replace(/(?:魔法球|Mana\s*Orb)（萌芽、共生）|(?:魔法球|Mana\s*Orb)\(\s*萌芽\s*[+＋、,，]\s*共生\s*\)|\[(?:魔法球|Mana\s*Orb)\]\s*\[\s*萌芽\s*[+＋、,，]\s*共生\s*\]/gi, '[[card:ManaOrb|flag=sprout|flag=symbiosis]]')
         .replace(/(?:轻|Light)（萌芽、共生）|(?:轻|Light)\(\s*萌芽\s*[+＋、,，]\s*共生\s*\)|\[(?:轻|Light)\]\s*\[\s*萌芽\s*[+＋、,，]\s*共生\s*\]/gi, '[[card:Light|flag=sprout|flag=symbiosis]]');
+    let localizedRules = null;
     let html = '';
     let i = 0;
     while (i < text.length) {
@@ -4843,7 +4848,8 @@ function colorizeCardText(value, options = {}) {
                 }
             }
             if (!matched) {
-                for (const rule of getLocalizedCardTextTokenRules()) {
+                if (!localizedRules) localizedRules = getLocalizedCardTextTokenRules();
+                for (const rule of localizedRules) {
                     const m = rest.match(rule.re);
                     if (m && m[0]) {
                         matched = {
