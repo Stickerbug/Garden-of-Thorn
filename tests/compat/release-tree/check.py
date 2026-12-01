@@ -484,7 +484,7 @@ NEW_SOURCE = frozenset({
     'gtn/application/draft_projection.py',
     'tools/native_card_copy/card_state.c', 'tools/native_card_copy/pyproject.toml', 'tools/native_card_copy/setup.py',
     'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
-    'gtn/rules/prediction_outcome.py', 'gtn/rules/response_prediction.py',
+    'gtn/rules/player_snapshots.py', 'gtn/rules/prediction_outcome.py', 'gtn/rules/response_prediction.py',
     BATCH42_CARD_LOCALE_SOURCE, BATCH42_MOD_LOADOUT_SOURCE,
     BATCH43_PROJECTION_SOURCE, BATCH43_STATUS_SOURCE,
     BATCH44_LOADOUT_SOURCE, BATCH44_MODERATION_SOURCE,

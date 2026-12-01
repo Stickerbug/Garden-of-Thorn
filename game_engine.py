@@ -20,7 +20,7 @@ from cards import (
     YGGDRASIL_HEAL,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from gtn.rules import official_statuses
+from gtn.rules import official_statuses, player_snapshots
 from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include
@@ -1311,29 +1311,12 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _save_turn_start_snapshot(self, player_id: int):
         if 0 <= player_id < len(self.players):
-            ps = self.players[player_id]
-            ps.prev_turn_start_snapshot = dict(getattr(ps, 'turn_start_snapshot', {}) or {}) or None
-            ps.prev_turn_start_statuses = (
-                dict(getattr(ps, 'turn_start_statuses', {}) or {})
-                if isinstance(getattr(ps, 'turn_start_statuses', None), dict)
-                else None
-            )
-            ps.turn_start_snapshot = {
-                'health': int(getattr(ps, 'health', 0) or 0),
-                'elixir': int(getattr(ps, 'elixir', 0) or 0),
-                'magic': int(getattr(ps, 'magic', 0) or 0),
-            }
-            # 安卡回退需要状态：即使为空也记录（None 表示从未存过）。
-            ps.turn_start_statuses = dict(getattr(ps, 'custom_statuses', {}) or {})
+            player_snapshots.record_turn_start(self.players[player_id])
 
     def _save_match_start_snapshot(self, player_id: int):
         if 0 <= player_id < len(self.players):
-            ps = self.players[player_id]
-            ps.match_start_snapshot = {
-                'health': int(getattr(ps, 'health', 0) or 0),
-                'elixir': int(getattr(ps, 'elixir', 0) or 0),
-                'magic': int(getattr(ps, 'magic', 0) or 0),
-            }
+            player = self.players[player_id]
+            player.match_start_snapshot = player_snapshots.record_resources(player)
             self._ensure_garden_initial_deck_storage()
             self._store_initial_deck_snapshot(player_id, self._garden_snapshot_current_cards(player_id))
 
@@ -1372,39 +1355,14 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _restore_turn_start_snapshot(self, player_id: int, extra_elixir_loss: int = 0,
                                      use_previous: bool = False):
-        if not (0 <= player_id < len(self.players)):
-            return
-        ps = self.players[player_id]
-        snap = dict(getattr(ps, 'turn_start_snapshot', {}) or {})
-        saved_statuses = getattr(ps, 'turn_start_statuses', None)
-        if use_previous:
-            # 安卡（2026-10-12 修复）：自己回合内回退=回到「上个」自己回合开始；
-            # 没有上一份（首个自己回合）时退回本回合开始快照。
-            prev_snap = getattr(ps, 'prev_turn_start_snapshot', None)
-            if isinstance(prev_snap, dict) and prev_snap:
-                snap = dict(prev_snap)
-                prev_statuses = getattr(ps, 'prev_turn_start_statuses', None)
-                if isinstance(prev_statuses, dict):
-                    saved_statuses = dict(prev_statuses)
-        if not snap:
-            snap = {'health': ps.health, 'elixir': ps.elixir, 'magic': ps.magic}
-        ps.health = max(0, min(int(snap.get('health', ps.health)), int(ps.max_health)))
-        ps.elixir = max(0, min(int(snap.get('elixir', ps.elixir)) - max(0, int(extra_elixir_loss or 0)), int(ps.max_elixir)))
-        ps.magic = max(0, min(int(snap.get('magic', ps.magic)), int(ps.max_magic)))
-        # 状态一并回退（平衡 2026-10-07 安卡口径）；未存过快照的旧对局不动状态。
-        if isinstance(saved_statuses, dict):
-            ps.custom_statuses = dict(saved_statuses)
+        if 0 <= player_id < len(self.players):
+            player_snapshots.restore_turn_start(
+                self.players[player_id], extra_elixir_loss, use_previous=use_previous,
+            )
 
     def _restore_match_start_snapshot(self, player_id: int, extra_elixir_loss: int = 0):
-        if not (0 <= player_id < len(self.players)):
-            return
-        ps = self.players[player_id]
-        snap = dict(getattr(ps, 'match_start_snapshot', {}) or {})
-        if not snap:
-            snap = {'health': ps.health, 'elixir': ps.elixir, 'magic': ps.magic}
-        ps.health = max(0, min(int(snap.get('health', ps.health)), int(ps.max_health)))
-        ps.elixir = max(0, min(int(snap.get('elixir', ps.elixir)) - max(0, int(extra_elixir_loss or 0)), int(ps.max_elixir)))
-        ps.magic = max(0, min(int(snap.get('magic', ps.magic)), int(ps.max_magic)))
+        if 0 <= player_id < len(self.players):
+            player_snapshots.restore_match_start(self.players[player_id], extra_elixir_loss)
 
     def _apply_yucca_turn_start_heal(self, player_id: int, label: str = '丝兰') -> int:
         if not (0 <= player_id < len(self.players)):

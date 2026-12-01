@@ -71,6 +71,7 @@ CLASS_FILES = tuple(module + '.py' for _, module, _ in CLASSES)
 CATALOG = 'gtn/rules/atomic_catalog.py'
 ENGINE_HELPERS = (
     'gtn/rules/card_state_copy.py', 'gtn/rules/draft_options.py', 'gtn/rules/pile_placement.py',
+    'gtn/rules/player_snapshots.py',
     'gtn/rules/prediction_outcome.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/team_projection.py',
     'gtn/rules/response_prediction.py', 'gtn/rules/turn_end.py',
 )
