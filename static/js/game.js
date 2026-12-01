@@ -761,10 +761,6 @@ function preloadAudioFiles() {
     });
 }
 
-function playProceduralOnly(name, gainValue) {
-    playAudioFile(name, gainValue);
-}
-
 function playUiAudio(name = 'ui_click', options = {}) {
     playProceduralAudio(name, { group: 'ui', ...options });
 }
@@ -775,16 +771,6 @@ function playInviteAudio() {
 
 function playSfxAudio(name, options = {}) {
     playProceduralAudio(name, { group: 'sfx', ...options });
-}
-
-function playSfxAudioRepeated(name, count, options = {}) {
-    const n = Math.max(1, Math.min(80, Math.floor(Number(count) || 1)));
-    const spacing = Number(options.spacingMs || (n <= 4 ? 66 : n <= 12 ? 42 : 24));
-    const volumeScale = Number(options.volumeScale || (n <= 4 ? 1 : n <= 12 ? 0.72 : 0.48));
-    const playbackRate = Number(options.playbackRate || (n <= 4 ? 1 : n <= 12 ? 1.12 : 1.28));
-    for (let i = 0; i < n; i += 1) {
-        window.setTimeout(() => playSfxAudio(name, { ...options, volumeScale, playbackRate, throttleMs: 0 }), i * spacing);
-    }
 }
 
 function syncAudioSettingsUi() {
@@ -856,11 +842,6 @@ function getUiAudioNameForElement(element) {
     return 'ui_click';
 }
 
-function resetAudioBattleLogTracker() {
-    audioLogMatchKey = '';
-    audioLastLogTotal = 0;
-}
-
 function playAudioForBattleLogLine(line) {
     const text = String(line || '');
     if (!text.trim()) return;
@@ -872,17 +853,6 @@ function playAudioForBattleLogLine(line) {
         playSfxAudio('card_play');
     }
     if (/抽\d*张|抽取/.test(text)) playSfxAudio('card_draw');
-}
-
-function getBattleLogDamageHitCount(text) {
-    const raw = String(text || '');
-    const multiply = raw.match(/[D电伤]\s*×\s*(\d+)/);
-    if (multiply) return Number(multiply[1] || 1);
-    const plusDamage = raw.match(/(?:受到|造成)?[（(]?(\d+(?:\+\d+)+)[）)]?D/);
-    if (plusDamage) return plusDamage[1].split('+').length;
-    const hp = raw.match(/[（(]H=([^）)]+)[）)]/);
-    if (hp) return Math.max(1, String(hp[1] || '').split('→').filter(Boolean).length - 1);
-    return 1;
 }
 
 function playAudioForNewBattleLogs(rawLog, logStart, logTotal, matchKey) {
