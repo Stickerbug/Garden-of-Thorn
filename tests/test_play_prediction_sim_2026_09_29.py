@@ -80,6 +80,50 @@ class PlayPredictionSimTests(unittest.TestCase):
         self.assertIsNone(player._heal_callback)
         self.assertIs(engine.players[0]._draw_callback.__self__, engine)
 
+    def test_lethal_and_disguised_response_previews_release_their_outer_copy(self):
+        original_copy = GameEngine.__deepcopy__
+        for disguised in (False, True):
+            with self.subTest(disguised=disguised):
+                engine = self.build_engine()
+                attack = CardInstance('Basic')
+                counter = CardInstance('Bubble')
+                engine.players[0].hand = [attack]
+                engine.players[1].hand = [counter]
+                if disguised:
+                    attack.instance_flags.add('sewers:confusion')
+                else:
+                    engine.players[1].health = 1
+                play = engine.play_card(0, attack.instance_id, target_choice(1))
+                self.assertTrue(play['needs_response'])
+                pending = engine.pending_response
+                callback = engine.players[1]._draw_callback
+                outer_copies = []
+
+                def remember_copy(source, memo):
+                    clone = original_copy(source, memo)
+                    if source is engine:
+                        outer_copies.append(ref(clone))
+                    return clone
+
+                enabled = gc.isenabled()
+                gc.disable()
+                try:
+                    with patch.object(GameEngine, '__deepcopy__', remember_copy):
+                        if disguised:
+                            result = engine.build_sewers_confusion_damage_prediction(
+                                1, pending['card'], [counter],
+                            )
+                            self.assertIn(str(counter.instance_id), result['counters'])
+                        else:
+                            self.assertTrue(engine._pending_response_would_be_lethal_for(1))
+                    self.assertEqual(len(outer_copies), 1)
+                    self.assertIsNone(outer_copies[0]())
+                finally:
+                    if enabled:
+                        gc.enable()
+                self.assertIs(engine.pending_response, pending)
+                self.assertIs(engine.players[1]._draw_callback, callback)
+
     def test_basic_attack_prediction(self):
         engine = self.build_engine()
         bone = CardInstance('Bone')

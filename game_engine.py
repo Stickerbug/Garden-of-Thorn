@@ -1763,15 +1763,18 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not disguised:
             return self.build_response_damage_prediction(responder_id, counter_cards or [])
         sim = copy.deepcopy(self)
-        if isinstance(getattr(sim, 'pending_response', None), dict):
-            sim.pending_response = copy.deepcopy(sim.pending_response)
-            sim.pending_response['card'] = disguised
-            try:
-                fake_card = CardInstance.from_dict(disguised)
-                sim.pending_response['is_precision'] = 'precision' in sim._effective_card_flags(fake_card)
-            except Exception:
-                pass
-        return sim.build_response_damage_prediction(responder_id, counter_cards or [])
+        try:
+            if isinstance(getattr(sim, 'pending_response', None), dict):
+                sim.pending_response = copy.deepcopy(sim.pending_response)
+                sim.pending_response['card'] = disguised
+                try:
+                    fake_card = CardInstance.from_dict(disguised)
+                    sim.pending_response['is_precision'] = 'precision' in sim._effective_card_flags(fake_card)
+                except Exception:
+                    pass
+            return sim.build_response_damage_prediction(responder_id, counter_cards or [])
+        finally:
+            self._release_prediction_copy_callbacks(sim)
 
     def _record_achievement_damage_output(self, source_id, amount):
         try:
@@ -3380,6 +3383,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                 if (type(callback) is MethodType and callback.__self__ is self
                         and callback.__func__ is getattr(GameEngine, handler)):
                     player.__dict__[attribute] = None
+
+    def _release_prediction_copy_callbacks(self, clone: Optional['GameEngine']) -> None:
+        if type(clone) is GameEngine and clone is not self:
+            clone._release_prediction_player_callbacks()
 
     def _refresh_hand_limit_bonuses(self):
         from engine_runtime_support import card_has_flag, declared_card_value
@@ -8660,6 +8667,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return False
         if int(getattr(self.players[player_id], 'health', 0) or 0) <= 0:
             return False
+        sim = None
         try:
             sim = copy.deepcopy(self)
             if sim.pending_response is None:
@@ -8676,6 +8684,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             return after <= 0
         except Exception:
             return False
+        finally:
+            self._release_prediction_copy_callbacks(sim)
 
     def _counter_card_can_counter_pending(self, player_id: int, counter_card: CardInstance) -> bool:
         if getattr(getattr(counter_card, 'card_def', None), 'response_trigger', '') == 'equipment_destroy':
@@ -8989,8 +8999,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         except Exception:
             return {'target_player_id': target_id, 'total': 0, 'parts': [], 'display': ''}
         finally:
-            if type(sim) is GameEngine and sim is not self:
-                sim._release_prediction_player_callbacks()
+            self._release_prediction_copy_callbacks(sim)
 
 
     # ------------------------------------------------------------------
@@ -9215,8 +9224,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             result['error'] = 'simulate-failed'
             return result
         finally:
-            if type(sim) is GameEngine and sim is not self:
-                sim._release_prediction_player_callbacks()
+            self._release_prediction_copy_callbacks(sim)
 
 
     def build_response_damage_prediction(self, responder_id: int, counter_cards=None) -> dict:
