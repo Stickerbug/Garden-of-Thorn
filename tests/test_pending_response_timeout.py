@@ -94,6 +94,51 @@ class PendingResponseTimeoutTests(unittest.TestCase):
         self.assertEqual([pidx for pidx, _card in engine.passes], [1, 3])
         self.assertIsNone(engine.pending_response)
 
+    def test_2v2_pass_preserves_replacement_and_clears_stalled_window(self):
+        routes = (
+            ('expiry', lambda room: app._expire_pending_response_locked(
+                room, now=1001.0 + app.RESPONSE_WINDOW_SECONDS,
+            ), ['warning'], ['error']),
+            ('unreachable', app._auto_resolve_unreachable_pending_response, ['warning'], ['warning', 'error']),
+            ('disconnect', lambda room: app._resolve_pending_response_for_disconnect(room, 1), [], ['error']),
+        )
+        for route, run, reopened_events, stalled_events in routes:
+            for outcome in ('unchanged', 'missing-result', 'rejected-after-removal', 'reopened'):
+                with self.subTest(route=route, outcome=outcome):
+                    pending = {
+                        'player_id': 0,
+                        '_created_at': 1000.0,
+                        'counter_cards': [{'responder_id': 1, 'instance_id': 'c1'}],
+                    }
+                    replacement = dict(pending)
+                    engine = _FakeEngine(pending)
+                    room = _FakeRoom(mode='2v2', player_sids=['a', 'b', 'c', 'd'], engine=engine)
+
+                    def pass_response(*_args):
+                        if outcome == 'missing-result':
+                            return None
+                        if outcome == 'rejected-after-removal':
+                            pending['counter_cards'] = []
+                        if outcome == 'reopened':
+                            engine.pending_response = replacement
+                        return {'success': outcome == 'unchanged'}
+
+                    with (
+                        mock.patch.object(engine, 'handle_response', side_effect=pass_response) as handle,
+                        mock.patch.object(app, 'players', {}),
+                        mock.patch.object(app, 'admin_event') as report,
+                    ):
+                        self.assertTrue(run(room))
+                    handle.assert_called_once_with(1, None)
+                    event_kinds = [record.args[0] for record in report.call_args_list]
+                    if outcome == 'reopened':
+                        self.assertIs(engine.pending_response, replacement)
+                        self.assertEqual(event_kinds, reopened_events)
+                    else:
+                        self.assertIsNone(engine.pending_response)
+                        self.assertEqual(event_kinds, stalled_events)
+                        self.assertIn('made no progress', report.call_args.args[1])
+
     def test_client_facing_deadline_is_shorter_than_server_deadline(self):
         # 客户端倒计时最长 5 秒；服务端要留出余量，不能比它短。
         self.assertGreaterEqual(app.RESPONSE_WINDOW_SECONDS, 6)

@@ -4,8 +4,8 @@
 开局选牌与事件截止计时、断线与开局重发计时、房间计时 worker 及其启停入口。
 宿主全局（socketio、锁、rooms/players 表、计时秒数常量、业务函数、两个
 worker 启动标志等）不在导入期捕获，全部通过 RoomTimingPorts 端口对象在调用
-时惰性解析，保持迁移前的 monkeypatch 语义与模块初始化顺序。本模块只 import
-标准库，绝不 import app。
+时惰性解析，保持迁移前的 monkeypatch 语义与模块初始化顺序。本模块依赖
+标准库和同包的反制推进判定。
 """
 import math
 import threading
@@ -13,6 +13,8 @@ import time
 
 from dataclasses import dataclass
 from typing import Any, Callable
+
+from .response_pass import team_response_pass_stalled
 
 @dataclass(frozen=True)
 class RoomTimingPorts:
@@ -171,13 +173,9 @@ def _pending_interaction_watchdog_worker():
                                         before_count = len(pending_response.get('counter_cards') or [])
                                         result = engine.handle_response(responders[0], None)
                                         after_count = len(pending_response.get('counter_cards') or [])
-                                        if (
-                                            getattr(engine, 'pending_response', None) is pending_response
-                                            and (
-                                                not isinstance(result, dict)
-                                                or not result.get('success')
-                                                or after_count >= before_count
-                                            )
+                                        if team_response_pass_stalled(
+                                            pending_response, getattr(engine, 'pending_response', None),
+                                            result, before_count, after_count=after_count,
                                         ):
                                             raise RuntimeError('2v2 response pass made no progress')
                                 else:

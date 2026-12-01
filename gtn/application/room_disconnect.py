@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .pending_response_projection import _counter_card_responder_id
+from .response_pass import team_response_pass_stalled
 
 
 def _room_player_dead(room, player_index):
@@ -308,13 +309,8 @@ class RoomDisconnect:
             try:
                 before_count = len(pending.get('counter_cards') or [])
                 result = engine.handle_response(disconnected_idx, None)
-                if (
-                    getattr(engine, 'pending_response', None) is pending
-                    and (
-                        not isinstance(result, dict)
-                        or not result.get('success')
-                        or len(pending.get('counter_cards') or []) >= before_count
-                    )
+                if team_response_pass_stalled(
+                    pending, getattr(engine, 'pending_response', None), result, before_count,
                 ):
                     raise RuntimeError('2v2 disconnected response pass made no progress')
                 while getattr(engine, 'pending_response', None) is pending:
@@ -326,13 +322,8 @@ class RoomDisconnect:
                         raise RuntimeError('2v2 response window has no eligible responder')
                     before_count = len(pending.get('counter_cards') or [])
                     result = engine.handle_response(remaining_responders[0], None)
-                    if (
-                        getattr(engine, 'pending_response', None) is pending
-                        and (
-                            not isinstance(result, dict)
-                            or not result.get('success')
-                            or len(pending.get('counter_cards') or []) >= before_count
-                        )
+                    if team_response_pass_stalled(
+                        pending, getattr(engine, 'pending_response', None), result, before_count,
                     ):
                         raise RuntimeError('2v2 disconnected response pass made no progress')
             except Exception as exc:

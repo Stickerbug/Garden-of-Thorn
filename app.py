@@ -11289,6 +11289,7 @@ from gtn.application.pending_response_projection import (
     group_response_counter_cards,
     pending_response_player_id,
 )
+from gtn.application.response_pass import team_response_pass_stalled
 
 
 _pending_response_projection = PendingResponseProjection(
@@ -11423,13 +11424,8 @@ def _expire_pending_response_locked(room, now=None):
             result = engine.handle_response(int(responders[0]), None)
             if getattr(room, 'mode', '') != '2v2':
                 break
-            if (
-                getattr(engine, 'pending_response', None) is pending
-                and (
-                    not isinstance(result, dict)
-                    or not result.get('success')
-                    or len(pending.get('counter_cards') or []) >= before_count
-                )
+            if team_response_pass_stalled(
+                pending, getattr(engine, 'pending_response', None), result, before_count,
             ):
                 raise RuntimeError('2v2 response timeout pass made no progress')
         admin_event(
@@ -11470,13 +11466,8 @@ def _auto_resolve_unreachable_pending_response(room, reason='unreachable'):
             admin_event('warning', f'auto_resolve_unreachable_pending_response room={getattr(room, "room_id", "?")} responder={responder_id} reason={reason}', room_id=getattr(room, 'room_id', None))
             if getattr(room, 'mode', '') != '2v2':
                 break
-            if (
-                getattr(engine, 'pending_response', None) is pending
-                and (
-                    not isinstance(result, dict)
-                    or not result.get('success')
-                    or len(pending.get('counter_cards') or []) >= before_count
-                )
+            if team_response_pass_stalled(
+                pending, getattr(engine, 'pending_response', None), result, before_count,
             ):
                 raise RuntimeError('2v2 response pass made no progress')
     except Exception as exc:
