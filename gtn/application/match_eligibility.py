@@ -16,6 +16,61 @@ class MatchEligibilityPorts:
     minimum_actions_per_side: Callable[[], int]
 
 
+_RankPlayer = Mapping[str, Any]
+_RankState = tuple[int, int]
+_RankPairCheck = Callable[[_RankPlayer, _RankPlayer], str | None]
+
+
+def _rank_tier_of_player(player):
+    """段位：注册用户取 users.rank_tier（缓存于 player），否则按最低段。"""
+    try:
+        tier = int(player.get('rank_tier') or 0)
+    except (TypeError, ValueError):
+        tier = 0
+    return tier if tier > 0 else 1
+
+
+def _rank_player_user_id(player):
+    try:
+        return int((player or {}).get('user_id') or (player or {}).get('id') or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _rank_match_block_message(reason):
+    return {
+        'rank_tier_gap': '段位差距过大：传奇及以上不能与普通段位对战',
+        'rank_risk_gap': '升段局与0分局不能与低于自己超过3小段的玩家对战',
+    }.get(str(reason or ''), '段位差距过大，无法开始对局')
+
+
+def rank_gap_reason(first: _RankState, second: _RankState) -> str | None:
+    """Block a cap-point or zero-point matchup against an opponent over three tiers lower."""
+    from gtn.rules import rank_system
+
+    for (my_tier, my_points), (opp_tier, _) in ((first, second), (second, first)):
+        at_risk = my_points >= rank_system.rank_cap(my_tier) or my_points <= 0
+        if at_risk and my_tier - opp_tier > 3:
+            return 'rank_risk_gap'
+    return None
+
+
+def team_rank_block_reason(
+    first_team: list[_RankPlayer], second_team: list[_RankPlayer], *,
+    rank_tier: Callable[[_RankPlayer], int], pair_block_reason: _RankPairCheck,
+) -> str | None:
+    """Compare opposing extrema in team order, preserving first-seat ties and early exit."""
+    if not first_team or not second_team:
+        return None
+    return pair_block_reason(
+        max(first_team, key=rank_tier),
+        min(second_team, key=rank_tier),
+    ) or pair_block_reason(
+        max(second_team, key=rank_tier),
+        min(first_team, key=rank_tier),
+    )
+
+
 def room_valid_actions_by_side(room: Any) -> list[int]:
     counts = getattr(room, '_valid_action_counts', {}) or {}
     if getattr(room, 'mode', '') == '2v2' and hasattr(getattr(room, 'engine', None), 'teams'):

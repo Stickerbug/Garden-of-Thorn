@@ -5857,13 +5857,9 @@ casual_shared_mod_signature = _room_match_loadout_runtime.casual_shared_mod_sign
 same_casual_shared_mod_preference = _room_match_loadout_runtime.same_casual_shared_mod_preference
 
 
-def _rank_tier_of_player(player):
-    """段位：注册用户取 users.rank_tier（缓存于 player），否则按最低段。"""
-    try:
-        tier = int(player.get('rank_tier') or 0)
-    except (TypeError, ValueError):
-        tier = 0
-    return tier if tier > 0 else 1
+_rank_tier_of_player = _match_eligibility._rank_tier_of_player
+_rank_player_user_id = _match_eligibility._rank_player_user_id
+_rank_match_block_message = _match_eligibility._rank_match_block_message
 
 
 def _rank_state_of_player(player):
@@ -5881,13 +5877,6 @@ def _rank_state_of_player(player):
     return tier, 0
 
 
-def _rank_player_user_id(player):
-    try:
-        return int((player or {}).get('user_id') or (player or {}).get('id') or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
 def rank_guardian_ids():
     """总榜前 N 名的 user_id 集合（段位差规则的例外白名单）。
 
@@ -5896,16 +5885,18 @@ def rank_guardian_ids():
     """
     now = time.time()
     with _RANK_GUARDIAN_CACHE_LOCK:
-        if _RANK_GUARDIAN_CACHE['ids'] and now - float(_RANK_GUARDIAN_CACHE['ts'] or 0.0) < _RANK_GUARDIAN_CACHE_SECONDS:
-            return _RANK_GUARDIAN_CACHE['ids']
+        cache = _RANK_GUARDIAN_CACHE
+        if cache['ids'] and now - float(cache['ts'] or 0.0) < _RANK_GUARDIAN_CACHE_SECONDS:
+            return cache['ids']
     try:
         ids = frozenset(db_module.list_leaderboard_ids(limit=RANK_GUARDIAN_LIMIT, scope='total'))
     except Exception as exc:
         print(f"[rank] guardian list failed: {exc}", flush=True)
         return frozenset()
     with _RANK_GUARDIAN_CACHE_LOCK:
-        _RANK_GUARDIAN_CACHE['ts'] = now
-        _RANK_GUARDIAN_CACHE['ids'] = ids
+        cache = _RANK_GUARDIAN_CACHE
+        cache['ts'] = now
+        cache['ids'] = ids
     return ids
 
 
@@ -5923,35 +5914,21 @@ def _rank_guardian_pair_exempt(player_a, player_b):
 
 
 def _rank_match_block_reason(player_a, player_b):
-    """排位段位差拦截原因：None=允许。
-
-    - rank_tier_gap（2026-10-02，2026-10-21 取消）：legendary 与 common 的
-      对战限制已移除——任何段位都可以互相邀战。
-    - rank_risk_gap（2026-10-18，10-19 调整为 3 小段）：升段局（段位分打满）或
-      0分局（段位分为0）不得与低于自己超过 3 小段的对战——低段方主动邀请同样拦截。
-      例外（2026-11-11）：总榜前十之间互相对战不受此限（前十本来就互相打，
-      段位差再大也允许），任一方掉出前十即恢复限制。
-    1v1 直比；2v2 由调用方取「双方最高与最低」两侧各比一次。"""
-    from gtn.rules import rank_system as _rs
     if _rank_guardian_pair_exempt(player_a, player_b):
         return None
-    sa, sb = _rank_state_of_player(player_a), _rank_state_of_player(player_b)
-    for (my_tier, my_points), (opp_tier, _opp_points) in ((sa, sb), (sb, sa)):
-        at_risk = my_points >= _rs.rank_cap(my_tier) or my_points <= 0
-        if at_risk and my_tier - opp_tier > 3:
-            return 'rank_risk_gap'
-    return None
+    return _match_eligibility.rank_gap_reason(_rank_state_of_player(player_a), _rank_state_of_player(player_b))
 
 
 def _rank_match_blocked(player_a, player_b):
     return _rank_match_block_reason(player_a, player_b) is not None
 
 
-def _rank_match_block_message(reason):
-    return {
-        'rank_tier_gap': '段位差距过大：传奇及以上不能与普通段位对战',
-        'rank_risk_gap': '升段局与0分局不能与低于自己超过3小段的玩家对战',
-    }.get(str(reason or ''), '段位差距过大，无法开始对局')
+def _team_rank_block_reason(first_team, second_team):
+    return _match_eligibility.team_rank_block_reason(
+        first_team, second_team,
+        rank_tier=_rank_tier_of_player,
+        pair_block_reason=_rank_match_block_reason,
+    )
 
 
 same_match_mod_preference = _room_match_loadout_runtime.same_match_mod_preference
@@ -13519,20 +13496,14 @@ def on_invite_team(data):
                 'reason': 'mod_unlock_choice_required',
             })
             return
-        # 设计 2026-10-02：legendary+ 不得与 common 匹配；2v2 取双方最高与最低
         team_a_players = [players.get(msid, {}) for msid in my_team['members']]
         team_b_players = [players.get(msid, {}) for msid in target_team['members']]
-        if (
-            team_a_players and team_b_players
-            and (
-                _rank_match_block_reason(max(team_a_players, key=_rank_tier_of_player), min(team_b_players, key=_rank_tier_of_player))
-                or _rank_match_block_reason(max(team_b_players, key=_rank_tier_of_player), min(team_a_players, key=_rank_tier_of_player))
-            )
-        ):
+        if _team_rank_block_reason(team_a_players, team_b_players):
+            # Keep the second rank read used for the invitation's legacy error text.
             emit_match_start_failed(
                 all_match_sids,
-                _rank_match_block_message(_rank_match_block_reason(max(team_a_players, key=_rank_tier_of_player), min(team_b_players, key=_rank_tier_of_player))
-                    or _rank_match_block_reason(max(team_b_players, key=_rank_tier_of_player), min(team_a_players, key=_rank_tier_of_player))))
+                _rank_match_block_message(_team_rank_block_reason(team_a_players, team_b_players)),
+            )
             return
         if not same_match_mod_preference(match_mode, all_match_sids):
             reference_sid = my_team['leader']
@@ -13624,16 +13595,7 @@ def on_accept_team_match(data):
             # 邀请与接受之间段位可能变化，成局前再强制一次段位差规则（2v2 取双方最高与最低）。
             other_players = [players.get(msid, {}) for msid in other_team['members']]
             my_players = [players.get(msid, {}) for msid in my_team['members']]
-            _rank_reason = (
-                _rank_match_block_reason(
-                    max(other_players, key=_rank_tier_of_player),
-                    min(my_players, key=_rank_tier_of_player),
-                )
-                or _rank_match_block_reason(
-                    max(my_players, key=_rank_tier_of_player),
-                    min(other_players, key=_rank_tier_of_player),
-                )
-            ) if other_players and my_players else None
+            _rank_reason = _team_rank_block_reason(other_players, my_players)
             if _rank_reason:
                 emit_match_start_failed(
                     all_sids,
