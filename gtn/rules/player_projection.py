@@ -1,4 +1,4 @@
-"""Build player views and apply the card visibility rules for each mode."""
+"""Build player views and resolve card effects that reveal information."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from cards import ERROR_CARD_ID
+from gtn.rules.card_flags import normalize_card_flag
+from gtn.rules.game_engine_state import read_initial_deck_snapshot
 from gtn.rules.status_projection import effective_blind, project_effective_mask_statuses
 
 if TYPE_CHECKING:
@@ -43,6 +45,133 @@ def visible_card_dicts(
         row['owner_id'] = owner_id
         visible.append(row)
     return visible
+
+
+def reveal_cards(engine: GameEngine, player_id: int, card, params, log, choice, context) -> None:
+    """Dispatch reveal modes and infer the mode from legacy parameters."""
+    mode = str(params.get('mode') or '').strip().lower()
+    if mode in ('card_set', 'set', 'zone', 'deck'):
+        return engine._reveal_card_set_payload(player_id, card, params, log, choice, context)
+    if mode in ('hand', 'hand_cards'):
+        return engine._reveal_hand_cards_payload(player_id, card, params, log, choice, context)
+    if mode in ('enemy_hand', 'enemy', 'opponent_hand'):
+        return engine._reveal_enemy_hand_payload(player_id, card, params, log, choice, context)
+    # 无 ``mode`` 的第三方写法：``mark``/``to`` 是 hand 段独有的键，
+    # ``source``/``limit``/``amount``/``top`` 是 card_set 段独有的键。
+    if params.get('to') is not None or params.get('mark') is not None:
+        return engine._reveal_hand_cards_payload(player_id, card, params, log, choice, context)
+    if any(key in params for key in ('source', 'amount', 'limit', 'top')):
+        return engine._reveal_card_set_payload(player_id, card, params, log, choice, context)
+    return engine._reveal_enemy_hand_payload(player_id, card, params, log, choice, context)
+
+
+def reveal_enemy_hand(
+    engine: GameEngine, player_id: int, card, params, log, choice, context, *, track_target: bool = False,
+) -> None:
+    """Record the legacy enemy-hand snapshot for the acting viewer."""
+    target_id = engine._resolve_target(player_id, params.get('target', 'enemy'))
+    valid_target = engine._is_valid_player_id(target_id) if track_target else engine._valid_player_id(target_id)
+    if not valid_target:
+        return
+    engine._antennae_reveal[player_id] = [held.to_dict() for held in engine.players[target_id].hand]
+    if track_target:
+        if not hasattr(engine, '_antennae_reveal_targets'):
+            engine._antennae_reveal_targets = [None] * engine.num_players
+        engine._antennae_reveal_targets[player_id] = target_id
+    engine.log_msg(log or f"{engine.pn(player_id)}查看了{engine.pn(target_id)}的手牌")
+
+
+def reveal_hand_cards(engine: GameEngine, player_id: int, card, params, log, choice, context) -> None:
+    """Reveal a hand to a viewer and tag the revealed cards.
+
+    Data wording: ``{"op": "reveal", "mode": "hand", "target": "target",
+    "viewer": "self", "mark": true, "log": false}``.  ``mark`` puts the
+    ``revealed`` instance flag on every selectable card (the clients show
+    those cards to the table); the viewer additionally keeps the revealed
+    hand through the ``antennae_reveal`` channel until it is cleared.
+    """
+    target_id = engine._resolve_target(player_id, params.get('target', 'enemy'))
+    if not engine._valid_player_id(target_id):
+        return
+    engine._pending_play_revealed_hidden = True
+    viewer_id = engine._resolve_target(
+        player_id, params.get('viewer', params.get('to', 'self')),
+    )
+    if not engine._valid_player_id(viewer_id):
+        viewer_id = player_id
+    hand = list(engine.players[target_id].hand)
+    # Round 31 / 批次 Z：``tag`` 只保留带该标签的手牌（旧
+    # ``reveal_tag_hand`` 的过滤条件），并支持 ``limit`` 截断。
+    raw_tag = str(params.get('tag', '') or '').strip()
+    if raw_tag:
+        tag = normalize_card_flag(raw_tag)
+        hand = [hand_card for hand_card in hand if tag in getattr(hand_card, 'flags', set())]
+    limit_raw = params.get('amount', params.get('limit'))
+    if limit_raw is not None:
+        limit = max(0, engine._eval_int(player_id, limit_raw, card, 0))
+        hand = hand[:limit] if limit else []
+    if params.get('mark', True) is not False:
+        for hand_card in hand:
+            if engine._card_selectable_by_action(hand_card):
+                hand_card.instance_flags.add('revealed')
+    if hasattr(engine, '_antennae_reveal') and 0 <= viewer_id < len(engine._antennae_reveal):
+        engine._antennae_reveal[viewer_id] = engine._visible_card_dicts(
+            hand,
+            viewer_id,
+            target_id,
+        )
+    if hasattr(engine, '_antennae_reveal_targets') and 0 <= viewer_id < len(engine._antennae_reveal_targets):
+        engine._antennae_reveal_targets[viewer_id] = target_id
+    if log is False:
+        return
+    engine.log_msg(engine._format_step_log(
+        log if isinstance(log, str) and log else f"{engine.pn(viewer_id)}查看了{engine.pn(target_id)}的手牌",
+        target=engine.pn(target_id),
+        source=engine.pn(viewer_id),
+    ))
+
+
+def reveal_card_set(engine: GameEngine, player_id: int, card, params, log, choice, context) -> None:
+    """Store a private card set for the viewer, defaulting to the target's starting deck."""
+    target_id = engine._resolve_target(player_id, params.get('target', 'target'))
+    if not engine._valid_player_id(player_id) or not engine._valid_player_id(target_id):
+        return
+    source = str(params.get('source', 'initial_deck') or 'initial_deck')
+    viewer_id = engine._resolve_target(player_id, params.get('viewer', 'self'))
+    if not engine._valid_player_id(viewer_id):
+        viewer_id = player_id
+    engine._ensure_garden_initial_deck_storage()
+    if source in ('initial_deck', 'starting_deck'):
+        cards = read_initial_deck_snapshot(engine._garden_initial_decks[target_id])
+        if not cards:
+            cards = engine._garden_snapshot_current_cards(target_id)
+            engine._store_initial_deck_snapshot(target_id, copy.deepcopy(cards))
+        label = '初始牌组'
+    else:
+        cards = engine._garden_snapshot_current_cards(target_id, zones=(source,))
+        label = {
+            'hand': '手牌',
+            'deck': '抽牌堆',
+            'discard': '弃牌堆',
+            'exile': '放逐区',
+        }.get(source, source)
+    # Round 31 / 批次 Z：``amount``/``top``/``limit`` 只展示前 N 张（吸收旧
+    # ``reveal_deck_top`` 的"看牌堆顶 N 张"）；缺省仍是整个区。
+    limit_raw = params.get('amount', params.get('top', params.get('limit')))
+    if limit_raw is not None:
+        limit = max(0, engine._eval_int(player_id, limit_raw, card, 0))
+        cards = list(cards)[:limit] if limit else []
+    engine._garden_initial_deck_reveal_serial = int(
+        getattr(engine, '_garden_initial_deck_reveal_serial', 0) or 0
+    ) + 1
+    engine._garden_initial_deck_reveal[viewer_id] = {
+        'token': engine._garden_initial_deck_reveal_serial,
+        'target_player_id': target_id,
+        'target_name': engine.pn(target_id),
+        'cards': copy.deepcopy(cards),
+    }
+    default_log = f"{engine.pn(viewer_id)}查看了{engine.pn(target_id)}的{label}"
+    engine.log_msg(log or default_log)
 
 
 def public_pending_choice(engine: GameEngine, for_player: int) -> dict | None:
@@ -109,6 +238,26 @@ def _revealed_tag_cards(engine: GameEngine, opponent_id: int, *, include_owner: 
     return revealed
 
 
+def _equipment_reveal_targets(engine: GameEngine, viewer_id: int) -> tuple[set[int], set[int]]:
+    """Collect ordered deck and continuous hand reveals from one equipment scan."""
+    deck_targets: set[int] = set()
+    hand_targets: set[int] = set()
+    if not engine._valid_player_id(viewer_id):
+        return deck_targets, hand_targets
+    for equipment in getattr(engine.players[viewer_id], 'equipment', []) or []:
+        card = getattr(equipment, 'card_instance', None)
+        reveal_deck = engine._card_has_flag(card, 'continuous_deck_reveal')
+        reveal_hand = engine._card_has_flag(card, 'continuous_hand_reveal')
+        if not (reveal_deck or reveal_hand):
+            continue
+        target_id = engine._equipment_effect_target_id(equipment, viewer_id)
+        if reveal_deck:
+            deck_targets.add(target_id)
+        if reveal_hand and target_id != viewer_id:
+            hand_targets.add(target_id)
+    return deck_targets, hand_targets
+
+
 def _add_ordered_deck_and_discard(view: dict, player: PlayerState) -> None:
     view['deck_ordered'] = [card.to_dict() for card in player.deck]
     view['discard_ordered'] = [card.to_dict() for card in player.discard]
@@ -129,11 +278,12 @@ def project_duel_state(engine: GameEngine, for_player: int) -> dict:
     _prepare_player_views(engine)
     opponent_id = 1 - for_player
     opponent = engine.players[opponent_id]
+    goggles_targets, antennae_targets = _equipment_reveal_targets(engine, for_player)
     opponent_view = _opponent_overview(engine, opponent_id)
     pending = engine.pending_choice
     if pending and pending.get('player_id') == for_player:
         _add_opponent_choice_zones(engine, opponent_view, for_player, opponent_id, pending)
-    if engine._antennae_reveal[for_player] or opponent_id in engine._antennae_view_targets_for(for_player):
+    if engine._antennae_reveal[for_player] or opponent_id in antennae_targets:
         opponent_view['revealed_hand'] = engine._visible_card_dicts(opponent.hand, for_player, opponent_id)
     if hasattr(engine, '_revealed_tag_cards') and engine._revealed_tag_cards.get(for_player):
         opponent_view['revealed_tag_cards'] = engine._revealed_tag_cards[for_player]
@@ -142,7 +292,6 @@ def project_duel_state(engine: GameEngine, for_player: int) -> dict:
         opponent_view['revealed_tag_cards'] = revealed
 
     engine._mark_log_visible()
-    goggles_targets = engine._goggles_view_targets_for(for_player)
     if opponent_id in goggles_targets:
         _add_ordered_deck_and_discard(opponent_view, opponent)
     own_view = _own_player_view(engine, for_player, goggles_targets)
@@ -196,8 +345,9 @@ def project_team_state(engine: GameEngine2v2, for_player: int) -> dict:
     _prepare_player_views(engine)
     teammate_id = engine.get_teammate(for_player)
     enemy_ids = engine.get_all_enemies(for_player)
-    goggles_targets = engine._goggles_view_targets_for(for_player)
-    antennae_targets = engine._antennae_view_targets_for(for_player)
+    goggles_targets, antennae_targets = _equipment_reveal_targets(engine, for_player)
+    reveal_targets = getattr(engine, '_antennae_reveal_targets', None)
+    reveal_target = reveal_targets[for_player] if reveal_targets is not None else None
     # 2026-10-12：观察类卡（触角/护目镜）的情报同步给队友——队友
     # 持续揭示的敌方手牌/牌堆对本视图同样可见。
     teammate_goggles_targets = set()
@@ -205,11 +355,9 @@ def project_team_state(engine: GameEngine2v2, for_player: int) -> dict:
     teammate_antennae_reveal = None
     teammate_reveal_target = None
     if teammate_id is not None and teammate_id >= 0:
-        teammate_goggles_targets = engine._goggles_view_targets_for(teammate_id)
-        teammate_antennae_targets = engine._antennae_view_targets_for(teammate_id)
+        teammate_goggles_targets, teammate_antennae_targets = _equipment_reveal_targets(engine, teammate_id)
         if 0 <= teammate_id < len(engine._antennae_reveal or []):
             teammate_antennae_reveal = engine._antennae_reveal[teammate_id]
-        reveal_targets = getattr(engine, '_antennae_reveal_targets', None)
         if reveal_targets and 0 <= teammate_id < len(reveal_targets):
             teammate_reveal_target = reveal_targets[teammate_id]
 
@@ -217,7 +365,6 @@ def project_team_state(engine: GameEngine2v2, for_player: int) -> dict:
     for eid in enemy_ids:
         opponent = engine.players[eid]
         ed = _opponent_overview(engine, eid)
-        reveal_target = getattr(engine, '_antennae_reveal_targets', [None] * engine.num_players)[for_player]
         if (
             eid in antennae_targets
             or eid in teammate_antennae_targets

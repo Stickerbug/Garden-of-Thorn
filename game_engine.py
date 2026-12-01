@@ -95,7 +95,10 @@ from gtn.rules.equipment_placement import (
     TRANSFORMED_EQUIPMENT_CARD_ID, initialize_equipment_durability, place_equipment, register_equipment,
 )
 from gtn.rules.equipment_triggers import activate_equipment_trigger
-from gtn.rules.player_projection import project_duel_state, public_pending_choice, visible_card_dicts
+from gtn.rules.player_projection import (
+    project_duel_state, public_pending_choice, reveal_card_set, reveal_cards,
+    reveal_enemy_hand, reveal_hand_cards, visible_card_dicts,
+)
 from gtn.rules import stat_events
 from gtn.rules.turn_end import run_hand_owner_turn_end_events, settle_turn_end
 from gtn.rules.turn_start import (
@@ -121,7 +124,6 @@ from gtn.rules.game_engine_state import (
     compact_initial_deck_snapshot,
     fresh_card_copy_from_dict,
     qualifies_backwater_achievement,
-    read_initial_deck_snapshot,
     reset_card_after_play,
     reset_card_for_discard,
 )
@@ -9025,87 +9027,11 @@ class GameEngine(reality_events.RealityEngineMixin):
 
 
     def _atomic_reveal(self, player_id, card, params, log, choice, context):
-        """Round 33 / 批次 AB：``reveal`` 伞（``reveal_card_set`` / ``reveal_enemy_hand`` /
-        ``reveal_hand_cards`` 三合一）。
+        return reveal_cards(self, player_id, card, params, log, choice, context)
 
-        统一参数：``target``（被看的一方）、``viewer``（看的一方，旧 ``to`` 同样认）、
-        ``source``（看哪个区/哪份快照，card_set 用）、``mark``（给被看到的手牌打
-        ``revealed`` 标记，hand 用）、``amount``/``limit``/``top``（只看前 N 张）。
-        ``mode`` 选旧的实现体（``card_set`` / ``enemy_hand`` / ``hand``），缺省按
-        参数形状推断；三段的 payload 与战报文本与合并前逐字一致。
-        """
+    _reveal_enemy_hand_payload = reveal_enemy_hand
 
-        mode = str(params.get('mode') or '').strip().lower()
-        if mode in ('card_set', 'set', 'zone', 'deck'):
-            return self._reveal_card_set_payload(player_id, card, params, log, choice, context)
-        if mode in ('hand', 'hand_cards'):
-            return self._reveal_hand_cards_payload(player_id, card, params, log, choice, context)
-        if mode in ('enemy_hand', 'enemy', 'opponent_hand'):
-            return self._reveal_enemy_hand_payload(player_id, card, params, log, choice, context)
-        # 无 ``mode`` 的第三方写法：``mark``/``to`` 是 hand 段独有的键，
-        # ``source``/``limit``/``amount``/``top`` 是 card_set 段独有的键。
-        if params.get('to') is not None or params.get('mark') is not None:
-            return self._reveal_hand_cards_payload(player_id, card, params, log, choice, context)
-        if any(key in params for key in ('source', 'amount', 'limit', 'top')):
-            return self._reveal_card_set_payload(player_id, card, params, log, choice, context)
-        return self._reveal_enemy_hand_payload(player_id, card, params, log, choice, context)
-
-    def _reveal_enemy_hand_payload(self, player_id, card, params, log, choice, context):
-        target_id = self._resolve_target(player_id, params.get('target', 'enemy'))
-        if not self._valid_player_id(target_id):
-            return
-        opp = self.players[target_id]
-        self._antennae_reveal[player_id] = [c.to_dict() for c in opp.hand]
-        self.log_msg(log or f"{self.pn(player_id)}查看了{self.pn(target_id)}的手牌")
-
-    def _reveal_hand_cards_payload(self, player_id, card, params, log, choice, context):
-        """Reveal a hand to a viewer and tag the revealed cards.
-
-        Data wording: ``{"op": "reveal", "mode": "hand", "target": "target",
-        "viewer": "self", "mark": true, "log": false}``.  ``mark`` puts the
-        ``revealed`` instance flag on every selectable card (the clients show
-        those cards to the table); the viewer additionally keeps the revealed
-        hand through the ``antennae_reveal`` channel until it is cleared.
-        """
-        target_id = self._resolve_target(player_id, params.get('target', 'enemy'))
-        if not self._valid_player_id(target_id):
-            return
-        self._pending_play_revealed_hidden = True
-        viewer_id = self._resolve_target(
-            player_id, params.get('viewer', params.get('to', 'self')),
-        )
-        if not self._valid_player_id(viewer_id):
-            viewer_id = player_id
-        hand = list(self.players[target_id].hand)
-        # Round 31 / 批次 Z：``tag`` 只保留带该标签的手牌（旧
-        # ``reveal_tag_hand`` 的过滤条件），并支持 ``limit`` 截断。
-        raw_tag = str(params.get('tag', '') or '').strip()
-        if raw_tag:
-            tag = normalize_card_flag(raw_tag)
-            hand = [hand_card for hand_card in hand if tag in getattr(hand_card, 'flags', set())]
-        limit_raw = params.get('amount', params.get('limit'))
-        if limit_raw is not None:
-            limit = max(0, self._eval_int(player_id, limit_raw, card, 0))
-            hand = hand[:limit] if limit else []
-        if params.get('mark', True) is not False:
-            for hand_card in hand:
-                if self._card_selectable_by_action(hand_card):
-                    hand_card.instance_flags.add('revealed')
-        if hasattr(self, '_antennae_reveal') and 0 <= viewer_id < len(self._antennae_reveal):
-            self._antennae_reveal[viewer_id] = self._visible_card_dicts(
-                hand,
-                viewer_id,
-                target_id,
-            )
-        if hasattr(self, '_antennae_reveal_targets') and 0 <= viewer_id < len(self._antennae_reveal_targets):
-            self._antennae_reveal_targets[viewer_id] = target_id
-        if log is False:
-            return
-        self.log_msg(self._format_step_log(
-            log if isinstance(log, str) and log else f"{self.pn(viewer_id)}查看了{self.pn(target_id)}的手牌",
-            target=self.pn(target_id),
-            source=self.pn(viewer_id),
-        ))
+    _reveal_hand_cards_payload = reveal_hand_cards
 
     def _move_card_steal_payload(self, player_id, card, params, log, choice, context):
         # Round 33 / 批次 AB：``move_card(mode:"steal")`` 的实现体（旧
@@ -10393,37 +10319,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 self.log_msg(log)
             else:
                 self.log_msg(f"{self.pn(player_id)}查看并重排{self.pn(target_id)}的牌堆")
-
-    def _goggles_view_targets_for(self, viewer_id: int) -> Set[int]:
-        """牌堆/弃牌堆「有序查看」的目标（Round 41 / 批次 AE-5 起由数据声明）。
-
-        与 ``_antennae_view_targets_for`` 同一套口径：卡数据在 root/装备卡上声明
-        ``continuous_deck_reveal`` 标签（护目镜），装备的 ``effect_target`` 就是
-        拥有者能查看牌堆顺序的那名玩家。旧 ``goggles_enable`` 原子与引擎级
-        ``_goggles_views`` 映射因此删掉——视图权限跟着装备在场与否走，装备离场
-        权限即结束（与卡面「装备在场时」一致）。
-        """
-        targets: Set[int] = set()
-        if not self._valid_player_id(viewer_id):
-            return targets
-        for eq in getattr(self.players[viewer_id], 'equipment', []) or []:
-            if not self._card_has_flag(getattr(eq, 'card_instance', None), 'continuous_deck_reveal'):
-                continue
-            targets.add(self._equipment_effect_target_id(eq, viewer_id))
-        return targets
-
-    def _antennae_view_targets_for(self, viewer_id: int) -> Set[int]:
-        """Return players whose hands are continuously revealed by equipped Antennae."""
-        if not (0 <= viewer_id < len(self.players)):
-            return set()
-        targets: Set[int] = set()
-        for eq in getattr(self.players[viewer_id], 'equipment', []) or []:
-            if not self._card_has_flag(getattr(eq, 'card_instance', None), 'continuous_hand_reveal'):
-                continue
-            target_id = self._equipment_effect_target_id(eq, viewer_id)
-            if target_id != viewer_id:
-                targets.add(target_id)
-        return targets
 
     # Round 31 / 批次 Z：``reveal_tag_hand`` 已删除——``reveal_hand_cards`` 现在
     # 支持 ``tag`` 过滤 + ``amount`` 截断（并把被展示的牌标上 ``revealed`` 标签、
@@ -20514,53 +20409,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # Round 31 / 批次 Z：``card_var_set`` / ``card_var_add`` 两个兼容垫片已删除
     # （``card_var_change(mode=...)`` 是唯一实现）。
 
-    def _reveal_card_set_payload(self, player_id, card, params, log, choice, context):
-        """Privately reveal a card set (default: the target's starting deck).
-
-        The payload is stored per viewer and shipped by ``get_public_state`` so
-        only the requesting player sees the cards (garden magic antennae).
-        Round 33 / 批次 AB：本方法从公开原子降为 ``reveal(mode:"card_set")``
-        的实现体（私有名去掉 ``_atomic_`` 前缀，不再单独登记为 op）。
-        """
-        target_id = self._resolve_target(player_id, params.get('target', 'target'))
-        if not self._valid_player_id(player_id) or not self._valid_player_id(target_id):
-            return
-        source = str(params.get('source', 'initial_deck') or 'initial_deck')
-        viewer_id = self._resolve_target(player_id, params.get('viewer', 'self'))
-        if not self._valid_player_id(viewer_id):
-            viewer_id = player_id
-        self._ensure_garden_initial_deck_storage()
-        if source in ('initial_deck', 'starting_deck'):
-            cards = read_initial_deck_snapshot(self._garden_initial_decks[target_id])
-            if not cards:
-                cards = self._garden_snapshot_current_cards(target_id)
-                self._store_initial_deck_snapshot(target_id, copy.deepcopy(cards))
-            label = '初始牌组'
-        else:
-            cards = self._garden_snapshot_current_cards(target_id, zones=(source,))
-            label = {
-                'hand': '手牌',
-                'deck': '抽牌堆',
-                'discard': '弃牌堆',
-                'exile': '放逐区',
-            }.get(source, source)
-        # Round 31 / 批次 Z：``amount``/``top``/``limit`` 只展示前 N 张（吸收旧
-        # ``reveal_deck_top`` 的"看牌堆顶 N 张"）；缺省仍是整个区。
-        limit_raw = params.get('amount', params.get('top', params.get('limit')))
-        if limit_raw is not None:
-            limit = max(0, self._eval_int(player_id, limit_raw, card, 0))
-            cards = list(cards)[:limit] if limit else []
-        self._garden_initial_deck_reveal_serial = int(
-            getattr(self, '_garden_initial_deck_reveal_serial', 0) or 0
-        ) + 1
-        self._garden_initial_deck_reveal[viewer_id] = {
-            'token': self._garden_initial_deck_reveal_serial,
-            'target_player_id': target_id,
-            'target_name': self.pn(target_id),
-            'cards': copy.deepcopy(cards),
-        }
-        default_log = f"{self.pn(viewer_id)}查看了{self.pn(target_id)}的{label}"
-        self.log_msg(log or default_log)
+    _reveal_card_set_payload = reveal_card_set
 
     def _prop_snapshot_store(self, owner_id: int, store_name: str) -> dict:
         ps = self.players[owner_id]

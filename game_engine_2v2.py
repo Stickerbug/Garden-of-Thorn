@@ -8,7 +8,7 @@ from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pendi
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.game_engine_state import InitialDeckSnapshot
-from gtn.rules.player_projection import project_team_state, public_ally_request
+from gtn.rules.player_projection import project_team_state, public_ally_request, reveal_enemy_hand
 from gtn.rules.match_opening import (
     begin_match_setup, deal_opening_hands, enter_mulligan_or_start, initialize_match_players,
     roll_opening_pressure_player, start_opening_turn,
@@ -804,17 +804,7 @@ class GameEngine2v2(GameEngine):
         return [pid for pid in self.get_all_enemies(player_id) if self.players[pid].health > 0]
 
     def _reveal_enemy_hand_payload(self, player_id, card, params, log, choice, context):
-        # Round 33 / 批次 AB：``reveal`` 伞的 ``mode:"enemy_hand"`` 实现体
-        # （2v2 的表态板列表需要同时记住被看的目标，与 1v1 略有不同）。
-        target_id = self._resolve_target(player_id, params.get('target', 'enemy'))
-        if not self._is_valid_player_id(target_id):
-            return
-        opp = self.players[target_id]
-        self._antennae_reveal[player_id] = [c.to_dict() for c in opp.hand]
-        if not hasattr(self, '_antennae_reveal_targets'):
-            self._antennae_reveal_targets = [None] * self.num_players
-        self._antennae_reveal_targets[player_id] = target_id
-        self.log_msg(log or f"{self.pn(player_id)}查看了{self.pn(target_id)}的手牌")
+        return reveal_enemy_hand(self, player_id, card, params, log, choice, context, track_target=True)
 
     def resolve_choice(self, player_id: int, choice: dict) -> dict:
         if self.pending_choice is not None:
