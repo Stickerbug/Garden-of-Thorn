@@ -165,7 +165,7 @@ class MatchContextServerTests(unittest.TestCase):
         ]
         self.assertEqual(len(state_emits), 2)
         self.assertEqual(card_skins.call_count, 2)
-        self.assertEqual(profiles.call_count, 4)
+        self.assertEqual(profiles.call_count, 2)
         for shared_builder in (spectator_count, spectator_players, instance, timer, mod_payload):
             self.assertEqual(shared_builder.call_count, 1)
         for call in state_emits:

@@ -184,11 +184,6 @@ class GameEngine2v2(GameEngine):
     def is_enemy(self, player_id: int, other_id: int) -> bool:
         return self.team_of(player_id) != self.team_of(other_id)
 
-    def _refresh_hand_limit_bonuses(self):
-        super()._refresh_hand_limit_bonuses()
-
-
-
     def _public_ally_request(self, for_player: int) -> Optional[dict]:
         return public_ally_request(self, for_player)
 

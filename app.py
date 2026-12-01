@@ -3779,6 +3779,11 @@ def room_player_profile(room, sid):
     return make_room_player_profile({}, sid=sid, player_index=-1, room=room)
 
 
+def _public_match_profile(profile: dict) -> tuple[str, bool, dict]:
+    special = special_public_fields(profile)
+    return profile.get('nickname') or '?', bool(special.get('is_admin_player')), special
+
+
 def player_special_fields(sid, room=None):
     return special_public_fields(room_player_profile(room, sid))
 
@@ -4048,9 +4053,10 @@ def player_avatar_kind_for_sid(sid, room=None):
     return _public_avatar_kind(room_player_profile(room, sid).get('avatar_kind'))
 
 
-def build_player_skin_payload(room):
-    """Project each seat's appearance from a single profile lookup."""
-    profiles = [room_player_profile(room, sid) for sid in getattr(room, 'player_sids', []) or []]
+def build_player_skin_payload(room, *, profiles=None):
+    """Project each seat's appearance from the current profiles."""
+    if profiles is None:
+        profiles = [room_player_profile(room, sid) for sid in getattr(room, 'player_sids', []) or []]
     return {
         'player_skins': [public_skin_config(profile.get('skin')) for profile in profiles],
         'player_skin_looks': [normalize_skin_look(profile.get('skin_look')) for profile in profiles],
@@ -8906,7 +8912,9 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
         shared_instance = instance_payload()
         shared_timer = _room_timer_payload(room)
         shared_mod = room_mod_payload(room)
-        shared_skin_payload = build_player_skin_payload(room)
+        seat_sids = tuple(room.player_sids)
+        profiles = [room_player_profile(room, sid) for sid in seat_sids]
+        shared_skin_payload = build_player_skin_payload(room, profiles=profiles)
         log_slice = _slice_state_log_for_recipient
         if (
             _CASUAL_1V1_LOG_SLICE is not None
@@ -8919,13 +8927,10 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
             log_slice = _CASUAL_1V1_LOG_SLICE
         # 昵称和特殊资料也按座位复用，避免同一玩家的资料在一轮广播里
         # 因“自己／队友／对手／管理员标记”被重复展开十余次。
-        shared_profiles = {}
-        for player_sid in room.player_sids:
-            profile = room_player_profile(room, player_sid)
-            special = special_public_fields(profile)
-            shared_profiles[player_sid] = (
-                profile.get('nickname') or '?', bool(special.get('is_admin_player')), special,
-            )
+        shared_profiles = {
+            sid: _public_match_profile(profile)
+            for sid, profile in zip(seat_sids, profiles)
+        }
     for pidx, sid in recipients:
         state = room.engine.get_public_state(pidx)
         state['your_id'] = pidx
@@ -9177,9 +9182,7 @@ _SEAT_REFILL_PORTS = SeatRefillPorts(
     room_disconnect_state_payload=lambda room, sid: _room_disconnect_state_payload(room, sid),
     room_rematch_payload=lambda room, sid: room_rematch_payload(room, sid),
     mark_player_defeated_state=lambda room, pidx, state: _mark_player_defeated_state(room, pidx, state),
-    room_player_nickname=lambda room, sid: room_player_nickname(room, sid),
-    player_is_admin=lambda sid, room: player_is_admin(sid, room),
-    player_special_fields=lambda sid, room: player_special_fields(sid, room),
+    public_match_profile=lambda room, sid: _public_match_profile(room_player_profile(room, sid)),
     inject_player_skins=lambda state, room, pidx: inject_player_skins(state, room, pidx),
     emit_state_update=lambda state, sid: socketio.emit('state_update', state, room=sid),
     emit_pending_response_requests=lambda room, *, only_player_index: emit_pending_response_requests(

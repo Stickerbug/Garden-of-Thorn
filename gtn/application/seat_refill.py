@@ -80,9 +80,7 @@ class SeatRefillPorts:
     room_disconnect_state_payload: Callable[[SeatRefillRoom, str], Payload]
     room_rematch_payload: Callable[[SeatRefillRoom, str], Payload]
     mark_player_defeated_state: Callable[[SeatRefillRoom, int, State], object]
-    room_player_nickname: Callable[[SeatRefillRoom, str], str]
-    player_is_admin: Callable[[str, SeatRefillRoom], bool]
-    player_special_fields: Callable[[str, SeatRefillRoom], Payload]
+    public_match_profile: Callable[[SeatRefillRoom, str], PlayerProfile]
     inject_player_skins: Callable[[State, SeatRefillRoom, int], object]
     emit_state_update: Callable[[State, str], object]
     emit_pending_response_requests: _EmitPendingResponses
@@ -127,30 +125,23 @@ def send_game_state_to(
         if room.engine.phase == 'game_over':
             state.update(ports.room_rematch_payload(room, sid))
         ports.mark_player_defeated_state(room, pidx, state)
+
+        def profile_for_sid(player_sid: str) -> PlayerProfile:
+            return ports.public_match_profile(room, player_sid)
+
         if room.mode == '2v2':
             engine = cast(_TeamSeatEngine, room.engine)
-
-            def profile_for_sid(player_sid: str) -> PlayerProfile:
-                return (
-                    ports.room_player_nickname(room, player_sid),
-                    ports.player_is_admin(player_sid, room),
-                    ports.player_special_fields(player_sid, room),
-                )
-
             add_team_profile_fields(
                 state, room.player_sids, sid,
                 engine.get_teammate(pidx), engine.get_all_enemies(pidx),
                 profile_for_sid,
             )
         else:
-            opp_pidx = 1 - pidx
-            opp_sid = room.player_sids[opp_pidx]
-            state['opponent_name'] = ports.room_player_nickname(room, opp_sid)
-            state['opponent_is_admin_player'] = ports.player_is_admin(opp_sid, room)
-            state['opponent_special'] = ports.player_special_fields(opp_sid, room)
-            state['your_name'] = ports.room_player_nickname(room, sid)
-            state['your_is_admin_player'] = ports.player_is_admin(sid, room)
-            state['your_special'] = ports.player_special_fields(sid, room)
+            opp_sid = room.player_sids[1 - pidx]
+            (
+                state['opponent_name'], state['opponent_is_admin_player'], state['opponent_special'],
+            ) = profile_for_sid(opp_sid)
+            state['your_name'], state['your_is_admin_player'], state['your_special'] = profile_for_sid(sid)
         ports.inject_player_skins(state, room, pidx)
         ports.emit_state_update(state, sid)
         if recover_pending:
