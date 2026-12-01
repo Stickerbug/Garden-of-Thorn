@@ -360,15 +360,10 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
                 d['content_hash'] = getattr(mod, 'content_hash', '') or getattr(mod, 'validation_hash', '')
                 if hasattr(mod, 'resource_counts'):
                     d['resource_counts'] = mod.resource_counts()
-                d['card_type_counts'] = {
-                    card_type: sum(1 for card in cards if str(card.get('card_type') or '') == card_type and int(card.get('count', 0) or 0) > 0)
-                    for card_type in ports.REQUIRED_CARD_TYPES()
-                }
-            else:
-                d['card_type_counts'] = {
-                    card_type: sum(1 for card in cards if str(card.get('card_type') or '') == card_type and int(card.get('count', 0) or 0) > 0)
-                    for card_type in ports.REQUIRED_CARD_TYPES()
-                }
+            d['card_type_counts'] = {
+                card_type: sum(1 for card in cards if str(card.get('card_type') or '') == card_type and int(card.get('count', 0) or 0) > 0)
+                for card_type in ports.REQUIRED_CARD_TYPES()
+            }
             if summary_only:
                 summary_keys = {
                     'format_version', 'info', 'manifest', 'errors', 'warnings',
