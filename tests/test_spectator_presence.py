@@ -8,6 +8,25 @@ from cards import ERROR_CARD_ID, CardInstance
 
 
 class SpectatorPresenceTests(unittest.TestCase):
+    def test_replay_capture_skips_chat_projection_used_by_live_spectators(self):
+        for mode, count in (('1v1', 2), ('2v2', 4)):
+            with self.subTest(mode=mode):
+                room = app.GameRoom(778165, [f'replay-chat-{mode}-{i}' for i in range(count)], None, mode=mode)
+                room.chat_history.extend((
+                    {'id': 1, 'text': '公开', 'spectator_visible': True},
+                    {'id': 2, 'text': '队内', 'visible_player_ids': [0, 1]},
+                ))
+                with patch.object(app, 'room_chat_history_for_sid', wraps=app.room_chat_history_for_sid) as chat:
+                    live = app.build_spectate_state(room)
+                    app.record_room_replay_keyframe(room, 'initial')
+
+                chat.assert_called_once_with(room, spectator=True)
+                self.assertEqual([row['id'] for row in live['room_chat_history']['items']], [1])
+                replay = room._replay_keyframes[0]['state']['perspectives'][0]
+                self.assertNotIn('room_chat_history', replay)
+                self.assertTrue(replay['spectating'] and replay['replay_mode'])
+                self.assertEqual(replay['spectate_players'], live['spectate_players'])
+
     def test_spectator_views_strip_error_cards_without_mutating_engine_piles(self):
         zones = ('hand', 'deck', 'discard', 'exile')
         for mode, count in (('1v1', 2), ('2v2', 4)):

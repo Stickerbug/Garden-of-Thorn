@@ -53,7 +53,9 @@ class SpectatorFramePorts:
     disconnect_state_payload: Callable[[SpectatorRoom], Mapping[str, object]]
 
 
-def build_spectator_frame(room: SpectatorRoom, *, ports: SpectatorFramePorts) -> SpectatorState:
+def build_spectator_frame(
+    room: SpectatorRoom, *, ports: SpectatorFramePorts, include_chat: bool = True,
+) -> SpectatorState:
     """Capture state and metadata after the host has authorized spectating."""
     engine = room.engine
     base = engine.get_public_state(0)
@@ -84,7 +86,8 @@ def build_spectator_frame(room: SpectatorRoom, *, ports: SpectatorFramePorts) ->
     base['match_key'] = ports.match_key(room)
     base['spectator_count'] = ports.spectator_count(room)
     base['spectator_players'] = ports.spectator_players(room)
-    base['room_chat_history'] = ports.spectator_chat_history(room)
+    if include_chat:
+        base['room_chat_history'] = ports.spectator_chat_history(room)
     base.update(ports.mod_payload(room))
     base.update(ports.disconnect_state_payload(room))
     if getattr(room, 'ai_match', False):

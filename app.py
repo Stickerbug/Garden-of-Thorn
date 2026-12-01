@@ -117,7 +117,9 @@ from gtn.application.chat_history_runtime import (
 from gtn.application.chat_input_runtime import ChatInputPorts, ChatInputRuntime
 from gtn.application.chat_recall_runtime import ChatRecallPorts, ChatRecallRuntime
 from gtn.application.maintenance_notice import build_maintenance_notice_payload
-from gtn.application.replay_capture import ReplayCapture, ReplayLimits, replay_json_safe as _replay_json_safe
+from gtn.application.replay_capture import (
+    ReplayCapture, ReplayLimits, ReplayProjection, replay_json_safe as _replay_json_safe,
+)
 from gtn.application.draft_projection import draft_progress_payload
 from gtn.application.spectator_projection import (
     SpectatorFramePorts, build_spectator_frame, project_spectator_state,
@@ -2457,9 +2459,16 @@ REPLAY_DOWNLOAD_REPEAT_SECONDS = max(1, int(os.environ.get('GTN_REPLAY_DOWNLOAD_
 REPLAY_DOWNLOAD_MAX_BYTES = max(0, int(os.environ.get('GTN_REPLAY_DOWNLOAD_MAX_BYTES', str(20 * 1024 * 1024)) or 0))
 
 
+def _resolve_room_replay_projection() -> ReplayProjection | None:
+    project = globals().get('build_spectate_state')
+    if project is _DEFAULT_SPECTATE_PROJECTION:
+        return _build_replay_spectate_state
+    return project
+
+
 # Keep these hooks as host adapters: match, AI, and compatibility callers wrap them.
 _REPLAY_CAPTURE = ReplayCapture(
-    project=lambda: globals().get('build_spectate_state'),
+    project=_resolve_room_replay_projection,
     match_metadata=lambda room: room_match_payload(room),
     record_public_history=lambda *args, **kwargs: append_ai_training_public_history(*args, **kwargs),
     capture_summary=lambda room: room_capture_summary(room),
@@ -11635,6 +11644,14 @@ def _project_spectate_frame(room, frame, perspective):
 
 def build_spectate_state(room, perspective=0):
     return _project_spectate_frame(room, _build_spectate_frame(room), perspective)
+
+
+_DEFAULT_SPECTATE_PROJECTION = build_spectate_state
+
+
+def _build_replay_spectate_state(room: GameRoom, *, perspective: int) -> dict:
+    frame = build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False)
+    return _project_spectate_frame(room, frame, perspective)
 
 
 def _mark_disconnect_timeout_loss(room, player_index, nickname):
