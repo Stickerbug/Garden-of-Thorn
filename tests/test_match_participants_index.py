@@ -403,24 +403,24 @@ class MatchParticipantsIndexTests(unittest.TestCase):
             self.assertEqual([int(row['id']) for row in recent], [legacy_match_id])
 
     def test_lookup_uses_the_participants_index(self):
-        self.save_match(
-            [self.alice['id'], self.bob['id']],
-            [self.alice['username'], self.bob['username']],
-        )
+        user_ids = [self.alice['id'], self.bob['id']]
+        names = [self.alice['username'], self.bob['username']]
+        older = self.save_match(user_ids, names)
+        newer = self.save_match(user_ids, names)
         with db.get_db_connection() as conn:
-            plan = conn.execute(
-                '''
-                EXPLAIN QUERY PLAN
-                SELECT m.* FROM matches m
-                JOIN match_participants p ON p.match_id = m.id
-                WHERE p.user_id = ?
-                ORDER BY m.id DESC
-                LIMIT 5
-                ''',
-                (self.alice['id'],),
-            ).fetchall()
+            conn.execute('INSERT INTO match_participants(match_id, user_id) VALUES (?, ?)', (newer + 1, user_ids[0]))
+            statements = []
+            conn.set_trace_callback(statements.append)
+            try:
+                recent = db._recent_matches_for_user(conn, user_ids[0], names[0], limit=2)
+            finally:
+                conn.set_trace_callback(None)
+            self.assertEqual([row['id'] for row in recent], [newer, older])
+            self.assertEqual(len(statements), 1)
+            plan = conn.execute('EXPLAIN QUERY PLAN ' + statements[0]).fetchall()
         details = ' '.join(str(row['detail']) for row in plan)
         self.assertIn('idx_match_participants_user', details)
+        self.assertNotIn('TEMP B-TREE', details)
 
 
 class MatchSummaryProjectionTests(unittest.TestCase):

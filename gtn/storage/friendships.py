@@ -120,12 +120,13 @@ def recent_matches_for_user(
         # 走 match_participants 索引（见 init_db / save_match_summary）。
         # 旧实现是"扫最近 40 场再逐条 JSON 解析"，好友不在最近 40 场时还会
         # 退化成 player_names_json 的整表 LIKE —— 每个好友一次全表扫描。
+        # 按参与索引的 match_id 排序，取够 LIMIT 后即可停止读取。
         rows = conn.execute(
             '''
             SELECT m.* FROM matches m
             JOIN match_participants p ON p.match_id = m.id
             WHERE p.user_id = ?
-            ORDER BY m.id DESC
+            ORDER BY p.match_id DESC
             LIMIT ?
             ''',
             (uid, safe_limit),
