@@ -37932,10 +37932,10 @@ function getDrawSourcePoint(finalRect) {
     };
 }
 
-function animateDrawnCard(cardEl, index = 0) {
+function animateDrawnCard(cardEl, index = 0, finalRect, source) {
     if (!cardEl) return 0;
-    const finalRect = cardEl.getBoundingClientRect();
-    const source = getDrawSourcePoint(finalRect);
+    finalRect ??= cardEl.getBoundingClientRect();
+    source ??= getDrawSourcePoint(finalRect);
     const finalX = finalRect.left + finalRect.width / 2;
     const finalY = finalRect.top + finalRect.height / 2;
     const dx = source.x - finalX;
@@ -37964,9 +37964,9 @@ function animateDrawnCard(cardEl, index = 0) {
     return delay + duration;
 }
 
-function animateShiftedCard(cardEl, oldRect, delayed) {
+function animateShiftedCard(cardEl, oldRect, delayed, newRect) {
     if (!cardEl || !oldRect) return 0;
-    const newRect = cardEl.getBoundingClientRect();
+    newRect ??= cardEl.getBoundingClientRect();
     const dx = oldRect.left - newRect.left;
     const dy = oldRect.top - newRect.top;
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return 0;
@@ -37993,20 +37993,41 @@ function animateShiftedCard(cardEl, oldRect, delayed) {
 
 function animateHandLayoutChanges(container, oldRects, hand) {
     if (!hasPlayerHandSnapshot || isSpectating || !container || !oldRects || oldRects.size === 0) return;
-    const nextIds = new Set(hand.map(c => String(c.instance_id)));
-    const removedCount = [...oldRects.keys()].filter(id => !nextIds.has(id)).length;
+    const nextOrder = hand.map(card => String(card.instance_id));
+    const nextIds = new Set(nextOrder);
+    const oldOrder = [...oldRects.keys()];
+    const removed = oldOrder.some(id => !nextIds.has(id));
+    // The touch layout has no hover movement or horizontal hand scrolling.
+    // Read its final geometry before the animation transforms invalidate it.
+    const batch = nextIds.size === hand.length
+        && (oldOrder.length !== nextOrder.length || oldOrder.some((id, index) => id !== nextOrder[index]))
+        && !replayMode && isMinimalUiStyle()
+        && isTouchPlayMode() && !window.matchMedia('(hover: hover)').matches
+        && (document.documentElement.classList.contains('minimal-mobile-canvas')
+            || window.CSS?.supports?.('overflow-x', 'clip'))
+        ? [] : null;
     let drawIndex = 0;
+    const animate = (cardEl, oldRect, rect, source) => {
+        if (oldRect) {
+            animateShiftedCard(cardEl, oldRect, removed, rect);
+        } else {
+            animateDrawnCard(cardEl, drawIndex, rect, source);
+            drawIndex += 1;
+        }
+    };
     hand.forEach(cardDict => {
         const id = String(cardDict.instance_id);
         const cardEl = container.querySelector(`.card[data-instance-id="${id}"]`);
         if (!cardEl) return;
-        if (oldRects.has(id)) {
-            animateShiftedCard(cardEl, oldRects.get(id), removedCount > 0);
-        } else {
-            animateDrawnCard(cardEl, drawIndex);
-            drawIndex += 1;
+        const oldRect = oldRects.get(id);
+        if (!batch) {
+            animate(cardEl, oldRect);
+            return;
         }
+        const rect = cardEl.getBoundingClientRect();
+        batch.push([cardEl, oldRect, rect, oldRect ? undefined : getDrawSourcePoint(rect)]);
     });
+    batch?.forEach(args => animate(...args));
 }
 
 function animatePlayedCard(cardInstanceId, options = {}) {
