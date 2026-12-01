@@ -127,7 +127,7 @@ from gtn.application.spectator_projection import (
 from gtn.transport.latency_pong import build_latency_pong
 from gtn.transport.log_delivery import slice_state_log_for_recipient as _slice_state_log_for_recipient
 from gtn.transport.leisure_ticket_http import install_leisure_ticket_api
-from gtn.transport.socket_packet import SocketPacket
+from gtn.transport.socket_packet import LobbySnapshot, LobbyUpdate, SocketPacket
 from gtn.minigames import leisure_ticket, leisure_ticket_settlement
 from gtn.storage.cosmetics import card_skins
 from gtn.application import battle_pass
@@ -8049,20 +8049,21 @@ def _build_lobby_update_payloads_locked():
         if key not in scope_payload_cache:
             # Snapshot nested public fields before releasing the lock. The socket
             # emitter reads this scope snapshot for each recipient without mutating it.
-            scope_payload_cache[key] = copy.deepcopy({
+            scope_payload_cache[key] = LobbySnapshot(copy.deepcopy({
                 'players': get_lobby_list(beta_mode),
                 'ongoing_games': get_ongoing_games(beta_mode),
                 'teams': team_list_for_scope(beta_mode),
                 'mode_counts': mode_counts_for_scope(beta_mode),
                 'chat_history': _lobby_chat_history_payload_locked(LOBBY_CHAT_VISIBLE_LIMIT, beta_mode),
-            })
+            }))
         return scope_payload_cache[key]
 
     payloads = []
     for sid, p in players.items():
         if p['status'] == 'lobby':
-            base = payload_base_for_scope(p.get('beta_mode', False))
-            payloads.append((sid, {
+            snapshot = payload_base_for_scope(p.get('beta_mode', False))
+            base = snapshot.fields
+            payloads.append((sid, LobbyUpdate({
                 'players': base['players'],
                 'your_sid': sid,
                 'ongoing_games': base['ongoing_games'],
@@ -8077,7 +8078,7 @@ def _build_lobby_update_payloads_locked():
                 'ranked_availability': availability,
                 'beta_mode': bool(p.get('beta_mode', False)),
                 'chat_history': base['chat_history'],
-            }))
+            }, snapshot)))
     return payloads
 
 

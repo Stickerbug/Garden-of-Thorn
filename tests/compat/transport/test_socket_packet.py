@@ -1,7 +1,7 @@
 import pytest
 from socketio.packet import ACK, EVENT, Packet
 
-from gtn.transport.socket_packet import SocketPacket
+from gtn.transport.socket_packet import LobbySnapshot, LobbyUpdate, SocketPacket
 
 
 class PayloadList(list):
@@ -41,3 +41,33 @@ def test_socket_packet_preserves_encoding_beyond_native_scan_depth():
     for _ in range(40):
         data = [data]
     assert SocketPacket(EVENT, data).encode() == Packet(EVENT, data).encode()
+
+
+def test_lobby_packet_reuses_scope_fields_in_original_recipient_order():
+    players = [{'name': '玫瑰"\n', 'rank': None}]
+    chat = {'items': [{'text': 'Hello 世界'}]}
+    scope = LobbySnapshot({'players': players, 'chat_history': chat})
+    for sid, scoped_players in (('player-1', players), ('player-2', players), ('player-3', [])):
+        fields = {'players': scoped_players, 'your_sid': sid, 'chat_history': chat}
+        plain = ['lobby_update', fields]
+        batched = ['lobby_update', LobbyUpdate(fields, scope)]
+        assert SocketPacket(EVENT, batched, namespace='/').encode() == Packet(EVENT, plain, namespace='/').encode()
+
+    assert set(scope.fragments) == {'players', 'chat_history'}
+
+
+@pytest.mark.parametrize('message', ['text', b'attachment'])
+def test_lobby_packet_keeps_namespace_ack_and_binary_fallbacks(message):
+    shared = {'chat_history': {'items': [message]}}
+    scope = LobbySnapshot(shared)
+    fields = {'your_sid': 'player-1', **shared}
+    plain = ['lobby_update', fields]
+    batched = ['lobby_update', LobbyUpdate(fields, scope)]
+    for kind, namespace, packet_id in ((EVENT, '/elsewhere', None), (EVENT, '/', 7), (ACK, '/', 7)):
+        assert SocketPacket(kind, batched, namespace, packet_id).encode() == Packet(
+            kind, plain, namespace, packet_id,
+        ).encode()
+    if isinstance(message, bytes):
+        assert SocketPacket(EVENT, batched, '/').encode() == Packet(EVENT, plain, '/').encode()
+
+    assert not scope.fragments
