@@ -31358,14 +31358,17 @@ function mergeMonotonicChatRepeatCounts(incoming = [], existing = [], keyForEntr
     const previousCounts = new Map();
     (Array.isArray(existing) ? existing : []).forEach(entry => {
         if (!entry || entry.type !== 'chat') return;
+        const count = chatRepeatCount(entry);
+        // A count of one is the default even when the key is absent.
+        if (count === 1) return;
         const key = keyForEntry(entry);
         if (!key) return;
-        previousCounts.set(key, Math.max(previousCounts.get(key) || 1, chatRepeatCount(entry)));
+        previousCounts.set(key, Math.max(previousCounts.get(key) || 1, count));
     });
     return (Array.isArray(incoming) ? incoming : []).map(entry => {
         if (!entry || entry.type !== 'chat') return entry;
-        const key = keyForEntry(entry);
-        const count = Math.max(chatRepeatCount(entry), previousCounts.get(key) || 1);
+        const previous = previousCounts.size ? previousCounts.get(keyForEntry(entry)) : 1;
+        const count = Math.max(chatRepeatCount(entry), previous || 1);
         return { ...entry, repeat_count: count, repeatCount: count };
     });
 }
