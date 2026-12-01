@@ -351,38 +351,44 @@ def _materialize_timeline_ref(replay, ref, display_index, fallback_state, setup)
     kind = ref.get('kind')
     if kind == 'setup':
         item = setup
+        has_stored_state = False
     elif kind == 'frame':
         keyframes = replay.get('keyframes') if isinstance(replay.get('keyframes'), list) else []
         frame = keyframes[int(ref.get('source_index') or 0)]
+        stored_state = frame.get('state')
+        has_stored_state = bool(stored_state)
         item = {
             't': int(frame.get('t') or 0),
             'phase': frame.get('phase') or 'summary',
             'round': frame.get('round') or 0,
             'current_player': frame.get('current_player'),
-            'state': frame.get('state') or fallback_state or {},
+            'state': stored_state if has_stored_state else (fallback_state or {}),
             'log': [],
         }
     else:
         actions = replay.get('actions') if isinstance(replay.get('actions'), list) else []
         action = actions[int(ref.get('source_index') or 0)]
+        stored_state = action.get('state')
+        has_stored_state = bool(stored_state)
         item = {
             't': int(action.get('t') or 0),
             'phase': action.get('phase') or '',
             'round': action.get('round') or 0,
             'current_player': action.get('current_player'),
             'action': action,
-            'state': action.get('state') or fallback_state or {},
+            'state': stored_state if has_stored_state else (fallback_state or {}),
             'log': [],
         }
     item['i'] = display_index
-    return item
+    return item, has_stored_state
 
 
 @dataclass
 class PrefixCursor:
-    """Latest verified restart frame for one decoded replay and its sorted index."""
+    """Verified restart positions for one decoded replay and its sorted index."""
 
     restart_index: int = -1
+    visible_restart_index: int = -1
 
 
 def _prefix_state(ref: dict[str, Any], frames: list, actions: list) -> Any:
@@ -410,12 +416,17 @@ def materialize_slice(
     last_state = setup.get('state') or {}
     prefix_end = min(offset, end)
     restart = cursor.restart_index if cursor is not None else -1
+    visible_restart = cursor.visible_restart_index if cursor is not None else -1
     start = 0
-    if 0 <= restart < prefix_end:
-        state = _prefix_state(refs[restart], frames, actions)
+    bookmark = restart if 0 <= restart < prefix_end else -1
+    if bookmark < visible_restart < prefix_end:
+        bookmark = visible_restart
+    if bookmark >= 0:
+        state = _prefix_state(refs[bookmark], frames, actions)
         if _is_full_state(state):
             last_state = state
-            start = restart + 1
+            start = bookmark + 1
+            restart = max(restart, bookmark)
     for index in range(start, prefix_end):
         state = _prefix_state(refs[index], frames, actions)
         if state:
@@ -424,14 +435,26 @@ def materialize_slice(
                 restart = index
 
     timeline = []
+    # Displaying a missing state can merge the fallback again. Only promote a
+    # visible full frame while this page agrees with the skipped-prefix fold.
+    matches_prefix = cursor is not None
     for index in range(max(0, offset), end):
-        item = _materialize_timeline_ref(replay, refs[index], index, last_state, setup)
-        if item.get('state'):
-            last_state = merge_frame_state(last_state, item.get('state'))
+        previous = last_state
+        item, has_stored_state = _materialize_timeline_ref(replay, refs[index], index, last_state, setup)
+        state = item.get('state')
+        if state:
+            last_state = merge_frame_state(last_state, state)
             item['state'] = last_state
+        if matches_prefix:
+            if not has_stored_state:
+                matches_prefix = last_state is previous
+            elif (
+                index > visible_restart and last_state is state
+                and type(state) is dict and _is_full_state(state)
+            ):
+                visible_restart = index
         timeline.append(item)
-    # A displayed frame with no state can reapply the fallback. Only skipped
-    # frames establish a restart point for a future skipped prefix.
-    if cursor is not None and restart > cursor.restart_index:
-        cursor.restart_index = restart
+    if cursor is not None:
+        cursor.restart_index = max(cursor.restart_index, restart)
+        cursor.visible_restart_index = max(cursor.visible_restart_index, visible_restart)
     return timeline

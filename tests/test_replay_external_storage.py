@@ -137,6 +137,14 @@ class ReplayExternalStorageTests(unittest.TestCase):
         replay_core._TIMELINE_CACHE.clear()
 
         with patch.object(replay_timeline, 'merge_frame_state', wraps=replay_timeline.merge_frame_state) as merge:
+            first_page = replay_core.replay_timeline(replay_id, offset=0, limit=18)
+            merge.reset_mock()
+            next_page = replay_core.replay_timeline(replay_id, offset=18, limit=2)
+            self.assertEqual(merge.call_count, 3)
+        self.assertEqual(first_page['timeline'] + next_page['timeline'], whole[:20])
+        replay_core._TIMELINE_CACHE.clear()
+
+        with patch.object(replay_timeline, 'merge_frame_state', wraps=replay_timeline.merge_frame_state) as merge:
             first = replay_core.replay_timeline(replay_id, offset=18, limit=2)
             first_merges = merge.call_count
             merge.reset_mock()
