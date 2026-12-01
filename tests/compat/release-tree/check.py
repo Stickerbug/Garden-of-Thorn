@@ -35,6 +35,10 @@ ATOM_TOOL_NAMES = (
 )
 RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
 RETIRED_CONTENT_PATCH_TOOLS = frozenset({
+    'tools/fix_locale_card_names.py',
+    'tools/mark_dlc_entertainment.py',
+    'tools/normalize_dlc_card_art.py',
+    'tools/normalize_self_destroy_wording.py',
     'tools/patch_dual_addend_texts.py',
     'tools/patch_spec_conformance.py',
     'tools/patch_text_redundancy.py',
@@ -100,6 +104,7 @@ RETIRED_SOLO_ENDPOINTS = (
 TRACKED = frozenset({
     'README.md',
     'docs/README.md',
+    'docs/卡图尺寸规范.md',
     'mods/Bio Cards Addition.gtnmod',
     'mods/Desert Cards Addition.gtnmod',
     'mods/Desert Cards DLC.gtnmod',
@@ -238,7 +243,7 @@ TRACKED = frozenset({
     'mod_loader.py', 'mod_validator_v2.py', 'tools/build_copyright_source.py',
     'static/css/battle-pass.css', 'static/css/story.css',
     'scripts/build_moderation_rules.py',
-    'tools/normalize_self_destroy_wording.py', 'tests/test_opening_events_and_blood_knife.py',
+    'tests/test_opening_events_and_blood_knife.py',
     'tests/test_bio_new_cards.py', 'tests/test_blazing_fire_turn_start.py',
     'tests/test_custom_status_coloring.py', 'tests/test_declarative_status_fields.py',
     'tests/test_feedback_fixes_batch.py', 'tests/test_feedback_167_dna_queue_payload.py',
