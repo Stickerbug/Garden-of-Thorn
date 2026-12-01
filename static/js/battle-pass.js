@@ -164,7 +164,7 @@
         }
         const level = Number(payload.level || 0);
         const xpInto = Number(payload.xp_into_level || 0);
-        const xpPer = Number(payload.xp_per_level || 100);
+        const xpPer = Number(payload.xp_per_level || 300);
         const pct = Math.max(0, Math.min(100, Math.round((xpInto / Math.max(1, xpPer)) * 100)));
         const price = Number(payload.golden_price || 250);
         const affordable = Number(payload.golden_dew || 0) >= price;
@@ -172,7 +172,7 @@
             ? '<span class="bp-golden-on">黄金之路已解锁</span>'
             : `<button class="bp-buy" type="button" data-bp-buy="1"${affordable ? '' : ' disabled'}>解锁黄金之路 · ${price} 金露</button>`;
         const buyXpCost = Number(payload.xp_buy_cost || 5);
-        const buyXpAmount = Number(payload.xp_buy_amount || 100);
+        const buyXpAmount = Number(payload.xp_buy_amount || 300);
         const canBuyXp = Number(payload.golden_dew || 0) >= buyXpCost;
         const buyXpButton = `<button class="bp-buy-xp" type="button" data-bp-buy-xp="1"${canBuyXp ? '' : ' disabled'} title="花费 ${buyXpCost} 金露兑换 ${buyXpAmount} 点通行证经验">${buyXpCost} 金露 → ${buyXpAmount} 经验</button>`;
         const perks = `<div class="bp-perks">
@@ -276,7 +276,7 @@
         if (state.buyingXp) return;
         const payload = state.payload || {};
         const cost = Number(payload.xp_buy_cost || 5);
-        const amount = Number(payload.xp_buy_amount || 100);
+        const amount = Number(payload.xp_buy_amount || 300);
         if (Number(payload.golden_dew || 0) < cost) {
             state.notice = '金露不足';
             renderPanel();

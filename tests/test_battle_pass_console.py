@@ -34,14 +34,14 @@ class BattlePassXpConsoleTests(unittest.TestCase):
         return app.execute_admin_command(line, actor='test-console')
 
     def test_add_xp_grants_level_and_writes_ledger(self):
-        result = self.run_line(f"account xp add {self.user['username']} 120 测试发放")
+        result = self.run_line(f"account xp add {self.user['username']} 300 测试发放")
         self.assertTrue(result['success'], result['output'])
-        self.assertIn('累计经验：120', result['output'])
+        self.assertIn('累计经验：300', result['output'])
         self.assertIn('Lv.0 → Lv.1', result['output'])
         summary = bp.admin_xp_summary(self.uid)
-        self.assertEqual(summary['xp_total'], 120)
+        self.assertEqual(summary['xp_total'], 300)
         self.assertEqual(summary['level'], 1)
-        self.assertEqual(summary['by_source']['admin']['xp'], 120)
+        self.assertEqual(summary['by_source']['admin']['xp'], 300)
 
     def test_addmatch_and_addstory_land_on_their_own_source(self):
         self.assertTrue(self.run_line(f"account xp addmatch {self.user['username']} 40 补发对局")['success'])

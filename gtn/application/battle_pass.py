@@ -2,12 +2,15 @@
 
 设计文档：docs/通行证-计划.md
 
-核心规则（2026-11-11 定稿）：
-- 经验（XP）三个来源：对局 / 爬塔 / 每日签到；累计 100 XP 升 1 级，1 级推进 1 格泡泡。
+核心规则（2026-11-11 定稿，2026-12-01 改版）：
+- 赛季三个月一季（本季 2026-11-11 → 2027-02-28）。
+- 经验（XP）三个来源：对局 / 爬塔 / 每日签到；累计 300 XP 升 1 级，1 级推进 1 格泡泡。
+- 非收藏品奖励（荆露/金露/保分卡/双倍卡/门票）×3；收藏品（称号/皮肤/背景）不变。
+- 2026-12-01 改版不扣减已有经验；已领取的非收藏品奖励由补偿函数补足差额。
 - 对局 XP = Min{40, ceil(用时秒/10), 回合数*5}，胜利 ×1.5。
 - 爬塔 XP = Min{1000, ceil(Score/5)}；每周前 3 次爬塔奖励 ×3（无每日上限）。
 - 签到：原本的荆露奖励等额换成 XP。
-- 双轨各 100 格；100 格之后每级 100 荆露（免费）/50 荆露（进阶）。
+- 双轨各 100 格；100 格之后每级 300 荆露（免费）/150 荆露（进阶）。
 - 黄金之路增益：荆露与 XP ×1.5、天梯特殊修正 +2、每日签到额外 1 保分卡 + 1 双倍卡。
 - 通行证领取的门票**允许溢出**上限；签到/对局/爬塔产出的门票仍受 leisure_ticket.TICKET_CAP 约束。
 
@@ -24,11 +27,15 @@ from datetime import datetime, timedelta, timezone
 
 PASS_SEASON_ID = 'S1'
 PASS_MAX_LEVEL = 100
-XP_PER_LEVEL = 100
+# 2026-12-01：赛季改为三个月一次，升级难度同步 ×3（每级 300 经验）。
+# 玩家已有经验不扣减，等级按新公式重算；已领取的非收藏品奖励由
+# compensate_non_collectible_rewards() 补到新数值。
+SEASON_MONTHS = 3
+XP_PER_LEVEL = 300
 GOLDEN_PRICE_GOLDEN_DEW = 250
-# 2026-11-15：金露兑换经验（固定 5 金露 → 100 经验；不叠加黄金之路 ×1.5）。
+# 固定兑换一级经验，不叠加黄金之路倍率。
 XP_BUY_GOLDEN_DEW = 5
-XP_BUY_AMOUNT = 100
+XP_BUY_AMOUNT = XP_PER_LEVEL
 
 MATCH_XP_CAP = 40
 MATCH_XP_SECONDS_DIVISOR = 10
@@ -52,9 +59,14 @@ TRACKS = (TRACK_FREE, TRACK_GOLDEN)
 TRACK_LABELS = {TRACK_FREE: '荆棘之路', TRACK_GOLDEN: '黄金之路'}
 
 _CN_TZ = timezone(timedelta(hours=8))
-# 赛季锚点：上线日 2026-11-11 00:00 开始，到 2026-11-30 23:59:59 截止（北京时间，含 23:59 整分钟）。
+# 赛季锚点：上线日 2026-11-11 00:00 开始；2026-12-01 起改为三个月一季，
+# 本季延长到 2027-02-28 23:59:59（北京时间，含 23:59 整分钟）。
 PASS_SEASON_START = datetime(2026, 11, 11, 0, 0, 0, tzinfo=_CN_TZ)
-PASS_SEASON_END = datetime(2026, 11, 30, 23, 59, 59, tzinfo=_CN_TZ)
+PASS_SEASON_END = datetime(2027, 2, 28, 23, 59, 59, tzinfo=_CN_TZ)
+
+# 2026-12-01：非收藏品奖励（货币与道具）×3；收藏品（称号/皮肤/背景）保持原样。
+NON_COLLECTIBLE_SCALE = 3
+COLLECTIBLE_KINDS = frozenset({'title', 'card_skin', 'player_skin', 'background'})
 
 REWARD_KIND_LABELS = {
     'dew': '荆露',
@@ -217,7 +229,7 @@ def week_key(now=None):
 
 
 def level_for_xp(xp_total):
-    """100 XP 一级；第 1 级需要 100 XP，0 XP 是 0 级。"""
+    """根据每级经验计算已达等级，0 XP 为 0 级。"""
     try:
         xp = max(0, int(xp_total))
     except (TypeError, ValueError):
@@ -233,6 +245,20 @@ def xp_into_level(xp_total):
     return xp % XP_PER_LEVEL
 
 
+def _scaled_reward(reward):
+    """非收藏品奖励按 NON_COLLECTIBLE_SCALE 放大；收藏品原样返回。"""
+    if not reward:
+        return reward
+    if str(reward.get('kind') or '') in COLLECTIBLE_KINDS:
+        return reward
+    amount = int(reward.get('amount') or 0)
+    if amount <= 0:
+        return reward
+    scaled = dict(reward)
+    scaled['amount'] = amount * NON_COLLECTIBLE_SCALE
+    return scaled
+
+
 def reward_for(level, track):
     track_key = track if track in TRACKS else TRACK_FREE
     try:
@@ -242,7 +268,7 @@ def reward_for(level, track):
     if lv <= 0:
         return None
     if lv > PASS_MAX_LEVEL:
-        overflow = dict(OVERFLOW[track_key])
+        overflow = _scaled_reward(dict(OVERFLOW[track_key]))
         overflow['overflow'] = True
         overflow['level'] = lv
         return overflow
@@ -252,7 +278,7 @@ def reward_for(level, track):
         base = PATTERN_FREE.get(lv % 10) if track_key == TRACK_FREE else PATTERN_GOLDEN.get(lv % 10)
     if base is None:
         return None
-    reward = dict(base)
+    reward = _scaled_reward(dict(base))
     reward['overflow'] = False
     reward['level'] = lv
     return reward
@@ -408,6 +434,15 @@ _SCHEMA = (
         acquired_source TEXT NOT NULL DEFAULT 'battle_pass',
         acquired_at TEXT NOT NULL,
         PRIMARY KEY (user_id, kind, item_id)
+    )''',
+    '''CREATE TABLE IF NOT EXISTS battle_pass_compensations (
+        user_id INTEGER NOT NULL,
+        season_id TEXT NOT NULL,
+        claim_key TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        amount INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, season_id, claim_key, kind)
     )''',
 )
 
@@ -708,7 +743,7 @@ def purchase_golden(conn, user_id, *, now=None):
 
 
 def buy_xp(conn, user_id, *, now=None, source_key=''):
-    """5 金露兑换 100 经验；返回 (payload, error)。
+    """兑换一级经验，返回 (payload, error)。
 
     固定汇率，不叠加黄金之路的 ×1.5——玩家付的是付费货币，换到的是确定数值。
     每次兑换写一条独立 source_key，重复调用是独立购买而不是幂等重放。
@@ -822,13 +857,14 @@ def _grant_cosmetic(conn, user_id, kind, item_id, now_text):
             )
 
 
-def _grant_reward(conn, user_id, reward, *, now_text):
+def _grant_reward(conn, user_id, reward, *, now_text, reason=None):
     """发奖；返回实际入账描述（用于回执与测试）。"""
     uid = int(user_id)
     kind = reward.get('kind')
     amount = int(reward.get('amount') or 0)
     item_id = str(reward.get('item_id') or '')
     granted = {'kind': kind, 'amount': amount, 'item_id': item_id}
+    label = str(reason or f'通行证 · 第{reward.get("level")}级')
     if kind == 'dew' and amount > 0:
         row = conn.execute('SELECT thorn_dew_free FROM users WHERE id = ?', (uid,)).fetchone()
         before = int(row['thorn_dew_free'] or 0) if row is not None else 0
@@ -839,7 +875,7 @@ def _grant_reward(conn, user_id, reward, *, now_text):
                    user_id, currency, free_delta, paid_delta, reason, source_type, source_id,
                    balance_free_after, balance_paid_after, admin_username, created_at)
                VALUES (?, 'thorn_dew', ?, 0, ?, 'battle_pass', ?, ?, 0, '', ?)''',
-            (uid, amount, f'通行证 · 第{reward.get("level")}级', f'pass:{season_id()}:lv{reward.get("level")}',
+            (uid, amount, label, f'pass:{season_id()}:lv{reward.get("level")}',
              after, now_text),
         )
     elif kind == 'golden_dew' and amount > 0:
@@ -852,7 +888,7 @@ def _grant_reward(conn, user_id, reward, *, now_text):
                    user_id, currency, free_delta, paid_delta, reason, source_type, source_id,
                    balance_free_after, balance_paid_after, admin_username, created_at)
                VALUES (?, 'golden_dew', ?, 0, ?, 'battle_pass', ?, ?, 0, '', ?)''',
-            (uid, amount, f'通行证 · 第{reward.get("level")}级', f'pass:{season_id()}:lv{reward.get("level")}',
+            (uid, amount, label, f'pass:{season_id()}:lv{reward.get("level")}',
              after, now_text),
         )
     elif kind == 'shield_card' and amount > 0:
@@ -876,6 +912,65 @@ def _grant_reward(conn, user_id, reward, *, now_text):
     elif kind in ('title', 'card_skin', 'player_skin', 'background'):
         _grant_cosmetic(conn, uid, kind, item_id, now_text)
     return granted
+
+
+def compensate_non_collectible_rewards(conn, *, now=None):
+    """2026-12-01 赛季改版补偿：把本季已领取的非收藏品奖励补到新数值（×3）。
+
+    幂等：每个 (user, season, track:level, kind) 只补一次；先写补偿台账再发奖。
+    返回 {'claims': 扫描到的领取记录数, 'users': 受影响的玩家数, 'amount': 补发总额}。
+    """
+    ensure_pass_schema(conn)
+    sid = season_id()
+    now_text = _now_iso(now)
+    rows = conn.execute(
+        '''SELECT c.user_id, c.track, c.level, c.reward_json
+           FROM battle_pass_claims c
+           JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
+           WHERE c.season_id = ? ORDER BY c.user_id, c.track, c.level''',
+        (sid,),
+    ).fetchall()
+    total = 0
+    users = set()
+    for row in rows:
+        try:
+            claimed = json.loads(row['reward_json'] or '{}')
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(claimed, dict):
+            continue
+        kind = claimed.get('kind')
+        amount = claimed.get('amount')
+        track, lv = row['track'], row['level']
+        if not isinstance(kind, str) or kind in COLLECTIBLE_KINDS:
+            continue
+        if type(amount) is not int or amount <= 0 or track not in TRACKS or type(lv) is not int:
+            continue
+        new_reward = reward_for(lv, track)
+        if new_reward is None or new_reward['kind'] != kind:
+            continue
+        delta = int(new_reward.get('amount') or 0) - amount
+        if delta <= 0:
+            continue
+        claim_key = f'{track}:{lv}'
+        cur = conn.execute(
+            '''INSERT OR IGNORE INTO battle_pass_compensations
+               (user_id, season_id, claim_key, kind, amount, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)''',
+            (int(row['user_id']), sid, claim_key, kind, delta, now_text),
+        )
+        if cur.rowcount <= 0:
+            continue
+        _grant_reward(
+            conn,
+            int(row['user_id']),
+            {'kind': kind, 'amount': delta, 'level': lv},
+            now_text=now_text,
+            reason=f'通行证改版补偿 · 第{lv}级',
+        )
+        total += delta
+        users.add(int(row['user_id']))
+    return {'claims': len(rows), 'users': len(users), 'amount': total}
 
 
 def claim(conn, user_id, track, level, *, now=None):
@@ -996,8 +1091,10 @@ def state_payload(conn, user_id, *, now=None):
         'season_id': season_id(),
         'season_start': start.isoformat(timespec='seconds'),
         'season_end': end.isoformat(timespec='seconds'),
+        'season_months': SEASON_MONTHS,
         'season_active': bool(active),
         'xp_per_level': XP_PER_LEVEL,
+        'non_collectible_scale': NON_COLLECTIBLE_SCALE,
         'max_level': max(PASS_MAX_LEVEL, level),
         'base_max_level': PASS_MAX_LEVEL,
         'overflow_rewards': {track: reward_amount_text(PASS_MAX_LEVEL + 1, track) for track in TRACKS},
