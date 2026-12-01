@@ -9,6 +9,7 @@ qualifies_backwater_achievement。game_engine 再从本模块导入并原样再�
 import json
 import math
 import random
+from collections.abc import Iterable
 from types import MethodType
 from typing import Dict, List, Optional
 
@@ -27,6 +28,7 @@ from cards import (
     clamp_card_layer,
     clamp_card_power,
 )
+from gtn.rules.card_declarations import card_has_flag, card_reset_properties
 from gtn.rules.card_flags import card_flags_include
 from mod_runtime_v2 import LoopBreak, LoopContinue
 
@@ -43,6 +45,31 @@ def card_dict_with_owner(card: CardInstance, owner_id: int) -> dict:
         row = {**row}
     row['owner_id'] = owner_id
     return row
+
+
+def recycle_discard_for_draw(player: 'PlayerState') -> bool:
+    """Refill an empty deck while detaching the old discard list."""
+    if not player.discard:
+        return False
+    player.deck = player.discard[:]
+    player.discard = []
+    random.shuffle(player.deck)
+    return True
+
+
+def _has_draw_flag(card: CardInstance, flag: str) -> bool:
+    if type(card) is CardInstance:
+        return card_has_flag(card, flag)
+    return flag in getattr(card, 'flags', ())
+
+
+def _first_non_attract(
+    cards: Iterable[CardInstance], exclude: CardInstance | None = None,
+) -> CardInstance | None:
+    for card in cards:
+        if card is not exclude and not _has_draw_flag(card, 'attract'):
+            return card
+    return None
 
 
 def _is_plain_json_tree(value: object, seen: set[int]) -> bool:
@@ -248,7 +275,6 @@ def reset_card_after_play(card: CardInstance):
         # (``reset_properties``); the built-in fallback in card_declarations
         # covers card definitions that never load a data resource (unit tests,
         # legacy saves).  See docs §13.1.
-        from gtn.rules.card_declarations import card_reset_properties
         for reset_prop in card_reset_properties(card):
             if hasattr(card, reset_prop):
                 setattr(card, reset_prop, 0)
@@ -739,7 +765,6 @@ class PlayerState:
         return None
 
     def hand_limit(self) -> int:
-        from gtn.rules.card_declarations import card_has_flag
         own_golden_leaf = sum(
             1
             for e in self.equipment
@@ -755,7 +780,6 @@ class PlayerState:
         return max(0, HAND_LIMIT + own_golden_leaf + int(getattr(self, 'extra_hand_limit_bonus', 0) or 0) - air_penalty)
 
     def zero_e_cards_ignore_hand_limit(self) -> bool:
-        from gtn.rules.card_declarations import card_has_flag
         return bool(getattr(self, 'external_zero_e_ignore_hand_limit', False)) or any(
             card_has_flag(getattr(e, 'card_instance', None), 'zero_e_ignore_hand_limit')
             and getattr(e, 'effect_target', self.player_id) == self.player_id
@@ -765,7 +789,6 @@ class PlayerState:
 
     def m_cost_cards_ignore_hand_limit(self) -> bool:
         """魔法黄金叶（2026-10-02 平衡）：带 M 消耗的牌不占手牌上限。"""
-        from gtn.rules.card_declarations import card_has_flag
         return bool(getattr(self, 'external_m_cost_ignore_hand_limit', False)) or any(
             card_has_flag(getattr(e, 'card_instance', None), 'm_cost_ignore_hand_limit')
             and getattr(e, 'effect_target', self.player_id) == self.player_id
@@ -796,11 +819,11 @@ class PlayerState:
         if trigger_enter_hand and callback:
             callback(self.player_id, card)
         while self.rule_hand_size() > self.hand_limit() and self.hand:
-            attract_new = 'attract' in getattr(card, 'flags', set())
-            non_attract = [c for c in self.hand if c is not card and 'attract' not in getattr(c, 'flags', set())]
-            if attract_new and non_attract:
-                overflow_card = non_attract[0]
-            else:
+            overflow_card = (
+                _first_non_attract(self.hand, exclude=card)
+                if _has_draw_flag(card, 'attract') else None
+            )
+            if overflow_card is None:
                 overflow_card = card if card in self.hand else self.hand[0]
             if overflow_card in self.hand:
                 self.hand.remove(overflow_card)
@@ -813,8 +836,9 @@ class PlayerState:
         """Discard existing overflow after a persistent hand-limit rule changes."""
         overflow = []
         while self.rule_hand_size() > self.hand_limit() and self.hand:
-            non_attract = [c for c in self.hand if 'attract' not in getattr(c, 'flags', set())]
-            overflow_card = non_attract[-1] if non_attract else self.hand[-1]
+            overflow_card = _first_non_attract(reversed(self.hand))
+            if overflow_card is None:
+                overflow_card = self.hand[-1]
             self.hand.remove(overflow_card)
             reset_card_for_discard(overflow_card)
             self.discard.append(overflow_card)
@@ -823,24 +847,19 @@ class PlayerState:
 
     def draw_cards(self, count: int) -> List[CardInstance]:
         drawn = []
-        sprout_queue = []
+        # Each queued sprout adds one draw without reading the source card again.
+        pending_sprouts = 0
         for _ in range(count):
-            if not self.deck:
-                if not self.discard:
-                    break
-                self.deck = self.discard[:]
-                self.discard = []
-                random.shuffle(self.deck)
+            if not self.deck and not recycle_discard_for_draw(self):
+                break
             card = self.deck.pop(0)
             if card.def_id == ERROR_CARD_ID:
                 self.add_to_hand(card)
                 drawn.append(card)
                 continue
             if not self.can_add_to_hand():
-                attract_cards = [c for c in self.hand if 'attract' in c.flags]
-                non_attract_cards = [c for c in self.hand if 'attract' not in c.flags]
-                if 'attract' in card.flags and non_attract_cards:
-                    discard_card = non_attract_cards[0]
+                discard_card = _first_non_attract(self.hand) if _has_draw_flag(card, 'attract') else None
+                if discard_card is not None:
                     self.hand.remove(discard_card)
                     reset_card_for_discard(discard_card)
                     self.discard.append(discard_card)
@@ -852,16 +871,12 @@ class PlayerState:
             else:
                 self.add_to_hand(card)
                 drawn.append(card)
-            if 'sprout' in card.flags and card in self.hand:
-                sprout_queue.append(card)
-        while sprout_queue:
-            trigger = sprout_queue.pop(0)
-            if not self.deck:
-                if not self.discard:
-                    break
-                self.deck = self.discard[:]
-                self.discard = []
-                random.shuffle(self.deck)
+            if _has_draw_flag(card, 'sprout') and card in self.hand:
+                pending_sprouts += 1
+        while pending_sprouts:
+            pending_sprouts -= 1
+            if not self.deck and not recycle_discard_for_draw(self):
+                break
             if self.deck:
                 extra = self.deck.pop(0)
                 if extra.def_id == ERROR_CARD_ID:
@@ -871,8 +886,8 @@ class PlayerState:
                 if self.can_add_to_hand():
                     self.add_to_hand(extra)
                     drawn.append(extra)
-                    if 'sprout' in extra.flags:
-                        sprout_queue.append(extra)
+                    if _has_draw_flag(extra, 'sprout'):
+                        pending_sprouts += 1
                 else:
                     reset_card_for_discard(extra)
                     self.discard.append(extra)

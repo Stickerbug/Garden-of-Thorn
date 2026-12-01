@@ -11,7 +11,7 @@ from cards import (
     BASE_MAX_HEALTH, DRAW_PER_TURN, INITIAL_ELIXIR, INITIAL_HEALTH, INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
     ERROR_CARD_ID, CardInstance, create_deck_from_draft,
 )
-from gtn.rules.game_engine_state import PlayerState, reset_card_for_discard
+from gtn.rules.game_engine_state import PlayerState, recycle_discard_for_draw, reset_card_for_discard
 from gtn.rules.pile_placement import prepare_opening_exchange
 
 if TYPE_CHECKING:
@@ -335,12 +335,8 @@ def draw_opening_cards(player: PlayerState, count: int) -> list[CardInstance]:
 
     drawn = []
     for _ in range(count):
-        if not player.deck:
-            if not player.discard:
-                break
-            player.deck = player.discard[:]
-            player.discard = []
-            random.shuffle(player.deck)
+        if not player.deck and not recycle_discard_for_draw(player):
+            break
         card = player.deck.pop(0)
         if _accept_opening_card(player, card):
             drawn.append(card)
