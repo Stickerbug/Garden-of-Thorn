@@ -1,13 +1,17 @@
 """聊天撤回：软删除 + 原位占位 + 2 分钟撤回窗口（管理员不限时）。"""
 
 import gc
+import json
 import os
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import db
+from gtn.application import chat_history_runtime
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -470,6 +474,65 @@ class ChatRecallPermissionTests(unittest.TestCase):
             self.assertEqual(gtn._chat_role_for_account(7), 'staff')
             self.assertEqual(gtn._chat_role_for_account(8), 'player')
             self.assertEqual(gtn._chat_role_for_account(None, {'is_admin_player': True}), 'admin')
+
+
+class RoomChatProjectionTests(unittest.TestCase):
+    def test_native_projection_preserves_audiences_order_and_detaches_payloads(self):
+        history = [
+            {'id': 1, 'text': '公开', 'replay_refs': {'v': ['R-801'], 'p': []},
+             'visible_player_ids': [0, 1], 'spectator_visible': True},
+            {'id': 2, 'text': '队内', 'message_ids': [5, 6],
+             'visible_player_ids': [0], 'spectator_visible': False},
+            {'id': 3, 'text': '观战', 'is_spectator': True,
+             'visible_player_ids': [0, 1], 'spectator_visible': False},
+        ]
+        room = SimpleNamespace(chat_history=history, player_index={'a': 0, 'b': 1}.get)
+        projections = (
+            ('a', False, 1000, [1, 2, 3]), ('b', False, 1000, [1, 3]),
+            ('spectator', True, 1000, [1, 3]), (None, False, 1000, []),
+            ('a', False, 2, [2, 3]),
+        )
+        native = mock.Mock(side_effect=deepcopy)
+        for sid, spectator, limit, ids in projections:
+            with self.subTest(sid=sid, spectator=spectator, limit=limit):
+                with mock.patch.object(chat_history_runtime, '_copy_replay_json_tree', None):
+                    expected = chat_history_runtime.room_chat_history_for_sid(room, sid, spectator, limit)
+                with mock.patch.object(chat_history_runtime, '_copy_replay_json_tree', native):
+                    projected = chat_history_runtime.room_chat_history_for_sid(room, sid, spectator, limit)
+                self.assertEqual([item['id'] for item in projected['items']], ids)
+                self.assertEqual(json.dumps(projected, ensure_ascii=False), json.dumps(expected, ensure_ascii=False))
+                for item in projected['items']:
+                    self.assertNotIn('visible_player_ids', item)
+                    self.assertNotIn('spectator_visible', item)
+                    if 'replay_refs' in item:
+                        item['replay_refs']['v'].append('R-999')
+        self.assertGreater(native.call_count, 0)
+        self.assertEqual(history[0]['replay_refs']['v'], ['R-801'])
+
+    def test_native_projection_defers_aliases_cycles_and_unsupported_values(self):
+        class ExtendedRow(dict):
+            pass
+
+        shared = [101]
+        aliased = {'first': shared, 'second': {'nested': shared}}
+        cyclic = {}
+        cyclic['self'] = cyclic
+        extended = ExtendedRow(text='扩展')
+        legacy = {'replay_refs': ('R-9', {3: b'opaque'})}
+        room = SimpleNamespace(chat_history=[aliased, cyclic, extended, legacy], player_index=lambda sid: 0)
+        native = mock.Mock(return_value=None)
+
+        with mock.patch.object(chat_history_runtime, '_copy_replay_json_tree', native):
+            projected = chat_history_runtime.room_chat_history_for_sid(room, 'a')['items']
+
+        native.assert_called_once_with(legacy)
+        self.assertIs(projected[0]['first'], projected[0]['second']['nested'])
+        self.assertIsNot(projected[0]['first'], shared)
+        self.assertIs(projected[1]['self'], projected[1])
+        self.assertIsNot(projected[1], cyclic)
+        self.assertIs(type(projected[2]), ExtendedRow)
+        self.assertEqual(projected[3], legacy)
+        self.assertIsNot(projected[3]['replay_refs'][1], legacy['replay_refs'][1])
 
 
 class ChatRecallUiTests(unittest.TestCase):

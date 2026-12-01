@@ -5,6 +5,7 @@ Room operations mutate the supplied room only; no locks are acquired here.
 """
 
 import copy
+import os
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
@@ -19,6 +20,10 @@ ADMIN_GAME_CHAT_VISIBLE_LIMIT = 500
 
 _ChatItem = dict[str, Any]
 _ChatCache = deque[_ChatItem]
+
+_copy_replay_json_tree = None
+if os.getenv('GTN_RUST_RULES') == '1':
+    from _gtn_rules import copy_replay_json_tree as _copy_replay_json_tree
 
 
 @dataclass(frozen=True)
@@ -129,6 +134,32 @@ def update_room_chat_message_id_locked(room, local_chat_id, message_id):
     return False
 
 
+def _has_shared_chat_containers(entry: _ChatItem) -> bool:
+    """The native JSON copier cannot retain aliases between containers."""
+    pending = [entry]
+    seen = set()
+    while pending:
+        container = pending.pop()
+        identity = id(container)
+        if identity in seen:
+            return True
+        seen.add(identity)
+        values = container.values() if type(container) is dict else container
+        for value in values:
+            kind = type(value)
+            if kind is dict or kind is list:
+                pending.append(value)
+    return False
+
+
+def _copy_room_chat_entry(entry: _ChatItem) -> _ChatItem:
+    if type(entry) is dict and not _has_shared_chat_containers(entry):
+        copied = _copy_replay_json_tree(entry)
+        if copied is not None:
+            return copied
+    return copy.deepcopy(entry)
+
+
 def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_LIMIT):
     if room is None:
         return {'items': [], 'limit': limit, 'total_cached': 0}
@@ -137,6 +168,7 @@ def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_
         pidx = room.player_index(sid) if sid is not None else -1
     except Exception:
         pidx = -1
+    copy_entry = _copy_room_chat_entry if _copy_replay_json_tree is not None else copy.deepcopy
     visible = []
     for entry in items:
         if not isinstance(entry, dict):
@@ -150,7 +182,7 @@ def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_
                 continue
         else:
             continue
-        item = copy.deepcopy(entry)
+        item = copy_entry(entry)
         item.pop('visible_player_ids', None)
         item.pop('spectator_visible', None)
         visible.append(item)
