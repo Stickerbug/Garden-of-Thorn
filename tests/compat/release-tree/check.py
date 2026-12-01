@@ -512,6 +512,7 @@ NEW_SOURCE = frozenset({
     'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py',
     'gtn/rules/pile_placement.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/turn_start.py',
     'gtn/rust_rules/Cargo.toml', 'gtn/rust_rules/Cargo.lock', 'gtn/rust_rules/src/lib.rs',
+    'gtn/rust_rules/src/python_payload.rs',
     'gtn/rules/direct_damage.py', 'gtn/rules/effect_targets.py', 'gtn/rules/equipment_placement.py',
     'gtn/rules/equipment_triggers.py',
     'gtn/rules/match_opening.py', 'gtn/rules/stat_events.py', 'gtn/rules/turn_end.py',

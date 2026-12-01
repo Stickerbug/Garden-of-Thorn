@@ -157,7 +157,11 @@ fn visit_reordered_positions(
 }
 
 #[cfg(feature = "python")]
+mod python_payload;
+
+#[cfg(feature = "python")]
 mod python {
+    use super::python_payload::packet_has_binary;
     use super::{MulliganPicks, OrderedDeck, OrderedPile, PileCommand};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
@@ -314,10 +318,11 @@ mod python {
 
     #[pymodule]
     fn _gtn_rules(module: &Bound<'_, PyModule>) -> PyResult<()> {
-        module.add("ABI_VERSION", 4)?;
+        module.add("ABI_VERSION", 5)?;
         module.add_function(wrap_pyfunction!(reorder_deck_indices, module)?)?;
         module.add_function(wrap_pyfunction!(place_pile_cards, module)?)?;
         module.add_function(wrap_pyfunction!(exchange_opening_cards, module)?)?;
+        module.add_function(wrap_pyfunction!(packet_has_binary, module)?)?;
         module.add_class::<DeckCommand>()?;
         module.add_class::<PythonMulligan>()?;
         module.add_class::<PythonDeck>()
