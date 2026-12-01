@@ -328,7 +328,19 @@ class RewardStatusApiTests(unittest.TestCase):
                 )
                 conn.commit()
 
-            first = self.client.get('/api/rewards/status?after=0').get_json()
+            ledger_reads = []
+            connect = db.get_db_connection
+
+            def traced_connect():
+                conn = connect()
+                conn.set_trace_callback(ledger_reads.append)
+                return conn
+
+            with mock.patch.object(db, 'get_db_connection', traced_connect):
+                first = self.client.get('/api/rewards/status?after=0').get_json()
+            ledger_reads = [sql for sql in ledger_reads if 'FROM user_currency_transactions' in sql]
+            self.assertEqual(len(ledger_reads), 2)
+            self.assertTrue(all('ORDER BY id ASC' in sql for sql in ledger_reads))
             self.assertEqual([item['amount'] for item in first['dew_rewards']], [100, 5])
             self.assertNotIn('消费', [item['reason'] for item in first['dew_rewards']])
             cursor = first['dew_cursor']

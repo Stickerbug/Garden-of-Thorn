@@ -2003,13 +2003,13 @@ def get_thorn_dew_reward_updates(user_id, after_id=None, limit=100, currency='th
     except (TypeError, ValueError):
         return {'cursor': 0, 'items': []}
     with get_db_connection() as conn:
-        cursor = int(conn.execute(
-            "SELECT COALESCE(MAX(id), 0) FROM user_currency_transactions "
-            "WHERE user_id = ? AND currency = ? "
-            "AND (free_delta > 0 OR paid_delta > 0)",
-            (uid, currency),
-        ).fetchone()[0] or 0)
         if cursor_after is None:
+            cursor = int(conn.execute(
+                "SELECT COALESCE(MAX(id), 0) FROM user_currency_transactions "
+                "WHERE user_id = ? AND currency = ? "
+                "AND (free_delta > 0 OR paid_delta > 0)",
+                (uid, currency),
+            ).fetchone()[0] or 0)
             return {'cursor': cursor, 'items': []}
         rows = conn.execute(
             '''
