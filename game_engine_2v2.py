@@ -15,10 +15,9 @@ from gtn.rules.match_opening import (
 )
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
-    CORAL_SKIP_MESSAGE, consume_coral_turn_skip, draw_turn_start_cards, prepare_turn_start,
+    CORAL_SKIP_MESSAGE, TurnStartDrawResult, consume_coral_turn_skip, prepare_turn_start,
     prepare_turn_start_draw, queue_turn_start_action_inputs, resume_turn_start_draw, run_turn_start_equipment_events,
-    settle_turn_start_after_draw, settle_turn_start_equipment, settle_turn_start_healing_and_status_hook,
-    settle_turn_start_resources, turn_start_draw_count,
+    settle_turn_start_draw, settle_turn_start_healing_and_status_hook, settle_turn_start_resources_and_equipment,
 )
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
@@ -1328,8 +1327,6 @@ class GameEngine2v2(GameEngine):
 
     def _apply_turn_start_effects_2v2(self, player_id: int) -> bool:
         ps = prepare_turn_start(self, player_id, run_reality_hooks=False)
-        self._save_turn_start_snapshot(player_id)
-        self._antennae_reveal[player_id] = None
         if hasattr(self, '_antennae_reveal_targets'):
             self._antennae_reveal_targets[player_id] = None
         self._return_cogwheel_cards_now(player_id)
@@ -1350,22 +1347,18 @@ class GameEngine2v2(GameEngine):
             turn_skip_reason = 'stunned' if ps.skip_turn and not self._is_status_immune(player_id) else ''
             if ps.skip_turn > 0:
                 ps.skip_turn = max(0, int(ps.skip_turn) - 1)
-        if self.round_num > 1 and not skip_draw_recovery:
-            sluggish_reduction = ps.sluggish if not self._is_status_immune(player_id) else 0
-            draw_count = turn_start_draw_count(self, player_id, sluggish_reduction)
-            if self._queue_foresight_replace_choice(player_id, draw_count, 'turn_start_2v2'):
-                self._pending_turn_start_2v2_state = {
-                    'turn_will_be_skipped': bool(turn_skip_reason),
-                    'turn_skip_reason': turn_skip_reason,
-                    'early_owner_turn_start_equipment': set(early_owner_turn_start_equipment),
-                }
-                return False
-            draw_turn_start_cards(self, player_id, draw_count, sluggish_reduction)
-            if not settle_turn_start_after_draw(self, player_id, equipment_events=True):
-                return False
-        elif not skip_draw_recovery:
-            if not settle_turn_start_after_draw(self, player_id, equipment_events=False):
-                return False
+        draw_result = settle_turn_start_draw(
+            self, player_id, ps, skip_draw_recovery=skip_draw_recovery,
+            foresight_resume_handler='turn_start_2v2',
+        )
+        if draw_result is TurnStartDrawResult.CHOICE_PENDING:
+            self._pending_turn_start_2v2_state = {
+                'turn_will_be_skipped': bool(turn_skip_reason),
+                'turn_skip_reason': turn_skip_reason,
+                'early_owner_turn_start_equipment': set(early_owner_turn_start_equipment),
+            }
+        if draw_result is not TurnStartDrawResult.COMPLETE:
+            return False
         return self._settle_turn_start_2v2(player_id, early_owner_turn_start_equipment, turn_skip_reason)
 
     def _resume_turn_start_2v2(self, player_id: int, foresight_result: Optional[dict] = None):
@@ -1396,9 +1389,9 @@ class GameEngine2v2(GameEngine):
             return False
         if self.round_num > 1 and foresight_draw_count is not None:
             resume_turn_start_draw(self, player_id, foresight_draw_count)
-        settle_turn_start_resources(self, player_id, recover_elixir=turn_skip_reason != 'ocean_action')
-        if not settle_turn_start_equipment(
-            self, player_id, early_owner_turn_start_equipment, resumed_after_choice=foresight_draw_count is not None,
+        if not settle_turn_start_resources_and_equipment(
+            self, player_id, early_owner_turn_start_equipment,
+            recover_elixir=turn_skip_reason != 'ocean_action', resumed_after_choice=foresight_draw_count is not None,
         ):
             return False
         self._finish_sealed_equipment_turn_start(player_id)

@@ -98,11 +98,11 @@ from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules import stat_events
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
-    consume_coral_turn_skip, draw_turn_start_cards, finish_duel_turn_start,
+    TurnStartDrawResult, consume_coral_turn_skip, finish_duel_turn_start,
     prepare_turn_start, prepare_turn_start_draw, queue_turn_start_action_inputs,
     resume_turn_start_draw, run_turn_start_equipment_events,
-    settle_before_duel_action, settle_turn_start_after_draw, settle_turn_start_healing_and_status_hook,
-    turn_start_draw_count,
+    settle_before_duel_action, settle_turn_start_after_draw, settle_turn_start_draw,
+    settle_turn_start_healing_and_status_hook,
 )
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
@@ -4598,8 +4598,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         if maybe_prompt_great_mathematician(self, player_id):
             return
         self._reset_achievement_turn_stats(player_id)
-        ps = self.players[player_id]
-        opp = self.players[1 - player_id]
         self._bio_turn_start_setup(player_id)
         self._apply_turn_start_effects(player_id)
         if self.game_over:
@@ -16360,8 +16358,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         ps = prepare_turn_start(self, player_id, run_reality_hooks=True)
         opp_id = 1 - player_id
         opp = self.players[opp_id]
-        self._save_turn_start_snapshot(player_id)
-        self._antennae_reveal[player_id] = None
         early_equipment = prepare_turn_start_draw(self, player_id, ps, stop_after_turn_hook=False)
         if early_equipment is None:
             return
@@ -16369,25 +16365,14 @@ class GameEngine(reality_events.RealityEngineMixin):
         if skip_draw_recovery:
             self._skip_current_turn_after_start = True
         self._defer_turn_start_death_checks = True
-        if self.round_num > 1 and not skip_draw_recovery:
-            sluggish_reduction = ps.sluggish if not self._is_status_immune(player_id) else 0
-            draw_count = turn_start_draw_count(self, player_id, sluggish_reduction)
-            # 事件7 抽牌改为三选一窗口。
-            if self.reality_replaces_turn_draw() and self._queue_reality_draw_choice(
-                player_id, draw_count, f'reality-draw:{player_id}:{self.round_num}',
-            ):
-                self._pending_turn_start_early_owner_equipment = set(early_equipment)
-                return
-            if self._queue_foresight_replace_choice(player_id, draw_count, 'turn_start_after_foresight'):
-                self._pending_turn_start_early_owner_equipment = set(early_equipment)
-                return
-            draw_turn_start_cards(self, player_id, draw_count, sluggish_reduction)
-            if not settle_turn_start_after_draw(self, player_id, equipment_events=True):
-                return
-        elif not skip_draw_recovery:
-            # 首回合不抽普通牌，仍结算风等牌的延时效果。
-            if not settle_turn_start_after_draw(self, player_id, equipment_events=False):
-                return
+        draw_result = settle_turn_start_draw(
+            self, player_id, ps, skip_draw_recovery=skip_draw_recovery,
+            foresight_resume_handler='turn_start_after_foresight', allow_reality_choice=True,
+        )
+        if draw_result is TurnStartDrawResult.CHOICE_PENDING:
+            self._pending_turn_start_early_owner_equipment = set(early_equipment)
+        if draw_result is not TurnStartDrawResult.COMPLETE:
+            return
         run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
         run_turn_start_equipment_events(self, player_id, ((opp_id, opp),), 'enemy_turn_start')
         if not settle_turn_start_healing_and_status_hook(self, player_id, early_equipment):

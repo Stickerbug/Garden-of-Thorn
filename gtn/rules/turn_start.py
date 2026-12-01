@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from cards import DRAW_PER_TURN, ELIXIR_RECOVERY
@@ -14,6 +15,12 @@ if TYPE_CHECKING:
 
 
 CORAL_SKIP_MESSAGE = '被魔法珊瑚影响，跳过本回合行动'
+
+
+class TurnStartDrawResult(Enum):
+    COMPLETE = auto()
+    CHOICE_PENDING = auto()
+    INTERRUPTED = auto()
 
 
 def consume_coral_turn_skip(player: PlayerState) -> bool:
@@ -43,6 +50,8 @@ def prepare_turn_start(engine: GameEngine, player_id: int, *, run_reality_hooks:
     engine._decay_sealed_equipment_for_owner_turn(player_id)
     engine._activate_pending_corruption()
     engine._clear_forced_target_at_turn_start(player_id)
+    engine._save_turn_start_snapshot(player_id)
+    engine._antennae_reveal[player_id] = None
     return player
 
 
@@ -121,14 +130,35 @@ def queue_turn_start_action_inputs(
     return engine._bio_queue_dna_turn_start(player_id, dna_resume_handler or equipment_resume_handler)
 
 
-def turn_start_draw_count(engine: GameEngine, player_id: int, sluggish_reduction: int) -> int:
-    from gtn.rules.formal_logic_runtime import consume_draw_reduction
+def settle_turn_start_draw(
+    engine: GameEngine, player_id: int, player: PlayerState, *, skip_draw_recovery: bool,
+    foresight_resume_handler: str, allow_reality_choice: bool = False,
+) -> TurnStartDrawResult:
+    """Settle the initial draw or hand control back to the mode for a choice."""
+    if skip_draw_recovery:
+        return TurnStartDrawResult.COMPLETE
+    draws_cards = engine.round_num > 1
+    if draws_cards:
+        from gtn.rules.formal_logic_runtime import consume_draw_reduction
 
-    reduction = consume_draw_reduction(engine, player_id)
-    return max(0, DRAW_PER_TURN - sluggish_reduction - reduction) + engine.reality_extra_draw_count(player_id)
+        sluggish_reduction = player.sluggish if not engine._is_status_immune(player_id) else 0
+        reduction = consume_draw_reduction(engine, player_id)
+        draw_count = max(0, DRAW_PER_TURN - sluggish_reduction - reduction)
+        draw_count += engine.reality_extra_draw_count(player_id)
+        if allow_reality_choice and engine.reality_replaces_turn_draw() and engine._queue_reality_draw_choice(
+            player_id, draw_count, f'reality-draw:{player_id}:{engine.round_num}',
+        ):
+            return TurnStartDrawResult.CHOICE_PENDING
+        if engine._queue_foresight_replace_choice(player_id, draw_count, foresight_resume_handler):
+            return TurnStartDrawResult.CHOICE_PENDING
+        _draw_turn_start_cards(engine, player_id, draw_count, sluggish_reduction)
+    # Delayed effects still settle on the first round, before any normal draw.
+    if not settle_turn_start_after_draw(engine, player_id, equipment_events=draws_cards):
+        return TurnStartDrawResult.INTERRUPTED
+    return TurnStartDrawResult.COMPLETE
 
 
-def draw_turn_start_cards(
+def _draw_turn_start_cards(
     engine: GameEngine, player_id: int, count: int, sluggish_reduction: int | None = None,
 ) -> None:
     drawn = engine._draw_cards_with_v2_hooks(player_id, count, 'turn_start')
@@ -145,7 +175,7 @@ def resume_turn_start_draw(engine: GameEngine, player_id: int, pending_draw_coun
     from gtn.rules.formal_logic_runtime import consume_draw_reduction
 
     count = max(0, pending_draw_count - consume_draw_reduction(engine, player_id))
-    draw_turn_start_cards(engine, player_id, count)
+    _draw_turn_start_cards(engine, player_id, count)
 
 
 def settle_turn_start_after_draw(engine: GameEngine, player_id: int, *, equipment_events: bool) -> bool:
@@ -226,19 +256,16 @@ def _settle_turn_start_overload(engine: GameEngine, player_id: int) -> None:
         player.overload = 0
 
 
-def settle_turn_start_resources(
-    engine: GameEngine, player_id: int, *, recover_elixir: bool, recover_first_turn: bool = True,
-) -> None:
+def settle_turn_start_resources_and_equipment(
+    engine: GameEngine, player_id: int, early_equipment: set[int], *,
+    recover_elixir: bool, resumed_after_choice: bool, recover_first_turn: bool = True,
+) -> bool:
+    """Resolve damage, recovery and effective equipment in turn-start order."""
     _settle_turn_start_status_damage(engine, player_id)
     if recover_elixir and (recover_first_turn or engine.round_num > 1):
         _recover_turn_start_elixir(engine, player_id)
     _settle_turn_start_overload(engine, player_id)
 
-
-def settle_turn_start_equipment(
-    engine: GameEngine, player_id: int, early_equipment: set[int], *, resumed_after_choice: bool,
-) -> bool:
-    """Advance effective equipment, then drain newly eligible turn events."""
     for owner in engine.players:
         for equipment in getattr(owner, 'equipment', []):
             equipment.uses_this_turn = 0
@@ -270,10 +297,10 @@ def finish_duel_turn_start(
     *, recover_elixir: bool = True, resumed_after_choice: bool = False,
 ) -> bool:
     """Finish the duel turn-start pass and report whether play can continue."""
-    settle_turn_start_resources(
-        engine, player_id, recover_elixir=recover_elixir, recover_first_turn=not resumed_after_choice,
-    )
-    if not settle_turn_start_equipment(engine, player_id, early_equipment, resumed_after_choice=resumed_after_choice):
+    if not settle_turn_start_resources_and_equipment(
+        engine, player_id, early_equipment, recover_elixir=recover_elixir,
+        resumed_after_choice=resumed_after_choice, recover_first_turn=not resumed_after_choice,
+    ):
         return False
     if player.health <= 0:
         engine._check_yggdrasil(player_id)
