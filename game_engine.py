@@ -10206,7 +10206,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         if self._desert_topaz_count_targeting(player_id) > 0:
             return True
         ps = self.players[player_id]
-        custom = getattr(ps, 'custom_statuses', {}) or {}
+        custom = getattr(ps, 'custom_statuses', None)
+        if not custom:
+            return False
         for key in ('status_immune', 'immune', '状态免疫'):
             raw = custom.get(key, 0)
             if isinstance(raw, dict):
@@ -14106,14 +14108,20 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _effective_card_flags(self, target_card: Optional[CardInstance]) -> Set[str]:
         if target_card is None:
             return set()
-        flags = normalize_card_flags(getattr(target_card.card_def, 'flags', set()) or set())
-        flags.update(normalize_card_flags(getattr(target_card, 'instance_flags', set()) or set()))
-        setup_modifiers = set(getattr(target_card, 'setup_modifiers', set()) or set())
-        if 'desert_citron_precision_play' in setup_modifiers:
-            flags.add('precision')
-        if 'desert_citron_stealth_play' in setup_modifiers:
-            flags.add('stealth')
-        flags.difference_update(normalize_card_flags(getattr(target_card, 'disabled_flags', set()) or set()))
+        flags = normalize_card_flags(getattr(target_card.card_def, 'flags', None) or ())
+        added_flags = getattr(target_card, 'instance_flags', None)
+        if added_flags:
+            flags.update(normalize_card_flags(added_flags))
+        setup_modifiers = getattr(target_card, 'setup_modifiers', None)
+        if setup_modifiers:
+            setup_modifiers = set(setup_modifiers)
+            if 'desert_citron_precision_play' in setup_modifiers:
+                flags.add('precision')
+            if 'desert_citron_stealth_play' in setup_modifiers:
+                flags.add('stealth')
+        disabled_flags = getattr(target_card, 'disabled_flags', None)
+        if disabled_flags:
+            flags.difference_update(normalize_card_flags(disabled_flags))
         if getattr(self, '_ordered_all_exile', False):
             flags.add('exile')
         return flags
