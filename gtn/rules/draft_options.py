@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
+from math import isfinite
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
@@ -29,6 +30,21 @@ def weighted_unique_sample(entries: Iterable[tuple[_Choice, float]], count: int)
     return picked
 
 
+def _advance_draft_permutation_rng(entries: Collection[tuple[CardInstance, float]]) -> bool:
+    total = 0.0
+    for _, weight in entries:
+        if weight <= 0:
+            return False
+        total += weight
+    if not isfinite(total):
+        return False
+    # With positive finite weights, each step of the discarded permutation
+    # consumes one uniform draw. Leave the PRNG at the start of the visible draw.
+    for _ in entries:
+        random.random()
+    return True
+
+
 def generate_draft_options(
     pool: Iterable[CardInstance],
     card_type: str,
@@ -47,15 +63,19 @@ def generate_draft_options(
         weight = max(0.0, float(getattr(card, 'draft_weight', 1.0) or 0.0))
         weighted[card.def_id] = (first, total + weight)
 
-    # Keep the full first draw for its fallback ordering and RNG consumption.
-    unique_cards = weighted_unique_sample(weighted.values(), len(weighted))
+    entries = weighted.values()
+    if exclude_def_ids is None and len(entries) >= count and _advance_draft_permutation_rng(entries):
+        return weighted_unique_sample(entries, count)
+
+    # Fallbacks need the permutation's order or its original weight validation.
+    unique_cards = weighted_unique_sample(entries, len(entries))
     exclude = set(exclude_def_ids) if exclude_def_ids else set()
     available = [card for card in unique_cards if card.def_id not in exclude]
     if len(available) >= count:
         preferred = (entry for def_id, entry in weighted.items() if def_id not in exclude)
         return weighted_unique_sample(preferred, count)
     if not available:
-        return weighted_unique_sample(weighted.values(), count)
+        return weighted_unique_sample(entries, count)
     fallback = (entry for def_id, entry in weighted.items() if def_id in exclude)
     return available + weighted_unique_sample(fallback, count - len(available))
 

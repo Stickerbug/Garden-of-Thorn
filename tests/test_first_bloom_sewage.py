@@ -1,4 +1,5 @@
 import unittest
+from random import Random
 from unittest.mock import patch
 
 from cards import CardInstance
@@ -65,6 +66,21 @@ class FirstBloomSewageTests(unittest.TestCase):
             [card.def_id for card in engine.draft_options[0]],
             ['Rose', 'Fries', 'ManaOrb'],
         )
+
+    def test_normal_draft_preserves_legacy_rng_progress(self):
+        engine = self.prepare_engine(GameEngine(), previous_types=['bloom'])
+        engine.draft_pool = [CardInstance(def_id) for def_id in ('Sewage', 'ManaOrb', 'Coffee', 'Chilli')]
+        actual = Random(1234)
+        expected = Random(1234)
+        # Four draws for the legacy permutation and three for the visible options.
+        for _ in range(7):
+            expected.random()
+
+        with patch('gtn.rules.draft_options.random', actual):
+            engine._generate_draft_options_for_player(0)
+
+        self.assertEqual(len(engine.draft_options[0]), 3)
+        self.assertEqual(actual.getstate(), expected.getstate())
 
     def test_reroll_of_first_bloom_returns_to_weighted_options(self):
         for engine_type in (GameEngine, GameEngine2v2):
