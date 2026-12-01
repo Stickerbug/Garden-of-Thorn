@@ -172,27 +172,31 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
                         'is_community': True,
                     }
         draw_probabilities = ports.same_type_draw_probabilities(set(allowed_card_ids))
+        card_disables, mod_disables = {}, {}
+        disable_indexes = {'card': card_disables, 'mod': mod_disables}
+        for position, row in enumerate(disable_rows):
+            index = disable_indexes.get(row.get('content_type'))
+            if index is not None:
+                index.setdefault(row.get('content_id'), []).append((position, row))
+        shared_card_ids = ports.ALL_MOD_SHARED_CARD_IDS() if mod_disables else ()
         result = {}
         for def_id, card_def in ports.CARD_DEFS().items():
             source = card_mod_sources.get(def_id, {})
-            card_disable_rows = [
-                row for row in disable_rows
-                if (row.get('content_type') == 'card' and row.get('content_id') == def_id)
-                or (
-                    def_id not in ports.ALL_MOD_SHARED_CARD_IDS()
-                    and row.get('content_type') == 'mod'
-                    and row.get('content_id') == source.get('filename')
-                )
-            ]
+            card_disable_rows = card_disables.get(def_id, ())
+            if mod_disables and def_id not in shared_card_ids:
+                mod_rows = mod_disables.get(source.get('filename'))
+                if mod_rows:
+                    # A card's first reason and first expiry depend on the original row order.
+                    card_disable_rows = sorted((*card_disable_rows, *mod_rows)) if card_disable_rows else mod_rows
             image_url = str(getattr(card_def, 'image_url', '') or getattr(card_def, 'image', '') or '')
             upgraded_image_url = str(getattr(card_def, 'upgraded_image_url', '') or getattr(card_def, 'upgraded_image', '') or '')
             card_payload = {
                 'id': card_def.id,
                 'visible_in_current_loadout': def_id in allowed_card_ids,
                 'temporarily_disabled': bool(card_disable_rows),
-                'temporary_disable_reason': next((row.get('reason') for row in card_disable_rows if row.get('reason')), ''),
-                'temporary_disable_until': next((row.get('expires_at') for row in card_disable_rows if row.get('expires_at')), None),
-                'temporary_disable_scopes': sorted({str(row.get('scope_mode') or 'all') for row in card_disable_rows}),
+                'temporary_disable_reason': next((row.get('reason') for _, row in card_disable_rows if row.get('reason')), ''),
+                'temporary_disable_until': next((row.get('expires_at') for _, row in card_disable_rows if row.get('expires_at')), None),
+                'temporary_disable_scopes': sorted({str(row.get('scope_mode') or 'all') for _, row in card_disable_rows}),
                 'name_en': card_def.name_en,
                 'name_cn': card_def.name_cn,
                 'source_mod_filename': source.get('filename', ''),
