@@ -496,6 +496,10 @@ from gtn.transport.minigame_http import (
     install_minigame_pages,
     install_minigame_service_workers,
 )
+from gtn.transport.minigame_presence_socket import (
+    MinigamePresenceSocketPorts,
+    install_minigame_presence_socket,
+)
 from gtn.transport.public_feedback_http import PublicFeedbackPorts, install_public_feedback_api
 from gtn.transport.rank_http import RankHttpPorts, install_rank_api
 from gtn.transport.replay_http import ReplayHttpPorts, install_replay_api
@@ -13306,114 +13310,29 @@ def on_connect():
             print(f'socket_event event=connect elapsed_ms={elapsed_ms:.1f} sid={sid} ok={ok}', flush=True)
 
 
-@socketio.on('minigame_presence')
-def on_minigame_presence(data=None):
-    """休闲花园小游戏的在线状态（Round 110 / 用户第九节）。
-
-    * 小游戏白名单来自 minigame_registry，以后加小游戏不用改这里；
-    * 只标状态，不参与登录接管：后台的小游戏标签页不能把正在对局的人改回可邀请；
-    * 权限用 **服务端会话 + 角色表** 判定，客户端自报的角色无效；
-    * 断线时走正常 disconnect 清理，不会为了支持离线游玩伪造在线。
-    """
-
-    sid = request.sid
-    payload = data if isinstance(data, dict) else {}
-    game_key = str(payload.get('game') or '').strip()[:32]
-    # 小游戏注册表是唯一的事实来源：登记过就认，没登记过一律拒绝。
-    # 以后加小游戏只要在 minigame_registry.MINIGAMES 里加一行，presence / 邀请自动支持。
-    if not minigame_registry.is_minigame(game_key):
-        _security_illegal(sid, 'minigame_presence', '未知小游戏', emit_error=False, severity='low')
-        return
-    user_id = session.get('user_id')
-    username = str(session.get('username') or '')
-    if not user_id:
-        emit('server_error', {'message': '请先登录', 'reason': 'minigame_login_required'})
-        return
-    if not MINIGAME_2048_ENABLED:
-        emit('server_error', {'message': '小游戏暂不可用', 'reason': 'minigame_disabled'})
-        return
-    try:
-        allowed = minigame_2048_service.can_access_minigame(user_id, username)
-    except Exception as exc:
-        admin_event('error', f'2048 presence permission check failed: {exc}')
-        allowed = False
-    if not allowed:
-        emit('server_error', {'message': '小游戏暂时不可用，请稍后再试',
-                              'reason': 'minigame_denied'})
-        return
-    changed = False
-    blocked_reason = ''
-    with _lock:
-        player = players.get(sid)
-        if player is None:
-            return
-        status = player.get('status')
-        if status == 'lobby':
-            player['status'] = 'minigame'
-            player['minigame'] = game_key
-            player['minigame_since'] = time.time()
-            changed = True
-        elif status == 'minigame':
-            player['minigame'] = game_key
-            player['minigame_since'] = time.time()
-        else:
-            # 正式对局 / 观战 / 重连中优先：小游戏标签页不许改写这些状态
-            blocked_reason = 'minigame_lower_priority'
-    if blocked_reason:
-        emit('server_error', {
-            'message': '当前状态优先于小游戏（对局 / 观战 / 重连中），小游戏状态未生效',
-            'reason': blocked_reason,
-        })
-        return
-    # 休闲花园门票（设计 2026-09-26）：免费时段直通；否则必须有 10 分钟活动会话。
-    if user_id and not leisure_ticket.is_free_entry_now():
-        try:
-            leisure_ticket.resume_play_session(user_id)
-            with get_db_connection() as conn:
-                remaining = leisure_ticket.session_remaining_seconds(conn, user_id)
-        except Exception as exc:
-            admin_event('error', f'leisure session check failed: {exc}')
-            remaining = None
-        if remaining is None or remaining <= 0:
-            emit('server_error', {
-                'message': '休闲花园需要门票：请先使用门票进入',
-                'reason': 'leisure_ticket_required',
-            })
-            return
-    emit('minigame_status', {'ok': True, 'game': game_key, 'status': 'minigame'})
-    # 小游戏和大厅共用同一条聊天：进入时补推一次历史，否则打开时聊天是空的
-    # （大厅玩家的历史随 lobby_update 下发，小游戏玩家不在那份名单里）。
-    with _lock:
-        player = players.get(sid)
-        chat_scope_beta = bool((player or {}).get('beta_mode', False))
-        chat_history_payload = _lobby_chat_history_payload_locked(LOBBY_CHAT_VISIBLE_LIMIT, chat_scope_beta)
-    emit('lobby_chat_history', chat_history_payload)
-    if changed:
-        broadcast_lobby()
-
-
-@socketio.on('minigame_leave')
-def on_minigame_leave(data=None):
-    """离开小游戏（页面内返回大厅时）：状态回到大厅并按需要广播。"""
-
-    sid = request.sid
-    user_id = session.get('user_id')
-    changed = False
-    with _lock:
-        player = players.get(sid)
-        if player and player.get('status') == 'minigame':
-            player['status'] = 'lobby'
-            player.pop('minigame', None)
-            player.pop('minigame_since', None)
-            changed = True
-    if changed:
-        broadcast_lobby()
-    # 休闲花园门票：离开页面暂停 10 分钟会话倒计时（重连恢复）。
-    if user_id:
-        try:
-            leisure_ticket.pause_play_session(user_id)
-        except Exception as exc:
-            admin_event('error', f'leisure session pause failed: {exc}')
+on_minigame_presence, on_minigame_leave = install_minigame_presence_socket(
+    socketio,
+    ports=MinigamePresenceSocketPorts(
+        sid=lambda: request.sid,
+        session_get=lambda key: session.get(key),
+        is_minigame=lambda game: minigame_registry.is_minigame(game),
+        security_illegal=lambda *args, **kwargs: _security_illegal(*args, **kwargs),
+        enabled=lambda: MINIGAME_2048_ENABLED,
+        can_access_minigame=lambda *args: minigame_2048_service.can_access_minigame(*args),
+        admin_event=lambda *args, **kwargs: admin_event(*args, **kwargs),
+        lock=lambda: _lock,
+        players=lambda: players,
+        now=lambda: time.time(),
+        is_free_entry_now=lambda: leisure_ticket.is_free_entry_now(),
+        resume_play_session=lambda user_id: leisure_ticket.resume_play_session(user_id),
+        get_db_connection=lambda: get_db_connection(),
+        session_remaining_seconds=lambda *args: leisure_ticket.session_remaining_seconds(*args),
+        lobby_chat_history=lambda beta: _lobby_chat_history_payload_locked(LOBBY_CHAT_VISIBLE_LIMIT, beta),
+        broadcast_lobby=lambda: broadcast_lobby(),
+        pause_play_session=lambda user_id: leisure_ticket.pause_play_session(user_id),
+        emit=lambda *args, **kwargs: emit(*args, **kwargs),
+    ),
+)
 
 
 @socketio.on('latency_ping')
