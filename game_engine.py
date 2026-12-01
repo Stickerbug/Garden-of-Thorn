@@ -102,9 +102,10 @@ from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules import stat_events
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
-    CORAL_SKIP_MESSAGE, consume_coral_turn_skip, draw_turn_start_cards, finish_duel_turn_start,
+    consume_coral_turn_skip, draw_turn_start_cards, finish_duel_turn_start,
     prepare_turn_start, prepare_turn_start_draw, resume_turn_start_draw, run_turn_start_equipment_events,
-    settle_turn_start_after_draw, turn_start_draw_count,
+    settle_before_duel_action, settle_turn_start_after_draw, settle_turn_start_healing_and_status_hook,
+    turn_start_draw_count,
 )
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
@@ -4908,33 +4909,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._bio_continue_start_player_turn(player_id)
 
     def _bio_continue_start_player_turn(self, player_id: int):
-        ps = self.players[player_id]
-        if getattr(self, '_skip_current_turn_after_start', False):
-            self._skip_current_turn_after_start = False
-            self._clear_honey_control_state(player_id, include_pending=True)
-            self.log_msg(f"{self.pn(player_id)}{CORAL_SKIP_MESSAGE}")
-            self._end_player_turn(player_id)
-            return
-        if ps.forced_skip_turn > 0:
-            ps.forced_skip_turn -= 1
-            self._clear_honey_control_state(player_id, include_pending=True)
-            self.log_msg(f"{self.pn(player_id)}被跳过本回合")
-            self._end_player_turn(player_id)
-            return
-        if ps.skip_turn > 0 and self._is_status_immune(player_id):
-            ps.skip_turn = max(0, int(ps.skip_turn) - 1)
-        elif ps.skip_turn > 0:
-            ps.skip_turn -= 1
-            self._clear_honey_control_state(player_id, include_pending=True)
-            self.log_msg(f"{self.pn(player_id)}被眩晕，跳过本回合！")
-            self._end_player_turn(player_id)
-            return
-        if ps.health <= 0:
-            self._check_yggdrasil(player_id)
-            if ps.health <= 0:
-                self._check_game_over()
-                return
-        self._enter_player_action_phase(player_id)
+        if settle_before_duel_action(self, player_id, self.players[player_id]):
+            self._enter_player_action_phase(player_id)
 
     def _bio_enter_player_action_phase(self, player_id: int):
         if not self.game_over and self._valid_player_id(player_id) and self.players[player_id].health > 0:
@@ -16732,11 +16708,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return
         run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
         run_turn_start_equipment_events(self, player_id, ((opp_id, opp),), 'enemy_turn_start')
-        early_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            self._defer_turn_start_death_checks = False
+        if not settle_turn_start_healing_and_status_hook(self, player_id, early_equipment):
             return
-        self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
         finish_duel_turn_start(self, player_id, ps, early_equipment, recover_elixir=not skip_draw_recovery)
 
     def _queue_foresight_replace_choice(self, player_id: int, draw_count: int, resume_handler: str) -> bool:
@@ -16784,41 +16757,15 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._defer_turn_start_death_checks = True
         run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
         run_turn_start_equipment_events(self, player_id, ((opp_id, opp),), 'enemy_turn_start')
-        early_equipment |= self._run_owner_turn_start_healing_equipment(player_id)
-        if self.game_over or getattr(self, 'pending_v2_ui', None):
-            self._defer_turn_start_death_checks = False
+        if not settle_turn_start_healing_and_status_hook(self, player_id, early_equipment):
             return
-        self._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
         if self.round_num > 1 and not skip_draw:
             draw_count = int((foresight_result or {}).get('draw_count', 0) or 0)
             resume_turn_start_draw(self, player_id, draw_count)
         if not finish_duel_turn_start(self, player_id, ps, early_equipment, resumed_after_choice=True):
             return
-        if getattr(self, '_skip_current_turn_after_start', False):
-            self._skip_current_turn_after_start = False
-            self._clear_honey_control_state(player_id, include_pending=True)
-            self.log_msg(f"{self.pn(player_id)}{CORAL_SKIP_MESSAGE}")
-            self._end_player_turn(player_id)
+        if not settle_before_duel_action(self, player_id, ps):
             return
-        if ps.forced_skip_turn > 0:
-            ps.forced_skip_turn -= 1
-            self._clear_honey_control_state(player_id, include_pending=True)
-            self.log_msg(f"{self.pn(player_id)}被跳过本回合")
-            self._end_player_turn(player_id)
-            return
-        if ps.skip_turn > 0 and self._is_status_immune(player_id):
-            ps.skip_turn = max(0, int(ps.skip_turn) - 1)
-        elif ps.skip_turn > 0:
-            ps.skip_turn -= 1
-            self._clear_honey_control_state(player_id, include_pending=True)
-            self.log_msg(f"{self.pn(player_id)}被眩晕，跳过本回合！")
-            self._end_player_turn(player_id)
-            return
-        if ps.health <= 0:
-            self._check_yggdrasil(player_id)
-            if ps.health <= 0:
-                self._check_game_over()
-                return
         from gtn.rules.pending_card_effects import queue_turn_start_choices
         if queue_turn_start_choices(self, player_id, '_bio_enter_player_action_phase'):
             return

@@ -105,6 +105,17 @@ def reset_equipment_uses(engine: GameEngine) -> None:
             equipment.uses_this_turn = 0
 
 
+def settle_turn_start_healing_and_status_hook(
+    engine: GameEngine, player_id: int, early_equipment: set[int],
+) -> bool:
+    early_equipment.update(engine._run_owner_turn_start_healing_equipment(player_id))
+    if engine.game_over or getattr(engine, 'pending_v2_ui', None):
+        engine._defer_turn_start_death_checks = False
+        return False
+    engine._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
+    return True
+
+
 def turn_start_draw_count(engine: GameEngine, player_id: int, sluggish_reduction: int) -> int:
     from gtn.rules.formal_logic_runtime import consume_draw_reduction
 
@@ -250,3 +261,31 @@ def finish_duel_turn_start(
         engine._check_yggdrasil(player_id)
         engine._check_game_over()
     return not engine.game_over
+
+
+def settle_before_duel_action(engine: GameEngine, player_id: int, player: PlayerState) -> bool:
+    """Resolve a skipped turn or death before the duel can enter the action phase."""
+    skip_message = None
+    if getattr(engine, '_skip_current_turn_after_start', False):
+        engine._skip_current_turn_after_start = False
+        skip_message = CORAL_SKIP_MESSAGE
+    elif player.forced_skip_turn > 0:
+        player.forced_skip_turn -= 1
+        skip_message = '被跳过本回合'
+    elif player.skip_turn > 0:
+        if engine._is_status_immune(player_id):
+            player.skip_turn = max(0, int(player.skip_turn) - 1)
+        else:
+            player.skip_turn -= 1
+            skip_message = '被眩晕，跳过本回合！'
+    if skip_message is not None:
+        engine._clear_honey_control_state(player_id, include_pending=True)
+        engine.log_msg(f"{engine.pn(player_id)}{skip_message}")
+        engine._end_player_turn(player_id)
+        return False
+    if player.health <= 0:
+        engine._check_yggdrasil(player_id)
+        if player.health <= 0:
+            engine._check_game_over()
+            return False
+    return True
