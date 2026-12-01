@@ -17,7 +17,6 @@ from cards import (
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
     INITIAL_MAGIC, FIRST_PLAYER_ELIXIR, SECOND_PLAYER_HEALTH,
     DECK_SIZE, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, build_draft_pool, generate_draft_options,
-    ensure_first_bloom_draft_includes_sewage,
     create_deck_from_draft, ERROR_CARD_ID, clamp_card_power, clamp_damage_hits,
     card_trigger_ready_turns,
 )
@@ -870,58 +869,15 @@ class GameEngine2v2(GameEngine):
         self.draft_rerolls[player_id] -= 1
         card_type = self.draft_type_order[len(self.draft_picks[player_id])]
         self.draft_options[player_id] = generate_draft_options(
-            self.draft_pool,
+            self._draft_pool_for_player(player_id),
             card_type,
             3,
             forbidden_def_ids=self._draft_unique_def_ids_for_player(player_id),
         )
         return {'success': True, 'rerolls_left': self.draft_rerolls[player_id]}
 
-    def _generate_draft_options_for_player(self, player_id: int):
-        if player_id < 0 or player_id >= len(self.players):
-            return
-        if self.phase != 'draft' or not self.player_draft_started[player_id]:
-            return
-        if len(self.draft_picks[player_id]) >= self.draft_target_count(player_id):
-            return
-        if len(self.draft_type_order) <= len(self.draft_picks[player_id]):
-            return
-        draft_index = len(self.draft_picks[player_id])
-        card_type = self.draft_type_order[draft_index]
-        unique_owned = self._draft_unique_def_ids_for_player(player_id)
-        options = generate_draft_options(
-            self.draft_pool,
-            card_type,
-            3,
-            forbidden_def_ids=unique_owned,
-        )
-        ensured = ensure_first_bloom_draft_includes_sewage(
-            self.draft_pool,
-            options,
-            card_type,
-            self.draft_type_order[:draft_index],
-        )
-        self.draft_options[player_id] = [
-            option for option in ensured if option.def_id not in unique_owned
-        ]
-
-    def _generate_opening_events(self):
-        pool = self._all_opening_events()
-        for i in range(4):
-            options = []
-            available = list(pool)
-            for _ in range(min(3, len(available))):
-                picked = self._choose_opening_event(available)
-                if not picked:
-                    break
-                options.append(picked)
-                picked_id = str(picked.get('id'))
-                available = [ev for ev in available if str(ev.get('id')) != picked_id]
-            options.sort(key=self._opening_event_sort_key)
-            for ev in options:
-                ev['color'] = self._event_color(ev.get('id'))
-            self.opening_event_options[i] = options
-            self.opening_event_magic_options[i] = [[] for _ in options]
+    def _draft_pool_for_player(self, player_id: int) -> List[CardInstance]:
+        return self.draft_pool
 
     def _is_valid_player_id(self, player_id) -> bool:
         return isinstance(player_id, int) and 0 <= player_id < self.num_players

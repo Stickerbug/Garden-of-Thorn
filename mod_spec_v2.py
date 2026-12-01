@@ -3,7 +3,7 @@ import json
 import re
 from typing import Any, Dict, Tuple
 
-from atomic_registry import engine_atomic_ops, merge_public_ops
+from gtn.rules.atomic_catalog import ENGINE_ATOM_NAMES as _ENGINE_ATOM_NAMES
 
 
 FORMAT_VERSION = 2
@@ -523,9 +523,8 @@ _CORE_LOGIC_OPS = {
 # 一个名字同时出现在多类时按上面的顺序归类——例如 ``random`` 既是引擎原子
 # 也是表达式算子，记在 ENGINE_ATOM_OPS。
 
-# 真原子 = 引擎源码里的 ``_atomic_*`` 处理器（``atomic_registry`` 扫描得到，
-# 新增实现自动进这一组，不需要再改本文件）。
-ENGINE_ATOM_OPS = frozenset(engine_atomic_ops())
+# 引擎 ``_atomic_*`` 处理器的清单在 ``gtn.rules.atomic_catalog`` 中显式维护。
+ENGINE_ATOM_OPS = frozenset(_ENGINE_ATOM_NAMES)
 
 # ``run_v2_step`` 直接执行的步骤 op：运行时原生，引擎没有同名 ``_atomic_*``。
 RUNTIME_STEP_OPS = frozenset({
@@ -1868,8 +1867,7 @@ RENAMED_ATOMIC_OPS = {
     "draw_cards": "draw",
 }
 
-# Every curated core op plus every atomic handler the engine implements, so new
-# engine atoms become available to mod v2 content as soon as they exist.
+# Combine curated core ops with the declared engine atoms.
 # Round 22: 别名收敛删掉的旧名即使还有 ``_atomic_*`` 实现（如 apply_toxic）
 # 也不再对外登记，写出来会拿到 RENAMED_ATOMIC_OPS 的显式报错。
 # Round 29: ``REMOVED_ATOMIC_OPS`` 里的名字同样从契约里扣掉——批次 X 给
@@ -1877,7 +1875,7 @@ RENAMED_ATOMIC_OPS = {
 # 兼容垫片（老测试与引擎内部直呼私有方法），但它们**不再是对外 op**，
 # 卡数据写旧名一律拿到"已移除 + 替代写法"的显式报错。
 VALID_LOGIC_OPS = (
-    merge_public_ops(_CORE_LOGIC_OPS)
+    (_CORE_LOGIC_OPS | ENGINE_ATOM_OPS)
     - set(RENAMED_ATOMIC_OPS)
     - set(REMOVED_ATOMIC_OPS)
 )

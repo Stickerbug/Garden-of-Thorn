@@ -28,7 +28,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import atomic_registry  # noqa: E402
 import mod_spec_v2  # noqa: E402
 from gtn.rules import official_statuses  # noqa: E402
 
@@ -1134,7 +1133,7 @@ KEPT_GROUPS = (
 
 
 def usage_map() -> dict:
-    atoms = sorted(atomic_registry.engine_atomic_ops())
+    atoms = sorted(mod_spec_v2.ENGINE_ATOM_OPS)
     usage: collections.Counter = collections.Counter()
     for package in sorted(MODS_DIR.glob("*.gtnmod")):
         with zipfile.ZipFile(package) as archive:
@@ -1188,7 +1187,7 @@ def kept_reason(name: str) -> tuple:
 
 
 def build() -> dict:
-    atoms = sorted(atomic_registry.engine_atomic_ops())
+    atoms = sorted(mod_spec_v2.ENGINE_ATOM_OPS)
     usage = usage_map()
     kept = []
     for name in atoms:

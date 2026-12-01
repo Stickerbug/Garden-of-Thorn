@@ -1,5 +1,4 @@
 app.py
-atomic_registry.py
 cards.py
 db.py
 engine_runtime_support.py
@@ -186,3 +185,4 @@ gtn/transport/social_http.py
 gtn/transport/story_http.py
 gtn/transport/thorn_dew_http.py
 gtn/transport/title_http.py
+mod_spec_v2.py

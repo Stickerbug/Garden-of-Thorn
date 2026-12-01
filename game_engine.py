@@ -3808,8 +3808,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         draft_index = len(self.draft_picks[player_id])
         card_type = self.draft_type_order[draft_index]
-        from gtn.rules.formal_logic_runtime import boosted_draft_pool
-        player_pool = boosted_draft_pool(self, player_id, self.draft_pool)
+        player_pool = self._draft_pool_for_player(player_id)
         unique_owned = self._draft_unique_def_ids_for_player(player_id)
         options = generate_draft_options(
             player_pool,
@@ -3826,6 +3825,12 @@ class GameEngine(reality_events.RealityEngineMixin):
         self.draft_options[player_id] = [
             option for option in ensured if option.def_id not in unique_owned
         ]
+
+    def _draft_pool_for_player(self, player_id: int) -> List[CardInstance]:
+        """Return the draft pool with this mode's per-player weights."""
+        from gtn.rules.formal_logic_runtime import boosted_draft_pool
+
+        return boosted_draft_pool(self, player_id, self.draft_pool)
 
     def _draft_unique_def_ids_for_player(self, player_id: int) -> Set[str]:
         if not (0 <= player_id < len(self.draft_picks)):
@@ -3882,10 +3887,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         old_ids = [c.def_id for c in self.draft_options[player_id]]
         self.draft_rerolls[player_id] -= 1
         card_type = self.draft_type_order[len(self.draft_picks[player_id])]
-        from gtn.rules.formal_logic_runtime import boosted_draft_pool
-        player_pool = boosted_draft_pool(self, player_id, self.draft_pool)
         options = generate_draft_options(
-            player_pool,
+            self._draft_pool_for_player(player_id),
             card_type,
             3,
             exclude_def_ids=old_ids,
@@ -3966,21 +3969,24 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _generate_opening_events(self):
         pool = self._all_opening_events()
-        for i in range(2):
-            options = []
-            available = list(pool)
-            for _ in range(min(3, len(available))):
-                picked = self._choose_opening_event(available)
-                if not picked:
-                    break
-                options.append(picked)
-                picked_id = str(picked.get('id'))
-                available = [ev for ev in available if str(ev.get('id')) != picked_id]
-            options.sort(key=self._opening_event_sort_key)
-            for ev in options:
-                ev['color'] = self._event_color(ev.get('id'))
-            self.opening_event_options[i] = options
-            self.opening_event_magic_options[i] = [[] for _ in self.opening_event_options[i]]
+        for player_id in range(len(self.players)):
+            options = self._pick_opening_event_options(list(pool))
+            self.opening_event_options[player_id] = options
+            self.opening_event_magic_options[player_id] = [[] for _ in options]
+
+    def _pick_opening_event_options(self, available: List[dict]) -> List[dict]:
+        options = []
+        for _ in range(min(3, len(available))):
+            picked = self._choose_opening_event(available)
+            if not picked:
+                break
+            options.append(picked)
+            picked_id = str(picked.get('id'))
+            available = [ev for ev in available if str(ev.get('id')) != picked_id]
+        options.sort(key=self._opening_event_sort_key)
+        for ev in options:
+            ev['color'] = self._event_color(ev.get('id'))
+        return options
 
     def _card_allowed(self, def_id: str) -> bool:
         return self.allowed_card_ids is None or def_id in self.allowed_card_ids
@@ -4023,18 +4029,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         # Generate new options, retrying until at least 1 is different
         max_attempts = 20
         for _ in range(max_attempts):
-            available = self._all_opening_events()
-            new_options = []
-            for _ in range(min(3, len(available))):
-                picked = self._choose_opening_event(available)
-                if not picked:
-                    break
-                new_options.append(picked)
-                picked_id = str(picked.get('id'))
-                available = [ev for ev in available if str(ev.get('id')) != picked_id]
-            new_options.sort(key=self._opening_event_sort_key)
-            for ev in new_options:
-                ev['color'] = self._event_color(ev.get('id'))
+            new_options = self._pick_opening_event_options(self._all_opening_events())
             new_ids = set()
             for event in new_options:
                 if event:

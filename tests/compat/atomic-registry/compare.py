@@ -39,7 +39,7 @@ ROOT_MODULES = (
     'game_engine_urf', 'mod_i18n', 'mod_runtime_v2', 'mod_spec_v2',
     'mod_validator_v2', 'official_statuses', 'reality_events', 'runtime_budget', 'runtime_errors',
 )
-ORACLE_ONLY_ROOT_MODULES = ('damage_types', 'game_engine_urf', 'mod_i18n', 'official_statuses',
+ORACLE_ONLY_ROOT_MODULES = ('atomic_registry', 'damage_types', 'game_engine_urf', 'mod_i18n', 'official_statuses',
                             'reality_events', 'runtime_budget', 'runtime_errors')
 CLASSES = (('1v1', 'game_engine', 'GameEngine'), ('2v2', 'game_engine_2v2', 'GameEngine2v2'))
 HANDLER_PARAMS = ('self', 'player_id', 'card', 'params', 'log', 'choice', 'context')
@@ -83,7 +83,7 @@ CANDIDATE_ONLY = (
     'gtn/rules/reality_events.py', 'gtn/rules/turn_start.py',
     'gtn/infrastructure/runtime_budget.py', 'gtn/infrastructure/runtime_errors.py', ENGINE_STATE, *ENGINE_HELPERS,
 )
-RUNTIME_FILES = ('atomic_registry.py', CATALOG)
+RUNTIME_FILES = (CATALOG, 'mod_spec_v2.py')
 ALLOWED_ENV = {'PATH', 'SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'PATHEXT', 'COMSPEC'}
 
 
@@ -203,7 +203,7 @@ def guard_worker(tree: Path, *, candidate: bool) -> tuple[list[str], Callable[[]
     return denied, permit_binding_imports
 
 
-def check_registry_api(registry: Any) -> list[str]:
+def check_oracle_registry(registry: Any) -> list[str]:
     first = registry.engine_atomic_ops()
     second = registry.engine_atomic_ops()
     require(type(first) is set and type(second) is set and first is not second and first == second,
@@ -300,19 +300,21 @@ def worker(tree: Path, *, candidate: bool) -> dict:
     denied, permit_binding_imports = guard_worker(tree, candidate=candidate)
     sys.path.insert(0, str(tree))
     require(not (set(sys.modules) & (set(ROOT_MODULES) | {'gtn', 'gtn.rules', 'gtn.rules.atomic_catalog'})), 'worker not fresh')
-    registry = importlib.import_module('atomic_registry')
-    names = check_registry_api(registry)
+    if not candidate:
+        names = check_oracle_registry(importlib.import_module('atomic_registry'))
+    spec = importlib.import_module('mod_spec_v2')
     if candidate:
         catalog = sys.modules.get('gtn.rules.atomic_catalog')
-        require(catalog is not None and registry.ENGINE_ATOM_NAMES is catalog.ENGINE_ATOM_NAMES,
-                'the real registry did not import the real declaration')
+        require(catalog is not None and 'atomic_registry' not in sys.modules,
+                'the spec must load the packaged atom names directly')
         require(Path(catalog.__file__).resolve() == tree / CATALOG, 'catalog came from outside the tested tree')
         check_explicit(catalog.ENGINE_ATOM_NAMES)
-        require(tuple(names) == catalog.ENGINE_ATOM_NAMES, 'registry differs from the explicit names')
+        require(type(spec.ENGINE_ATOM_OPS) is frozenset and spec.ENGINE_ATOM_OPS == frozenset(catalog.ENGINE_ATOM_NAMES),
+                'the spec must expose the explicit names as a frozenset')
+        names = list(catalog.ENGINE_ATOM_NAMES)
         require(not denied and not (set(sys.modules) & {module for _, module, _ in CLASSES}),
                 'the candidate discovery read or imported an engine module')
     permit_binding_imports()
-    spec = importlib.import_module('mod_spec_v2')
     validator = importlib.import_module('mod_validator_v2')
     if candidate:
         locales = sys.modules.get('gtn.content.mod_i18n')

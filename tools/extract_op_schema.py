@@ -199,13 +199,12 @@ def main(argv=None) -> int:
 
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    import atomic_registry
     import mod_spec_v2
     from gtn.rules import official_statuses
 
     runtime_ops = set(mod_spec_v2.VALID_LOGIC_OPS)
     curated_ops = set(getattr(mod_spec_v2, "_CORE_LOGIC_OPS", set()) or set())
-    engine_ops = set(atomic_registry.engine_atomic_ops())
+    engine_ops = mod_spec_v2.ENGINE_ATOM_OPS
 
     source = args.blocks_from_js or args.blocks
     blocks = (load_labels(pathlib.Path(source)) if source

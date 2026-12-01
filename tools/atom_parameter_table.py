@@ -10,7 +10,7 @@
 数据来源
 
 1. ``mod_spec_v2.VALID_LOGIC_OPS`` —— 原子 / op 全集（350）。
-2. ``atomic_registry.engine_atomic_ops()`` —— 有 ``_atomic_*`` 实现的 op（213）。
+2. ``mod_spec_v2.ENGINE_ATOM_OPS`` —— 有 ``_atomic_*`` 实现的 op。
 3. ``mod_runtime_v2.run_v2_step`` / ``eval_v2_value`` / ``check_v2_condition`` ——
    运行时原生的步骤 / 值表达式 / 条件 op，以及它们各自读的参数键。
 4. ``game_engine*.py`` 的 ``_atomic_*`` 方法，以及它们调用的共享助手里的 ``params.get(...)``。
@@ -35,7 +35,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import atomic_registry  # noqa: E402
 import mod_atom_report  # noqa: E402
 import mod_runtime_v2  # noqa: E402
 import mod_spec_v2  # noqa: E402
@@ -1105,7 +1104,7 @@ def scan_usage(mods_dir: pathlib.Path) -> dict:
 
 def build(model: dict | None = None) -> dict:
     universe = sorted(mod_spec_v2.VALID_LOGIC_OPS)
-    engine_ops = set(atomic_registry.engine_atomic_ops())
+    engine_ops = mod_spec_v2.ENGINE_ATOM_OPS
     engine_aliases = engine_alias_map()
     advanced = set(mod_runtime_v2.ADVANCED_ATOMIC_OPS)
     runtime_path = ROOT / "mod_runtime_v2.py"
@@ -1555,7 +1554,7 @@ def render(model: dict) -> str:
     lines.append("|---|---|---|")
     lines.append(f"| 策展通用清单 `_CORE_LOGIC_OPS` | {summary['core_ops']} | `mod_spec_v2` |")
     lines.append(f"| 运行时白名单 `VALID_LOGIC_OPS` | {summary['valid_ops']} | 清单 ∪ `_atomic_*` |")
-    lines.append(f"| `_atomic_*` 实现 | {summary['engine_ops']} | `atomic_registry.engine_atomic_ops()` |")
+    lines.append(f"| `_atomic_*` 实现 | {summary['engine_ops']} | `mod_spec_v2.ENGINE_ATOM_OPS` |")
     lines.append(f"| 未登记原子 / 悬空 op / 旧写法步骤 | "
                  f"{summary['unregistered_atoms']} / {len(summary['dangling'])} / {summary['legacy_step_count']} | "
                  f"`tools/mod_atom_report.py` 同口径 |")
@@ -1610,7 +1609,7 @@ def render(model: dict) -> str:
     lines.append("|---|---|---|")
     counts = group_counts()
     sources = {
-        "真原子（引擎 `_atomic_*` 实现）": "`ENGINE_ATOM_OPS` = `atomic_registry.engine_atomic_ops()`",
+        "真原子（引擎 `_atomic_*` 实现）": "`mod_spec_v2.ENGINE_ATOM_OPS`",
         "运行时原生步骤（`run_v2_step`）": "`RUNTIME_STEP_OPS`，引擎没有同名 `_atomic_*`",
         "表达式算子（`eval_v2_value`）": "`EXPRESSION_OPS`，只能写在取值位置",
         "条件算子（`check_v2_condition`）": "`CONDITION_OPS`，只能写在门控位置",

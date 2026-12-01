@@ -4,7 +4,7 @@
 数据来源（全部只读）：
 
 1. ``mod_spec_v2.VALID_LOGIC_OPS`` / ``_CORE_LOGIC_OPS`` 与
-   ``atomic_registry.engine_atomic_ops()`` —— 契约与实现；
+   ``mod_spec_v2.ENGINE_ATOM_OPS`` —— 契约与实现；
 2. ``mods/*.gtnmod`` 的 ``mod.json`` —— 步骤级用量（复用 ``mod_atom_report`` 的遍历）
    与"任意位置"用量（含表达式/条件/UI 组件里的 op/ref）；
 3. ``game_engine*.py`` 的 ``def _atomic_<op>(`` 函数体 —— 形状相似度，用于找可合并族；
@@ -28,7 +28,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import atomic_registry  # noqa: E402
 import mod_atom_report  # noqa: E402
 import mod_spec_v2  # noqa: E402
 
@@ -179,7 +178,7 @@ def build_report(mods_dir: pathlib.Path, threshold: float) -> dict:
     any_usage = any_position_usage(mods_dir)
     valid_ops = set(getattr(mod_spec_v2, "VALID_LOGIC_OPS", set()) or set())
     core_ops = set(getattr(mod_spec_v2, "_CORE_LOGIC_OPS", set()) or set())
-    engine_ops = set(atomic_registry.engine_atomic_ops())
+    engine_ops = mod_spec_v2.ENGINE_ATOM_OPS
     bodies = atomic_bodies()
 
     used_any = set(any_usage) & valid_ops

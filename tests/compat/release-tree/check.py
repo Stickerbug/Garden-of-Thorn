@@ -128,7 +128,7 @@ TRACKED = frozenset({
     'tests/test_yggdrasil_balance.py',
     'mod_runtime_v2.py', 'tests/test_reality_events.py', 'tests/test_coconut_damage_tracking.py',
     'tests/test_solo_isolation.py',
-    'app.py', 'atomic_registry.py', 'cards.py', 'db.py', 'game_engine.py', 'game_engine_2v2.py',
+    'app.py', 'cards.py', 'db.py', 'game_engine.py', 'game_engine_2v2.py', 'mod_spec_v2.py',
     'tests/test_leisure_sessions.py', 'tests/test_leisure_ticket_resume_371.py',
     'tests/test_rank_card_pricing.py', 'tests/test_pvp_economy.py', 'tests/test_admin_console.py',
     'docs/ACCOUNT_INTEGRITY.md', 'docs/PVP_ECONOMY.md',
@@ -176,7 +176,7 @@ TRACKED = frozenset({
     'tests/test_mod_settings_state.py',
     'tests/test_moderation_strengthened.py', 'tests/test_reserved_nickname_filter.py',
     'tests/test_formal_logic.py', 'tests/test_formal_logic_runtime.py', 'tests/test_unique_card_rule.py',
-    'tools/atom_full_inventory.py',
+    'tools/atom_full_inventory.py', 'tools/family_inventory.py',
     'tests/test_pending_response_timeout.py', 'tests/test_mulligan_disconnect_pause.py',
     'tests/test_fated_draw_timeout.py',
     'static/js/story.js', 'static/js/story-clear-settlement.js',
@@ -439,7 +439,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                                        'solo_local_bundle.py', 'solo_local_runner.py'} | set(ROOT_LEAF_MOVES)
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
                    'achievement_i18n.json', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
-                   'official_statuses.py', 'moderation.py', 'game_engine_urf.py'})
+                   'official_statuses.py', 'moderation.py', 'game_engine_urf.py', 'atomic_registry.py'})
 RETIRED_MODE_ASSETS = frozenset({
     'static/assets/ui-icons/sell-equipment.svg',
     'tests/test_infinite_fire_mod_exclusions.py',
@@ -2973,7 +2973,7 @@ def worker(tree: Path, enabled: bool) -> None:
         status = importlib.import_module('gtn.rules.status_projection')
         assert runtime.project_effective_mask_statuses is status.project_effective_mask_statuses
         receipt = {}
-        for name in ('gtn', 'atomic_registry', 'gtn.application.community_ops', 'gtn.application.maintenance_notice',
+        for name in ('gtn', 'mod_spec_v2', 'gtn.application.community_ops', 'gtn.application.maintenance_notice',
                      'gtn.application.match_launch', 'gtn.application.match_mode', 'gtn.application.rematch',
                      'gtn.application.replay_capture', 'gtn.application.room', 'gtn.application.seat_refill',
                      'gtn.application.team_profiles',

@@ -4,7 +4,7 @@
     python tools/family_inventory.py            # 人读清单
     python tools/family_inventory.py --json     # 机器可读
 
-口径与 ``tools/mod_atom_report.py`` 一致：原子 = ``atomic_registry.engine_atomic_ops()``
+口径与 ``tools/mod_atom_report.py`` 一致，原子名取自 ``mod_spec_v2.ENGINE_ATOM_OPS``
 （``game_engine*.py`` 里的 ``_atomic_*`` 处理器），用量 = 官方包 ``mod.json`` 里
 ``"op": "<name>"`` 的出现次数（含 ``type`` 写法——那是运行时/引擎都会拦的旧编码）。
 
@@ -25,7 +25,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import atomic_registry  # noqa: E402
 import mod_spec_v2  # noqa: E402
 
 FAMILIES = (
@@ -55,7 +54,7 @@ def family_of(name: str) -> str:
 
 
 def usage_map() -> collections.Counter:
-    atoms = sorted(atomic_registry.engine_atomic_ops())
+    atoms = sorted(mod_spec_v2.ENGINE_ATOM_OPS)
     usage: collections.Counter = collections.Counter()
     for package in sorted((ROOT / "mods").glob("*.gtnmod")):
         with zipfile.ZipFile(package) as archive:
@@ -66,7 +65,7 @@ def usage_map() -> collections.Counter:
 
 
 def inventory() -> dict:
-    atoms = sorted(atomic_registry.engine_atomic_ops())
+    atoms = sorted(mod_spec_v2.ENGINE_ATOM_OPS)
     core = set(mod_spec_v2._CORE_LOGIC_OPS or ())
     usage = usage_map()
     groups: dict[str, list[str]] = collections.defaultdict(list)

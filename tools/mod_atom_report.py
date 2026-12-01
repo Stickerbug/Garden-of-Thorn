@@ -53,7 +53,6 @@ TOOLS_DIR = pathlib.Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-import atomic_registry  # noqa: E402
 import mod_runtime_v2  # noqa: E402
 import mod_spec_v2  # noqa: E402
 from gtn.rules import official_statuses  # noqa: E402
@@ -263,7 +262,6 @@ SOURCE_SCAN_FILES = (
     "game_engine_2v2.py",
     "mod_runtime_v2.py",
     "mod_spec_v2.py",
-    "atomic_registry.py",
     "cards.py",
     "mod_loader.py",
     "app.py",
@@ -1105,7 +1103,7 @@ def ui_text_consistency(mods_dir: pathlib.Path) -> dict:
 def build_summary(report: dict, *, corpus=None, mods_dir: pathlib.Path | None = None) -> dict:
     core_ops = set(getattr(mod_spec_v2, "_CORE_LOGIC_OPS", set()) or set())
     valid_ops = set(getattr(mod_spec_v2, "VALID_LOGIC_OPS", set()) or set())
-    engine_ops = set(atomic_registry.engine_atomic_ops())
+    engine_ops = mod_spec_v2.ENGINE_ATOM_OPS
     unregistered = engine_ops - core_ops
 
     usage = report["op_usage"]

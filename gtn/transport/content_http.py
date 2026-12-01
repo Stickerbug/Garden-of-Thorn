@@ -530,24 +530,23 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
         ip = request.remote_addr or 'unknown'
         if ports._rate_limited(ip, 'mod_studio_schema', limit=60, window=300):
             return ports._json_error('请求过于频繁，请稍后再试', 429)
-        from atomic_registry import engine_atomic_ops
         from gtn.rules import official_statuses
         from mod_spec_v2 import (
             ATOMIC_OP_MACROS,
+            ENGINE_ATOM_OPS,
             INTERNAL_HANDLERS,
             PUBLIC_ATOMS,
             VALID_LOGIC_OPS,
             _CORE_LOGIC_OPS,
         )
 
-        engine_ops = set(engine_atomic_ops())
         curated = set(_CORE_LOGIC_OPS or set())
         valid = set(VALID_LOGIC_OPS or set())
         payload = {
             'success': True,
             'count': len(valid),
             'coreOps': sorted(curated),
-            'engineAtoms': sorted(engine_ops),
+            'engineAtoms': sorted(ENGINE_ATOM_OPS),
             'ops': sorted(valid),
             # Round 47 / 批次 AK：原子口径分层。公开原子 = 卡数据该写的步骤 op；
             # 内部处理器写出来是显式报错；宏写出来会被改写成规范 op。
@@ -555,7 +554,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             'internalHandlers': sorted(INTERNAL_HANDLERS or ()),
             'macros': dict(sorted((ATOMIC_OP_MACROS or {}).items())),
             # 只登记在引擎里、没进策展清单的原子：编辑器不必暴露给玩家
-            'unregisteredAtoms': sorted(engine_ops - curated),
+            'unregisteredAtoms': sorted(ENGINE_ATOM_OPS - curated),
             # Round 108 / 批次 DF：官方状态已内置（包内不再声明），编辑器/校验器要有一份同源表。
             'officialStatuses': [
                 {

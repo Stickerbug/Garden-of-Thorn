@@ -1,6 +1,6 @@
 # Mod v2：显式原子发现目录
 
-[目录](<../../gtn/rules/atomic_catalog.py#L1-L18>)保存固定的 46 个引擎原子名；[发现接口](<../../atomic_registry.py#L12-L54>)读这个不可变元组，不再根据引擎源码目录用正则发现名字。保留 `engine_atomic_ops()` 的新 set、缓存、`clear_cache()`、`merge_public_ops()`、空的附加名列表，以及旧抽取检查仍读取的 `ENGINE_MODULES`。该常量现在只描述物料布局，不参与发现。分派、合法输入、现有诊断、模式／引擎路径和挂起恢复没有修改；新增处理器也不再隐式登记。
+[目录](<../../gtn/rules/atomic_catalog.py#L1-L18>)保存固定的 46 个引擎原子名。Mod 规范在导入时直接读取声明，公开接口和维护工具共用 `mod_spec_v2.ENGINE_ATOM_OPS`。新增处理器需要在目录中登记。下文保留最初从源码扫描切换到显式声明时的验收记录。
 
 ## 固定合同
 
@@ -20,7 +20,7 @@
 
 | 运行时物料 | 字节数 | SHA-256 |
 |---|---:|---|
-| [注册入口](<../../atomic_registry.py>) | 2,514 | `867cc5bc7898350f03aa0b4b13642ad6fe207727a8c99935588c81fa3d46587c` |
+| 当时的注册入口 `atomic_registry.py` | 2,514 | `867cc5bc7898350f03aa0b4b13642ad6fe207727a8c99935588c81fa3d46587c` |
 | [原子目录](<../../gtn/rules/atomic_catalog.py>) | 1,035 | `21dd67d80b3eea92956031b77bb2ea1738a33e0a0a02325800368dd20e5c404a` |
 
 ## 发布与回退边界
