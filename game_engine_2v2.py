@@ -1802,63 +1802,6 @@ class GameEngine2v2(GameEngine):
 
 
 
-    def _check_response_needed(self, player_id: int, card: CardInstance) -> bool:
-        flags = self._effective_card_flags(card)
-        if 'precision' in flags:
-            return False
-        if self._card_blocks_response(card):
-            return False
-        target_id = self._selected_effect_target(player_id, getattr(self, '_active_choice', None))
-        equipment_destroy_responders = self._equipment_destroy_response_player_ids(player_id, card, getattr(self, '_active_choice', None))
-        if equipment_destroy_responders and any(
-                self._can_pay_counter_card(responder_id, c) and c.card_def.response_trigger == 'equipment_destroy'
-                for responder_id in equipment_destroy_responders
-                for c in self.players[responder_id].hand
-        ):
-            return True
-        if self._would_heal(card):
-            return any(
-                self._can_pay_counter_card(enemy_id, c) and c.card_def.response_trigger in ('any', 'heal')
-                for enemy_id in self.get_all_enemies(player_id)
-                for c in self.players[enemy_id].hand
-            )
-        if card.card_type == 'bloom':
-            return any(
-                self._can_pay_counter_card(enemy_id, c) and c.card_def.response_trigger in ('any', 'bloom')
-                for enemy_id in self.get_all_enemies(player_id)
-                for c in self.players[enemy_id].hand
-            )
-        if not self._is_valid_player_id(target_id) or not self.is_enemy(player_id, target_id):
-            return False
-        opp = self.players[target_id]
-        if any(self._can_pay_counter_card(target_id, c) and c.card_def.response_trigger == 'any' for c in opp.hand):
-            return True
-        if card.card_type == 'thorn':
-            return any(self._can_pay_counter_card(target_id, c) and c.card_def.response_trigger == 'thorn' for c in opp.hand)
-        if card.card_type == 'bloom':
-            return any(self._can_pay_counter_card(target_id, c) and c.card_def.response_trigger == 'bloom' for c in opp.hand)
-        if card.card_type == 'root':
-            return any(self._can_pay_counter_card(target_id, c) and c.card_def.response_trigger == 'root' for c in opp.hand)
-        if self._would_destroy_equipment(card):
-            return any(self._can_pay_counter_card(target_id, c) and c.card_def.response_trigger == 'equipment_destroy' for c in opp.hand)
-        return False
-
-    def _check_precision_response_needed(self, player_id: int, card: CardInstance) -> bool:
-        flags = self._effective_card_flags(card)
-        if 'precision' not in flags:
-            return False
-        if self._card_blocks_response(card):
-            return False
-        target_id = self._selected_effect_target(player_id, getattr(self, '_active_choice', None))
-        if not self._is_valid_player_id(target_id) or not self.is_enemy(player_id, target_id):
-            return False
-        # 设计 9.22：精准牌也能被 targeted 反制（氮气修复）。
-        return any(
-            self._can_pay_counter_card(target_id, c)
-            and c.card_def.response_trigger in ('thorn', 'targeted')
-            for c in self.players[target_id].hand
-        )
-
     def both_events_selected(self) -> bool:
         return all(p is not None for p in self.opening_event_picks)
 
