@@ -36,15 +36,6 @@ SCALING = 'scale_outgoing_attack_hit_after_power'
 FROZEN_SLICE = '2bdde5fccf7ecf0e2c726a9a84cab182b7cc0cce7fb65eda3c4c31090e7bae2b'
 
 
-def attack_entry(tree: Path, filename: str, class_name: str):
-    module = ast.parse((tree / filename).read_text(encoding='utf-8-sig'), filename)
-    cls, = (n for n in module.body if isinstance(n, ast.ClassDef) and n.name == class_name)
-    method, = (n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'deal_attack_damage')
-    hit_loop, = (n for n in method.body if isinstance(n, ast.For)
-                 and isinstance(n.target, ast.Name) and n.target.id == 'hit_index')
-    return module, method, hit_loop.body
-
-
 def source_check() -> dict:
     """Verify the frozen scaling kernel and its position in both hit loops."""
     path = NEXT / 'gtn' / 'rules' / 'attack_hit_scaling.py'
@@ -63,24 +54,24 @@ def source_check() -> dict:
     lifted = [InlineEngine().visit(copy.deepcopy(n)) for n in scope[:-1]]
     helper_digest = hash_text('\n'.join(ast.dump(n, include_attributes=False) for n in lifted))
     assert helper_digest == FROZEN_SLICE, 'shared formula is not the task-79 slice'
+    shared = ast.parse((NEXT / 'gtn/rules/attack_damage.py').read_text(encoding='utf-8'))
+    driver, = (n for n in shared.body if isinstance(n, ast.FunctionDef) and n.name == '_resolve_attack')
+    scaling, = (n for n in ast.walk(driver) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name) and n.func.id == SCALING)
+    settlement, = (n for n in ast.walk(driver) if isinstance(n, ast.Call)
+                   and isinstance(n.func, ast.Name) and n.func.id == 'settle_attack_hit')
+    assert ast.unparse(scaling) == f'{SCALING}(engine, dmg, attacker_id)'
+    assert scaling.lineno < settlement.lineno
     verified = {}
-    for filename, cls in ENTRIES:
-        module, _, body = attack_entry(NEXT, filename, cls)
-        assert any(isinstance(n, ast.ImportFrom) and n.module == 'gtn.rules.attack_hit_scaling'
-                   and any(a.name == SCALING and not a.asname for a in n.names) for n in module.body)
-        calls = [n for n in ast.walk(module) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                 and n.func.id == SCALING]
-        call, = calls
-        index, = (i for i, n in enumerate(body) if isinstance(n, ast.Assign) and n.value is call)
-        assignment = body[index]
-        assert ast.unparse(assignment) == f'dmg = {SCALING}(self, dmg, attacker_id)'
-        assert isinstance(body[index + 1], ast.If) and ast.unparse(body[index + 1].test) == 'plank_blocks_attack'
-        settlement, = (n for n in body if isinstance(n, ast.Assign)
-                       and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
-                       and n.value.func.id == 'settle_attack_hit')
-        assert body.index(settlement) > index + 1
-        verified[filename] = {'call_line': assignment.lineno, 'settlement_line': settlement.lineno}
-    return {'frozen_formula_sha256': helper_digest, 'entrypoints': verified}
+    for filename, class_name in ENTRIES:
+        module = ast.parse((NEXT / filename).read_text(encoding='utf-8'))
+        cls, = (n for n in module.body if isinstance(n, ast.ClassDef) and n.name == class_name)
+        method, = (n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'deal_attack_damage')
+        target = 'deal_attack_damage' if class_name == 'GameEngine' else 'super().deal_attack_damage'
+        call, = (n for n in ast.walk(method) if isinstance(n, ast.Call) and ast.unparse(n.func) == target)
+        verified[filename] = {'entry_line': call.lineno}
+    return {'frozen_formula_sha256': helper_digest, 'entrypoints': verified,
+            'scaling_line': scaling.lineno, 'settlement_line': settlement.lineno}
 
 
 def dependencies():
@@ -201,6 +192,7 @@ def stage(trace, label: str, edge: str = 'enter') -> list:
 def case(dep, trace, cls, ids, note, metrics, *, shared_settlement: bool):
     team = cls is trace.teams
     legacy_team_achievement = team and not shared_settlement
+    resumable_hits = hasattr(cls, '_finish_attack_hit')
     mode, victim = ('2v2', 2) if team else ('1v1', 1)
     name = mode + ' ' + note
     e = trace.arena(cls)
@@ -292,7 +284,7 @@ def case(dep, trace, cls, ids, note, metrics, *, shared_settlement: bool):
             e.reality_events.add(6)
             e.reality_vars['titan_damage_multiplier'] = 2.0
             dealt = step('explicit attacker', lambda: attack(3))
-            assert dealt == (3 if team else 6)
+            assert dealt == (3 if team and not resumable_hits else 6)
             metrics[name] = {'dealt': dealt}
         elif note == 'budget':
             try:
@@ -326,12 +318,18 @@ def case(dep, trace, cls, ids, note, metrics, *, shared_settlement: bool):
             dealt = step('pause before hp', lambda: attack(5, 2))
             assert dealt == 0 and target.health == 100 and actor.damage_multiplier == 1.0
             assert [row[3][-1] for row in stage(trace, 'v2-damage')] == [9]
-            assert bool(getattr(e, '_deferred_attack_hits', None)) is not team
+            had_stash = bool(getattr(e, '_deferred_attack_hits', None))
+            assert had_stash == (resumable_hits or not team)
             assert e.pending_v2_ui is not None
             result = step('real confirm handler', lambda: e.handle_v2_ui_response(
                 victim, 'audit-damage-ui', {'button': 'ok', 'values': {}}))
-            assert result['success'] and e.pending_v2_ui is None and target.health == (100 if team else 88)
-            metrics[name] = {'hp_after_confirm': target.health, 'had_stash': not team}
+            assert result['success'] and e.pending_v2_ui is None
+            if resumable_hits:
+                assert target.health == 86
+                assert [row[3][-1] for row in stage(trace, 'v2-damage')] == [5]
+            else:
+                assert target.health == (100 if team else 88)
+            metrics[name] = {'hp_after_confirm': target.health, 'had_stash': had_stash}
         elif note == 'death':
             target.health = 4
             eq = equip(trace, e, ids['ordinary'], victim, victim)

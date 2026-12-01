@@ -3,8 +3,6 @@ import math
 import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
-from gtn.rules.attack_damage import settle_attack_hit
-from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.team_projection import project_team_state, public_ally_request
 from gtn.rules.match_opening import (
@@ -17,13 +15,12 @@ from gtn.rules.turn_start import (
     resume_turn_start_draw, settle_turn_start_after_draw, settle_turn_start_overload,
     settle_turn_start_status_damage, turn_start_draw_count,
 )
-from gtn.rules.damage_types import DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_PHYSICAL
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
     BASE_MAX_HEALTH,
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
     INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
-    create_deck_from_draft, ERROR_CARD_ID, clamp_card_power, clamp_damage_hits,
+    create_deck_from_draft, ERROR_CARD_ID, clamp_card_power,
     card_trigger_ready_turns,
 )
 
@@ -64,6 +61,7 @@ class GameEngine2v2(GameEngine):
     FORCED_RESPONSE_WINDOW_SECONDS = 5.0
     # 无人可反制的纯等待窗：固定 2s 后直接结算，不出响应面板。
     FORCED_WAIT_SECONDS = 2.0
+    ATTACK_HIT_WORK_COST = 0
 
     def __init__(self):
         self.num_players = 4
@@ -1633,119 +1631,23 @@ class GameEngine2v2(GameEngine):
                            ignore_untargetable: bool = False,
                            crit_bonus_multiplier: float = 1.0,
                            crit_bonus_damage: int = 0) -> int:
-        hits = clamp_damage_hits(hits)
-        if source_card is not None:
-            self._clamp_card_layers(source_card)
         if not self._is_valid_player_id(target_id):
-            return 0
-        ps = self.players[target_id]
-        from gtn.rules.pending_card_effects import maybe_defer_attack_damage
-        if maybe_defer_attack_damage(
-            self,
-            target_id,
-            amount,
-            hits,
-            attacker_id,
-            source_card,
-            is_battery=is_battery,
-            is_precision=is_precision,
-            ignore_untargetable=ignore_untargetable,
-        ):
-            return 0
-        if attacker_id < 0:
-            attacker_id = self._last_attacker.get(target_id, -1)
-        if ps.untargetable and not is_battery and not ignore_untargetable and not self._is_status_immune(target_id):
-            self.log_msg(f"{self.pn(target_id)}无法被攻击选中")
-            return 0
-        total_dealt = 0
-        if not isinstance(getattr(self, '_last_positive_damage_hits', None), list) or len(self._last_positive_damage_hits) != len(self.players):
-            self._last_positive_damage_hits = [0] * len(self.players)
-        self._last_positive_damage_hits[target_id] = 0
-        immune = self._is_status_immune(target_id)
-        # 反馈 #390：威力与 1v1 引擎同口径（设计 9.27 + 2026-09-29 修订）——
-        # 全部加在该笔伤害的第一段上，只加一次；旧公式 ceil(power/hits) 加到
-        # 每一段（沙子威力1×4段 = 4D×4，R-30235 实录）。
-        power_first_hit_applied = False
-        for hit_index in range(hits):
-            is_first_hit = hit_index == 0
-            precision_dodged = False
-            plank_blocks_attack = False
-            if ps.dodge > 0 and not immune:
-                ps.dodge -= 1
-                if not is_precision:
-                    prevented = self._estimate_avoided_attack_damage(amount, hits, attacker_id, source_card)
-                    self.log_msg(f"{self.pn(target_id)}闪避了攻击")
-                    self._record_dodge_damage_prevented(target_id, prevented)
-                    self._record_achievement_damage_output(attacker_id, prevented)
-                    continue
-                precision_dodged = True
-                if not getattr(self, '_suppress_next_precision_dodge_log', False):
-                    self.log_msg(f"{self.pn(target_id)}的闪避被精准消耗")
-            if ps.invincible:
-                self._record_achievement_damage_output(
-                    attacker_id, self._estimate_avoided_attack_damage(amount, hits, attacker_id, source_card),
-                )
-                self.log_msg(f"{self.pn(target_id)}无敌，免疫伤害")
-                continue
-            if source_card is not None and self._equipment_flag_or_legacy_mark(target_id, 'blocks_cheap_attacks'):
-                try:
-                    if (
-                        getattr(source_card, 'card_type', '') == 'thorn'
-                        and self._actual_card_elixir_cost(source_card) <= 1
-                    ):
-                        plank_blocks_attack = True
-                except Exception:
-                    pass
-            power = 0
             if source_card is not None:
-                try:
-                    power = clamp_card_power(getattr(source_card, 'power_value', 0) or 0)
-                except Exception:
-                    power = 0
-            dmg = amount
-            if (
-                power != 0
-                and is_first_hit
-                and not power_first_hit_applied
-                and int(getattr(source_card, 'fission_hit', 0) or 0) == 0
-            ):
-                dmg = max(0, dmg + int(power))
-                power_first_hit_applied = True
-            dmg = scale_outgoing_attack_hit_after_power(self, dmg, attacker_id)
-            if plank_blocks_attack:
-                self._record_achievement_damage_output(attacker_id, dmg)
-                dmg = 0
-            damage_context = self._v2_damage_context(
-                target_id,
-                dmg,
-                attacker_id,
-                damage_kind='attack',
-                damage_tag=DAMAGE_TAG_PHYSICAL,
-                damage_type=DAMAGE_TYPE_PHYSICAL,
-                is_battery=is_battery,
-                is_precision=is_precision,
-            )
-            before_v2_modifiers = max(0, int(dmg or 0))
-            dmg = self._run_v2_damage_modifiers(damage_context, dmg)
-            if getattr(self, 'pending_v2_ui', None):
-                break
-            self._record_achievement_damage_output(
-                attacker_id, max(0, before_v2_modifiers - max(0, int(dmg or 0))),
-            )
-            dealt = settle_attack_hit(
-                self, target_id, attacker_id, dmg, source_card, damage_context,
-                immune=immune, precision_dodged=precision_dodged, is_battery=is_battery,
-                crit_bonus_damage=crit_bonus_damage, crit_bonus_multiplier=crit_bonus_multiplier,
-            )
-            if dealt is None:
-                continue
-            total_dealt += dealt
-            if ps.health <= 0 and self._game_over_defer_depth <= 0:
-                self._on_player_death(target_id)
-            self._check_game_over()
-            if self.game_over or (ps.health <= 0 and self._game_over_defer_depth <= 0):
-                break
-        return total_dealt
+                self._clamp_card_layers(source_card)
+            return 0
+        return super().deal_attack_damage(
+            target_id, amount, hits, is_battery=is_battery, is_precision=is_precision,
+            attacker_id=attacker_id, source_card=source_card, ignore_untargetable=ignore_untargetable,
+            crit_bonus_multiplier=crit_bonus_multiplier, crit_bonus_damage=crit_bonus_damage,
+        )
+
+    def _default_attack_source(self, target_id: int) -> int:
+        return self._last_attacker.get(target_id, -1)
+
+    def _finish_attack_hit(self, target_id: int) -> bool:
+        if self.players[target_id].health <= 0 and self._game_over_defer_depth <= 0:
+            self._on_player_death(target_id)
+        return super()._finish_attack_hit(target_id) or self.game_over
 
     def use_trigger(self, player_id: int, equipment_instance_id: int, target_player_id: int = -1, ally_approved: bool = False) -> dict:
         target_player_id = self._normalize_player_id(target_player_id)

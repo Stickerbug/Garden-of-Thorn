@@ -1,15 +1,241 @@
-"""Resolve one attack hit after outgoing hooks, before the mode checks for deaths."""
+"""Resolve attack sequences and keep prepared hits across response windows."""
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from cards import clamp_card_power, clamp_damage_hits
+from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
 from gtn.rules.damage_types import DAMAGE_TAG_BATTERY, DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL
 
 if TYPE_CHECKING:
     from cards import CardInstance
     from game_engine import GameEngine
+
+
+@dataclass(slots=True)
+class _PreparedHit:
+    damage: int
+    before_modifiers: int
+    context: dict
+    precision_dodged: bool
+
+
+@dataclass(slots=True)
+class _Attack:
+    target_id: int
+    amount: int
+    hits: int
+    attacker_id: int
+    source_card: CardInstance | None
+    is_battery: bool
+    is_precision: bool
+    ignore_untargetable: bool
+    crit_bonus_multiplier: float
+    crit_bonus_damage: int
+    next_hit: int = 0
+    positive_hits: int = 0
+    prepared_hit: _PreparedHit | None = None
+
+
+def deal_attack_damage(
+    engine: GameEngine, target_id: int, amount: int, hits: int,
+    *, is_battery: bool, is_precision: bool, attacker_id: int, source_card: CardInstance | None,
+    ignore_untargetable: bool, crit_bonus_multiplier: float, crit_bonus_damage: int,
+    already_scaled: bool = False,
+) -> int:
+    if not 0 <= target_id < len(engine.players):
+        return 0
+    hits = clamp_damage_hits(hits)
+    if source_card is not None:
+        engine._clamp_card_layers(source_card)
+    if not already_scaled and getattr(engine, 'reality_events', None):
+        titan = engine.reality_damage_multiplier()
+        if titan > 1.0:
+            amount = int(round(amount * titan))
+    if engine.players[target_id].health <= 0 and engine._game_over_defer_depth <= 0:
+        return 0
+    if not already_scaled:
+        from gtn.rules.pending_card_effects import maybe_defer_attack_damage
+
+        if maybe_defer_attack_damage(
+            engine, target_id, amount, hits, attacker_id, source_card,
+            is_battery=is_battery, is_precision=is_precision, ignore_untargetable=ignore_untargetable,
+            crit_bonus_multiplier=crit_bonus_multiplier, crit_bonus_damage=crit_bonus_damage,
+        ):
+            return 0
+    if attacker_id < 0:
+        attacker_id = engine._default_attack_source(target_id)
+    attack = _Attack(
+        target_id, amount, hits, attacker_id, source_card, is_battery, is_precision,
+        ignore_untargetable, crit_bonus_multiplier, crit_bonus_damage,
+    )
+    if getattr(engine, 'pending_v2_ui', None):
+        _deferred_attacks(engine).append(attack)
+        return 0
+    return _resolve_attack(engine, attack)
+
+
+def _deferred_attacks(engine: GameEngine) -> list[_Attack]:
+    pending = getattr(engine, '_deferred_attack_hits', None)
+    if isinstance(pending, list):
+        return pending
+    queue = []
+    if isinstance(pending, dict) and isinstance(pending.get('target_id'), int) and pending.get('hits_left'):
+        # Older in-memory suspensions store only the remaining arguments.
+        target_id = pending['target_id']
+        attacker_id = pending.get('attacker_id')
+        attacker_id = -1 if attacker_id is None else int(attacker_id)
+        if attacker_id < 0 and 0 <= target_id < len(engine.players):
+            attacker_id = engine._default_attack_source(target_id)
+        queue.append(_Attack(
+            target_id, max(0, int(pending.get('amount', 0) or 0)),
+            clamp_damage_hits(pending['hits_left']), attacker_id,
+            pending.get('source_card'), bool(pending.get('is_battery')), bool(pending.get('is_precision')),
+            bool(pending.get('ignore_untargetable')), float(pending.get('crit_bonus_multiplier', 1.0) or 1.0),
+            max(0, int(pending.get('crit_bonus_damage', 0) or 0)),
+        ))
+    engine._deferred_attack_hits = queue
+    return queue
+
+
+def resume_deferred_attack_hits(engine: GameEngine) -> None:
+    if not getattr(engine, '_deferred_attack_hits', None) or getattr(engine, 'pending_v2_ui', None):
+        return
+    queue = _deferred_attacks(engine)
+    while queue and not engine.game_over and not getattr(engine, 'pending_v2_ui', None):
+        attack = queue.pop(0)
+        if not 0 <= attack.target_id < len(engine.players) or engine.players[attack.target_id].health <= 0:
+            continue
+        try:
+            _resolve_attack(engine, attack)
+        except Exception as exc:
+            engine._log_mod_runtime_error('resume_deferred_attack_hits', exc, None, attack.source_card)
+            queue.clear()
+            break
+    if engine.game_over or not queue:
+        engine._deferred_attack_hits = None
+
+
+def _suspend_attack(
+    engine: GameEngine, attack: _Attack, hit_index: int, prepared: _PreparedHit | None = None,
+) -> None:
+    attack.next_hit = hit_index
+    attack.positive_hits = engine._last_positive_damage_hits[attack.target_id]
+    if prepared is not None:
+        # Rule state can be copied by training history. Leave runtime owners on the engine.
+        prepared.context.pop('room', None)
+        prepared.context.pop('loadout', None)
+    attack.prepared_hit = prepared
+    _deferred_attacks(engine).insert(0, attack)
+
+
+def _card_attack_power(card: CardInstance | None) -> int:
+    try:
+        return clamp_card_power(getattr(card, 'power_value', 0) or 0)
+    except Exception:
+        return 0
+
+
+def _resolve_attack(engine: GameEngine, attack: _Attack) -> int:
+    target_id = attack.target_id
+    attacker_id = attack.attacker_id
+    source_card = attack.source_card
+    player = engine.players[target_id]
+    if (
+        attack.next_hit == 0 and attack.prepared_hit is None
+        and player.untargetable and not attack.is_battery and not attack.ignore_untargetable
+        and not engine._is_status_immune(target_id)
+    ):
+        engine.log_msg(f"{engine.pn(target_id)}无法被攻击选中")
+        return 0
+    positive_hits = getattr(engine, '_last_positive_damage_hits', None)
+    if not isinstance(positive_hits, list) or len(positive_hits) != len(engine.players):
+        engine._last_positive_damage_hits = [0] * len(engine.players)
+    engine._last_positive_damage_hits[target_id] = attack.positive_hits
+    immune = engine._is_status_immune(target_id)
+    total_dealt = 0
+    for hit_index in range(attack.next_hit, attack.hits):
+        prepared = attack.prepared_hit
+        attack.prepared_hit = None
+        if prepared is not None:
+            dmg = prepared.damage
+            before_v2_modifiers = prepared.before_modifiers
+            damage_context = prepared.context
+            damage_context['room'] = getattr(engine, 'room', None)
+            damage_context['loadout'] = getattr(engine, 'v2_loadout', None)
+            precision_dodged = prepared.precision_dodged
+            if damage_context.get('current_event') == 'before_damage':
+                dmg = engine._run_v2_damage_modifiers(damage_context, dmg, resume_at_modify_damage=True)
+        else:
+            if engine.ATTACK_HIT_WORK_COST:
+                engine._consume_action_work(engine.ATTACK_HIT_WORK_COST)
+            precision_dodged = False
+            if player.dodge > 0 and not immune:
+                player.dodge -= 1
+                if not attack.is_precision:
+                    prevented = engine._estimate_avoided_attack_damage(attack.amount, attack.hits, attacker_id, source_card)
+                    engine.log_msg(f"{engine.pn(target_id)}闪避了攻击")
+                    engine._record_dodge_damage_prevented(target_id, prevented)
+                    engine._record_achievement_damage_output(attacker_id, prevented)
+                    continue
+                precision_dodged = True
+                if not getattr(engine, '_suppress_next_precision_dodge_log', False):
+                    engine.log_msg(f"{engine.pn(target_id)}的闪避被精准消耗")
+            if player.invincible:
+                prevented = engine._estimate_avoided_attack_damage(attack.amount, attack.hits, attacker_id, source_card)
+                engine._record_achievement_damage_output(attacker_id, prevented)
+                engine.log_msg(f"{engine.pn(target_id)}无敌，免疫伤害")
+                continue
+            if attack.amount <= 0 and attack.hits <= 1 and _card_attack_power(source_card) <= 0:
+                break
+            plank_blocks_attack = False
+            if source_card is not None and engine._equipment_flag_or_legacy_mark(target_id, 'blocks_cheap_attacks'):
+                try:
+                    plank_blocks_attack = (
+                        source_card.card_type == 'thorn' and engine._actual_card_elixir_cost(source_card) <= 1
+                    )
+                except Exception:
+                    pass
+            dmg = attack.amount
+            # Power belongs to segment zero of the first fission iteration.
+            if hit_index == 0:
+                power = _card_attack_power(source_card)
+                if power and int(getattr(source_card, 'fission_hit', 0) or 0) == 0:
+                    dmg = max(0, dmg + power)
+            dmg = scale_outgoing_attack_hit_after_power(engine, dmg, attacker_id)
+            if plank_blocks_attack:
+                engine._record_achievement_damage_output(attacker_id, dmg)
+                dmg = 0
+            damage_context = engine._v2_damage_context(
+                target_id, dmg, attacker_id, damage_kind='attack',
+                damage_tag=DAMAGE_TAG_PHYSICAL, damage_type=DAMAGE_TYPE_PHYSICAL,
+                is_battery=attack.is_battery, is_precision=attack.is_precision,
+            )
+            before_v2_modifiers = max(0, int(dmg or 0))
+            dmg = engine._run_v2_damage_modifiers(damage_context, dmg)
+        if getattr(engine, 'pending_v2_ui', None):
+            _suspend_attack(engine, attack, hit_index, _PreparedHit(
+                dmg, before_v2_modifiers, damage_context, precision_dodged,
+            ))
+            break
+        engine._record_achievement_damage_output(attacker_id, max(0, before_v2_modifiers - max(0, int(dmg or 0))))
+        dealt = settle_attack_hit(
+            engine, target_id, attacker_id, dmg, source_card, damage_context,
+            immune=immune, precision_dodged=precision_dodged, is_battery=attack.is_battery,
+            crit_bonus_damage=attack.crit_bonus_damage, crit_bonus_multiplier=attack.crit_bonus_multiplier,
+        )
+        if dealt is not None:
+            total_dealt += dealt
+            if engine._finish_attack_hit(target_id):
+                break
+        if getattr(engine, 'pending_v2_ui', None):
+            if hit_index + 1 < attack.hits:
+                _suspend_attack(engine, attack, hit_index + 1)
+            break
+    return total_dealt
 
 
 def settle_attack_hit(

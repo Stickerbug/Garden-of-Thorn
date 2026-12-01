@@ -67,8 +67,7 @@ from gtn.rules.damage_types import (
     is_status_damage_tag, status_damage_tag,
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
-from gtn.rules.attack_damage import settle_attack_hit
-from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
+from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.counter_resolution import (
     iter_unprotected_equipment,
     resolve_accepted_counter,
@@ -2697,7 +2696,9 @@ class GameEngine(reality_events.RealityEngineMixin):
             except Exception:
                 return 0
 
-    def _run_v2_damage_modifiers(self, context: dict, amount: int) -> int:
+    def _run_v2_damage_modifiers(
+        self, context: dict, amount: int, *, resume_at_modify_damage: bool = False,
+    ) -> int:
         action = context.get('current_action', {}) if isinstance(context, dict) else {}
         vars_dict = context.get('vars', {}) if isinstance(context, dict) else {}
         damage_type = action.get('damage_type') or vars_dict.get('damage_type')
@@ -2707,7 +2708,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             return max(0, int(amount or 0))
         context.setdefault('vars', {})
         context.setdefault('current_action', {})
-        for hook_name in ('before_damage', 'modify_damage'):
+        hook_names = ('modify_damage',) if resume_at_modify_damage else ('before_damage', 'modify_damage')
+        for hook_name in hook_names:
             context['current_event'] = hook_name
             context['vars']['amount'] = amount
             context['vars']['event_value'] = amount
@@ -3015,6 +3017,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             random.shuffle(pool)
             return pool[:min(n, len(pool))]
         return list(cards)
+
+    ATTACK_HIT_WORK_COST = 4
 
     def __init__(self):
         self.players = [PlayerState(0), PlayerState(1)]
@@ -16056,7 +16060,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return {'success': False, 'error': str(exc), 'keep_window': True}
             self.pending_v2_ui = None
             self._log_mod_runtime_error('request_ui', exc, player_id, None)
-            return {'success': False, 'error': str(exc)}
+            return self._finish_v2_response({'success': False, 'error': str(exc)}, check_game_over=False)
         try:
             self.pending_v2_ui = None
             button = clean.get('button')
@@ -16069,8 +16073,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     clean,
                     cancelled=button_role == 'cancel',
                 )
-                self._check_game_over()
-                return result if isinstance(result, dict) else {'success': True}
+                return self._finish_v2_response(result if isinstance(result, dict) else {'success': True})
             if pending.get('resume_kind') == 'void_dlc':
                 from gtn.rules.pending_card_effects import resume_void_dlc_actions
                 result = resume_void_dlc_actions(
@@ -16079,8 +16082,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     clean,
                     cancelled=button_role == 'cancel',
                 )
-                self._check_game_over()
-                return result if isinstance(result, dict) else {'success': True}
+                return self._finish_v2_response(result if isinstance(result, dict) else {'success': True})
             if button_role == 'cancel':
                 cancel_steps = pending.get('on_cancel', []) if isinstance(pending.get('on_cancel', []), list) else []
                 if cancel_steps:
@@ -16088,8 +16090,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     if isinstance(result, dict) and result.get('needs_v2_ui'):
                         self._store_v2_ui_pause(result.get('v2_ui_pause') or {})
                         return {'success': True, 'needs_v2_ui': True}
-                self._resume_deferred_attack_hits()
-                return {'success': True, 'cancelled': True}
+                return self._finish_v2_response({'success': True, 'cancelled': True}, check_game_over=False)
             context.setdefault('vars', {})[pending.get('save_as') or 'ui_result'] = clean.get('values', {})
             context['current_action'] = {
                 **(context.get('current_action') if isinstance(context.get('current_action'), dict) else {}),
@@ -16107,13 +16108,11 @@ class GameEngine(reality_events.RealityEngineMixin):
             if isinstance(result, dict) and result.get('needs_v2_ui'):
                 self._store_v2_ui_pause(result.get('v2_ui_pause') or {})
                 return {'success': True, 'needs_v2_ui': True}
-            self._resume_deferred_attack_hits()
-            self._check_game_over()
-            return {'success': True}
+            return self._finish_v2_response({'success': True})
         except Exception as exc:
             self.pending_v2_ui = None
             self._log_mod_runtime_error('request_ui', exc, player_id, None)
-            return {'success': False, 'error': str(exc)}
+            return self._finish_v2_response({'success': False, 'error': str(exc)}, check_game_over=False)
 
     def _v2_button_role(self, component: dict, button_id: str) -> str:
         for button in component.get('buttons', []) if isinstance(component.get('buttons'), list) else []:
@@ -16121,35 +16120,13 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return str(button.get('role') or ('cancel' if button_id == 'cancel' else 'confirm'))
         return 'cancel' if button_id == 'cancel' else 'confirm'
 
-    def _resume_deferred_attack_hits(self):
-        """受击钩子UI（魔法盐触发弹窗等）解答后，续跑被挂起的多段攻击剩余段。
-
-        deal_attack_damage 的段循环遇 pending_v2_ui 会暂存剩余段并退出——
-        若此刻没有新的UI挂起（钩子链已走完），在这里原参数续跑。"""
-        stash = getattr(self, '_deferred_attack_hits', None)
-        if not isinstance(stash, dict) or getattr(self, 'pending_v2_ui', None):
-            return
-        self._deferred_attack_hits = None
-        hits_left = max(0, int(stash.get('hits_left') or 0))
-        target_id = stash.get('target_id')
-        if hits_left <= 0 or not self._valid_player_id(target_id):
-            return
-        if int(self.players[target_id].health) <= 0:
-            return
-        try:
-            self.deal_attack_damage(
-                target_id,
-                max(0, int(stash.get('amount') or 0)),
-                hits_left,
-                is_precision=bool(stash.get('is_precision')),
-                attacker_id=int(stash.get('attacker_id') or -1),
-                source_card=stash.get('source_card'),
-                ignore_untargetable=bool(stash.get('ignore_untargetable')),
-                crit_bonus_multiplier=float(stash.get('crit_bonus_multiplier') or 1.0),
-                crit_bonus_damage=max(0, int(stash.get('crit_bonus_damage') or 0)),
-            )
-        except Exception as exc:
-            self._log_mod_runtime_error('resume_deferred_attack_hits', exc, None, stash.get('source_card'))
+    def _finish_v2_response(self, result: dict, *, check_game_over: bool = True) -> dict:
+        resume_deferred_attack_hits(self)
+        if check_game_over:
+            self._check_game_over()
+        if getattr(self, 'pending_v2_ui', None):
+            result['needs_v2_ui'] = True
+        return result
 
     def _card_log_marker(self, card: CardInstance) -> str:
         try:
@@ -17597,152 +17574,18 @@ class GameEngine(reality_events.RealityEngineMixin):
                 target_id = int(target_id)
             except Exception:
                 return 0
-        if not (0 <= target_id < len(self.players)):
-            return 0
-        hits = clamp_damage_hits(hits)
-        if source_card is not None:
-            self._clamp_card_layers(source_card)
-        # 操纵现实（事件6）：全局伤害倍率（攻击伤害同样放大）。
-        if getattr(self, 'reality_events', None):
-            titan = self.reality_damage_multiplier()
-            if titan > 1.0:
-                amount = int(round(amount * titan))
-        ps = self.players[target_id]
-        if ps.health <= 0 and self._game_over_defer_depth <= 0:
-            return 0
-        from gtn.rules.pending_card_effects import maybe_defer_attack_damage
-        if maybe_defer_attack_damage(
-            self,
-            target_id,
-            amount,
-            hits,
-            attacker_id,
-            source_card,
-            is_battery=is_battery,
-            is_precision=is_precision,
-            ignore_untargetable=ignore_untargetable,
-        ):
-            return 0
-        if attacker_id < 0:
-            attacker_id = 1 - target_id
-        if ps.untargetable and not is_battery and not ignore_untargetable and not self._is_status_immune(target_id):
-            self.log_msg(f"{self.pn(target_id)}无法被攻击选中")
-            return 0
-        total_dealt = 0
-        if not isinstance(getattr(self, '_last_positive_damage_hits', None), list) or len(self._last_positive_damage_hits) != len(self.players):
-            self._last_positive_damage_hits = [0] * len(self.players)
-        self._last_positive_damage_hits[target_id] = 0
-        immune = self._is_status_immune(target_id)
-        # 设计 9.27：威力只加在第一段伤害上（+全部威力层数），后续段不加。
-        power_first_hit_applied = False
-        for hit_index in range(hits):
-            self._consume_action_work(4)
-            precision_dodged = False
-            plank_blocks_attack = False
-            is_first_hit = hit_index == 0
-            if ps.dodge > 0 and not immune:
-                ps.dodge -= 1
-                if is_precision:
-                    precision_dodged = True
-                    if not getattr(self, '_suppress_next_precision_dodge_log', False):
-                        self.log_msg(f"{self.pn(target_id)}的闪避被精准消耗")
-                else:
-                    prevented = self._estimate_avoided_attack_damage(
-                        amount,
-                        hits,
-                        attacker_id,
-                        source_card,
-                    )
-                    self.log_msg(f"{self.pn(target_id)}闪避了攻击")
-                    self._record_dodge_damage_prevented(target_id, prevented)
-                    self._record_achievement_damage_output(attacker_id, prevented)
-                    continue
-            if ps.invincible:
-                self._record_achievement_damage_output(
-                    attacker_id,
-                    self._estimate_avoided_attack_damage(amount, hits, attacker_id, source_card),
-                )
-                self.log_msg(f"{self.pn(target_id)}无敌，免疫伤害")
-                continue
-            source_power = 0
-            if source_card is not None:
-                try:
-                    source_power = clamp_card_power(getattr(source_card, 'power_value', 0) or 0)
-                except Exception:
-                    source_power = 0
-            if amount <= 0 and source_power <= 0 and hits <= 1:
-                break
-            if source_card is not None and self._equipment_flag_or_legacy_mark(target_id, 'blocks_cheap_attacks'):
-                try:
-                    if (
-                        getattr(source_card, 'card_type', '') == 'thorn'
-                        and self._actual_card_elixir_cost(source_card) <= 1
-                    ):
-                        plank_blocks_attack = True
-                except Exception:
-                    pass
-            dmg = amount
-            power = 0
-            if source_card is not None:
-                try:
-                    power = clamp_card_power(getattr(source_card, 'power_value', 0) or 0)
-                except Exception:
-                    power = 0
-            if power != 0 and is_first_hit and not power_first_hit_applied and int(getattr(source_card, 'fission_hit', 0) or 0) == 0:
-                # 威力层数全部加在该笔伤害的第一段上（设计 9.27 口径 + 2026-09-29
-                # 修订：裂变的后续迭代（fission_hit>0）不带威力，整次出牌只加一次；
-                # 同一次效果里的其他独立 deal（如西兰花被反制加伤）各自享受第一段）。
-                dmg += int(power)
-                power_first_hit_applied = True
-                dmg = max(0, dmg)
-            dmg = scale_outgoing_attack_hit_after_power(self, dmg, attacker_id)
-            if plank_blocks_attack:
-                self._record_achievement_damage_output(attacker_id, dmg)
-                dmg = 0
-            damage_context = self._v2_damage_context(
-                target_id,
-                dmg,
-                attacker_id,
-                damage_kind='attack',
-                damage_tag=DAMAGE_TAG_PHYSICAL,
-                damage_type=DAMAGE_TYPE_PHYSICAL,
-                is_battery=is_battery,
-                is_precision=is_precision,
-            )
-            before_v2_modifiers = max(0, int(dmg or 0))
-            dmg = self._run_v2_damage_modifiers(damage_context, dmg)
-            if getattr(self, 'pending_v2_ui', None):
-                # 受击钩子（如魔法盐触发弹窗）挂起UI：剩余段暂存，UI解答后续跑
-                # （此前直接break会把多段攻击的剩余段凭空丢弃——轻2×2只剩1段）。
-                self._deferred_attack_hits = {
-                    'target_id': target_id,
-                    'amount': amount,
-                    'hits_left': hits - hit_index,
-                    'is_precision': is_precision,
-                    'attacker_id': attacker_id,
-                    'source_card': source_card,
-                    'is_battery': is_battery,
-                    'ignore_untargetable': ignore_untargetable,
-                    'crit_bonus_multiplier': crit_bonus_multiplier,
-                    'crit_bonus_damage': crit_bonus_damage,
-                }
-                break
-            self._record_achievement_damage_output(
-                attacker_id,
-                max(0, before_v2_modifiers - max(0, int(dmg or 0))),
-            )
-            dealt = settle_attack_hit(
-                self, target_id, attacker_id, dmg, source_card, damage_context,
-                immune=immune, precision_dodged=precision_dodged, is_battery=is_battery,
-                crit_bonus_damage=crit_bonus_damage, crit_bonus_multiplier=crit_bonus_multiplier,
-            )
-            if dealt is None:
-                continue
-            total_dealt += dealt
-            self._check_game_over()
-            if ps.health <= 0 and self._game_over_defer_depth <= 0:
-                break
-        return total_dealt
+        return deal_attack_damage(
+            self, target_id, amount, hits, is_battery=is_battery, is_precision=is_precision,
+            attacker_id=attacker_id, source_card=source_card, ignore_untargetable=ignore_untargetable,
+            crit_bonus_multiplier=crit_bonus_multiplier, crit_bonus_damage=crit_bonus_damage,
+        )
+
+    def _default_attack_source(self, target_id: int) -> int:
+        return 1 - target_id
+
+    def _finish_attack_hit(self, target_id: int) -> bool:
+        self._check_game_over()
+        return self.players[target_id].health <= 0 and self._game_over_defer_depth <= 0
 
     def _execute_card_effect(self, player_id: int, card: CardInstance, choice: Optional[dict] = None) -> dict:
         card_resolution_depth = max(0, int(getattr(self, '_card_resolution_depth', 0) or 0))

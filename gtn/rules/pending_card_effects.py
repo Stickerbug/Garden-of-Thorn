@@ -134,13 +134,16 @@ def _apply_deferred_damage(engine, event: dict) -> int:
     engine._game_over_defer_depth = game_over_depth + 1
     try:
         if event.get("kind") == "attack":
+            from gtn.rules.attack_damage import deal_attack_damage
+
             card_data = event.get("source_card")
             source_card = CardInstance.from_dict(card_data) if isinstance(card_data, dict) else None
             try:
                 attacker_id = int(event.get("source_id", -1))
             except (TypeError, ValueError):
                 attacker_id = -1
-            return int(engine.deal_attack_damage(
+            return int(deal_attack_damage(
+                engine,
                 int(event.get("target_id", -1)),
                 max(0, int(event.get("amount", 0) or 0)),
                 max(1, int(event.get("hits", 1) or 1)),
@@ -149,6 +152,9 @@ def _apply_deferred_damage(engine, event: dict) -> int:
                 attacker_id=attacker_id,
                 source_card=source_card,
                 ignore_untargetable=bool(event.get("ignore_untargetable")),
+                crit_bonus_multiplier=float(event.get("crit_bonus_multiplier", 1.0)),
+                crit_bonus_damage=int(event.get("crit_bonus_damage", 0)),
+                already_scaled=True,
             ) or 0)
         from gtn.rules.direct_damage import settle_direct_damage
 
@@ -274,7 +280,8 @@ def maybe_defer_direct_damage(engine, target_id: int, amount: int, source: str,
 def maybe_defer_attack_damage(engine, target_id: int, amount: int, hits: int,
                               attacker_id: int, source_card: Optional[CardInstance],
                               *, is_battery: bool, is_precision: bool,
-                              ignore_untargetable: bool) -> bool:
+                              ignore_untargetable: bool, crit_bonus_multiplier: float = 1.0,
+                              crit_bonus_damage: int = 0) -> bool:
     try:
         normalized_attacker_id = int(attacker_id)
     except (TypeError, ValueError):
@@ -304,6 +311,10 @@ def maybe_defer_attack_damage(engine, target_id: int, amount: int, hits: int,
         "ignore_untargetable": bool(ignore_untargetable),
         "attempted_responders": [],
     }
+    if crit_bonus_multiplier != 1.0:
+        event["crit_bonus_multiplier"] = crit_bonus_multiplier
+    if crit_bonus_damage:
+        event["crit_bonus_damage"] = crit_bonus_damage
     responder_id, options = _damage_response_options(engine, event)
     if responder_id < 0 or not options:
         return False
