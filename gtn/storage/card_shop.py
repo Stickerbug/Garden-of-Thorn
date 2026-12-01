@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlite3 import Connection, Row
 from typing import Protocol
 
+from .shop_selection import ShopTables, ensure_daily_shop_set, ensure_shop_user_state
 from .shop_selection import weighted_unique_shop_rows as _weighted_unique_skin_ids
 
 
@@ -59,55 +60,19 @@ def _create_card_skin_shop_set_conn(
 def _ensure_global_card_skin_set_conn(
     conn: Connection, shop_date: str, *, create_set: _CreateSet,
 ) -> str:
-    row = conn.execute(
-        "SELECT set_id FROM card_skin_shop_sets WHERE shop_date = ? AND scope_key = 'global' AND kind = 'daily' ORDER BY created_at ASC LIMIT 1",
-        (shop_date,),
-    ).fetchone()
-    if row is not None:
-        count = conn.execute(
-            'SELECT COUNT(*) AS count FROM card_skin_shop_offers WHERE set_id = ?',
-            (row['set_id'],),
-        ).fetchone()['count']
-        if int(count or 0) == CARD_SKIN_OFFER_COUNT:
-            return str(row['set_id'])
-    return create_set(conn, shop_date, 'global', 'daily')
+    return ensure_daily_shop_set(
+        conn, shop_date, ShopTables.CARD_SKINS,
+        offer_count=lambda: CARD_SKIN_OFFER_COUNT, create_set=create_set,
+    )
 
 
 def _ensure_card_skin_user_state_conn(
     conn: Connection, user_id: int | str, shop_date: str, *,
     ensure_global_set: _EnsureGlobalSet, utc_now: _Timestamp,
 ) -> Row:
-    uid = int(user_id)
-    global_set_id = ensure_global_set(conn, shop_date)
-    row = conn.execute(
-        'SELECT * FROM card_skin_shop_user_state WHERE user_id = ?', (uid,),
-    ).fetchone()
-    now = utc_now()
-    if row is None:
-        conn.execute(
-            "INSERT INTO card_skin_shop_user_state (user_id, active_set_id, locked, refresh_date, refresh_count, updated_at) VALUES (?, ?, 0, ?, 0, ?)",
-            (uid, global_set_id, shop_date, now),
-        )
-        return conn.execute('SELECT * FROM card_skin_shop_user_state WHERE user_id = ?', (uid,)).fetchone()
-    active_set_id = str(row['active_set_id'] or '')
-    locked = bool(row['locked'])
-    refresh_date = str(row['refresh_date'] or '')
-    refresh_count = max(0, int(row['refresh_count'] or 0))
-    active = conn.execute(
-        'SELECT shop_date FROM card_skin_shop_sets WHERE set_id = ?', (active_set_id,),
-    ).fetchone() if active_set_id else None
-    if refresh_date != shop_date:
-        refresh_date = shop_date
-        refresh_count = 0
-    if not locked and (active is None or str(active['shop_date'] or '') != shop_date):
-        active_set_id = global_set_id
-    elif active is None:
-        active_set_id = global_set_id
-    conn.execute(
-        "UPDATE card_skin_shop_user_state SET active_set_id = ?, refresh_date = ?, refresh_count = ?, updated_at = ? WHERE user_id = ?",
-        (active_set_id, refresh_date, refresh_count, now, uid),
+    return ensure_shop_user_state(
+        conn, user_id, shop_date, ShopTables.CARD_SKINS, ensure_global_set=ensure_global_set, utc_now=utc_now,
     )
-    return conn.execute('SELECT * FROM card_skin_shop_user_state WHERE user_id = ?', (uid,)).fetchone()
 
 
 def get_card_skin_shop(
