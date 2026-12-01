@@ -3,6 +3,7 @@ import math
 import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
+from gtn.rules.attack_damage import settle_legacy_fang_lifesteal
 from gtn.rules.card_play import commit_card_play, request_card_play_input
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
@@ -1260,9 +1261,7 @@ class GameEngine2v2(GameEngine):
         target = self._attack_target(player_id, choice)
         dmg = self._modified_attack_damage(8, card)
         dealt = self.deal_attack_damage(target, dmg, attacker_id=player_id, source_card=card)
-        if dealt > 0:
-            self.players[player_id].heal(4)
-            self.log_msg(f"{self.pn(player_id)}使用尖牙！回复4H")
+        settle_legacy_fang_lifesteal(self, player_id, dealt)
 
     def _effect_triangle(self, player_id: int, card: CardInstance, choice=None):
         target = self._attack_target(player_id, choice)

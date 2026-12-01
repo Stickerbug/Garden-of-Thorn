@@ -71,7 +71,7 @@ from gtn.rules.damage_types import (
     is_status_damage_tag, status_damage_tag,
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
-from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
+from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits, settle_legacy_fang_lifesteal
 from gtn.rules.card_play import (
     choice_is_cancelled, commit_card_play, request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
@@ -10307,14 +10307,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _effect_fang(self, player_id: int, card: CardInstance, choice=None):
         dmg = self._modified_attack_damage(8, card)
         dealt = self.deal_attack_damage(1 - player_id, dmg)
-        if dealt > 0:
-            # 平衡调整（反馈 #389）：吸血 80% → 50%（与模组 v2 步骤/文本对齐）
-            heal = max(0, int(math.floor(int(dealt or 0) * 0.5)))
-            if heal > 0:
-                self.players[player_id].heal(heal)
-            self.log_msg(f"{self.pn(player_id)}使用尖牙！造成{dealt}伤害，回复{heal}H")
-        else:
-            self.log_msg(f"{self.pn(player_id)}使用尖牙！未造成伤害")
+        settle_legacy_fang_lifesteal(self, player_id, dealt)
 
     def _effect_triangle(self, player_id: int, card: CardInstance, choice=None):
         ps = self.players[player_id]

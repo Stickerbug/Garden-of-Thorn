@@ -77,6 +77,18 @@ def deal_attack_damage(
     return _resolve_attack(engine, attack)
 
 
+def settle_legacy_fang_lifesteal(engine: GameEngine, player_id: int, dealt: int) -> None:
+    """Resolve the legacy Fang heal from actual damage in either match mode."""
+    if dealt > 0:
+        # 反馈 #389：按实际伤害的一半治疗，与官方模组的步骤一致。
+        heal = max(0, int(math.floor(int(dealt or 0) * 0.5)))
+        if heal > 0:
+            engine.players[player_id].heal(heal)
+        engine.log_msg(f"{engine.pn(player_id)}使用尖牙！造成{dealt}伤害，回复{heal}H")
+    else:
+        engine.log_msg(f"{engine.pn(player_id)}使用尖牙！未造成伤害")
+
+
 def _deferred_attacks(engine: GameEngine) -> list[_Attack]:
     pending = getattr(engine, '_deferred_attack_hits', None)
     if isinstance(pending, list):
