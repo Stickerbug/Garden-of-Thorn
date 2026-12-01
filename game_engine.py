@@ -83,8 +83,7 @@ from gtn.rules.counter_resolution import (
     select_equipment_destruction_targets,
 )
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
-from gtn.rules import queued_auto_play
-from gtn.rules import match_opening
+from gtn.rules import equipment_placement, match_opening, queued_auto_play
 from gtn.rules.direct_damage import deal_direct_damage
 from gtn.rules.effect_targets import (
     CHOSEN_EVENT_TARGET, event_target_references,
@@ -10648,47 +10647,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                     return True
         return False
 
-    def _desert_topaz_count_targeting(self, target_id: int) -> int:
-        if not (0 <= target_id < len(self.players)):
-            return 0
-        return sum(
-            1 for _, eq in self._iter_equipment_targeting_player(target_id)
-            if self._card_has_flag(getattr(eq, 'card_instance', None), 'armor_per_copy_immune')
-        )
+    _desert_topaz_count_targeting = equipment_placement.desert_topaz_count_targeting
 
-    def _refresh_desert_topaz_bonuses(self) -> None:
-        for target_id, ps in enumerate(self.players):
-            custom_vars = getattr(ps, 'custom_vars', {}) or {}
-            custom_statuses = getattr(ps, 'custom_statuses', {}) or {}
-            old_armor = max(0, int(custom_vars.get('desert_topaz_armor_applied', 0) or 0))
-            count = self._desert_topaz_count_targeting(target_id)
-            new_armor = count * 4
-            ps.armor = max(0, int(getattr(ps, 'armor', 0) or 0) - old_armor) + new_armor
-            if new_armor > 0:
-                custom_vars['desert_topaz_armor_applied'] = new_armor
-            else:
-                custom_vars.pop('desert_topaz_armor_applied', None)
-
-            topaz_immunity_applied = bool(custom_vars.get('desert_topaz_immunity_applied'))
-            if count > 0:
-                if not topaz_immunity_applied:
-                    had_external = any(
-                        int(custom_statuses.get(key, 0) or 0) > 0
-                        for key in ('status_immune', 'immune', '状态免疫')
-                    )
-                    custom_vars['desert_topaz_had_external_immunity'] = bool(had_external)
-                custom_vars['desert_topaz_immunity_applied'] = True
-                custom_statuses['status_immune'] = max(
-                    1,
-                    int(custom_statuses.get('status_immune', 0) or 0),
-                )
-            elif topaz_immunity_applied:
-                had_external = bool(custom_vars.pop('desert_topaz_had_external_immunity', False))
-                custom_vars.pop('desert_topaz_immunity_applied', None)
-                if not had_external and not self._has_other_pill_targeting(target_id):
-                    self._clear_status_immune_aliases(target_id)
-            ps.custom_vars = custom_vars
-            ps.custom_statuses = custom_statuses
+    _refresh_desert_topaz_bonuses = equipment_placement.refresh_desert_topaz_bonuses
 
     def _is_suppressed_status_var(self, player_id: int, name: str) -> bool:
         """Return true when a custom variable is an alias for a suppressed built-in status."""
@@ -11066,85 +11027,13 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _effect_mine(self, player_id: int, card: CardInstance, choice=None):
         pass
 
-    def _refresh_equipment_derived_player_flags(self, player_id: int = -1):
-        for ps in self.players:
-            ps.sponge_active = False
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in list(getattr(owner_state, 'equipment', []) or []):
-                if not self._card_has_flag(getattr(eq, 'card_instance', None), 'sponge_active_projection'):
-                    continue
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                target_id = self._equipment_effect_target_id(eq, owner_id)
-                if self._status_application_blocked(target_id, 'sponge_active'):
-                    continue
-                self.players[target_id].sponge_active = True
+    _refresh_equipment_derived_player_flags = equipment_placement.refresh_equipment_derived_player_flags
 
-        self._refresh_jurassic_magic_soil_bonuses()
-        self._refresh_desert_topaz_bonuses()
-        self._refresh_garden_magic_disc_bonuses()
+    _apply_jurassic_magic_soil_bonus = equipment_placement.apply_jurassic_magic_soil_bonus
 
-        # Pill applies status immunity through its card event to the chosen effect target.
-        # Equipment itself stays in the user's equipment area, so deriving the status from
-        # the equipment owner would incorrectly make both players immune.
-        for pid in range(len(self.players)):
-            self._hel_sync_crit_multiplier_display(pid)
+    _remove_jurassic_magic_soil_bonus = equipment_placement.remove_jurassic_magic_soil_bonus
 
-    def _apply_jurassic_magic_soil_bonus(self, eq: EquipmentInstance, target_id: int) -> None:
-        if eq is None or not self._valid_player_id(target_id):
-            return
-        custom = getattr(eq, 'custom_vars', {}) or {}
-        try:
-            applied_target = int(custom.get('jurassic_magic_soil_applied_target', -1))
-        except Exception:
-            applied_target = -1
-        if applied_target == target_id:
-            return
-        target = self.players[target_id]
-        target.max_health += 40
-        target.base_max_health += 40
-        target.max_magic += 10
-        custom['jurassic_magic_soil_applied_target'] = target_id
-        eq.custom_vars = custom
-
-    def _remove_jurassic_magic_soil_bonus(self, eq: EquipmentInstance) -> None:
-        if eq is None:
-            return
-        custom = getattr(eq, 'custom_vars', {}) or {}
-        try:
-            target_id = int(custom.get('jurassic_magic_soil_applied_target', -1))
-        except Exception:
-            target_id = -1
-        if not self._valid_player_id(target_id):
-            custom.pop('jurassic_magic_soil_applied_target', None)
-            eq.custom_vars = custom
-            return
-        target = self.players[target_id]
-        target.max_health = max(1, int(target.max_health) - 40)
-        target.base_max_health = max(1, int(target.base_max_health) - 40)
-        target.max_magic = max(0, int(target.max_magic) - 10)
-        target.health = min(int(target.health), int(target.base_max_health))
-        target.magic = min(int(target.magic), int(target.max_magic))
-        custom.pop('jurassic_magic_soil_applied_target', None)
-        eq.custom_vars = custom
-
-    def _refresh_jurassic_magic_soil_bonuses(self) -> None:
-        for owner_id, owner_state in enumerate(getattr(self, 'players', []) or []):
-            for eq in getattr(owner_state, 'equipment', []) or []:
-                if not self._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
-                    continue
-                target_id = self._equipment_effect_target_id(eq, owner_id)
-                try:
-                    applied = int((getattr(eq, 'custom_vars', {}) or {}).get('jurassic_magic_soil_applied_target', -1))
-                except Exception:
-                    applied = -1
-                if not self._equipment_runtime_active(eq):
-                    if applied >= 0:
-                        self._remove_jurassic_magic_soil_bonus(eq)
-                    continue
-                if applied >= 0 and applied != target_id:
-                    self._remove_jurassic_magic_soil_bonus(eq)
-                self._apply_jurassic_magic_soil_bonus(eq, target_id)
+    _refresh_jurassic_magic_soil_bonuses = equipment_placement.refresh_jurassic_magic_soil_bonuses
 
     def _jurassic_lowest_selectable_enemy(self, player_id: int) -> int:
         if not self._valid_player_id(player_id):
@@ -15410,17 +15299,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return self._effect_tree_contains_heal(self._get_script_effects(card_def, 'owner_turn_start'))
         return False
 
-    def _iter_equipment_targeting_player(self, player_id: int):
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in list(getattr(owner_state, 'equipment', [])):
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                try:
-                    effect_target = int(getattr(eq, 'effect_target', owner_id))
-                except (TypeError, ValueError):
-                    effect_target = owner_id
-                if effect_target == player_id:
-                    yield owner_id, eq
+    _iter_equipment_targeting_player = equipment_placement.iter_equipment_targeting_player
 
     def _decay_poison_after_turn_start(self, player_id: int):
         if not (0 <= player_id < len(self.players)):
@@ -20104,18 +19983,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _garden_has_sunflower_targeting(self, player_id: int) -> bool:
         return bool(self._garden_equipment_flag_targeting(player_id, 'shield_decay_immune'))
 
-    def _refresh_garden_magic_disc_bonuses(self):
-        for target_id, ps in enumerate(self.players):
-            old_bonus = max(0, int(ps.custom_vars.get('garden_magic_disc_armor_applied', 0) or 0))
-            count = len(self._garden_equipment_flag_targeting(target_id, 'armor_per_copy_shield_scaled'))
-            shield = self._custom_status_value(target_id, 'jungle:shield', 'shield')
-            new_bonus = count * (3 if shield > 0 else 1)
-            if old_bonus != new_bonus:
-                ps.armor = max(0, int(ps.armor or 0) - old_bonus) + new_bonus
-            if new_bonus > 0:
-                ps.custom_vars['garden_magic_disc_armor_applied'] = new_bonus
-            else:
-                ps.custom_vars.pop('garden_magic_disc_armor_applied', None)
+    _refresh_garden_magic_disc_bonuses = equipment_placement.refresh_garden_magic_disc_bonuses
 
     def _garden_magic_cutter_after_hit(self, attacker_id: int, target_id: int, damage: int):
         if damage <= 0 or not self._garden_players_are_enemies(attacker_id, target_id):
