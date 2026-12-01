@@ -79,7 +79,7 @@ CANDIDATE_ONLY = (
     'gtn/__init__.py', 'gtn/content/__init__.py', 'gtn/content/mod_i18n.py',
     'gtn/rules/official_statuses.py',
     'gtn/rules/__init__.py', 'gtn/infrastructure/__init__.py', CATALOG,
-    'gtn/rules/attack_hit_scaling.py', 'gtn/rules/battle_log.py',
+    'gtn/rules/attack_damage.py', 'gtn/rules/attack_hit_scaling.py', 'gtn/rules/battle_log.py',
     'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py', 'gtn/rules/damage_types.py', 'gtn/rules/direct_damage.py',
     'gtn/rules/match_opening.py', 'gtn/rules/reality_events.py', 'gtn/rules/turn_start.py',
     'gtn/infrastructure/runtime_budget.py', 'gtn/infrastructure/runtime_errors.py', ENGINE_STATE, *ENGINE_HELPERS,

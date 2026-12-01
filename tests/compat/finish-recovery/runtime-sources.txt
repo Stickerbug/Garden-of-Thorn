@@ -84,6 +84,7 @@ gtn/minigames/minigame_registry.py
 gtn/minigames/minigame_suika_service.py
 gtn/rules/__init__.py
 gtn/rules/atomic_catalog.py
+gtn/rules/attack_damage.py
 gtn/rules/attack_hit_scaling.py
 gtn/rules/battle_log.py
 gtn/rules/card_declarations.py

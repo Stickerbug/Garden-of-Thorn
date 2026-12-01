@@ -67,6 +67,7 @@ from gtn.rules.damage_types import (
     is_status_damage_tag, status_damage_tag,
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
+from gtn.rules.attack_damage import settle_attack_hit
 from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
 from gtn.rules.counter_resolution import (
     iter_unprotected_equipment,
@@ -17730,129 +17731,14 @@ class GameEngine(reality_events.RealityEngineMixin):
                 attacker_id,
                 max(0, before_v2_modifiers - max(0, int(dmg or 0))),
             )
-            # Weakness belongs to the attacker: it reduces physical damage they deal to others.
-            attacker_state = self.players[attacker_id] if 0 <= attacker_id < len(self.players) else None
-            attacker_immune = self._is_status_immune(attacker_id) if attacker_state is not None else False
-            if dmg > 0 and attacker_state is not None and attacker_state.weakness > 0 and not attacker_immune:
-                # 设计 9.22：虚弱改为无论层数固定 -20%。
-                reduction = 0.2
-                dmg = max(1, int(dmg * (1.0 - reduction)))
-            dmg, _hel_crit = self._hel_apply_lucky_crit_to_damage(
-                attacker_id, dmg, source_card, crit_bonus_damage
+            dealt = settle_attack_hit(
+                self, target_id, attacker_id, dmg, source_card, damage_context,
+                immune=immune, precision_dodged=precision_dodged, is_battery=is_battery,
+                crit_bonus_damage=crit_bonus_damage, crit_bonus_multiplier=crit_bonus_multiplier,
             )
-            before_halving = max(0, int(dmg or 0))
-            dmg = self._apply_attack_damage_halving(target_id, dmg, precision_dodged)
-            self._record_achievement_damage_output(attacker_id, max(0, before_halving - dmg))
-            # 护甲的被动增减（树根 +层数、易损 -层数）由状态声明的
-            # ``modifiers.armor`` 提供；免疫时自动读 0。
-            effective_armor = self._effective_armor(target_id)
-            before_armor = max(0, int(dmg or 0))
-            dmg = max(0, dmg - effective_armor)
-            self._record_achievement_damage_output(attacker_id, max(0, before_armor - dmg))
-            # Nazar transforms the physical damage remaining after armor and Fragile.
-            nazar_stacks = 0 if immune else self._nazar_status_value(target_id)
-            if dmg > 0 and nazar_stacks > 0:
-                original_dmg = dmg
-                dmg = max(1, dmg - 9)
-                self._record_achievement_damage_output(attacker_id, original_dmg - dmg)
-                if original_dmg >= 10:
-                    self._set_nazar_status_value(target_id, nazar_stacks - 1)
-            if self._bio_indictment_converts_damage(
-                target_id,
-                dmg,
-                DAMAGE_TYPE_PHYSICAL,
-                DAMAGE_TAG_PHYSICAL,
-                source_card,
-            ):
-                self._record_achievement_damage_output(attacker_id, dmg)
+            if dealt is None:
                 continue
-            if ps.sponge_active and dmg > 0 and not immune:
-                converted = min(10, dmg // 2)
-                ps.poison += converted
-                self._record_achievement_damage_output(attacker_id, dmg)
-                dmg = 0
-            before_shields = max(0, int(dmg or 0))
-            dmg = self._apply_universal_damage_shields(target_id, dmg, attacker_id, '攻击', DAMAGE_TYPE_PHYSICAL)
-            self._record_achievement_damage_output(attacker_id, max(0, before_shields - dmg))
-            if _hel_crit and crit_bonus_multiplier != 1.0:
-                dmg = max(0, int(math.ceil(int(dmg) * crit_bonus_multiplier)))
-            if (
-                dmg > 0
-                and getattr(self, '_prediction_capture_target_id', None) == target_id
-                and int(getattr(self, '_prediction_first_attack_damage', 0) or 0) <= 0
-            ):
-                self._prediction_first_attack_damage = int(dmg)
-            if dmg > 0:
-                if self._consume_absorb_attack_damage(target_id, source_card, dmg, attacker_id):
-                    self._record_achievement_damage_output(attacker_id, dmg)
-                    continue
-                from gtn.rules.declared_card_effects import try_declared_damage_absorb
-                if try_declared_damage_absorb(self, target_id, dmg, "attack"):
-                    self._record_achievement_damage_output(attacker_id, dmg)
-                    continue
-            old_health = ps.health
-            ps.health -= dmg
-            self._apply_shield_clamp_to_health(ps, target_id, old_health)
-            health_lost = max(0, int(old_health or 0) - max(0, int(ps.health or 0)))
-            self._bio_stem_cell_after_health_loss(target_id, health_lost)
-            self._note_achievement_health(target_id)
-            total_dealt += dmg
-            if dmg > 0:
-                self._last_positive_damage_hits[target_id] += 1
-            self._record_damage(
-                target_id, dmg, attacker_id,
-                damage_type=DAMAGE_TYPE_PHYSICAL, damage_tag=DAMAGE_TAG_PHYSICAL,
-            )
-            self.log_msg(f"{self.pn(target_id)}受到{dmg}点伤害（H={ps.health}）")
-            if _hel_crit and dmg > 0:
-                self._hel_rebound_discard_after_crit(attacker_id, source_card)
-            if dmg > 0:
-                self._sewers_grow_toilet_paper_power(target_id)
-                self._garden_magic_cutter_after_hit(attacker_id, target_id, dmg)
-            self._run_v2_after_damage_hooks(damage_context, dmg)
-            # 血债走 ``on_damage_taken`` 状态事件，树根扣装备层走 Root 卡的
-            # ``on_damage_taken`` 装备事件；引擎不再在这里特判。
-            if dmg > 0 and ps.toxic > 0 and not immune:
-                from gtn.rules.status_projection import effective_poison_coating
-                ps.poison += effective_poison_coating(self, target_id)
-            self._game_over_defer_depth += 1
-            try:
-                self._check_yggdrasil(target_id)
-                if dmg > 0 and not is_battery:
-                    for equipment_owner_id, eq in list(self._iter_equipment_targeting_player(target_id)):
-                        if self._card_has_flag(eq.card_instance, 'retaliate_on_attack_hit'):
-                            dealt = self._deal_direct_damage(
-                                attacker_id, 3, '电池电击', target_id,
-                                damage_type=DAMAGE_TYPE_MAGIC,
-                                damage_tag=DAMAGE_TAG_BATTERY,
-                            )
-                            if dealt > 0:
-                                self.log_msg(f"{self.pn(target_id)}的电池效果：对{self.pn(attacker_id)}造成{dealt}电伤")
-                            else:
-                                self.log_msg(f"{self.pn(target_id)}的电池触发，但{self.pn(attacker_id)}未受到电伤")
-                        elif self._card_has_flag(eq.card_instance, 'mana_on_attack_hit'):
-                            owner_state = self.players[equipment_owner_id]
-                            if owner_state.magic_battery_m_this_turn < 3:
-                                owner_state.gain_magic(1)
-                                owner_state.magic_battery_m_this_turn += 1
-                                owner_state.custom_vars['魔法电池本回合回魔'] = owner_state.magic_battery_m_this_turn
-                                self.log_msg(f"{self.pn(equipment_owner_id)}的魔法电池效果：+1M")
-                        elif self._has_card_event(eq.card_def, 'damage_taken') and self._run_card_event(
-                                target_id, eq.card_instance, 'damage_taken', None,
-                                {
-                                    'source_id': attacker_id,
-                                    'target_id': target_id,
-                                    'damage': dmg,
-                                    'damage_amount': dmg,
-                                    'damage_kind': 'attack',
-                                    'damage_type': DAMAGE_TYPE_PHYSICAL,
-                                    'damage_tag': DAMAGE_TAG_PHYSICAL,
-                                    'selected_equipment_instance_id': eq.card_instance.instance_id,
-                                    'selected_equipment_owner_id': equipment_owner_id,
-                                }):
-                            continue
-            finally:
-                self._game_over_defer_depth -= 1
+            total_dealt += dealt
             self._check_game_over()
             if ps.health <= 0 and self._game_over_defer_depth <= 0:
                 break

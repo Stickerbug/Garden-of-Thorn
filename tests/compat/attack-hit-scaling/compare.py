@@ -1,8 +1,8 @@
 """Compare the shared outgoing attack-hit scaling against the fixed rules.
 
-The default A/B runs the actual entrypoints and requires the unchanged T79
-manifest. --source-check is an independent initial wiring proof, without
-importing the engine. Neither command blesses or writes data.
+The default A/B checks the unchanged T79 manifest and the original exact
+parity contract. --current checks this checkout's approved rules, and
+--source-check checks wiring without importing the engine.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def attack_entry(tree: Path, filename: str, class_name: str):
 
 
 def source_check() -> dict:
-    """One-time extraction guard: restore the inlined AST before comparison."""
+    """Verify the frozen scaling kernel and its position in both hit loops."""
     path = NEXT / 'gtn' / 'rules' / 'attack_hit_scaling.py'
     module = ast.parse(path.read_text(encoding='utf-8-sig'), path.name)
     helper, = (n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == SCALING)
@@ -65,8 +65,7 @@ def source_check() -> dict:
     assert helper_digest == FROZEN_SLICE, 'shared formula is not the task-79 slice'
     verified = {}
     for filename, cls in ENTRIES:
-        _, fixed, _ = attack_entry(ORACLE, filename, cls)
-        module, candidate, body = attack_entry(NEXT, filename, cls)
+        module, _, body = attack_entry(NEXT, filename, cls)
         assert any(isinstance(n, ast.ImportFrom) and n.module == 'gtn.rules.attack_hit_scaling'
                    and any(a.name == SCALING and not a.asname for a in n.names) for n in module.body)
         calls = [n for n in ast.walk(module) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
@@ -76,9 +75,11 @@ def source_check() -> dict:
         assignment = body[index]
         assert ast.unparse(assignment) == f'dmg = {SCALING}(self, dmg, attacker_id)'
         assert isinstance(body[index + 1], ast.If) and ast.unparse(body[index + 1].test) == 'plank_blocks_attack'
-        body[index:index + 1] = copy.deepcopy(lifted)
-        assert ast.dump(candidate, include_attributes=False) == ast.dump(fixed, include_attributes=False), filename
-        verified[filename] = {'call_line': assignment.lineno, 'reconstructed_entry_matches_fixed_ast': True}
+        settlement, = (n for n in body if isinstance(n, ast.Assign)
+                       and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
+                       and n.value.func.id == 'settle_attack_hit')
+        assert body.index(settlement) > index + 1
+        verified[filename] = {'call_line': assignment.lineno, 'settlement_line': settlement.lineno}
     return {'frozen_formula_sha256': helper_digest, 'entrypoints': verified}
 
 
@@ -89,13 +90,13 @@ def dependencies():
     return SimpleNamespace(**locals())
 
 
-def guard_packages(tree: Path, dep) -> None:
+def guard_packages(tree: Path, dep, *, frozen: bool) -> None:
     tracked = set(dep.git(tree, 'ls-files', '--', 'mods').splitlines())
     packages = [p for p in (tree / 'mods').iterdir() if p.name.endswith(('.gtnmod', '.json'))]
     if not packages or any(p.is_symlink() or not p.is_file() or p.relative_to(tree).as_posix() not in tracked
                            for p in packages):
         raise RuntimeError('refusing Mod packages outside the pinned tracked inputs: ' + str(tree))
-    if dep.git(tree, 'diff', PIN, '--name-only', '--', 'mods'):
+    if frozen and dep.git(tree, 'diff', PIN, '--name-only', '--', 'mods'):
         raise RuntimeError('refusing Mod packages which differ from the pinned inputs: ' + str(tree))
 
 
@@ -197,8 +198,9 @@ def stage(trace, label: str, edge: str = 'enter') -> list:
     return [e for e in trace.frames[-1]['tape']['events'] if e[:3] == ['damage-order', label, edge]]
 
 
-def case(dep, trace, cls, ids, note, metrics):
+def case(dep, trace, cls, ids, note, metrics, *, shared_settlement: bool):
     team = cls is trace.teams
+    legacy_team_achievement = team and not shared_settlement
     mode, victim = ('2v2', 2) if team else ('1v1', 1)
     name = mode + ' ' + note
     e = trace.arena(cls)
@@ -264,7 +266,7 @@ def case(dep, trace, cls, ids, note, metrics):
             assert [row[3][-1] for row in stage(trace, 'v2-damage')] == [25, 11]
             assert (dealt, target.health, e._nazar_status_value(victim)) == (23, 77, 0)
             assert actor.custom_vars['void_puppeteer_damage_multiplier'] == 1.3
-            assert actor.achievement_total_damage_output == (23 if team else 36)
+            assert actor.achievement_total_damage_output == (23 if legacy_team_achievement else 36)
             metrics[name] = {'v2': [25, 11], 'dealt': dealt, 'hp': target.health,
                              'achievement': actor.achievement_total_damage_output}
         elif note == 'dodge':
@@ -272,8 +274,8 @@ def case(dep, trace, cls, ids, note, metrics):
             dealt = step('first missed', lambda: attack(3, 2))
             assert [row[3][-1] for row in stage(trace, 'v2-damage')] == [4]
             assert (dealt, target.health, target.dodge, actor.damage_multiplier) == (4, 96, 0, 1.0)
-            assert target.achievement_dodge_damage_prevented == (3 if team else 7)
-            assert actor.achievement_total_damage_output == (4 if team else 11)
+            assert target.achievement_dodge_damage_prevented == (3 if legacy_team_achievement else 7)
+            assert actor.achievement_total_damage_output == (4 if legacy_team_achievement else 11)
             metrics[name] = {'dealt': dealt, 'dodge_prevented': target.achievement_dodge_damage_prevented,
                              'achievement': actor.achievement_total_damage_output}
         elif note == 'plank':
@@ -284,7 +286,7 @@ def case(dep, trace, cls, ids, note, metrics):
             assert [row[3] for row in stage(trace, 'equipment', 'exit')] == [7]
             assert [row[3][-1] for row in stage(trace, 'v2-damage')] == [0]
             assert (dealt, target.health, actor.damage_multiplier) == (0, 100, 1.0)
-            assert actor.achievement_total_damage_output == (0 if team else 7)
+            assert actor.achievement_total_damage_output == (0 if legacy_team_achievement else 7)
             metrics[name] = {'dealt': dealt, 'achievement': actor.achievement_total_damage_output}
         elif note == 'reality6':
             e.reality_events.add(6)
@@ -352,6 +354,7 @@ def case(dep, trace, cls, ids, note, metrics):
 def worker(tree: Path, dep) -> None:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(tree))
+    shared_settlement = (tree / 'gtn/rules/attack_damage.py').is_file()
     dep.install_readonly_audit()
     with redirect_stdout(sys.stderr), ExitStack() as stack:
         trace = dep.Trace(stack)
@@ -365,13 +368,13 @@ def worker(tree: Path, dep) -> None:
         metrics = {}
         for cls in (trace.duel, trace.teams):
             for note in ('sand', 'scale', 'dodge', 'plank', 'reality6', 'budget', 'pause', 'death'):
-                case(dep, trace, cls, ids, note, metrics)
-        case(dep, trace, trace.teams, ids, 'blood-shield', metrics)
+                case(dep, trace, cls, ids, note, metrics, shared_settlement=shared_settlement)
+        case(dep, trace, trace.teams, ids, 'blood-shield', metrics, shared_settlement=shared_settlement)
     print(dep.encoded({'bootstrap': trace.bootstrap, 'metrics': metrics, 'steps': trace.frames}))
 
 
-def child(tree: Path, dep) -> dict:
-    guard_packages(tree, dep)
+def child(tree: Path, dep, *, frozen: bool = True) -> dict:
+    guard_packages(tree, dep, frozen=frozen)
     r = subprocess.run((sys.executable, '-s', '-B', str(Path(__file__).resolve()), '--worker', str(tree)),
                        cwd=tree, env=dep.safe_env(), encoding='utf-8', capture_output=True,
                        timeout=4, check=False)
@@ -399,7 +402,8 @@ def assert_same(expected, actual, dep, arms):
 def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     choices = cli.add_mutually_exclusive_group()
-    choices.add_argument('--source-check', action='store_true', help='AST-only extraction witness; no engine imports')
+    choices.add_argument('--source-check', action='store_true', help='verify the scaling kernel and its call sites')
+    choices.add_argument('--current', action='store_true', help='check scenarios against current rules and tracked packs')
     choices.add_argument('--worker', type=Path, help=argparse.SUPPRESS)
     args = cli.parse_args()
     if args.source_check:
@@ -408,6 +412,10 @@ def main() -> None:
     dep = dependencies()
     if args.worker:
         worker(args.worker.resolve(), dep)
+        return
+    if args.current:
+        current = child(NEXT, dep, frozen=False)
+        print(dep.encoded({'cases': len(current['metrics']), 'steps': len(current['steps'])}), flush=True)
         return
     dep.check_oracle(ORACLE)
     fixed = child(ORACLE, dep)

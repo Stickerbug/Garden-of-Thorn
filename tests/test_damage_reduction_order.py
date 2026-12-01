@@ -1,6 +1,7 @@
 from contextlib import ExitStack
 import unittest
 
+from cards import CardInstance
 from compat.prediction.scenario import load_shipped_rules, sand_prediction_trace
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
@@ -111,6 +112,42 @@ class DamageReductionOrderTests(unittest.TestCase):
         self.assertEqual(dealt, 10)
         self.assertEqual(engine.players[1].health, 90)
         self.assertEqual(engine.players[1].dodge, 0)
+
+    def test_attack_output_includes_armor_nazar_and_shield(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_type.__name__):
+                engine = engine_type()
+                target_id = 2 if engine_type is GameEngine2v2 else 1
+                target = engine.players[target_id]
+                target.health = 100
+                target.armor = 3
+                target.custom_statuses['nazar'] = 1
+                target.custom_statuses['jungle:shield'] = 4
+
+                self.assertEqual(engine.deal_attack_damage(target_id, 20, attacker_id=0), 4)
+                self.assertEqual(target.health, 96)
+                self.assertEqual(engine._nazar_status_value(target_id), 0)
+                self.assertEqual(engine.players[0].total_damage_dealt, 4)
+                self.assertEqual(engine.players[0].achievement_total_damage_output, 20)
+
+    def test_dodged_attack_credits_same_scaled_damage_in_both_modes(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(engine=engine_type.__name__):
+                engine = engine_type()
+                target_id = 2 if engine_type is GameEngine2v2 else 1
+                target = engine.players[target_id]
+                target.health = 100
+                target.dodge = 1
+                attacker = engine.players[0]
+                attacker.damage_multiplier = 1.25
+                card = CardInstance('Basic')
+                card.power_value = 2
+
+                self.assertEqual(engine.deal_attack_damage(target_id, 4, attacker_id=0, source_card=card), 0)
+                self.assertEqual(target.health, 100)
+                self.assertEqual(attacker.damage_multiplier, 1.25)
+                self.assertEqual(target.achievement_dodge_damage_prevented, 8)
+                self.assertEqual(attacker.achievement_total_damage_output, 8)
 
     def test_server_sand_prediction_matches_no_counter_settlement(self):
         sand_prediction_trace(self, self.shipped_rules)
