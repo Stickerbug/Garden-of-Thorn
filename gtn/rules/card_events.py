@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -131,3 +132,37 @@ def dispatch_card_event(
     hook_name = _PACKAGE_HOOK_NAMES.get(event_name)
     if hook_name is not None:
         engine._run_card_event_package_hook(hook_name, event_card, source_id, target_id, extra_context)
+
+
+def dispatch_zone_owner_events(
+    engine: GameEngine, player_id: int, zone_events: Iterable[tuple[str, str]],
+) -> None:
+    if not (0 <= player_id < len(engine.players)):
+        return
+    player = engine.players[player_id]
+    for zone_name, event in zone_events:
+        zone = getattr(player, zone_name, [])
+        for card in list(zone):
+            if card in zone and engine._has_card_event(card.card_def, event):
+                engine._run_card_event(player_id, card, event, None,
+                                       {'source_id': player_id, 'target_id': player_id, 'zone': zone_name})
+
+
+def _turn_boundary_processed_count(engine: GameEngine) -> int:
+    processed = getattr(engine, '_turn_boundary_processed_sources', None)
+    return len(processed) if isinstance(processed, set) else 0
+
+
+def drain_turn_boundary_sources(
+    engine: GameEngine, player_id: int, dispatch: Callable[[GameEngine, int], None],
+) -> None:
+    """Let newly eligible events run in the same boundary, within the existing pass limit."""
+    if not getattr(engine, '_turn_boundary_active', False):
+        return
+    for _ in range(64):
+        before = _turn_boundary_processed_count(engine)
+        dispatch(engine, player_id)
+        if engine.game_over or engine.pending_choice is not None or getattr(engine, 'pending_v2_ui', None):
+            return
+        if _turn_boundary_processed_count(engine) <= before:
+            return

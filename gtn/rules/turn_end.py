@@ -4,8 +4,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
+
 if TYPE_CHECKING:
     from game_engine import GameEngine
+
+
+def run_hand_owner_turn_end_events(engine: GameEngine, player_id: int) -> None:
+    dispatch_zone_owner_events(engine, player_id, (('hand', 'hand_owner_turn_end'),))
+
+
+def _run_turn_end_event_pass(engine: GameEngine, player_id: int) -> None:
+    engine._trigger_v2_status_events_for_player(player_id, 'on_turn_end', {'player_id': player_id})
+    engine._run_hand_owner_turn_end_events(player_id)
+    engine._run_owner_turn_end_equipment(player_id)
 
 
 def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
@@ -33,7 +45,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     engine._run_garden_magic_pollen_owner_turn_end(player_id)
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         return False
-    engine._drain_turn_end_event_sources(player_id)
+    drain_turn_boundary_sources(engine, player_id, _run_turn_end_event_pass)
     if engine.game_over or engine.pending_choice is not None or getattr(engine, 'pending_v2_ui', None):
         return False
     engine._apply_equal_suffering_turn_end(player_id)

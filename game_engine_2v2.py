@@ -16,8 +16,8 @@ from gtn.rules.match_opening import (
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     CORAL_SKIP_MESSAGE, TurnStartDrawResult, consume_coral_turn_skip, prepare_turn_start,
-    prepare_turn_start_draw, queue_turn_start_action_inputs, resume_turn_start_draw, run_turn_start_equipment_events,
-    settle_turn_start_draw, settle_turn_start_healing_and_status_hook, settle_turn_start_resources_and_equipment,
+    prepare_turn_start_draw, queue_turn_start_action_inputs, resume_turn_start_draw,
+    settle_turn_start_before_status_damage, settle_turn_start_draw, settle_turn_start_resources_and_equipment,
 )
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
@@ -1378,14 +1378,9 @@ class GameEngine2v2(GameEngine):
         *, foresight_draw_count: Optional[int] = None,
     ) -> bool:
         ps = self.players[player_id]
-        self._turn_start_skipped_player_id = player_id if turn_skip_reason else None
-        try:
-            run_turn_start_equipment_events(self, player_id, enumerate(self.players), 'any_turn_start')
-        finally:
-            self._turn_start_skipped_player_id = None
-        enemies = ((enemy_id, self.players[enemy_id]) for enemy_id in self.get_all_enemies(player_id))
-        run_turn_start_equipment_events(self, player_id, enemies, 'enemy_turn_start')
-        if not settle_turn_start_healing_and_status_hook(self, player_id, early_owner_turn_start_equipment):
+        if not settle_turn_start_before_status_damage(
+            self, player_id, early_owner_turn_start_equipment, turn_actions_skipped=bool(turn_skip_reason),
+        ):
             return False
         if self.round_num > 1 and foresight_draw_count is not None:
             resume_turn_start_draw(self, player_id, foresight_draw_count)

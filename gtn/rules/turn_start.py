@@ -7,6 +7,7 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from cards import DRAW_PER_TURN, ELIXIR_RECOVERY
+from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
 from gtn.rules.damage_types import DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC
 
 if TYPE_CHECKING:
@@ -98,7 +99,15 @@ def prepare_turn_start_draw(
     return early_equipment
 
 
-def run_turn_start_equipment_events(
+def run_zone_owner_turn_start_events(engine: GameEngine, player_id: int) -> None:
+    dispatch_zone_owner_events(engine, player_id, (
+        ('hand', 'hand_owner_turn_start'),
+        ('discard', 'discard_owner_turn_start'),
+        ('deck', 'deck_owner_turn_start'),
+    ))
+
+
+def _dispatch_equipment_events(
     engine: GameEngine, player_id: int, owners: Iterable[tuple[int, PlayerState]], event: str,
 ) -> None:
     for owner_id, owner in owners:
@@ -108,15 +117,63 @@ def run_turn_start_equipment_events(
                                        {'source_id': owner_id, 'target_id': player_id})
 
 
-def settle_turn_start_healing_and_status_hook(
-    engine: GameEngine, player_id: int, early_equipment: set[int],
+def _run_turn_start_equipment_events(
+    engine: GameEngine, player_id: int, *, turn_actions_skipped: bool | None = None,
+) -> None:
+    # The team engine supplies its early skip result to all-seat effects that require an action turn.
+    if turn_actions_skipped is not None:
+        engine._turn_start_skipped_player_id = player_id if turn_actions_skipped else None
+    try:
+        _dispatch_equipment_events(engine, player_id, enumerate(engine.players), 'any_turn_start')
+    finally:
+        if turn_actions_skipped is not None:
+            engine._turn_start_skipped_player_id = None
+
+    if hasattr(engine, 'get_all_enemies'):
+        enemy_ids = engine.get_all_enemies(player_id)
+    else:
+        enemy_ids = (1 - player_id,) if len(engine.players) == 2 else ()
+    enemies = ((enemy_id, engine.players[enemy_id]) for enemy_id in enemy_ids if 0 <= enemy_id < len(engine.players))
+    _dispatch_equipment_events(engine, player_id, enemies, 'enemy_turn_start')
+
+
+def settle_turn_start_before_status_damage(
+    engine: GameEngine, player_id: int, early_equipment: set[int], *, turn_actions_skipped: bool | None = None,
 ) -> bool:
+    _run_turn_start_equipment_events(engine, player_id, turn_actions_skipped=turn_actions_skipped)
     early_equipment.update(engine._run_owner_turn_start_healing_equipment(player_id))
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         engine._defer_turn_start_death_checks = False
         return False
     engine._trigger_v2_status_events_for_player(player_id, 'on_turn_start_before_status_damage', {'player_id': player_id})
     return True
+
+
+def _run_turn_start_event_pass(engine: GameEngine, player_id: int) -> None:
+    engine._trigger_v2_status_events_for_player(player_id, 'on_turn_start', {'player_id': player_id})
+    engine._run_zone_owner_turn_start_events(player_id)
+    engine._run_timed_effects_for_turn(player_id)
+    engine._run_timed_effects_for_turn(player_id, 'after_status_clear')
+    _run_turn_start_equipment_events(engine, player_id)
+    for owner_id, equipment in list(engine._iter_equipment_targeting_player(player_id)):
+        target_id = getattr(equipment, 'effect_target', owner_id)
+        if not isinstance(target_id, int) or not (0 <= target_id < len(engine.players)):
+            target_id = player_id
+        context = {
+            'source_id': owner_id,
+            'target_id': target_id,
+            'current_equipment': equipment,
+            'selected_equipment_instance_id': getattr(equipment.card_instance, 'instance_id', None),
+            'selected_equipment_owner_id': owner_id,
+        }
+        if engine._has_card_event(equipment.card_def, 'target_turn_start'):
+            engine._run_card_event(owner_id, equipment.card_instance, 'target_turn_start', None, context)
+        if engine._has_card_event(equipment.card_def, 'owner_turn_start'):
+            engine._run_card_event(owner_id, equipment.card_instance, 'owner_turn_start', None, context)
+
+
+def drain_turn_start_event_sources(engine: GameEngine, player_id: int) -> None:
+    drain_turn_boundary_sources(engine, player_id, _run_turn_start_event_pass)
 
 
 def queue_turn_start_action_inputs(
@@ -285,7 +342,7 @@ def settle_turn_start_resources_and_equipment(
         if engine._has_card_event(equipment.card_def, 'owner_turn_start'):
             engine._run_card_event(owner_id, equipment.card_instance, 'owner_turn_start', None,
                                    {'source_id': owner_id, 'target_id': target_id})
-    engine._drain_turn_start_event_sources(player_id)
+    drain_turn_start_event_sources(engine, player_id)
     if engine.pending_choice is not None or getattr(engine, 'pending_v2_ui', None):
         return False
     engine._defer_turn_start_death_checks = False
