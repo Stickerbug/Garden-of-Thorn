@@ -3450,16 +3450,23 @@ class GameEngine(reality_events.RealityEngineMixin):
                 for player in self.players:
                     player.custom_vars.setdefault(name, initial)
 
-    def _visible_card_dicts(self, cards, viewer_id: int, owner_id: int, *, choice_list: bool = False):
-        return [
-            {**c.to_dict(), 'owner_id': owner_id} for c in cards
-            if (owner_id == viewer_id and not (choice_list and self._card_is_sublime(c))) or (
-                owner_id != viewer_id
-                and
-                c.def_id != ERROR_CARD_ID
-                and not self._card_is_sublime(c)
-            )
-        ]
+    def _visible_card_dicts(
+        self, cards, viewer_id: int, owner_id: int, *, choice_list: bool = False,
+        serialized: list[dict] | None = None,
+    ) -> list[dict]:
+        """Project a zone, optionally consuming its private rows from the current projection."""
+        own_zone = owner_id == viewer_id
+        hide_sublime = choice_list or not own_zone
+        visible = []
+        for index, card in enumerate(cards):
+            if not own_zone and card.def_id == ERROR_CARD_ID:
+                continue
+            if hide_sublime and self._card_is_sublime(card):
+                continue
+            row = {**card.to_dict()} if serialized is None else serialized[index]
+            row['owner_id'] = owner_id
+            visible.append(row)
+        return visible
 
     def _card_is_sublime(self, card: Optional[CardInstance]) -> bool:
         if card is None:

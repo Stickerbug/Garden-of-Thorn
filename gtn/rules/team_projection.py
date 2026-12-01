@@ -84,14 +84,22 @@ def project_team_state(engine: 'GameEngine2v2', for_player: int) -> dict:
 
     teammate_data = None
     if teammate_id >= 0:
-        teammate_data = engine.players[teammate_id].to_dict(include_private=True)
+        teammate = engine.players[teammate_id]
+        teammate_data = teammate.to_dict(include_private=True)
         project_effective_mask_statuses(engine, teammate_id, teammate_data)
-        engine._redact_error_cards_from_payload(teammate_data)
         for zone in ('hand', 'deck', 'discard', 'exile'):
+            serialized = teammate_data[zone]
+            if isinstance(serialized, list):
+                # Counts include Sublime cards and exclude only Error cards.
+                teammate_data[f'{zone}_count'] = sum(row.get('def_id') != ERROR_CARD_ID for row in serialized)
+            else:
+                # A legacy visible-status declaration can replace an empty zone.
+                serialized = None
             teammate_data[zone] = engine._visible_card_dicts(
-                getattr(engine.players[teammate_id], zone, []),
+                getattr(teammate, zone, []),
                 for_player,
                 teammate_id,
+                serialized=serialized,
             )
         # 2026-10-12：队友抽牌堆只显示内容、不显示顺序（按 def_id 排序下发，
         # 与本人"抽牌堆顺序常驻可见"区分）；标记供前端展示"乱序"提示。
@@ -104,7 +112,9 @@ def project_team_state(engine: 'GameEngine2v2', for_player: int) -> dict:
         teammate_blind = 0
         if not engine._is_status_immune(teammate_id):
             teammate_blind = effective_blind(engine, teammate_id)
-        if teammate_blind > 0:
+        if teammate_id in antennae_targets:
+            teammate_data['revealed_hand'] = teammate_data['hand']
+        elif teammate_blind > 0:
             # 设计 9.22：失明任意层下队友都只能看到问号（连牌型也不可见）。
             teammate_data['hand'] = [
                 {
@@ -112,19 +122,10 @@ def project_team_state(engine: 'GameEngine2v2', for_player: int) -> dict:
                     '__blind_for_teammate': True,
                     '__blind_level': teammate_blind,
                 }
-                for card in engine.players[teammate_id].hand
+                for card in teammate.hand
                 if card.def_id != ERROR_CARD_ID
             ]
             teammate_data['hand_hidden_by_blind'] = True
-        if teammate_id in antennae_targets:
-            revealed_hand = engine._visible_card_dicts(
-                engine.players[teammate_id].hand,
-                for_player,
-                teammate_id,
-            )
-            teammate_data['hand'] = revealed_hand
-            teammate_data['revealed_hand'] = revealed_hand
-            teammate_data.pop('hand_hidden_by_blind', None)
         if engine.pending_choice and engine.pending_choice.get('player_id') == for_player:
             ct = engine.pending_choice.get('choice_type', '')
             target_id = engine.pending_choice.get('target_player_id')

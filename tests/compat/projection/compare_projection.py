@@ -1,26 +1,20 @@
-"""Offline comparison of real recipient projections; no application import or I/O.
+"""Offline comparison of real recipient projections.
 
-The experiment reuses a 2v2 teammate's already serialized cards only within one
-get_public_state invocation. Neither frozen source tree is edited or monkeypatched
-on disk. Synthetic in-memory card definitions do not run mod code.
+Run the shipped projection in each checkout, including its legacy read side
+effects and per-recipient visibility. Synthetic card definitions stay in memory.
 """
 from __future__ import annotations
 
 import argparse
 import ast
 from collections import Counter
-from contextlib import ExitStack
 import hashlib
-import inspect
 import json
 from pathlib import Path
 import pickle
 import random
-from statistics import median
 import subprocess
 import sys
-import textwrap
-from time import perf_counter_ns
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
@@ -46,66 +40,11 @@ def model_bytes(engine):
     return pickle.dumps(engine, protocol=5)
 
 
-def modified_method(function):
-    body = ast.parse(textwrap.dedent(inspect.getsource(function)))
-    assert len(body.body) == 1 and isinstance(body.body[0], ast.FunctionDef)
-    return body.body[0]
-
-
 def compile_function(node, filename, globals_):
     program = ast.fix_missing_locations(ast.Module(body=[node], type_ignores=[]))
     namespace = dict(globals_)
     exec(compile(program, filename, 'exec'), namespace)
     return namespace[node.name]
-
-
-def prototype(base_cls, team_method):
-    # Keep the real visibility predicate; only replace the value calculation
-    # after that predicate. Refuse to run when the expected source shape drifts.
-    visibility = modified_method(base_cls._visible_card_dicts)
-    visibility.name = '_visible_cards_from_this_teammate_payload'
-    assert len(visibility.body) == 1 and isinstance(visibility.body[0], ast.Return)
-    result = visibility.body[0].value
-    assert isinstance(result, ast.ListComp) and len(result.generators) == 1
-    loop = result.generators[0]
-    assert ast.unparse(loop.target) == 'c' and ast.unparse(loop.iter) == 'cards'
-    assert isinstance(result.elt, ast.Dict) and ast.unparse(result.elt.values[0]) == 'c.to_dict()'
-    visibility.args.kwonlyargs.append(ast.arg(arg='serialized'))
-    visibility.args.kw_defaults.append(None)
-    loop.target = ast.parse('offset, c = 0').body[0].targets[0]
-    loop.iter = ast.parse('enumerate(cards)', mode='eval').body
-    result.elt.values[0] = ast.parse('serialized[offset]', mode='eval').body
-    consume = compile_function(visibility, '<projection visibility experiment>',
-                               base_cls._visible_card_dicts.__globals__)
-
-    method = modified_method(team_method)
-    engine = method.args.args[0].arg
-    old = (f"{engine}._visible_card_dicts(getattr({engine}.players[teammate_id], zone, []), "
-           "for_player, teammate_id)")
-    redact = f'{engine}._redact_error_cards_from_payload(teammate_data)'
-    replacements = 0
-    captured = 0
-    for node in ast.walk(method):
-        if isinstance(node, ast.If):
-            for index, statement in enumerate(node.body[:]):
-                if isinstance(statement, ast.Expr) and ast.unparse(statement.value) == redact:
-                    node.body.insert(index, ast.parse(
-                        "serialized_zones = {z: teammate_data[z] for z in ('hand', 'deck', 'discard', 'exile')}",
-                    ).body[0])
-                    captured += 1
-                    break
-        if isinstance(node, ast.Assign) and ast.unparse(node.value) == old:
-            assert len(node.targets) == 1 and ast.unparse(node.targets[0]) == 'teammate_data[zone]'
-            node.value = ast.parse(
-                f'_visible_cards_from_this_teammate_payload({engine}, '
-                f'getattr({engine}.players[teammate_id], zone, []), for_player, teammate_id, '
-                'serialized=serialized_zones[zone])', mode='eval',
-            ).body
-            replacements += 1
-    assert replacements == captured == 1
-    return compile_function(method, '<projection teammate experiment>', {
-        **team_method.__globals__, consume.__name__: consume,
-    })
 
 
 def named_function(path, name):
@@ -233,30 +172,17 @@ def team_fixture(team_cls, cards, stage):
     return game
 
 
-def equal_round(raw, baseline, trial, order):
-    results = []
-    seed_state = random.getstate()
-    try:
-        for method in (baseline, trial):
-            random.setstate(seed_state)
-            game = pickle.loads(raw)
-            series = []
-            for seat in order:
-                payload = method(game, seat)
-                series.append((encoded(payload), digest(model_bytes(game)), random.getstate(), payload))
-            results.append(series)
-    finally:
-        random.setstate(seed_state)
-    assert [x[:3] for x in results[0]] == [x[:3] for x in results[1]]
-    return [row[3] for row in results[0]]
+def ordered_views(raw, order):
+    game = pickle.loads(raw)
+    return [game.get_public_state(seat) for seat in order]
 
 
-def team_comparison(team_cls, cards, trial):
+def team_comparison(team_cls, cards):
     traces = []
     for stage in ('normal', 'blind', 'reveal'):
         raw = model_bytes(team_fixture(team_cls, cards, stage))
-        a, b, c, d, again = equal_round(raw, team_cls.get_public_state, trial, (0, 1, 2, 3, 0))
-        equal_round(raw, team_cls.get_public_state, trial, (3, 2, 1, 0))
+        a, b, c, d, again = ordered_views(raw, (0, 1, 2, 3, 0))
+        reverse = ordered_views(raw, (3, 2, 1, 0))
         assert a == again and b['you']['player_id'] == 1 and d['you']['player_id'] == 3
         assert a['pending_choice']['fixture_private_marker'] == 'choose-seat-0'
         assert c['pending_choice'] == {'player_id': 0, 'choice_type': 'choose_from_enemy_hand', 'private': True}
@@ -276,29 +202,43 @@ def team_comparison(team_cls, cards, trial):
             assert 'hand_hidden_by_blind' not in teammate and teammate['hand'] == teammate['revealed_hand']
             assert [card['def_id'] for card in teammate['deck_ordered']][:2] == ['ProjectionZ', 'ProjectionA']
             assert 'revealed_hand' in a['opponent'] and 'deck_ordered' in a['opponent2']
-        traces.extend([a, b, c, d])
+        traces.extend([a, b, c, d, *reverse])
 
     # A teammate payload owns its copy, even if another seat subsequently sees
     # the same card as their own. Only mutate this synthetic outgoing payload.
     model = pickle.loads(model_bytes(team_fixture(team_cls, cards, 'normal')))
-    first = trial(model, 0)['teammate']['deck'][0]
+    first = model.get_public_state(0)['teammate']['deck'][0]
     iid = first['instance_id']
     first['custom_vars']['fixture']['marker'].append('not-shared')
-    other = next(row for row in trial(model, 1)['you']['deck'] if row['instance_id'] == iid)
-    again = trial(model, 0)['teammate']['deck'][0]
+    other = next(row for row in model.get_public_state(1)['you']['deck'] if row['instance_id'] == iid)
+    again = model.get_public_state(0)['teammate']['deck'][0]
     assert first is not other and first is not again
     assert other['custom_vars']['fixture']['marker'] == again['custom_vars']['fixture']['marker'] == ['deck', iid]
 
-    # Same synthetic legacy fee markers in the 2v2 candidate; even an otherwise
-    # identical repeated read is not idempotent. Preserve caller order, not just the set of views.
+    # A view consumes one legacy fee marker, so consecutive reads can differ.
     fee_game = make_engine(team_cls, cards, scale=True)
     fee = cards.CardInstance('ProjectionFee', 87321, cost_e_override=7)
     fee.custom_vars = {'old_first': 1, 'old_second': 2}
     fee_game.players[1].deck.append(fee)
-    before, after = equal_round(model_bytes(fee_game), team_cls.get_public_state, trial, (0, 1))
+    before, after = ordered_views(model_bytes(fee_game), (0, 1))
     first_fee = next(card for card in before['teammate']['deck'] if card['instance_id'] == 87321)
     second_fee = next(card for card in after['you']['deck'] if card['instance_id'] == 87321)
     assert first_fee['custom_vars'] == {'old_second': 2} and second_fee['custom_vars'] == {}
+    traces.extend((before, after))
+
+    field_mask = cards.CardDef('ProjectionFieldMask', 'Mask', 'Mask', 0, 0, 'thorn', 0, 'common', '', '',
+                               v2_events={'on_effective_status': [{
+                                   'status': 'projection_fixture',
+                                   'sources': [{'player_status': ['deck', 'deck_count']}],
+                                   'visible': {'mode': 'add', 'value': 3},
+                               }]})
+    with patch.dict(cards.CARD_DEFS, {field_mask.id: field_mask}):
+        for definition, expected_count in ((None, 3), (cards.ERROR_CARD_ID, 0), ('ProjectionSecret', 1)):
+            game = team_fixture(team_cls, cards, 'normal')
+            game.players[1].deck = [cards.CardInstance(definition)] if definition else []
+            teammate = game.get_public_state(0)['teammate']
+            assert teammate['deck'] == [] and teammate['deck_count'] == expected_count
+            traces.append(teammate)
     return digest(encoded(traces).encode())
 
 
@@ -371,27 +311,6 @@ def operation_counts(engine, method, cards, runtime):
     return dict(counts)
 
 
-def sample_timings(raw, base, trial):
-    def batch(method, engine):
-        begin = perf_counter_ns()
-        for _ in range(5):
-            for seat in range(4):
-                method(engine, seat)
-        return (perf_counter_ns() - begin) / 5 / 1000  # microseconds per four-seat pass
-
-    data = {'a1': [], 'a2': [], 'b': []}
-    methods = {'a1': base, 'a2': base, 'b': trial}
-    engines = {key: pickle.loads(raw) for key in methods}
-    for key, method in methods.items():
-        batch(method, engines[key])
-    order = list(methods)
-    for index in range(9):
-        for key in order[index % 3:] + order[:index % 3]:
-            data[key].append(batch(methods[key], engines[key]))
-    return {key: {'n': len(rows), 'median_us': round(median(rows)), 'min_us': round(min(rows)),
-                  'max_us': round(max(rows))} for key, rows in data.items()}
-
-
 def worker(tree):
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(tree))
@@ -406,15 +325,8 @@ def worker(tree):
 
     random.seed(SEED)
     register(cards)
-    if (tree / 'gtn/rules/team_projection.py').is_file():
-        from gtn.rules.team_projection import project_team_state
-
-        team_method = project_team_state
-    else:
-        team_method = GameEngine2v2.get_public_state
-    trial = prototype(GameEngine, team_method)
     effects = cost_and_effects(GameEngine, cards)
-    team = team_comparison(GameEngine2v2, cards, trial)
+    team = team_comparison(GameEngine2v2, cards)
     adapter_exists = (tree / 'gtn/transport/log_delivery.py').is_file()
     if adapter_exists:
         from gtn.transport.log_delivery import slice_state_log_for_recipient
@@ -425,20 +337,13 @@ def worker(tree):
 
     duel = make_engine(GameEngine, cards, scale=True)
     scale = make_engine(GameEngine2v2, cards, scale=True)
-    raw = model_bytes(scale)
-    cases = {
-        '1v1_base': operation_counts(duel, GameEngine.get_public_state, cards, runtime),
-        '2v2_base': operation_counts(pickle.loads(raw), GameEngine2v2.get_public_state, cards, runtime),
-        '2v2_trial': operation_counts(pickle.loads(raw), trial, cards, runtime),
+    counts = {
+        '1v1': operation_counts(duel, GameEngine.get_public_state, cards, runtime),
+        '2v2': operation_counts(scale, GameEngine2v2.get_public_state, cards, runtime),
     }
-    assert cases == {'1v1_base': {'fee_lookup': 308, 'serialize': 156},
-                     '2v2_base': {'fee_lookup': 1232, 'serialize': 856},
-                     '2v2_trial': {'fee_lookup': 1232, 'serialize': 624}}, cases
-    equal_round(raw, GameEngine2v2.get_public_state, trial, range(4))
-    print(json.dumps({'contract': {'effects': effects, 'team_sha256': team, 'counts': cases,
+    print(json.dumps({'contract': {'effects': effects, 'team_sha256': team,
                                    'cursor_sha256': digest(encoded(cursors).encode()), 'log_entries': log_entries},
-                      's4_log_adapter_matches': adapter_exists,
-                      'timing': sample_timings(raw, GameEngine2v2.get_public_state, trial)}, ensure_ascii=False))
+                      'counts': counts, 's4_log_adapter_matches': adapter_exists}, ensure_ascii=False))
 
 
 def main():
@@ -460,8 +365,15 @@ def main():
         results.append(result)
         print(tree.name, json.dumps(result, ensure_ascii=False, sort_keys=True))
     check_oracle(oracle)
-    assert results[0]['contract'] == results[1]['contract']
-    print('PASS: frozen oracle and GTN-next; recipient payloads, authoritative snapshots and cursor trace')
+    oracle_result, candidate = results
+    assert oracle_result['contract'] == candidate['contract']
+    assert oracle_result['counts'] == {
+        '1v1': {'fee_lookup': 308, 'serialize': 156},
+        '2v2': {'fee_lookup': 1232, 'serialize': 856},
+    }
+    assert candidate['counts']['1v1'] == oracle_result['counts']['1v1']
+    assert candidate['counts']['2v2'] == {'fee_lookup': 1232, 'serialize': 624}
+    print('PASS: recipient payloads, authoritative read side effects and log cursor match the frozen oracle')
 
 
 if __name__ == '__main__':
