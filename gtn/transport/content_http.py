@@ -14,6 +14,48 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
+from mod_loader import Mod, ModCard, ModEvent, ModInfo, ModVariable, V2Manifest, V2Mod, V2Resource
+
+
+_MOD_SERIALIZERS = tuple(
+    (model, model.to_dict)
+    for model in (Mod, ModCard, ModEvent, ModInfo, ModVariable, V2Manifest, V2Mod, V2Resource)
+)
+_V2_RESOURCE_COUNTS = V2Mod.resource_counts
+
+
+def _uses_standard_models(items: object, model: type) -> bool:
+    return type(items) is list and all(type(item) is model and 'to_dict' not in vars(item) for item in items)
+
+
+def _uses_standard_mod_serializers(mods: object) -> bool:
+    """Only read live IDs when the built-in serializers produce the first pass."""
+    if type(mods) is not list or any(vars(model).get('to_dict') is not original for model, original in _MOD_SERIALIZERS):
+        return False
+    for mod in mods:
+        if type(mod) not in (Mod, V2Mod) or 'to_dict' in vars(mod):
+            return False
+        if mod.info is not None and (type(mod.info) is not ModInfo or 'to_dict' in vars(mod.info)):
+            return False
+        if not _uses_standard_models(mod.cards, ModCard) or not _uses_standard_models(mod.events, ModEvent):
+            return False
+        if any(type(card.id) is not str or type(card.flags) is not set for card in mod.cards):
+            return False
+        if type(mod) is Mod:
+            if not _uses_standard_models(mod.variables, ModVariable):
+                return False
+        else:
+            manifest = mod.manifest
+            if manifest is not None and (type(manifest) is not V2Manifest or 'to_dict' in vars(manifest)):
+                return False
+            if vars(V2Mod).get('resource_counts') is not _V2_RESOURCE_COUNTS or 'resource_counts' in vars(mod):
+                return False
+            if type(mod.registries) is not dict or any(
+                not _uses_standard_models(resources, V2Resource) for resources in mod.registries.values()
+            ):
+                return False
+    return True
+
 
 @dataclass(frozen=True)
 class ContentHttpPorts:
@@ -275,11 +317,14 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             if row.get('content_type') == 'mod':
                 runtime_mod_rows.setdefault(str(row.get('content_id')), []).append(row)
         shared_payloads = {}
+        # The built-in card serializer uses card.id unchanged. Pack only the first shared row.
+        use_card_models = _uses_standard_mod_serializers(mods)
         for mod in mods:
-            for card in mod.to_dict(include_validation=False).get('cards', []) or []:
-                card_id = str(card.get('legacy_id') or card.get('id') or '')
+            shared_cards = mod.cards if use_card_models else mod.to_dict(include_validation=False).get('cards', []) or []
+            for card in shared_cards:
+                card_id = card.id if use_card_models else str(card.get('legacy_id') or card.get('id') or '')
                 if card_id in ports.ALL_MOD_SHARED_CARD_IDS() and card_id not in shared_payloads:
-                    shared_payloads[card_id] = copy.deepcopy(card)
+                    shared_payloads[card_id] = copy.deepcopy(card.to_dict() if use_card_models else card)
         result = []
         for mod in mods:
             d = mod.to_dict(include_validation=True)
