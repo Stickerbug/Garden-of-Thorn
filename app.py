@@ -120,7 +120,7 @@ from gtn.application.maintenance_notice import build_maintenance_notice_payload
 from gtn.application.replay_capture import (
     ReplayCapture, ReplayLimits, ReplayProjection, replay_json_safe as _replay_json_safe,
 )
-from gtn.application.draft_projection import draft_progress_payload
+from gtn.application.draft_projection import PregameProjection, PregameProjectionPorts, draft_progress_payload
 from gtn.application.spectator_projection import (
     SpectatorFramePorts, build_spectator_frame, project_spectator_state,
 )
@@ -8483,85 +8483,32 @@ def _reality_banner_payload(room):
     }
 
 
-def send_draft_state(room, pidx):
-    sid = room.player_sids[pidx]
-    if not room_player_session_is_current(room, sid):
-        return
-    engine = room.engine
-    your_status = engine.get_player_status(pidx)
-    options = engine.draft_options[pidx]
-    picks = engine.draft_picks[pidx]
-    rerolls = engine.draft_rerolls[pidx]
-    progress = draft_progress_payload(engine, pidx, room.mode, DECK_SIZE)
-    # 2v2：给队友看彼此已选的牌（不含对手），方便协同构筑。
-    teammate_pidx = None
-    if room.mode == '2v2' and hasattr(engine, 'teams'):
-        for pair in (engine.teams or []):
-            if pidx in pair:
-                teammate_pidx = next((i for i in pair if i != pidx), None)
-                break
-    teammate_picks = (
-        list(engine.draft_picks[teammate_pidx] or [])
-        if teammate_pidx is not None and teammate_pidx < len(engine.draft_picks)
-        else []
-    )
-    payload = {
-        'options': [c.to_dict() for c in options],
-        'picks': picks,
-        'setup_preview_cards': engine.preview_setup_cards(pidx) if hasattr(engine, 'preview_setup_cards') else [],
-        'rerolls': rerolls,
-        'teammate_pidx': teammate_pidx,
-        'teammate_picks': teammate_picks,
-        **progress,
-        'mode': room.mode,
-        'player_names': engine.player_names,
-        'room_id': room.room_id,
-        'match_key': room_match_key(room),
-        'your_id': pidx,
-        'your_status': your_status,
-        'enemy_ids': engine.get_all_enemies(pidx) if room.mode == '2v2' and hasattr(engine, 'get_all_enemies') else ([1 - pidx] if pidx in (0, 1) else []),
-        **build_player_skin_payload(room),
-        'selected_opening_events': _selected_opening_event_names(engine),
-        'room_chat_history': room_chat_history_for_sid(room, sid),
-        **_pregame_timer_payload(room, pidx, your_status),
-        **_reality_banner_payload(room),
-    }
-    payload.update(_watched_pregame_timer_payload(room, pidx))
-    payload.update(instance_payload())
-    payload.update(room_mod_payload(room))
-    payload.update(_room_disconnect_state_payload(room, sid))
-    socketio.emit('draft_state', payload, room=sid)
-
-
-def send_pregame_status_update(room, targets=None):
-    """Update draft/setup progress without rebuilding another player's UI."""
-    engine = room.engine
-    if targets is None:
-        targets = range(len(room.player_sids))
-    for pidx in targets:
-        if pidx < 0 or pidx >= len(room.player_sids):
-            continue
-        sid = room.player_sids[pidx]
-        if not room_player_session_is_current(room, sid):
-            continue
-        progress = draft_progress_payload(engine, pidx, room.mode, DECK_SIZE)
-        your_status = engine.get_player_status(pidx)
-        payload = {
-            **progress,
-            'mode': room.mode,
-            'player_names': engine.player_names,
-            'room_id': room.room_id,
-            'match_key': room_match_key(room),
-            'your_id': pidx,
-            'your_status': your_status,
-            'selected_opening_events': _selected_opening_event_names(engine),
-            'room_chat_history': room_chat_history_for_sid(room, sid),
-            **_pregame_timer_payload(room, pidx, your_status),
-        }
-        payload.update(_watched_pregame_timer_payload(room, pidx))
-        payload.update(instance_payload())
-        payload.update(_room_disconnect_state_payload(room, sid))
-        socketio.emit('pregame_status_update', payload, room=sid)
+_pregame_projection = PregameProjection(PregameProjectionPorts(
+    is_current_session=lambda room, sid: room_player_session_is_current(room, sid),
+    players=lambda: players,
+    deck_size=lambda: DECK_SIZE,
+    draft_progress=lambda *args: draft_progress_payload(*args),
+    match_key=lambda room: room_match_key(room),
+    opening_events=lambda: GameEngine.OPENING_EVENTS,
+    event_text=lambda *args: event_text(*args),
+    opening_event_by_id=lambda *args: _opening_event_by_id(*args),
+    card_instance=lambda **kwargs: CardInstance(**kwargs),
+    player_skin_payload=lambda room: build_player_skin_payload(room),
+    selected_opening_events=lambda engine: _selected_opening_event_names(engine),
+    room_chat_history=lambda *args: room_chat_history_for_sid(*args),
+    timer_payload=lambda *args: _pregame_timer_payload(*args),
+    reality_banner_payload=lambda room: _reality_banner_payload(room),
+    watched_timer_payload=lambda *args: _watched_pregame_timer_payload(*args),
+    instance_payload=lambda: instance_payload(),
+    room_mod_payload=lambda room: room_mod_payload(room),
+    disconnect_payload=lambda *args: _room_disconnect_state_payload(*args),
+    emit=lambda *args, **kwargs: socketio.emit(*args, **kwargs),
+))
+send_draft_state = _pregame_projection.send_draft_state
+send_pregame_status_update = _pregame_projection.send_pregame_status_update
+send_event_state = _pregame_projection.send_event_state
+send_event_reveal_state = _pregame_projection.send_event_reveal_state
+send_event_sub_choice_state = _pregame_projection.send_event_sub_choice_state
 
 
 def _start_socket_background_task(fn, *args, **kwargs):
@@ -8590,52 +8537,6 @@ def schedule_start_game(room):
     _start_socket_background_task(start_game, room)
 
 
-def send_event_state(room, pidx):
-    sid = room.player_sids[pidx]
-    if not room_player_session_is_current(room, sid):
-        return
-    engine = room.engine
-    events = []
-    for event in engine.opening_event_options[pidx]:
-        payload = dict(event) if isinstance(event, dict) else event
-        event_id = payload.get('id') if isinstance(payload, dict) else None
-        if isinstance(payload, dict) and str(event_id).isdigit() and int(event_id) in GameEngine.OPENING_EVENTS:
-            payload = event_text(int(event_id), payload)
-        events.append(payload)
-    others_selected = {}
-    if room.mode == '2v2':
-        for i in range(4):
-            if i != pidx:
-                others_selected[i] = engine.opening_event_picks[i] is not None
-    else:
-        opp_idx = 1 - pidx
-        others_selected[opp_idx] = engine.opening_event_picks[opp_idx] is not None
-    payload = {
-        'events': events,
-        'others_selected': others_selected,
-        'my_pick': engine.opening_event_picks[pidx],
-        'magic_options': engine.opening_event_magic_options[pidx],
-        'rerolls': engine.draft_rerolls[pidx],
-        'draft_picks': engine.draft_picks[pidx],
-        'mode': room.mode,
-        'player_names': engine.player_names,
-        'room_id': room.room_id,
-        'match_key': room_match_key(room),
-        'your_id': pidx,
-        'enemy_ids': engine.get_all_enemies(pidx) if room.mode == '2v2' and hasattr(engine, 'get_all_enemies') else ([1 - pidx] if pidx in (0, 1) else []),
-        **build_player_skin_payload(room),
-        'selected_opening_events': _selected_opening_event_names(engine),
-        'room_chat_history': room_chat_history_for_sid(room, sid),
-        **_pregame_timer_payload(room, pidx, 'event_select'),
-        **_reality_banner_payload(room),
-    }
-    payload.update(_watched_pregame_timer_payload(room, pidx))
-    payload.update(instance_payload())
-    payload.update(room_mod_payload(room))
-    payload.update(_room_disconnect_state_payload(room, sid))
-    socketio.emit('event_select', payload, room=sid)
-
-
 def _opening_event_by_id(engine, event_id):
     if event_id is None:
         return None
@@ -8649,39 +8550,6 @@ def _opening_event_by_id(engine, event_id):
                 return payload
     base = getattr(engine, 'OPENING_EVENTS', {}).get(int(event_id)) if str(event_id).isdigit() else None
     return event_text(int(event_id), dict(base)) if base else None
-
-
-def send_event_reveal_state(room, pidx):
-    sid = room.player_sids[pidx]
-    if sid not in players:
-        return
-    engine = room.engine
-    picks = []
-    for idx, picked_id in enumerate(engine.opening_event_picks):
-        ev = _opening_event_by_id(engine, picked_id)
-        picks.append({
-            'player_id': idx,
-            'player_name': engine.player_names[idx] if idx < len(engine.player_names) else f'P{idx + 1}',
-            'event': ev,
-            'ready': bool(getattr(engine, 'player_draft_started', [False] * len(engine.opening_event_picks))[idx]),
-        })
-    payload = {
-        'picks': picks,
-        'my_pick': engine.opening_event_picks[pidx],
-        'my_ready': bool(getattr(engine, 'player_draft_started', [False] * len(engine.opening_event_picks))[pidx]),
-        'mode': room.mode,
-        'player_names': engine.player_names,
-        'room_id': room.room_id,
-        'match_key': room_match_key(room),
-        'your_id': pidx,
-        'enemy_ids': engine.get_all_enemies(pidx) if room.mode == '2v2' and hasattr(engine, 'get_all_enemies') else ([1 - pidx] if pidx in (0, 1) else []),
-        'room_chat_history': room_chat_history_for_sid(room, sid),
-    }
-    payload.update(_watched_pregame_timer_payload(room, pidx))
-    payload.update(instance_payload())
-    payload.update(room_mod_payload(room))
-    payload.update(_room_disconnect_state_payload(room, sid))
-    socketio.emit('event_reveal', payload, room=sid)
 
 
 ROOM_STATE_BROADCAST_DELAY_SECONDS = _env_float('GTN_ROOM_STATE_BROADCAST_DELAY_SECONDS', 0.06)
@@ -9081,46 +8949,6 @@ def start_event_select(room):
     room.pregame_deadlines = {}
     for pi in range(len(room.player_sids)):
         send_event_state(room, pi)
-
-
-def send_event_sub_choice_state(room, pidx):
-    """Send sub-choice state for opening events after draft."""
-    sid = room.player_sids[pidx]
-    if not room_player_session_is_current(room, sid):
-        return
-    engine = room.engine
-    event_id = engine.opening_event_picks[pidx]
-    needs_sub = engine.needs_sub_choice(pidx)
-    # Find the slot index of the selected event to get its magic_options
-    selected_slot = None
-    magic_options_for_event = []
-    if event_id is not None:
-        for j, ev in enumerate(engine.opening_event_options[pidx]):
-            if ev and str(ev.get('id')) == str(event_id):
-                selected_slot = j
-                break
-        if selected_slot is not None:
-            magic_options_for_event = engine.opening_event_magic_options[pidx][selected_slot]
-    payload = {
-        'event_id': event_id,
-        'needs_sub_choice': needs_sub,
-        'draft_picks': engine.draft_picks[pidx],
-        'fated_draw_pool': [CardInstance(def_id=def_id).to_dict() for def_id in engine.fated_draw_pool_defs()] if str(event_id) == '5' else [],
-        'magic_options': magic_options_for_event,
-        'mode': room.mode,
-        'player_names': engine.player_names,
-        'room_id': room.room_id,
-        'match_key': room_match_key(room),
-        'your_id': pidx,
-        'selected_opening_events': _selected_opening_event_names(engine),
-        'room_chat_history': room_chat_history_for_sid(room, sid),
-        **_pregame_timer_payload(room, pidx, 'sub_choice'),
-    }
-    payload.update(_watched_pregame_timer_payload(room, pidx))
-    payload.update(instance_payload())
-    payload.update(room_mod_payload(room))
-    payload.update(_room_disconnect_state_payload(room, sid))
-    socketio.emit('event_sub_choice', payload, room=sid)
 
 
 def send_pregame_state(room, pidx, allow_sub_choice=False):
