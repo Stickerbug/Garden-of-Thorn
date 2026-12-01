@@ -29,7 +29,7 @@ def _uses_standard_models(items: object, model: type) -> bool:
 
 
 def _uses_standard_mod_serializers(mods: object) -> bool:
-    """Only read live IDs when the built-in serializers produce the first pass."""
+    """Keep catalog shortcuts behind the built-in model serializers."""
     if type(mods) is not list or any(vars(model).get('to_dict') is not original for model, original in _MOD_SERIALIZERS):
         return False
     for mod in mods:
@@ -55,6 +55,28 @@ def _uses_standard_mod_serializers(mods: object) -> bool:
             ):
                 return False
     return True
+
+
+def _standard_mod_summary(mod: Mod) -> dict[str, Any]:
+    """Project metadata from a built-in mod without exporting omitted content."""
+    if type(mod) is V2Mod:
+        payload = {
+            'format_version': 2,
+            'manifest': mod.manifest.to_dict() if mod.manifest else {},
+            'content_hash': mod.content_hash,
+            'resource_counts': mod.resource_counts(),
+        }
+    else:
+        payload = {'format_version': mod.format_version}
+    payload.update({
+        'info': mod.info.to_dict() if mod.info else {},
+        # The route still uses these rows to account for shared cards and card types.
+        'cards': [card.to_dict() for card in mod.cards],
+        'errors': list(mod.errors),
+        'warnings': list(mod.warnings),
+        'validation_hash': mod.validation_hash,
+    })
+    return payload
 
 
 @dataclass(frozen=True)
@@ -323,6 +345,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
         shared_payloads = {}
         # The built-in card serializer uses card.id unchanged. Pack only the first shared row.
         use_card_models = _uses_standard_mod_serializers(mods)
+        use_summary_projection = summary_only and use_card_models
         for mod in mods:
             shared_cards = mod.cards if use_card_models else mod.to_dict(include_validation=False).get('cards', []) or []
             for card in shared_cards:
@@ -331,7 +354,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
                     shared_payloads[card_id] = copy.deepcopy(card.to_dict() if use_card_models else card)
         result = []
         for mod in mods:
-            d = mod.to_dict(include_validation=True)
+            d = _standard_mod_summary(mod) if use_summary_projection else mod.to_dict(include_validation=True)
             d['filename'] = mod.filename
             d['is_vanilla'] = mod.filename == ports.VANILLA_MOD_FILENAME()
             d['category'] = ports.mod_category(mod)
