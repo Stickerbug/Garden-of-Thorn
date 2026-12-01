@@ -565,7 +565,7 @@ NEW_SOURCE = frozenset({
     'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py',
     'gtn/rules/pile_placement.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/turn_start.py',
     'gtn/rust_rules/Cargo.toml', 'gtn/rust_rules/Cargo.lock', 'gtn/rust_rules/src/lib.rs',
-    'gtn/rust_rules/src/python_payload.rs',
+    'gtn/rust_rules/build.rs', 'gtn/rust_rules/src/python_payload.rs',
     'gtn/rules/direct_damage.py', 'gtn/rules/effect_targets.py', 'gtn/rules/equipment_placement.py',
     'gtn/rules/equipment_triggers.py',
     'gtn/rules/match_opening.py', 'gtn/rules/stat_events.py', 'gtn/rules/turn_end.py',
@@ -577,7 +577,7 @@ NEW_SOURCE = frozenset({
     'gtn/storage/__init__.py', 'gtn/storage/keybindings.py', 'gtn/storage/synthetic_sqlite_pack.py',
     'gtn/transport/__init__.py', 'gtn/transport/community_http.py', 'gtn/transport/http_timing.py',
     'gtn/transport/latency_pong.py', 'gtn/transport/log_delivery.py', 'gtn/transport/minigame_http.py',
-    'gtn/transport/socket_packet.py',
+    'gtn/transport/minigame_presence_socket.py', 'gtn/transport/socket_packet.py',
     'web/.gitignore', 'web/package.json', 'web/pnpm-lock.yaml', 'web/src/maintenance-banner.ts',
     'web/static-artifact.cjs', 'web/tsconfig.json',
 })

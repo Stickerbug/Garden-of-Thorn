@@ -1,13 +1,20 @@
 //! Inspect and copy exact Python containers while holding the GIL.
 
-use pyo3::prelude::*;
+use pyo3::{ffi, prelude::*};
 use pyo3::types::{
-    PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyInt, PyList, PySequenceMethods, PyString,
+    PyBool, PyDict, PyFloat, PyInt, PyList, PySequenceMethods, PyString,
 };
+use std::ptr::{addr_of_mut, null_mut};
 
 #[pyfunction]
 pub(crate) fn packet_has_binary(data: &Bound<'_, PyAny>) -> Option<bool> {
-    scan(data, 32)
+    if cfg!(Py_GIL_DISABLED) {
+        // A free-threaded interpreter can run with the GIL explicitly disabled.
+        return None;
+    }
+    // The GIL and the live root keep each borrowed list or dict item valid.
+    // Exact-type checks and C-API iteration below never run Python callbacks.
+    unsafe { scan(data.as_ptr(), 32) }
 }
 
 #[pyfunction]
@@ -69,27 +76,38 @@ fn copy_json_tree<'py>(
     Ok(scalar.then(|| data.clone()))
 }
 
-fn scan(data: &Bound<'_, PyAny>, remaining_depth: usize) -> Option<bool> {
+// Call with a live object while holding the GIL. No child escapes the scan.
+unsafe fn scan(data: *mut ffi::PyObject, remaining_depth: usize) -> Option<bool> {
     let child_depth = remaining_depth.checked_sub(1)?;
+    let kind = unsafe { ffi::Py_TYPE(data) };
+    if kind == addr_of_mut!(ffi::PyLong_Type)
+        || kind == addr_of_mut!(ffi::PyUnicode_Type)
+        || kind == addr_of_mut!(ffi::PyBool_Type)
+        || data == unsafe { ffi::Py_None() }
+        || kind == addr_of_mut!(ffi::PyFloat_Type)
+    {
+        return Some(false);
+    }
+    if kind == addr_of_mut!(ffi::PyBytes_Type) || kind == addr_of_mut!(ffi::PyByteArray_Type) {
+        return Some(true);
+    }
     // A custom value after an attachment still needs the host's traversal.
     let mut binary = false;
-    if let Ok(list) = data.downcast_exact::<PyList>() {
-        for value in list.iter() {
-            binary |= scan(&value, child_depth)?;
+    if kind == addr_of_mut!(ffi::PyList_Type) {
+        let length = unsafe { ffi::PyList_Size(data) };
+        for index in 0..length {
+            // The exact list cannot change, so each index returns a live item.
+            let child = unsafe { ffi::PyList_GetItem(data, index) };
+            binary |= unsafe { scan(child, child_depth) }?;
         }
-    } else if let Ok(dict) = data.downcast_exact::<PyDict>() {
-        for (_, value) in dict.iter() {
-            binary |= scan(&value, child_depth)?;
+    } else if kind == addr_of_mut!(ffi::PyDict_Type) {
+        let mut position = 0;
+        let mut child = null_mut();
+        while unsafe { ffi::PyDict_Next(data, &mut position, null_mut(), &mut child) } != 0 {
+            binary |= unsafe { scan(child, child_depth) }?;
         }
-    } else if data.is_exact_instance_of::<PyBytes>() || data.is_exact_instance_of::<PyByteArray>() {
-        return Some(true);
-    } else if !(data.is_none()
-        || data.is_exact_instance_of::<PyInt>()
-        || data.is_exact_instance_of::<PyString>()
-        || data.is_exact_instance_of::<PyBool>()
-        || data.is_exact_instance_of::<PyFloat>())
-    {
-        // Container subclasses and other custom types keep the host's dispatch.
+    } else {
+        // Container subclasses and other custom values use the host's dispatch.
         return None;
     }
     Some(binary)

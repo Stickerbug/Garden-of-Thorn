@@ -335,7 +335,7 @@ mod python {
         }
     }
 
-    #[pymodule]
+    #[pymodule(gil_used = true)]
     fn _gtn_rules(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.add("ABI_VERSION", 6)?;
         module.add_function(wrap_pyfunction!(reorder_deck_indices, module)?)?;

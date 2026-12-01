@@ -10,7 +10,10 @@ name = "_gtn_rules"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-python = ["dep:pyo3"]
+python = ["dep:pyo3", "dep:pyo3-build-config"]
 
 [dependencies]
 pyo3 = { version = "0.23.5", optional = true, features = ["abi3-py312", "extension-module"] }
+
+[build-dependencies]
+pyo3-build-config = { version = "0.23.5", optional = true, features = ["resolve-config"] }
