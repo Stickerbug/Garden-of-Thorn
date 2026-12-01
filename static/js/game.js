@@ -12683,6 +12683,7 @@ async function ensureGalleryDataLoaded({ force = false } = {}) {
 async function fetchOpeningEvents(options = {}) {
     const useCache = options.useCache !== false;
     const background = !!options.background;
+    const prewarmQuery = options.prewarmQuery === true;
     const cached = useCache ? readDataCache('opening_events') : null;
     if (cached) {
         openingEvents = cached.events || [];
@@ -12690,17 +12691,18 @@ async function fetchOpeningEvents(options = {}) {
         setCustomRegistries(cached.custom_tags || [], cached.custom_statuses || []);
         markActiveDataCacheKey('opening_events');
         if (background) {
-            refreshOpeningEventsFromServer({ silent: true });
+            refreshOpeningEventsFromServer({ silent: true, prewarmQuery });
             return;
         }
     }
-    await refreshOpeningEventsFromServer({ silent: !!cached });
+    await refreshOpeningEventsFromServer({ silent: !!cached, prewarmQuery });
 }
 
-async function refreshOpeningEventsFromServer({ silent = false } = {}) {
+async function refreshOpeningEventsFromServer({ silent = false, prewarmQuery = false } = {}) {
     try {
         if (!silent) bootLoader.step(UI.init_opening_events, 78);
-        const data = await fetchPublicDataJson(`/api/opening-events?${buildModQueryString()}`);
+        const query = buildModQueryStringForDisabledMods(getEffectiveDisabledModsForData(), prewarmQuery);
+        const data = await fetchPublicDataJson(`/api/opening-events?${query}`);
         openingEvents = data.events || [];
         openingEventMagicPool = data.magic_pool || [];
         setCustomRegistries(data.custom_tags || [], data.custom_statuses || []);
@@ -41511,12 +41513,20 @@ async function syncModSelectionBeforeInviteAccept() {
 }
 
 function buildModQueryString() {
+    return buildModQueryStringForDisabledMods(getEffectiveDisabledModsForData());
+}
+
+function buildModQueryStringForDisabledMods(disabledMods, prewarmQuery = false) {
     const params = new URLSearchParams();
-    params.set('disabled_mods', getEffectiveDisabledModsForData().join(','));
+    params.set('disabled_mods', disabledMods.join(','));
     const matchMode = getSettingsModMatchMode();
     params.set('match_mode', matchMode);
     params.set('mode', engineModeForMatchMode(matchMode));
     const community = getEffectiveCommunityModSelectionForData();
+    if (prewarmQuery && community.mod_source === 'official') {
+        // Use the server's prewarmed ordering for the startup opening-event request.
+        params.set('disabled_mods', disabledMods.slice().sort().join(','));
+    }
     params.set('mod_source', community.mod_source);
     if (community.mod_source === 'community') {
         params.set('community_mods', JSON.stringify(community.community_mods));
@@ -42923,7 +42933,7 @@ async function init() {
     debugLog('[INIT] theme/language applied');
     await loadSettingsMods();
     await fetchCardDefs({ useCache: true, background: true });
-    await fetchOpeningEvents({ useCache: true, background: true });
+    await fetchOpeningEvents({ useCache: true, background: true, prewarmQuery: true });
     await refreshAuthMe();
     try {
         const pageUrl = new URL(window.location.href);
