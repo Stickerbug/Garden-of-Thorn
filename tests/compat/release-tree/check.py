@@ -219,7 +219,7 @@ RETIRED_DIAGNOSTICS = frozenset({
     'tmp_repro_pill_bandage.py', 'tmp_sim_entangle.py', 'tmp_sim_missile.py', 'tmp_sim_missile2.py',
 })
 MODE_SLICES = frozenset({
-    'gtn/application/rematch.py', 'gtn/rules/team_projection.py',
+    'gtn/application/rematch.py', 'gtn/rules/player_projection.py',
     'gtn/application/match_launch.py', 'gtn/application/seat_refill.py',
 })
 COSMETIC_LEAVES = {
@@ -3005,7 +3005,7 @@ def worker(tree: Path, enabled: bool) -> None:
                      'gtn.rules.draft_options',
                      'gtn.rules.card_declarations', 'gtn.rules.declared_card_effects',
                      'gtn.rules.pending_card_effects', 'gtn.rules.runtime_inputs', 'gtn.rules.status_projection',
-                     'gtn.rules.team_projection', 'gtn.rules.turn_end', 'gtn.rules.turn_start',
+                     'gtn.rules.player_projection', 'gtn.rules.turn_end', 'gtn.rules.turn_start',
                      'gtn.storage.keybindings', *MATCH_LEAVES.values(),
                      *COSMETIC_LEAVES.values(), 'gtn.transport.cosmetics_http',
                      *LEISURE_LEAVES.values(), *FEEDBACK_LEAVES.values(),

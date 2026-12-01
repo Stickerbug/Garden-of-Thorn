@@ -8,7 +8,7 @@ from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pendi
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.game_engine_state import InitialDeckSnapshot
-from gtn.rules.team_projection import project_team_state, public_ally_request
+from gtn.rules.player_projection import project_team_state, public_ally_request
 from gtn.rules.match_opening import (
     begin_match_setup, deal_opening_hands, enter_mulligan_or_start, initialize_match_players,
     roll_opening_pressure_player, start_opening_turn,

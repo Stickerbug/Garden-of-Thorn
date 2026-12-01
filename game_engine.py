@@ -95,6 +95,7 @@ from gtn.rules.equipment_placement import (
     TRANSFORMED_EQUIPMENT_CARD_ID, initialize_equipment_durability, place_equipment, register_equipment,
 )
 from gtn.rules.equipment_triggers import activate_equipment_trigger
+from gtn.rules.player_projection import project_duel_state, public_pending_choice, visible_card_dicts
 from gtn.rules import stat_events
 from gtn.rules.turn_end import run_hand_owner_turn_end_events, settle_turn_end
 from gtn.rules.turn_start import (
@@ -3450,23 +3451,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 for player in self.players:
                     player.custom_vars.setdefault(name, initial)
 
-    def _visible_card_dicts(
-        self, cards, viewer_id: int, owner_id: int, *, choice_list: bool = False,
-        serialized: list[dict] | None = None,
-    ) -> list[dict]:
-        """Project a zone, optionally consuming its private rows from the current projection."""
-        own_zone = owner_id == viewer_id
-        hide_sublime = choice_list or not own_zone
-        visible = []
-        for index, card in enumerate(cards):
-            if not own_zone and card.def_id == ERROR_CARD_ID:
-                continue
-            if hide_sublime and self._card_is_sublime(card):
-                continue
-            row = {**card.to_dict()} if serialized is None else serialized[index]
-            row['owner_id'] = owner_id
-            visible.append(row)
-        return visible
+    _visible_card_dicts = visible_card_dicts
 
     def _card_is_sublime(self, card: Optional[CardInstance]) -> bool:
         if card is None:
@@ -3501,107 +3486,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                 payload[f'{zone}_count'] = len(payload[zone])
         return payload
 
-    def _public_pending_choice(self, for_player: int) -> Optional[dict]:
-        pending = getattr(self, 'pending_choice', None)
-        if not isinstance(pending, dict):
-            return None
-        try:
-            acting_player = int(pending.get('player_id', -1))
-        except (TypeError, ValueError):
-            acting_player = -1
-        if acting_player == for_player:
-            return copy.deepcopy(pending)
-        # Other players only need to know why resolution is paused. Card lists,
-        # candidate ids and previews are private to the player making the choice.
-        return {
-            'player_id': acting_player,
-            'choice_type': str(pending.get('choice_type', '') or ''),
-            'private': True,
-        }
+    _public_pending_choice = public_pending_choice
 
     def get_public_state(self, for_player: int) -> dict:
-        from gtn.rules.declared_card_effects import refresh_dynamic_costs
-        from gtn.rules.status_projection import project_effective_mask_statuses
-        refresh_dynamic_costs(self)
-        self._refresh_equipment_derived_player_flags()
-        self._refresh_hand_limit_bonuses()
-        opponent = 1 - for_player
-        opp_data = self.players[opponent].to_dict(include_private=False)
-        project_effective_mask_statuses(self, opponent, opp_data)
-        opp_data['hand_count'] = len([c for c in self.players[opponent].hand if c.def_id != ERROR_CARD_ID])
-        opp_data['deck_count'] = len([c for c in self.players[opponent].deck if c.def_id != ERROR_CARD_ID])
-        opp_data['discard_count'] = len([c for c in self.players[opponent].discard if c.def_id != ERROR_CARD_ID])
-        opp_data['exile_count'] = len([c for c in self.players[opponent].exile if c.def_id != ERROR_CARD_ID])
-        if self.pending_choice and self.pending_choice.get('player_id') == for_player:
-            ct = self.pending_choice.get('choice_type', '')
-            if ct in ('choose_from_enemy_hand',):
-                opp_data['hand'] = self._visible_card_dicts(self.players[opponent].hand, for_player, opponent, choice_list=True)
-            target_id = self.pending_choice.get('target_player_id')
-            params = self.pending_choice.get('choice_params', {}) or {}
-            if target_id == opponent and ct in ('choose_card_from_hand', 'choose_from_deck', 'choose_from_discard', 'choose_from_exile', 'choose_equipment'):
-                zone = params.get('zone', '')
-                if ct == 'choose_card_from_hand' or zone == 'hand':
-                    opp_data['hand'] = self._visible_card_dicts(self.players[opponent].hand, for_player, opponent, choice_list=True)
-                if ct == 'choose_from_deck' or zone == 'deck':
-                    opp_data['deck'] = self._visible_card_dicts(self.players[opponent].deck, for_player, opponent, choice_list=True)
-                if ct == 'choose_from_discard' or zone == 'discard':
-                    opp_data['discard'] = self._visible_card_dicts(self.players[opponent].discard, for_player, opponent, choice_list=True)
-                if ct == 'choose_from_exile' or zone == 'exile':
-                    opp_data['exile'] = self._visible_card_dicts(self.players[opponent].exile, for_player, opponent, choice_list=True)
-        if self._antennae_reveal[for_player] or opponent in self._antennae_view_targets_for(for_player):
-            opp_data['revealed_hand'] = self._visible_card_dicts(self.players[opponent].hand, for_player, opponent)
-        # Revealed tag cards: opponent hand cards with revealed tag visible
-        if hasattr(self, '_revealed_tag_cards') and self._revealed_tag_cards.get(for_player):
-            opp_data['revealed_tag_cards'] = self._revealed_tag_cards[for_player]
-        # Auto-detect revealed tag on opponent hand cards
-        opp_revealed = [
-            {**c.to_dict(), 'owner_id': opponent}
-            for c in self.players[opponent].hand
-            if 'revealed' in c.flags and c.def_id != ERROR_CARD_ID and not self._card_is_sublime(c)
-        ]
-        if opp_revealed:
-            opp_data['revealed_tag_cards'] = opp_revealed
-        log_start = 0
-        self._mark_log_visible()
-        # Goggles: the viewer may inspect ordered deck/discard for the chosen target.
-        goggles_targets = self._goggles_view_targets_for(for_player)
-        if opponent in goggles_targets:
-            opp_data['deck_ordered'] = [c.to_dict() for c in self.players[opponent].deck]
-            opp_data['discard_ordered'] = [c.to_dict() for c in self.players[opponent].discard]
-        you_data = self.players[for_player].to_dict(include_private=True)
-        project_effective_mask_statuses(self, for_player, you_data)
-        if for_player in goggles_targets:
-            you_data['deck_ordered'] = [c.to_dict() for c in self.players[for_player].deck]
-            you_data['discard_ordered'] = [c.to_dict() for c in self.players[for_player].discard]
-        # 花序编排（事件 11）：本局始终可见自己的抽牌堆顺序。复用已经下发的
-        # ``you.deck``（本身就是按抽取顺序排列），只额外带一个轻量标记，
-        # 避免每次状态推送都把整副牌堆再复制一遍。
-        if self._player_has_own_deck_order_visibility(for_player):
-            you_data['deck_order_visible'] = True
-        self._ensure_garden_initial_deck_storage()
-        return {
-            'phase': self.phase,
-            'current_player': self.current_player,
-            'round_num': self.round_num,
-            'game_over': self.game_over,
-            'winner': self.winner,
-            'reality_events': sorted(int(x) for x in (getattr(self, 'reality_events', None) or set())),
-            'reality_vars': dict(getattr(self, 'reality_vars', None) or {}),
-            'reality_event_details': self.reality_event_details(),
-            'you': you_data,
-            'opponent': opp_data,
-            'log': list(self.log),
-            'log_start': log_start,
-            'log_total': len(self.log),
-            'pending_response': self._public_pending_response(for_player),
-            'pending_choice': self._public_pending_choice(for_player),
-            'pending_v2_ui': self._public_v2_ui(for_player),
-            'opening_event_picks': self.opening_event_picks,
-            'mulligan': self._public_mulligan_state(for_player),
-            'antennae_reveal': self._antennae_reveal[for_player],
-            'garden_initial_deck_reveal': copy.deepcopy(self._garden_initial_deck_reveal[for_player]),
-            'forced_target_player_id': self._forced_target_for_player(for_player),
-        }
+        return project_duel_state(self, for_player)
 
     def _public_mulligan_state(self, for_player: int) -> Optional[dict]:
         if not getattr(self, 'mulligan_enabled', False):
