@@ -1,6 +1,7 @@
 """In-memory solo checkpoints shared by undo, redo and failed-action rollback."""
 
 from collections import deque
+from dataclasses import dataclass
 import copy
 import pickle
 from typing import Any, Callable
@@ -14,6 +15,14 @@ _SHARED_ATTRS = GameEngine.DEEPCOPY_SHARED_ATTRS
 _DETACHED_ATTRS = ('_solo_undo_stack', '_solo_redo_stack', *_SHARED_ATTRS)
 
 Snapshot = bytes | bytearray | dict[str, Any] | GameEngine
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedRestore:
+    state: dict[str, Any]
+    undo_stack: deque[Snapshot]
+    redo_stack: deque[Snapshot]
+    revision: int | None
 
 
 def initialize(engine: GameEngine | None) -> None:
@@ -66,14 +75,8 @@ def commit_undo(engine: GameEngine | None, snapshot: Snapshot | None) -> None:
     engine._solo_redo_stack.clear()
 
 
-def restore_snapshot(
-    engine: GameEngine | None,
-    snapshot: Snapshot | None,
-    *,
-    log_event: Callable[[str, str], None],
-) -> bool:
-    if engine is None or snapshot is None:
-        return False
+def _prepare_restore(engine: GameEngine, snapshot: Snapshot) -> _PreparedRestore:
+    """Decode and read the checkpoint state before committing any history changes."""
     undo_stack = getattr(engine, '_solo_undo_stack', deque(maxlen=HISTORY_LIMIT))
     redo_stack = getattr(engine, '_solo_redo_stack', deque(maxlen=HISTORY_LIMIT))
     training_revision = getattr(engine, '_solo_training_revision', None)
@@ -94,16 +97,39 @@ def restore_snapshot(
     else:
         memo = {id(value): value for value in shared.values()}
         restored = copy.deepcopy(snapshot, memo)
+    state = restored.__dict__
+    revision = training_revision + 1 if training_revision is not None else None
+    return _PreparedRestore(state, undo_stack, redo_stack, revision)
+
+
+def _install_restore(
+    engine: GameEngine,
+    prepared: _PreparedRestore,
+    *,
+    log_event: Callable[[str, str], None],
+) -> None:
     engine.__dict__.clear()
-    engine.__dict__.update(restored.__dict__)
-    if training_revision is not None:
-        engine._solo_training_revision = training_revision + 1
-    engine._solo_undo_stack = undo_stack
-    engine._solo_redo_stack = redo_stack
+    engine.__dict__.update(prepared.state)
+    if prepared.revision is not None:
+        engine._solo_training_revision = prepared.revision
+    engine._solo_undo_stack = prepared.undo_stack
+    engine._solo_redo_stack = prepared.redo_stack
     try:
         engine._bind_player_callbacks()
     except Exception as exc:
         log_event('error', f'solo restore callbacks failed: {exc}')
+
+
+def restore_snapshot(
+    engine: GameEngine | None,
+    snapshot: Snapshot | None,
+    *,
+    log_event: Callable[[str, str], None],
+) -> bool:
+    if engine is None or snapshot is None:
+        return False
+    prepared = _prepare_restore(engine, snapshot)
+    _install_restore(engine, prepared, log_event=log_event)
     return True
 
 
@@ -117,11 +143,13 @@ def step(
     source, destination = engine._solo_undo_stack, engine._solo_redo_stack
     if not undo:
         source, destination = destination, source
-    if not source:
+    snapshot = source[-1] if source else None
+    if snapshot is None:
         return False
     current = capture_snapshot(engine)
-    snapshot = source.pop()
+    prepared = _prepare_restore(engine, snapshot)
+    source.pop()
     if current is not None:
         destination.append(current)
-    restore_snapshot(engine, snapshot, log_event=log_event)
+    _install_restore(engine, prepared, log_event=log_event)
     return True

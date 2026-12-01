@@ -1,6 +1,7 @@
 import copy
 import copyreg
 import unittest
+import zlib
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -126,6 +127,76 @@ class SoloIsolationTests(unittest.TestCase):
         self.assertIs(self.engine._solo_undo_stack, undo)
         self.assertIs(self.engine._solo_redo_stack, redo)
         self.assertIs(self.engine.players[0]._draw_callback.__self__, self.engine)
+
+    def test_failed_history_step_preserves_full_destination_and_live_state(self):
+        engine = self.engine
+        engine._solo_training_revision = 17
+        snapshot = solo_history.capture_snapshot(engine)
+        broken = snapshot[:len(solo_history._SNAPSHOT_MAGIC) + 2]
+        state = engine.get_public_state(0)
+        player = engine.players[0]
+        undo_stack, redo_stack = engine._solo_undo_stack, engine._solo_redo_stack
+        for undo in (True, False):
+            with self.subTest(undo=undo):
+                source, destination = (undo_stack, redo_stack) if undo else (redo_stack, undo_stack)
+                source.clear()
+                source.extend((snapshot, broken))
+                destination.clear()
+                destination.extend(bytes([index]) for index in range(solo_history.HISTORY_LIMIT))
+                old_source = list(source)
+                old_destination = list(destination)
+
+                with self.assertRaises(zlib.error):
+                    solo_history.step(engine, undo=undo, log_event=app.admin_event)
+
+                self.assertEqual(list(source), old_source)
+                self.assertEqual(list(destination), old_destination)
+                self.assertIs(engine._solo_undo_stack, undo_stack)
+                self.assertIs(engine._solo_redo_stack, redo_stack)
+                self.assertIs(engine.players[0], player)
+                self.assertEqual(engine._solo_training_revision, 17)
+                self.assertEqual(engine.get_public_state(0), state)
+
+    def test_empty_checkpoint_does_not_consume_history(self):
+        engine = self.engine
+        engine._solo_undo_stack.append(None)
+        self.assertFalse(solo_history.step(engine, undo=True, log_event=app.admin_event))
+        self.assertEqual(list(engine._solo_undo_stack), [None])
+        self.assertEqual(list(engine._solo_redo_stack), [])
+
+    def test_rebind_order_for_older_checkpoint_shapes(self):
+        engine = self.engine
+        undo_stack, redo_stack = engine._solo_undo_stack, engine._solo_redo_stack
+        original_bind = type(engine)._bind_player_callbacks
+        for old_format in (bytearray, type(engine)):
+            with self.subTest(old_format=old_format.__name__):
+                undo_stack.clear()
+                redo_stack.clear()
+                engine.players[0].health = 72
+                engine._solo_training_revision = 4
+                if old_format is bytearray:
+                    snapshot = bytearray(solo_history.capture_snapshot(engine))
+                else:
+                    snapshot = copy.deepcopy(engine)
+                undo_stack.append(snapshot)
+                engine.players[0].health = 43
+                bound = []
+
+                def observe_binding(current):
+                    if current is engine:
+                        bound.append((len(undo_stack), len(redo_stack), engine._solo_training_revision))
+                    return original_bind(current)
+
+                with patch.object(type(engine), '_bind_player_callbacks', observe_binding):
+                    self.assertTrue(solo_history.step(engine, undo=True, log_event=app.admin_event))
+                    self.assertEqual(engine.players[0].health, 72)
+                    self.assertTrue(solo_history.step(engine, undo=False, log_event=app.admin_event))
+                    self.assertEqual(engine.players[0].health, 43)
+
+                self.assertEqual(bound, [(0, 1, 5), (1, 0, 6)])
+                self.assertIs(engine._solo_undo_stack, undo_stack)
+                self.assertIs(engine._solo_redo_stack, redo_stack)
+                self.assertIs(engine.players[0]._draw_callback.__self__, engine)
 
     def test_compact_training_deck_reveal_preserves_order_privacy_and_undo(self):
         engine = self.engine
