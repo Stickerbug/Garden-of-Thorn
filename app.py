@@ -187,8 +187,10 @@ from gtn.application.match_results import MatchSettlementPorts, persist_match_se
 from gtn.application.match_summary import MatchSummaryPorts, build_match_record, collect_opening_event_ids
 from gtn.application.rematch import RematchPorts, RematchRejection, restart_voted_room_locked
 from gtn.application.room import GameRoom, RoomPorts
-from gtn.application.seat_refill import SeatRefillPorts, send_game_state_to as _send_game_state_to_with_ports
-from gtn.application.team_profiles import add_team_profile_fields
+from gtn.application.seat_refill import (
+    SeatRefillPorts, project_live_seat_state, send_game_state_to as _send_game_state_to_with_ports,
+)
+from gtn.application.team_profiles import add_duel_profile_fields, add_team_profile_fields
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DECK_SIZE,
     fixed_same_type_draw_ratio, same_type_draw_probabilities,
@@ -8391,10 +8393,7 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
             for sid, profile in zip(seat_sids, profiles)
         }
     for pidx, sid in recipients:
-        state = room.engine.get_public_state(pidx)
-        state['your_id'] = pidx
-        state['mode'] = room.mode
-        state['room_id'] = room.room_id
+        state = project_live_seat_state(room, pidx)
         state['match_key'] = shared_match_key
         log_slice(state, room.engine, f'p:{sid}')
         state['spectator_count'] = shared_spectator_count
@@ -8415,16 +8414,9 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
                 shared_profiles.__getitem__,
             )
         else:
-            opp_pidx = 1 - pidx
-            opp_sid = room.player_sids[opp_pidx]
-            state['enemy_ids'] = [opp_pidx]
-            (
-                state['opponent_name'], state['opponent_is_admin_player'], state['opponent_special'],
-            ) = shared_profiles[opp_sid]
-            state['opponent_names'] = [state['opponent_name']]
-            state['opponent_admin_flags'] = [state['opponent_is_admin_player']]
-            state['opponent_specials'] = [state['opponent_special']]
-            state['your_name'], state['your_is_admin_player'], state['your_special'] = shared_profiles[sid]
+            add_duel_profile_fields(
+                state, room.player_sids, sid, pidx, shared_profiles.__getitem__, include_opponent_lists=True,
+            )
         inject_player_skins(state, room, pidx, shared_payload=shared_skin_payload)
         socketio.emit('state_update', state, room=sid)
         _broadcast_recipients += 1

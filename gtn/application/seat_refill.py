@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
-from gtn.application.team_profiles import PlayerProfile, add_team_profile_fields
+from gtn.application.team_profiles import PlayerProfile, add_duel_profile_fields, add_team_profile_fields
 
 
 State = dict[str, Any]
@@ -88,6 +88,14 @@ class SeatRefillPorts:
     emit_room_v2_ui_request: Callable[[SeatRefillRoom], object]
 
 
+def project_live_seat_state(room: SeatRefillRoom, pidx: int) -> State:
+    state = room.engine.get_public_state(pidx)
+    state['your_id'] = pidx
+    state['mode'] = room.mode
+    state['room_id'] = room.room_id
+    return state
+
+
 def send_game_state_to(
     room: SeatRefillRoom,
     pidx: int,
@@ -110,10 +118,7 @@ def send_game_state_to(
         ports.emit_room_game_phase(room, sid, phase)
         ports.sync_disconnected_revived_players(room)
         ports.sync_room_action_timer_after_state_change(room)
-        state = room.engine.get_public_state(pidx)
-        state['your_id'] = pidx
-        state['mode'] = room.mode
-        state['room_id'] = room.room_id
+        state = project_live_seat_state(room, pidx)
         state['match_key'] = ports.room_match_key(room)
         state['spectator_count'] = ports.room_spectator_count(room)
         state['spectator_players'] = ports.room_spectator_players(room)
@@ -137,11 +142,7 @@ def send_game_state_to(
                 profile_for_sid,
             )
         else:
-            opp_sid = room.player_sids[1 - pidx]
-            (
-                state['opponent_name'], state['opponent_is_admin_player'], state['opponent_special'],
-            ) = profile_for_sid(opp_sid)
-            state['your_name'], state['your_is_admin_player'], state['your_special'] = profile_for_sid(sid)
+            add_duel_profile_fields(state, room.player_sids, sid, pidx, profile_for_sid)
         ports.inject_player_skins(state, room, pidx)
         ports.emit_state_update(state, sid)
         if recover_pending:

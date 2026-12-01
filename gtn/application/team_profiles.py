@@ -1,10 +1,33 @@
-"""Add the public profile fields for one seat in a team match."""
+"""Add the public profile fields for one seat in a live match."""
 
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 
 PlayerProfile = tuple[str, bool, Mapping[str, Any]]
+
+
+def add_duel_profile_fields(
+    state: dict[str, Any],
+    player_sids: Sequence[str],
+    viewer_sid: str,
+    viewer_index: int,
+    profile_for_sid: Callable[[str], PlayerProfile],
+    *,
+    include_opponent_lists: bool = False,
+) -> None:
+    opponent_index = 1 - viewer_index
+    opponent_sid = player_sids[opponent_index]
+    if include_opponent_lists:
+        state['enemy_ids'] = [opponent_index]
+    (
+        state['opponent_name'], state['opponent_is_admin_player'], state['opponent_special'],
+    ) = profile_for_sid(opponent_sid)
+    if include_opponent_lists:
+        state['opponent_names'] = [state['opponent_name']]
+        state['opponent_admin_flags'] = [state['opponent_is_admin_player']]
+        state['opponent_specials'] = [state['opponent_special']]
+    state['your_name'], state['your_is_admin_player'], state['your_special'] = profile_for_sid(viewer_sid)
 
 
 def add_team_profile_fields(
