@@ -5833,6 +5833,8 @@ let settingsLoadSeq = 0;
 let activeCardDataCacheKey = '';
 let activeOpeningEventsCacheKey = '';
 const publicDataRequests = new Map();
+const cardResponseEtags = new WeakMap();
+let lastCardCacheWrite = null;
 let gameState = {};
 let activePvpMatchMode = normalizeMatchModeKey(localStorage.getItem('preferred_mode') || 'casual_1v1');
 let lastGameStateResyncRequestAt = 0;
@@ -12442,7 +12444,13 @@ function fetchPublicDataJson(url) {
     const promise = fetch(key, { cache: 'default', credentials: 'same-origin' })
         .then(resp => {
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            return resp.json();
+            if (!key.startsWith('/api/cards?')) return resp.json();
+            const etag = resp.headers.get('ETag');
+            if (!etag || !/^"[a-f0-9]{64}"$/.test(etag)) return resp.json();
+            return resp.json().then(data => {
+                if (data && typeof data === 'object') cardResponseEtags.set(data, etag);
+                return data;
+            });
         })
         .finally(() => {
             if (publicDataRequests.get(key) === promise) publicDataRequests.delete(key);
@@ -12468,12 +12476,28 @@ function readDataCache(kind) {
     }
 }
 
-function writeDataCache(kind, data) {
+function cardDataCacheMirrorsMatch(key, text) {
+    const mapped = String(gtnBetaStorageKey(key));
+    if (!gtnPersistentStorageWritable || !gtnPersistentStorage || gtnStorageMemory.get(mapped) !== text) return false;
     try {
-        localStorage.setItem(getDataCacheKey(kind), JSON.stringify({
-            ts: Date.now(),
-            data,
-        }));
+        return gtnPersistentStorage.getItem(mapped) === text
+            && (!gtnSessionStorage || gtnSessionStorage.getItem(mapped) === text);
+    } catch (_) {
+        return false;
+    }
+}
+
+function writeDataCache(kind, data, cardRequest = null) {
+    try {
+        const key = getDataCacheKey(kind);
+        const cacheable = cardRequest && cardRequest.key === key;
+        if (cacheable && lastCardCacheWrite?.key === key
+            && lastCardCacheWrite.url === cardRequest.url && lastCardCacheWrite.etag === cardRequest.etag
+            && cardDataCacheMirrorsMatch(key, lastCardCacheWrite.text)) return;
+        if (kind === 'cards') lastCardCacheWrite = null;
+        const text = JSON.stringify({ ts: Date.now(), data });
+        localStorage.setItem(key, text);
+        if (cacheable) lastCardCacheWrite = { ...cardRequest, text };
     } catch (_) {
         // Cache is only a startup optimization; quota failures are non-fatal.
     }
@@ -12536,10 +12560,17 @@ async function fetchCardDefs(options = {}) {
 async function refreshCardDefsFromServer({ silent = false } = {}) {
     try {
         if (!silent) bootLoader.step(UI.init_cards_mods, 60);
-        const nextDefs = await fetchPublicDataJson(`/api/cards?${buildModQueryString()}`);
+        const url = `/api/cards?${buildModQueryString()}`;
+        const key = getDataCacheKey('cards');
+        const nextDefs = await fetchPublicDataJson(url);
         CARD_DEFS = nextDefs || {};
         markActiveDataCacheKey('cards');
-        writeDataCache('cards', CARD_DEFS);
+        const etag = cardResponseEtags.get(nextDefs);
+        // A coalesced fetch can share its parsed object with other callers.
+        if (etag) cardResponseEtags.delete(nextDefs);
+        const cardRequest = etag && url === `/api/cards?${buildModQueryString()}`
+            ? { key, url, etag } : null;
+        writeDataCache('cards', CARD_DEFS, cardRequest);
         await loadCommunityFontSubsetForCurrentSelection();
         refreshCardDataViews();
     } catch (e) {
