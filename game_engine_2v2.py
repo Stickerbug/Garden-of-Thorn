@@ -804,17 +804,6 @@ class GameEngine2v2(GameEngine):
                     self.pending_choice['original_choice'] = dict(choice)
                     if self.pending_choice.get('target_player_id') is not None:
                         result['target_player_id'] = self.pending_choice.get('target_player_id')
-            if card.card_type == 'root':
-                target_id = self._selected_effect_target(player_id, choice)
-                found = False
-                for owner in self.players:
-                    for eq in owner.equipment:
-                        if eq.card_instance.instance_id == card.instance_id:
-                            eq.effect_target = target_id
-                            found = True
-                            break
-                    if found:
-                        break
             return result
         finally:
             self._active_choice = None

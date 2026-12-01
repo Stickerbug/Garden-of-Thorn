@@ -1,6 +1,7 @@
 import json
 import unittest
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -283,6 +284,36 @@ class DesertNewCardsTests(unittest.TestCase):
         self.assertFalse(engine._non_stack_equipment_is_active(second))
         second.card_instance.disabled_flags.add('addon:non_stackable')
         self.assertTrue(engine._non_stack_equipment_is_active(second))
+
+    def test_declared_equipment_target_survives_a_separate_play_selection(self):
+        definition = CARD_DEFS['Topaz']
+        steps = [
+            {'op': 'request', 'type': 'target', 'allowed': 'enemy'},
+            {'op': 'equipment_op', 'mode': 'place', 'effect_target': 'self'},
+        ]
+        definition = replace(definition, v2_events={**definition.v2_events, 'on_play': {'steps': steps}})
+        with patch.dict(CARD_DEFS, {'Topaz': definition}):
+            for engine_type, enemy_id in ((GameEngine, 1), (GameEngine2v2, 2)):
+                with self.subTest(mode=engine_type.__name__):
+                    engine = self.action_engine(engine_type)
+                    card = CardInstance('Topaz')
+                    owner = engine.players[0]
+                    owner.hand = [card]
+                    choice = {'target_player': enemy_id}
+                    if engine_type is GameEngine2v2:
+                        result = engine.play_card(0, card.instance_id, enemy_id, choice)
+                    else:
+                        result = engine.play_card(0, card.instance_id, choice)
+                    self.assertTrue(result.get('success'), result)
+                    if (engine.pending_response or {}).get('forced_wait'):
+                        self.assertTrue(engine.resolve_forced_response().get('success'))
+
+                    equipment = owner.find_equipment(card.instance_id)
+                    self.assertIsNotNone(equipment)
+                    self.assertEqual(equipment.effect_target, 0)
+                    self.assertEqual(owner.armor, 4)
+                    self.assertTrue(engine._is_status_immune(0))
+                    self.assertFalse(engine._is_status_immune(enemy_id))
 
     def test_topaz_stacks_and_reverts_derived_armor_and_immunity(self):
         engine = self.action_engine()
