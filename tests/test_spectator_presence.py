@@ -44,8 +44,11 @@ class SpectatorPresenceTests(unittest.TestCase):
                         setattr(player, zone, pile)
 
                 frame = app._build_spectate_frame(room)
+                frame['room_chat_history'] = None
+                send_frame = app._build_spectate_frame_for_send(room)
                 for seat in range(count):
                     visible = app._project_spectate_frame(room, frame, seat)
+                    self.assertEqual(visible, app._project_spectate_frame(room, send_frame, seat))
                     self.assertEqual(visible['spectate_perspective'], seat)
                     self.assertEqual(visible['you']['player_id'], seat)
                     self.assertEqual(len(visible['spectate_players']), count)

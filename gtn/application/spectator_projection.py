@@ -4,9 +4,18 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol, SupportsIndex, SupportsInt
 
+from game_engine import GameEngine
+from game_engine_2v2 import GameEngine2v2
+from gtn.rules.player_projection import project_duel_state, project_team_state
+
 
 SpectatorState = dict[str, object]
 Perspective = str | bytes | bytearray | SupportsInt | SupportsIndex | None
+
+_PLAYER_STATE_PROJECTORS = {
+    GameEngine: ('1v1', 2, GameEngine.get_public_state, project_duel_state),
+    GameEngine2v2: ('2v2', 4, GameEngine2v2.get_public_state, project_team_state),
+}
 
 
 class _SpectatorPlayer(Protocol):
@@ -55,10 +64,23 @@ class SpectatorFramePorts:
 
 def build_spectator_frame(
     room: SpectatorRoom, *, ports: SpectatorFramePorts, include_chat: bool = True,
+    replace_own_view: bool = False,
 ) -> SpectatorState:
     """Capture state and metadata after the host has authorized spectating."""
     engine = room.engine
-    base = engine.get_public_state(0)
+    get_public_state = engine.get_public_state
+    projector = _PLAYER_STATE_PROJECTORS.get(type(engine)) if replace_own_view else None
+    base = None
+    if projector is not None:
+        mode, seats, original, project = projector
+        if (
+            room.mode == mode and len(room.player_sids) == len(engine.players) == seats
+            and getattr(get_public_state, '__func__', None) is original
+        ):
+            # In a complete room the selected-seat overlay always replaces this view.
+            base = project(engine, 0, include_own_view=False)
+    if base is None:
+        base = get_public_state(0)
     full_players = []
     for i, ps in enumerate(engine.players):
         if i >= len(room.player_sids):
