@@ -316,6 +316,39 @@ class OceanSapphirePlayabilityTests(unittest.TestCase):
                             else:
                                 self.assertIsNone(engine.pending_choice)
 
+    def test_team_sapphire_revalidates_supplied_target_before_opening_or_paying(self):
+        for scenario in ('stale', 'dead', 'out_of_range', 'target_only', 'choice_only'):
+            with self.subTest(scenario=scenario):
+                engine = create_live_room_engine('2v2')
+                actor = self.prepare_engine(engine)
+                sapphire, attack = CardInstance('Sapphire'), CardInstance('Basic')
+                actor.hand = [sapphire, attack]
+                target_id = 3
+                if scenario == 'dead':
+                    engine.players[target_id].health = 0
+                elif scenario == 'out_of_range':
+                    target_id = len(engine.players)
+                else:
+                    engine.players[target_id].untargetable = 1
+
+                positional_target = target_id
+                choice = target_choice(target_id)
+                if scenario == 'choice_only':
+                    positional_target = -1
+                    choice = {'target_id': str(target_id)}
+                if scenario != 'target_only':
+                    choice['target_instance_id'] = attack.instance_id
+
+                result = engine.play_card(0, sapphire.instance_id, positional_target, choice)
+
+                self.assertEqual(result, {'success': False, 'error': '没有可选中的玩家'})
+                self.assertEqual((actor.elixir, actor.magic), (10, 10))
+                self.assertEqual(actor.hand, [sapphire, attack])
+                self.assertIsNone(engine.pending_choice)
+                self.assertIsNone(engine.pending_response)
+                self.assertIsNone(getattr(engine, 'pending_ally_request', None))
+                self.assertFalse(actor.custom_vars.get('auto_play_queue'))
+
     def test_cancelling_sapphire_does_not_count_as_playing_it(self):
         engine = GameEngine()
         player = self.prepare_engine(engine)

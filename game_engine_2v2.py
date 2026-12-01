@@ -647,15 +647,13 @@ class GameEngine2v2(GameEngine):
             )
         )
 
-    def _card_requires_target(self, card: CardInstance) -> bool:
+    def _card_requires_target(self, card: CardInstance, *, target_supplied: bool = False) -> bool:
         if 'wide_strike' in self._effective_card_flags(card):
             return False
-        # Data may declare that the card picks its target together with its
-        # other choice (Sapphire selects its future target and the card to
-        # exile in one combined V2 choice).  Asking for a separate target first
-        # makes those cards unplayable in the 2v2 engine.
+        # A combined picker can collect the target later. A supplied target
+        # still has to be selectable when the card is played.
         if 'combined_choice_target' in self._effective_card_flags(card):
-            return False
+            return target_supplied
         if card.card_type == 'guard':
             return False
         if self._card_is_self_only(card) and card.card_type != 'thorn':
@@ -1074,7 +1072,13 @@ class GameEngine2v2(GameEngine):
                 generated_target = self._choice_target_from_choice(generated_choice, target_player_id)
                 if generated_target >= 0:
                     target_player_id = generated_target
-        requires_target = self._card_requires_target(card) and not self._ocean_spikeball_should_boost(player_id, card)
+        validation_target_id = target_player_id
+        if validation_target_id < 0 and self._card_has_flag(card, 'combined_choice_target'):
+            validation_target_id = self._choice_target_from_choice(choice)
+        requires_target = (
+            self._card_requires_target(card, target_supplied=validation_target_id >= 0)
+            and not self._ocean_spikeball_should_boost(player_id, card)
+        )
         if ('self_only' in card.flags and card.card_type != 'thorn') or card.card_type == 'guard':
             target_player_id = player_id
         elif requires_target:
@@ -1082,16 +1086,16 @@ class GameEngine2v2(GameEngine):
             alive_required = True
             if card.card_type == 'thorn':
                 allow_self = (
-                    forced_target_id == target_player_id
+                    forced_target_id == validation_target_id
                     or 'self_target' in self._effective_card_flags(card)
                 )
-                if target_player_id == player_id and not allow_self:
+                if validation_target_id == player_id and not allow_self:
                     return {'success': False, 'error': '攻击牌不能选择自己作为目标'}
             else:
                 alive_required = not self._play_allows_dead_target(card)
             # A new play checks current eligibility even during a nested card resolution.
             if not self._target_can_be_selected(
-                player_id, target_player_id, allow_self=allow_self, alive_required=alive_required,
+                player_id, validation_target_id, allow_self=allow_self, alive_required=alive_required,
             ):
                 return {'success': False, 'error': '没有可选中的玩家'}
         if target_player_id >= 0:
