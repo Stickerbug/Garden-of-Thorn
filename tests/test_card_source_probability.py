@@ -67,15 +67,22 @@ class SameTypeDrawProbabilityTests(unittest.TestCase):
 
 class CardSourceProbabilityUiContractTests(unittest.TestCase):
     def test_card_api_and_shared_term_panel_expose_metadata(self):
-        app_source = (ROOT / 'app.py').read_text(encoding='utf-8')
+        from app import app
+
         game_source = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
         style_source = (ROOT / 'static' / 'css' / 'style.css').read_text(encoding='utf-8')
 
-        self.assertIn("'same_type_draw_probability': round(", app_source)
-        self.assertIn(
-            "'fixed_same_type_draw_ratio': fixed_same_type_draw_ratio(def_id)",
-            app_source,
-        )
+        response = app.test_client().get('/api/cards', query_string={
+            'include_all_mods': '1', 'mod_source': 'official',
+        })
+        self.assertEqual(response.status_code, 200)
+        cards = response.get_json()
+        self.assertEqual(cards['Sewage']['fixed_same_type_draw_ratio'], 0.14)
+        self.assertEqual(cards['Sewage']['same_type_draw_probability'], 0.14)
+        self.assertIsNone(cards['Basic']['fixed_same_type_draw_ratio'])
+        self.assertGreater(cards['Basic']['same_type_draw_probability'], 0)
+        self.assertTrue(cards['Basic']['source_mod_is_vanilla'])
+        self.assertTrue(cards['Sewage']['source_mod_memberships'])
         self.assertIn('function buildCardSourceMetaHtml(cardDef)', game_source)
         self.assertIn('function getGallerySameTypeDrawProbability(cardDef)', game_source)
         self.assertIn('gallerySelectedModKeys.has(item.key)', game_source)
@@ -87,13 +94,6 @@ class CardSourceProbabilityUiContractTests(unittest.TestCase):
             '`${buildCardSourceMetaHtml(cardDef)}${buildCardIntroSummaryHtml(cardDef)}',
             game_source,
         )
-        self.assertIn('def hidden_disabled_entertainment_card_ids', app_source)
-        self.assertIn('disabled_entertainment_mod_filenames(disabled_mods)', app_source)
-        self.assertIn('def get_all_mod_shared_card_memberships(excluded_mod_filenames=None)', app_source)
-        # 图鉴（include_all_mods）展示全部模组的卡，来源信息不能把停用的娱乐模组剔掉，
-        # 否则前端只能把模组名显示成 unknown。
-        self.assertIn('card_mod_sources = get_card_mod_sources()', app_source)
-        self.assertIn('shared_card_memberships = get_all_mod_shared_card_memberships()', app_source)
         self.assertIn("params.set('disabled_mods', getDisabledMods().join(','))", game_source)
         self.assertIn('const previousListScrollTop = list.scrollTop || 0;', game_source)
         self.assertIn('list.scrollTop = previousListScrollTop;', game_source)
