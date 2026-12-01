@@ -9,6 +9,16 @@ static int is_atom(PyObject *value)
            kind == &PyBool_Type || value == Py_None;
 }
 
+static int is_scalar_dict(PyObject *value)
+{
+    Py_ssize_t position = 0;
+    PyObject *key, *entry;
+    while (PyDict_Next(value, &position, &key, &entry)) {
+        if (!PyUnicode_CheckExact(key) || !is_atom(entry)) return 0;
+    }
+    return 1;
+}
+
 static PyObject *memo_or_self(PyObject *memo, PyObject *value)
 {
     PyObject *key = PyLong_FromVoidPtr(value);
@@ -111,7 +121,8 @@ static PyObject *copy_attributes(PyObject *module, PyObject *args)
     while (PyDict_Next(source, &position, &attr, &entry)) {
         if (!PyUnicode_CheckExact(attr)) Py_RETURN_FALSE;
         if (is_atom(entry)) continue;
-        if (PyDict_CheckExact(entry) && PyDict_GET_SIZE(entry) == 0) continue;
+        if (PyDict_CheckExact(entry) &&
+            (PyDict_GET_SIZE(entry) == 0 || is_scalar_dict(entry))) continue;
         if (PySet_CheckExact(entry) && PySet_GET_SIZE(entry) == 0) continue;
         Py_RETURN_FALSE;
     }

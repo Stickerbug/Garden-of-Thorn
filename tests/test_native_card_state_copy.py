@@ -107,3 +107,29 @@ class NativeCardCopyTests(unittest.TestCase):
         finally:
             copy.deepcopy = original
         self.assertEqual(clone.tail, ['new hook'])
+
+    @unittest.skipIf(card_state_copy._native_copy is None, 'optional extension is not enabled')
+    def test_native_copy_accepts_scalar_card_variables_and_keeps_nested_fallback(self):
+        card = cards.CardInstance('Basic')
+        card.custom_vars.update(turns=2, label='标记', active=True, limit=1.5, cleared=None)
+        card.variables_alias = card.custom_vars
+        native = card_state_copy._native_copy
+        decisions = []
+
+        def record_decision(*args):
+            accepted = native(*args)
+            decisions.append(accepted)
+            return accepted
+
+        with patch.object(card_state_copy, '_native_copy', side_effect=record_decision):
+            plain = card_state_copy.copy_response_engine(card)
+            card.custom_vars['nested'] = {'times': [3, 4]}
+            nested = card_state_copy.copy_response_engine(card)
+
+        self.assertEqual(decisions, [True, False])
+        self.assertEqual(list(plain.custom_vars), ['turns', 'label', 'active', 'limit', 'cleared'])
+        self.assertIs(plain.variables_alias, plain.custom_vars)
+        self.assertEqual(nested.custom_vars, card.custom_vars)
+        self.assertIs(nested.variables_alias, nested.custom_vars)
+        self.assertIsNot(nested.custom_vars, card.custom_vars)
+        self.assertIsNot(nested.custom_vars['nested']['times'], card.custom_vars['nested']['times'])
