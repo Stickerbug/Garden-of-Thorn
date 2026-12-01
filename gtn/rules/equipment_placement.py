@@ -115,7 +115,11 @@ def place_equipment(
 
 def _active_equipment_targets(engine: GameEngine) -> Iterator[tuple[int, int, EquipmentInstance]]:
     for owner_id, owner_state in enumerate(engine.players):
-        for eq in list(getattr(owner_state, 'equipment', [])):
+        equipment = getattr(owner_state, 'equipment', ())
+        if type(equipment) is list and not equipment:
+            continue
+        # Activity checks and consumers can change an owner's equipment while this scan runs.
+        for eq in list(equipment):
             if not engine._non_stack_equipment_is_active(eq):
                 continue
             try:
