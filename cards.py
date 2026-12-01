@@ -281,15 +281,18 @@ class CardInstance:
         return (base | added) - disabled
 
     def to_dict(self) -> dict:
+        fission_level = clamp_card_layer(self.fission_level)
+        fusion_level = clamp_card_layer(self.fusion_level)
+        custom_vars = self.custom_vars
         return {
             'def_id': self.def_id,
             'instance_id': self.instance_id,
             'cost_e_override': self.cost_e_override,
             'cost_m_override': self.cost_m_override,
-            'fission_count': max(0, clamp_card_layer(self.fission_level) - 1),
-            'fusion_multiplier': float(clamp_card_layer(self.fusion_level)),
-            'fission_level': clamp_card_layer(self.fission_level),
-            'fusion_level': clamp_card_layer(self.fusion_level),
+            'fission_count': fission_level - 1,
+            'fusion_multiplier': float(fusion_level),
+            'fission_level': fission_level,
+            'fusion_level': fusion_level,
             'mimic_discount': self.mimic_discount,
             'bonus_damage': self.bonus_damage,
             'held_turns': self.held_turns,
@@ -311,7 +314,11 @@ class CardInstance:
             'blind_level': 1 if self.hand_blind_turns > 0 else 0,
             'extra_hits': clamp_card_extra_hits(self.extra_hits),
             'setup_modifiers': list(self.setup_modifiers) if self.setup_modifiers else [],
-            'custom_vars': copy.deepcopy(self.custom_vars) if isinstance(self.custom_vars, dict) else {},
+            'custom_vars': (
+                copy.deepcopy(custom_vars)
+                if isinstance(custom_vars, dict) and (type(custom_vars) is not dict or custom_vars)
+                else {}
+            ),
         }
 
     @staticmethod
