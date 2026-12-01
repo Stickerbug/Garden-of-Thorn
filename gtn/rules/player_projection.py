@@ -279,7 +279,7 @@ def _own_player_view(engine: GameEngine, player_id: int, goggles_targets: Abstra
     return view
 
 
-def project_duel_state(engine: GameEngine, for_player: int, *, include_own_view: bool = True) -> dict:
+def project_duel_state(engine: GameEngine, for_player: int, *, include_private_views: bool = True) -> dict:
     _prepare_player_views(engine)
     opponent_id = 1 - for_player
     opponent = engine.players[opponent_id]
@@ -299,7 +299,7 @@ def project_duel_state(engine: GameEngine, for_player: int, *, include_own_view:
     engine._mark_log_visible()
     if opponent_id in goggles_targets:
         _add_ordered_deck_and_discard(opponent_view, opponent)
-    own_view = _own_player_view(engine, for_player, goggles_targets) if include_own_view else None
+    own_view = _own_player_view(engine, for_player, goggles_targets) if include_private_views else None
     engine._ensure_garden_initial_deck_storage()
     return {
         'phase': engine.phase,
@@ -346,7 +346,7 @@ def public_ally_request(engine: GameEngine2v2, for_player: int) -> dict | None:
     return masked
 
 
-def project_team_state(engine: GameEngine2v2, for_player: int, *, include_own_view: bool = True) -> dict:
+def project_team_state(engine: GameEngine2v2, for_player: int, *, include_private_views: bool = True) -> dict:
     _prepare_player_views(engine)
     teammate_id = engine.get_teammate(for_player)
     enemy_ids = engine.get_all_enemies(for_player)
@@ -384,7 +384,7 @@ def project_team_state(engine: GameEngine2v2, for_player: int, *, include_own_vi
         opp_data_list.append(ed)
 
     teammate_data = None
-    if teammate_id >= 0:
+    if include_private_views and teammate_id >= 0:
         teammate = engine.players[teammate_id]
         teammate_data = teammate.to_dict(include_private=True)
         project_effective_mask_statuses(engine, teammate_id, teammate_data)
@@ -437,7 +437,7 @@ def project_team_state(engine: GameEngine2v2, for_player: int, *, include_own_vi
             _add_ordered_deck_and_discard(teammate_data, teammate)
 
     engine._mark_log_visible()
-    you_data = _own_player_view(engine, for_player, goggles_targets) if include_own_view else None
+    you_data = _own_player_view(engine, for_player, goggles_targets) if include_private_views else None
     engine._ensure_garden_initial_deck_storage()
     return {
         'phase': engine.phase,

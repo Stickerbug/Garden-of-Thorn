@@ -10878,7 +10878,7 @@ _DEFAULT_SPECTATE_FRAME = _build_spectate_frame
 def _build_spectate_frame_for_send(room: GameRoom) -> dict:
     if _build_spectate_frame is not _DEFAULT_SPECTATE_FRAME:
         return _build_spectate_frame(room)
-    return build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_own_view=True)
+    return build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_private_views=True)
 
 
 def _project_spectate_frame(room, frame, perspective):
@@ -10907,7 +10907,7 @@ def _build_spectate_state_for_send(room: GameRoom, perspective: int) -> dict:
 
 
 def _build_replay_spectate_state(room: GameRoom, *, perspective: int) -> dict:
-    frame = build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_own_view=True)
+    frame = build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_private_views=True)
     return _project_spectate_frame(room, frame, perspective)
 
 

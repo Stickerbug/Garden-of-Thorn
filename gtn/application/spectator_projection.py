@@ -64,12 +64,12 @@ class SpectatorFramePorts:
 
 def build_spectator_frame(
     room: SpectatorRoom, *, ports: SpectatorFramePorts, include_chat: bool = True,
-    replace_own_view: bool = False,
+    replace_private_views: bool = False,
 ) -> SpectatorState:
     """Capture state and metadata after the host has authorized spectating."""
     engine = room.engine
     get_public_state = engine.get_public_state
-    projector = _PLAYER_STATE_PROJECTORS.get(type(engine)) if replace_own_view else None
+    projector = _PLAYER_STATE_PROJECTORS.get(type(engine)) if replace_private_views else None
     base = None
     if projector is not None:
         mode, seats, original, project = projector
@@ -77,8 +77,8 @@ def build_spectator_frame(
             room.mode == mode and len(room.player_sids) == len(engine.players) == seats
             and getattr(get_public_state, '__func__', None) is original
         ):
-            # In a complete room the selected-seat overlay always replaces this view.
-            base = project(engine, 0, include_own_view=False)
+            # The selected-seat overlay supplies both private views in a complete room.
+            base = project(engine, 0, include_private_views=False)
     if base is None:
         base = get_public_state(0)
     full_players = []
