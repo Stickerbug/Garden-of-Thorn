@@ -646,8 +646,6 @@ UNUSED_OP_VERDICTS = {
               "取值表达式算子：常量包装，编辑器生成的表达式节点"),
     "literal": ("留·语言原语", "`{\"op\":\"literal\",\"value\":…}`",
                 "const 的同义算子（同一个分支），旧数据兼容名"),
-    "has_status": ("留·语言原语", "`{\"op\":\"has_status\",\"target\":…,\"status\":…}`（condition 位）",
-                   "条件算子：判断某状态层数，只能出现在 condition/run_if/unless"),
     "var_compare": ("留·语言原语", "`{\"op\":\"var_compare\",\"left\":…,\"op\":\">\",\"right\":…}`",
                     "条件算子：变量比较，与 compare 同族"),
     "zone_exists": ("留·语言原语", "`{\"op\":\"zone_exists\",\"target\":…,\"zone\":\"deck\"}`",
@@ -1088,8 +1086,7 @@ KEPT_EXPLICIT = {
     # Round 49 / 批次 AM：add_charge_to_hand 已删除（for_each(zone_cards) +
     # ceil(div(total, 手牌数)) + card_prop_change(charge_value) + log）。
     # Round 102 / 批次 CX-2：apply_turn_regen 已删除——整条「回合回复」下沉成数据
-    # （卡步骤 status_op 合并 + 状态的 events.on_apply/on_turn_start，见 Jungle 包两张
-    #  大丽花与 docs/引擎原子与数据步骤清单.md §88）。
+    # （卡步骤 status_op 合并 + 状态的 events.on_apply/on_turn_start，见 Jungle 包两张大丽花）。
     "cogwheel_mark": "齿轮标记（Factory）",
     "crit_multiplier_add": "Round 43 复核留：写 custom_vars 的 hel_crit_multiplier_turn_bonus 后还要调 "
                            "_hel_sync_crit_multiplier_display 刷新显示变量（值 == 2.0 时删除该键），"

@@ -3,11 +3,10 @@
 
 反馈 #186：批次 DD 把 ``player_status_layers`` 并进 ``status_op`` 并删除旧原子，但
 ``mods/Ocean Cards Addition.gtnmod`` 的黄瓜（``ocean:cucumber``）还在用它，
-上线后黄瓜的「1层无法选中」直接报错失效。批次 DD 的文档（引擎原子与数据步骤清单 §90.2）
-只迁移了 ``void:cicada_3301``，漏了这张。
+旧迁移只更新了 ``void:cicada_3301``，导致黄瓜的「1层无法选中」报错失效。
 
 ``player_status_layers(status:X, amount:N)`` → ``status_op(action:"add", status:X, amount:N)``
-（无法选中 = ``untargetable``、无敌 = ``invincible``，与 §90.2 给出的替代写法一致）。
+（无法选中 = ``untargetable``、无敌 = ``invincible``）。
 脚本幂等，重复执行无副作用。
 """
 

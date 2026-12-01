@@ -37,6 +37,13 @@ RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
 RETIRED_VOID_TOOLS = frozenset('.codex-tmp/' + name for name in (
     'check_void_actions.py', 'list_void_actions.py', 'prune_void_actions.py', 'show_action_branch.py',
 ))
+RETIRED_DOCS = frozenset({
+    'docs/COOP_ENGINE_REWRITE_PLAN.md', 'docs/aegis/plans/2026-11-19-tips-system.md',
+    'docs/交接-卡专用原子重构.md', 'docs/交接-总览.md', 'docs/伤害预测排查-2026-09-29.md',
+    'docs/原子全量清单.md', 'docs/原子参数表.md', 'docs/原子收敛与扩展计划.md',
+    'docs/原子长尾与合并建议.md', 'docs/反馈中心与14号表格处理计划.md',
+    'docs/更新日志-2026-11-12-草稿.md', 'docs/表格14差异清单.md', 'docs/默认值差异判定清单.md',
+})
 RETIRED_SOLO_ASSETS = frozenset({
     'static/js/solo-local.js', 'static/js/solo-local-worker.js',
     'tests/test_solo_local_api.py', 'tests/test_solo_local_bundle.py',
@@ -49,6 +56,7 @@ RETIRED_SOLO_ENDPOINTS = (
 
 TRACKED = frozenset({
     'README.md',
+    'docs/README.md',
     'mods/Bio Cards Addition.gtnmod',
     'mods/Desert Cards Addition.gtnmod',
     'mods/Desert Cards DLC.gtnmod',
@@ -78,13 +86,10 @@ TRACKED = frozenset({
     'tools/export_cards_xlsx.py',
     'tools/op_long_tail_report.py',
     'tools/remove_engine_atoms.py',
-    'HANDOFF.md',
     'mods/Arctic Cards Addition.gtnmod',
     'tests/test_feedback_78_autoplay_queue.py', 'tests/test_feedback_78_queue_invariants.py',
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
-    'docs/交接-卡专用原子重构.md', 'docs/引擎原子与数据步骤清单.md',
-    'docs/交接-总览.md', 'docs/原子参数表.md', 'docs/原子收敛与扩展计划.md',
-    'docs/合成大花花-移植方案.md', 'docs/默认值差异判定清单.md', 'tools/atom_parameter_table.py',
+    'docs/引擎原子与数据步骤清单.md', 'docs/合成大花花-移植方案.md', 'tools/atom_parameter_table.py',
     'tools/sync_achievement_locales.py',
     'static/js/game.js', 'templates/index.html', 'tests/local_solo_browser_check.js',
     'tests/test_solo_isolation.py',
@@ -195,7 +200,7 @@ TRACKED = frozenset({
     'tests/test_custom_status_coloring.py', 'tests/test_declarative_status_fields.py',
     'tests/test_feedback_fixes_batch.py', 'tests/test_void_dlc_cards.py', 'tests/test_secondary_attack_targeting.py',
     'tools/extract_card_text_rules.py', 'tools/extract_op_schema.py', 'tools/migrate_builtin_statuses.py',
-    'tools/mod_atom_report.py', 'tools/status_table.py', 'tools/sync_core_status_defs.py',
+    'tools/mod_atom_report.py', 'tools/migrate_removed_atomic_ops.py', 'tools/status_table.py', 'tools/sync_core_status_defs.py',
 })
 MINIGAME_ROOT = frozenset({
     'minigame_2048.py', 'minigame_2048_service.py', 'minigame_registry.py', 'minigame_suika_service.py',
@@ -444,7 +449,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                 | STORY_RULE_ROOTS | {'community_ops.py', 'battle_pass.py', 'story_local.py', 'subset_fonts.py',
                                        'solo_local_bundle.py', 'solo_local_runner.py'} | set(ROOT_LEAF_MOVES)
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
-                   'achievement_i18n.json', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
+                   'achievement_i18n.json', 'HANDOFF.md', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
                    'official_statuses.py', 'moderation.py', 'game_engine_urf.py', 'atomic_registry.py',
                    'engine_runtime_support.py'})
 RETIRED_MODE_ASSETS = frozenset({
@@ -463,7 +468,6 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
                            'gtn/storage/cosmetics/__init__.py', 'gtn/application/story/__init__.py'})
 NEW_SOURCE = frozenset({
     'tests/test_retired_match_modes.py', 'tests/test_untargetable_decay.py',
-    'docs/archive/HANDOFF-2026-11-08.md',
     'AGENTS.md', 'gtn/__init__.py', *MODE_SLICES, *COSMETIC_SOURCES, *LEISURE_FEEDBACK_SOURCES, *FEEDBACK_ASSET_SOURCES,
     *FEEDBACK_SERVICE_SOURCES, *CHAT_SPONSOR_SOURCES, *LEGACY_SOCIAL_STORY_SOURCES, *SOCIAL_COOP_SOURCES,
     *REPLAY_MATCH_SOURCES, *ADMIN_REPLAY_COOP_SOURCES, *ADMIN_CATALOG_R2_SOURCES, *RANK_ECONOMY_SOURCES,
@@ -569,7 +573,8 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     assert not git(ROOT, 'diff', '--cached', '--name-only', '-z', 'HEAD', '--'), 'real index changed; no staging expected'
     modified = utf8z(git(ROOT, 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '--'))
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
-    removed = REMOVED_ROOT | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS | RETIRED_VOID_TOOLS | RETIRED_MODE_ASSETS
+    removed = (REMOVED_ROOT | RETIRED_DOCS | RETIRED_ATOM_TOOLS | RETIRED_SOLO_ASSETS
+               | RETIRED_VOID_TOOLS | RETIRED_MODE_ASSETS)
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:

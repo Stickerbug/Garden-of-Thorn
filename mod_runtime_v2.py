@@ -103,8 +103,7 @@ def apply_param_synonyms(op: Any, params: Any) -> Any:
 
 
 ADVANCED_ATOMIC_OPS = {
-    # Round 30 / 批次 Y：本名单只保留**仍在契约里**的 op（见
-    # docs/引擎原子与数据步骤清单.md §8.4 的不变量）。26 条陈旧项（Round 20-29
+    # Round 30 / 批次 Y：本名单只保留仍在契约中的 op。26 条陈旧项（Round 20-29
     # 注销的 ``var_*`` / ``move_to_*`` / ``choose_from_*`` / ``destroy_*_equip`` /
     # ``player_prop_*`` / ``card_var_*`` / ``record_*`` / ``reset_counter`` /
     # ``*_durability``，加上本批注销的 ``damage_multi``）从名单里移出：它们本来
@@ -304,7 +303,7 @@ ZONE_NAME_ALIASES = {
 
 # 玩家选择器参数：``target`` / ``targets`` / ``owner`` 走同一条解析，
 # ``first`` / ``exclude`` / ``relation`` / ``allow_self`` / ``filter`` 是通用修饰键。
-# 逐 op 的支持表见 docs/引擎原子与数据步骤清单.md §15。
+# 各操作支持的参数可用 tools/atom_parameter_table.py --stdout 查询。
 SELECTOR_TARGET_KEYS = ("target", "targets", "owner")
 SELECTOR_FIRST_KEYS = ("first", "first_only", "single")
 SELECTOR_FILTER_KEYS = ("filter", "where")

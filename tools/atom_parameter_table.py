@@ -3,13 +3,13 @@
 
 只读源码与卡数据，可重复运行（幂等；不写时间戳）：
 
-    python tools/atom_parameter_table.py            # 写 docs/原子参数表.md
-    python tools/atom_parameter_table.py --check    # 只校验，不写文件（数字与 mod_atom_report 不一致时非零退出）
     python tools/atom_parameter_table.py --stdout   # 打到标准输出
+    python tools/atom_parameter_table.py --out <路径> # 保存一份输出
+    python tools/atom_parameter_table.py --check    # 只校验，不写文件（数字与 mod_atom_report 不一致时非零退出）
 
 数据来源
 
-1. ``mod_spec_v2.VALID_LOGIC_OPS`` —— 原子 / op 全集（350）。
+1. ``mod_spec_v2.VALID_LOGIC_OPS`` —— 原子 / op 全集。
 2. ``mod_spec_v2.ENGINE_ATOM_OPS`` —— 有 ``_atomic_*`` 实现的 op。
 3. ``mod_runtime_v2.run_v2_step`` / ``eval_v2_value`` / ``check_v2_condition`` ——
    运行时原生的步骤 / 值表达式 / 条件 op，以及它们各自读的参数键。
@@ -1734,10 +1734,7 @@ def render(model: dict) -> str:
     lines.append("")
     lines.append("写卡时按「两条路径取交集」最安全；这一节列的是运行时分支与引擎原子对同一个键给了不同默认值的地方。")
     lines.append("")
-    lines.append(
-        "> 每条差异的**官方数据显式写出率**与「省略后果」逐条判定见"
-        "[《默认值差异判定清单》](默认值差异判定清单.md)（Round 82 / 批次 CD）。"
-    )
+    lines.append("表中列出官方数据显式传参和省略参数的次数。")
     lines.append("")
     if conflicts:
         lines.append("| 原子 | 参数与默认值 | 官方数据（显式写 / 省略） |")

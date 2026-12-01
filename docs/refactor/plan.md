@@ -12,7 +12,7 @@
 | S1 可观测接缝 | 狭窄接入，缺省关闭 | [HTTP 计时](<http-observability.md>)仅固定无副作用路由；[宿主](<host-baseline.md>)与[双席对局](<match-wire-baseline.md>)分开协议开销、出站合并、结算。不是跨地域 RTT 或上线容量。 |
 | 防御性修补 | 两个独立切片 | [共享举报摘要](<security-v9.md>)把外部名称写成文本并保留合法交互；[回放意外错误](<replay-error-boundary.md>)只固定两处 500 对外文案，正常合同、管理诊断和权限不动。 |
 | S2 首屏／DOM | 维护公告已迁；旧战场及首屏顺序保留 | [原生严格 TS 公告](<web-typescript.md>)仍由旧 URL 提供经典 ES5 脚本，无新请求。[四种卡牌能力输入](<card-capabilities.md>)在宽 classic／窄 minimal 均完成冻结 A/A 与候选对照，不视为旧端实机。[对手牌背](<opponent-hand-parity.md>)虽省 5 节点但没证明帧收益；[字体布局分批](<text-fit-readiness.md>)的经典/legacy A/A 不稳；[首屏前置读取](<startup-readiness.md>)未守住内容代次。均未留运行时变更，不声称双布局或低端首屏已全面优化。 |
-| S3 规则／内容 | 共享双模式反制、三模式回合前段；各自准入与收尾保留 | [反制逐步差分](<shared-counter.md>)实际覆盖两种模式；训练源从冻结 20 个 Python 文件显式增加到 22 个，独立验证候选目录及其 Worker，不刷新旧金样。[训练 ZIP 冷扫描](<runtime-bundle.md>)和[暖解析缓存](<worker-import-cache.md>)两开关缺省关；[真 Edge Worker](<worker-browser.md>)和[首批本地独立合格证明](<../../../GTN-architecture-audit/09-结构重写首批验证.md>)验证 43 成员版；[二批回合包](<turn-start-package.md>)的 44 成员和[第三批训练物料](<training-structure-batch3.md>)的 46 成员均有新的独立合同，各自保留真实 CPython、Pyodide 和 Edge 证据。[故事的独立经典 Worker](<story-worker.md>)通过真实 checkpoint 与重载恢复特定合法步骤，未改变默认关闭；[七源同代单包](<story-source-pack.md>)只通过离线经典 VM/真实 WASM 及失败合同，无真实浏览器收益或发布绑定，不接线。[2v2 投影试验](<projection-readiness.md>)未过噪声门；[预测克隆](<prediction-copy.md>)只证明有限结构与行为，没有收益或通用安全性证据。保留 Mod v2 与两个 Pyodide 版本。第三批只共享已证实同序的威力后倍率段，不重写模式各自的整条伤害链、投影或回合时钟。 |
+| S3 规则／内容 | 共享双模式反制、三模式回合前段；各自准入与收尾保留 | [反制逐步差分](<shared-counter.md>)覆盖两种模式。普通训练通过 Socket.IO 调用服务端 1v1。[故事的独立经典 Worker](<story-worker.md>)通过真实 checkpoint 与重载恢复特定合法步骤，未改变默认关闭；[七源同代单包](<story-source-pack.md>)只通过离线经典 VM/真实 WASM 及失败合同，无真实浏览器收益或发布绑定，不接线。[2v2 投影试验](<projection-readiness.md>)未过噪声门；[预测克隆](<prediction-copy.md>)只证明有限结构与行为，没有收益或通用安全性证据。保留 Mod v2 与两个 Pyodide 版本。第三批只共享已证实同序的威力后倍率段，不重写模式各自的整条伤害链、投影或回合时钟。 |
 | S4 权威通信 | 普通局日志接缝缺省关，默认 60 ms | [日志接缝](<log-integration.md>)不改受众、完整回补或游标含义。[重连](<reconnect-baseline.md>)、[认可的对局时钟](<coalescer-timing.md>)、[两房动作混流](<coalescer-mix.md>)和[四席反制及定向回补](<team-wire.md>)仅回环；四席在 1v1 接缝开或关时均走原切片。[真实触屏](<browser-match.md>)在缺省 60 ms 独立通过自然失焦、可信目标、发包及回补合同；严格即时焦点仍有冻结 A/A 波动，未给 25 ms 切换许可。试验[状态增量](<state-delta-readiness.md>)仍有静默尾帧丢失与 CPU 代价，未接入；不改现有协议、2/5 s 规则窗和浏览器恢复入口。 |
 | S5 存储／恢复 | 保留 SQLite，不迁真实数据 | [合法终局](<match-finish.md>)对照实际奖励、账本、历史及回放。[小游戏实迁](<minigame-package-gate.md>)的旧宿主种库 A/A/B 对照 45 项 HTTP、8 张业务表和两次合法结算，没有迁 schema。[合成恢复](<recovery-pack.md>)验证 WAL、清单和高水位；[对象同代反例](<object-epoch.md>)区分缺失、保留期错代、等长内容改变，[合成新写回流](<recovery-forward.md>)证实后代由冻结旧读器接续。[真实终局→WAL／回放物料→冻结旧宿主](<finish-recovery.md>)的冻结 A/A 与候选写／旧版读接续等价；旧奖励首读的原有可枚举初始化独立验证。不当真实迁移签收。两套[榜单批量](<leaderboard-batch.md>)／[页优先](<leaderboard-seek.md>)被防退或并发合同否决，保留 SQL 与 schema。 |
 | S6 宿主 | 旧宿主仍权威，不切换 | 两条无状态边界，[延迟回包](<asgi-pong-port.md>)与[维护公告投影](<maintenance-port.md>)已在旧宿主接线。[原生 ASGI 三传输](<asgi-loopback.md>)仅验证一个延迟事件；公告原生试件不证明生产中间件。[现有真实 TLS 单跳](<proxy-host.md>)确认首查、真实升级及定向回补并冻结为后续宿主参照。[有界执行](<blocking-lane.md>)仅验证合成 WAL 派发、事务、取消与排空。会话、房间、事务、任务与关停仍留 Flask/Eventlet，待混合负载和排空门禁。 |
@@ -20,7 +20,7 @@
 
 本地交接见[候选验证与切换界线](<local-validation.md>)；运行命令与证据索引见 [离线兼容门禁](<local-gates.md>)，完整物料的复现方法见 [独立 Git 树烟测](<release-tree.md>)。本地通过不是 S2–S6 全阶段验收或上线确认；审批的安全文本修补独立于实验开关，不能以重开缺口回退。
 
-普通单人训练改为在线运行。第 51 批关于训练 ZIP 与 Pyodide 的数据保留作为历史记录，后续训练延迟应从 Socket.IO 建局和动作往返重新测量。故事 Worker 的合同保持独立。
+普通单人训练改为在线运行。训练延迟按 Socket.IO 建局和动作往返测量。故事 Worker 的合同独立记录。
 
 ## 第 52 批战绩存储回归
 
@@ -28,7 +28,7 @@
 
 `python -X utf8 -B tests/compat/regression.py --batch52-match-records` 在迁移前、迁移后各通过 74 项及 5 个子测试。合成样本覆盖老库回填、重复和无效席位、原始字段 JSON、第二位写入失败后的完整事务回滚、PvP 奖励和统计、回放与 Phelren 私有回放协议。Phelren 使用测试替身，真实模型、线上玩家数据和非本机运行环境未纳入。
 
-第 51 批前置数据见[训练 Worker 首帧](<worker-browser.md>)、[训练包端点](<worker-import-cache.md>)和[并发房间基线](<match-wire-baseline.md>)。由独立 Git 物料运行的终局、干净发行树、终局恢复离线护栏均通过。原生 `finish-recovery` 在生成临时 TLS 证书时因缺少 PowerShell 7.4+ 停止。同一候选指纹以 OpenSSL 替代临时签发，保留主机名校验、原验证器和全部断言后，三臂对照通过。两席可经 HTTPS 读取恢复后的记录，SQLite 对局 ID 和回放 ID 均为 1，恢复后的下一局 ID 为 2。
+第 51 批的房间基线见[并发房间基线](<match-wire-baseline.md>)。由独立 Git 物料运行的终局、干净发行树、终局恢复离线护栏均通过。原生 `finish-recovery` 在生成临时 TLS 证书时因缺少 PowerShell 7.4+ 停止。同一候选指纹以 OpenSSL 替代临时签发，保留主机名校验、原验证器和全部断言后，三臂对照通过。两席可经 HTTPS 读取恢复后的记录，SQLite 对局 ID 和回放 ID 均为 1，恢复后的下一局 ID 为 2。
 
 ## 第 55 批单人撤销与重做
 
@@ -1039,6 +1039,14 @@ P50 降低 4.3%–7.8%。A/A 尾延迟波动较大，未确认稳定的 P95 收�
 带装备的中位耗时分别降低 16.6% 和 20.5%，无装备分别降低 5.3% 和 7.2%。复测使用工作区脚本 `../bench-stat-events.py ab mixed flags` 与 `GTN_STAT_BASELINE=331590b`。
 
 11 项定向测试及 2 个子测试通过。5,120 组原有标签输入与两种读取规则对照一致，覆盖字符串、字典、集合、命名空间和禁用。四个混合手牌场景的事件、玩家状态、战报、动作预算与 RNG 一致。静态检查发布、原子和恢复清单。未测真实客户端、线上负载、实际旧存档和完整发布。可独立撤销本批，无数据迁移。
+
+## 第 137 批｜清理交接与历史文档
+
+删除 21 份过期交接、草稿、旧方案和可生成的快照。根目录文件由 22 减至 21，`docs` 文件由 99 减至 79。README 和文档索引指向现行协作约定、API、卡牌规范与重构台账。普通训练的旧下载包和浏览器 Worker 专项记录随退役实现退出当前文档集，故事 Worker 的文档继续供现有入口使用。AI 指纹及部署使用的根入口经过审计后保留。
+
+精简模组步骤参考，保留生成器读取的现行参数资料及官方卡包实例。参数表和全量清单通过原工具按需输出。原全量清单校验把官方卡牌 `jungle:root` 的 `has_status` 当成零引用，移除已过时的手工判定，并保留其零引用时的自动归类。
+
+核对相对链接、已退役文件的发布清单及两项文档生成器的校验。引擎、Mod 运行时及规格的语法树与本批前一致。未构建完整发布物或执行部署。可独立撤销本批，无数据迁移。
 
 ## 未决条件
 

@@ -1226,8 +1226,8 @@ def build_summary(report: dict, *, corpus=None, mods_dir: pathlib.Path | None = 
 def logic_group_lines() -> list:
     """Round 25：登记名按真实执行路径分五类（`mod_spec_v2.LOGIC_OP_GROUPS`）。
 
-    类别口径见 `docs/引擎原子与数据步骤清单.md` §23；这里的数字必须和
-    `tools/atom_parameter_table.py --check` 的一致。
+    分类以 `mod_spec_v2.LOGIC_OP_GROUPS` 为准。
+    `tools/atom_parameter_table.py --check` 对照此处的分类计数。
     """
 
     getter = getattr(mod_spec_v2, "logic_op_groups", None)

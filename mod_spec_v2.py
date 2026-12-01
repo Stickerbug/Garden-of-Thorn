@@ -184,7 +184,7 @@ _CORE_LOGIC_OPS = {
     # 真变换是下面的 ``transform_cards``）。
     # Round 35：批次 AC 的四族（装备/状态/标签/自动打出）迁移收尾，规范名
     # 换成下面的伞原子；旧名进 REMOVED_ATOMIC_OPS（写出来是显式报错）。
-    # 参数面见 docs/原子参数表.md 与各 `_atomic_<伞>` 的文档字符串。
+    # 参数见 tools/atom_parameter_table.py --stdout 和各 `_atomic_<伞>` 的文档字符串。
     "equipment_op",
     "status_op",
     "tag_op",
@@ -409,12 +409,10 @@ _CORE_LOGIC_OPS = {
     # 直接落 ``custom_vars``），卡数据已迁到这三条通用步骤。
     # Round 47 / 批次 AK：``absorb_attack_damage`` / ``magic_salt_reflect``
     # 已删除——两条伤害响应窗口并进 ``on_event(response:"absorb"|"reflect",
-    # …)`` 的数据参数（见 :data:`REMOVED_ATOMIC_OPS` 的替代写法与
-    # ``docs/引擎原子与数据步骤清单.md`` §47）。
+    # …)`` 的数据参数（替代写法见 :data:`REMOVED_ATOMIC_OPS`）。
     # Round 46 / batch AJ：``grant_temp_swift_highest_e`` 已删除——它卡在
     # "缺少按属性取极值的区域选牌选择器"上，这一批把这个通用能力补成
-    # ``zone_card``（见 :data:`REMOVED_ATOMIC_OPS` 的替代写法与
-    # ``docs/引擎原子与数据步骤清单.md`` §46）。
+    # ``zone_card``（替代写法见 :data:`REMOVED_ATOMIC_OPS`）。
     # Round 37 / 批次 AD-2：``delayed_blind_next_turn`` /
     # ``delayed_reveal_hand_next_turn`` 并进
     # ``delayed_effect(mode:"blind"|"reveal_hand")``。
@@ -1306,8 +1304,7 @@ REMOVED_ATOMIC_OPS = {
 
     # Round 26（公式型原子拆分）：下面 6 个原子把"从场上算出来的数"写死在实现
     # 里（装备数 / 剩余 M / 牌堆数 / 手牌上限差）。公式已搬进卡数据，实现整个
-    # 删除，旧名给"已移除 + 替代写法"的显式报错。完整对照表与 A/B 证据见
-    # docs/引擎原子与数据步骤清单.md §24。
+    # 删除，旧名给"已移除 + 替代写法"的显式报错。
     "apply_jungle_status": (
         '{"op":"status_op","action":"add","target":"target","status":"jungle:fragile","amount":1,'
         '"log":"{target}获得{amount}层易损"}'

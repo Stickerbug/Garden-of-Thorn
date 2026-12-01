@@ -57,7 +57,7 @@ flowchart TD
 - **第十三批社交、旧反馈仓储与合作故事**：[社交及私信传输](<../../gtn/transport/social_http.py>)接管两个原注册槽的十个处理器，保留账户短路、请求解析、读与标读、风控及通知顺序。[旧反馈仓储](<../../gtn/storage/legacy_feedback.py>)接管八个投影/查询/写入实现，数据库保留原入口、共享账号角色、时钟与提交方式。[合作内容](<../../gtn/content/story_coop_content.py>)原字节归入内容包，[合作执行器](<../../gtn/rules/story_coop_live.py>)只迁位置和一处导入，两个宿主延迟验证导入保持延迟；不重新启用已关闭的合作实验。根 Python 由 49 到 47，单人故事 Worker 和训练闭包不变。
 - **下一条大切片的先决条件**：2v2／URF 根入口暂留，历史诊断编码和外部消费尚未核实；基础引擎根入口仍为训练和既有 AI 使用。继续缩减宿主状态所有权并挑一个真实存储或内容边界。不把改名当作业务拆分。
 
-- **统一 Python 包名**：将七个并列的旧包收入一个 [gtn](<../../gtn/__init__.py>) 常规包，内部按 application、content、infrastructure、minigames、rules、storage、transport 分域。仓库根级 Python 文件数不变；移除旧包目录，不留同名转发。原独立引擎和启动入口的模块名不改。训练 ZIP 迁为相同规则文件的新嵌套路径，另含空的顶层包标记；[历史物料与当前布局](<worker-package-paths.md>)分别验收，不替换旧收据。
+- **统一 Python 包名**：将七个并列的旧包收入一个 [gtn](<../../gtn/__init__.py>) 常规包，内部按 application、content、infrastructure、minigames、rules、storage、transport 分域。仓库根级 Python 文件数不变；移除旧包目录，不留同名转发。原独立引擎和启动入口的模块名不改。训练 ZIP 迁为相同规则文件的新嵌套路径，另含空的顶层包标记；当时的训练物料按各自布局分别验收。
 
 - **第十四批回放、历史战绩与合作规则**：[回放 HTTP](<../../gtn/transport/replay_http.py#L65>)在原位注册列表、详情、下载、时间线；宿主继续负责登录、可见性、限额和离事件循环打包。[历史战绩投影](<../../gtn/storage/match_projection.py>)接管四个投影实现，数据库保留原签名、用户名归一与 JSON 加载，不改 SQLite 查询或写入。合作[状态](<../../gtn/rules/story_coop.py>)、[战斗](<../../gtn/rules/story_coop_combat.py>)和[编排](<../../gtn/rules/story_coop_engine.py>)实迁入规则包，只换必要的导入，保留错误类型身份、延迟调用和关闭的公开合作入口。根 Python 由 47 到 44，单人故事 Worker 源和训练闭包不变。
 
@@ -75,7 +75,7 @@ flowchart TD
 
 - **第二十一批称号与故事本地校验**：[称号 HTTP](<../../gtn/transport/title_http.py#L103>)和[商店 HTTP](<../../gtn/transport/title_http.py#L318>)在原两处安装，社区注册仍在中间；保留账号、编辑者、发布／回退权限和错误语义。[编辑器持久化](<../../gtn/storage/title_editor.py#L94-L474>)接管草稿、版本审计、发布与回退，原数据库入口保留连接、锁定、提交及提交后备份顺序。[故事本地校验](<../../gtn/application/story/story_local.py>)迁入应用包，仅调整默认数据路径的相对定位；原绝对路径和环境优先级不变，无根转发。根 Python 由 35 到 34，训练与故事 Worker 物料不变。
 
-- **第二十二批社区管理、故事检查点和字体工具**：[社区管理分派](<../../gtn/application/admin_community.py#L87>)接管原五条命令；保留原权限、审计、异常和分派顺序。[故事检查点存储](<../../gtn/storage/story_checkpoints.py>)接管九个 SQLite 实现，旧数据库入口和事务、校验及唯一性契约不变。[字体工具](<../../gtn/infrastructure/subset_fonts.py#L220>)真实归位，在项目根用 `python -m gtn.infrastructure.subset_fonts` 调用，默认物料根不变，本批不生成字体。根 Python 由 34 到 33；[训练包导入缓存](<worker-import-cache.md#第二十二批默认开启判定>)继续默认关闭，训练物料不变。
+- **第二十二批社区管理、故事检查点和字体工具**：[社区管理分派](<../../gtn/application/admin_community.py#L87>)接管原五条命令；保留原权限、审计、异常和分派顺序。[故事检查点存储](<../../gtn/storage/story_checkpoints.py>)接管九个 SQLite 实现，旧数据库入口和事务、校验及唯一性契约不变。[字体工具](<../../gtn/infrastructure/subset_fonts.py#L220>)真实归位，在项目根用 `python -m gtn.infrastructure.subset_fonts` 调用，默认物料根不变，本批不生成字体。根 Python 由 34 到 33。
 
 - **第二十三批回放管理与好友存储**：[回放管理](<../../gtn/application/admin_replay.py#L71-L214>)接管六条原命令及详情输出；分派位置、授权与审计不变，宿主仍提供配置和实际读写。[好友存储](<../../gtn/storage/friendships.py#L34-L499>)接管关系与通知、设置及近期战绩查询；旧数据库入口、角色检查、SQLite 排序、提交和历史兼容回退保持原样。根 Python 仍为 33 个，训练包不变；近期战绩排序试验独立记录，不纳入本批实现。
 

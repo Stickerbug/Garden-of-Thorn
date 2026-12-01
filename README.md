@@ -174,19 +174,21 @@ drain off
 | `game_engine_2v2.py` | 2v2 队伍规则与多人状态输出 |
 | `cards.py` | 卡牌定义、实例和基础牌池逻辑 |
 | `mod_loader.py`、`mods/` | `.gtnmod` 模组加载与内容包 |
-| `story_mode.py` | 故事存档、地图生成和旅程状态 |
-| `story_engine.py` | 故事战斗、节点与操作结算 |
-| `story_content.py` | 故事卡牌、生物、天赋、事件和难度数据 |
-| `story_discovery.py` | 故事图鉴与发现记录 |
+| `gtn/rules/story_mode.py` | 故事存档、地图生成和旅程状态 |
+| `gtn/rules/story_engine.py` | 故事战斗、节点与操作结算 |
+| `gtn/content/story/story_content.py` | 故事卡牌、生物、天赋、事件和难度数据 |
+| `gtn/application/story/story_discovery.py` | 故事图鉴与发现记录 |
 | `db.py` | 账号、社交、统计、成就、回放索引和故事进度持久化 |
 | `templates/index.html`、`static/js/game.js` | 主页、多人游戏和训练场前端 |
 | `templates/story.html`、`static/js/story.js` | 故事模式前端 |
 | `static/css/` | 游戏、故事模式和管理界面样式 |
 | `docs/` | API 权限清单、卡牌描述规范等开发文档 |
-| `scripts/` | 蓝绿部署、健康检查、备份和数据维护脚本 |
+| `scripts/` | 部署、健康检查、备份和数据维护脚本 |
 | `tests/` | 对战规则、故事模式、接口与回归测试 |
 
 ## 如何贡献
+
+开发约定见 [AGENTS.md](AGENTS.md)，重构进度见[执行计划](docs/refactor/plan.md)。
 
 欢迎参与以下工作：
 

@@ -20664,7 +20664,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     #   * 花朵绽放      → ``if(equipment_prop turns_equipped >= 1)`` + ``status_add_named``
     #                     + ``destroy_current_equipment``
     #   * 抽到手牌上限  → ``if(gap > 0)`` + ``draw_cards(amount: hand_limit - hand_count)``
-    # 完整对照表与 A/B 证据见 docs/引擎原子与数据步骤清单.md §24。
 
     # Round 27：``discard``（自弃手牌尾部 N 张）与 ``random_discard_from_hand``
     # （随机弃目标手牌 N 张）也搬进卡数据——共性缺口只有"区域取牌"这一个取值
@@ -20675,7 +20674,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     #   * 随机弃牌 → ``for_each(zone_random_ids)`` + ``move_to_discard`` + ``log``
     #   * 自弃尾部 → ``for_each(zone_top_ids(order: "bottom"))`` + ``move_to_discard``
     # 记账走统一的 :meth:`_discard_card_and_note`（与 ``move_to_discard`` /
-    # ``discard_hand_by_paid_e`` 同一份实现）。A/B 见 docs/引擎原子与数据步骤清单.md §25。
+    # ``discard_hand_by_paid_e`` 同一份实现）。
 
     # Round 102 / 批次 CX-2：``_atomic_apply_turn_regen`` 已删除。整条「回合回复」现在是
     # **纯数据**：施加端=卡步骤（status_op + health_op/resource_op + log，见 Jungle 包两张
