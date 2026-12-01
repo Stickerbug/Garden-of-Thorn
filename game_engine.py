@@ -256,6 +256,14 @@ _CHOICE_EFFECT_BRANCHES = ('then', 'else', 'body', 'effects', 'a', 'b')
 _CHOICE_EFFECT_PARAMETER_KEYS = ('params', *_CHOICE_EFFECT_BRANCHES)
 
 
+def _is_builtin_prediction_engine(engine: object) -> bool:
+    if type(engine) is GameEngine:
+        return True
+    from game_engine_2v2 import GameEngine2v2
+
+    return type(engine) is GameEngine2v2
+
+
 class GameEngine(reality_events.RealityEngineMixin):
     # Round 40 / 批次 AE-2：``assembler_effect`` 与其兜底奖励表
     # （``DEFAULT_ASSEMBLER_REWARDS``）已删除——重构机改成卡数据里的通用步骤
@@ -3185,7 +3193,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _release_prediction_player_callbacks(self):
         """Break default callback cycles after this private prediction copy is finished."""
-        if type(self) is not GameEngine:
+        if not _is_builtin_prediction_engine(self):
             return
         for player in self.players:
             if type(player) is not PlayerState:
@@ -3197,7 +3205,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     player.__dict__[attribute] = None
 
     def _release_prediction_copy_callbacks(self, clone: Optional['GameEngine']) -> None:
-        if type(clone) is GameEngine and clone is not self:
+        if clone is not None and clone is not self and _is_builtin_prediction_engine(clone):
             clone._release_prediction_player_callbacks()
 
     def _refresh_hand_limit_bonuses(self):

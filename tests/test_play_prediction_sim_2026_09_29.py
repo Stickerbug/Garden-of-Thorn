@@ -23,8 +23,8 @@ def target_choice(player_id):
 
 
 class PlayPredictionSimTests(unittest.TestCase):
-    def build_engine(self):
-        engine = GameEngine()
+    def build_engine(self, engine_type=GameEngine):
+        engine = engine_type()
         engine.phase = 'action'
         engine.current_player = 0
         for player in engine.players:
@@ -79,6 +79,34 @@ class PlayPredictionSimTests(unittest.TestCase):
         self.assertIsNone(player._enter_hand_callback)
         self.assertIsNone(player._heal_callback)
         self.assertIs(engine.players[0]._draw_callback.__self__, engine)
+
+    def test_team_response_prediction_releases_default_callback_cycles(self):
+        engine = self.build_engine(GameEngine2v2)
+        attack = CardInstance('Basic')
+        bubble = CardInstance('Bubble')
+        engine.players[0].hand = [attack]
+        engine.players[2].hand = [bubble]
+        self.assertTrue(engine.play_card(0, attack.instance_id, 2, target_choice(2))['needs_response'])
+        original_copy = GameEngine.__deepcopy__
+        copies = []
+
+        def remember_copy(source, memo):
+            clone = original_copy(source, memo)
+            copies.append(ref(clone))
+            return clone
+
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            with patch.object(GameEngine, '__deepcopy__', remember_copy):
+                reply = engine.build_response_damage_prediction(2, [bubble])
+            self.assertIn(str(bubble.instance_id), reply['counters'])
+            self.assertTrue(copies)
+            self.assertTrue(all(snapshot() is None for snapshot in copies))
+        finally:
+            if enabled:
+                gc.enable()
+        self.assertIs(engine.players[2]._draw_callback.__self__, engine)
 
     def test_lethal_and_disguised_response_previews_release_their_outer_copy(self):
         original_copy = GameEngine.__deepcopy__
