@@ -94,6 +94,58 @@ class PendingResponseTimeoutTests(unittest.TestCase):
         self.assertEqual([pidx for pidx, _card in engine.passes], [1, 3])
         self.assertIsNone(engine.pending_response)
 
+    def test_forced_expiry_uses_live_timeout_setting(self):
+        engine = _FakeEngine({'_created_at': 1000.0, 'forced_wait': True})
+        room = _FakeRoom(engine=engine)
+        engine.resolve_forced_response = mock.Mock(return_value={'success': True})
+        with (
+            mock.patch.object(app, 'RESPONSE_WINDOW_SECONDS', 15.0),
+            mock.patch.object(app, 'admin_event') as report,
+        ):
+            self.assertFalse(app._expire_pending_response_locked(room, now=1014.0))
+            engine.resolve_forced_response.assert_not_called()
+            self.assertTrue(app._expire_pending_response_locked(room, now=1015.0))
+        engine.resolve_forced_response.assert_called_once_with()
+        report.assert_called_once_with(
+            'warning', 'expire_forced_pending_response room=1 age=15.0 result=True', room_id=1,
+        )
+
+    def test_unreachable_pass_rechecks_current_room_membership(self):
+        pending = {
+            'player_id': 0,
+            'counter_cards': [{'responder_id': 1}, {'responder_id': 3}],
+        }
+        engine = _FakeEngine(pending)
+        room = _FakeRoom(mode='2v2', player_sids=['a', 'b', 'c', 'd'], engine=engine)
+        players = {}
+        original = engine.handle_response
+
+        def pass_and_reconnect(seat, card):
+            result = original(seat, card)
+            players['d'] = {'room_id': room.room_id, 'status': 'playing'}
+            return result
+
+        with (
+            mock.patch.object(engine, 'handle_response', side_effect=pass_and_reconnect),
+            mock.patch.object(app, 'players', players),
+            mock.patch.object(app, 'admin_event') as report,
+        ):
+            self.assertFalse(app._auto_resolve_unreachable_pending_response(room))
+        self.assertEqual(engine.passes, [(1, None)])
+        self.assertIs(engine.pending_response, pending)
+        self.assertEqual(pending['counter_cards'], [{'responder_id': 3}])
+        self.assertEqual([record.args[0] for record in report.call_args_list], ['warning'])
+
+    def test_unreachable_pass_keeps_existing_fallback_seat_without_candidates(self):
+        for source, responder in (('0', 1), ('1', 0), ('2', 2), ('malformed', -1)):
+            with self.subTest(source=source):
+                engine = _FakeEngine({'player_id': source, 'counter_cards': []})
+                room = _FakeRoom(mode='2v2', player_sids=['a', 'b', 'c', 'd'], engine=engine)
+                with mock.patch.object(app, 'admin_event'):
+                    self.assertTrue(app._auto_resolve_unreachable_pending_response(room))
+                self.assertEqual(engine.passes, [(responder, None)])
+                self.assertIsNone(engine.pending_response)
+
     def test_2v2_pass_preserves_replacement_and_clears_stalled_window(self):
         routes = (
             ('expiry', lambda room: app._expire_pending_response_locked(

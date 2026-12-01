@@ -11289,7 +11289,7 @@ from gtn.application.pending_response_projection import (
     group_response_counter_cards,
     pending_response_player_id,
 )
-from gtn.application.response_pass import team_response_pass_stalled
+from gtn.application.response_recovery import RoomResponseRecovery
 
 
 _pending_response_projection = PendingResponseProjection(
@@ -11389,91 +11389,16 @@ def _room_player_index_responder_reachable(room, player_index):
     return room_player_session_is_current(room, sid)
 
 
-def _expire_pending_response_locked(room, now=None):
-    """响应窗口超时（服务端时限）就自动替他「不反制」，不依赖客户端倒计时。"""
-    now = now or time.time()
-    engine = getattr(room, 'engine', None)
-    pending = getattr(engine, 'pending_response', None) if engine is not None else None
-    created = _pending_created_at(pending)
-    if not pending or not created:
-        return False
-    age = now - created
-    if age < RESPONSE_WINDOW_SECONDS:
-        return False
-    if pending.get('forced_wait'):
-        # 强制窗口到点兜底（正常路径由 schedule_forced_response_resolution 结算）。
-        result = engine.resolve_forced_response()
-        admin_event(
-            'warning',
-            f'expire_forced_pending_response room={getattr(room, "room_id", "?")} age={age:.1f} result={bool(isinstance(result, dict) and result.get("success"))}',
-            room_id=getattr(room, 'room_id', None),
-        )
-        return True
-    try:
-        while getattr(engine, 'pending_response', None) is pending:
-            responders = _pending_response_responder_ids(room, pending)
-            if not responders:
-                admin_event(
-                    'warning',
-                    f'auto_expire_pending_response room={getattr(room, "room_id", "?")} age={age:.1f} no-responder',
-                    room_id=getattr(room, 'room_id', None),
-                )
-                engine.pending_response = None
-                return True
-            before_count = len(pending.get('counter_cards') or [])
-            result = engine.handle_response(int(responders[0]), None)
-            if getattr(room, 'mode', '') != '2v2':
-                break
-            if team_response_pass_stalled(
-                pending, getattr(engine, 'pending_response', None), result, before_count,
-            ):
-                raise RuntimeError('2v2 response timeout pass made no progress')
-        admin_event(
-            'warning',
-            f'auto_expire_pending_response room={getattr(room, "room_id", "?")} age={age:.1f}',
-            room_id=getattr(room, 'room_id', None),
-        )
-        return True
-    except Exception as exc:
-        admin_event(
-            'error',
-            f'auto_expire_pending_response failed room={getattr(room, "room_id", "?")}: {exc}',
-            room_id=getattr(room, 'room_id', None),
-        )
-        engine.pending_response = None
-        return True
-
-
-def _auto_resolve_unreachable_pending_response(room, reason='unreachable'):
-    engine = getattr(room, 'engine', None)
-    pending = getattr(engine, 'pending_response', None) if engine is not None else None
-    if not pending:
-        return False
-    try:
-        while getattr(engine, 'pending_response', None) is pending:
-            responders = _pending_response_responder_ids(room, pending)
-            if any(_room_player_index_responder_reachable(room, ridx) for ridx in responders):
-                return False
-            if not responders:
-                try:
-                    player_id = int(pending.get('player_id', -1))
-                except Exception:
-                    player_id = -1
-                responders = [1 - player_id] if player_id in (0, 1) else [player_id]
-            responder_id = responders[0] if responders else 0
-            before_count = len(pending.get('counter_cards') or [])
-            result = engine.handle_response(responder_id, None)
-            admin_event('warning', f'auto_resolve_unreachable_pending_response room={getattr(room, "room_id", "?")} responder={responder_id} reason={reason}', room_id=getattr(room, 'room_id', None))
-            if getattr(room, 'mode', '') != '2v2':
-                break
-            if team_response_pass_stalled(
-                pending, getattr(engine, 'pending_response', None), result, before_count,
-            ):
-                raise RuntimeError('2v2 response pass made no progress')
-    except Exception as exc:
-        admin_event('error', f'auto_resolve_unreachable_pending_response failed room={getattr(room, "room_id", "?")}: {exc}', room_id=getattr(room, 'room_id', None))
-        engine.pending_response = None
-    return True
+_response_recovery = RoomResponseRecovery(
+    wall_now=lambda: time.time(),
+    pending_created_at=lambda pending: _pending_created_at(pending),
+    window_seconds=lambda: RESPONSE_WINDOW_SECONDS,
+    pending_responder_ids=lambda room, pending: _pending_response_responder_ids(room, pending),
+    responder_reachable=lambda room, seat: _room_player_index_responder_reachable(room, seat),
+    report_event=lambda kind, message, **details: admin_event(kind, message, **details),
+)
+_expire_pending_response_locked = _response_recovery._expire_pending_response_locked
+_auto_resolve_unreachable_pending_response = _response_recovery._auto_resolve_unreachable_pending_response
 
 
 def _response_window_hold_seconds(pending):
