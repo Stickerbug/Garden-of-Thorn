@@ -4388,6 +4388,9 @@ def ensure_dm_cleanup_started():
 
 
 from gtn.application.room_timing import (
+    GameOverCleanupPorts,
+    GameOverCleanupRuntime,
+    _cancel_game_over_cleanup_timer,
     _add_draft_pick_time_bonus,
     _add_room_action_timer_bonus,
     _auto_complete_draft_locked,
@@ -8628,102 +8631,15 @@ def broadcast_game_state(room):
         threading.Thread(target=_room_state_broadcast_worker, args=(room,), name=f'room-state-broadcast-{getattr(room, "room_id", "?")}', daemon=True).start()
 
 
-def _schedule_game_over_cleanup(room):
-    def _cleanup():
-        pending_emits = []
-        retry_guarded = False
-        try:
-            with _lock:
-                rid = room.room_id
-                if (
-                    rooms.get(rid) is not room
-                    or getattr(room, '_game_over_cleanup_timer', None) is not timer
-                ):
-                    return
-                if not _room_is_terminal(room):
-                    room._game_over_cleanup_timer = None
-                    return
-                if (
-                    getattr(room, 'ai_match', False)
-                    and _phelren_room_native_completion_pending(room)
-                ):
-                    retry_guarded = True
-                elif getattr(room, 'ai_match', False):
-                    owner_sid = getattr(room, 'ai_owner_sid', None)
-                    if owner_sid and room_player_session_is_current(room, owner_sid):
-                        players[owner_sid]['room_id'] = None
-                        players[owner_sid]['status'] = 'lobby'
-                        pending_emits.append(('game_phase', {
-                            'phase': 'lobby',
-                            **room_event_context(room),
-                        }, owner_sid))
-                    if owner_sid:
-                        _drop_solo_session_locked(owner_sid)
-                    if rooms.get(rid) is room:
-                        rooms.pop(rid, None)
-                else:
-                    for psid in room.player_sids:
-                        if room_player_session_is_current(room, psid):
-                            players[psid]['room_id'] = None
-                            players[psid]['status'] = 'lobby'
-                            pending_emits.append(('game_phase', {
-                                'phase': 'lobby',
-                                **room_event_context(room),
-                            }, psid))
-                    for spid in list(room.spectators):
-                        if room_spectator_session_is_current(room, spid):
-                            players[spid]['spectating_room'] = None
-                            players[spid]['spectate_perspective'] = 0
-                            players[spid]['status'] = 'lobby'
-                            pending_emits.append(('spectate_leave', room_event_context(room), spid))
-                    rooms.pop(rid, None)
-                if not retry_guarded:
-                    admin_event('game', f'room {rid} auto-cleaned after game_over timeout')
-            if retry_guarded:
-                retry_timer = threading.Timer(0.25, _cleanup)
-                retry_timer.daemon = True
-                retry_timer.start()
-                return
-        except Exception as exc:
-            admin_event('error', f'game_over_cleanup error: {exc}')
-            with _lock:
-                if getattr(room, '_game_over_cleanup_timer', None) is timer:
-                    room._game_over_cleanup_timer = None
-            return
-        for emit_item in pending_emits:
-            try:
-                socketio.emit(emit_item[0], emit_item[1], room=emit_item[2])
-            except Exception as exc:
-                admin_event('error', f'game_over_cleanup emit error: {exc}')
-        broadcast_lobby()
-    timer = threading.Timer(float(GAME_OVER_CLEANUP_SECONDS), _cleanup)
-    timer.daemon = True
-    # The watchdog, reconnect timeout, and state broadcaster may all discover
-    # the same terminal room.  Claim the timer under the registry lock before
-    # starting it so a zero-delay timer and concurrent callers remain
-    # idempotent.
-    with _lock:
-        rid = getattr(room, 'room_id', None)
-        if rooms.get(rid) is not room:
-            return False
-        if getattr(room, '_game_over_cleanup_timer', None) is not None:
-            return False
-        room._game_over_cleanup_timer = timer
-    try:
-        timer.start()
-    except Exception:
-        with _lock:
-            if getattr(room, '_game_over_cleanup_timer', None) is timer:
-                room._game_over_cleanup_timer = None
-        raise
-    return True
-
-
-def _cancel_game_over_cleanup_timer(room):
-    timer = getattr(room, '_game_over_cleanup_timer', None)
-    if timer is not None:
-        timer.cancel()
-        room._game_over_cleanup_timer = None
+_game_over_cleanup_runtime = GameOverCleanupRuntime(_ROOM_TIMING_PORTS, GameOverCleanupPorts(
+    is_terminal=lambda room: _room_is_terminal(room),
+    timer=lambda delay, callback: threading.Timer(delay, callback),
+    timeout_seconds=lambda: GAME_OVER_CLEANUP_SECONDS,
+    room_event_context=lambda room: room_event_context(room),
+    drop_solo_session_locked=lambda sid: _drop_solo_session_locked(sid),
+    broadcast_lobby=lambda: broadcast_lobby(),
+))
+_schedule_game_over_cleanup = _game_over_cleanup_runtime._schedule_game_over_cleanup
 
 
 # Resolve host callbacks when sending, preserving the same live slot and test seams.

@@ -12,9 +12,12 @@ import threading
 import time
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from .response_recovery import team_response_pass_stalled
+
+if TYPE_CHECKING:
+    from .room import GameRoom
 
 @dataclass(frozen=True)
 class RoomTimingPorts:
@@ -98,6 +101,124 @@ def _room_is_terminal(room):
             or getattr(engine, 'phase', '') == 'game_over'
         )
     )
+
+
+@dataclass(frozen=True)
+class GameOverCleanupPorts:
+    is_terminal: Callable[["GameRoom"], bool]
+    timer: Callable[[float, Callable[[], None]], threading.Timer]
+    timeout_seconds: Callable[[], float]
+    room_event_context: Callable[["GameRoom"], dict[str, Any]]
+    drop_solo_session_locked: Callable[[str], None]
+    broadcast_lobby: Callable[[], None]
+
+
+_CleanupMessage = tuple[str, dict[str, Any], str]
+
+
+class GameOverCleanupRuntime:
+    """Own the timer claim and ordered release of a terminal room's sessions."""
+
+    def __init__(self, timing: RoomTimingPorts, cleanup: GameOverCleanupPorts):
+        self.timing = timing
+        self.cleanup = cleanup
+
+    def _return_player_to_lobby_locked(
+        self, room: "GameRoom", sid: str, pending_emits: list[_CleanupMessage],
+    ) -> None:
+        if self.timing.room_player_session_is_current()(room, sid):
+            self.timing.players()[sid]['room_id'] = None
+            self.timing.players()[sid]['status'] = 'lobby'
+            pending_emits.append(('game_phase', {
+                'phase': 'lobby',
+                **self.cleanup.room_event_context(room),
+            }, sid))
+
+    def _schedule_game_over_cleanup(self, room):
+        timing, cleanup = self.timing, self.cleanup
+
+        def _cleanup():
+            pending_emits = []
+            retry_guarded = False
+            try:
+                with timing._lock():
+                    rid = room.room_id
+                    if (
+                        timing.rooms().get(rid) is not room
+                        or getattr(room, '_game_over_cleanup_timer', None) is not timer
+                    ):
+                        return
+                    if not cleanup.is_terminal(room):
+                        room._game_over_cleanup_timer = None
+                        return
+                    if (
+                        getattr(room, 'ai_match', False)
+                        and timing._phelren_room_native_completion_pending()(room)
+                    ):
+                        retry_guarded = True
+                    elif getattr(room, 'ai_match', False):
+                        owner_sid = getattr(room, 'ai_owner_sid', None)
+                        if owner_sid:
+                            self._return_player_to_lobby_locked(room, owner_sid, pending_emits)
+                            cleanup.drop_solo_session_locked(owner_sid)
+                        if timing.rooms().get(rid) is room:
+                            timing.rooms().pop(rid, None)
+                    else:
+                        for psid in room.player_sids:
+                            self._return_player_to_lobby_locked(room, psid, pending_emits)
+                        for spid in list(room.spectators):
+                            if timing.room_spectator_session_is_current()(room, spid):
+                                timing.players()[spid]['spectating_room'] = None
+                                timing.players()[spid]['spectate_perspective'] = 0
+                                timing.players()[spid]['status'] = 'lobby'
+                                pending_emits.append(('spectate_leave', cleanup.room_event_context(room), spid))
+                        timing.rooms().pop(rid, None)
+                    if not retry_guarded:
+                        timing.admin_event()('game', f'room {rid} auto-cleaned after game_over timeout')
+                if retry_guarded:
+                    retry_timer = cleanup.timer(0.25, _cleanup)
+                    retry_timer.daemon = True
+                    retry_timer.start()
+                    return
+            except Exception as exc:
+                timing.admin_event()('error', f'game_over_cleanup error: {exc}')
+                with timing._lock():
+                    if getattr(room, '_game_over_cleanup_timer', None) is timer:
+                        room._game_over_cleanup_timer = None
+                return
+            for emit_item in pending_emits:
+                try:
+                    timing.socketio().emit(emit_item[0], emit_item[1], room=emit_item[2])
+                except Exception as exc:
+                    timing.admin_event()('error', f'game_over_cleanup emit error: {exc}')
+            cleanup.broadcast_lobby()
+
+        timer = cleanup.timer(float(cleanup.timeout_seconds()), _cleanup)
+        timer.daemon = True
+        # Claim the timer before starting so concurrent callers cannot schedule
+        # multiple cleanups and a zero-delay callback sees its own claim.
+        with timing._lock():
+            rid = getattr(room, 'room_id', None)
+            if timing.rooms().get(rid) is not room:
+                return False
+            if getattr(room, '_game_over_cleanup_timer', None) is not None:
+                return False
+            room._game_over_cleanup_timer = timer
+        try:
+            timer.start()
+        except Exception:
+            with timing._lock():
+                if getattr(room, '_game_over_cleanup_timer', None) is timer:
+                    room._game_over_cleanup_timer = None
+            raise
+        return True
+
+
+def _cancel_game_over_cleanup_timer(room):
+    timer = getattr(room, '_game_over_cleanup_timer', None)
+    if timer is not None:
+        timer.cancel()
+        room._game_over_cleanup_timer = None
 
 
 def _pending_interaction_watchdog_worker():
