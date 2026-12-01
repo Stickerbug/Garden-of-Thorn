@@ -11555,7 +11555,10 @@ def broadcast_spectate_state(room, *, action_lock_held=False):
         if not room_spectator_session_is_current(room, spid):
             continue
         if frame is None:
-            frame = _build_spectate_frame(room)
+            if send_spectate_state_to is _DEFAULT_SPECTATE_SEND:
+                frame = _build_spectate_frame_for_send(room)
+            else:
+                frame = _build_spectate_frame(room)
         send_spectate_state_to(
             room,
             spid,
@@ -11596,7 +11599,7 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
     if isinstance(prebuilt_base, dict):
         state = _project_spectate_frame(room, prebuilt_base, perspective)
     else:
-        state = build_spectate_state(room, perspective=perspective)
+        state = _build_spectate_state_for_send(room, perspective)
     _slice_state_log_for_recipient(state, room.engine, f'spec:{sid}', force_full=force_full_log)
     state['your_id'] = -1
     state['spectating'] = True
@@ -11607,6 +11610,9 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
         state[f'player{i + 1}_name'] = room_player_nickname(room, psid, '?')
     socketio.emit('state_update', state, room=sid)
     return True
+
+
+_DEFAULT_SPECTATE_SEND = send_spectate_state_to
 
 
 _SPECTATOR_FRAME_PORTS = SpectatorFramePorts(
@@ -11630,6 +11636,15 @@ def _build_spectate_frame(room):
     return build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS)
 
 
+_DEFAULT_SPECTATE_FRAME = _build_spectate_frame
+
+
+def _build_spectate_frame_for_send(room: GameRoom) -> dict:
+    if _build_spectate_frame is not _DEFAULT_SPECTATE_FRAME:
+        return _build_spectate_frame(room)
+    return build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False)
+
+
 def _project_spectate_frame(room, frame, perspective):
     return project_spectator_state(
         frame,
@@ -11647,6 +11662,12 @@ def build_spectate_state(room, perspective=0):
 
 
 _DEFAULT_SPECTATE_PROJECTION = build_spectate_state
+
+
+def _build_spectate_state_for_send(room: GameRoom, perspective: int) -> dict:
+    if build_spectate_state is not _DEFAULT_SPECTATE_PROJECTION:
+        return build_spectate_state(room, perspective=perspective)
+    return _project_spectate_frame(room, _build_spectate_frame_for_send(room), perspective)
 
 
 def _build_replay_spectate_state(room: GameRoom, *, perspective: int) -> dict:
@@ -18584,7 +18605,7 @@ def _send_spectate_state_internal(spid, room):
     if _defer_phelren_spectate_state(room):
         return False
     perspective = players.get(spid, {}).get('spectate_perspective', 0)
-    state = build_spectate_state(room, perspective=perspective)
+    state = _build_spectate_state_for_send(room, perspective)
     state['your_id'] = -1
     state['spectating'] = True
     state['room_chat_history'] = room_chat_history_for_sid(room, spid, spectator=True)

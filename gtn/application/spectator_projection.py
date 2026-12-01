@@ -86,8 +86,8 @@ def build_spectator_frame(
     base['match_key'] = ports.match_key(room)
     base['spectator_count'] = ports.spectator_count(room)
     base['spectator_players'] = ports.spectator_players(room)
-    if include_chat:
-        base['room_chat_history'] = ports.spectator_chat_history(room)
+    # Live sends replace this slot with each recipient's late chat snapshot.
+    base['room_chat_history'] = ports.spectator_chat_history(room) if include_chat else None
     base.update(ports.mod_payload(room))
     base.update(ports.disconnect_state_payload(room))
     if getattr(room, 'ai_match', False):
