@@ -12,7 +12,10 @@ import threading
 import time
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+    from gtn.application.room import GameRoom
 
 @dataclass(frozen=True)
 class AppSessionSocketPorts:
@@ -1766,6 +1769,50 @@ def on_invite(data):
     timer.daemon = True
     timer.start()
 
+
+def validate_invited_card_pool(
+    player_sids: list[str],
+    first_player: Callable[[], dict[str, Any] | None],
+    runtime_mode: Callable[[], str],
+) -> tuple[bool, set[str] | None]:
+    try:
+        allowed_card_ids = _PORTS.validated_match_allowed_card_ids()(first_player(), runtime_mode())
+    except ValueError as exc:
+        _PORTS.emit_match_start_failed()(player_sids, str(exc), reason='mod_loadout_unavailable')
+        return False, None
+    pool_issue = _PORTS.runtime_card_pool_issue()(allowed_card_ids, runtime_mode())
+    if pool_issue:
+        _PORTS.emit_match_start_failed()(player_sids, pool_issue, reason='content_temporarily_disabled')
+        return False, None
+    return True, allowed_card_ids
+
+
+def register_invited_room_locked(
+    room_id: int, player_sids: list[str], allowed_card_ids: set[str] | None, *,
+    mode: str, match_type: str, match_mode: str, defer_loadout: bool,
+    first_player: Callable[[], dict[str, Any]],
+    loadout_player: Callable[[], dict[str, Any]] | None = None,
+) -> "GameRoom":
+    """Register a room after the caller's invite checks and cleanup."""
+    room = _PORTS.GameRoom()(
+        room_id,
+        player_sids,
+        allowed_card_ids,
+        mode=mode,
+        beta_mode=bool(first_player().get('beta_mode', False)),
+        match_type=match_type,
+        match_mode=match_mode,
+        ports=_PORTS._ROOM_PORTS(),
+    )
+    if not defer_loadout:
+        _PORTS.capture_room_match_loadout()(room, first_player())
+        if loadout_player is None:
+            loadout_player = first_player
+        _PORTS.apply_v2_loadout_to_engine()(room.engine, loadout_player(), room.mode)
+    _PORTS.rooms()[room_id] = room
+    return room
+
+
 def on_accept_invite(data):
     global _next_room_id
     sid = _PORTS.request().sid
@@ -1866,14 +1913,10 @@ def on_accept_invite(data):
         casual_mod_draw = canonical_match_mode in _PORTS.MOD_DRAW_MATCH_MODES()
         allowed_card_ids = None
         if not casual_mod_draw:
-            try:
-                allowed_card_ids = _PORTS.validated_match_allowed_card_ids()(inviter, inviter.get('mode', '1v1'))
-            except ValueError as exc:
-                _PORTS.emit_match_start_failed()([inviter_sid, sid], str(exc), reason='mod_loadout_unavailable')
-                return
-            pool_issue = _PORTS.runtime_card_pool_issue()(allowed_card_ids, inviter.get('mode', '1v1'))
-            if pool_issue:
-                _PORTS.emit_match_start_failed()([inviter_sid, sid], pool_issue, reason='content_temporarily_disabled')
+            valid_pool, allowed_card_ids = validate_invited_card_pool(
+                [inviter_sid, sid], lambda: inviter, lambda: inviter.get('mode', '1v1'),
+            )
+            if not valid_pool:
                 return
         # 操纵现实：必须在 clear_pending 之前读取旗标（清理会顺带删除旗标）。
         invite_flags = dict(_PORTS.invite_special_modes().get(inviter_sid) or {})
@@ -1881,20 +1924,11 @@ def on_accept_invite(data):
         room_fancy_mode = bool(invite_flags.get('fancy')) and canonical_match_mode == 'casual_1v1'
         room_ordered_mode = bool(invite_flags.get('ordered')) and canonical_match_mode == 'casual_1v1'
         _PORTS.clear_pending_match_invites_for_sids_locked()([inviter_sid, sid])
-        room = _PORTS.GameRoom()(
-            room_id,
-            [inviter_sid, sid],
-            allowed_card_ids,
-            mode=engine_mode,
-            beta_mode=bool(inviter.get('beta_mode', False)),
-            match_type=match_type,
-            match_mode=canonical_match_mode,
-            ports=_PORTS._ROOM_PORTS(),
+        room = register_invited_room_locked(
+            room_id, [inviter_sid, sid], allowed_card_ids, mode=engine_mode,
+            match_type=match_type, match_mode=canonical_match_mode, defer_loadout=casual_mod_draw,
+            first_player=lambda: inviter,
         )
-        if not casual_mod_draw:
-            _PORTS.capture_room_match_loadout()(room, inviter)
-            _PORTS.apply_v2_loadout_to_engine()(room.engine, inviter, room.mode)
-        _PORTS.rooms()[room_id] = room
         _PORTS.admin_event()('game', f"room {room_id} created mode={room.match_mode}: {inviter['nickname']} vs {accepter['nickname']}")
         inviter['room_id'] = room_id
         inviter['status'] = 'in_game'

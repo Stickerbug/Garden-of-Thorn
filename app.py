@@ -465,8 +465,10 @@ from gtn.transport.app_session_socket import (
     player_accepts_game_invites,
     player_is_admin_inviter,
     players_share_account,
+    register_invited_room_locked,
     resolve_invite_target_for as _resolve_invite_target_for,
     sid_has_pending_admin_invite,
+    validate_invited_card_pool,
 )
 from gtn.transport.auth_http import (
     AuthHttpPorts,
@@ -13648,30 +13650,18 @@ def on_accept_team_match(data):
         casual_mod_draw = match_mode in MOD_DRAW_MATCH_MODES
         allowed = None
         if not casual_mod_draw:
-            try:
-                allowed = validated_match_allowed_card_ids(players.get(first_sid), '2v2')
-            except ValueError as exc:
-                emit_match_start_failed(all_sids, str(exc), reason='mod_loadout_unavailable')
-                return
-            pool_issue = runtime_card_pool_issue(allowed, '2v2')
-            if pool_issue:
-                emit_match_start_failed(all_sids, pool_issue, reason='content_temporarily_disabled')
+            valid_pool, allowed = validate_invited_card_pool(
+                all_sids, lambda: players.get(first_sid), lambda: '2v2',
+            )
+            if not valid_pool:
                 return
         clear_pending_match_invites_for_sids_locked(all_sids)
-        room = GameRoom(
-            room_id,
-            all_sids,
-            allowed,
-            mode='2v2',
-            beta_mode=bool(players[first_sid].get('beta_mode', False)),
-            match_type=match_type,
-            match_mode=match_mode,
-            ports=_ROOM_PORTS,
+        room = register_invited_room_locked(
+            room_id, all_sids, allowed, mode='2v2',
+            match_type=match_type, match_mode=match_mode, defer_loadout=casual_mod_draw,
+            first_player=lambda: players[first_sid],
+            loadout_player=lambda: players.get(first_sid, {}),
         )
-        if not casual_mod_draw:
-            capture_room_match_loadout(room, players[first_sid])
-            apply_v2_loadout_to_engine(room.engine, players.get(first_sid, {}), room.mode)
-        rooms[room_id] = room
         admin_event('game', f"room {room_id} created mode={match_mode}: {' / '.join(players[s]['nickname'] for s in all_sids)}")
         for s in all_sids:
             players[s]['status'] = 'in_game'
