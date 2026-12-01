@@ -69,7 +69,10 @@ def check_explicit(names):
 
 CLASS_FILES = tuple(module + '.py' for _, module, _ in CLASSES)
 CATALOG = 'gtn/rules/atomic_catalog.py'
-MODE_HELPERS = ('gtn/rules/infinite_pool.py', 'gtn/rules/team_projection.py')
+ENGINE_HELPERS = (
+    'gtn/rules/card_state_copy.py', 'gtn/rules/infinite_pool.py', 'gtn/rules/pile_placement.py',
+    'gtn/rules/prediction_outcome.py', 'gtn/rules/team_projection.py',
+)
 ENGINE_STATE = 'gtn/rules/game_engine_state.py'
 CANDIDATE_ONLY = (
     'gtn/__init__.py', 'gtn/content/__init__.py', 'gtn/content/mod_i18n.py',
@@ -78,7 +81,7 @@ CANDIDATE_ONLY = (
     'gtn/rules/attack_hit_scaling.py', 'gtn/rules/battle_log.py',
     'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py', 'gtn/rules/damage_types.py',
     'gtn/rules/reality_events.py', 'gtn/rules/turn_start.py',
-    'gtn/infrastructure/runtime_budget.py', 'gtn/infrastructure/runtime_errors.py', ENGINE_STATE, *MODE_HELPERS,
+    'gtn/infrastructure/runtime_budget.py', 'gtn/infrastructure/runtime_errors.py', ENGINE_STATE, *ENGINE_HELPERS,
 )
 RUNTIME_FILES = ('atomic_registry.py', CATALOG)
 ALLOWED_ENV = {'PATH', 'SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'PATHEXT', 'COMSPEC'}
@@ -154,7 +157,7 @@ def guard_worker(tree: Path, *, candidate: bool) -> tuple[list[str], Callable[[]
     require(not cache.exists(), 'the isolated test requires an absent bytecode-cache path')
     sys.pycache_prefix = str(cache)
     source_files = set(input_paths(tree, candidate=candidate).values())
-    class_files = {tree / name for name in (*CLASS_FILES, ENGINE_STATE, *MODE_HELPERS)}
+    class_files = {tree / name for name in (*CLASS_FILES, ENGINE_STATE, *ENGINE_HELPERS)}
     base = Path(sys.base_prefix).resolve()
     lib = Path(sysconfig.get_path('stdlib')).resolve()
     stdlib = (base / 'Lib', base / 'DLLs', lib)

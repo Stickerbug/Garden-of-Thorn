@@ -74,6 +74,7 @@ from gtn.rules.counter_resolution import (
     restore_pending_play_card,
     select_equipment_destruction_targets,
 )
+from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.game_engine_state import (
     EquipmentInstance,
@@ -10282,22 +10283,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 读取方 :meth:`_bio_indictment_converts_damage` 改读 ``custom_vars``。
     # 旧名见 ``mod_spec_v2.REMOVED_ATOMIC_OPS``。
 
-    def _copy_card_instance_payload(self, player_id, card, params, log, choice, context):
-        """``copy_card(as_instance:true)`` 的实现入口——直接转交给旧处理器。
-
-        Round 33 / 批次 AB 把旧的 ``copy_card_instance`` 原子并进
-        ``copy_card(as_instance:true)``，实现体逐字搬到了
-        :meth:`_atomic_copy_card_instance` 的副本里。Round 35 收尾时改回"只有
-        一份实现"：伞原子转交旧处理器（两段代码逐字相同，参数、战报、目标
-        解析完全一致）。
-
-        之所以不把旧处理器删掉，是因为 ``tests/test_feedback_78_autoplay_queue.py``
-        把 spy 挂在 ``_atomic_copy_card_instance`` 上，用来断言"每复制一张就
-        立刻打出这张复制"的顺序——那是 pinecone 复制队列的回归护栏。
-        """
-
-        return self._atomic_copy_card_instance(player_id, card, params, log, choice, context)
-
     def _atomic_copy_card(self, player_id, card, params, log, choice, context):
         """Round 33 / 批次 AB：``copy_card`` 伞（``copy_card`` / ``copy_card_instance`` /
         ``create_copies_to_deck_top`` 三合一）。
@@ -10305,8 +10290,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         统一参数：``card``/``source``（复制哪张）、``target``（给谁）、``to_zone``
         （``hand`` 缺省 / ``discard`` / ``deck`` / ``deck_top``）、``count``（造几张）、
         ``as_instance``（true = 连实例升级一起复制，即旧 ``copy_card_instance``）。
-        三段实现体（``_copy_card_plain_payload`` / ``_copy_card_instance_payload`` /
-        ``_copy_copies_to_deck_top_payload``）的参数与战报与合并前逐字一致。
         """
 
         raw_to = str(params.get('to_zone', params.get('to', '')) or '').strip().lower()
@@ -10335,7 +10318,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 'reset_after_play', 'source_owned',
             )
         ):
-            return self._copy_card_instance_payload(player_id, card, params, log, choice, context)
+            return self._atomic_copy_card_instance(player_id, card, params, log, choice, context)
         return self._copy_card_plain_payload(player_id, card, params, log, choice, context)
 
     def _copy_card_plain_payload(self, player_id, card, params, log, choice, context):
@@ -10490,13 +10473,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                     break
                 if zone == 'hand':
                     ts.add_to_hand(new_card)
-                elif position == 'bottom':
-                    ts.deck.append(new_card)
-                elif position == 'random':
-                    ts.deck.insert(random.randint(0, len(ts.deck)), new_card)
                 else:
-                    # ``top`` / ``random_top``（单张牌洗牌后放顶 == 放顶）
-                    ts.deck.insert(0, new_card)
+                    place_card_in_pile(ts.deck, new_card, position, randint=random.randint)
                 self._remember_created_card(new_card, context)
             if log and card_def.id != ERROR_CARD_ID:
                 # 反馈 #150：这里曾经直接打印模板原文，`{target}` 会原样出现在战报里。
@@ -11525,14 +11503,9 @@ class GameEngine(reality_events.RealityEngineMixin):
             owner_id = forced_owner_ids[0]
         elif owner_id is None:
             owner_id = player_id
-        if position == 'bottom':
-            self.players[owner_id].deck.append(target_card)
-        elif position == 'random':
-            insert_at = random.randint(0, len(self.players[owner_id].deck))
-            self.players[owner_id].deck.insert(insert_at, target_card)
-        else:
-            # ``top`` / ``random_top``（单张牌洗牌后放顶 == 放顶）
-            self.players[owner_id].deck.insert(0, target_card)
+        place_card_in_pile(
+            self.players[owner_id].deck, target_card, position, randint=random.randint,
+        )
         if params.get('silent') or params.get('no_log'):
             return
         self.log_msg(log or f"{target_card.name_cn}移入牌堆{position}")
@@ -19146,18 +19119,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         if penalty_applied:
             pass
         elif zone == 'discard':
-            if position == 'random':
-                target.discard.insert(random.randint(0, len(target.discard)), copied)
-            else:
-                target.discard.append(copied)
+            discard_position = 'random' if position == 'random' else 'bottom'
+            place_card_in_pile(target.discard, copied, discard_position, randint=random.randint)
             self._note_achievement_enemy_card_total(player_id)
         elif zone == 'deck':
-            if position == 'random':
-                target.deck.insert(random.randint(0, len(target.deck)), copied)
-            elif position == 'bottom':
-                target.deck.append(copied)
-            else:
-                target.deck.insert(0, copied)
+            place_card_in_pile(target.deck, copied, position, randint=random.randint)
         elif params.get('forced') or str(params.get('hand_full') or '').strip().lower() == 'discard':
             self._add_forced_copy_to_hand(
                 player_id, copied, source_owned=bool(params.get('source_owned', True)),
@@ -20139,17 +20105,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                     amount=0, count=0,
                 ))
             return
-        if position == 'bottom':
-            ps.deck.extend(moved)
-        elif position == 'random_top':
-            random.shuffle(moved)
-            ps.deck[0:0] = moved
-        elif position == 'random':
-            for card_instance in moved:
-                index = random.randint(0, len(ps.deck))
-                ps.deck.insert(index, card_instance)
-        else:
-            ps.deck[0:0] = moved
+        place_cards_in_pile(
+            ps.deck, moved, position, randint=random.randint, shuffle=random.shuffle,
+        )
         if params.get('silent') or log is False:
             return
         if log:

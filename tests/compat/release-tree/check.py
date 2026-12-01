@@ -48,6 +48,7 @@ RETIRED_SOLO_ENDPOINTS = (
 )
 
 TRACKED = frozenset({
+    'HANDOFF.md',
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
     'docs/交接-卡专用原子重构.md', 'docs/引擎原子与数据步骤清单.md',
     'docs/交接-总览.md', 'docs/原子参数表.md', 'docs/原子收敛与扩展计划.md',
@@ -406,7 +407,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                 | STORY_RULE_ROOTS | {'community_ops.py', 'battle_pass.py', 'story_local.py', 'subset_fonts.py',
                                        'solo_local_bundle.py', 'solo_local_runner.py'} | set(ROOT_LEAF_MOVES)
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
-                   'achievement_i18n.json',
+                   'achievement_i18n.json', 'HANDOFF-2026-11-08.md',
                    'official_statuses.py', 'moderation.py'})
 LEGACY_PACKAGE_DIRS = tuple(f'gtn_{name}' for name in (
     'application', 'content', 'infrastructure', 'minigames', 'rules', 'storage', 'transport',
@@ -415,6 +416,7 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
                            'gtn/__init__.py', 'gtn/minigames/__init__.py', 'gtn/rules/__init__.py',
                            'gtn/storage/cosmetics/__init__.py', 'gtn/application/story/__init__.py'})
 NEW_SOURCE = frozenset({
+    'docs/archive/HANDOFF-2026-11-08.md',
     'AGENTS.md', 'gtn/__init__.py', *MODE_SLICES, *COSMETIC_SOURCES, *LEISURE_FEEDBACK_SOURCES, *FEEDBACK_ASSET_SOURCES,
     *FEEDBACK_SERVICE_SOURCES, *CHAT_SPONSOR_SOURCES, *LEGACY_SOCIAL_STORY_SOURCES, *SOCIAL_COOP_SOURCES,
     *REPLAY_MATCH_SOURCES, *ADMIN_REPLAY_COOP_SOURCES, *ADMIN_CATALOG_R2_SOURCES, *RANK_ECONOMY_SOURCES,
@@ -444,11 +446,12 @@ NEW_SOURCE = frozenset({
     'gtn/application/match_summary.py',
     'gtn/application/admin_status.py', 'gtn/application/team_profiles.py',
     ACHIEVEMENT_CATALOG_SOURCE, ACHIEVEMENT_LOCALES_SOURCE,
-    'tests/test_achievement_flag_projection.py',
+    'tests/test_achievement_flag_projection.py', 'tests/test_card_pile_placement.py',
     'gtn/application/__init__.py', 'gtn/application/community_ops.py', 'gtn/application/maintenance_notice.py',
     'gtn/application/match_mode.py', 'gtn/application/replay_capture.py', 'gtn/application/room.py',
     'gtn/rules/__init__.py', 'gtn/rules/atomic_catalog.py', 'gtn/rules/attack_hit_scaling.py',
-    'gtn/rules/battle_log.py', 'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py', 'gtn/rules/turn_start.py',
+    'gtn/rules/battle_log.py', 'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py',
+    'gtn/rules/pile_placement.py', 'gtn/rules/turn_start.py',
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),
     'gtn/content/__init__.py',
