@@ -39,72 +39,6 @@ class _Attack:
     prepared_hit: _PreparedHit | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class _LegacyAttack:
-    name: str
-    damage: int
-    hits: int | None = None
-    precision: bool = False
-    log_after_damage: bool = False
-
-
-_LEGACY_TRIANGLE = _LegacyAttack('三角形', 6)
-_LEGACY_ATTACKS = {
-    'basic': _LegacyAttack('基本攻击', 6),
-    'bone': _LegacyAttack('骨头', 12),
-    'stinger': _LegacyAttack('刺', 20, precision=True),
-    'sand': _LegacyAttack('沙子', 3, hits=4),
-    'wing': _LegacyAttack('翅膀', 8, hits=2),
-    'light': _LegacyAttack('轻', 2, hits=2),
-    'triangle': _LEGACY_TRIANGLE,
-    'magicbone': _LegacyAttack('魔法骨头', 15, log_after_damage=True),
-    'magicstinger': _LegacyAttack('魔法刺', 30, precision=True, log_after_damage=True),
-}
-
-
-def legacy_attack_rule(effect_id: str) -> _LegacyAttack | None:
-    """Look up the pre-spec attack used by a card without a declared play effect."""
-    return _LEGACY_ATTACKS.get(effect_id)
-
-
-def _log_legacy_attack(
-    engine: GameEngine, player_id: int, target_id: int, show_target: bool,
-    rule: _LegacyAttack, damage: int, hits: int,
-) -> None:
-    actor = engine.pn(player_id)
-    target = f'对{engine.pn(target_id)}' if show_target else ''
-    amount = f'{damage}x{hits}' if rule.hits is not None else str(damage)
-    engine.log_msg(f'{actor}使用{rule.name}！{target}造成{amount}伤害')
-
-
-def play_legacy_attack(
-    engine: GameEngine, player_id: int, card: CardInstance, choice: dict | None, rule: _LegacyAttack,
-) -> None:
-    select_target = getattr(engine, '_attack_target', None)
-    show_target = select_target is not None
-    target_id = select_target(player_id, choice) if show_target else 1 - player_id
-    if rule is _LEGACY_TRIANGLE:
-        player = engine.players[player_id]
-        immune = engine._is_status_immune(player_id)
-        damage = engine._modified_attack_damage(rule.damage + (0 if immune else 3 * player.triangle_stacks), card)
-        if int(getattr(card, 'fission_hit', 0) or 0) == 0:
-            engine._log_card_play(player_id, card)
-        dealt = engine.deal_attack_damage(target_id, damage, attacker_id=player_id, source_card=card)
-        if dealt > 0 and not immune and player.triangle_stacks < 4:
-            player.triangle_stacks += 1
-        return
-
-    damage = engine._modified_attack_damage(rule.damage, card)
-    hits = engine._card_total_hits(card, rule.hits) if rule.hits is not None else 1
-    if not rule.log_after_damage:
-        _log_legacy_attack(engine, player_id, target_id, show_target, rule, damage, hits)
-    engine.deal_attack_damage(
-        target_id, damage, hits, is_precision=rule.precision, attacker_id=player_id, source_card=card,
-    )
-    if rule.log_after_damage:
-        _log_legacy_attack(engine, player_id, target_id, show_target, rule, damage, hits)
-
-
 def deal_attack_damage(
     engine: GameEngine, target_id: int, amount: int, hits: int,
     *, is_battery: bool, is_precision: bool, attacker_id: int, source_card: CardInstance | None,
@@ -141,18 +75,6 @@ def deal_attack_damage(
         _deferred_attacks(engine).append(attack)
         return 0
     return _resolve_attack(engine, attack)
-
-
-def settle_legacy_fang_lifesteal(engine: GameEngine, player_id: int, dealt: int) -> None:
-    """Resolve the legacy Fang heal from actual damage in either match mode."""
-    if dealt > 0:
-        # 反馈 #389：按实际伤害的一半治疗，与官方模组的步骤一致。
-        heal = max(0, int(math.floor(int(dealt or 0) * 0.5)))
-        if heal > 0:
-            engine.players[player_id].heal(heal)
-        engine.log_msg(f"{engine.pn(player_id)}使用尖牙！造成{dealt}伤害，回复{heal}H")
-    else:
-        engine.log_msg(f"{engine.pn(player_id)}使用尖牙！未造成伤害")
 
 
 def _deferred_attacks(engine: GameEngine) -> list[_Attack]:

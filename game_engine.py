@@ -71,12 +71,10 @@ from gtn.rules.damage_types import (
     is_status_damage_tag, status_damage_tag,
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
-from gtn.rules.attack_damage import (
-    deal_attack_damage, legacy_attack_rule, play_legacy_attack, resume_deferred_attack_hits,
-    settle_legacy_fang_lifesteal,
-)
+from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.card_play import (
-    choice_is_cancelled, commit_card_play, request_card_play_input, request_deck_reorder,
+    choice_is_cancelled, commit_card_play, legacy_play_rule, play_legacy_card_effect,
+    request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
 )
 from gtn.rules.counter_resolution import (
@@ -10274,11 +10272,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         fission = max(1, int(getattr(card, 'fission_level', 1)))
         return math.ceil(base * fusion / fission)
 
-    def _effect_fang(self, player_id: int, card: CardInstance, choice=None):
-        dmg = self._modified_attack_damage(8, card)
-        dealt = self.deal_attack_damage(1 - player_id, dmg)
-        settle_legacy_fang_lifesteal(self, player_id, dealt)
-
     def _effect_fission(self, player_id: int, card: CardInstance, choice=None):
         ps = self.players[player_id]
         if choice and 'target_instance_id' in choice:
@@ -10315,18 +10308,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.log_msg(f"{self.pn(player_id)}使用聚变")
         else:
             self.log_msg(f"{self.pn(player_id)}使用聚变，但未选择目标")
-
-    def _effect_iris(self, player_id: int, card: CardInstance, choice=None):
-        if self._status_application_blocked(1 - player_id, 'poison'):
-            return
-        self.players[1 - player_id].poison += 10
-        self.log_msg(f"{self.pn(player_id)}使用鸢尾！敌方+10中毒")
-
-    def _effect_fire(self, player_id: int, card: CardInstance, choice=None):
-        if self._status_application_blocked(1 - player_id, 'fire'):
-            return
-        self.players[1 - player_id].fire += 2
-        self.log_msg(f"{self.pn(player_id)}使用火！敌方+2灼烧")
 
     def _effect_fries(self, player_id: int, card: CardInstance, choice=None):
         self.players[player_id].heal(12)
@@ -10522,13 +10503,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _effect_pincer(self, player_id: int, card: CardInstance, choice=None):
         pass
-
-    def _effect_cancer(self, player_id: int, card: CardInstance, choice=None):
-        opp = self.players[1 - player_id]
-        if self._status_application_blocked(1 - player_id, 'toxic'):
-            return
-        opp.toxic += 1
-        self.log_msg(f"{self.pn(player_id)}装备了癌细胞！敌方+1淬毒")
 
     def _effect_corruption(self, player_id: int, card: CardInstance, choice=None):
         self.log_msg(f"{self.pn(player_id)}装备了腐化！下回合起全场伤害x1.5")
@@ -13677,7 +13651,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             has_v2_play = self._card_has_v2_event(card.card_def, 'on_play')
             if card.card_type == 'thorn' and card_damage > 0 and not has_v2_play:
                 effect_id = card.def_id.lower()
-                if not hasattr(self, f'_effect_{effect_id}') and legacy_attack_rule(effect_id) is None:
+                if not hasattr(self, f'_effect_{effect_id}') and legacy_play_rule(effect_id) is None:
                     # 2026-10-19：出牌日志先于伤害写入（与 v2 原子路径一致）——
                     # 否则纯伤害攻击牌的「使用了X」排在「受到ND」之后，且在
                     # deal_attack_damage 的早退路径（目标已倒地/伤害延迟）下
@@ -13708,8 +13682,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             method_name = f'_effect_{effect_id}'
             if hasattr(self, method_name):
                 getattr(self, method_name)(player_id, card, choice)
-            elif (legacy_attack := legacy_attack_rule(effect_id)) is not None:
-                play_legacy_attack(self, player_id, card, choice, legacy_attack)
+            elif (legacy_rule := legacy_play_rule(effect_id)) is not None:
+                play_legacy_card_effect(self, player_id, card, choice, legacy_rule)
             else:
                 self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}")
         finally:

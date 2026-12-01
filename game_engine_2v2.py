@@ -3,7 +3,6 @@ import math
 import time
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
-from gtn.rules.attack_damage import settle_legacy_fang_lifesteal
 from gtn.rules.card_play import commit_card_play, request_card_play_input
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
@@ -1217,35 +1216,6 @@ class GameEngine2v2(GameEngine):
 
     def _attack_target(self, player_id: int, choice=None) -> int:
         return self._selected_attack_target(player_id, choice)
-
-    def _effect_fang(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        dmg = self._modified_attack_damage(8, card)
-        dealt = self.deal_attack_damage(target, dmg, attacker_id=player_id, source_card=card)
-        settle_legacy_fang_lifesteal(self, player_id, dealt)
-
-    def _effect_iris(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        if self._status_application_blocked(target, 'poison'):
-            return
-        self.players[target].poison += 10
-        self.log_msg(f"{self.pn(player_id)}使用鸢尾！{self.pn(target)}+10中毒")
-
-    def _effect_fire(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        if self._status_application_blocked(target, 'fire'):
-            return
-        self.players[target].fire += 2
-        self.log_msg(f"{self.pn(player_id)}使用火！{self.pn(target)}+2灼烧")
-
-    def _effect_cancer(self, player_id: int, card: CardInstance, choice=None):
-        target = self._attack_target(player_id, choice)
-        if self._status_application_blocked(target, 'toxic'):
-            return
-        self.players[target].toxic += 1
-        self.log_msg(f"{self.pn(player_id)}装备了癌细胞！{self.pn(target)}+1淬毒")
-
-
 
     def _apply_turn_start_effects_2v2(self, player_id: int) -> bool:
         ps = prepare_turn_start(self, player_id, run_reality_hooks=False)
