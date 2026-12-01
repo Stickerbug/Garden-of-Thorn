@@ -20,6 +20,7 @@ MAX_DAMAGE_HITS = 100
 MAX_CARD_POWER = 1024
 YGGDRASIL_HEAL = 25
 
+_EMPTY_CARD_FLAGS = frozenset()
 _CARD_COPY_ATOMS = {str, bytes, int, float, bool, type(None)}
 # Python versions may differ on whether atomic values consult a supplied memo.
 _CARD_COPY_USES_ATOMIC_MEMO = (
@@ -284,8 +285,19 @@ class CardInstance:
     @property
     def flags(self) -> Set[str]:
         base = normalize_card_flags(self.card_def.flags)
-        added = normalize_card_flags(self.instance_flags)
-        disabled = normalize_card_flags(self.disabled_flags)
+        instance_flags = self.instance_flags
+        added = (
+            _EMPTY_CARD_FLAGS if type(instance_flags) is set and not instance_flags
+            else normalize_card_flags(instance_flags)
+        )
+        disabled_flags = self.disabled_flags
+        disabled = (
+            _EMPTY_CARD_FLAGS if type(disabled_flags) is set and not disabled_flags
+            else normalize_card_flags(disabled_flags)
+        )
+        if len(base) <= 1 and not added and not disabled:
+            return base
+        # Mod collections can consume the iteration order of this set.
         return (base | added) - disabled
 
     def to_dict(self) -> dict:
