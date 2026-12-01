@@ -83,7 +83,7 @@ CANDIDATE_ONLY = (
     'gtn/rules/card_play.py',
     'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py', 'gtn/rules/damage_types.py', 'gtn/rules/direct_damage.py',
     'gtn/rules/effect_targets.py', 'gtn/rules/equipment_triggers.py', 'gtn/rules/match_opening.py',
-    'gtn/rules/reality_events.py', 'gtn/rules/turn_start.py',
+    'gtn/rules/reality_events.py', 'gtn/rules/stat_events.py', 'gtn/rules/turn_start.py',
     'gtn/infrastructure/runtime_budget.py', 'gtn/infrastructure/runtime_errors.py', ENGINE_STATE, *ENGINE_HELPERS,
 )
 RUNTIME_FILES = (CATALOG, 'mod_spec_v2.py')

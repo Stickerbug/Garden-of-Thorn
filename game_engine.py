@@ -89,6 +89,7 @@ from gtn.rules.match_opening import (
 from gtn.rules.direct_damage import deal_direct_damage
 from gtn.rules.effect_targets import recorded_play_targets, resolve_bound_target, resolve_group_targets
 from gtn.rules.equipment_triggers import activate_equipment_trigger
+from gtn.rules import stat_events
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     apply_common_turn_start, draw_turn_start_cards, recover_turn_start_elixir,
@@ -2879,14 +2880,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return int(ps.armor)
         if prop == 'invincible':
             return 1 if bool(ps.invincible) else 0
-        if prop in ('poison', 'fire', 'toxic', 'equipment_protection',
-                    'attack_blocked', 'attack_only',
-                    'nazar_big_hits', 'sluggish', 'overload', 'foresight', 'fracture',
-                    'stagnation', 'blind', 'heal_block', 'weakness', 'bleed'):
-            if not include_suppressed and self._is_status_immune(target_id):
-                return 0
-            return int(getattr(ps, prop, 0))
-        if prop == 'dodge':
+        if prop in stat_events.IMMUNITY_SUPPRESSED_COUNTS:
             if not include_suppressed and self._is_status_immune(target_id):
                 return 0
             return int(getattr(ps, prop, 0))
@@ -14548,9 +14542,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                         self.log_msg(self._format_data_step_log(lg, player_id, card, pm, context_dict))
                     else:
                         self._log_mod_runtime_error(et, RuntimeError(f'Unknown effect: {et}'), player_id, card)
-                    if rt not in ('if', 'if_else', 'repeat', 'repeat_until', 'for_each',
-                                  'for_each_selected_card', 'for_each_list', 'delayed_effect',
-                                  'defer_game_over'):
+                    if rt not in stat_events.CONTAINER_EFFECTS:
                         self._dispatch_player_stat_changes(before_stats, player_id, card)
                 except (ModLoopBreak, ModLoopContinue):
                     raise
@@ -15493,9 +15485,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                         self.log_msg(log)
                     else:
                         self._log_mod_runtime_error(eff_type, RuntimeError(f'Unknown effect: {eff_type}'), player_id, card)
-                    if resolved_type not in ('if', 'if_else', 'repeat', 'repeat_until', 'for_each',
-                                             'for_each_selected_card', 'for_each_list', 'delayed_effect',
-                                             'defer_game_over'):
+                    if resolved_type not in stat_events.CONTAINER_EFFECTS:
                         self._dispatch_player_stat_changes(before_stats, player_id, card)
                 except (ModLoopBreak, ModLoopContinue) as exc:
                     self._log_mod_runtime_error(eff_type, RuntimeError(f'{type(exc).__name__} outside loop'), player_id, card)
@@ -16562,47 +16552,13 @@ class GameEngine(reality_events.RealityEngineMixin):
                     return True
         return False
 
-    TRACKED_PLAYER_STATS = (
-        'health', 'max_health', 'elixir', 'max_elixir', 'magic', 'max_magic',
-        'armor', 'dodge', 'poison', 'fire', 'toxic',
-        'equipment_protection', 'hand_limit',
-    )
+    TRACKED_PLAYER_STATS = stat_events.TRACKED_PLAYER_STATS
 
     def _snapshot_player_stats(self):
-        return [
-            {prop: self._get_player_property_value(pid, prop) for prop in self.TRACKED_PLAYER_STATS}
-            for pid in range(len(self.players))
-        ]
+        return stat_events.snapshot_player_stats(self)
 
     def _dispatch_player_stat_changes(self, before, source_id: int, source_card: Optional[CardInstance] = None):
-        if not before:
-            return
-        depth = int(getattr(self, '_stat_change_event_depth', 0))
-        if depth >= 4:
-            return
-        self._stat_change_event_depth = depth + 1
-        try:
-            for pid in range(min(len(before), len(self.players))):
-                for prop, old_value in before[pid].items():
-                    new_value = self._get_player_property_value(pid, prop)
-                    if new_value == old_value:
-                        continue
-                    direction = 'increase' if new_value > old_value else 'decrease'
-                    self._dispatch_card_event(
-                        'player_stat_changed',
-                        source_id,
-                        source_card,
-                        target_id=pid,
-                        extra_context={
-                            'property': prop,
-                            'old_value': old_value,
-                            'new_value': new_value,
-                            'delta': new_value - old_value,
-                            'direction': direction,
-                        },
-                    )
-        finally:
-            self._stat_change_event_depth = depth
+        stat_events.dispatch_player_stat_changes(self, before, source_id, source_card)
 
     def _declared_aura_elixir_bonus(self, equipment, owner_id: int) -> int:
         """Round 32 / 批次 AA：``aura_enemy_elixir_recovery`` 声明的合计数值。
@@ -16631,26 +16587,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         return total
 
     def _spend_resource(self, player_id: int, resource: str, amount: int, source_card: Optional[CardInstance] = None) -> int:
-        if not (0 <= player_id < len(self.players)):
-            return 0
-        amount = max(0, int(amount or 0))
-        if amount <= 0:
-            return 0
-        ps = self.players[player_id]
-        attr = 'magic' if resource == 'magic' else 'elixir'
-        before = self._snapshot_player_stats()
-        actual = min(amount, int(getattr(ps, attr, 0)))
-        setattr(ps, attr, max(0, int(getattr(ps, attr, 0)) - amount))
-        if actual > 0:
-            self._dispatch_card_event(
-                'resource_spent',
-                player_id,
-                source_card,
-                target_id=player_id,
-                extra_context={'resource': attr, 'amount': actual},
-            )
-        self._dispatch_player_stat_changes(before, player_id, source_card)
-        return actual
+        return stat_events.spend_resource(self, player_id, resource, amount, source_card)
 
     def _equipment_trigger_max_uses(self, eq: EquipmentInstance) -> int:
         if eq is None:

@@ -214,6 +214,37 @@ class DesertNewCardsTests(unittest.TestCase):
         eq = engine.players[0].equipment[0]
         self.assertEqual(eq.custom_vars.get("desert_emerald_e_spent"), 1)
 
+    def test_stat_listener_can_change_immunity_before_later_stats_are_reported(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(mode=engine_type.__name__):
+                engine = engine_type()
+                player = engine.players[0]
+                player.poison = 4
+                player.fire = 3
+                before = engine._snapshot_player_stats()
+                player.poison = 5
+                next_player = engine.players[1]
+                next_health = next_player.health
+                observed = []
+
+                def listener(event, source, card, *, target_id, extra_context):
+                    self.assertEqual(event, 'player_stat_changed')
+                    prop = extra_context['property']
+                    observed.append((target_id, prop, extra_context['old_value'], extra_context['new_value']))
+                    if prop == 'poison':
+                        player.custom_statuses['status_immune'] = 1
+                        next_player.health -= 3
+
+                with patch.object(engine, '_dispatch_card_event', side_effect=listener):
+                    engine._dispatch_player_stat_changes(before, 0)
+
+                self.assertEqual(observed, [
+                    (0, 'poison', 4, 5),
+                    (0, 'fire', 3, 0),
+                    (1, 'health', next_health, next_health - 3),
+                ])
+                self.assertEqual(player.fire, 3)
+
     def test_topaz_stacks_and_reverts_derived_armor_and_immunity(self):
         engine = self.action_engine()
         first = CardInstance("Topaz")
