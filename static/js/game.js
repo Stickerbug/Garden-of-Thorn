@@ -13983,27 +13983,29 @@ function createCardElement(cardDict, options = {}) {
     if (defId === 'Yggdrasil' || cardDef.id === 'Yggdrasil' || cardDef.legacy_id === 'Yggdrasil' || cardDef.name_cn === '世界树之叶') {
         addPresetCardEffectScaleClass(el, 'card-yggdrasil');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['Mimic', 'Leaf', 'Dizzy'])
+    const localIds = getCardLocalIds(cardDict, cardDef);
+    const matchesPresetId = ids => localIds.some(id => ids.includes(id));
+    if (matchesPresetId(['Mimic', 'Leaf', 'Dizzy'])
         || ['拟态', '叶子', '眩晕'].includes(cardDef.name_cn)) {
         addPresetCardEffectScaleClass(el, 'card-effect-gentle-small');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['Mimic']) || cardDef.name_cn === '拟态') {
+    if (matchesPresetId(['Mimic']) || cardDef.name_cn === '拟态') {
         addPresetCardEffectScaleClass(el, 'card-mimic-compact');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['MagicCoral']) || cardDef.name_cn === '魔法珊瑚') {
+    if (matchesPresetId(['MagicCoral']) || cardDef.name_cn === '魔法珊瑚') {
         addPresetCardEffectScaleClass(el, 'card-magic-coral-compact');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['Nuke']) || cardDef.name_cn === '核弹') {
+    if (matchesPresetId(['Nuke']) || cardDef.name_cn === '核弹') {
         addPresetCardEffectScaleClass(el, 'card-nuke-compact');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['LightBulb', 'sewers:light_bulb']) || cardDef.name_cn === '灯泡') {
+    if (matchesPresetId(['LightBulb', 'sewers:light_bulb']) || cardDef.name_cn === '灯泡') {
         addPresetCardEffectScaleClass(el, 'card-light-bulb');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['Pearl', 'MagicPearl', 'Spikeball', 'Sapphire'])
+    if (matchesPresetId(['Pearl', 'MagicPearl', 'Spikeball', 'Sapphire'])
         || ['珍珠', '魔法珍珠', '尖刺球', '蓝宝石'].includes(cardDef.name_cn)) {
         addPresetCardEffectScaleClass(el, 'card-ocean-compact');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, [
+    if (matchesPresetId([
         'Singularity', 'Scar', 'Scythe', 'Antimatter', 'MagicWing',
         'MagicZodiac', 'Relativity', 'Zodiac', 'Puppeteer', 'Kitty',
     ]) || [
@@ -14012,31 +14014,31 @@ function createCardElement(cardDict, options = {}) {
     ].includes(cardDef.name_cn)) {
         addPresetCardEffectScaleClass(el, 'card-void-compact');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['MagicPearl']) || cardDef.name_cn === '魔法珍珠') {
+    if (matchesPresetId(['MagicPearl']) || cardDef.name_cn === '魔法珍珠') {
         addPresetCardEffectScaleClass(el, 'card-ocean-magic-pearl');
     }
     if (cardDef.ui_effect_size === 'slightly_small') {
         addPresetCardEffectScaleClass(el, 'card-effect-slightly-small');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['Triangle', 'Fang', 'Sawblade', 'Tomato', 'MagicTomato'])
+    if (matchesPresetId(['Triangle', 'Fang', 'Sawblade', 'Tomato', 'MagicTomato'])
         || ['三角形', '尖牙', '锯片', '番茄', '魔法番茄'].includes(cardDef.name_cn)) {
         addPresetCardEffectScaleClass(el, 'card-effect-tiny-small');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['MagicPoisonStinger']) || cardDef.name_cn === '魔法毒刺') {
+    if (matchesPresetId(['MagicPoisonStinger']) || cardDef.name_cn === '魔法毒刺') {
         addPresetCardEffectScaleClass(el, 'card-effect-extra-small');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['Dice', 'PokerCard', 'PokerChip', 'Domino', 'Gunpowder', 'MagicDice'])
+    if (matchesPresetId(['Dice', 'PokerCard', 'PokerChip', 'Domino', 'Gunpowder', 'MagicDice'])
         || ['骰子', '纸牌', '筹码', '骨牌', '火药', '魔法骰子'].includes(cardDef.name_cn)) {
         addPresetCardEffectScaleClass(el, 'card-hel-compact');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['PokerCard', 'PokerChip'])
+    if (matchesPresetId(['PokerCard', 'PokerChip'])
         || ['纸牌', '筹码'].includes(cardDef.name_cn)) {
         addPresetCardEffectScaleClass(el, 'card-hel-extra-compact');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['PokerCard']) || cardDef.name_cn === '纸牌') {
+    if (matchesPresetId(['PokerCard']) || cardDef.name_cn === '纸牌') {
         addPresetCardEffectScaleClass(el, 'card-hel-poker-card');
     }
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['Grapes', 'MagicGrapes', 'Peas', 'MagicPeas'])
+    if (matchesPresetId(['Grapes', 'MagicGrapes', 'Peas', 'MagicPeas'])
         || ['葡萄', '魔法葡萄', '豌豆', '魔法豌豆'].includes(cardDef.name_cn)) {
         addPresetCardEffectScaleClass(el, 'card-petal-copy');
     }
