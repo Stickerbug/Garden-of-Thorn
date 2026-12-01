@@ -194,9 +194,13 @@ def _training_hand_predictions(engine, viewer_pid, entries):
     predictions = {}
     for owner_pid, instance_id, target_id in entries:
         if owner_pid == viewer_pid and instance_id in visible_instances:
-            prediction = engine.simulate_card_play_prediction(
-                owner_pid, instance_id, _play_prediction_choice_for_target(target_id),
-            )
+            predict_owned = getattr(engine, '_predict_play_from_owned_snapshot', None) if len(entries) == 1 else None
+            if predict_owned is not None:
+                prediction = predict_owned(owner_pid, instance_id, _play_prediction_choice_for_target(target_id))
+            else:
+                prediction = engine.simulate_card_play_prediction(
+                    owner_pid, instance_id, _play_prediction_choice_for_target(target_id),
+                )
         else:
             prediction = {'ok': False, 'error': 'not-visible'}
         predictions[f'{owner_pid}:{instance_id}:{target_id if target_id is not None else -1}'] = prediction
@@ -226,11 +230,11 @@ def _emit_training_predictions(sid, engine, entries, request_payload):
             action_lock.release()
 
         def evaluate():
-            # The shared predictor copies its source separately for each card.
             snapshot._begin_action_work_budget(max(1, _PORTS._solo_action_work_budget() // len(entries)))
+            source_log_len = len(snapshot.log) if len(entries) == 1 else None
             return {
                 'predictions': _training_hand_predictions(snapshot, viewer_pid, entries),
-                'log_len': len(snapshot.log), 'room_id': None,
+                'log_len': source_log_len if source_log_len is not None else len(snapshot.log), 'room_id': None,
                 'match_key': match_key, 'solo_revision': revision,
             }
 

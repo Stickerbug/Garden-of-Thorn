@@ -6,6 +6,7 @@ import re
 import copy
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, List, Dict, Optional, Tuple, Set
 from cards import (
     CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DRAFT_REROLLS,
@@ -192,6 +193,9 @@ STATUS_FIELD_ALIASES = {
     '装备保护': 'equipment_protection', '装备摧毁保护': 'equipment_protection',
     'nazar': 'nazar', '邪眼': 'nazar',
 }
+
+
+_OWNED_PLAY_PREDICTION = ContextVar('owned_play_prediction', default=None)
 
 
 class GameEngine(reality_events.RealityEngineMixin):
@@ -9080,6 +9084,16 @@ class GameEngine(reality_events.RealityEngineMixin):
 
         return any(walk(event_def) for event_def in events.values())
 
+    def _predict_play_from_owned_snapshot(self, player_id: int, card_instance_id: int, choice: Optional[dict]) -> dict:
+        """Run one preview on a disposable training snapshot owned by the caller."""
+        if type(self) is not GameEngine:
+            return self.simulate_card_play_prediction(player_id, card_instance_id, choice)
+        token = _OWNED_PLAY_PREDICTION.set(self)
+        try:
+            return self.simulate_card_play_prediction(player_id, card_instance_id, choice)
+        finally:
+            _OWNED_PLAY_PREDICTION.reset(token)
+
     def simulate_card_play_prediction(self, player_id: int, card_instance_id: int, choice: Optional[dict] = None) -> dict:
         """出牌预测：在副本上把这张手牌真实打出（自动选择/无人反制/可选UI取消）。
 
@@ -9111,7 +9125,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 result['error'] = 'hidden-info'
                 return result
             result['def_id'] = str(getattr(card, 'def_id', '') or '')
-            sim = copy.deepcopy(self)
+            if _OWNED_PLAY_PREDICTION.get() is self:
+                _OWNED_PLAY_PREDICTION.set(None)
+                sim = self
+            else:
+                sim = copy.deepcopy(self)
             # 预测基线：丢弃未决交互。真实局里 pending_response（等待反制的
             # 那张牌）会在模拟的 drive 阶段被消化，其效果日志与扣费混入
             # 「这张悬停牌」的预测（串显）；预测只展示本牌效果，直接清掉。

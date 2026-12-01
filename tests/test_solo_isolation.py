@@ -1641,6 +1641,63 @@ class SoloIsolationTests(unittest.TestCase):
 
 
 class SoloSocketFlowTests(unittest.TestCase):
+    def test_single_card_prediction_consumes_only_its_own_snapshot(self):
+        client = app.socketio.test_client(app.app)
+        sid = app.socketio.server.manager.sid_from_eio_sid(client.eio_sid, '/')
+        try:
+            client.emit('solo_start', {'deck0': ['Basic'] * 15, 'deck1': ['Basic'] * 15})
+            state = next(event['args'][0] for event in client.get_received() if event['name'] == 'solo_state')
+            actor = state['your_id']
+            target = 1 - actor
+            live = app.solo_sessions[sid]
+            choices = [
+                {'player_id': actor, 'instance_id': card['instance_id'], 'target_player_id': target}
+                for card in state['you']['hand'][:2]
+            ]
+            self.assertEqual(len(choices), 2)
+            first_id = choices[0]['instance_id']
+            live_before = live.get_public_state(actor)
+            history_counts = (len(live._solo_undo_stack), len(live._solo_redo_stack))
+            original_copy = type(live).__deepcopy__
+            copied = []
+
+            def track_copy(source, memo):
+                copied.append(source)
+                return original_copy(source, memo)
+
+            def request_predictions(entries):
+                client.emit('predict_hand', {
+                    'cards': entries, 'solo_revision': state['solo_revision'], 'match_key': state['match_key'],
+                })
+                result = next(event['args'][0] for event in client.get_received()
+                              if event['name'] == 'play_predictions')
+                self.assertEqual(result['log_len'], state['log_total'])
+                self.assertEqual(result['solo_revision'], state['solo_revision'])
+                return result['predictions']
+
+            with patch.object(type(live), '__deepcopy__', track_copy):
+                one = request_predictions(choices[:1])
+                self.assertEqual(copied, [live])
+                key = f'{actor}:{first_id}:{target}'
+                self.assertTrue(one[key]['played'])
+
+                copied.clear()
+                two = request_predictions(choices)
+                self.assertEqual(len(copied), 3)
+                self.assertIs(copied[0], live)
+                self.assertIs(copied[1], copied[2])
+                self.assertIsNot(copied[1], live)
+                self.assertEqual(one[key], two[key])
+
+                hidden = dict(choices[0], player_id=target)
+                rejected = request_predictions([hidden])
+                self.assertEqual(rejected[f'{target}:{first_id}:{target}'], {'ok': False, 'error': 'not-visible'})
+
+            self.assertEqual(live.get_public_state(actor), live_before)
+            self.assertEqual((len(live._solo_undo_stack), len(live._solo_redo_stack)), history_counts)
+        finally:
+            client.disconnect()
+
     def test_training_prediction_does_not_block_a_turn_or_publish_stale_results(self):
         client = app.socketio.test_client(app.app)
         try:
