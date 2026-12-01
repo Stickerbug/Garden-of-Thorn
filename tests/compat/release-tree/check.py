@@ -95,6 +95,7 @@ TRACKED = frozenset({
     'tests/test_dew_conversion.py',
     'tests/test_coop_engine_seats.py',
     'tests/test_counter_window_timing.py',
+    'tests/test_allcards_balance_14.py',
     'tests/test_pending_response_timeout.py',
     'tests/test_response_equipment_target.py',
     'tests/test_sewers_balance_cards.py',

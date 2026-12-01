@@ -116,8 +116,9 @@ class PendingPlayRestorationTests(unittest.TestCase):
                         self.assertEqual(bool(pending.get('forced_wait')), forced)
                         for key in ('paid_e', 'paid_m'):
                             pending.pop(key, None)
-                        snapshot = {'health': 100}
-                        pending.update(paid_costs, bio_pre_play_snapshot=snapshot)
+                        snapshot = pending['bio_pre_play_snapshot']
+                        self.assertEqual(snapshot['instance_id'], attack.instance_id)
+                        pending.update(paid_costs)
                         with patch.object(engine, '_execute_card_effect', wraps=engine._execute_card_effect) as execute:
                             result = engine.resolve_forced_response() if forced else engine.handle_response(target_id, None)
                         self.assertTrue(result['success'])
@@ -127,11 +128,8 @@ class PendingPlayRestorationTests(unittest.TestCase):
                         self.assertEqual((actor, restored.instance_id, original_choice), (0, attack.instance_id, choice))
                         expected_paid = (0, 3) if paid_costs else (attack.cost_e, attack.cost_m)
                         self.assertEqual((restored._paid_e_this_play, restored._paid_m_this_play), expected_paid)
-                        if engine_type is GameEngine:
-                            self.assertEqual(restored._bio_pre_play_snapshot, snapshot)
-                            self.assertIsNot(restored._bio_pre_play_snapshot, snapshot)
-                        else:
-                            self.assertFalse(hasattr(restored, '_bio_pre_play_snapshot'))
+                        self.assertEqual(getattr(restored, '_bio_pre_play_snapshot', None), snapshot)
+                        self.assertIsNot(restored._bio_pre_play_snapshot, snapshot)
 
 
 class EquipmentNoWaitTests(unittest.TestCase):

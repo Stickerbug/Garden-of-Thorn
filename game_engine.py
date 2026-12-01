@@ -8426,7 +8426,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return {'success': False, 'error': '没有待结算的强制反制窗口'}
         self.pending_response = None
         player_id = int(pending['player_id'])
-        card = restore_pending_play_card(pending, restore_bio_snapshot=True)
+        card = restore_pending_play_card(pending)
         choice = pending.get('original_choice')
         result = self._execute_card_effect(player_id, card, choice)
         return self._after_response_result(player_id, result)
@@ -8800,7 +8800,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         pending_damage_prediction = self._simulate_pending_response_damage(responder_id, None) if card_instance_id is not None else {'total': 0, 'parts': []}
         self.pending_response = None
         player_id = pending['player_id']
-        card = restore_pending_play_card(pending, restore_bio_snapshot=True)
+        card = restore_pending_play_card(pending)
         choice = pending.get('original_choice')
         if card_instance_id is not None:
             responder = self.players[responder_id]

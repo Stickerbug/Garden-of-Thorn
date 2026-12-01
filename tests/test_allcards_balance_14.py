@@ -293,6 +293,20 @@ class AllCardsBalance14Tests(unittest.TestCase):
         self.assertEqual(6, broccoli.power_value)
 
     # ------------------------------------------------------- Ocean / Bio hits
+    def test_magic_trident_grows_on_normal_draws_in_both_modes(self):
+        for engine_type in (GameEngine, GameEngine2v2):
+            with self.subTest(mode=engine_type.__name__):
+                engine = self.action_engine(engine_type)
+                player = engine.players[0]
+                trident = CardInstance('Magic Trident')
+                player.hand = [trident]
+                player.deck = [CardInstance('Basic') for _ in range(3)]
+
+                engine._draw_opening_swap_cards(0, 1)
+                self.assertEqual(trident.power_value, 0)
+                self.assertEqual(len(player.draw_cards(2)), 2)
+                self.assertEqual(trident.power_value, 2)
+
     def test_magic_trident_deals_eighteen_on_play(self):
         engine = self.action_engine()
         trident = CardInstance("Magic Trident")

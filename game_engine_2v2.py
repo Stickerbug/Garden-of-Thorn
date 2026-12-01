@@ -672,7 +672,7 @@ class GameEngine2v2(GameEngine):
         pending_damage_prediction = self._simulate_pending_response_damage(responder_id, None) if card_instance_id is not None else {'total': 0, 'parts': []}
         self.pending_response = None
         player_id = pending['player_id']
-        card = restore_pending_play_card(pending, restore_bio_snapshot=False)
+        card = restore_pending_play_card(pending)
         choice = pending.get('original_choice')
         if card_instance_id is not None:
             responder = self.players[responder_id]
@@ -743,18 +743,6 @@ class GameEngine2v2(GameEngine):
             'needs_response': True,
             'card': pending.get('card') or {},
         }
-
-    def resolve_forced_response(self) -> dict:
-        """结算 2s 强制反制窗口：无人反制，到点直接执行被卡住的出牌效果。"""
-        pending = self.pending_response
-        if not isinstance(pending, dict) or not pending.get('forced_wait'):
-            return {'success': False, 'error': '没有待结算的强制反制窗口'}
-        self.pending_response = None
-        player_id = int(pending['player_id'])
-        card = restore_pending_play_card(pending, restore_bio_snapshot=False)
-        choice = pending.get('original_choice')
-        result = self._execute_card_effect(player_id, card, choice)
-        return self._after_response_result(player_id, result)
 
     def _execute_trigger_effect(self, player_id: int, eq: EquipmentInstance, target_id: int):
         destroyed = self._destroy_equipment(player_id, eq)
@@ -2238,17 +2226,6 @@ class GameEngine2v2(GameEngine):
             if self.game_over or (ps.health <= 0 and self._game_over_defer_depth <= 0):
                 break
         return total_dealt
-
-    def _handle_draw_callback(self, player_id, card):
-        """Called when a player draws a card. Triggers v2 after_draw event hooks."""
-        if not (0 <= player_id < len(getattr(self, 'players', []))):
-            return
-        self._run_v2_event_hooks('after_draw', {
-            'source_player': player_id,
-            'target_player': player_id,
-            'vars': {'player_id': player_id, 'drawn_card': card.def_id if card else ''},
-        })
-        self._apply_electric_web_draw_damage(player_id, 1)
 
     def use_trigger(self, player_id: int, equipment_instance_id: int, target_player_id: int = -1, ally_approved: bool = False) -> dict:
         target_player_id = self._normalize_player_id(target_player_id)

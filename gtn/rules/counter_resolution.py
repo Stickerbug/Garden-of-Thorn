@@ -40,8 +40,8 @@ def iter_unprotected_equipment(
         yield equipment
 
 
-def restore_pending_play_card(pending: dict, *, restore_bio_snapshot: bool) -> CardInstance:
-    """Rebuild the source card with the costs recorded when the window opened."""
+def restore_pending_play_card(pending: dict) -> CardInstance:
+    """Rebuild the source card with its recorded costs and pre-play state."""
     card = CardInstance.from_dict(pending['card'])
     card._paid_e_this_play = max(
         0,
@@ -51,8 +51,9 @@ def restore_pending_play_card(pending: dict, *, restore_bio_snapshot: bool) -> C
         0,
         int(pending.get('paid_m', getattr(card, 'cost_m', 0)) or 0),
     )
-    if restore_bio_snapshot and isinstance(pending.get('bio_pre_play_snapshot'), dict):
-        card._bio_pre_play_snapshot = dict(pending.get('bio_pre_play_snapshot') or {})
+    snapshot = pending.get('bio_pre_play_snapshot')
+    if isinstance(snapshot, dict):
+        card._bio_pre_play_snapshot = dict(snapshot)
     return card
 
 
