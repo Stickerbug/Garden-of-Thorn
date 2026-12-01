@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import uuid
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Iterable, Iterator, List, Optional
 
 from cards import CARD_DEFS, CardInstance
 from gtn.rules.card_declarations import VOID_CARD_ID
@@ -64,27 +64,23 @@ def _damage_queue(engine) -> List[dict]:
     return queue
 
 
-def _damage_event_matches_response_trigger(event: dict, trigger: Any) -> bool:
-    """Does the queued damage *event* match the ``response_trigger`` wording?
+def _damage_player_id(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return -1
 
-    ``response_trigger`` is card data.  Cards that answer the deferred damage
-    queue declare the damage shape they cover here; the engine keeps the
-    vocabulary (see :data:`DAMAGE_QUEUE_RESPONSE_TRIGGERS`).
-    """
-    shape = DAMAGE_QUEUE_RESPONSE_TRIGGERS.get(str(trigger or "").strip().lower())
-    if not shape:
-        return False
-    try:
-        target_id = int(event.get("target_id", -1))
-    except (TypeError, ValueError):
-        target_id = -1
-    try:
-        source_id = int(event.get("source_id", -1))
-    except (TypeError, ValueError):
-        source_id = -1
-    if shape == "sourceless_or_self":
-        return source_id < 0 or source_id == target_id
-    return False
+
+def _damage_response_scope(target_id: int, source_id: Any) -> str | None:
+    source_id = _damage_player_id(source_id)
+    if source_id < 0 or source_id == target_id:
+        return "sourceless_or_self"
+    return None
+
+
+def _matches_damage_response(card: CardInstance, scope: str) -> bool:
+    trigger = getattr(getattr(card, "card_def", None), "response_trigger", "")
+    return DAMAGE_QUEUE_RESPONSE_TRIGGERS.get(str(trigger or "").strip().lower()) == scope
 
 
 def _damage_response_negates(card: Optional[CardInstance]) -> bool:
@@ -101,30 +97,25 @@ def _damage_response_negates(card: Optional[CardInstance]) -> bool:
     return False
 
 
-def _damage_response_options(engine, event: dict) -> tuple[int, List[dict]]:
-    target_id = int(event.get("target_id", -1))
-    attempted = {int(value) for value in event.get("attempted_responders", [])}
-    by_responder: Dict[int, List[dict]] = {}
-    if (
-        target_id not in attempted
-        and _valid_player(engine, target_id)
-        and engine.players[target_id].health > 0
-    ):
-        for hand_card in list(engine.players[target_id].hand):
-            trigger = getattr(getattr(hand_card, "card_def", None), "response_trigger", "")
-            if not _damage_event_matches_response_trigger(event, trigger):
-                continue
-            if not engine._can_pay_counter_card(target_id, hand_card):
-                continue
-            by_responder.setdefault(target_id, []).append({
-                "kind": DAMAGE_RESPONSE_KIND,
-                "instance_id": int(hand_card.instance_id),
-                "card": hand_card.to_dict(),
-            })
-    if not by_responder:
-        return -1, []
-    responder_id = sorted(by_responder, key=lambda value: (value != target_id, value))[0]
-    return responder_id, by_responder[responder_id]
+def _eligible_damage_response_cards(engine, target_id: int, source_id: Any) -> Iterator[CardInstance]:
+    if not 0 <= target_id < len(engine.players):
+        return
+    player = engine.players[target_id]
+    if player.health <= 0 or not player.hand:
+        return
+    scope = _damage_response_scope(target_id, source_id)
+    if scope is None:
+        return
+    for card in list(player.hand):
+        if _matches_damage_response(card, scope) and engine._can_pay_counter_card(target_id, card):
+            yield card
+
+
+def _enqueue_damage_response(engine, **event) -> bool:
+    _damage_queue(engine).append({"id": str(uuid.uuid4()), **event, "attempted_responders": []})
+    if getattr(engine, "pending_v2_ui", None) is None:
+        _run_damage_queue(engine)
+    return True
 
 
 def _apply_deferred_damage(engine, event: dict) -> int:
@@ -138,10 +129,7 @@ def _apply_deferred_damage(engine, event: dict) -> int:
 
             card_data = event.get("source_card")
             source_card = CardInstance.from_dict(card_data) if isinstance(card_data, dict) else None
-            try:
-                attacker_id = int(event.get("source_id", -1))
-            except (TypeError, ValueError):
-                attacker_id = -1
+            attacker_id = _damage_player_id(event.get("source_id"))
             return int(deal_attack_damage(
                 engine,
                 int(event.get("target_id", -1)),
@@ -198,8 +186,12 @@ def _run_damage_queue(engine) -> dict:
     queue = _damage_queue(engine)
     while queue:
         event = queue[0]
-        responder_id, options = _damage_response_options(engine, event)
-        if responder_id < 0 or not options:
+        responder_id = int(event.get("target_id", -1))
+        attempted = {int(value) for value in event.get("attempted_responders", [])}
+        cards = [] if responder_id in attempted else list(
+            _eligible_damage_response_cards(engine, responder_id, event.get("source_id")),
+        )
+        if not cards:
             queue.pop(0)
             _apply_deferred_damage(engine, event)
             continue
@@ -213,12 +205,12 @@ def _run_damage_queue(engine) -> dict:
             "label_cn": "不响应",
             "label_en": "Do not respond",
         }]
-        for option in options:
+        for card in cards:
             card_options.append({
-                "value": f"{option['kind']}:{option['instance_id']}",
+                "value": f"{DAMAGE_RESPONSE_KIND}:{int(card.instance_id)}",
                 "label_cn": "使用此响应",
                 "label_en": "Use this response",
-                "card": option["card"],
+                "card": card.to_dict(),
             })
         control = {
             "id": "response",
@@ -250,31 +242,24 @@ def maybe_defer_direct_damage(engine, target_id: int, amount: int, source: str,
                               source_id: Any, damage_type: Any, damage_tag: Any, *, silent: bool = False) -> bool:
     if (
         max(0, int(getattr(engine, "_void_dlc_damage_resume_depth", 0) or 0)) > 0
-        or not _valid_player(engine, target_id)
         or int(amount or 0) <= 0
     ):
         return False
+    target_id = _damage_player_id(target_id)
+    if next(_eligible_damage_response_cards(engine, target_id, source_id), None) is None:
+        return False
     event = {
-        "id": str(uuid.uuid4()),
         "kind": "direct",
-        "target_id": int(target_id),
+        "target_id": target_id,
         "amount": max(0, int(amount or 0)),
         "source": str(source or ""),
         "source_id": source_id,
         "damage_type": damage_type,
         "damage_tag": damage_tag,
-        "attempted_responders": [],
     }
     if silent:
         event["silent"] = True
-    responder_id, options = _damage_response_options(engine, event)
-    if responder_id < 0 or not options:
-        return False
-    queue = _damage_queue(engine)
-    queue.append(event)
-    if getattr(engine, "pending_v2_ui", None) is None:
-        _run_damage_queue(engine)
-    return True
+    return _enqueue_damage_response(engine, **event)
 
 
 def maybe_defer_attack_damage(engine, target_id: int, amount: int, hits: int,
@@ -282,26 +267,24 @@ def maybe_defer_attack_damage(engine, target_id: int, amount: int, hits: int,
                               *, is_battery: bool, is_precision: bool,
                               ignore_untargetable: bool, crit_bonus_multiplier: float = 1.0,
                               crit_bonus_damage: int = 0) -> bool:
-    try:
-        normalized_attacker_id = int(attacker_id)
-    except (TypeError, ValueError):
-        normalized_attacker_id = -1
+    normalized_attacker_id = _damage_player_id(attacker_id)
+    target_id = _damage_player_id(target_id)
     if (
         max(0, int(getattr(engine, "_void_dlc_damage_resume_depth", 0) or 0)) > 0
-        or not _valid_player(engine, target_id)
         or int(amount or 0) <= 0
         or int(hits or 0) <= 0
         or (
             not is_battery
             and normalized_attacker_id >= 0
-            and normalized_attacker_id != int(target_id)
+            and normalized_attacker_id != target_id
         )
     ):
         return False
+    if next(_eligible_damage_response_cards(engine, target_id, normalized_attacker_id), None) is None:
+        return False
     event = {
-        "id": str(uuid.uuid4()),
         "kind": "attack",
-        "target_id": int(target_id),
+        "target_id": target_id,
         "amount": max(0, int(amount or 0)),
         "hits": max(1, int(hits or 1)),
         "source_id": normalized_attacker_id,
@@ -309,20 +292,12 @@ def maybe_defer_attack_damage(engine, target_id: int, amount: int, hits: int,
         "is_battery": bool(is_battery),
         "is_precision": bool(is_precision),
         "ignore_untargetable": bool(ignore_untargetable),
-        "attempted_responders": [],
     }
     if crit_bonus_multiplier != 1.0:
         event["crit_bonus_multiplier"] = crit_bonus_multiplier
     if crit_bonus_damage:
         event["crit_bonus_damage"] = crit_bonus_damage
-    responder_id, options = _damage_response_options(engine, event)
-    if responder_id < 0 or not options:
-        return False
-    queue = _damage_queue(engine)
-    queue.append(event)
-    if getattr(engine, "pending_v2_ui", None) is None:
-        _run_damage_queue(engine)
-    return True
+    return _enqueue_damage_response(engine, **event)
 
 
 def _choice_component(*, title_cn: str, title_en: str, control: dict,
@@ -648,10 +623,11 @@ def _resume_damage_response(engine, state: dict, value: Any, cancelled: bool) ->
             if _valid_player(engine, responder_id)
             else None
         )
-        declared_trigger = getattr(getattr(responder_card, "card_def", None), "response_trigger", "")
+        scope = _damage_response_scope(_damage_player_id(event.get("target_id")), event.get("source_id"))
         if (
             responder_card is not None
-            and _damage_event_matches_response_trigger(event, declared_trigger)
+            and scope is not None
+            and _matches_damage_response(responder_card, scope)
             and engine._can_pay_counter_card(responder_id, responder_card)
         ):
             engine._spend_resource(responder_id, "elixir", max(0, int(responder_card.cost_e or 0)), responder_card)

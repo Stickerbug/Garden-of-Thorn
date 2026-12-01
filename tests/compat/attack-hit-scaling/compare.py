@@ -360,7 +360,7 @@ def worker(tree: Path, dep) -> None:
             from gtn.rules import pending_card_effects as pending
         else:
             import engine_runtime_support as pending
-        # Some no-source/queued damage paths generate a UUID even if no offer survives.
+        # Make response queue and window identifiers deterministic.
         stack.enter_context(patch.object(pending, 'uuid', SimpleNamespace(uuid4=trace.uuid4)))
         ids = equipment_defs(trace, stack)
         metrics = {}

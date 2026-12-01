@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cards import CARD_DEFS, CardInstance
 from game_engine import EquipmentInstance, GameEngine
@@ -130,6 +131,24 @@ class DamageShieldParityTests(unittest.TestCase):
                 self.assertEqual(engine.players[target_id].health, 97)
                 self.assertEqual(engine.players[0].total_damage_dealt, 3)
                 self.assertEqual(engine.players[0].achievement_total_damage_output, 10)
+
+    def test_damage_without_an_offer_skips_response_storage(self):
+        engine = self.action_engine(GameEngine)
+        player = engine.players[0]
+        source = CardInstance('Basic')
+        player.hand = [CardInstance('Basic')]
+
+        with (
+            patch('gtn.rules.pending_card_effects.uuid') as ids,
+            patch.object(source, 'to_dict', wraps=source.to_dict) as serialize,
+        ):
+            self.assertEqual(engine._deal_direct_damage(0, 3, '测试'), 3)
+            self.assertEqual(engine.deal_attack_damage(0, 4, attacker_id=0, source_card=source), 4)
+
+        ids.uuid4.assert_not_called()
+        serialize.assert_not_called()
+        self.assertIsNone(engine.pending_v2_ui)
+        self.assertEqual(player.health, 93)
 
     def test_direct_damage_response_keeps_scaled_amount_and_silent_flag(self):
         for engine_class in (GameEngine, GameEngine2v2):
