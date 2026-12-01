@@ -23,10 +23,7 @@ class FirstBloomSewageTests(unittest.TestCase):
         return engine
 
     def test_first_bloom_replaces_rightmost_option_in_both_engines(self):
-        for engine_type, module_name in (
-            (GameEngine, 'game_engine.generate_draft_options'),
-            (GameEngine2v2, 'game_engine_2v2.generate_draft_options'),
-        ):
+        for engine_type in (GameEngine, GameEngine2v2):
             with self.subTest(engine=engine_type.__name__):
                 engine = self.prepare_engine(engine_type(), previous_types=['thorn'])
                 generated = [
@@ -34,7 +31,7 @@ class FirstBloomSewageTests(unittest.TestCase):
                     CardInstance(def_id='Fries'),
                     CardInstance(def_id='ManaOrb'),
                 ]
-                with patch(module_name, return_value=generated):
+                with patch('game_engine.generate_draft_options', return_value=generated):
                     engine._generate_draft_options_for_player(0)
                 self.assertEqual(
                     [card.def_id for card in engine.draft_options[0]],

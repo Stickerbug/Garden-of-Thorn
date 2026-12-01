@@ -5,6 +5,10 @@ import copy
 import copyreg
 
 from gtn.rules.card_state_copy import copy_plain_attributes
+from gtn.rules.draft_options import (
+    ensure_first_bloom_draft_includes_sewage as ensure_first_bloom_draft_includes_sewage,
+    generate_draft_options as generate_draft_options,
+)
 
 ERROR_CARD_ID = 'Error'
 MAX_CARD_LAYER = 64
@@ -834,69 +838,6 @@ def build_draft_pool(allowed_def_ids: Optional[Set[str]] = None) -> List[CardIns
         card.draft_weight = weight
         pool.append(card)
     return pool
-
-
-def generate_draft_options(
-    pool: List[CardInstance],
-    card_type: str,
-    count: int = 3,
-    exclude_def_ids: List[str] = None,
-    forbidden_def_ids: Optional[Set[str]] = None,
-) -> List[CardInstance]:
-    forbidden = set(forbidden_def_ids or set())
-    type_cards = [
-        c for c in pool
-        if c.card_def.card_type == card_type and c.def_id not in forbidden
-    ]
-    def weighted_unique_sample(cards: List[CardInstance], sample_count: int) -> List[CardInstance]:
-        first_by_id = {}
-        weights = {}
-        for card in cards:
-            if card.def_id not in first_by_id:
-                first_by_id[card.def_id] = card
-                weights[card.def_id] = 0
-            weights[card.def_id] += max(0.0, float(getattr(card, 'draft_weight', 1.0) or 0.0))
-        ids = list(first_by_id.keys())
-        picked = []
-        while ids and len(picked) < sample_count:
-            choice = random.choices(ids, weights=[weights[i] for i in ids], k=1)[0]
-            picked.append(first_by_id[choice])
-            ids.remove(choice)
-        return picked
-
-    unique_cards = weighted_unique_sample(type_cards, len(type_cards))
-    exclude = set(exclude_def_ids) if exclude_def_ids else set()
-    available = [c for c in unique_cards if c.def_id not in exclude]
-    if len(available) >= count:
-        return weighted_unique_sample([c for c in type_cards if c.def_id not in exclude], count)
-    if len(available) > 0:
-        needed = count - len(available)
-        fallback = [c for c in unique_cards if c.def_id in exclude]
-        if fallback:
-            return available + weighted_unique_sample([c for c in type_cards if c.def_id in exclude], min(needed, len(fallback)))
-        return available
-    return weighted_unique_sample(type_cards, min(count, len(unique_cards)))
-
-
-def ensure_first_bloom_draft_includes_sewage(
-    pool: List[CardInstance],
-    options: List[CardInstance],
-    card_type: str,
-    previous_types: List[str],
-) -> List[CardInstance]:
-    result = list(options or [])
-    if card_type != 'bloom' or 'bloom' in (previous_types or []):
-        return result
-    if any(card.def_id == 'Sewage' for card in result):
-        return result
-    sewage = next((card for card in pool if card.def_id == 'Sewage'), None)
-    if sewage is None:
-        return result
-    if result:
-        result[-1] = sewage
-    else:
-        result.append(sewage)
-    return result
 
 
 def create_deck_from_draft(picked_def_ids: List[str], allowed_def_ids: Optional[Set[str]] = None) -> List[CardInstance]:

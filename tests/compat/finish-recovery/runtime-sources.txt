@@ -88,6 +88,7 @@ gtn/rules/attack_hit_scaling.py
 gtn/rules/battle_log.py
 gtn/rules/counter_resolution.py
 gtn/rules/damage_log.py
+gtn/rules/draft_options.py
 gtn/rules/damage_types.py
 gtn/rules/formal_logic.py
 gtn/rules/formal_logic_runtime.py

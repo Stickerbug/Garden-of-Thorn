@@ -185,7 +185,7 @@ from gtn.application.room import GameRoom, RoomPorts
 from gtn.application.seat_refill import SeatRefillPorts, send_game_state_to as _send_game_state_to_with_ports
 from gtn.application.team_profiles import add_team_profile_fields
 from cards import (
-    CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DECK_SIZE, build_draft_pool, generate_draft_options,
+    CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DECK_SIZE,
     fixed_same_type_draw_ratio, same_type_draw_probabilities,
     ALL_MOD_SHARED_CARD_IDS,
     INITIAL_HEALTH, INITIAL_ELIXIR, INITIAL_MAGIC, FIRST_PLAYER_ELIXIR,

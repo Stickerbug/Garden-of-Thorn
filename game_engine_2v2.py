@@ -5,6 +5,7 @@ from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.attack_hit_scaling import scale_outgoing_attack_hit_after_power
 from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
+from gtn.rules.draft_options import generate_draft_options
 from gtn.rules.team_projection import project_team_state, public_ally_request
 from gtn.rules.turn_start import apply_common_turn_start
 from gtn.rules.damage_types import (
@@ -16,7 +17,7 @@ from cards import (
     DRAW_PER_TURN, ELIXIR_RECOVERY, BASE_MAX_HEALTH,
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
     INITIAL_MAGIC, FIRST_PLAYER_ELIXIR, SECOND_PLAYER_HEALTH,
-    DECK_SIZE, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, build_draft_pool, generate_draft_options,
+    DECK_SIZE, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, build_draft_pool,
     create_deck_from_draft, ERROR_CARD_ID, clamp_card_power, clamp_damage_hits,
     card_trigger_ready_turns,
 )
