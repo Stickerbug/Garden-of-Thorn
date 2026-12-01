@@ -82,10 +82,10 @@ from gtn.rules.card_play import (
 from gtn.rules.counter_resolution import (
     DEFERRED_COUNTER_FLAGS,
     counter_card_after_resolution,
-    iter_unprotected_equipment,
+    equipment_destroy_response_player_ids,
+    equipment_owner_has_imminent_destruction,
     resolve_accepted_counter,
     restore_pending_play_card,
-    select_equipment_destruction_targets,
 )
 from gtn.rules.pile_placement import place_card_in_pile
 from gtn.rules import card_movement, equipment_placement, match_opening, queued_auto_play
@@ -7843,50 +7843,8 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _would_destroy_equipment(self, card: CardInstance) -> bool:
         return self._card_has_flag(card, 'destroys_equipment')
 
-    def _equipment_owner_has_imminent_destruction(
-            self,
-            owner_id: int,
-            *,
-            target_instance_id=None,
-            destroy_all: bool = False) -> bool:
-        """Return whether this action will actually destroy this owner's equipment."""
-        if not self._valid_player_id(owner_id):
-            return False
-        owner = self.players[owner_id]
-        candidates = select_equipment_destruction_targets(
-            owner.equipment, target_instance_id=target_instance_id, destroy_all=destroy_all,
-        )
-        if not candidates:
-            return False
-
-        return next(iter_unprotected_equipment(owner, candidates), None) is not None
-
-    def _equipment_destroy_response_player_ids(
-            self,
-            player_id: int,
-            card: Optional[CardInstance],
-            choice: Optional[dict] = None) -> List[int]:
-        if card is None or not self._would_destroy_equipment(card):
-            return []
-        if self._card_has_flag(card, 'destroys_all_equipment'):
-            return [
-                owner_id for owner_id in range(len(self.players))
-                if self._equipment_owner_has_imminent_destruction(
-                    owner_id,
-                    destroy_all=True,
-                )
-            ]
-
-        target_id = self._choice_target_from_choice(choice, 1 - player_id)
-        if not self._valid_player_id(target_id):
-            return []
-        target_instance_id = (
-            choice.get('target_instance_id') if isinstance(choice, dict) else None
-        )
-        return [target_id] if self._equipment_owner_has_imminent_destruction(
-            target_id,
-            target_instance_id=target_instance_id,
-        ) else []
+    _equipment_owner_has_imminent_destruction = equipment_owner_has_imminent_destruction
+    _equipment_destroy_response_player_ids = equipment_destroy_response_player_ids
 
     def _would_heal(self, card: CardInstance) -> bool:
         if card is None:

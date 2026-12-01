@@ -7,7 +7,9 @@ from gtn.rules.card_play import (
     check_hand_play_permission, check_hand_play_start, commit_card_play,
     keep_automatic_play_target, request_card_play_input,
 )
-from gtn.rules.counter_resolution import resolve_accepted_counter, restore_pending_play_card
+from gtn.rules.counter_resolution import (
+    equipment_destroy_response_player_ids, resolve_accepted_counter, restore_pending_play_card,
+)
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.game_engine_state import InitialDeckSnapshot
@@ -986,44 +988,7 @@ class GameEngine2v2(GameEngine):
         }
 
     def _equipment_destroy_response_player_ids(self, player_id: int, card: Optional[CardInstance], choice: Optional[dict] = None) -> List[int]:
-        if card is None or not self._would_destroy_equipment(card):
-            return []
-        owners: List[int] = []
-        def add_owner(owner_id: int):
-            if not self._is_valid_player_id(owner_id) or self.players[owner_id].health <= 0:
-                return
-            if owner_id not in owners:
-                owners.append(owner_id)
-
-        def has_threatened_equipment(
-                owner_id: int,
-                *,
-                target_instance_id=None,
-                destroy_all: bool = False) -> bool:
-            return self._equipment_owner_has_imminent_destruction(
-                owner_id,
-                target_instance_id=target_instance_id,
-                destroy_all=destroy_all,
-            )
-
-        if self._card_has_flag(card, 'destroys_all_equipment'):
-            for owner_id in range(len(self.players)):
-                if has_threatened_equipment(owner_id, destroy_all=True):
-                    add_owner(owner_id)
-            return owners
-
-        target_id = self._selected_effect_target(player_id, choice)
-        if not self._is_valid_player_id(target_id):
-            return []
-        if isinstance(choice, dict) and choice.get('target_instance_id') is not None:
-            if has_threatened_equipment(
-                    target_id,
-                    target_instance_id=choice.get('target_instance_id')):
-                add_owner(target_id)
-            return owners
-        if has_threatened_equipment(target_id):
-            add_owner(target_id)
-        return owners
+        return equipment_destroy_response_player_ids(self, player_id, card, choice, team_mode=True)
 
     def play_card(self, player_id: int, card_instance_id: int, target_player_id: int = -1, choice=None) -> dict:
         target_player_id = self._normalize_player_id(target_player_id)

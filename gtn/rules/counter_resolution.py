@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, Protocol
 from cards import CardInstance
 
 if TYPE_CHECKING:
+    from game_engine import GameEngine
     from .game_engine_state import EquipmentInstance, PlayerState
 
 
@@ -41,6 +42,55 @@ def iter_unprotected_equipment(
             remaining -= 1
             continue
         yield equipment
+
+
+def equipment_owner_has_imminent_destruction(
+    engine: GameEngine, owner_id: int, *, target_instance_id=None, destroy_all: bool = False,
+) -> bool:
+    """Check actual equipment loss without spending armor or protection."""
+    if not engine._valid_player_id(owner_id):
+        return False
+    owner = engine.players[owner_id]
+    candidates = select_equipment_destruction_targets(
+        owner.equipment, target_instance_id=target_instance_id, destroy_all=destroy_all,
+    )
+    return bool(candidates) and next(iter_unprotected_equipment(owner, candidates), None) is not None
+
+
+def equipment_destroy_response_player_ids(
+    engine: GameEngine, player_id: int, card: CardInstance | None, choice: dict | None = None,
+    *, team_mode: bool = False,
+) -> list[int]:
+    """Find owners whose equipment loss could open a counter window."""
+    if card is None or not engine._would_destroy_equipment(card):
+        return []
+    destroy_all = engine._card_has_flag(card, 'destroys_all_equipment')
+    if destroy_all:
+        owner_ids = range(len(engine.players))
+        target_instance_id = None
+    else:
+        if team_mode:
+            target_id = engine._selected_effect_target(player_id, choice)
+            valid_target = engine._is_valid_player_id(target_id)
+        else:
+            target_id = engine._choice_target_from_choice(choice, 1 - player_id)
+            valid_target = engine._valid_player_id(target_id)
+        if not valid_target:
+            return []
+        owner_ids = (target_id,)
+        target_instance_id = choice.get('target_instance_id') if isinstance(choice, dict) else None
+    owners = []
+    for owner_id in owner_ids:
+        if not engine._equipment_owner_has_imminent_destruction(
+            owner_id, target_instance_id=target_instance_id, destroy_all=destroy_all,
+        ):
+            continue
+        if team_mode and (
+            not engine._is_valid_player_id(owner_id) or engine.players[owner_id].health <= 0
+        ):
+            continue
+        owners.append(owner_id)
+    return owners
 
 
 def restore_pending_play_card(pending: dict) -> CardInstance:
