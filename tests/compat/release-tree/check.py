@@ -421,6 +421,8 @@ NEW_SOURCE = frozenset({
     *CONTENT_ADMIN_SOURCES, *DECKS_STORY_COOP_SOURCES, *BATCH34_SLICE_SOURCES, *BATCH35_RUNTIME_SOURCES,
     *BATCH36_RUNTIME_SOURCES, *BATCH37_RUNTIME_SOURCES, *BATCH38_RUNTIME_SOURCES, *STORY_JOURNAL_SOURCES,
     *BATCH40_RUNTIME_SOURCES, BATCH41_LOCALE_SOURCE, BATCH41_CHAT_SOURCE,
+    'gtn/rules/card_state_copy.py', 'tests/test_native_card_state_copy.py',
+    'tools/native_card_copy/card_state.c', 'tools/native_card_copy/pyproject.toml', 'tools/native_card_copy/setup.py',
     'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
     BATCH42_CARD_LOCALE_SOURCE, BATCH42_MOD_LOADOUT_SOURCE,
     BATCH43_PROJECTION_SOURCE, BATCH43_STATUS_SOURCE,

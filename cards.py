@@ -4,6 +4,8 @@ import random
 import copy
 import copyreg
 
+from gtn.rules.card_state_copy import copy_plain_attributes
+
 ERROR_CARD_ID = 'Error'
 MAX_CARD_LAYER = 64
 MAX_CARD_EXTRA_HITS = 32
@@ -494,20 +496,23 @@ class CardInstance:
         if state_key not in memo:
             state = {}
             memo[state_key] = state
-            for key, value in source.items():
-                kind = type(value)
-                if kind in _CARD_COPY_ATOMS:
-                    copied_value = memo.get(id(value), value)
-                elif (kind is dict or (kind is set and set not in copyreg.dispatch_table)) and not value:
-                    value_key = id(value)
-                    if value_key not in memo:
-                        memo[value_key] = kind()
-                        memo.setdefault(id(memo), []).append(value)
-                    copied_value = memo[value_key]
-                else:
-                    copied_value = copy.deepcopy(value, memo)
-                copied_key = memo.get(id(key), key) if type(key) is str else copy.deepcopy(key, memo)
-                state[copied_key] = copied_value
+            if copy_plain_attributes is None or not copy_plain_attributes(
+                source, state, memo,
+            ):
+                for key, value in source.items():
+                    kind = type(value)
+                    if kind in _CARD_COPY_ATOMS:
+                        copied_value = memo.get(id(value), value)
+                    elif (kind is dict or (kind is set and set not in copyreg.dispatch_table)) and not value:
+                        value_key = id(value)
+                        if value_key not in memo:
+                            memo[value_key] = kind()
+                            memo.setdefault(id(memo), []).append(value)
+                        copied_value = memo[value_key]
+                    else:
+                        copied_value = copy.deepcopy(value, memo)
+                    copied_key = memo.get(id(key), key) if type(key) is str else copy.deepcopy(key, memo)
+                    state[copied_key] = copied_value
             # The source dictionary stays alive while the caller uses the memo.
             memo.setdefault(id(memo), []).append(source)
         else:

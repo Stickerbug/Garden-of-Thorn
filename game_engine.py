@@ -20,6 +20,7 @@ from cards import (
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from gtn.rules import official_statuses
+from gtn.rules.card_state_copy import copy_response_engine
 from gtn.rules import reality_events
 from mod_runtime_v2 import (
     ATOMIC_OP_MACROS,
@@ -8912,7 +8913,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return {'total': 0, 'parts': [], 'display': ''}
         target_id = self._response_prediction_target_id(responder_id)
         try:
-            sim = copy.deepcopy(self)
+            sim = copy_response_engine(self)
             sim_target_id = sim._response_prediction_target_id(responder_id)
             before_health = int(getattr(sim.players[sim_target_id], 'health', 0))
             before_poison = int(getattr(sim.players[sim_target_id], 'poison', 0))
