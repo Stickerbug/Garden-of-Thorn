@@ -86,6 +86,11 @@ def _state_size(state: ReplayPayload) -> int:
 def _state_delta(previous: Any, current: Any) -> object:
     if previous == current:
         return _DELTA_UNCHANGED
+    return _changed_state_delta(previous, current)
+
+
+def _changed_state_delta(previous: Any, current: Any) -> dict:
+    """Build a patch after the caller has compared the two values."""
     if isinstance(previous, dict) and isinstance(current, dict):
         changed = {}
         removed = [key for key in previous if key not in current]
@@ -93,9 +98,10 @@ def _state_delta(previous: Any, current: Any) -> object:
             if key not in previous:
                 changed[key] = {'$set': value}
                 continue
-            child = _state_delta(previous.get(key), value)
-            if child is not _DELTA_UNCHANGED:
-                changed[key] = child
+            old_value = previous.get(key)
+            if old_value == value:
+                continue
+            changed[key] = _changed_state_delta(old_value, value)
         patch = {'$dict': changed}
         if removed:
             patch['$remove'] = removed
@@ -104,9 +110,10 @@ def _state_delta(previous: Any, current: Any) -> object:
         if len(previous) == len(current):
             changed = {}
             for index, value in enumerate(current):
-                child = _state_delta(previous[index], value)
-                if child is not _DELTA_UNCHANGED:
-                    changed[str(index)] = child
+                old_value = previous[index]
+                if old_value == value:
+                    continue
+                changed[str(index)] = _changed_state_delta(old_value, value)
             return {'$items': changed}
         prefix = 0
         limit = min(len(previous), len(current))
