@@ -21,6 +21,67 @@ thread_local! {
     static ENCODE_BUFFER: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
 }
 
+trait JsonOutput {
+    const SPACED: bool;
+
+    fn len(&self) -> usize;
+    fn push(&mut self, byte: u8);
+    fn extend_from_slice(&mut self, bytes: &[u8]);
+    fn repeat_key(&mut self, start: usize, end: usize);
+    fn write_integer(&mut self, number: i64) -> Option<()>;
+}
+
+impl JsonOutput for Vec<u8> {
+    const SPACED: bool = false;
+
+    fn len(&self) -> usize {
+        Vec::len(self)
+    }
+
+    fn push(&mut self, byte: u8) {
+        Vec::push(self, byte);
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        Vec::extend_from_slice(self, bytes);
+    }
+
+    fn repeat_key(&mut self, start: usize, end: usize) {
+        self.extend_from_within(start..end);
+    }
+
+    fn write_integer(&mut self, number: i64) -> Option<()> {
+        write!(self, "{number}").ok()
+    }
+}
+
+struct JsonByteCount(usize);
+
+impl JsonOutput for JsonByteCount {
+    const SPACED: bool = true;
+
+    fn len(&self) -> usize {
+        self.0
+    }
+
+    fn push(&mut self, _byte: u8) {
+        self.0 += 1;
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        self.0 += bytes.len();
+    }
+
+    fn repeat_key(&mut self, start: usize, end: usize) {
+        self.0 += end - start;
+    }
+
+    fn write_integer(&mut self, number: i64) -> Option<()> {
+        self.0 += number.unsigned_abs().checked_ilog10()? as usize + 1 + usize::from(number < 0);
+        Some(())
+    }
+}
+
 #[pyfunction]
 pub(crate) fn encode_state_update<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
     encode::<true>(data, b"2") // Socket.IO EVENT in the root namespace, without an ACK id.
@@ -39,14 +100,26 @@ pub(crate) fn encode_story_storage_json<'py>(data: &Bound<'py, PyAny>) -> Option
 #[pyfunction]
 pub(crate) fn replay_state_json_size(data: &Bound<'_, PyAny>) -> Option<usize> {
     // Replay accounting uses json.dumps' default separators and counts UTF-8 bytes.
-    encode_with::<false, true, _>(data, b"", |bytes| Some(bytes.len()))
+    if cfg!(Py_GIL_DISABLED) {
+        return None;
+    }
+    let mut count = JsonByteCount(0);
+    encode_value::<false, _>(data, &mut count)?;
+    Some(count.0)
 }
 
 fn encode<'py, const ASCII: bool>(
     data: &Bound<'py, PyAny>,
     prefix: &[u8],
 ) -> Option<Bound<'py, PyAny>> {
-    encode_with::<ASCII, false, _>(data, prefix, |bytes| {
+    if cfg!(Py_GIL_DISABLED) {
+        return None;
+    }
+    // Own the buffer during encoding so nested calls can borrow their own storage.
+    let mut bytes = ENCODE_BUFFER.try_with(Cell::take).unwrap_or_default();
+    bytes.reserve(INITIAL_BYTES);
+    bytes.extend_from_slice(prefix);
+    let result = encode_value::<ASCII, _>(data, &mut bytes).and_then(|()| {
         let length = bytes.len().try_into().ok()?;
         let encoded = unsafe {
             if ASCII {
@@ -56,27 +129,7 @@ fn encode<'py, const ASCII: bool>(
             }
         };
         unsafe { Bound::from_owned_ptr_or_err(data.py(), encoded) }.ok()
-    })
-}
-
-fn encode_with<const ASCII: bool, const SPACED: bool, T>(
-    data: &Bound<'_, PyAny>,
-    prefix: &[u8],
-    finish: impl FnOnce(&[u8]) -> Option<T>,
-) -> Option<T> {
-    if cfg!(Py_GIL_DISABLED) {
-        return None;
-    }
-    // Own the buffer during encoding so nested calls can borrow their own storage.
-    let mut bytes = ENCODE_BUFFER.try_with(Cell::take).unwrap_or_default();
-    bytes.reserve(INITIAL_BYTES);
-    bytes.extend_from_slice(prefix);
-    // The GIL and root keep all borrowed children alive. Exact built-in values
-    // use CPython conversions that don't invoke Python callbacks.
-    let mut key_cache = [(null_mut(), 0, 0); KEY_CACHE_SLOTS];
-    let result =
-        unsafe { value::<ASCII, SPACED>(data.as_ptr(), &mut bytes, MAX_DEPTH, &mut key_cache) }
-            .and_then(|()| finish(&bytes));
+    });
     if bytes.capacity() <= MAX_RETAINED_BYTES {
         bytes.clear();
         let _ = ENCODE_BUFFER.try_with(|buffer| buffer.set(bytes));
@@ -84,9 +137,16 @@ fn encode_with<const ASCII: bool, const SPACED: bool, T>(
     result
 }
 
-unsafe fn value<const ASCII: bool, const SPACED: bool>(
+fn encode_value<const ASCII: bool, O: JsonOutput>(data: &Bound<'_, PyAny>, bytes: &mut O) -> Option<()> {
+    // The GIL and root keep all borrowed children alive. Exact built-in values
+    // use CPython conversions that don't invoke Python callbacks.
+    let mut key_cache = [(null_mut(), 0, 0); KEY_CACHE_SLOTS];
+    unsafe { value::<ASCII, O>(data.as_ptr(), bytes, MAX_DEPTH, &mut key_cache) }
+}
+
+unsafe fn value<const ASCII: bool, O: JsonOutput>(
     obj: *mut ffi::PyObject,
-    bytes: &mut Vec<u8>,
+    bytes: &mut O,
     depth: usize,
     key_cache: &mut KeyCache,
 ) -> Option<()> {
@@ -98,7 +158,7 @@ unsafe fn value<const ASCII: bool, const SPACED: bool>(
     // Story rules also hold in-memory tuples, serialized as JSON arrays.
     let tuple = !ASCII && kind == addr_of_mut!(ffi::PyTuple_Type);
     if kind == addr_of_mut!(ffi::PyUnicode_Type) {
-        unsafe { quote::<ASCII>(obj, bytes) }
+        unsafe { quote::<ASCII, O>(obj, bytes) }
     } else if kind == addr_of_mut!(ffi::PyLong_Type) {
         unsafe { integer(obj, bytes) }
     } else if kind == addr_of_mut!(ffi::PyList_Type) || tuple {
@@ -113,7 +173,7 @@ unsafe fn value<const ASCII: bool, const SPACED: bool>(
         for index in 0..length {
             if index != 0 {
                 bytes.push(b',');
-                if SPACED {
+                if O::SPACED {
                     bytes.push(b' ');
                 }
             }
@@ -124,7 +184,7 @@ unsafe fn value<const ASCII: bool, const SPACED: bool>(
                     ffi::PyList_GetItem(obj, index)
                 }
             };
-            unsafe { value::<ASCII, SPACED>(child, bytes, remaining, key_cache) }?;
+            unsafe { value::<ASCII, O>(child, bytes, remaining, key_cache) }?;
         }
         bytes.push(b']');
         Some(())
@@ -137,30 +197,30 @@ unsafe fn value<const ASCII: bool, const SPACED: bool>(
         while unsafe { ffi::PyDict_Next(obj, &mut position, &mut key, &mut child) } != 0 {
             if !first {
                 bytes.push(b',');
-                if SPACED {
+                if O::SPACED {
                     bytes.push(b' ');
                 }
             }
             first = false;
             let kind = unsafe { ffi::Py_TYPE(key) };
             if kind == addr_of_mut!(ffi::PyUnicode_Type) {
-                unsafe { quote_key::<ASCII>(key, bytes, key_cache) }?;
+                unsafe { quote_key::<ASCII, O>(key, bytes, key_cache) }?;
             } else if kind == addr_of_mut!(ffi::PyLong_Type)
                 || kind == addr_of_mut!(ffi::PyFloat_Type)
                 || kind == addr_of_mut!(ffi::PyBool_Type)
                 || key == unsafe { ffi::Py_None() }
             {
                 bytes.push(b'"');
-                unsafe { value::<ASCII, SPACED>(key, bytes, remaining, key_cache) }?;
+                unsafe { value::<ASCII, O>(key, bytes, remaining, key_cache) }?;
                 bytes.push(b'"');
             } else {
                 return None;
             }
             bytes.push(b':');
-            if SPACED {
+            if O::SPACED {
                 bytes.push(b' ');
             }
-            unsafe { value::<ASCII, SPACED>(child, bytes, remaining, key_cache) }?;
+            unsafe { value::<ASCII, O>(child, bytes, remaining, key_cache) }?;
         }
         bytes.push(b'}');
         Some(())
@@ -181,7 +241,7 @@ unsafe fn value<const ASCII: bool, const SPACED: bool>(
     }
 }
 
-unsafe fn integer(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
+unsafe fn integer<O: JsonOutput>(obj: *mut ffi::PyObject, bytes: &mut O) -> Option<()> {
     let mut overflow = 0;
     let number = unsafe { ffi::PyLong_AsLongLongAndOverflow(obj, &mut overflow) };
     if overflow != 0 {
@@ -191,11 +251,11 @@ unsafe fn integer(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
         bytes.push(b'0' + number as u8);
         Some(())
     } else {
-        write!(bytes, "{number}").ok()
+        bytes.write_integer(number)
     }
 }
 
-unsafe fn float(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
+unsafe fn float<O: JsonOutput>(obj: *mut ffi::PyObject, bytes: &mut O) -> Option<()> {
     let number = unsafe { ffi::PyFloat_AsDouble(obj) };
     let literal: &[u8] = if number == 0.0 {
         if number.is_sign_negative() {
@@ -228,7 +288,9 @@ unsafe fn float(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
     Some(())
 }
 
-unsafe fn quote_key<const ASCII: bool>(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, cache: &mut KeyCache) -> Option<()> {
+unsafe fn quote_key<const ASCII: bool, O: JsonOutput>(
+    obj: *mut ffi::PyObject, bytes: &mut O, cache: &mut KeyCache,
+) -> Option<()> {
     // Card rows reuse the same Python string keys. Cache offsets rather than
     // pointers into bytes, since the output can reallocate during this packet.
     let address = obj as usize;
@@ -239,10 +301,10 @@ unsafe fn quote_key<const ASCII: bool>(obj: *mut ffi::PyObject, bytes: &mut Vec<
         if len >= OUTPUT_LIMIT.saturating_sub(bytes.len()) {
             return None;
         }
-        bytes.extend_from_within(start as usize..end as usize);
+        bytes.repeat_key(start as usize, end as usize);
     } else {
         let start = bytes.len();
-        unsafe { quote::<ASCII>(obj, bytes) }?;
+        unsafe { quote::<ASCII, O>(obj, bytes) }?;
         let end = bytes.len();
         if end - start <= MAX_CACHED_KEY_BYTES {
             // The packet's size bound keeps both offsets within u32.
@@ -252,7 +314,9 @@ unsafe fn quote_key<const ASCII: bool>(obj: *mut ffi::PyObject, bytes: &mut Vec<
     Some(())
 }
 
-unsafe fn quote<const ASCII: bool>(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
+unsafe fn quote<const ASCII: bool, O: JsonOutput>(
+    obj: *mut ffi::PyObject, bytes: &mut O,
+) -> Option<()> {
     let available = OUTPUT_LIMIT.saturating_sub(bytes.len());
     if unsafe { ffi::PyUnicode_GetLength(obj) } as usize >= available {
         return None;
