@@ -119,8 +119,7 @@ html[data-ui-shell="experimental"] .btn-primary:hover {
 }
 
 html[data-ui-shell="experimental"] .btn.btn-danger,
-html[data-ui-shell="experimental"] .danger,
-html[data-ui-shell="experimental"] .btn-cancel {
+html[data-ui-shell="experimental"] .danger {
     background: var(--xui-danger);
     color: #fff6f5;
     border-color: var(--xui-ink);
@@ -392,14 +391,6 @@ html[data-ui-shell="experimental"] #view-lobby .lobby-footer {
     border-top: 2px dashed rgba(36, 60, 52, .35);
 }
 
-html[data-ui-shell="experimental"] #view-lobby .player-list .player-item,
-html[data-ui-shell="experimental"] #view-lobby .game-list .game-item {
-    border: 2px solid rgba(36, 60, 52, .22);
-    border-radius: var(--xui-radius-sm);
-    padding: 8px 10px;
-    background: #fffcf2;
-}
-
 html[data-ui-shell="experimental"] #view-lobby .lobby-chat-log {
     background: #fffcf2;
     border: 2px solid rgba(36, 60, 52, .2);
@@ -563,8 +554,7 @@ html[data-ui-shell="experimental"] #title-shop-popover .title-shop-grid {
     gap: 10px;
 }
 
-html[data-ui-shell="experimental"] #title-shop-popover .title-shop-item,
-html[data-ui-shell="experimental"] #title-shop-popover .skin-shop-item {
+html[data-ui-shell="experimental"] #title-shop-popover .title-shop-item {
     background: #fffcf2;
     border: 2px solid rgba(36, 60, 52, .32);
     border-radius: var(--xui-radius-sm);
@@ -1084,8 +1074,6 @@ html[data-ui-shell="experimental"] #view-lobby .lobby-footer {
 }
 
 /* 4) 其余页面：统一的字体、面板与列表外观 */
-html[data-ui-shell="experimental"] .popover,
-html[data-ui-shell="experimental"] .modal-panel,
 html[data-ui-shell="experimental"] #settings-panel,
 html[data-ui-shell="experimental"] #achievements-popover,
 html[data-ui-shell="experimental"] #stats-popover,
@@ -1114,16 +1102,8 @@ html[data-ui-shell="experimental"] select {
     min-height: 40px;
 }
 
-html[data-ui-shell="experimental"] .settings-panel .settings-tab.active,
-html[data-ui-shell="experimental"] .achievement-tab.active,
-html[data-ui-shell="experimental"] .stats-tab.active,
-html[data-ui-shell="experimental"] .pass-tab.active {
+html[data-ui-shell="experimental"] .settings-panel .settings-tab.active {
     background: var(--xui-select);
-    color: var(--xui-ink);
-}
-
-html[data-ui-shell="experimental"] .section-title,
-html[data-ui-shell="experimental"] .panel-title {
     color: var(--xui-ink);
 }
 
@@ -1138,15 +1118,6 @@ html[data-ui-shell="experimental"] #view-mod-editor,
 html[data-ui-shell="experimental"] #view-draft,
 html[data-ui-shell="experimental"] #view-solo {
     background: transparent;
-}
-
-html[data-ui-shell="experimental"] #view-card-gallery .gallery-toolbar,
-html[data-ui-shell="experimental"] #view-card-gallery .card-gallery-toolbar,
-html[data-ui-shell="experimental"] #view-skin .skin-panel {
-    background: var(--xui-panel);
-    border: 2px solid var(--xui-line);
-    border-radius: var(--xui-radius);
-    box-shadow: var(--xui-shadow-sm);
 }
 
 html[data-ui-shell="experimental"] .status-bar {
@@ -1234,7 +1205,6 @@ html[data-ui-shell="experimental"] #changelog-popover .xui-ann-empty {
 
 /* 图鉴与其它子页（第二批收尾） */
 html[data-ui-shell="experimental"] #view-card-gallery .gallery-container,
-html[data-ui-shell="experimental"] #view-skin .skin-container,
 html[data-ui-shell="experimental"] #view-gameover .gameover-container {
     background: var(--xui-panel);
     border: 2px solid var(--xui-line);
@@ -1271,17 +1241,6 @@ html[data-ui-shell="experimental"] #view-card-gallery .gallery-tab {
 html[data-ui-shell="experimental"] #view-card-gallery .gallery-tab.active {
     background: var(--xui-primary);
     color: #fffaf0;
-}
-
-html[data-ui-shell="experimental"] #view-card-gallery .gallery-card,
-html[data-ui-shell="experimental"] #view-card-gallery .gallery-item,
-html[data-ui-shell="experimental"] #view-card-gallery .gallery-tag,
-html[data-ui-shell="experimental"] #view-card-gallery .gallery-status {
-    background: var(--xui-panel-alt);
-    border: 2px solid var(--xui-line);
-    border-radius: var(--xui-radius-sm);
-    box-shadow: var(--xui-shadow-sm);
-    color: var(--xui-ink-soft);
 }
 
 html[data-ui-shell="experimental"] #view-card-gallery .gallery-sidebar,
