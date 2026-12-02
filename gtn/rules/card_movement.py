@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance
 from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
-from gtn.rules.game_engine_state import reset_card_for_discard
+from gtn.rules.game_engine_state import reset_card_after_play, reset_card_for_discard
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import V2ZoneError, normalize_zone_name
@@ -50,6 +50,16 @@ def discard_card(self: GameEngine, ps: PlayerState, card: CardInstance) -> None:
         self._note_achievement_enemy_card_total(ps.player_id)
     except Exception:
         pass
+
+
+def discard_or_exile_after_play(
+    engine: GameEngine, player: PlayerState, owner_id: int, card: CardInstance,
+) -> None:
+    reset_card_after_play(card)
+    if 'exile' in card.flags:
+        engine._put_card_in_exile(owner_id, card)
+    else:
+        engine._discard_card(player, card)
 
 
 def is_void_antimatter(self: GameEngine, card: CardInstance | None) -> bool:

@@ -2597,18 +2597,19 @@ def _physical_hit_amounts(
     return max(0, first), max(0, rest)
 
 
-def _enemy_special_damage_amount(enemy, amount, consume=False):
+def _enemy_special_damage_amount(enemy, amount, consume=False, *, eye_state=None):
     amount = max(0, int(amount))
     if amount <= 0:
         return 0
     if int(enemy.get('hidden') or 0) > 0:
         amount = min(amount, 1)
-    evil_eye = int(enemy.get('evil_eye') or 0)
+    eye_state = enemy if eye_state is None else eye_state
+    evil_eye = int(eye_state.get('evil_eye') or 0)
     if evil_eye > 0:
         if amount >= 10:
             amount = max(0, amount - 9)
             if consume:
-                enemy['evil_eye'] = evil_eye - 1
+                eye_state['evil_eye'] = evil_eye - 1
         else:
             amount = 1
     hard_shell = max(0, int(enemy.get('hard_shell') or 0))
@@ -5514,6 +5515,18 @@ def _finalize_played_card(
         _turn_boundary(state, seed, events, extra=True)
 
 
+def _repeat_card_continuation(card, target_ids, payload, index, count, context, sewage_was_active):
+    return {
+        'card': copy.deepcopy(card),
+        'target_ids': list(target_ids or ()),
+        'payload': copy.deepcopy(payload or {}),
+        'repeat_index': index,
+        'repeat_count': count,
+        'context': copy.deepcopy(context or {}),
+        'sewage_was_active': bool(sewage_was_active),
+    }
+
+
 def _continue_repeated_card_play(
         state, card, target_ids, base_payload, repeat_index, repeat_count,
         base_context, sewage_was_active, seed, events):
@@ -5522,15 +5535,9 @@ def _continue_repeated_card_play(
     repeat_count = max(repeat_index, int(repeat_count or 0))
     pending = combat.get('pending_card_choice')
     if isinstance(pending, dict):
-        pending['after_choice_repeat'] = {
-            'card': copy.deepcopy(card),
-            'target_ids': list(target_ids or ()),
-            'payload': copy.deepcopy(base_payload or {}),
-            'repeat_index': repeat_index,
-            'repeat_count': repeat_count,
-            'context': copy.deepcopy(base_context or {}),
-            'sewage_was_active': bool(sewage_was_active),
-        }
+        pending['after_choice_repeat'] = _repeat_card_continuation(
+            card, target_ids, base_payload, repeat_index, repeat_count, base_context, sewage_was_active,
+        )
         return
     while repeat_index < repeat_count:
         values = _card_values(card)
@@ -5551,15 +5558,9 @@ def _continue_repeated_card_play(
                 'maximum': int(selection.get('maximum') or 0),
                 'cards': copy.deepcopy(selection.get('cards') or []),
                 'payload_key': str(selection.get('payload_key') or ''),
-                'continuation': {
-                    'card': copy.deepcopy(card),
-                    'target_ids': list(target_ids or ()),
-                    'payload': copy.deepcopy(base_payload or {}),
-                    'repeat_index': repeat_index,
-                    'repeat_count': repeat_count,
-                    'context': copy.deepcopy(base_context or {}),
-                    'sewage_was_active': bool(sewage_was_active),
-                },
+                'continuation': _repeat_card_continuation(
+                    card, target_ids, base_payload, repeat_index, repeat_count, base_context, sewage_was_active,
+                ),
             }
             return
         repeat_payload = copy.deepcopy(base_payload or {})
@@ -5581,15 +5582,9 @@ def _continue_repeated_card_play(
         repeat_index += 1
         pending = combat.get('pending_card_choice')
         if isinstance(pending, dict):
-            pending['after_choice_repeat'] = {
-                'card': copy.deepcopy(card),
-                'target_ids': list(target_ids or ()),
-                'payload': copy.deepcopy(base_payload or {}),
-                'repeat_index': repeat_index,
-                'repeat_count': repeat_count,
-                'context': copy.deepcopy(base_context or {}),
-                'sewage_was_active': bool(sewage_was_active),
-            }
+            pending['after_choice_repeat'] = _repeat_card_continuation(
+                card, target_ids, base_payload, repeat_index, repeat_count, base_context, sewage_was_active,
+            )
             return
     _finalize_played_card(
         state,
@@ -6316,12 +6311,12 @@ def _card_damage_prediction(
     if context is None:
         context = _card_preview_context(combat, values)
     # The active Evil Eye counter is the only enemy field a preview can spend.
-    simulated_enemy = enemy.copy() if enemy.get('evil_eye') else enemy
-    shield = int(simulated_enemy.get('shield') or 0)
+    eye_state = {'evil_eye': enemy['evil_eye']} if enemy.get('evil_eye') else None
+    shield = int(enemy.get('shield') or 0)
     modifiers = card.get('modifiers') or {}
     if modifiers.get('enchantment_armor_break'):
         shield = 0
-    dodge = max(0, int(simulated_enemy.get('evade') or 0))
+    dodge = max(0, int(enemy.get('evade') or 0))
     if precise is None:
         precise = _has_card_value_tag(values, 'precise')
     for effect in values.get('effects') or ():
@@ -6332,7 +6327,7 @@ def _card_damage_prediction(
         if not hits:
             continue
         first_value, raw_value = _physical_hit_amounts(
-            state, simulated_enemy, base_amount, effect, hits, context['attack_multiplier'],
+            state, enemy, base_amount, effect, hits, context['attack_multiplier'],
             attacker_cache=attacker_cache,
         )
         for hit_index in range(hits):
@@ -6344,12 +6339,12 @@ def _card_damage_prediction(
                 else:
                     predicted.append(0)
                     continue
-            value = _enemy_special_damage_amount(simulated_enemy, hit_value, consume=True)
+            value = _enemy_special_damage_amount(enemy, hit_value, consume=True, eye_state=eye_state)
             blocked = min(shield, max(0, value))
             shield -= blocked
             predicted.append(max(0, value) - blocked)
     electric = max(0, int(modifiers.get('enchantment_electric_damage') or 0))
-    static = max(0, int(simulated_enemy.get('static') or 0))
+    static = max(0, int(enemy.get('static') or 0))
     if electric and static:
         value = math.floor(
             electric * float(combat.get('turn_damage_multiplier') or 1)
@@ -12553,15 +12548,18 @@ def apply_story_action(source_state, action_type, payload, seed):
         # This action records its own event journal.
         if 'last_events' in source_state:
             source_state['last_events'] = []
-        # These combat actions never read the old recovery checkpoint. On
-        # success it is replaced with the current state or cleared.
+        # These actions rebuild recovery and damage predictions on success.
         if (
             action_type in ('opening_redraw', 'resolve_card_choice', 'play_card', 'end_turn')
             and source_state.get('phase') == 'combat'
-            and 'recovery_checkpoint' in source_state
         ):
-            source_state['recovery_checkpoint'] = None
+            if 'recovery_checkpoint' in source_state:
+                source_state['recovery_checkpoint'] = None
+            combat = source_state.get('combat')
+            if type(combat) is dict and combat.get('damage_predictions'):
+                source_state['combat'] = {**combat, 'damage_predictions': {}}
     state = _copy_story_state(source_state or {})
+    del source_state
     _normalize_legacy_story_state(state)
     payload = payload if isinstance(payload, dict) else {}
     events = _StoryEventList(state)

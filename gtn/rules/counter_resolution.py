@@ -7,7 +7,8 @@ from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any, Callable, Protocol
 
 from cards import CardInstance
-from gtn.rules.card_declarations import card_applies_hand_charge
+from gtn.rules.card_declarations import card_applies_hand_charge, response_resolution_declaration
+from gtn.rules.card_movement import discard_or_exile_after_play
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -142,6 +143,150 @@ def restore_pending_play_card(pending: dict) -> CardInstance:
     return card
 
 
+def can_pay_counter_card(self: GameEngine, player_id: int, card: CardInstance | None) -> bool:
+    if not (0 <= player_id < len(self.players)) or card is None:
+        return False
+    ps = self.players[player_id]
+    return int(getattr(card, 'cost_e', 0) or 0) <= int(ps.elixir or 0) and int(getattr(card, 'cost_m', 0) or 0) <= int(ps.magic or 0)
+
+
+def is_magic_antimatter_card(self: GameEngine, card: CardInstance | None) -> bool:
+    return self._card_has_flag(card, 'magic_antimatter')
+
+
+def counter_card_can_counter_pending(self: GameEngine, player_id: int, counter_card: CardInstance) -> bool:
+    destroys_equipment = getattr(getattr(counter_card, 'card_def', None), 'response_trigger', '') == 'equipment_destroy'
+    if not destroys_equipment and not self._is_magic_antimatter_card(counter_card):
+        return True
+    pending = self.pending_response or getattr(self, '_pending_response_preview', None) or {}
+    if destroys_equipment:
+        played_card_data = pending.get('card')
+        try:
+            played_card = (
+                CardInstance.from_dict(played_card_data)
+                if isinstance(played_card_data, dict)
+                else None
+            )
+            source_id = int(pending.get('player_id', -1))
+        except (TypeError, ValueError, KeyError):
+            return False
+        if played_card is None:
+            return False
+        eligible_owners = self._equipment_destroy_response_player_ids(
+            source_id,
+            played_card,
+            pending.get('original_choice'),
+        )
+        return player_id in eligible_owners
+    try:
+        source_id = int(pending.get('player_id', -1))
+    except Exception:
+        source_id = -1
+    return source_id != player_id and self._pending_response_would_be_lethal_for(player_id)
+
+
+def execute_counter_effect(
+    self: GameEngine, responder_id: int, counter_card: CardInstance, original_card: CardInstance,
+    original_player_id: int | None = None, pending_damage_prediction: dict | None = None,
+    *, bind_original_attacker: bool = False,
+) -> None:
+    """Run a counter's effects, settle its card and publish the usage event."""
+    responder = self.players[responder_id]
+    response_target_id = original_player_id if original_player_id is not None else 1 - responder_id
+    resolution = response_resolution_declaration(counter_card)
+    definition = counter_card.card_def
+    if self._card_has_v2_event(definition, 'on_response'):
+        prediction = pending_damage_prediction or {}
+        damage = int(prediction.get('total') or 0)
+        parts = prediction.get('parts') or ()
+        first_hit = int(prediction.get('first_hit') or (parts[0] if parts else 0) or 0)
+        context = {
+            'event': 'response',
+            'source_id': responder_id,
+            'target_id': response_target_id,
+            'response_target_id': response_target_id,
+            'defender_id': responder_id,
+            'target_player_explicit': True,
+            'original_card_instance_id': getattr(original_card, 'instance_id', None),
+            'original_card_def_id': getattr(original_card, 'def_id', ''),
+            'original_card': original_card,
+            'incoming_damage': damage,
+            'first_damage': first_hit,
+            'first_hit_damage': first_hit,
+            'damage_amount': damage,
+            'incoming_damage_parts': list(parts),
+        }
+        if bind_original_attacker:
+            context['_counter_attacker_id'] = original_player_id
+        self._run_v2_card_event(
+            responder_id,
+            counter_card,
+            'on_response',
+            {'target_player': response_target_id},
+            context,
+        )
+    elif self._has_script_entry(definition, 'response'):
+        self._run_effect_list(
+            responder_id,
+            counter_card,
+            self._get_script_effects(definition, 'response'),
+            None,
+            {'event': 'response', 'source_id': responder_id, 'target_id': response_target_id},
+        )
+    elif definition.effects:
+        counter_effects = [e for e in definition.effects
+                           if (isinstance(e, dict) and e.get('type', '').startswith('counter_'))
+                           or (isinstance(e, str) and e.startswith('counter_'))]
+        for effect in counter_effects:
+            if isinstance(effect, str):
+                eff_type = effect
+                params = {}
+                log = ''
+            else:
+                eff_type = effect.get('type', '')
+                params = effect.get('params', {})
+                log = effect.get('log', '')
+            handler = getattr(self, f'_atomic_{eff_type}', None)
+            if handler:
+                handler(responder_id, counter_card, params, log, None, 'counter')
+    exile_responded = resolution.get('exile_responded')
+    negate_responded = resolution.get('negate_responded')
+    if exile_responded:
+        original_card.instance_flags.add('exile')
+    if negate_responded:
+        original_card.instance_flags.add('ocean_nitro_negated')
+    if negate_responded or exile_responded:
+        log_template = resolution.get('log')
+        if isinstance(log_template, str) and log_template:
+            self.log_msg(self._format_step_log(
+                log_template,
+                source=self.pn(responder_id),
+                target=self.pn(response_target_id),
+                name=getattr(counter_card, 'name_cn', ''),
+            ))
+    discard_or_exile_after_play(self, responder, responder_id, counter_card)
+    self._note_achievement_play(responder_id, counter_card)
+    self._dispatch_card_event('card_used', responder_id, counter_card,
+                              target_id=response_target_id)
+
+
+def clamp_response_props(self: GameEngine, responder_id: int, snapshot: dict | None) -> None:
+    """Clamp response-granted props back to their pre-response value.
+
+    Counter cards such as Bubble hand the responder a buff that must not
+    protect them from the very card they countered; the declaration lists
+    those props in ``on_response.resolution.clamp_responder_props``.
+    """
+    if not snapshot or not (0 <= responder_id < len(self.players)):
+        return
+    if self._is_status_immune(responder_id):
+        return
+    responder = self.players[responder_id]
+    for prop, value in snapshot.items():
+        current = int(getattr(responder, prop, 0) or 0)
+        setattr(responder, prop, min(current, int(value)))
+
+
 class _Responder(Protocol):
     untargetable: int
 
@@ -220,7 +365,6 @@ def resolve_accepted_counter(
     engine._note_achievement_counter_success(responder_id)
     engine._dispatch_own_card_countered(player_id, responder_id, card)
 
-    from gtn.rules.card_declarations import response_resolution_declaration
     from gtn.rules.declared_card_effects import run_response_after_resolution
 
     resolution = response_resolution_declaration(counter)
