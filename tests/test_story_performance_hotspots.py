@@ -7,10 +7,37 @@ import unittest
 from unittest.mock import patch
 
 from gtn.rules import story_engine as engine
+from gtn.rules import story_journal
 from gtn.rules.story_mode import build_initial_story_state
 
 
 class StoryPerformanceHotspotTests(unittest.TestCase):
+    def test_presentation_expands_new_actors_and_writes_effect_resets(self):
+        state = {'player': {'health': 60}, 'combat': {'enemies': []}}
+        events = engine._StoryEventList(state)
+        enemy = {'id': 'new-enemy', 'health': 31, 'max_health': 40, 'shield': 3, 'weak': '0'}
+        state['combat']['enemies'].append(enemy)
+        events.append({'type': 'enemy_summoned', 'enemy_id': enemy['id']})
+
+        entry = events[-1]['presentation_patch']['enemies'][enemy['id']]
+        self.assertEqual(entry['health'], 31)
+        self.assertEqual(entry['max_health'], 40)
+        self.assertEqual(tuple(entry['effects']), story_journal._PRESENTATION_EFFECT_KEYS)
+        self.assertEqual(entry['effects']['shield'], 3)
+        self.assertEqual(entry['effects']['weak'], 0)
+        entry['effects']['power'] = 99
+
+        enemy.update(shield='0', poison=2)
+        events.append({'type': 'status', 'enemy_id': enemy['id'], 'status': 'poison'})
+
+        patch = events[-1]['presentation_patch']['enemies'][enemy['id']]
+        self.assertEqual(patch, {'effects': {'shield': 0, 'poison': 2}})
+
+        state['combat']['enemies'].clear()
+        events.append({'type': 'enemy_defeated', 'enemy_id': enemy['id']})
+
+        self.assertEqual(events[-1]['presentation_patch']['enemies'], {enemy['id']: None})
+
     def test_story_copy_preserves_shared_values_and_mixed_legacy_seat_keys(self):
         hand = [{'def_id': 'basic'}]
         player = {'deck': hand}

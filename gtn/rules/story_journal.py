@@ -32,6 +32,20 @@ _PRESENTATION_EFFECT_KEYS = (
 )
 
 _ZERO_PRESENTATION_EFFECTS = dict.fromkeys(_PRESENTATION_EFFECT_KEYS, 0)
+# The dense effect dictionaries always had these same keys and key-union order.
+_PRESENTATION_EFFECT_ORDER = {
+    key: position
+    for position, key in enumerate(
+        _ZERO_PRESENTATION_EFFECTS.keys() | _ZERO_PRESENTATION_EFFECTS.keys()
+    )
+}
+
+
+class _PresentationEffects(dict[str, int]):
+    """Sparse internal values for an actor, expanded for its first public patch."""
+
+    def __deepcopy__(self, _memo: dict[int, Any]) -> dict[str, int]:
+        return _ZERO_PRESENTATION_EFFECTS | self
 
 
 def _story_presentation_state(state):
@@ -42,10 +56,12 @@ def _story_presentation_state(state):
     player = state.get('player') or {}
 
     def actor_state(actor, include_health=False):
-        effects = _ZERO_PRESENTATION_EFFECTS.copy()
+        effects = _PresentationEffects()
         for key, value in actor.items():
-            if value and key in effects:
-                effects[key] = int(value)
+            if value and key in _ZERO_PRESENTATION_EFFECTS:
+                amount = int(value)
+                if amount:
+                    effects[key] = amount
         result = {'effects': effects}
         if include_health:
             result['health'] = int(actor.get('health') or 0)
@@ -75,6 +91,12 @@ def _story_presentation_diff(before, after):
     """Build a small recursive patch; zero values are intentionally retained."""
     if before == after:
         return {}
+    if isinstance(before, _PresentationEffects) and isinstance(after, _PresentationEffects):
+        return {
+            key: after.get(key, 0)
+            for key in sorted(before.keys() | after.keys(), key=_PRESENTATION_EFFECT_ORDER.__getitem__)
+            if before.get(key, 0) != after.get(key, 0)
+        }
     if not isinstance(before, dict) or not isinstance(after, dict):
         return copy.deepcopy(after)
     patch = {}
@@ -348,13 +370,14 @@ def _route_log_completed(state):
             break
 
 
-def _story_event_target_ids(event):
+def _story_event_target_ids(event, event_type=None):
     targets = event.get('target_ids')
     if isinstance(targets, (list, tuple)):
         return [str(target) for target in targets if target not in (None, '')]
     if event.get('target_id') not in (None, ''):
         return [str(event['target_id'])]
-    event_type = str(event.get('type') or '')
+    if event_type is None:
+        event_type = str(event.get('type') or '')
     if event_type in (
         'enemy_damage',
         'enemy_heal',
@@ -387,10 +410,9 @@ def _story_event_target_ids(event):
     return []
 
 
-def _story_event_actor_id(event):
+def _story_event_actor_id(event, event_type):
     if event.get('actor_id') not in (None, ''):
         return str(event['actor_id'])
-    event_type = str(event.get('type') or '')
     if event_type in (
         'enemy_action',
         'enemy_gain',
@@ -424,36 +446,38 @@ def _story_event_actor_id(event):
     return None
 
 
-def _story_event_presentation(event):
+_EVENT_PRESENTATION_DEFAULTS = {
+    'card_played': (('motion', 'card'),),
+    'player_damage': (('motion', 'hit'), ('float', 'damage')),
+    'enemy_damage': (('motion', 'hit'), ('float', 'damage')),
+    'enemy_gain': (('motion', 'gain'), ('float', 'gain')),
+    'enemy_heal': (('motion', 'recover'), ('float', 'heal')),
+    'enemy_summoned': (('motion', 'summon'),),
+    'enemy_withered': (('motion', 'status'), ('float', 'status')),
+    'enemy_defeated': (('motion', 'defeat'),),
+    'heal': (('motion', 'recover'), ('float', 'heal')),
+    'shield': (('motion', 'gain'), ('float', 'shield')),
+    'status': (('motion', 'status'), ('float', 'status')),
+    'draw': (('motion', 'draw'),),
+    'card_created': (('motion', 'insert'),),
+    'cards_created': (('motion', 'insert'),),
+    'enemy_card_added': (('motion', 'insert'),),
+    'card_discarded': (('motion', 'discard'),),
+    'card_exiled': (('motion', 'exile'),),
+    'equipment_added': (('motion', 'equipment'),),
+}
+
+
+def _story_event_presentation(event, event_type):
     presentation = event.get('presentation')
     result = dict(presentation) if isinstance(presentation, dict) else {}
-    event_type = str(event.get('type') or '')
-    defaults = {
-        'card_played': {'motion': 'card'},
-        'player_damage': {'motion': 'hit', 'float': 'damage'},
-        'enemy_damage': {'motion': 'hit', 'float': 'damage'},
-        'enemy_gain': {'motion': 'gain', 'float': 'gain'},
-        'enemy_heal': {'motion': 'recover', 'float': 'heal'},
-        'enemy_summoned': {'motion': 'summon'},
-        'enemy_withered': {'motion': 'status', 'float': 'status'},
-        'enemy_defeated': {'motion': 'defeat'},
-        'heal': {'motion': 'recover', 'float': 'heal'},
-        'shield': {'motion': 'gain', 'float': 'shield'},
-        'status': {'motion': 'status', 'float': 'status'},
-        'draw': {'motion': 'draw'},
-        'card_created': {'motion': 'insert'},
-        'cards_created': {'motion': 'insert'},
-        'enemy_card_added': {'motion': 'insert'},
-        'card_discarded': {'motion': 'discard'},
-        'card_exiled': {'motion': 'exile'},
-        'equipment_added': {'motion': 'equipment'},
-    }
     if event_type == 'enemy_damage' and bool(event.get('lethal')):
-        defaults['enemy_damage'] = {'motion': 'none', 'float': 'none'}
-    for key, value in defaults.get(event_type, {}).items():
+        defaults = (('motion', 'none'), ('float', 'none'))
+    else:
+        defaults = _EVENT_PRESENTATION_DEFAULTS.get(event_type, ())
+    for key, value in defaults:
         result.setdefault(key, value)
     return result
-
 
 
 def _extract_deck_log(state, events, combat_scoped=False):
@@ -473,8 +497,6 @@ def _extract_deck_log(state, events, combat_scoped=False):
     log = player.get('deck_log')
     if not isinstance(log, list):
         log = []
-    from collections import OrderedDict as _OD
-    card_names = _OD()
     for ev in events:
         if not isinstance(ev, dict):
             continue
@@ -523,9 +545,9 @@ def _finalize_story_events(state, events):
         event.setdefault('event_id', f'story-event-{counter:08d}')
         event.setdefault('sequence', sequence)
         event['kind'] = event_type
-        actor_id = _story_event_actor_id(event)
+        actor_id = _story_event_actor_id(event, event_type)
         event.setdefault('actor_id', actor_id)
-        event.setdefault('target_ids', _story_event_target_ids(event))
+        event.setdefault('target_ids', _story_event_target_ids(event, event_type))
         hit_count = max(
             0,
             int(event.get('hit_count') or event.get('hits') or 0),
@@ -552,7 +574,7 @@ def _finalize_story_events(state, events):
         event.setdefault('source_card_instance_id', None)
         event.setdefault('source_definition_id', None)
         event.setdefault('parallel_group', None)
-        event['presentation'] = _story_event_presentation(event)
+        event['presentation'] = _story_event_presentation(event, event_type)
         finalized.append(event)
     state['presentation_event_counter'] = counter
     return finalized
