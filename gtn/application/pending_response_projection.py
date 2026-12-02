@@ -215,48 +215,50 @@ class PendingResponseProjection:
         return payload
 
 
-    def build_replay_pending_response_requests(self, room):
-        """Capture the response windows players saw without emitting anything."""
+    def iter_pending_response_requests(
+        self, room: Any, *, only_player_index: int | None = None,
+        live_sid: Callable[[int], str | None] | None = None,
+        build_payload: Callable[..., dict[str, Any]] | None = None,
+    ) -> Iterator[tuple[int | str, dict[str, Any]]]:
+        """Project the window in responder order, resolving live recipients at delivery."""
         engine = room.engine
         pending = getattr(engine, 'pending_response', None)
         if not pending:
-            return []
+            return
         played_card = pending.get('card') or {}
         player_id = pending_response_player_id(pending)
-        requests = []
-        if room.mode == '2v2':
-            by_responder = group_response_counter_cards(pending, self.pending_responder_ids(room, pending))
-            for responder_id, counter_cards in by_responder.items():
-                requests.append({
-                    'responder_id': responder_id,
-                    'data': self.build_response_request_payload(
-                        engine,
-                        responder_id,
-                        played_card,
-                        player_id,
-                        counter_cards,
-                        pending.get('target_player_id'),
-                    ),
-                })
-            return requests
+        team = room.mode == '2v2'
+        if team:
+            counters_by_seat = group_response_counter_cards(
+                pending, self.pending_responder_ids(room, pending), only_player_index=only_player_index,
+            )
+        else:
+            responder = 1 - player_id
+            if only_player_index is not None and responder != only_player_index:
+                return
+            if responder < 0 or (live_sid is not None and responder >= len(room.player_sids)):
+                return
+            counters_by_seat = {responder: collect_response_counter_cards(engine, responder, played_card)}
 
-        responder_id = 1 - player_id
-        if responder_id < 0:
-            return []
-        counter_cards = collect_response_counter_cards(engine, responder_id, played_card)
-        requests.append({
-            'responder_id': responder_id,
-            'data': self.build_response_request_payload(
-                engine,
-                responder_id,
-                played_card,
-                player_id,
-                counter_cards,
-                pending.get('target_player_id', responder_id),
-            ),
-        })
-        return requests
+        for responder, counters in counters_by_seat.items():
+            recipient: int | str = responder
+            if live_sid is not None:
+                if team and not 0 <= responder < len(room.player_sids):
+                    continue
+                sid = live_sid(responder)
+                if sid is None:
+                    continue
+                recipient = sid
+            target = pending.get('target_player_id') if team else pending.get('target_player_id', responder)
+            build = build_payload if build_payload is not None else self.build_response_request_payload
+            yield recipient, build(engine, responder, played_card, player_id, counters, target)
 
+    def build_replay_pending_response_requests(self, room):
+        """Capture the response windows players saw without emitting anything."""
+        return [
+            {'responder_id': responder, 'data': payload}
+            for responder, payload in self.iter_pending_response_requests(room)
+        ]
 
     def enrich_replay_interaction_payload(self, room, payload, result=None):
         """Attach exact client-visible interaction data for future replay export."""

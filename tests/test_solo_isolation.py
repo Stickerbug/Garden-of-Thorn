@@ -374,9 +374,21 @@ class SoloIsolationTests(unittest.TestCase):
                 ],
             )
 
+            emit.reset_mock()
+
+            def leave_after_first_send(_event, _payload, *, room):
+                self.assertEqual(room, 'empty-sid')
+                app.players['counter-sid'] = {'room_id': 'new-room'}
+
+            emit.side_effect = leave_after_first_send
+            self.assertEqual(app.emit_pending_response_requests(room), 1)
+            emit.assert_called_once_with(
+                'response_request', {**empty_payload, **room_context}, room='empty-sid',
+            )
+
         self.assertEqual(
             [call.args for call in predictor.call_args_list],
-            [(1, []), (2, counters), (2, counters), (3, []), (1, []), (4, []), (2, counters)],
+            [(1, []), (2, counters), (2, counters), (3, []), (1, []), (4, []), (2, counters), (1, [])],
         )
         self.assertEqual(pending, original_pending)
 

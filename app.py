@@ -9928,7 +9928,6 @@ from gtn.application.pending_response_projection import (
     _response_destroy_target_equipments,
     _response_trigger_types_for_card,
     collect_response_counter_cards,
-    group_response_counter_cards,
     pending_response_player_id,
 )
 from gtn.application.response_recovery import RoomResponseRecovery
@@ -9945,52 +9944,19 @@ enrich_replay_interaction_payload = _pending_response_projection.enrich_replay_i
 
 
 def emit_pending_response_requests(room, only_player_index=None):
-    engine = room.engine
-    pending = getattr(engine, 'pending_response', None)
-    if not pending:
-        return 0
-    played_card = pending.get('card') or {}
-    player_id = pending_response_player_id(pending)
-    sent = 0
-    if room.mode == '2v2':
-        by_responder = group_response_counter_cards(
-            pending, _pending_response_responder_ids(room, pending), only_player_index=only_player_index,
-        )
-        for responder_id, counter_cards in by_responder.items():
-            if 0 <= responder_id < len(room.player_sids):
-                responder_sid = room.player_sids[responder_id]
-                if room_player_session_is_current(room, responder_sid) and responder_sid not in getattr(room, 'disconnected_players', {}):
-                    payload = build_response_request_payload(
-                        engine,
-                        responder_id,
-                        played_card,
-                        player_id,
-                        counter_cards,
-                        pending.get('target_player_id'),
-                    )
-                    payload.update(room_event_context(room))
-                    socketio.emit('response_request', payload, room=responder_sid)
-                    sent += 1
-        return sent
+    def current_sid(responder):
+        sid = room.player_sids[responder]
+        if room_player_session_is_current(room, sid) and sid not in getattr(room, 'disconnected_players', {}):
+            return sid
+        return None
 
-    responder_id = 1 - player_id
-    if only_player_index is not None and responder_id != only_player_index:
-        return 0
-    if not (0 <= responder_id < len(room.player_sids)):
-        return 0
-    counter_cards = collect_response_counter_cards(engine, responder_id, played_card)
-    responder_sid = room.player_sids[responder_id]
-    if room_player_session_is_current(room, responder_sid) and responder_sid not in getattr(room, 'disconnected_players', {}):
-        payload = build_response_request_payload(
-            engine,
-            responder_id,
-            played_card,
-            player_id,
-            counter_cards,
-            pending.get('target_player_id', responder_id),
-        )
+    sent = 0
+    for sid, payload in _pending_response_projection.iter_pending_response_requests(
+        room, only_player_index=only_player_index, live_sid=current_sid,
+        build_payload=lambda *args: build_response_request_payload(*args),
+    ):
         payload.update(room_event_context(room))
-        socketio.emit('response_request', payload, room=responder_sid)
+        socketio.emit('response_request', payload, room=sid)
         sent += 1
     return sent
 
