@@ -4,6 +4,7 @@ import os
 import struct
 import tempfile
 import unittest
+from collections import OrderedDict
 from unittest.mock import patch
 
 import db
@@ -74,6 +75,37 @@ class ReplayExternalStorageTests(unittest.TestCase):
         self.assertTrue(package['payload'].startswith(replay_core.REPLAY_DOWNLOAD_MAGIC))
         timeline = replay_core.replay_timeline(replay_id)
         self.assertGreaterEqual(timeline['total_frames'], 1)
+
+    def test_personal_replay_cache_keeps_old_candidates_and_current_ownership(self):
+        user_id = 42
+        match_id = db.save_match_summary({'player_ids': [user_id]})
+        replay_id = replay_core.save_replay_snapshot(match_id, self._summary(db.utc_now()))
+        quoted_match_id = db.save_match_summary({'player_ids': [str(user_id)]})
+        replay_core.save_replay_snapshot(quoted_match_id, self._summary(db.utc_now()))
+
+        with (
+            patch.object(replay_core, '_USER_MATCH_IDS_CACHE', OrderedDict()),
+            patch.object(replay_core, 'get_db_connection', wraps=db.get_db_connection) as connect,
+        ):
+            first = replay_core.list_replays(player_user_id=user_id)
+            self.assertEqual([item['id'] for item in first['items']], [replay_id])
+            self.assertEqual(connect.call_count, 2)
+            self.assertEqual(replay_core.list_replays(player_user_id=user_id), first)
+            self.assertEqual(connect.call_count, 3)
+
+            self.assertEqual(replay_core.list_replays(player_user_id=43)['items'], [])
+            self.assertEqual(connect.call_count, 4)
+            self.assertEqual(replay_core.list_replays(player_user_id=43)['items'], [])
+            self.assertEqual(connect.call_count, 4)
+
+            with db.get_db_connection() as conn:
+                conn.execute("UPDATE matches SET player_ids_json = '[43]' WHERE id = ?", (match_id,))
+                conn.commit()
+            self.assertEqual(replay_core.list_replays(player_user_id=user_id), first)
+            self.assertEqual(replay_core.replay_ids_visible_to_user([replay_id], user_id, 'ReplayOne'), set())
+            _, candidates = replay_core._USER_MATCH_IDS_CACHE[user_id]
+            replay_core._USER_MATCH_IDS_CACHE[user_id] = (0, candidates)
+            self.assertEqual(replay_core.list_replays(player_user_id=user_id)['items'], [])
 
     def test_paging_rebuilds_legacy_and_delta_frames_with_the_same_opening(self):
         opening = {

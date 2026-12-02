@@ -24,49 +24,47 @@ from gtn.storage.replay_timeline import (
 )
 
 
-# 玩家→对局 id 集合的短 TTL 缓存（见 _user_match_ids_cached）。
+# 玩家到回放查询候选编号的短期缓存，值直接用作 SQLite 的 JSON 参数。
 _USER_MATCH_IDS_TTL_SECONDS = 60.0
-_USER_MATCH_IDS_CACHE = OrderedDict()   # uid -> (expires_at_monotonic, frozenset)
+_USER_MATCH_IDS_CACHE: OrderedDict[int, tuple[float, str | None]] = OrderedDict()
 _USER_MATCH_IDS_LOCK = threading.Lock()
 _USER_MATCH_IDS_CACHE_CAP = 2000
 
 
-def _user_match_ids_cached(conn, user_id, *, ttl=None):
-    """某玩家参与过的全部 match id。
-
-    归属只存在 matches.player_ids_json（JSON 字符串），无法建索引；
-    list_replays 此前对 match_replays 每行做 EXISTS 子查询 + 字符串拼接
-    LIKE——冷页时零结果用户也要全表随机扫（实测 7s+）。这里把"玩家的
-    对局集合"单独一次扫出（单表顺序扫描），短 TTL 缓存后按 id 反查
-    match_replays（走 idx_match_replays_match_id）。
-    """
+def _user_match_ids_json_cached(user_id, *, ttl=None) -> str | None:
+    """缓存个人回放的分页候选编号，保留历史记录的匹配规则。"""
     try:
         uid = int(user_id)
     except (TypeError, ValueError):
-        return frozenset()
+        return None
     if uid <= 0:
-        return frozenset()
+        return None
     now = time.monotonic()
     with _USER_MATCH_IDS_LOCK:
         hit = _USER_MATCH_IDS_CACHE.get(uid)
         if hit is not None and hit[0] > now:
             _USER_MATCH_IDS_CACHE.move_to_end(uid)
             return hit[1]
-    rows = conn.execute(
-        '''
-        SELECT id FROM matches
-        WHERE (',' || TRIM(REPLACE(COALESCE(player_ids_json, ''), ' ', ''), '[]') || ',') LIKE ?
-        ''',
-        (f'%,{uid},%',),
-    ).fetchall()
-    ids = frozenset(int(r['id']) for r in rows)
+    with closing(get_db_connection()) as conn:
+        ids_json = conn.execute(
+            '''
+            SELECT json_group_array(id) FROM (
+                SELECT id FROM matches
+                WHERE (',' || TRIM(REPLACE(COALESCE(player_ids_json, ''), ' ', ''), '[]') || ',') LIKE ?
+                ORDER BY id
+            )
+            ''',
+            (f'%,{uid},%',),
+        ).fetchone()[0]
+    if ids_json == '[]':
+        ids_json = None
     expires = now + (ttl if ttl is not None else _USER_MATCH_IDS_TTL_SECONDS)
     with _USER_MATCH_IDS_LOCK:
-        _USER_MATCH_IDS_CACHE[uid] = (expires, ids)
+        _USER_MATCH_IDS_CACHE[uid] = (expires, ids_json)
         _USER_MATCH_IDS_CACHE.move_to_end(uid)
         while len(_USER_MATCH_IDS_CACHE) > _USER_MATCH_IDS_CACHE_CAP:
             _USER_MATCH_IDS_CACHE.popitem(last=False)
-    return ids
+    return ids_json
 
 
 REPLAY_VERSION = 2
@@ -849,11 +847,8 @@ def list_replays(
         except (TypeError, ValueError):
             safe_user_id = 0
         if safe_user_id > 0:
-            # 玩家归属查询走缓存集合 + json_each 反查（见 _user_match_ids_cached）。
-            # 集合为空（大多数休闲玩家）直接短路返回，不再触碰 match_replays。
-            with get_db_connection() as conn:
-                user_match_ids = _user_match_ids_cached(conn, safe_user_id)
-            if not user_match_ids:
+            user_match_ids_json = _user_match_ids_json_cached(safe_user_id)
+            if user_match_ids_json is None:
                 return {
                     'items': [],
                     'next_offset': safe_offset,
@@ -864,7 +859,7 @@ def list_replays(
             where.append(
                 'match_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))'
             )
-            params.append(json.dumps(sorted(user_match_ids)))
+            params.append(user_match_ids_json)
     if mod_source:
         where.append('COALESCE(mod_source, ?) = ?')
         params.extend(['official', str(mod_source)])
