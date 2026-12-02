@@ -38,6 +38,7 @@ import db as db_module
 from functools import wraps
 from contextlib import closing
 from collections import deque, OrderedDict
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode, urlsplit
 
@@ -3868,14 +3869,14 @@ def normalize_skin_look(value=None):
     }
 
 
-def _card_skin_for_profile(profile):
+def _card_skin_for_profile(profile, *, connect: Callable[[], sqlite3.Connection] | None = None):
     skin_id = str(profile.get('card_skin') or '').strip()
     if skin_id:
         return skin_id
     uid = profile.get('user_id')
     if uid:
         try:
-            with get_db_connection() as conn:
+            with (get_db_connection if connect is None else connect)() as conn:
                 return card_skins.get_equipped_card_skin(conn, uid)
         except Exception:
             return ''
@@ -3906,12 +3907,25 @@ def build_player_skin_payload(room, *, profiles=None):
     """Project each seat's appearance from the current profiles."""
     if profiles is None:
         profiles = [room_player_profile(room, sid) for sid in getattr(room, 'player_sids', []) or []]
-    return {
-        'player_skins': [public_skin_config(profile.get('skin')) for profile in profiles],
-        'player_skin_looks': [normalize_skin_look(profile.get('skin_look')) for profile in profiles],
-        'player_avatar_kinds': [_public_avatar_kind(profile.get('avatar_kind')) for profile in profiles],
-        'player_card_skins': [_card_skin_for_profile(profile) for profile in profiles],
-    }
+    skin_connection = None
+
+    def connect_for_skin() -> sqlite3.Connection:
+        nonlocal skin_connection
+        if skin_connection is None:
+            skin_connection = get_db_connection()
+        return skin_connection
+
+    try:
+        return {
+            'player_skins': [public_skin_config(profile.get('skin')) for profile in profiles],
+            'player_skin_looks': [normalize_skin_look(profile.get('skin_look')) for profile in profiles],
+            'player_avatar_kinds': [_public_avatar_kind(profile.get('avatar_kind')) for profile in profiles],
+            # Keep each SELECT independent and in seat order while reusing its connection.
+            'player_card_skins': [_card_skin_for_profile(profile, connect=connect_for_skin) for profile in profiles],
+        }
+    finally:
+        if skin_connection is not None:
+            skin_connection.close()
 
 
 def inject_player_skins(state, room, perspective, shared_payload=None):

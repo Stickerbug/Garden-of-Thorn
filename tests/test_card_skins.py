@@ -3,6 +3,7 @@
 
 import gc
 import os
+import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
@@ -71,6 +72,44 @@ class CardSkinTests(unittest.TestCase):
             self.assertEqual(card_skins.equip_card_skin(conn, self.user['id'], '不存在'), '未知皮肤')
             self.assertIsNone(card_skins.equip_card_skin(conn, self.user['id'], ''))
             self.assertEqual(card_skins.get_equipped_card_skin(conn, self.user['id']), '')
+
+    def test_live_skin_projection_keeps_independent_seat_reads_on_one_connection(self):
+        import app
+
+        second, error = db.create_user('SkinOwner2', 'Passw0rd!xyz')
+        self.assertIsNotNone(second, error)
+        first_id, second_id = self.user['id'], second['id']
+        read_equipped = card_skins.get_equipped_card_skin
+        reads = []
+        with closing(db.get_db_connection()) as writer:
+            card_skins.ensure_card_skin_schema(writer)
+
+            def read_with_concurrent_equip(conn, user_id):
+                value = read_equipped(conn, user_id)
+                self.assertFalse(conn.in_transaction)
+                reads.append((conn, user_id))
+                if user_id == first_id:
+                    writer.execute('UPDATE users SET card_skin = ? WHERE id = ?', ('叶框', second_id))
+                    writer.commit()
+                return value
+
+            with (
+                patch.object(app, 'get_db_connection', wraps=db.get_db_connection) as connect,
+                patch.object(card_skins, 'get_equipped_card_skin', side_effect=read_with_concurrent_equip),
+            ):
+                payload = app.build_player_skin_payload(None, profiles=[
+                    {'user_id': first_id},
+                    {'card_skin': '绷带'},
+                    {'user_id': second_id},
+                    {},
+                ])
+
+        self.assertEqual(payload['player_card_skins'], ['', '绷带', '叶框', ''])
+        connect.assert_called_once_with()
+        self.assertEqual([user_id for _, user_id in reads], [first_id, second_id])
+        self.assertIs(reads[0][0], reads[1][0])
+        with self.assertRaises(sqlite3.ProgrammingError):
+            reads[0][0].execute('SELECT 1')
 
     def test_shop_three_unique_offers_and_purchase(self):
         shop, error = db.get_card_skin_shop(self.user['id'])
