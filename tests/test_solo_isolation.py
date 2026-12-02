@@ -255,12 +255,17 @@ class SoloIsolationTests(unittest.TestCase):
                 engine._reveal_card_set_payload(0, None, {'target': 1}, False, {}, {})
                 revealed = engine._garden_initial_deck_reveal[0]['cards'][0]['custom_vars']
                 self.assertIsNot(revealed, custom_vars)
+                projected = engine.get_public_state(0)['garden_initial_deck_reveal']['cards'][0]['custom_vars']
+                self.assertIsNot(projected, revealed)
                 if 'left' in custom_vars:
                     self.assertIs(revealed['left'], revealed['right'])
+                    self.assertIs(projected['left'], projected['right'])
                 elif 'cycle' in custom_vars:
                     self.assertIs(revealed['cycle'][0], revealed['cycle'])
+                    self.assertIs(projected['cycle'][0], projected['cycle'])
                 else:
                     self.assertEqual(revealed, custom_vars)
+                    self.assertEqual(projected, revealed)
 
 
     def test_pending_counter_projection_agrees_across_training_room_and_replay(self):

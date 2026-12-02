@@ -46,8 +46,10 @@ _PAYLOAD_COPIERS = {
 }
 
 
-def copy_response_payload(payload: dict) -> dict:
-    """Detach the complete old response tree before applying recipient redaction."""
+def copy_response_payload(payload: dict | None) -> dict | None:
+    """Detach a state response while preserving legacy object graphs."""
+    if payload is None:
+        return None
     if (
         _native_payload_copy is not None and type(payload) is dict
         and copy.deepcopy is _DEFAULT_DEEPCOPY

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from cards import ERROR_CARD_ID
 from gtn.rules.card_flags import normalize_card_flag
+from gtn.rules.card_state_copy import copy_response_payload
 from gtn.rules.game_engine_state import card_dict_with_owner, read_initial_deck_snapshot
 from gtn.rules.status_projection import effective_blind, project_effective_mask_statuses
 
@@ -329,7 +330,7 @@ def project_duel_state(engine: GameEngine, for_player: int, *, include_seat_view
         'opening_event_picks': engine.opening_event_picks,
         'mulligan': engine._public_mulligan_state(for_player),
         'antennae_reveal': engine._antennae_reveal[for_player],
-        'garden_initial_deck_reveal': copy.deepcopy(engine._garden_initial_deck_reveal[for_player]),
+        'garden_initial_deck_reveal': copy_response_payload(engine._garden_initial_deck_reveal[for_player]),
         'forced_target_player_id': engine._forced_target_for_player(for_player),
     }
 
@@ -473,7 +474,7 @@ def project_team_state(engine: GameEngine2v2, for_player: int, *, include_seat_v
         'mulligan': engine._public_mulligan_state(for_player),
         'blood_shield': engine._blood_shield_health_floor(for_player),
         'antennae_reveal': engine._antennae_reveal[for_player],
-        'garden_initial_deck_reveal': copy.deepcopy(engine._garden_initial_deck_reveal[for_player]),
+        'garden_initial_deck_reveal': copy_response_payload(engine._garden_initial_deck_reveal[for_player]),
         'mode': '2v2',
         'forced_target_player_id': engine._forced_target_for_player(for_player),
     }
