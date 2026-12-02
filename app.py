@@ -581,6 +581,7 @@ from gtn.storage.replay_core import (
     hold_replay,
     list_replays,
     normalize_replay_id,
+    open_replay_timeline,
     release_replay_hold,
     replay_ids_visible_to_user,
     replay_visible_to_user,
@@ -11812,7 +11813,9 @@ install_replay_api(
         normalize_replay_id=lambda replay_ref: normalize_replay_id(replay_ref),
         list_replays=lambda **kwargs: list_replays(**kwargs),
         get_replay=lambda replay_ref: get_replay(replay_ref),
-        replay_timeline=lambda replay_id, *, offset, limit: replay_timeline(replay_id, offset=offset, limit=limit),
+        open_replay_timeline=lambda replay_id, replay_ref: open_replay_timeline(
+            replay_id, replay_ref, project=replay_timeline,
+        ),
         replay_download_limit_response=lambda replay_id, *, item, admin_context: (
             _replay_download_rate_limit_response(replay_id, item=item, admin_context=admin_context)
         ),

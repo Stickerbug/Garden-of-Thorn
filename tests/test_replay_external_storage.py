@@ -237,6 +237,36 @@ class ReplayExternalStorageTests(unittest.TestCase):
         self.assertIsNone(replay_core.get_replay(f'P-{regular_id}'))
         self.assertIsNone(replay_core.get_replay(f'R-{phelren_id}'))
 
+    def test_timeline_preflight_skips_blob_and_keeps_independent_reads(self):
+        replay_id = replay_core.save_replay_snapshot(22, self._summary())
+        opened = []
+        statements = []
+
+        def connect():
+            conn = db.get_db_connection()
+            opened.append(conn)
+            conn.set_trace_callback(statements.append)
+            return conn
+
+        with patch.object(replay_core, 'get_db_connection', side_effect=connect):
+            with replay_core.open_replay_timeline(replay_id, f'P-{replay_id}') as reader:
+                self.assertIsNone(reader)
+            selects = [sql for sql in statements if sql.startswith('SELECT')]
+            self.assertEqual(selects, [f'SELECT replay_prefix FROM match_replays WHERE id = {replay_id}'])
+            statements.clear()
+            opened.clear()
+
+            with replay_core.open_replay_timeline(replay_id, f'R-{replay_id}') as reader:
+                self.assertIsNotNone(reader)
+                with db.get_db_connection() as writer:
+                    writer.execute('UPDATE match_replays SET duration_ms = ? WHERE id = ?', (45000, replay_id))
+                timeline = reader(offset=0, limit=1)
+
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(sum(sql.startswith('SELECT') for sql in statements), 2)
+        self.assertFalse(any(sql.startswith('BEGIN') for sql in statements))
+        self.assertEqual(timeline['replay']['duration_ms'], 45000)
+
     def test_cleanup_removes_external_blob_file(self):
         replay_id = replay_core.save_replay_snapshot(
             1,

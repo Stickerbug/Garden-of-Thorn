@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
@@ -300,6 +301,7 @@ def test_replay_api_accepts_phelren_prefixed_references():
         mock.patch.object(gtn, "replay_api_allowed", return_value=True),
         mock.patch.object(gtn, "get_replay", return_value=replay_item) as get_replay,
         mock.patch.object(gtn, "replay_timeline", return_value=timeline) as get_timeline,
+        mock.patch.object(gtn, "open_replay_timeline", return_value=nullcontext(get_timeline)) as open_timeline,
     ):
         detail_response = client.get("/api/replays/P-81")
         timeline_response = client.get("/api/replays/P-81/timeline")
@@ -308,8 +310,9 @@ def test_replay_api_accepts_phelren_prefixed_references():
     assert detail_response.get_json()["replay"]["replay_ref"] == "P-81"
     assert timeline_response.status_code == 200
     assert timeline_response.get_json()["replay"]["replay_ref"] == "P-81"
-    get_replay.assert_has_calls([mock.call("P-81"), mock.call("P-81")])
-    get_timeline.assert_called_once_with(81, offset=None, limit=None)
+    get_replay.assert_called_once_with("P-81")
+    open_timeline.assert_called_once_with(81, "P-81", project=get_timeline)
+    get_timeline.assert_called_once_with(offset=None, limit=None)
 
 
 def test_replay_api_public_scope_and_id_search_use_31_day_window():

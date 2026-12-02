@@ -8,7 +8,9 @@ import time
 import uuid
 import zlib
 from collections import OrderedDict
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 import db as db_module
 from db import DB_PATH, get_db_connection, utc_now
@@ -1553,9 +1555,9 @@ def _timeline_index_cache_get(row):
     )
 
 
-def replay_timeline(replay_id, offset=None, limit=None):
+def replay_timeline(replay_id, offset=None, limit=None, *, connection: sqlite3.Connection | None = None):
     replay_id = normalize_replay_id(replay_id)
-    with get_db_connection() as conn:
+    with (get_db_connection() if connection is None else connection) as conn:
         row = conn.execute('SELECT * FROM match_replays WHERE id = ?', (replay_id,)).fetchone()
     if row is None:
         return None
@@ -1598,3 +1600,18 @@ def replay_timeline(replay_id, offset=None, limit=None):
         'has_more': (safe_offset + len(response_timeline)) < total_frames if sliced else False,
         'mismatches': [],
     }
+
+
+@contextmanager
+def open_replay_timeline(replay_id: int, replay_ref: str, *, project=replay_timeline):
+    """Validate the reference cheaply, then project on the same connection."""
+    requested_prefix = _requested_replay_prefix(replay_ref)
+    with closing(get_db_connection()) as conn:
+        row = conn.execute(
+            'SELECT replay_prefix FROM match_replays WHERE id = ?', (replay_id,),
+        ).fetchone()
+        if row is None or requested_prefix and normalize_replay_prefix(row['replay_prefix']) != requested_prefix:
+            yield None
+        else:
+            # These remain independent SELECTs, and a mismatched reference never reads the blob.
+            yield partial(project, replay_id, connection=conn)

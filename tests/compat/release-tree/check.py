@@ -979,6 +979,13 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             )
             assert expected.count(db_import) == 1
             expected = expected.replace(db_import, db_import + timeline_import)
+            expected = expected.replace(
+                b'from datetime import datetime, timedelta, timezone\n',
+                b'from contextlib import closing, contextmanager\n'
+                b'from datetime import datetime, timedelta, timezone\n'
+                b'from functools import partial\n',
+                1,
+            )
             reader = b'def _timeline_index_cache_get('
             core, separator, page_reader = migrated.read_bytes().partition(reader)
             visibility_end = b'def replay_hold_info('
@@ -991,7 +998,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             core = core.replace(visibility, b'', 1)
             assert separator and core == expected.split(reader, 1)[0], 'unreviewed replay storage bytes'
             assert hashlib.sha256(page_reader).hexdigest() == (
-                'e7080cb842f342e3c5c9ae01180ab243921ea84cc7a758c5db3e741bd713ef3e'
+                '43139a6196be32523e80f431b7fdcef34f5bebd22a12c2871a652cd2305a6955'
             ), 'unreviewed replay page reader'
             timeline = tree / 'gtn/storage/replay_timeline.py'
             assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (

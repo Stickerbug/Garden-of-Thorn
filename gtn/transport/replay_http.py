@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol, TypedDict
 
@@ -36,7 +37,7 @@ class ListReplays(Protocol):
 
 class ReplayTimeline(Protocol):
     def __call__(
-        self, replay_id: int, /, *, offset: str | int | None, limit: str | int | None,
+        self, *, offset: str | int | None, limit: str | int | None,
     ) -> dict[str, object] | None: ...
 
 
@@ -56,7 +57,7 @@ class ReplayHttpPorts:
     normalize_replay_id: Callable[[str], int]
     list_replays: ListReplays
     get_replay: Callable[[str], ReplayItem | None]
-    replay_timeline: ReplayTimeline
+    open_replay_timeline: Callable[[int, str], AbstractContextManager[ReplayTimeline | None]]
     replay_download_limit_response: ReplayDownloadLimit
     build_replay_download_off_loop: Callable[[int], ReplayDownload | None]
     admin_event: Callable[[str, str], None]
@@ -173,19 +174,18 @@ def install_replay_api(app: Flask, *, ports: ReplayHttpPorts) -> None:
         admin_context = ports.replay_admin_context_requested()
         if not admin_context and not session.get('user_id'):
             return jsonify({'success': False, 'error': 'unauthorized'}), 401
-        item = ports.get_replay(replay_ref)
-        if not item:
-            return jsonify({'success': False, 'error': '回放不存在'}), 404
-        try:
-            has_slice_args = 'offset' in request.args or 'limit' in request.args
-            data = ports.replay_timeline(
-                replay_id,
-                offset=request.args.get('offset', 0) if has_slice_args else None,
-                limit=request.args.get('limit', 50) if has_slice_args else None,
-            )
-        except Exception as exc:
-            ports.admin_event('error', f'replay timeline failed: {exc}')
-            return jsonify({'success': False, 'error': '请稍后重试'}), 500
+        with ports.open_replay_timeline(replay_id, replay_ref) as read_timeline:
+            if read_timeline is None:
+                return jsonify({'success': False, 'error': '回放不存在'}), 404
+            try:
+                has_slice_args = 'offset' in request.args or 'limit' in request.args
+                data = read_timeline(
+                    offset=request.args.get('offset', 0) if has_slice_args else None,
+                    limit=request.args.get('limit', 50) if has_slice_args else None,
+                )
+            except Exception as exc:
+                ports.admin_event('error', f'replay timeline failed: {exc}')
+                return jsonify({'success': False, 'error': '请稍后重试'}), 500
         if not data:
             return jsonify({'success': False, 'error': '回放不存在'}), 404
         return jsonify({'success': True, **data})
