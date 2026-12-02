@@ -12102,56 +12102,23 @@ function showV2UiRequest(data = {}) {
                 wrap.appendChild(span);
             }
             row.appendChild(wrap);
-        } else if (type === 'multi_select') {
-            // Round 71 / 批次 BK：从 options 里选多个（回应值是字符串列表）。
+        } else if (type === 'multi_select' || type === 'card_picker' || type === 'equipment_picker' || type === 'multi_card_picker' || type === 'multi_equipment_picker' || type === 'card_catalog_picker' || type === 'player_picker' || type === 'target_picker') {
             appendV2UiLabel(row, labelText);
             const list = document.createElement('div');
             list.className = 'v2-ui-picker-list';
+            const textOnly = type === 'multi_select';
+            const multi = textOnly || type === 'multi_card_picker' || type === 'multi_equipment_picker';
             const minSelect = Math.max(0, Number(control.min_select || 0));
             const maxSelect = Math.max(minSelect, Number(control.max_select || (control.options || []).length));
-            const preset = Array.isArray(control.default) ? control.default.map(String) : [];
             const selectedValues = [];
+            const preset = textOnly && Array.isArray(control.default) ? control.default.map(String) : [];
+            const defaultCount = textOnly ? minSelect : Math.floor(minSelect);
             (control.options || []).forEach((option, index) => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'v2-ui-picker-option';
                 btn.dataset.value = String(option.value);
-                btn.textContent = getV2Text(option, 'label', String(option.label || option.value));
-                btn.addEventListener('click', () => {
-                    const value = String(option.value);
-                    const currentIndex = selectedValues.indexOf(value);
-                    if (currentIndex >= 0) {
-                        selectedValues.splice(currentIndex, 1);
-                        btn.classList.remove('selected');
-                    } else {
-                        if (selectedValues.length >= maxSelect) return;
-                        selectedValues.push(value);
-                        btn.classList.add('selected');
-                    }
-                    controlState[control.id] = [...selectedValues];
-                });
-                if (preset.length ? preset.includes(String(option.value)) : index < minSelect) {
-                    btn.classList.add('selected');
-                    selectedValues.push(String(option.value));
-                }
-                list.appendChild(btn);
-            });
-            controlState[control.id] = [...selectedValues];
-            row.appendChild(list);
-        } else if (type === 'card_picker' || type === 'equipment_picker' || type === 'multi_card_picker' || type === 'multi_equipment_picker' || type === 'card_catalog_picker' || type === 'player_picker' || type === 'target_picker') {
-            appendV2UiLabel(row, labelText);
-            const list = document.createElement('div');
-            list.className = 'v2-ui-picker-list';
-            const multi = type === 'multi_card_picker' || type === 'multi_equipment_picker';
-            const minSelect = Math.max(0, Number(control.min_select || 0));
-            const maxSelect = Math.max(minSelect, Number(control.max_select || (control.options || []).length));
-            const selectedValues = [];
-            (control.options || []).forEach(option => {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'v2-ui-picker-option';
-                btn.dataset.value = String(option.value);
-                if (option.card) {
+                if (!textOnly && option.card) {
                     btn.appendChild(createCardChoiceChip(option.card));
                 } else {
                     btn.textContent = getV2Text(option, 'label', String(option.label || option.value));
@@ -12175,21 +12142,20 @@ function showV2UiRequest(data = {}) {
                         controlState[control.id] = option.value;
                     }
                 });
+                if (multi && (preset.length ? preset.includes(btn.dataset.value) : index < defaultCount)) {
+                    btn.classList.add('selected');
+                    selectedValues.push(btn.dataset.value);
+                }
                 list.appendChild(btn);
             });
-            const pickerOptions = Array.from(list.querySelectorAll('.v2-ui-picker-option'));
             if (multi) {
-                pickerOptions.slice(0, minSelect).forEach(option => {
-                    option.classList.add('selected');
-                    selectedValues.push(String(option.dataset.value));
-                });
                 controlState[control.id] = [...selectedValues];
-            } else if (pickerOptions.length) {
+            } else if (list.firstElementChild) {
                 // Round 95 / 批次 CR：``card_catalog_picker`` 与 ``select`` 共用服务端的
                 // ``default`` 解析（批次 CL），客户端以前只认第一项。
-                const preset = control.default === undefined || control.default === null
-                    ? '' : String(control.default);
-                const chosen = pickerOptions.find(option => option.dataset.value === preset) || pickerOptions[0];
+                const defaultValue = control.default == null ? '' : String(control.default);
+                const chosen = Array.from(list.children).find(option => option.dataset.value === defaultValue)
+                    || list.firstElementChild;
                 chosen.classList.add('selected');
                 controlState[control.id] = chosen.dataset.value;
             }
@@ -37800,9 +37766,7 @@ async function getCardChoice(cardDict, targetPlayerId = -1) {
             const cd = getCardDef(c.def_id);
             return cd && cd.card_type === 'thorn' && c.instance_id !== cardDict.instance_id;
         });
-        const hasValidPair = attacks.some(card => (
-            attacks.filter(other => other.def_id === card.def_id).length >= 2
-        ));
+        const hasValidPair = hasCardsWithSameDefinition(attacks);
         if (!hasValidPair) { gameAlert(UI.notice, UI.no_same_attack); return false; }
         const selectedCards = await chooseOrderedFusionCards(attacks);
         if (!selectedCards) return false;
@@ -38862,6 +38826,25 @@ async function showReorderDeckUI(deckCards, titleText, config = {}) {
     });
 }
 
+const CARD_CHOICE_PILES = new Map([
+    ['choose_card_from_deck', 'deck'],
+    ['choose_from_deck', 'deck'],
+    ['choose_card_from_discard', 'discard'],
+    ['choose_from_discard', 'discard'],
+    ['choose_from_exile', 'exile'],
+]);
+
+function hasCardsWithSameDefinition(cards) {
+    const seen = new Set();
+    for (const card of cards) {
+        const id = card.def_id;
+        if (Number.isNaN(id)) continue;
+        if (seen.has(id)) return true;
+        seen.add(id);
+    }
+    return false;
+}
+
 async function showChoiceUI(data) {
     if (isSpectating) return;
     const requestSeq = data && data._choice_request_seq ? data._choice_request_seq : choiceRequestSeq;
@@ -38878,6 +38861,7 @@ async function showChoiceUI(data) {
     const choiceTitle = fallback => choiceParams.title || fallback;
     const choiceTargetId = data.target_player_id != null ? normalizePlayerId(data.target_player_id) : null;
     const choiceTargetData = () => (choiceTargetId != null ? (getPlayerDataById(choiceTargetId) || {}) : (gameState.you || {}));
+    const choicePile = CARD_CHOICE_PILES.get(choiceType);
     let choiceResult = null;
     if (choiceType === 'reality_draw') {
         // 操纵现实（事件7·发现）：三选一抽牌 + 重抽（有充能时）。
@@ -39007,30 +38991,26 @@ async function showChoiceUI(data) {
         } else if (choiceParams.continue_on_cancel) {
             choiceResult = { cancelled: true };
         }
-    } else if (choiceType === 'choose_card_from_deck') {
-        const deck = ((gameState.you || {}).deck || []).filter(c => !cardHasSublimeFlag(c));
-        if (!deck.length) {
-            gameAlert(UI.notice, UI.deck_empty);
+    } else if (choicePile) {
+        const player = choiceType.startsWith('choose_card_from_') ? (gameState.you || {}) : choiceTargetData();
+        const cards = (player[choicePile] || []).filter(card => !cardHasSublimeFlag(card));
+        if (!cards.length) {
+            const emptyMessage = choicePile === 'deck' ? UI.deck_empty
+                : choicePile === 'discard' ? UI.discard_empty : (UI.no_valid_target || '无可选卡牌');
+            gameAlert(UI.notice, emptyMessage);
             choiceResult = { cancelled: true };
-        }
-        else {
-            const compassChoice = isCompassChoiceCard(cardDict, cardDef);
-            const grouped = compassChoice ? compassDeckChoiceOptions(deck) : null;
-            const options = grouped ? grouped.options : deck.map(c => cardChoiceOption(c));
-            const sel = await simpleChoice(choiceTitle(UI.choose_from_deck_for.replace('{0}', cardName)), options, choicePromptConfig);
-            const selected = grouped ? (grouped.groups[sel] || [])[0] : deck[sel];
-            if (sel >= 0 && selected) choiceResult = { target_instance_id: selected.instance_id, target_def_id: selected.def_id };
-        }
-    } else if (choiceType === 'choose_card_from_discard') {
-        const discard = ((gameState.you || {}).discard || []).filter(c => !cardHasSublimeFlag(c));
-        if (!discard.length) {
-            gameAlert(UI.notice, UI.discard_empty);
-            choiceResult = { cancelled: true };
-        }
-        else {
-            const options = discard.map(c => cardChoiceOption(c));
-            const sel = await simpleChoice(choiceTitle(UI.choose_from_discard_for.replace('{0}', cardName)), options, choicePromptConfig);
-            if (sel >= 0 && sel < discard.length) choiceResult = { target_instance_id: discard[sel].instance_id, target_def_id: discard[sel].def_id };
+        } else {
+            const grouped = choicePile === 'deck' && isCompassChoiceCard(cardDict, cardDef)
+                ? compassDeckChoiceOptions(cards) : null;
+            const options = grouped ? grouped.options : cards.map(card => cardChoiceOption(card));
+            const title = choicePile === 'exile' ? '从放逐区选择'
+                : (choicePile === 'deck' ? UI.choose_from_deck_for : UI.choose_from_discard_for).replace('{0}', cardName);
+            const index = await simpleChoice(choiceTitle(title), options, choicePromptConfig);
+            const selected = grouped ? (grouped.groups[index] || [])[0] : cards[index];
+            if (index >= 0 && selected) {
+                choiceResult = { target_instance_id: selected.instance_id };
+                if (choiceType !== 'choose_from_deck') choiceResult.target_def_id = selected.def_id;
+            }
         }
     } else if (choiceType === 'choose_cards_from_discard') {
         const discard = ((gameState.you || {}).discard || []).filter(c => !cardHasSublimeFlag(c));
@@ -39068,9 +39048,7 @@ async function showChoiceUI(data) {
             const cd = getCardDef(c.def_id);
             return cd && cd.card_type === 'thorn';
         });
-        const hasValidPair = attacks.some(card => (
-            attacks.filter(other => other.def_id === card.def_id).length >= 2
-        ));
+        const hasValidPair = hasCardsWithSameDefinition(attacks);
         if (!hasValidPair) { gameAlert(UI.notice, UI.no_same_attack); }
         else {
             const selectedCards = await chooseOrderedFusionCards(attacks, choicePromptConfig);
@@ -39095,9 +39073,7 @@ async function showChoiceUI(data) {
             const selectedCards = await chooseOrderedFusionCards(cards, choicePromptConfig);
             if (selectedCards) choiceResult = { target_instance_ids: selectedCards.map(c => c.instance_id) };
             else {
-                const hasValidPair = cards.some(card => (
-                    cards.filter(other => other.def_id === card.def_id).length >= 2
-                ));
+                const hasValidPair = hasCardsWithSameDefinition(cards);
                 if (!hasValidPair) gameAlert(UI.notice, UI.no_same_attack);
             }
         }
@@ -39137,9 +39113,7 @@ async function showChoiceUI(data) {
         const isMimicChoice = isMimicCardDict(cardDict);
         const filter = choiceParams.filter || {};
         let otherCards = (data.hand_cards || choiceTargetData().hand || []).filter(c => (
-            !cardHasSublimeFlag(c) &&
-            c.instance_id !== cardDict.instance_id &&
-            (!isMimicChoice || c.instance_id !== cardDict.instance_id)
+            !cardHasSublimeFlag(c) && c.instance_id !== cardDict.instance_id
         ));
         if (filter.card_type) {
             const allowedTypes = Array.isArray(filter.card_type) ? filter.card_type : [filter.card_type];
@@ -39147,9 +39121,6 @@ async function showChoiceUI(data) {
                 const def = getCardDef(c.def_id);
                 return def && allowedTypes.includes(def.card_type);
             });
-        }
-        if (filter.exclude_current && cardDict.instance_id) {
-            otherCards = otherCards.filter(c => c.instance_id !== cardDict.instance_id);
         }
         if (otherCards.length) {
             const options = otherCards.map(c => (
@@ -39165,42 +39136,6 @@ async function showChoiceUI(data) {
         } else {
             const noMatchMsg = filter.card_type ? UI.no_matching_cards || '没有符合条件的牌' : (UI.no_cards_in_hand || '手牌为空');
             gameAlert(UI.notice, noMatchMsg);
-        }
-    } else if (choiceType === 'choose_from_deck') {
-        const deck = (choiceTargetData().deck || []).filter(c => !cardHasSublimeFlag(c));
-        if (!deck.length) {
-            gameAlert(UI.notice, UI.deck_empty);
-            choiceResult = { cancelled: true };
-        }
-        else {
-            const compassChoice = isCompassChoiceCard(cardDict, cardDef);
-            const grouped = compassChoice ? compassDeckChoiceOptions(deck) : null;
-            const options = grouped ? grouped.options : deck.map(c => cardChoiceOption(c));
-            const sel = await simpleChoice(choiceTitle(UI.choose_from_deck_for.replace('{0}', cardName)), options, choicePromptConfig);
-            const selected = grouped ? (grouped.groups[sel] || [])[0] : deck[sel];
-            if (sel >= 0 && selected) choiceResult = { target_instance_id: selected.instance_id };
-        }
-    } else if (choiceType === 'choose_from_discard') {
-        const discard = (choiceTargetData().discard || []).filter(c => !cardHasSublimeFlag(c));
-        if (!discard.length) {
-            gameAlert(UI.notice, UI.discard_empty);
-            choiceResult = { cancelled: true };
-        }
-        else {
-            const options = discard.map(c => cardChoiceOption(c));
-            const sel = await simpleChoice(choiceTitle(UI.choose_from_discard_for.replace('{0}', cardName)), options, choicePromptConfig);
-            if (sel >= 0 && sel < discard.length) choiceResult = { target_instance_id: discard[sel].instance_id, target_def_id: discard[sel].def_id };
-        }
-    } else if (choiceType === 'choose_from_exile') {
-        const exile = (choiceTargetData().exile || []).filter(c => !cardHasSublimeFlag(c));
-        if (!exile.length) {
-            gameAlert(UI.notice, UI.no_valid_target || '无可选卡牌');
-            choiceResult = { cancelled: true };
-        }
-        else {
-            const options = exile.map(c => cardChoiceOption(c));
-            const sel = await simpleChoice(choiceTitle('从放逐区选择'), options, choicePromptConfig);
-            if (sel >= 0 && sel < exile.length) choiceResult = { target_instance_id: exile[sel].instance_id, target_def_id: exile[sel].def_id };
         }
     } else if (choiceType === 'choose_equipment') {
         const equipment = choiceTargetData().equipment || [];
