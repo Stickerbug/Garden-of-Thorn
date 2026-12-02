@@ -128,7 +128,7 @@ def _copy_replay_frame(frame, *, keep_state=True, compact_state=False):
     return copied
 
 
-def _encode_replay_for_storage(replay):
+def _encode_replay_for_storage(replay) -> tuple[bytes, bytes]:
     replay = dict(replay or {})
     replay.setdefault('meta', {})
     keyframes = replay.get('keyframes') if isinstance(replay.get('keyframes'), list) else []
@@ -140,7 +140,7 @@ def _encode_replay_for_storage(replay):
 
     raw, compressed = encoded(replay)
     if len(compressed) <= MAX_REPLAY_COMPRESSED_BYTES:
-        return raw, compressed, False
+        return raw, compressed
 
     uses_deltas = any(
         isinstance(frame, dict)
@@ -155,8 +155,7 @@ def _encode_replay_for_storage(replay):
         # toolbar-only recording.
         replay['meta'] = dict(replay.get('meta') or {})
         replay['meta']['size_limit_exceeded'] = True
-        raw, compressed = encoded(replay)
-        return raw, compressed, False
+        return encoded(replay)
 
     replay['meta'] = dict(replay.get('meta') or {})
     replay['meta']['truncated'] = True
@@ -173,7 +172,7 @@ def _encode_replay_for_storage(replay):
     replay['actions'] = compacted_actions
     raw, compressed = encoded(replay)
     if len(compressed) <= MAX_REPLAY_COMPRESSED_BYTES:
-        return raw, compressed, True
+        return raw, compressed
 
     # If the action list itself is huge, retain the beginning and ending around
     # the decisive section. The match summary remains intact in matches.
@@ -184,12 +183,11 @@ def _encode_replay_for_storage(replay):
         replay['meta']['actions_truncated_from'] = len(compacted_actions)
         raw, compressed = encoded(replay)
     if len(compressed) <= MAX_REPLAY_COMPRESSED_BYTES:
-        return raw, compressed, True
+        return raw, compressed
 
     replay['keyframes'] = [_copy_replay_frame(frame, keep_state=True, compact_state=True) for frame in keyframes[:20]]
     replay['actions'] = [_copy_replay_frame(action, keep_state=False) for action in replay.get('actions', [])]
-    raw, compressed = encoded(replay)
-    return raw, compressed, True
+    return encoded(replay)
 
 
 def _sha256_bytes(data):
@@ -489,10 +487,8 @@ def save_replay_snapshot(match_id, summary, *, card_defs=None, game_version='', 
         'keyframes': keyframes,
         'actions': actions,
     }
-    raw, compressed, storage_truncated = _encode_replay_for_storage(replay)
+    raw, compressed = _encode_replay_for_storage(replay)
     digest = _sha256_bytes(raw)
-    if storage_truncated:
-        replay = json.loads(raw.decode('utf-8'))
     created_at = data.get('ended_at') or utc_now()
     external_path = ''
     database_blob = compressed
@@ -1427,7 +1423,7 @@ def get_replay_admin_detail(replay_id):
     with get_db_connection() as conn:
         match = conn.execute(
             '''
-            SELECT player_ids_json, result, summary_json
+            SELECT player_ids_json, result
             FROM matches WHERE id = ?
             ''',
             (item.get('match_id'),),

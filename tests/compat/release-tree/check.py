@@ -1109,12 +1109,18 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                  'b03b7dfb7d7c98b3934f4f6708afc62872e4720d6216fcd7b4c35fbde1e49cfa'),
                 (b'        if safe_user_id > 0:\n', b'    if mod_source:\n',
                  'ac81d48ff7178ae5ec92af6d96f7479b11730a8b0fee88fb278fd348b02b6494'),
+                (b'def _encode_replay_for_storage(', b'def _sha256_bytes(',
+                 '73bec14a0fdd207e84ed0d5599fba52d8582bf0fd306823987ea992fcee1f7b8'),
+                (b'def save_replay_snapshot(', b'def _db_file_size(path):',
+                 'cae9e34fd6b3e066999a13c4cbc91ce7ae30c34576bfd77be49c620596e7cc8d'),
+                (b'def get_replay_admin_detail(', b'def export_replay_json_file(',
+                 'c52dd1fbdd3fc753343ec3fa4b6e0a43d9b856770bcb160fe1a5d4babad0e869'),
             )
             for start, end, digest in candidate_changes:
                 assert core.count(start) == expected.count(start) == 1
                 actual_start = core.index(start) + len(start)
                 actual = core[actual_start:core.index(end, actual_start)]
-                assert hashlib.sha256(actual).hexdigest() == digest, 'unreviewed personal replay candidates'
+                assert hashlib.sha256(actual).hexdigest() == digest, 'unreviewed replay storage change'
                 expected_start = expected.index(start) + len(start)
                 expected = expected[:expected_start] + actual + expected[expected.index(end, expected_start):]
             stats_start, stats_end = b'def _db_file_size(path):', b'def cleanup_old_replays('
