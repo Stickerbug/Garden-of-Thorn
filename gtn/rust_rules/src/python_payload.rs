@@ -235,6 +235,27 @@ fn diff_json_tree<'py>(
     Some(Some(patch))
 }
 
+fn dictionary_has_supported_keys<const KEYS: u8>(dict: &Bound<'_, PyDict>) -> bool {
+    if cfg!(Py_GIL_DISABLED) {
+        return dict.iter().all(|(key, _)| {
+            key.is_exact_instance_of::<PyString>()
+                || (KEYS == PRESERVE_INTEGER_KEYS && key.is_exact_instance_of::<PyInt>())
+        });
+    }
+    let mut position = 0;
+    let mut key = null_mut();
+    // The live dictionary is locked by the GIL, and this scan calls no Python code.
+    while unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut key, null_mut()) } != 0 {
+        let kind = unsafe { ffi::Py_TYPE(key) };
+        if !(kind == addr_of_mut!(ffi::PyUnicode_Type)
+            || (KEYS == PRESERVE_INTEGER_KEYS && kind == addr_of_mut!(ffi::PyLong_Type)))
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn copy_json_tree<'py, const KEYS: u8>(
     data: &Bound<'py, PyAny>,
     depth: usize,
@@ -249,13 +270,7 @@ fn copy_json_tree<'py, const KEYS: u8>(
             return Ok(None);
         }
         // Reject custom keys before copying or replacing a colliding key.
-        if dict
-            .iter()
-            .any(|(key, _)| {
-                !(key.is_exact_instance_of::<PyString>()
-                    || (KEYS == PRESERVE_INTEGER_KEYS && key.is_exact_instance_of::<PyInt>()))
-            })
-        {
+        if !dictionary_has_supported_keys::<KEYS>(dict) {
             if KEYS == NORMALIZE_INTEGER_KEYS {
                 return copy_json_dict_with_int_keys(dict, depth - 1, visit);
             }
