@@ -5669,6 +5669,7 @@ let lobbyMentionActiveRange = null;
 const readLobbyMentionIds = new Set();
 let accountReplayItems = [];
 let accountReplayScope = 'mine';
+let accountReplayListRequestId = 0;
 let accountReplayTimeline = [];
 let accountReplayFrameIndex = 0;
 let accountReplaySpeed = 1;
@@ -5837,6 +5838,56 @@ let gardenInitialDeckRevealTimer = null;
 // 重新同步被限流的时间戳（#344）：服务端限 20 次/分，而重同步循环本身可以
 // 跑到 24 次/分——被拒后必须退避，否则每 0.8 秒弹一次「操作过于频繁」。
 let gameStateResyncRateLimitedAt = 0;
+
+function cloneDeckCard(value) {
+    if (Array.isArray(value)) return value.map(cloneDeckCard);
+    if (value && typeof value === 'object') {
+        const copy = { ...value };
+        for (const key of Object.keys(copy)) {
+            const item = copy[key];
+            if (item && typeof item === 'object') copy[key] = cloneDeckCard(item);
+        }
+        return copy;
+    }
+    return value;
+}
+
+function unpackLiveDeckRefs(data) {
+    if (!data || data.compact_decks === undefined) return true;
+    const scopes = data.compact_decks;
+    if (!Array.isArray(scopes) || scopes.length === 0 || scopes.length > 2
+        || new Set(scopes).size !== scopes.length) return false;
+    for (const scope of scopes) {
+        if (scope !== 'you' && scope !== 'teammate') return false;
+        const packed = data[scope]?.deck;
+        if (!Array.isArray(packed)) return false;
+        const cards = [];
+        for (const row of packed) {
+            if (!Array.isArray(row)) {
+                cards.push(row);
+                continue;
+            }
+            const [index, defId, instanceId] = row;
+            if (row.length !== 3 || !Number.isInteger(index) || index < 0 || index >= cards.length
+                || typeof defId !== 'string' || !Number.isSafeInteger(instanceId)) return false;
+            const template = packed[index];
+            if (!template || typeof template !== 'object' || Array.isArray(template)
+                || typeof template.def_id !== 'string' || !Number.isSafeInteger(template.instance_id)) return false;
+            let card;
+            try {
+                card = cloneDeckCard(template);
+            } catch (_) {
+                return false;
+            }
+            card.def_id = defId;
+            card.instance_id = instanceId;
+            cards.push(card);
+        }
+        data[scope].deck = cards;
+    }
+    delete data.compact_decks;
+    return true;
+}
 
 function isCompleteBattleStatePayload(data) {
     if (!data || typeof data !== 'object') return false;
@@ -16939,6 +16990,7 @@ function emitSocketLogin() {
         ...activeMatchRouteLoginPayload(),
         ...getModLoginPayload(preferredMode),
         coalesce_room_state: true,
+        compact_live_decks: true,
     });
     return true;
 }
@@ -17799,6 +17851,11 @@ function connectSocket(serverUrl, options = {}) {
             return;
         }
         if (!shouldAcceptNetworkMatchPayload(data, 'state_update')) return;
+        if (!unpackLiveDeckRefs(data)) {
+            gameStateResyncNeeded = true;
+            requestFullGameState('invalid_compact_deck');
+            return;
+        }
         markNetworkMatchTransition('state_update');
         rememberActiveMatchRoute(data || {}, 'state_update');
         if (!isCompleteBattleStatePayload(data)) {
@@ -22870,8 +22927,14 @@ function renderAccountReplayList() {
 
 async function loadAccountReplays() {
     const list = $('account-replays-list');
-    if (!currentAccount || !list) return;
-    const scope = ['mine', 'public'].includes(accountReplayScope) ? accountReplayScope : 'mine';
+    const popover = $('stats-popover');
+    if (!currentAccount || !list || !popover || popover.classList.contains('hidden')) return;
+    const accountId = currentAccount.id;
+    const requestId = ++accountReplayListRequestId;
+    const requestedScope = accountReplayScope;
+    const isCurrent = () => currentAccount?.id === accountId
+        && accountReplayListRequestId === requestId && accountReplayScope === requestedScope;
+    const scope = requestedScope === 'public' ? 'public' : 'mine';
     accountReplayItems = [];
     list.innerHTML = `<div class="account-replay-sub">${escapeHtml(UI.replay_loading)}</div>`;
     try {
@@ -22879,9 +22942,11 @@ async function loadAccountReplays() {
             ? '/api/replays?scope=public&limit=10'
             : '/api/replays?limit=8';
         const data = await authRequest(url);
+        if (!isCurrent()) return;
         accountReplayItems = Array.isArray(data.items) ? data.items : [];
         renderAccountReplayList();
     } catch (err) {
+        if (!isCurrent()) return;
         list.innerHTML = `<div class="account-replay-sub">${escapeHtml(`${UI.replay_load_failed}: ${err.message || ''}`)}</div>`;
     }
 }
@@ -23531,6 +23596,9 @@ async function authRequest(path, body, options = {}) {
 
 function renderAuthAccountState(previousId) {
     if (currentAccount?.id !== previousId) {
+        accountReplayListRequestId += 1;
+        accountReplayItems = [];
+        renderAccountReplayList();
         stopSocialUnreadPolling();
         dmSelectionRevision += 1;
         stopSocialNetworkActivity();
@@ -23783,9 +23851,7 @@ function toggleAccountPopover(force) {
         toggleLeaderboardPopover(false);
         toggleAchievementsPopover(false);
         toggleTitleShopPopover(false);
-        refreshAuthMe().then(() => {
-            if (currentAccount) loadAccountReplays();
-        });
+        refreshAuthMe();
     }
 }
 
@@ -32056,10 +32122,10 @@ function renderClassicPlayLane(selection) {
     lane.classList.toggle('is-enemy-role', role === 'enemy');
     lane.classList.toggle('is-target-role', role === 'target');
     const text = active ? hint : (UI.classic_select_card || UI.drag_to_play);
-    lane.innerHTML = `
+    setRenderedMarkup(lane, `
         <div class="classic-lane-mark" aria-hidden="true"></div>
         <div class="classic-lane-text">${escapeHtml(text)}</div>
-    `;
+    `);
 }
 
 function renderClassicIconCounter(icon, value, title = '') {
@@ -32232,10 +32298,10 @@ function renderClassicFighter(container, player, side, selection, masks = {}) {
         nameEl.textContent = player.name || '?';
     }
     if (resourcesEl) {
-        resourcesEl.innerHTML = `
+        setRenderedMarkup(resourcesEl, `
             ${renderClassicStatStrip('e', player.e, player.maxE, !!masks.maskResources)}
             ${renderClassicStatStrip('m', player.m, player.maxM, !!masks.maskResources)}
-        `;
+        `);
     }
     if (stackEl) {
         let ringEl = stackEl.querySelector(':scope > .classic-equipment-ring');
@@ -33083,11 +33149,31 @@ function renderStatusTags(containerId, playerData) {
     appendStatusTagNodes(container, playerData, containerId);
 }
 
+const BATTLE_EXTRA_STATUS_DISPLAYS = [
+    { keys: ['jungle:fragile', 'fragile'], iconKey: 'fragile', name: '易损', abbr: '易损', fg: '#8E5A2A', bg: '#F7EFE8', title: '护甲降低对应层数；若降为负数，会使物理伤害增加。自己回合开始时清除。' },
+    { keys: ['jungle:shield', 'shield'], iconKey: 'shield', name: '护盾', abbr: '护盾', fg: '#2E7D7D', bg: '#E8F6F6', title: '消耗层数抵扣等量伤害，包括魔法伤害。自己回合开始时层数减半。' },
+    { keys: ['jungle:toxic_poison', 'toxic_poison'], iconKey: 'toxic_poison', name: '剧毒', abbr: '剧毒', fg: '#5E8C31', bg: '#EEF6E7', title: '中毒结算后，对自己施加等同于剧毒层数的P；不自动减少。' },
+    { keys: ['ocean:blood_debt', 'blood_debt', '血债'], iconKey: 'blood_debt', name: '血债', abbr: '血债', fg: '#8E1B2A', bg: '#FDEDEC', title: '受到D时清除；攻击者获得等同于血债层数的E。' },
+    { keys: ['ocean:unable_counter', 'unable_counter', '无法反制'], iconKey: 'unable_counter', name: '无法反制', abbr: '反制封锁', fg: '#536878', bg: '#EEF2F3', title: '从左到右将层数张反制牌置入弃牌堆，然后减少对应层数。若层数不为0，抽到反制牌时自动将其置入弃牌堆并降低层数。' },
+    { keys: ['hel:luck', 'luck', '幸运'], iconKey: 'luck', name: '幸运', abbr: '幸运', fg: '#63B85C', bg: '#ECF8EA', title: '即将造成一段D时，若幸运层数不少于该段减伤前伤害，则消耗等量幸运，使该段伤害暴击。' },
+    { keys: ['hel:blazing_fire', 'blazing_fire', '烈火'], iconKey: 'blazing_fire', name: '烈火', abbr: '烈火', fg: '#FF5D2E', bg: '#FFF0EA', title: '自己回合开始时，对自己施加等同于烈火层数的F；不自动减少。' },
+    { keys: ['arctic:frost', 'frost', '霜冻'], iconKey: 'frost', name: '霜冻', abbr: '霜冻', fg: '#4E9DCC', bg: '#EAF7FC', title: '上限60层；每有10层，卡牌E花费+1。自己回合结束时，层数向下取整减半。' },
+];
+
+const BATTLE_STATUS_BUILTIN_KEYS = new Set([
+    'poison', 'fire', 'toxic', 'dodge', 'armor', 'nazar', '邪眼', 'Nazar',
+    'magic_nazar', 'Magic Nazar', '魔法邪眼', 'vanilla:magic_nazar', 'sluggish', 'overload', 'foresight', 'fracture',
+    'stagnation', 'blind', 'heal_block', 'weakness', 'bleed', 'fragment', 'fragment_stacks', 'dizzy',
+    'stunned', 'skip_turn', '眩晕', 'attack_blocked', '禁攻', 'attack_only', '仅攻击', 'magic_blocked',
+    '魔力封锁', 'status_immune', 'immune', '状态免疫', 'jungle:root', 'jungle:root_status', 'root_status', 'jungle:turn_heal_turns',
+    'jungle:turn_heal_power', 'turn_heal_turns', 'turn_heal_power', 'jungle:turn_magic_turns', 'jungle:turn_magic_power', 'turn_magic_turns', 'turn_magic_power',
+    ...[].concat(...BATTLE_EXTRA_STATUS_DISPLAYS.map(info => info.keys)),
+]);
+
 function appendStatusTagNodes(container, playerData, containerId = null) {
     const tags = [];
     const p = playerData;
-    const maskStatusValues = getOwnBlindLevel() >= 3;
-    const hideStatusIntro = getOwnBlindLevel() >= 3;
+    const hideStatusDetails = getOwnBlindLevel() >= 3;
     const customStatuses = (p.custom_statuses && typeof p.custom_statuses === 'object') ? p.custom_statuses : {};
     const customCount = (...keys) => {
         for (const key of keys) {
@@ -33096,7 +33182,6 @@ function appendStatusTagNodes(container, playerData, containerId = null) {
         }
         return 0;
     };
-    const rootArmor = customCount('jungle:root', 'jungle:root_status', 'root_status');
     if (p.poison > 0) tags.push({ key: 'poison', name: UI.status_poison, abbr: 'P', val: p.poison, fg: COLORS.poison, bg: COLORS.poison_bg });
     if (p.fire > 0) tags.push({ key: 'fire', name: UI.status_fire, abbr: 'F', val: p.fire, fg: COLORS.fire, bg: COLORS.fire_bg });
     if (p.toxic > 0) tags.push({ key: 'toxic', name: UI.status_toxic, abbr: 'T', val: p.toxic, fg: '#6C3483', bg: '#F4ECF7' });
@@ -33147,43 +33232,30 @@ function appendStatusTagNodes(container, playerData, containerId = null) {
         const info = getStatusIntroItem({ key: 'turn_magic' });
         tags.push({ key: 'jungle:turn_magic_turns', iconKey: 'turn_magic', name: info.label, abbr: currentLang === 'zh' ? '魔力回复' : 'M Regen', val: `${turnMagicTurns};${turnMagicPower}`, fg: '#6C5CE7', bg: '#F0ECFF' });
     }
-    const jungleStatusDisplay = [
-        { keys: ['jungle:fragile', 'fragile'], iconKey: 'fragile', name: '易损', abbr: '易损', fg: '#8E5A2A', bg: '#F7EFE8', title: '护甲降低对应层数；若降为负数，会使物理伤害增加。自己回合开始时清除。' },
-        { keys: ['jungle:shield', 'shield'], iconKey: 'shield', name: '护盾', abbr: '护盾', fg: '#2E7D7D', bg: '#E8F6F6', title: '消耗层数抵扣等量伤害，包括魔法伤害。自己回合开始时层数减半。' },
-        { keys: ['jungle:toxic_poison', 'toxic_poison'], iconKey: 'toxic_poison', name: '剧毒', abbr: '剧毒', fg: '#5E8C31', bg: '#EEF6E7', title: '中毒结算后，对自己施加等同于剧毒层数的P；不自动减少。' },
-        { keys: ['ocean:blood_debt', 'blood_debt', '血债'], iconKey: 'blood_debt', name: '血债', abbr: '血债', fg: '#8E1B2A', bg: '#FDEDEC', title: '受到D时清除；攻击者获得等同于血债层数的E。' },
-        { keys: ['ocean:unable_counter', 'unable_counter', '无法反制'], iconKey: 'unable_counter', name: '无法反制', abbr: '反制封锁', fg: '#536878', bg: '#EEF2F3', title: '从左到右将层数张反制牌置入弃牌堆，然后减少对应层数。若层数不为0，抽到反制牌时自动将其置入弃牌堆并降低层数。' },
-        { keys: ['hel:luck', 'luck', '幸运'], iconKey: 'luck', name: '幸运', abbr: '幸运', fg: '#63B85C', bg: '#ECF8EA', title: '即将造成一段D时，若幸运层数不少于该段减伤前伤害，则消耗等量幸运，使该段伤害暴击。' },
-        { keys: ['hel:blazing_fire', 'blazing_fire', '烈火'], iconKey: 'blazing_fire', name: '烈火', abbr: '烈火', fg: '#FF5D2E', bg: '#FFF0EA', title: '自己回合开始时，对自己施加等同于烈火层数的F；不自动减少。' },
-        { keys: ['arctic:frost', 'frost', '霜冻'], iconKey: 'frost', name: '霜冻', abbr: '霜冻', fg: '#4E9DCC', bg: '#EAF7FC', title: '上限60层；每有10层，卡牌E花费+1。自己回合结束时，层数向下取整减半。' },
-    ];
-    jungleStatusDisplay.forEach((info) => {
+    BATTLE_EXTRA_STATUS_DISPLAYS.forEach((info) => {
         const count = customStatusSum(...info.keys);
         if (count > 0) tags.push({ key: info.keys[0], iconKey: info.iconKey, name: info.name, abbr: info.abbr, val: count, fg: info.fg, bg: info.bg, title: info.title });
     });
-    if (customStatuses && typeof customStatuses === 'object') {
-            const builtinKeys = new Set(['poison','fire','toxic','dodge','armor','nazar','邪眼','Nazar','magic_nazar','Magic Nazar','魔法邪眼','vanilla:magic_nazar','sluggish','overload','foresight','fracture','stagnation','blind','heal_block','weakness','bleed','fragment','fragment_stacks','dizzy','stunned','skip_turn','眩晕','attack_blocked','禁攻','attack_only','仅攻击','magic_blocked','魔力封锁','status_immune','immune','状态免疫','jungle:root','jungle:root_status','root_status','jungle:turn_heal_turns','jungle:turn_heal_power','turn_heal_turns','turn_heal_power','jungle:turn_magic_turns','jungle:turn_magic_power','turn_magic_turns','turn_magic_power', ...jungleStatusDisplay.flatMap(info => info.keys)]);
-        Object.entries(customStatuses).forEach(([name, value]) => {
-            const count = Number(value || 0);
-            if (count < 0) return;
-            if (builtinKeys.has(name) || builtinKeys.has(normalizeStatusIntroKey(name))) return;
-            const def = getCustomStatusDef(name);
-            if (def && def.visible === false) return;
-            const label = def ? getRegistryText(def, 'name', name) : name;
-            const color = safeRegistryColor(def && def.color, '#1F618D');
-            tags.push({
-                key: name,
-                iconKey: normalizeStatusIconKey((def && def.icon) || name),
-                name: label,
-                abbr: String(label).slice(0, 3),
-                val: count,
-                fg: color,
-                bg: '#EAF2F8',
-                customDef: def,
-                title: def ? getRegistryText(def, 'description', '') : '',
-            });
+    Object.entries(customStatuses).forEach(([name, value]) => {
+        const count = Number(value || 0);
+        if (count < 0) return;
+        if (BATTLE_STATUS_BUILTIN_KEYS.has(name) || BATTLE_STATUS_BUILTIN_KEYS.has(normalizeStatusIntroKey(name))) return;
+        const def = getCustomStatusDef(name);
+        if (def && def.visible === false) return;
+        const label = def ? getRegistryText(def, 'name', name) : name;
+        const color = safeRegistryColor(def && def.color, '#1F618D');
+        tags.push({
+            key: name,
+            iconKey: normalizeStatusIconKey((def && def.icon) || name),
+            name: label,
+            abbr: String(label).slice(0, 3),
+            val: count,
+            fg: color,
+            bg: '#EAF2F8',
+            customDef: def,
+            title: def ? getRegistryText(def, 'description', '') : '',
         });
-    }
+    });
     const previousSignature = containerId === null ? undefined : lastStatusSignatures.get(containerId);
     const previousItems = previousSignature === undefined ? null : new Set(previousSignature ? previousSignature.split('\u0001') : []);
     const nextItems = containerId === null ? null : [];
@@ -33196,19 +33268,19 @@ function appendStatusTagNodes(container, playerData, containerId = null) {
         el.className = 'status-tag';
         el.style.setProperty('--status-fg', t.fg);
         el.style.setProperty('--status-bg', t.bg);
-        const shownVal = maskStatusValues && t.val ? '?' : t.val;
+        const shownVal = hideStatusDetails && t.val ? '?' : t.val;
         const fullText = shownVal ? `${t.name}:${shownVal}` : t.name;
         nextItems?.push(fullText);
         const statusIcon = renderStatusIconHtml(t.key, t.name, t.iconKey, 'tag');
         el.innerHTML = `${statusIcon}<span class="status-tag-text">${escapeHtml(fullText)}</span>`;
-        el.title = hideStatusIntro ? '' : attributeText(t.title || '');
+        el.title = hideStatusDetails ? '' : attributeText(t.title || '');
         el.dataset.statusKey = attributeText(t.key || '');
         el.dataset.statusName = attributeText(t.name || '');
-        el.dataset.statusValue = hideStatusIntro ? '' : (shownVal == null ? '' : attributeText(shownVal));
+        el.dataset.statusValue = hideStatusDetails ? '' : (shownVal == null ? '' : attributeText(shownVal));
         if (previousItems && !previousItems.has(fullText)) {
             el.classList.add('status-tag-changed');
         }
-        if (nextItems && !hideStatusIntro) attachTermIntroToStatus(el, t);
+        if (nextItems && !hideStatusDetails) attachTermIntroToStatus(el, t);
         container.appendChild(el);
     });
     if (nextItems) lastStatusSignatures.set(containerId, nextItems.join('\u0001'));

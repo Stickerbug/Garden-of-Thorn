@@ -30,6 +30,50 @@ if os.getenv('GTN_RUST_RULES') == '1':
     _native_fragment_encode = getattr(_gtn_rules, 'encode_packet_fragment', None)
 
 
+def _pack_live_deck(deck: object) -> list[object] | None:
+    if type(deck) is not list or not 16 <= len(deck) <= 160:
+        return None
+    first_rows: dict[str, int] = {}
+    packed = []
+    aliases = 0
+    for index, card in enumerate(deck):
+        packed.append(card)
+        if type(card) is not dict:
+            return None
+        def_id, instance_id = card.get('def_id'), card.get('instance_id')
+        if type(def_id) is not str or type(instance_id) is not int or abs(instance_id) > 2**53 - 1:
+            continue
+        body = card.copy()
+        # Replacing these keys keeps field order in the comparison and reconstruction.
+        body['def_id'] = body['instance_id'] = None
+        try:
+            key = _stock_socket_dumps(body, separators=(',', ':'))
+        except (TypeError, ValueError, RecursionError):
+            continue
+        first = first_rows.setdefault(key, index)
+        if first != index:
+            packed[-1] = [first, def_id, instance_id]
+            aliases += 1
+    return packed if aliases >= 8 else None
+
+
+def pack_live_deck_refs(state: dict[str, object]) -> None:
+    """Pack only authorized deck rows using literals from the same packet."""
+    if SocketPacket.json is not socket_json or socket_json.dumps is not _stock_socket_dumps:
+        return
+    scopes = []
+    for scope in ('you', 'teammate'):
+        player = state.get(scope)
+        if type(player) is not dict:
+            continue
+        packed = _pack_live_deck(player.get('deck'))
+        if packed is not None:
+            state[scope] = {**player, 'deck': packed}
+            scopes.append(scope)
+    if scopes:
+        state['compact_decks'] = scopes
+
+
 class BroadcastSnapshot:
     """Detached fields shared by authorized recipients of one event."""
 

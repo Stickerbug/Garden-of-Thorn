@@ -16,6 +16,7 @@ import threading
 import copy
 import shutil
 import hashlib
+import gzip
 import hmac
 import ipaddress
 import secrets
@@ -136,7 +137,7 @@ from gtn.application.spectator_projection import (
 from gtn.transport.latency_pong import build_latency_pong
 from gtn.transport.log_delivery import slice_state_log_for_recipient as _slice_state_log_for_recipient
 from gtn.transport.leisure_ticket_http import install_leisure_ticket_api
-from gtn.transport.socket_packet import BroadcastSnapshot, BroadcastUpdate, SocketPacket
+from gtn.transport.socket_packet import BroadcastSnapshot, BroadcastUpdate, SocketPacket, pack_live_deck_refs
 from gtn.minigames import leisure_ticket, leisure_ticket_settlement
 from gtn.storage.cosmetics import card_skins
 from gtn.application import battle_pass
@@ -711,6 +712,30 @@ def _public_data_disable_key(rows):
     ))
 
 
+def _public_data_response(namespace, entry, cache_status):
+    body, etag = entry['body'], entry['etag']
+    compressed = entry.get('gzip')
+    use_gzip = False
+    if compressed is not None:
+        encodings = request.accept_encodings
+        gzip_quality = encodings['gzip']
+        use_gzip = gzip_quality > 0 and gzip_quality >= encodings['identity']
+    if use_gzip:
+        body, etag = compressed
+    if request.if_none_match.contains(etag):
+        response = app.response_class(status=304)
+    else:
+        response = app.response_class(body, mimetype='application/json')
+    response.set_etag(etag)
+    response.headers['Cache-Control'] = 'private, max-age=300, stale-while-revalidate=600'
+    response.headers['X-GTN-Data-Cache'] = cache_status
+    if namespace == 'cards':
+        response.vary.add('Accept-Encoding')
+    if use_gzip:
+        response.headers['Content-Encoding'] = 'gzip'
+    return response
+
+
 def _public_data_cache_get(namespace, key):
     full_key = (namespace, key)
     now = time.monotonic()
@@ -730,23 +755,23 @@ def _public_data_cache_get(namespace, key):
         cached = dict(entry)
     finally:
         _PUBLIC_DATA_CACHE_LOCK.release()
-    etag = str(cached.get('etag') or '')
-    if etag and request.if_none_match.contains(etag):
-        response = app.response_class(status=304)
-    else:
-        response = app.response_class(cached.get('body') or b'{}', mimetype='application/json')
-    if etag:
-        response.set_etag(etag)
-    # 公开数据（卡牌/开局事件…）都带 ETag：拉长 max-age 只是减少 304 往返，
-    # 数据变了 ETag 会变、客户端立刻重下。反馈：进大厅时 /api/cards 2.18MB。
-    response.headers['Cache-Control'] = 'private, max-age=300, stale-while-revalidate=600'
-    response.headers['X-GTN-Data-Cache'] = 'hit'
-    return response
+    return _public_data_response(namespace, cached, 'hit')
 
 
-def _public_data_cache_put(namespace, key, payload):
+def _public_data_cache_put(namespace, key, payload, *, gzip_public_catalog=False):
     body = app.json.dumps(payload, separators=(',', ':')).encode('utf-8')
-    etag = hashlib.sha256(body).hexdigest()
+    entry = {
+        'at': time.monotonic(),
+        'body': body,
+        'etag': hashlib.sha256(body).hexdigest(),
+    }
+    if gzip_public_catalog:
+        try:
+            compressed = run_off_event_loop(gzip.compress, body, compresslevel=6, mtime=0)
+        except Exception as exc:
+            admin_event('error', f'public card catalog compression failed: {type(exc).__name__}')
+        else:
+            entry['gzip'] = (compressed, hashlib.sha256(compressed).hexdigest())
     full_key = (namespace, key)
     acquired = _green_wait_acquire(
         _PUBLIC_DATA_CACHE_LOCK,
@@ -754,26 +779,17 @@ def _public_data_cache_put(namespace, key, payload):
     )
     if acquired:
         try:
-            _PUBLIC_DATA_CACHE[full_key] = {
-                'at': time.monotonic(),
-                'body': body,
-                'etag': etag,
-            }
-            _PUBLIC_DATA_CACHE.move_to_end(full_key)
-            while len(_PUBLIC_DATA_CACHE) > _PUBLIC_DATA_CACHE_MAX_ENTRIES:
-                _PUBLIC_DATA_CACHE.popitem(last=False)
+            existing = _PUBLIC_DATA_CACHE.get(full_key)
+            if not gzip_public_catalog or existing is None or entry['at'] >= existing['at']:
+                _PUBLIC_DATA_CACHE[full_key] = entry
+                _PUBLIC_DATA_CACHE.move_to_end(full_key)
+                while len(_PUBLIC_DATA_CACHE) > _PUBLIC_DATA_CACHE_MAX_ENTRIES:
+                    _PUBLIC_DATA_CACHE.popitem(last=False)
         finally:
             _PUBLIC_DATA_CACHE_LOCK.release()
     else:
         admin_event('error', 'public data cache write lock timed out; serving uncached response')
-    if request.if_none_match.contains(etag):
-        response = app.response_class(status=304)
-    else:
-        response = app.response_class(body, mimetype='application/json')
-    response.set_etag(etag)
-    response.headers['Cache-Control'] = 'private, max-age=300, stale-while-revalidate=600'
-    response.headers['X-GTN-Data-Cache'] = 'miss'
-    return response
+    return _public_data_response(namespace, entry, 'miss')
 
 
 def current_mods_signature():
@@ -7824,6 +7840,16 @@ def room_spectator_players(room):
     return result
 
 
+def _room_action_phase_is_settled(room):
+    return (
+        room.engine.phase == 'action'
+        and not room.engine.game_over
+        and not room.engine._has_pending_action(strict_ui=True)
+        and not getattr(room.engine, 'pending_ally_request', None)
+        and not getattr(room, 'pending_surrender_request', None)
+    )
+
+
 def _broadcast_game_state_now(room, *, action_lock_held=False):
     _broadcast_started = time.perf_counter()
     _broadcast_recipients = 0
@@ -7926,6 +7952,12 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
                 state, room.player_sids, sid, pidx, shared_profiles.__getitem__, include_opponent_lists=True,
             )
         inject_player_skins(state, room, pidx, shared_payload=shared_skin_payload)
+        if (
+            room.mode == '2v2'
+            and players.get(sid, {}).get('_compact_live_decks') is True
+            and _room_action_phase_is_settled(room)
+        ):
+            pack_live_deck_refs(state)
         socketio.emit('state_update', state, room=sid)
         _broadcast_recipients += 1
     emit_pending_choice_request(room)
@@ -7944,11 +7976,7 @@ def _room_can_coalesce_state(room):
         and not getattr(room, 'spectators', None)
         and bool(seats)
         and all(players.get(sid, {}).get('_coalesce_room_state') is True for sid in seats)
-        and room.engine.phase == 'action'
-        and not room.engine.game_over
-        and not room.engine._has_pending_action(strict_ui=True)
-        and not getattr(room.engine, 'pending_ally_request', None)
-        and not getattr(room, 'pending_surrender_request', None)
+        and _room_action_phase_is_settled(room)
     )
 
 

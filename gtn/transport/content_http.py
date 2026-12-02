@@ -22,6 +22,9 @@ _MOD_SERIALIZERS = tuple(
     for model in (Mod, ModCard, ModEvent, ModInfo, ModVariable, V2Manifest, V2Mod, V2Resource)
 )
 _V2_RESOURCE_COUNTS = V2Mod.resource_counts
+_PUBLIC_CARD_CATALOG_PARAMS = frozenset({
+    'disabled_mods', 'include_all_mods', 'match_mode', 'mode', 'mod_source', 'v',
+})
 
 
 def _uses_standard_models(items: object, model: type) -> bool:
@@ -289,7 +292,16 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
                 card_payload['v2_resource'] = resource
             card_payload.update(ports.card_text(def_id, card_payload))
             result[def_id] = card_payload
-        return ports._public_data_cache_put('cards', cache_key, result)
+        # Only bundled card data is eligible, regardless of the request session.
+        # An official selection can still contain community rows in the global registry.
+        gzip_public_catalog = (
+            community_fields.get('mod_source') == 'official'
+            and _PUBLIC_CARD_CATALOG_PARAMS.issuperset(request.args)
+            and not ports.COMMUNITY_CARD_SOURCES().keys() & result.keys()
+        )
+        return ports._public_data_cache_put(
+            'cards', cache_key, result, gzip_public_catalog=gzip_public_catalog,
+        )
 
 
     @app.route('/api/opening-events')
