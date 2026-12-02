@@ -33668,9 +33668,14 @@ function renderPlayerHand(playerData) {
     const container = $('you-hand');
     if (!container) return;
     const oldRects = new Map();
-    container.querySelectorAll('.card[data-instance-id]').forEach(el => {
-        oldRects.set(String(el.dataset.instanceId), el.getBoundingClientRect());
-    });
+    // When live motion is suppressed, skip both the transition and its input lock.
+    const motionAllowed = hasPlayerHandSnapshot && !isSpectating
+        && (replayMode || !window.GTNMotion || window.GTNMotion.shouldAnimate('trajectory'));
+    if (motionAllowed) {
+        container.querySelectorAll('.card[data-instance-id]').forEach(el => {
+            oldRects.set(String(el.dataset.instanceId), el.getBoundingClientRect());
+        });
+    }
     container.innerHTML = '';
     const hand = playerData.hand || [];
     updateMinimalHandLayout(container, hand.length);
@@ -33680,7 +33685,7 @@ function renderPlayerHand(playerData) {
     const myTurn = isMyTurn();
     const sameOwner = playerData === gameState?.you;
     const preparedHand = hand.map(cardDict => normalizeBattleCard(cardDict, playerData));
-    const cardElements = new Map();
+    const cardElements = oldRects.size ? new Map() : null;
     preparedHand.forEach(battleCard => {
         const { raw: cardDict, cardDef } = battleCard;
         const canPlay = myTurn && !isActionBusy({ includeAnimation: false })
@@ -33705,10 +33710,12 @@ function renderPlayerHand(playerData) {
             card.append(orderBadge);
         }
         container.appendChild(card);
-        const id = card.dataset.instanceId;
-        if (id != null && !cardElements.has(id)) cardElements.set(id, card);
+        if (cardElements) {
+            const id = card.dataset.instanceId;
+            if (id != null && !cardElements.has(id)) cardElements.set(id, card);
+        }
     });
-    animateHandLayoutChanges(container, oldRects, hand, cardElements);
+    if (cardElements) animateHandLayoutChanges(container, oldRects, hand, cardElements);
     hasPlayerHandSnapshot = true;
     return preparedHand;
 }
@@ -37544,7 +37551,6 @@ function animateShiftedCard(cardEl, oldRect, delayed, newRect) {
 }
 
 function animateHandLayoutChanges(container, oldRects, hand, cardElements) {
-    if (!hasPlayerHandSnapshot || isSpectating || !container || !oldRects || oldRects.size === 0) return;
     const nextOrder = hand.map(card => String(card.instance_id));
     const nextIds = new Set(nextOrder);
     const oldOrder = [...oldRects.keys()];
