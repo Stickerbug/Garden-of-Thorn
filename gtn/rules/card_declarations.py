@@ -229,6 +229,50 @@ def play_choice_request_declaration(card) -> dict:
     return {}
 
 
+def _play_effects_snapshot(self: GameEngine, card: CardInstance) -> list:
+    # Exhaust the legacy declarations before reading V2, and detach both from callbacks.
+    effects = list(self._play_effects_for_card(card) or ())
+    effects.extend(self._v2_play_steps_for_card(card) or ())
+    return effects
+
+
+def _get_choice_request(self: GameEngine, card: CardInstance, choice: Optional[dict] = None) -> dict | None:
+    declaration = self._play_choice_request_declaration(card)
+    if declaration:
+        declared = self._declared_play_choice_request(card, declaration, choice)
+        if declared is not None:
+            return declared
+    for effect in self._walk_choice_effects(_play_effects_snapshot(self, card)):
+        effect_type = self._effect_type(effect)
+        extra_choice_effect = effect_type in ('discard_choice_then_draw', 'steal_enemy_card') or (
+            self._request_kind_of(effect) == 'zone'
+        )
+        if effect_type == 'destroy_equipment':
+            extra_choice_effect = self._choice_type_for_effect(effect, card) == 'choose_enemy_equipment'
+        if self._is_choice_gate_effect(effect) or extra_choice_effect:
+            if not self._choice_request_satisfied(effect, choice, card):
+                return effect
+    return None
+
+
+def _would_heal(self: GameEngine, card: CardInstance | None) -> bool:
+    if card is None:
+        return False
+    if getattr(card.card_def, 'heal', 0):
+        return True
+    for effect in _play_effects_snapshot(self, card):
+        if not isinstance(effect, dict):
+            continue
+        effect_type = self._effect_type(effect)
+        if effect_type in ('heal', 'lifesteal_damage'):
+            return True
+        if effect_type in ('health_op', 'heal_op'):
+            mode = str(effect.get('mode') or effect.get('action') or 'heal').strip().lower()
+            if mode in ('heal', '治疗', '回复', ''):
+                return True
+    return False
+
+
 def equipment_projection_declaration(equipment) -> dict:
     """Resolve an equipment's ``events.on_equipment_projection`` block."""
     card_def = getattr(equipment, "card_def", None)

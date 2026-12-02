@@ -4953,10 +4953,7 @@ a.title-shop-afdian-go:hover {
   font-weight: 700;
 }
 
-.rules-resource-term > span:last-child::before {
-  content: "）";
-}
-
+.rules-resource-term > span:last-child::before,
 .rules-resource-term > span:last-child::after {
   content: "）";
 }
@@ -10318,10 +10315,7 @@ html.blind-level-4 .card-prediction-part.magic {
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18));
 }
 
-.tutorial-arrow::before {
-  display: none;
-}
-
+.tutorial-arrow::before,
 .tutorial-arrow::after {
   display: none;
 }
@@ -17115,9 +17109,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
   font-size: 12px;
   font-weight: 600;
   outline: none;
-}
-
-.classic-chat-row select {
   max-width: 74px;
   padding: 0 4px;
   margin-right: 5px;
@@ -19019,9 +19010,6 @@ button.armor-meter:focus-visible {
 
   body {
     font-size: 13px;
-  }
-
-  body {
     overflow-x: hidden;
   }
 
@@ -19294,16 +19282,14 @@ button.armor-meter:focus-visible {
   flex: 0 0 auto;
 }
 
-@media (max-width: 900px), (max-height: 620px), (hover: none) and (pointer: coarse) {
-  .teammate-hand-chip {
-    --teammate-chip-scale: 0.82;
-  }
-}
-
 /* Mobile density pass.
    Keep browser zoom at 100% usable by reducing the non-card chrome. Cards and
    chips still scale from their own design ratios above. */
 @media (max-width: 900px), (max-height: 620px), (hover: none) and (pointer: coarse) {
+  .teammate-hand-chip {
+    --teammate-chip-scale: 0.82;
+  }
+
   html,
   body {
     font-size: 12px;
@@ -21970,12 +21956,7 @@ body.has-corruption-field::after {
 }
 
 /* 底部状态条在主页上也属于「非按钮文字」，一起描边；进了其它视图就恢复原色。 */
-#view-login:not(.hidden) ~ .status-bar {
-  color: #fff;
-  -webkit-text-fill-color: #fff;
-  text-shadow: var(--gtn-ring-1);
-}
-
+#view-login:not(.hidden) ~ .status-bar,
 #view-login:not(.hidden) ~ .status-bar #status-text {
   color: #fff;
   -webkit-text-fill-color: #fff;
@@ -22014,10 +21995,7 @@ body.has-corruption-field::after {
   #view-login #login-error,
   #view-login #account-nickname-display,
   #view-login .home-copyright,
-  #view-login .home-icp {
-    font-size: 14px;
-  }
-
+  #view-login .home-icp,
   #view-login:not(.hidden) ~ .status-bar,
   #view-login:not(.hidden) ~ .status-bar #status-text {
     font-size: 14px;

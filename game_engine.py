@@ -23,6 +23,7 @@ from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
 from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
+    _get_choice_request, _would_heal,
     builtin_play_requirement_failure, card_has_flag, card_has_mark, card_is_sublime, card_mark_flag,
     card_play_requirements, card_selectable_by_action, chromosome_selectable_discard_exists,
     declared_card_value, fission_selectable_attacks_exist,
@@ -5214,26 +5215,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     _equipment_owner_has_imminent_destruction = equipment_owner_has_imminent_destruction
     _equipment_destroy_response_player_ids = equipment_destroy_response_player_ids
 
-    def _would_heal(self, card: CardInstance) -> bool:
-        if card is None:
-            return False
-        if getattr(card.card_def, 'heal', 0):
-            return True
-        for effect in list(self._play_effects_for_card(card) or []) + list(self._v2_play_steps_for_card(card) or []):
-            if not isinstance(effect, dict):
-                continue
-            effect_type = self._effect_type(effect)
-            if effect_type in ('heal', 'lifesteal_damage'):
-                return True
-            # Round 42 / 批次 AF：``lifesteal_damage`` 已经下沉成
-            # ``deal_damage`` + ``health_op(mode:"heal")`` 两步，所以伞原子写法
-            # 也要认——否则"这张牌会回血"的判定（反治疗响应窗口）会在迁移后
-            # 悄悄失效。``health_op`` 的其它 mode（lose/set/swap/fatal）不算治疗。
-            if effect_type in ('health_op', 'heal_op'):
-                mode = str(effect.get('mode') or effect.get('action') or 'heal').strip().lower()
-                if mode in ('heal', '治疗', '回复', ''):
-                    return True
-        return False
+    _would_heal = _would_heal
 
     handle_response = resolve_duel_response
 
@@ -7957,33 +7939,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return None
         return self._play_choice_request_payload(declaration)
 
-    def _get_choice_request(self, card: CardInstance, choice: Optional[dict] = None):
-        declaration = self._play_choice_request_declaration(card)
-        if declaration:
-            declared = self._declared_play_choice_request(card, declaration, choice)
-            if declared is not None:
-                return declared
-        effects = list(self._play_effects_for_card(card) or []) + list(self._v2_play_steps_for_card(card) or [])
-        for effect in self._walk_choice_effects(effects):
-            effect_type = self._effect_type(effect)
-            extra_choice_effect = effect_type in (
-                'discard_choice_then_draw',
-                'steal_enemy_card',
-            ) or (
-                # Round 36 / 批次 AD-1：``request(type:"zone")`` 承接旧
-                # ``choose_from_zone``，仍然算"要弹取牌窗口"的效果。
-                self._request_kind_of(effect) == 'zone'
-            )
-            if effect_type == 'destroy_equipment':
-                # Round 31 / 批次 Z：规范名只在"真要点选"时算选择效果。
-                extra_choice_effect = self._choice_type_for_effect(effect, card) == 'choose_enemy_equipment'
-            is_choice_effect = self._is_choice_gate_effect(effect) or extra_choice_effect
-            if not is_choice_effect:
-                continue
-            if self._choice_request_satisfied(effect, choice, card):
-                continue
-            return effect
-        return None
+    _get_choice_request = _get_choice_request
 
     def _selected_choice_target(self, default=-1):
         return self._choice_target_from_choice(getattr(self, '_active_choice', None), default)
@@ -11250,7 +11206,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     #   * 吸血 = ``deal_damage`` + ``health_op(mode:"heal", amount:floor(last_damage*ratio))``
     #     （``last_damage`` 取值形态读的正是上一步写进 ``_last_damage_value`` 的值）。
     #     为保证"反治疗"判定不退化，``_would_heal`` 同步认 ``health_op`` 的
-    #     ``mode:"heal"``（见下面的实现）。
+    #     ``mode:"heal"``。
     #   * 三角 = ``deal_damage(amount: add(base, mul(per_stack, player_var(层数名))))``
     #     + 门控在 ``last_damage > 0``、上限用 ``compare`` 的 ``if_else`` +
     #     ``player_var_change(add, name:"三角形层数")``（``custom_vars`` 与

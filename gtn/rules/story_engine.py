@@ -9649,32 +9649,10 @@ def _choose_blessing(state, payload, seed, events):
         else:
             if _card_has_tag(card, 'eternal'):
                 _fail('ETERNAL_CARD_LOCKED', '永恒牌无法变化')
-            character_id = str(player.get('character_id') or 'common_flower')
-            pool = [
-                card_id
-                for card_id in story_reward_card_ids(character_id)
-                if card_id != card.get('def_id')
-            ]
-            if not pool:
-                _fail('NO_TRANSFORM_CARD', '当前没有可变化为的牌')
-            previous_def_id = card['def_id']
-            previous_upgraded = bool(card.get('upgraded'))
-            new_def_id = _rng(state, seed, 'blessing_transform').choice(pool)
-            card['def_id'] = new_def_id
-            card['upgraded'] = bool(
-                _has_relic(state, 'easy_study')
-                and STORY_CARDS[new_def_id].get('upgrade')
+            _transform_into_reward_card(
+                state, card, seed, events, source='blessing', namespace='blessing_transform',
+                apply_easy_study=True,
             )
-            card.pop('modifiers', None)
-            events.append({
-                'type': 'card_transformed',
-                'card_instance_id': card['instance_id'],
-                'from_def_id': previous_def_id,
-                'from_upgraded': previous_upgraded,
-                'to_def_id': card['def_id'],
-                'to_upgraded': bool(card.get('upgraded')),
-                'source': 'blessing',
-            })
     elif script == 'gain_max_health':
         player['max_health'] = int(player.get('max_health') or 0) + amount
         player['health'] = int(player.get('health') or 0) + amount
@@ -11571,6 +11549,38 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
         return
 
 
+def _transform_into_reward_card(
+    state: dict, card: dict, seed: str, events: list,
+    *, source: str, namespace: str, apply_easy_study: bool = False,
+) -> str:
+    character_id = str(state['player'].get('character_id') or 'common_flower')
+    pool = [
+        candidate for candidate in story_reward_card_ids(character_id)
+        if candidate != card.get('def_id')
+    ]
+    if not pool:
+        _fail('NO_TRANSFORM_CARD', '当前没有可变化为的牌')
+    previous_def_id = card['def_id']
+    previous_upgraded = bool(card.get('upgraded'))
+    new_def_id = _rng(state, seed, namespace).choice(pool)
+    card['def_id'] = new_def_id
+    card['upgraded'] = bool(
+        apply_easy_study and _has_relic(state, 'easy_study')
+        and STORY_CARDS[new_def_id].get('upgrade')
+    )
+    card.pop('modifiers', None)
+    events.append({
+        'type': 'card_transformed',
+        'card_instance_id': card['instance_id'],
+        'from_def_id': previous_def_id,
+        'from_upgraded': previous_upgraded,
+        'to_def_id': new_def_id,
+        'to_upgraded': card['upgraded'],
+        'source': source,
+    })
+    return previous_def_id
+
+
 def _transform_card_same_type(state, card, seed, events, source):
     if card is None:
         return
@@ -11891,27 +11901,9 @@ def _resolve_room(state, payload, seed, events):
                 _fail('INVALID_TRADE_CARD', '该牌不在商人本次展示的选项中')
             if _is_story_primary_card(card):
                 _pay_gold(player, 50)
-            character_id = str(player.get('character_id') or 'common_flower')
-            pool = [
-                card_id for card_id in story_reward_card_ids(character_id)
-                if card_id != card.get('def_id')
-            ]
-            if not pool:
-                _fail('NO_TRANSFORM_CARD', '当前没有可变化为的牌')
-            previous_def_id = card['def_id']
-            previous_upgraded = bool(card.get('upgraded'))
-            card['def_id'] = _rng(state, seed, 'card_trader_result').choice(pool)
-            card['upgraded'] = False
-            card.pop('modifiers', None)
-            events.append({
-                'type': 'card_transformed',
-                'card_instance_id': card['instance_id'],
-                'from_def_id': previous_def_id,
-                'from_upgraded': previous_upgraded,
-                'to_def_id': card['def_id'],
-                'to_upgraded': False,
-                'source': 'card_trader',
-            })
+            previous_def_id = _transform_into_reward_card(
+                state, card, seed, events, source='card_trader', namespace='card_trader_result',
+            )
             result = {
                 'zh': f'[[card:{previous_def_id}]]交换为了[[card:{card["def_id"]}]]。',
                 'en': f'[[card:{previous_def_id}]] was exchanged for [[card:{card["def_id"]}]].',
