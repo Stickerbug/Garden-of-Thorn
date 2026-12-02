@@ -172,15 +172,19 @@ def _adjust_primary_effects(
     values['effects'] = tuple(effects)
 
 
+def _card_upgrade_level(card: dict) -> int:
+    level = int(card.get('upgrade_level') or 0)
+    if level > 0:
+        return level
+    return 1 if card.get('upgraded') else 0
+
+
 def _card_values(card, *, read_only=False):
     definition = _card_def(card, read_only=True)
     # Projections only read nested values. Settlement still receives its own
     # nested data because the runtime can modify it.
     values = definition.copy() if read_only else copy.deepcopy(definition)
-    upgrade_level = max(
-        int(card.get('upgrade_level') or 0),
-        1 if card.get('upgraded') else 0,
-    )
+    upgrade_level = _card_upgrade_level(card)
     if upgrade_level:
         upgrade = definition.get('upgrade') or {}
         values.update(upgrade if read_only else copy.deepcopy(upgrade))
@@ -291,7 +295,16 @@ def _has_card_value_tag(values: dict, tag: str) -> bool:
 
 def _card_has_tag(card, tag):
     tag = str(tag)
-    return _has_card_value_tag(_card_values(card, read_only=True), tag)
+    modifiers = card.get('modifiers')
+    if isinstance(card.get('generated'), dict) or (isinstance(modifiers, dict) and modifiers):
+        return _has_card_value_tag(_card_values(card, read_only=True), tag)
+    # An unmodified built-in can only change tags through its upgrade definition.
+    definition = _card_def(card, read_only=True)
+    if _card_upgrade_level(card):
+        upgraded = definition.get('upgrade') or {}
+        if 'tags' in upgraded:
+            definition = upgraded
+    return _has_card_value_tag(definition, tag)
 
 
 def _card_is_upgradable(card):
