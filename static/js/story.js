@@ -7794,21 +7794,26 @@
         );
     }
 
-    let storyCardNameProbeCache = null;
-    let storyCardNameProbeFingerprint = '';
+    let storyRichTextIndexContent;
+    let storyRichTextIndex;
 
-    function storyCardNameProbeList() {
-        const fingerprint = String(storyContent?.fingerprint || storyContent?.content_version || '');
-        if (storyCardNameProbeCache && storyCardNameProbeFingerprint === fingerprint) {
-            return storyCardNameProbeCache;
-        }
-        // 只收录「包含某状态词」的卡牌名（如「魔法碎片」含状态「碎片」）：
-        // 防止这类卡牌名被逐字扫描截断后，其中一段被误识别为状态词。
-        const statusLabels = [];
-        for (const def of storyStatusRichDefs()) {
-            statusLabels.push(...def.labels);
-        }
-        const entries = [];
+    function getStoryRichTextIndex() {
+        if (storyRichTextIndex && storyRichTextIndexContent === storyContent) return storyRichTextIndex;
+        const statuses = storyStatusRichDefs();
+        const quantity = String.raw`(?:[+\-−]?\d+(?:\.\d+)?\s*(?:层|层数|stack(?:s)?|点)?\s*)?`;
+        // Keep each quantity prefix inside its alternative so the first
+        // matching status keeps priority even if that prefix backtracks.
+        const statusPatterns = statuses.map(({ labels }) => {
+            const names = labels.map(escapeStoryRegex).join('|');
+            return `${quantity}(${names})(?![A-Za-z])`;
+        });
+        const statusPattern = statusPatterns.length
+            ? new RegExp(`^(?:${statusPatterns.join('|')})`, 'i')
+            : null;
+        const statusLabels = statuses.flatMap(({ labels }) => labels);
+        const cardNames = new Map();
+        // Keep longer names ahead of contained status words, as in the old
+        // literal card-name recognition (e.g. 魔法碎片 contains 碎片).
         for (const [defId, def] of Object.entries(storyContent?.cards || {})) {
             const name = def?.name;
             if (!name) continue;
@@ -7816,59 +7821,47 @@
                 const trimmed = typeof label === 'string' ? label.trim() : '';
                 if (trimmed.length < 2) continue;
                 if (!statusLabels.some((status) => trimmed.includes(status) && trimmed !== status)) continue;
-                entries.push({ defId, label: trimmed });
+                const initial = trimmed[0];
+                if (!cardNames.has(initial)) cardNames.set(initial, []);
+                cardNames.get(initial).push({ defId, label: trimmed });
             }
         }
-        entries.sort((a, b) => b.label.length - a.label.length);
-        storyCardNameProbeCache = entries;
-        storyCardNameProbeFingerprint = fingerprint;
-        return entries;
+        for (const entries of cardNames.values()) entries.sort((a, b) => b.label.length - a.label.length);
+        storyRichTextIndexContent = storyContent;
+        storyRichTextIndex = { statuses, statusPattern, cardNames };
+        return storyRichTextIndex;
     }
 
-    function matchStoryCardNameAt(rest) {
-        // 在当前位置匹配「包含状态词的卡牌名」。须在逐字输出前调用，
-        // 否则名字前半段已被当作普通文本发出（如「魔法碎片」的「魔法」）。
-        const text = String(rest || '');
-        if (!text) return null;
-        for (const entry of storyCardNameProbeList()) {
+    function matchStoryCardNameAt(text, cardNames) {
+        const candidates = cardNames.get(text[0]);
+        if (!candidates) return null;
+        for (const entry of candidates) {
             if (text.startsWith(entry.label)) return entry;
         }
         return null;
     }
 
-    function createStoryRichStatusMatcher() {
-        const quantity = String.raw`(?:[+\-−]?\d+(?:\.\d+)?\s*(?:层|层数|stack(?:s)?|点)?\s*)?`;
-        let rules = null;
-        return function matchStoryRichStatus(rest) {
-            rules ??= storyStatusRichDefs().map((def) => {
-                const labels = def.labels.map(escapeStoryRegex).join('|');
-                return { def, pattern: new RegExp(`^${quantity}(${labels})(?![A-Za-z])`, 'i') };
-            });
-            for (const { def, pattern } of rules) {
-                const match = pattern.exec(rest);
-                if (!match || !match[0]) continue;
-                const labelMatch = match[0];
-                const matchedLabel = match[1];
-                const prefixLength = labelMatch.length - matchedLabel.length;
-                return {
-                    raw: labelMatch,
-                    prefix: labelMatch.slice(0, prefixLength),
-                    label: matchedLabel,
-                    def,
-                };
-            }
-            return null;
+    function matchStoryRichStatus(rest, index) {
+        const match = index.statusPattern?.exec(rest);
+        if (!match) return null;
+        const slot = match.findIndex((label, i) => i > 0 && label !== undefined);
+        const label = match[slot];
+        return {
+            raw: match[0],
+            prefix: match[0].slice(0, match[0].length - label.length),
+            label,
+            def: index.statuses[slot - 1],
         };
     }
 
-    function matchStoryCompositeStatus(rest, matchStatus) {
+    function matchStoryCompositeStatus(rest, index) {
         // 海绵：等同于伤害向上取整一半的<中毒>
         for (const prefix of [
             '等同于伤害向上取整一半的',
             '等同于伤害向下取整一半的',
         ]) {
             if (!rest.startsWith(prefix)) continue;
-            const inner = matchStatus(rest.slice(prefix.length));
+            const inner = matchStoryRichStatus(rest.slice(prefix.length), index);
             if (inner && inner.raw === inner.label && inner.def.id === 'poison') {
                 return {
                     kind: 'compound',
@@ -7882,14 +7875,14 @@
         // 魔法刺果：其<易伤>层数×3的<护盾>
         if (rest.startsWith('其')) {
             const afterInner = rest.slice(1);
-            const inner = matchStatus(afterInner);
+            const inner = matchStoryRichStatus(afterInner, index);
             if (inner && inner.raw === inner.label && inner.def.id === 'vulnerable') {
                 const middle = afterInner.slice(inner.raw.length).match(
                     /^层数(?:[×xX*]\d+(?:\.\d+)?)?的/
                 );
                 if (middle) {
-                    const finalStatus = matchStatus(
-                        afterInner.slice(inner.raw.length + middle[0].length)
+                    const finalStatus = matchStoryRichStatus(
+                        afterInner.slice(inner.raw.length + middle[0].length), index,
                     );
                     if (
                         finalStatus
@@ -7919,7 +7912,7 @@
         );
         if (scope) {
             const afterScope = rest.slice(scope[0].length);
-            const status = matchStatus(afterScope);
+            const status = matchStoryRichStatus(afterScope, index);
             if (status && status.raw === status.label) {
                 let suffix = '';
                 const afterStatus = afterScope.slice(status.raw.length);
@@ -8044,10 +8037,10 @@
         return token;
     }
 
-    function appendStoryResourceFormulaToken(container, match, matchStatus) {
+    function appendStoryResourceFormulaToken(container, match, index) {
         const token = document.createElement('span');
         token.className = `story-inline-token story-inline-token-${match.unit.toLowerCase()}`;
-        if (match.prefix) appendStoryValueRichText(token, match.prefix, matchStatus);
+        if (match.prefix) appendStoryValueRichText(token, match.prefix, index);
         if (match.unit === 'S') {
             token.appendChild(document.createTextNode(storyShieldWord()));
         }
@@ -8056,13 +8049,13 @@
         attachStoryGenericTermAccess(token, 'resource', match.unit);
     }
 
-    function appendStoryValueRichText(container, value, matchStatus) {
+    function appendStoryValueRichText(container, value, index) {
         if (!container) return;
         const text = String(value || '');
         let cursor = 0;
         while (cursor < text.length) {
             const rest = text.slice(cursor);
-            const cardNameHit = matchStoryCardNameAt(rest);
+            const cardNameHit = matchStoryCardNameAt(rest, index.cardNames);
             if (cardNameHit) {
                 const chip = createStoryInlineCardChip(cardNameHit.defId);
                 if (chip) container.append(chip);
@@ -8140,7 +8133,7 @@
             }
             const resourceFormula = matchStoryResourceFormula(rest);
             if (resourceFormula) {
-                appendStoryResourceFormulaToken(container, resourceFormula, matchStatus);
+                appendStoryResourceFormulaToken(container, resourceFormula, index);
                 cursor += resourceFormula.raw.length;
                 continue;
             }
@@ -8170,8 +8163,8 @@
                 cursor += 1;
                 continue;
             }
-            const statusMatch = matchStatus(rest);
-            const compositeMatch = statusMatch ? null : matchStoryCompositeStatus(rest, matchStatus);
+            const statusMatch = matchStoryRichStatus(rest, index);
+            const compositeMatch = statusMatch ? null : matchStoryCompositeStatus(rest, index);
             if (compositeMatch) {
                 appendStoryCompositeToken(container, compositeMatch);
                 cursor += compositeMatch.raw.length;
@@ -8251,22 +8244,23 @@
     function appendStoryRichText(container, value) {
         if (!container) return;
         const text = String(value || '');
-        const matchStatus = createStoryRichStatusMatcher();
+        if (!text) return;
+        const index = getStoryRichTextIndex();
         const pattern = /\[\[(card|status|trait|tag|relic|talent|enchantment_book|book|event|blessing|enemy|resource):([a-z0-9_.:-]+)\]\]/gi;
         let cursor = 0;
         let match = null;
         while ((match = pattern.exec(text))) {
-            if (match.index > cursor) appendStoryValueRichText(container, text.slice(cursor, match.index), matchStatus);
+            if (match.index > cursor) appendStoryValueRichText(container, text.slice(cursor, match.index), index);
             const kind = String(match[1]).toLowerCase();
             const id = match[2];
             const chip = kind === 'card'
                 ? createStoryInlineCardChip(id)
                 : createStoryInlineTermChip(kind, id);
             if (chip) container.append(chip);
-            else appendStoryValueRichText(container, match[1], matchStatus);
+            else appendStoryValueRichText(container, match[1], index);
             cursor = pattern.lastIndex;
         }
-        if (cursor < text.length) appendStoryValueRichText(container, text.slice(cursor), matchStatus);
+        if (cursor < text.length) appendStoryValueRichText(container, text.slice(cursor), index);
     }
 
     const pendingStoryCardEffectFits = new Set();
