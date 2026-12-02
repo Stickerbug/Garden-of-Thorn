@@ -398,9 +398,11 @@ def _store_community_mod_blobs(conn, summary):
     if (summary or {}).get('mod_source') != 'community':
         return []
     hashes = []
-    snapshots = summary.get('community_mod_snapshots')
-    if isinstance(snapshots, list) and snapshots:
-        for item in snapshots:
+    for field, captured in (('community_mod_snapshots', True), ('community_mods', False)):
+        entries = summary.get(field)
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
             if not isinstance(item, dict):
                 continue
             digest = _insert_community_mod_blob(
@@ -410,29 +412,13 @@ def _store_community_mod_blobs(conn, summary):
                 name=item.get('name') or '',
                 author=item.get('author') or '',
                 version=item.get('version') or '',
-                json_data=item.get('json') if item.get('json') is not None else None,
-                error=item.get('snapshot_error') or '',
+                json_data=item.get('json') if captured else None,
+                error=(item.get('snapshot_error') or '') if captured else '',
             )
             if digest:
                 hashes.append(digest)
         if hashes:
             return hashes
-    entries = summary.get('community_mods') if isinstance(summary.get('community_mods'), list) else []
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        digest = _insert_community_mod_blob(
-            conn,
-            digest=entry.get('sha256'),
-            public_url=entry.get('public_url') or '',
-            name=entry.get('name') or '',
-            author=entry.get('author') or '',
-            version=entry.get('version') or '',
-        )
-        if digest:
-            hashes.append(digest)
-    if hashes:
-        return hashes
     digest = str(summary.get('mod_hash') or '').strip()
     if not digest:
         return []

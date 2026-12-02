@@ -1119,6 +1119,8 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                  '6cadcb70ab0abe0c05805f3e067c80cc4e8c2c43b63922729cd9b5cfb9d6cfd5'),
                 (b'def format_replay_id(', b'def _card_defs_snapshot(',
                  'd2c5646cb0d6fd647fef9df02ab538745ec47f0f35c7439695453c94dc74a6a9'),
+                (b'def _store_community_mod_blobs(', b'def save_replay_snapshot(',
+                 '8fac69e0b9f621d9077b16ee7ddab6d5189009076bb7d206cc3e8d60632ad73b'),
                 (b'def save_replay_snapshot(', b'def _db_file_size(path):',
                  'cae9e34fd6b3e066999a13c4cbc91ce7ae30c34576bfd77be49c620596e7cc8d'),
                 (b'_CARD_PLAY_COUNTER_MISSING = object()\n', b'def _project_card_play_counter_frame(',
