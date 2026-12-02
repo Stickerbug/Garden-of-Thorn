@@ -5375,39 +5375,51 @@ function formatLocalizedBattlePostUseLog(entry) {
     return `${parts.before}${count > 1 ? ` ×${count}` : ''}`;
 }
 
-function localizedCardNameFromAny(name) {
-    for (const cd of Object.values(CARD_DEFS)) {
-        if (!cd) continue;
-        const names = [cd.name_cn, cd.name_en, ...Object.values(cd.name_i18n || {})].filter(Boolean);
-        if (names.includes(name)) return getCardName(cd);
+// Card definitions are replaced as a catalogue when the server or mods refresh.
+const cardCatalogueLookups = new WeakMap();
+
+function getCardCatalogueLookup(defs) {
+    const cached = cardCatalogueLookups.get(defs);
+    if (cached) return cached;
+
+    const resources = new Map();
+    const aliases = new Map();
+    const exactNames = new Map();
+    const chineseDefs = [];
+    for (const [defId, cardDef] of Object.entries(defs)) {
+        if (!cardDef) continue;
+        for (const id of [cardDef.resource_id, cardDef.v2_resource?.id]) {
+            if (typeof id === 'string' && !resources.has(id)) resources.set(id, defId);
+        }
+        const names = [cardDef.name_cn, cardDef.name_en, ...Object.values(cardDef.name_i18n || {})];
+        for (const name of names) {
+            if (name && !exactNames.has(name)) exactNames.set(name, cardDef);
+        }
+        for (const value of [defId, cardDef.id, cardDef.def_id, ...names]) {
+            if (!value) continue;
+            const name = String(value).trim().toLowerCase();
+            if (!aliases.has(name)) aliases.set(name, defId);
+        }
+        if (cardDef.name_cn) chineseDefs.push(cardDef);
     }
-    return name;
+    chineseDefs.sort((a, b) => String(b.name_cn).length - String(a.name_cn).length);
+    const lookup = { resources, aliases, exactNames, chineseDefs };
+    cardCatalogueLookups.set(defs, lookup);
+    return lookup;
+}
+
+function localizedCardNameFromAny(name) {
+    const cardDef = getCardCatalogueLookup(CARD_DEFS).exactNames.get(name);
+    return cardDef ? getCardName(cardDef) : name;
 }
 
 function findCardDefIdByAnyName(name, defs = CARD_DEFS) {
     const needle = String(name || '').trim();
     if (!needle) return null;
     if (defs[needle]) return needle;
-    const entries = Object.entries(defs);
-    if (needle.includes(':')) {
-        const entry = entries.find(([, cd]) => cd?.resource_id === needle || cd?.v2_resource?.id === needle);
-        if (entry) return entry[0];
-    }
-    const normalizedNeedle = needle.toLowerCase();
-    for (const [defId, cd] of entries) {
-        if (!cd) continue;
-        const names = [
-            defId,
-            cd.id,
-            cd.def_id,
-            cd.name_cn,
-            cd.name_en,
-            ...Object.values(cd.name_i18n || {}),
-        ].filter(Boolean).map(value => String(value).trim());
-        if (names.includes(needle)) return defId;
-        if (names.some(value => value.toLowerCase() === normalizedNeedle)) return defId;
-    }
-    return null;
+    const { resources, aliases } = getCardCatalogueLookup(defs);
+    const resource = needle.includes(':') ? resources.get(needle) : undefined;
+    return resource ?? aliases.get(needle.toLowerCase()) ?? null;
 }
 
 function localizedCardTypeFromCn(typeName) {
@@ -5429,11 +5441,11 @@ function localizeKnownLogText(line) {
     if (noHealMatch && currentLang !== 'zh') {
         return fmtLog('no_heal', { p: localizeCanonicalPlayerName(noHealMatch[1]) }) || out;
     }
-    const cardNames = Object.values(CARD_DEFS)
-        .filter(cd => cd && cd.name_cn)
-        .sort((a, b) => String(b.name_cn).length - String(a.name_cn).length);
-    for (const cd of cardNames) {
-        out = replaceBattleLogTextOutsidePlayerNames(out, cd.name_cn, getCardName(cd));
+    for (const cardDef of getCardCatalogueLookup(CARD_DEFS).chineseDefs) {
+        const name = String(cardDef.name_cn);
+        if (out.includes(name)) {
+            out = replaceBattleLogTextOutsidePlayerNames(out, name, getCardName(cardDef));
+        }
     }
     const termLib = getTermIntroLibrary();
     const statusTerms = [
