@@ -3446,8 +3446,14 @@ def load_persisted_lobby_chat_cache():
 
 
 def emit_lobby_chat_history_payloads(payloads):
-    for sid, payload in payloads or []:
-        socketio.emit('lobby_chat_history', payload, room=sid)
+    updates = {}
+    for sid, payload in payloads or ():
+        key = id(payload)
+        update = updates.get(key)
+        if update is None:
+            snapshot = BroadcastSnapshot(payload, event='lobby_chat_history')
+            update = updates[key] = BroadcastUpdate(payload, snapshot)
+        socketio.emit('lobby_chat_history', update, room=sid)
 
 
 def console_chat_payload(text):

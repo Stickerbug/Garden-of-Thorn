@@ -136,7 +136,7 @@ def update_room_chat_message_id_locked(room, local_chat_id, message_id):
     return False
 
 
-def _copy_room_chat_entry(entry: _ChatItem) -> _ChatItem:
+def _copy_chat_entry(entry: _ChatItem) -> _ChatItem:
     if type(entry) is dict:
         copied = _native_copy_room_chat_entry(entry)
         if copied is not None:
@@ -152,7 +152,7 @@ def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_
         pidx = room.player_index(sid) if sid is not None else -1
     except Exception:
         pidx = -1
-    copy_entry = _copy_room_chat_entry if _native_copy_room_chat_entry is not None else copy.deepcopy
+    copy_entry = _copy_chat_entry if _native_copy_room_chat_entry is not None else copy.deepcopy
     visible = []
     for entry in items:
         if not isinstance(entry, dict):
@@ -216,7 +216,8 @@ class ChatHistoryRuntime:
             items = list(self._lobby_chat_cache_locked(beta_mode))
         if limit and limit > 0:
             items = items[-limit:]
-        return [copy.deepcopy(item) for item in items]
+        copy_entry = _copy_chat_entry if _native_copy_room_chat_entry is not None else copy.deepcopy
+        return [copy_entry(item) for item in items]
 
     def _lobby_chat_history_payload_locked(self, limit=LOBBY_CHAT_VISIBLE_LIMIT, beta_mode=False):
         cache = self._lobby_chat_cache_locked(beta_mode)
@@ -350,26 +351,28 @@ class ChatHistoryRuntime:
         return False
 
     def lobby_chat_history_payloads_locked(self, limit=LOBBY_CHAT_VISIBLE_LIMIT, beta_mode=None):
+        """Capture one detached history for each scope used by this broadcast."""
         histories = {}
         payloads = []
+        requested_scope = None if beta_mode is None else bool(beta_mode)
+
+        def history_for_scope(player_beta):
+            if player_beta not in histories:
+                histories[player_beta] = self._lobby_chat_history_payload_locked(limit, player_beta)
+            return histories[player_beta]
+
         for sid, player in self._ports.players().items():
             # 休闲花园（status='minigame'）用的是**同一条大厅聊天**：收消息靠历史推送，
             # 所以这里也要把它算进接收名单，否则小游戏里的人只发不接。
             if player.get('status') not in ('lobby', 'minigame'):
                 continue
             player_beta = bool(player.get('beta_mode', False))
-            if beta_mode is not None and player_beta != bool(beta_mode):
+            if requested_scope is not None and player_beta != requested_scope:
                 continue
-            key = _lobby_chat_scope_key(player_beta)
-            if key not in histories:
-                histories[key] = self._lobby_chat_history_payload_locked(limit, player_beta)
-            payloads.append((sid, copy.deepcopy(histories[key])))
-        story_scopes = (bool(beta_mode),) if beta_mode is not None else (False, True)
+            payloads.append((sid, history_for_scope(player_beta)))
+        story_scopes = (False, True) if requested_scope is None else (requested_scope,)
         for story_beta in story_scopes:
-            key = _lobby_chat_scope_key(story_beta)
-            if key not in histories:
-                histories[key] = self._lobby_chat_history_payload_locked(limit, story_beta)
-            payloads.append((_story_lobby_chat_room(story_beta), copy.deepcopy(histories[key])))
+            payloads.append((_story_lobby_chat_room(story_beta), history_for_scope(story_beta)))
         return payloads
 
     def append_admin_game_chat_locked(self, payload, now=None, scope='global', room_id=None):

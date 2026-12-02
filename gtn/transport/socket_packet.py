@@ -18,7 +18,7 @@ if os.getenv('GTN_RUST_RULES') == '1':
 class BroadcastSnapshot:
     """Detached fields shared by authorized recipients of one event."""
 
-    __slots__ = ('event', 'fields', 'binary', 'fragments')
+    __slots__ = ('event', 'fields', 'binary', 'fragments', 'encoded')
     can_detach = _native_packet_copy is not None
 
     def __init__(self, fields: dict[str, object], *, event: str):
@@ -26,6 +26,7 @@ class BroadcastSnapshot:
         self.fields = fields
         self.binary: dict[str, bool] = {}
         self.fragments: dict[str, str] = {}
+        self.encoded: str | None = None
 
     @classmethod
     def detach(cls, fields: dict[str, object], *, event: str) -> 'BroadcastSnapshot | None':
@@ -67,6 +68,14 @@ class SocketPacket(Packet):
             return super().encode()
         update = data[1]
         snapshot = update.snapshot
+        if len(update) == len(snapshot.fields) and all(
+            key == shared_key and value is shared_value
+            for (key, value), (shared_key, shared_value) in zip(update.items(), snapshot.fields.items())
+        ):
+            if snapshot.encoded is None:
+                snapshot.encoded = super().encode()
+            return snapshot.encoded
+
         packet = [f'{EVENT}[{socket_json.dumps(snapshot.event)},{{']
         pending: dict[str, object] = {}
         for key, value in update.items():

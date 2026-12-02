@@ -81,15 +81,34 @@ class SharedStoryChatTests(unittest.TestCase):
             ['multiplayer', 'story'],
         )
 
-    def test_lobby_chat_broadcast_always_includes_story_room(self):
+    def test_lobby_chat_broadcast_shares_detached_history_with_story_and_leisure(self):
         with gtn._lock:
-            payloads = gtn.lobby_chat_history_payloads_locked(
-                gtn.LOBBY_CHAT_VISIBLE_LIMIT,
-                beta_mode=False,
-            )
+            gtn.players.update({
+                'lobby': {'status': 'lobby'},
+                'leisure': {'status': 'minigame'},
+                'beta': {'status': 'lobby', 'beta_mode': True},
+                'active-game': {'status': 'in_game'},
+            })
+            gtn.append_lobby_chat_locked({'text': 'release'}, now=100, beta_mode=False)
+            gtn.append_lobby_chat_locked({'text': 'beta'}, now=100, beta_mode=True)
+            release_cache = gtn._lobby_chat_cache_locked(False)
+            release_cache[-1]['message_ids'] = [10]
+            payloads = dict(gtn.lobby_chat_history_payloads_locked())
+            release_cache[-1]['text'] = 'later message edit'
+            release_cache[-1]['message_ids'].append(11)
 
-        recipients = [recipient for recipient, _payload in payloads]
-        self.assertIn(gtn._story_lobby_chat_room(False), recipients)
+        self.assertEqual(list(payloads), [
+            'lobby', 'leisure', 'beta',
+            gtn._story_lobby_chat_room(False), gtn._story_lobby_chat_room(True),
+        ])
+        release = payloads['lobby']
+        beta = payloads['beta']
+        self.assertIs(release, payloads['leisure'])
+        self.assertIs(release, payloads[gtn._story_lobby_chat_room(False)])
+        self.assertIs(beta, payloads[gtn._story_lobby_chat_room(True)])
+        self.assertEqual(release['items'][-1]['text'], 'release')
+        self.assertEqual(release['items'][-1]['message_ids'], [10])
+        self.assertEqual(beta['items'][-1]['text'], 'beta')
 
     def test_mention_directory_includes_lobby_spectators_and_story_players(self):
         with gtn._lock:

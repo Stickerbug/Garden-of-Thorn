@@ -56,6 +56,23 @@ def test_lobby_packet_reuses_scope_fields_in_original_recipient_order():
     assert set(scope.fragments) == {'players', 'chat_history'}
 
 
+def test_lobby_chat_reuses_full_packet_only_for_complete_ordered_snapshot():
+    items = [{'text': '玫瑰"\n'}]
+    fields = {'items': items, 'beta_mode': False}
+    scope = BroadcastSnapshot(fields, event='lobby_chat_history')
+
+    def encode(update):
+        batched = ['lobby_chat_history', BroadcastUpdate(update, scope)]
+        wire = SocketPacket(EVENT, batched, namespace='/').encode()
+        assert wire == Packet(EVENT, ['lobby_chat_history', update], namespace='/').encode()
+        return wire
+
+    encoded = encode(fields)
+    assert encode(dict(fields)) is encoded
+    assert encode({'beta_mode': False, 'items': items}) != encoded
+    assert encode({'items': [{'text': 'other scope'}], 'beta_mode': False}) != encoded
+
+
 @pytest.mark.parametrize('message', ['text', b'attachment'])
 def test_lobby_packet_keeps_namespace_ack_and_binary_fallbacks(message):
     shared = {'chat_history': {'items': [message]}}
