@@ -33680,6 +33680,7 @@ function renderPlayerHand(playerData) {
     const myTurn = isMyTurn();
     const sameOwner = playerData === gameState?.you;
     const preparedHand = hand.map(cardDict => normalizeBattleCard(cardDict, playerData));
+    const cardElements = new Map();
     preparedHand.forEach(battleCard => {
         const { raw: cardDict, cardDef } = battleCard;
         const canPlay = myTurn && !isActionBusy({ includeAnimation: false })
@@ -33704,8 +33705,10 @@ function renderPlayerHand(playerData) {
             card.append(orderBadge);
         }
         container.appendChild(card);
+        const id = card.dataset.instanceId;
+        if (id != null && !cardElements.has(id)) cardElements.set(id, card);
     });
-    animateHandLayoutChanges(container, oldRects, hand);
+    animateHandLayoutChanges(container, oldRects, hand, cardElements);
     hasPlayerHandSnapshot = true;
     return preparedHand;
 }
@@ -37229,7 +37232,9 @@ function scheduleCardAnimationUnlock() {
 }
 
 function lockCardAnimation(duration = 320) {
-    cardAnimationLockUntil = Math.max(cardAnimationLockUntil, Date.now() + duration);
+    const until = Date.now() + duration;
+    if (cardAnimationUnlockTimer && until <= cardAnimationLockUntil) return;
+    cardAnimationLockUntil = Math.max(cardAnimationLockUntil, until);
     document.body.classList.add('card-animation-lock');
     scheduleCardAnimationUnlock();
 }
@@ -37457,15 +37462,36 @@ function queueVisibleHandExileAnimations(previous, next) {
     });
 }
 
-function getDrawSourcePoint(finalRect) {
+function getDrawSourcePoint(finalRect, handRect) {
     if (!finalRect) return { x: -80, y: window.innerHeight * 0.82 };
-    const hand = $('you-hand');
-    const rect = hand ? hand.getBoundingClientRect() : null;
+    const rect = handRect ?? $('you-hand')?.getBoundingClientRect();
     const offset = Math.max(48, finalRect.width * 0.9);
     return {
         x: (rect ? rect.right : window.innerWidth) + offset,
         y: finalRect.top + finalRect.height / 2,
     };
+}
+
+let handMotionStartFrame = 0;
+let pendingHandMotionStarts = [];
+
+function startHandMotionAfterPaint(card, transition, fade = false) {
+    pendingHandMotionStarts.push({ card, transition, fade });
+    if (handMotionStartFrame) return;
+    handMotionStartFrame = requestAnimationFrame(() => {
+        handMotionStartFrame = 0;
+        const starts = pendingHandMotionStarts;
+        pendingHandMotionStarts = [];
+        // Give the starting transforms a paint before applying the transitions.
+        requestAnimationFrame(() => {
+            for (const { card, transition, fade } of starts) {
+                if (!card.isConnected || !card.classList.contains('hand-card-animating')) continue;
+                card.style.transition = transition;
+                if (fade) card.style.opacity = '';
+                card.style.transform = '';
+            }
+        });
+    });
 }
 
 function animateDrawnCard(cardEl, index = 0, finalRect, source) {
@@ -37483,13 +37509,8 @@ function animateDrawnCard(cardEl, index = 0, finalRect, source) {
     cardEl.style.opacity = '0';
     cardEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.78)`;
     lockCardAnimation(delay + duration + 90);
-    requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-            cardEl.style.transition = `transform ${duration}ms cubic-bezier(.2,.8,.2,1) ${delay}ms, opacity ${Math.max(160, duration - 50)}ms ease ${delay}ms`;
-            cardEl.style.opacity = '';
-            cardEl.style.transform = '';
-        });
-    });
+    const transition = `transform ${duration}ms cubic-bezier(.2,.8,.2,1) ${delay}ms, opacity ${Math.max(160, duration - 50)}ms ease ${delay}ms`;
+    startHandMotionAfterPaint(cardEl, transition, true);
     setTimeout(() => {
         cardEl.classList.remove('hand-card-animating');
         cardEl.style.transition = '';
@@ -37512,12 +37533,7 @@ function animateShiftedCard(cardEl, oldRect, delayed, newRect) {
     cardEl.style.transition = 'none';
     cardEl.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
     lockCardAnimation(delay + duration + 80);
-    requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-            cardEl.style.transition = `transform ${duration}ms cubic-bezier(.22,.82,.28,1) ${delay}ms`;
-            cardEl.style.transform = '';
-        });
-    });
+    startHandMotionAfterPaint(cardEl, `transform ${duration}ms cubic-bezier(.22,.82,.28,1) ${delay}ms`);
     setTimeout(() => {
         cardEl.classList.remove('hand-card-animating');
         cardEl.style.transition = '';
@@ -37527,7 +37543,7 @@ function animateShiftedCard(cardEl, oldRect, delayed, newRect) {
     return delay + duration;
 }
 
-function animateHandLayoutChanges(container, oldRects, hand) {
+function animateHandLayoutChanges(container, oldRects, hand, cardElements) {
     if (!hasPlayerHandSnapshot || isSpectating || !container || !oldRects || oldRects.size === 0) return;
     const nextOrder = hand.map(card => String(card.instance_id));
     const nextIds = new Set(nextOrder);
@@ -37543,6 +37559,7 @@ function animateHandLayoutChanges(container, oldRects, hand) {
             || window.CSS?.supports?.('overflow-x', 'clip'))
         ? [] : null;
     let drawIndex = 0;
+    let handRect;
     const animate = (cardEl, oldRect, rect, source) => {
         if (oldRect) {
             animateShiftedCard(cardEl, oldRect, removed, rect);
@@ -37553,7 +37570,7 @@ function animateHandLayoutChanges(container, oldRects, hand) {
     };
     hand.forEach(cardDict => {
         const id = String(cardDict.instance_id);
-        const cardEl = container.querySelector(`.card[data-instance-id="${id}"]`);
+        const cardEl = cardElements.get(id);
         if (!cardEl) return;
         const oldRect = oldRects.get(id);
         if (!batch) {
@@ -37561,7 +37578,8 @@ function animateHandLayoutChanges(container, oldRects, hand) {
             return;
         }
         const rect = cardEl.getBoundingClientRect();
-        batch.push([cardEl, oldRect, rect, oldRect ? undefined : getDrawSourcePoint(rect)]);
+        if (!oldRect && !handRect) handRect = container.getBoundingClientRect();
+        batch.push([cardEl, oldRect, rect, oldRect ? undefined : getDrawSourcePoint(rect, handRect)]);
     });
     batch?.forEach(args => animate(...args));
 }
