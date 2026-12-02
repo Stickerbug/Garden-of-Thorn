@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import random
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
-from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_extra_hits, clamp_card_power
 from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 from gtn.rules.game_engine_state import reset_card_after_play, reset_card_for_discard
@@ -708,6 +708,51 @@ def _move_card_give_payload(
         self._step_zone_position_or_none(forwarded, op='move_card')
         position = 'top'
     self._give_cards_to_zone(player_id, card, forwarded, log, context, zone, position, op='move_card')
+
+
+def _copy_copies_to_deck_top_payload(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict[str, Any],
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    """Create deck-top copies with their setup bonuses and uniqueness rules."""
+    target_id = self._resolve_target(player_id, params.get('target', 'self'))
+    def_id = str(params.get('def_id') or (getattr(card, 'def_id', '') if card else ''))
+    if not self._card_allowed(def_id):
+        return
+    count = min(20, max(0, self._eval_int(player_id, params.get('count', 1), card, 1)))
+    flags = normalize_card_flags(params.get('flags', []))
+    swift = self._eval_int(player_id, params.get('swift_value', 0), card, 0)
+    magic_swift = self._eval_int(player_id, params.get('magic_swift_value', 0), card, 0)
+    power = clamp_card_power(self._eval_int(player_id, params.get('power_value', 0), card, 0))
+    extra_hits = clamp_card_extra_hits(self._eval_int(player_id, params.get('extra_hits', 0), card, 0))
+    ps = self.players[target_id]
+    for _ in range(count):
+        new_card = CardInstance(def_id)
+        new_card.instance_flags.update(flags)
+        if swift > 0:
+            new_card.swift_value = swift
+            new_card.instance_flags.add('swift')
+        if magic_swift > 0:
+            new_card.magic_swift_value = magic_swift
+            new_card.instance_flags.add('magic_swift')
+        if power > 0:
+            new_card.power_value = power
+            new_card.instance_flags.add('power')
+        if extra_hits > 0:
+            new_card.extra_hits = extra_hits
+            new_card.setup_modifiers.add('explicit_extra_hits')
+        self._apply_setup_modifiers_to_card(target_id, new_card)
+        penalty_applied = self._apply_forced_unique_copy_penalty(
+            target_id,
+            new_card,
+            source_owned=(card is not None and getattr(card, 'def_id', None) == def_id),
+        )
+        if penalty_applied:
+            # 2026-10-19 新规则：副本已放逐并给虚空，不再进牌组。
+            continue
+        ps.deck.insert(0, new_card)
+    if log:
+        self.log_msg(log)
 
 
 def _give_cards_to_zone(

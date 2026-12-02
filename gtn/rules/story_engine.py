@@ -2675,6 +2675,8 @@ def _enemy_physical_damage(
     values=None,
     attack_multiplier=1,
     seed=None,
+    *,
+    precise=None,
 ):
     combat = state['combat']
     values = values or {}
@@ -2686,8 +2688,8 @@ def _enemy_physical_damage(
     first_hit_amount, base_hit_amount = _physical_hit_amounts(
         state, enemy, base_amount, values, hit_count, attack_multiplier,
     )
-    tags = _card_tags(values)
-    precise = 'precise' in tags
+    if precise is None:
+        precise = _has_card_value_tag(values, 'precise')
     total = 0
     resolved_hit = False
     for hit_index in range(1, hit_count + 1):
@@ -3878,6 +3880,28 @@ def _apply_elemental_repeat_choice(state, choice, seed, events, context, card):
         _fail('INVALID_ELEMENTAL_REPEAT', '元素之力的额外触发选择无效')
 
 
+def _resolve_card_attack(state, targets, effect, values, context, seed, events, *, segment=None):
+    source = _localized(values.get('name'))
+    precise = _has_card_value_tag(values, 'precise')
+    for target in targets:
+        hit = segment if segment is not None else _player_attack_effect_segment(state, effect, target, context)
+        if hit is None:
+            continue
+        amount, hits = hit
+        _enemy_physical_damage(
+            state, target, amount, hits, events, source, values=effect,
+            attack_multiplier=context.get('attack_multiplier', 1), seed=seed, precise=precise,
+        )
+
+
+def _maple_targets(state, combat, count, seed):
+    for _ in range(count):
+        living = _living_enemies(combat)
+        if not living:
+            return
+        yield _rng(state, seed, 'maple_random_target').choice(living)
+
+
 def _resolve_effect(state, card, values, effect, targets, payload, seed, events, context):
     combat = state['combat']
     effect_type = str(effect.get('type') or '')
@@ -4149,24 +4173,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             _rotate_orbit(state, extra, seed, events, depth=int(context.get('orbit_depth') or 0))
         return
     if effect_type in STORY_PLAYER_ATTACK_EFFECT_TYPES:
-        for target in targets:
-            segment = _player_attack_effect_segment(state, effect, target, context)
-            if segment is None:
-                continue
-            hit_amount, hits = segment
-            attack_values = copy.deepcopy(effect)
-            attack_values['tags'] = tuple(_card_tags(values))
-            _enemy_physical_damage(
-                state,
-                target,
-                hit_amount,
-                hits,
-                events,
-                _localized(values.get('name')),
-                values=attack_values,
-                attack_multiplier=context.get('attack_multiplier', 1),
-                seed=seed,
-            )
+        _resolve_card_attack(state, targets, effect, values, context, seed, events)
     elif effect_type == 'status':
         hits = max(1, int(effect.get('hits') or 1))
         for target in targets:
@@ -4466,24 +4473,10 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             int(combat.get('active_discards_this_turn') or 0)
             / max(1, int(effect.get('divisor') or 1))
         )
-        attack_values = copy.deepcopy(effect)
-        attack_values['tags'] = tuple(_card_tags(values))
-        for _ in range(hits):
-            living = _living_enemies(combat)
-            if not living:
-                break
-            target = _rng(state, seed, 'maple_random_target').choice(living)
-            _enemy_physical_damage(
-                state,
-                target,
-                int(amount),
-                1,
-                events,
-                _localized(values.get('name')),
-                values=attack_values,
-                attack_multiplier=context.get('attack_multiplier', 1),
-                seed=seed,
-            )
+        _resolve_card_attack(
+            state, _maple_targets(state, combat, hits, seed), effect, values,
+            context, seed, events, segment=(int(amount), 1),
+        )
     elif effect_type == 'choose_random_generated':
         character_id = str(state.get('player', {}).get('character_id') or 'common_flower')
         pool = list(story_shop_card_ids(character_id))
@@ -4732,36 +4725,14 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             events,
             source=card.get('def_id') or 'card',
         )
-        attack_values = copy.deepcopy(effect)
-        attack_values['tags'] = tuple(_card_tags(values))
-        for target in targets:
-            _enemy_physical_damage(
-                state,
-                target,
-                int(amount),
-                1 + extra,
-                events,
-                _localized(values.get('name')),
-                values=attack_values,
-                attack_multiplier=context.get('attack_multiplier', 1),
-                seed=seed,
-            )
+        _resolve_card_attack(
+            state, targets, effect, values, context, seed, events, segment=(int(amount), 1 + extra),
+        )
     elif effect_type == 'magic_spent_damage':
-        attack_values = copy.deepcopy(effect)
-        attack_values['tags'] = tuple(_card_tags(values))
         total_amount = int(amount) + max(0, int(combat.get('magic_spent_this_combat') or 0))
-        for target in targets:
-            _enemy_physical_damage(
-                state,
-                target,
-                total_amount,
-                1,
-                events,
-                _localized(values.get('name')),
-                values=attack_values,
-                attack_multiplier=context.get('attack_multiplier', 1),
-                seed=seed,
-            )
+        _resolve_card_attack(
+            state, targets, effect, values, context, seed, events, segment=(total_amount, 1),
+        )
     elif effect_type == 'create_draw_top_copies':
         created = []
         for _ in range(max(0, int(amount))):
@@ -4856,20 +4827,9 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         combat['untargetable'] = before + max(0, int(amount))
         events.append({'type': 'status', 'target_id': 'player', 'status': 'untargetable', 'amount': int(amount)})
     elif effect_type == 'consume_magic_draw':
-        attack_values = copy.deepcopy(effect)
-        attack_values['tags'] = tuple(_card_tags(values))
-        for target in targets:
-            _enemy_physical_damage(
-                state,
-                target,
-                int(amount),
-                1,
-                events,
-                _localized(values.get('name')),
-                values=attack_values,
-                attack_multiplier=context.get('attack_multiplier', 1),
-                seed=seed,
-            )
+        _resolve_card_attack(
+            state, targets, effect, values, context, seed, events, segment=(int(amount), 1),
+        )
         spent = _spend_magic(
             state,
             min(

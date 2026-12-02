@@ -139,6 +139,50 @@ def _card_attack_power(card: CardInstance | None) -> int:
         return 0
 
 
+def _outgoing_equipment_bonus(
+    engine: GameEngine, source_id: int | None, include_dizzy: bool, include_cutter: bool,
+) -> tuple[int, int]:
+    try:
+        source_id = int(source_id)
+    except Exception:
+        return 0, 0
+    if not 0 <= source_id < len(engine.players):
+        return 0, 0
+    dizzy_count, cutter_bonus = 0, 0
+    for player in engine.players:
+        for equipment in getattr(player, 'equipment', []):
+            if not engine._non_stack_equipment_is_active(equipment):
+                continue
+            def_id = str(getattr(equipment, 'def_id', '') or '').lower()
+            target_id = int(getattr(equipment, 'effect_target', getattr(equipment, 'owner', source_id)))
+            if target_id != source_id:
+                continue
+            if include_dizzy and (def_id == 'dizzy' or def_id.endswith(':dizzy')):
+                dizzy_count += 1
+            elif include_cutter and (def_id == 'cutter' or def_id.endswith(':cutter')):
+                cutter_bonus += 2
+    return dizzy_count, cutter_bonus
+
+
+def apply_damage_dealt_equipment_multiplier(
+    engine: GameEngine, amount: int, source_id: int | None,
+    include_flat_bonus: bool = True, include_dizzy_multiplier: bool = True,
+) -> int:
+    if not include_dizzy_multiplier:
+        amount = max(0, int(amount or 0))
+        if include_flat_bonus:
+            _, cutter_bonus = _outgoing_equipment_bonus(engine, source_id, False, True)
+            amount += cutter_bonus
+        return amount
+    dizzy_count, cutter_bonus = _outgoing_equipment_bonus(
+        engine, source_id, True, include_flat_bonus,
+    )
+    amount = max(0, int(amount or 0))
+    if dizzy_count:
+        amount = int(math.ceil(float(amount) * (1.0 + 0.5 * dizzy_count)))
+    return amount + cutter_bonus
+
+
 def scale_outgoing_attack_hit_after_power(
     engine: GameEngine, dmg: int, attacker_id: int
 ) -> int:

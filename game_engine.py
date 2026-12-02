@@ -77,7 +77,9 @@ from gtn.rules.damage_types import (
     is_status_damage_tag, status_damage_tag,
 )
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
-from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
+from gtn.rules.attack_damage import (
+    apply_damage_dealt_equipment_multiplier, deal_attack_damage, resume_deferred_attack_hits,
+)
 from gtn.rules.card_play import (
     can_play_card as check_card_play_allowed,
     card_local_id_values, cards_played_this_turn_count, choice_is_cancelled, choice_request_satisfied,
@@ -4016,56 +4018,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.log_msg(f"腐化效果：伤害x{self._format_damage_multiplier(multiplier)}")
         return result
 
-    def _damage_dealt_equipment_multiplier(self, source_id: Optional[int]) -> float:
-        try:
-            source_id = int(source_id)
-        except Exception:
-            return 1.0
-        if not (0 <= source_id < len(self.players)):
-            return 1.0
-        count = 0
-        for owner_state in self.players:
-            for eq in getattr(owner_state, 'equipment', []):
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                eq_id = str(getattr(eq, 'def_id', '') or '').lower()
-                effect_target = int(getattr(eq, 'effect_target', getattr(eq, 'owner', source_id)))
-                if effect_target != source_id:
-                    continue
-                if eq_id == 'dizzy' or eq_id.endswith(':dizzy'):
-                    count += 1
-        return (1.0 + 0.5 * count) if count > 0 else 1.0
-
-    def _damage_dealt_equipment_flat_bonus(self, source_id: Optional[int]) -> int:
-        try:
-            source_id = int(source_id)
-        except Exception:
-            return 0
-        if not (0 <= source_id < len(self.players)):
-            return 0
-        bonus = 0
-        for owner_state in self.players:
-            for eq in getattr(owner_state, 'equipment', []):
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                eq_id = str(getattr(eq, 'def_id', '') or '').lower()
-                effect_target = int(getattr(eq, 'effect_target', getattr(eq, 'owner', source_id)))
-                if effect_target != source_id:
-                    continue
-                if eq_id == 'cutter' or eq_id.endswith(':cutter'):
-                    bonus += 2
-        return bonus
-
-    def _apply_damage_dealt_equipment_multiplier(self, amount: int, source_id: Optional[int],
-                                                   include_flat_bonus: bool = True,
-                                                   include_dizzy_multiplier: bool = True) -> int:
-        multiplier = self._damage_dealt_equipment_multiplier(source_id) if include_dizzy_multiplier else 1.0
-        amount = max(0, int(amount or 0))
-        if multiplier > 1:
-            amount = max(0, int(math.ceil(float(amount or 0) * multiplier)))
-        if include_flat_bonus:
-            amount += self._damage_dealt_equipment_flat_bonus(source_id)
-        return amount
+    _apply_damage_dealt_equipment_multiplier = apply_damage_dealt_equipment_multiplier
 
     def _apply_attack_damage_halving(self, target_id: int, amount: int, precision_dodged: bool = False) -> int:
         """Apply one precision-dodge/counter halving after outgoing damage modifiers."""
@@ -11056,46 +11009,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ))
 
     def _atomic_create_copies_to_deck_top(self, player_id, card, params, log, choice, context):
-        target_id = self._resolve_target(player_id, params.get('target', 'self'))
-        def_id = str(params.get('def_id') or (getattr(card, 'def_id', '') if card else ''))
-        if not self._card_allowed(def_id):
-            return
-        count = min(20, max(0, self._eval_int(player_id, params.get('count', 1), card, 1)))
-        flags = normalize_card_flags(params.get('flags', []))
-        swift = self._eval_int(player_id, params.get('swift_value', 0), card, 0)
-        magic_swift = self._eval_int(player_id, params.get('magic_swift_value', 0), card, 0)
-        power = clamp_card_power(self._eval_int(player_id, params.get('power_value', 0), card, 0))
-        extra_hits = clamp_card_extra_hits(self._eval_int(player_id, params.get('extra_hits', 0), card, 0))
-        ps = self.players[target_id]
-        made = []
-        for _ in range(max(0, count)):
-            new_card = CardInstance(def_id)
-            new_card.instance_flags.update(flags)
-            if swift > 0:
-                new_card.swift_value = swift
-                new_card.instance_flags.add('swift')
-            if magic_swift > 0:
-                new_card.magic_swift_value = magic_swift
-                new_card.instance_flags.add('magic_swift')
-            if power > 0:
-                new_card.power_value = power
-                new_card.instance_flags.add('power')
-            if extra_hits > 0:
-                new_card.extra_hits = extra_hits
-                new_card.setup_modifiers.add('explicit_extra_hits')
-            self._apply_setup_modifiers_to_card(target_id, new_card)
-            penalty_applied = self._apply_forced_unique_copy_penalty(
-                target_id,
-                new_card,
-                source_owned=(card is not None and getattr(card, 'def_id', None) == def_id),
-            )
-            if penalty_applied:
-                # 2026-10-19 新规则：副本已放逐并给虚空，不再进牌组。
-                continue
-            ps.deck.insert(0, new_card)
-            made.append(new_card)
-        if log:
-            self.log_msg(log)
+        return self._copy_copies_to_deck_top_payload(player_id, card, params, log, choice, context)
 
 
 
@@ -13235,50 +13149,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # Round 102 / 批次 CX-2：``_atomic_apply_turn_regen`` 已删除。整条「回合回复」现在是
     # **纯数据**：施加端=卡步骤（status_op + health_op/resource_op + log，见 Jungle 包两张
     # 大丽花），结算端=两个状态的 ``events.on_turn_start``。旧名进 REMOVED_ATOMIC_OPS。
-    def _copy_copies_to_deck_top_payload(self, player_id, card, params, log, choice, context):
-        # Round 33 / 批次 AB：``copy_card(to_zone:"deck_top", count:N)`` 的实现体
-        # （``def_id`` 造牌、``flags``/``swift_value``/``magic_swift_value`` 等
-        # 参数与旧 ``create_copies_to_deck_top`` 逐字一致）。
-        target_id = self._resolve_target(player_id, params.get('target', 'self'))
-        def_id = str(params.get('def_id') or (getattr(card, 'def_id', '') if card else ''))
-        if not self._card_allowed(def_id):
-            return
-        count = min(20, max(0, self._eval_int(player_id, params.get('count', 1), card, 1)))
-        flags = normalize_card_flags(params.get('flags', []))
-        swift = self._eval_int(player_id, params.get('swift_value', 0), card, 0)
-        magic_swift = self._eval_int(player_id, params.get('magic_swift_value', 0), card, 0)
-        power = clamp_card_power(self._eval_int(player_id, params.get('power_value', 0), card, 0))
-        extra_hits = clamp_card_extra_hits(self._eval_int(player_id, params.get('extra_hits', 0), card, 0))
-        ps = self.players[target_id]
-        made = []
-        for _ in range(max(0, count)):
-            new_card = CardInstance(def_id)
-            new_card.instance_flags.update(flags)
-            if swift > 0:
-                new_card.swift_value = swift
-                new_card.instance_flags.add('swift')
-            if magic_swift > 0:
-                new_card.magic_swift_value = magic_swift
-                new_card.instance_flags.add('magic_swift')
-            if power > 0:
-                new_card.power_value = power
-                new_card.instance_flags.add('power')
-            if extra_hits > 0:
-                new_card.extra_hits = extra_hits
-                new_card.setup_modifiers.add('explicit_extra_hits')
-            self._apply_setup_modifiers_to_card(target_id, new_card)
-            penalty_applied = self._apply_forced_unique_copy_penalty(
-                target_id,
-                new_card,
-                source_owned=(card is not None and getattr(card, 'def_id', None) == def_id),
-            )
-            if penalty_applied:
-                # 2026-10-19 新规则：副本已放逐并给虚空，不再进牌组。
-                continue
-            ps.deck.insert(0, new_card)
-            made.append(new_card)
-        if log:
-            self.log_msg(log)
+    _copy_copies_to_deck_top_payload = card_movement._copy_copies_to_deck_top_payload
 
     def _jungle_team_members(self, target_id: int) -> List[int]:
         teams = getattr(self, 'teams', None)
