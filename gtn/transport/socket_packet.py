@@ -47,7 +47,9 @@ def _pack_live_deck(deck: object) -> list[object] | None:
         # Replacing these keys keeps field order in the comparison and reconstruction.
         body['def_id'] = body['instance_id'] = None
         try:
-            key = _stock_socket_dumps(body, separators=(',', ':'))
+            key = _native_fragment_encode(body) if _native_fragment_encode is not None else None
+            if key is None:
+                key = _stock_socket_dumps(body, separators=(',', ':'))
         except (TypeError, ValueError, RecursionError):
             continue
         first = first_rows.setdefault(key, index)
