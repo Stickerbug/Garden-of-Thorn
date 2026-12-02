@@ -538,6 +538,11 @@ def init_db_schema(
         conn.execute('CREATE INDEX IF NOT EXISTS idx_currency_tx_user ON user_currency_transactions(user_id, id DESC)')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_currency_tx_created ON user_currency_transactions(created_at)')
         conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_currency_tx_achievement_awards "
+            "ON user_currency_transactions(user_id, source_id, free_delta, paid_delta) "
+            "WHERE currency = 'thorn_dew' AND source_type = 'achievement'"
+        )
+        conn.execute(
             '''
             CREATE TABLE IF NOT EXISTS user_daily_checkins (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

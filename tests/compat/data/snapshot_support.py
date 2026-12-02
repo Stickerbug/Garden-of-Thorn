@@ -167,7 +167,9 @@ def quote_sqlite(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def capture_database(conn: sqlite3.Connection) -> dict[str, Any]:
+def capture_database(
+    conn: sqlite3.Connection, *, compatible_index: tuple[str, str, str, str] | None = None,
+) -> dict[str, Any]:
     """Capture schema and full synthetic row multiset, without SQLite page layout."""
     modes = {
         key: conn.execute(f"PRAGMA {key}").fetchone()[0]
@@ -183,6 +185,11 @@ def capture_database(conn: sqlite3.Connection) -> dict[str, Any]:
     ddl = [list(row) for row in conn.execute(
         "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name",
     )]
+    if compatible_index is not None:
+        expected = list(compatible_index)
+        actual = [entry for entry in ddl if entry[1] == compatible_index[1]]
+        require_equal(actual, [expected], "additional performance index definition")
+        ddl.remove(expected)
     catalog = {"table": 0, "index": 0, "autoindex": 0, "trigger": 0, "view": 0}
     structure = {}
     populated = {}

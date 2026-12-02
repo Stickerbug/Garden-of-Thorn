@@ -30,6 +30,14 @@ from synthetic_fixture import App, COMMIT, PNG, STAMP, fixed_inputs, seed
 from synthetic_readers import capture_readers
 
 
+ACHIEVEMENT_AWARD_INDEX = (
+    "index", "idx_currency_tx_achievement_awards", "user_currency_transactions",
+    "CREATE INDEX idx_currency_tx_achievement_awards "
+    "ON user_currency_transactions(user_id, source_id, free_delta, paid_delta) "
+    "WHERE currency = 'thorn_dew' AND source_type = 'achievement'",
+)
+
+
 def copy_objects(source: Storage, target: Storage) -> None:
     for attr in ("attachments", "replays", "titles"):
         shutil.copytree(getattr(source, attr), getattr(target, attr))
@@ -55,7 +63,9 @@ def bank_set(app: App, uid: int, amount: int) -> None:
     require_equal(app.db.set_story_bank(uid, amount), amount, "story bank write")
 
 
-def exercise(app: App, scratch: Path, live: Storage) -> dict[str, Any]:
+def exercise(
+    app: App, scratch: Path, live: Storage, *, compatible_index: tuple[str, str, str, str] | None = None,
+) -> dict[str, Any]:
     snapshot, restored = (Storage(scratch / name) for name in ("snapshot", "restored"))
     app.init()
     db = app.db
@@ -70,13 +80,14 @@ def exercise(app: App, scratch: Path, live: Storage) -> dict[str, Any]:
         shutil.copyfile(live.database, main_only)
         require_equal(bank_from_file(main_only, fixture.alice), 23, "main-only copy misses committed WAL")
         with closing(db.get_db_connection()) as conn:
-            expected_db = capture_database(conn)
+            expected_db = capture_database(conn, compatible_index=compatible_index)
             max_match = conn.execute("SELECT MAX(id) FROM matches").fetchone()[0]
             require_equal(expected_db["sequence"]["matches"], fixture.deleted_match_seq, "deleted match high-water mark")
             if max_match >= fixture.deleted_match_seq:
                 raise AssertionError("fixture must leave an AUTOINCREMENT gap")
             expected_readers = capture_readers(app, live, fixture, bank=29)
-            require_equal(capture_database(conn), expected_db, "legacy reads do not mutate snapshot data")
+            require_equal(capture_database(conn, compatible_index=compatible_index), expected_db,
+                          "legacy reads do not mutate snapshot data")
             # No other writer runs while capturing this generation. SQLite backup
             # handles WAL; application objects are copied before writes resume.
             expected_objects = object_entries(live)
@@ -98,9 +109,11 @@ def exercise(app: App, scratch: Path, live: Storage) -> dict[str, Any]:
     # POINT-IN-TIME restore, not replay of post-snapshot writes onto the restore.
     db.DB_PATH = str(restored.database)
     with closing(db.get_db_connection()) as conn:
-        require_equal(capture_database(conn), expected_db, "restored schema, row hashes and sequences")
+        require_equal(capture_database(conn, compatible_index=compatible_index), expected_db,
+                      "restored schema, row hashes and sequences")
         require_equal(capture_readers(app, restored, fixture, bank=29), expected_readers, "restored legacy readers")
-        require_equal(capture_database(conn), expected_db, "restored readers leave data unchanged")
+        require_equal(capture_database(conn, compatible_index=compatible_index), expected_db,
+                      "restored readers leave data unchanged")
         require_equal(conn.execute("SELECT 1 FROM matches WHERE id=?", (late_match,)).fetchone(), None,
                       "post-snapshot match not in recovery generation")
         require_equal(conn.execute("SELECT 1 FROM feedback_attachments WHERE id=?", (late_attachment,)).fetchone(),
@@ -145,7 +158,8 @@ def main() -> None:
         app = App.import_from(source)
         require_equal(Path(app.db.DB_PATH).resolve(), live.database, "application DB stays in scratch")
         with fixed_inputs(app):
-            manifest = exercise(app, scratch, live)
+            compatible_index = ACHIEVEMENT_AWARD_INDEX if options.source == "candidate" else None
+            manifest = exercise(app, scratch, live, compatible_index=compatible_index)
     except BaseException as exc:
         # The native with-connection blocks may leave SQLite handles referenced
         # by exception frames until stack unwinding. Print them first, then drop
