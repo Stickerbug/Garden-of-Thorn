@@ -4137,6 +4137,42 @@ const CARD_TEXT_TOKEN_RULES = [
     { cls: 'magic', re: /^[+-]?\d+M(?![A-Za-z0-9])/ },
 ];
 
+const CARD_TEXT_TOKEN_GROUPS = groupCardTextRules(CARD_TEXT_TOKEN_RULES);
+
+// The token expressions are anchored and use no backreferences. Keep
+// precedence and flags intact when grouping them to skip unmatched rules.
+function groupCardTextRules(rules) {
+    const groups = [];
+    let start = 0;
+    while (start < rules.length) {
+        const flags = rules[start].re.flags;
+        let end = start + 1;
+        while (end < rules.length && end - start < 40 && rules[end].re.flags === flags) {
+            end++;
+        }
+        const members = rules.slice(start, end);
+        const probe = members.length > 1
+            ? new RegExp(members.map(rule => rule.re.source).join('|'), flags)
+            : null;
+        groups.push({ members, probe });
+        start = end;
+    }
+    return groups;
+}
+
+function matchCardTextRule(text, groups) {
+    for (const group of groups) {
+        if (group.probe && !group.probe.test(text)) continue;
+        for (const rule of group.members) {
+            const match = rule.re.exec(text);
+            if (match && match[0]) {
+                return { cls: rule.cls, text: match[0], termKey: rule.termKey, color: rule.color, iconKey: rule.iconKey };
+            }
+        }
+    }
+    return null;
+}
+
 const CARD_TEXT_LOCALIZED_FLAG_SPECS = [
     ['team_limited', 'tag-team-limited'], ['team_unique', 'tag-team-unique'],
     ['non_stackable', 'tag-non-stackable'],
@@ -4194,7 +4230,7 @@ const CARD_TEXT_LOCALIZED_STATUS_ALIASES = {
     },
 };
 
-let cardTextLocalizedRuleCache = { signature: '', rules: [] };
+let cardTextLocalizedRuleCache = { signature: '', groups: [] };
 
 function escapeCardTextRegExp(value) {
     return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -4213,9 +4249,9 @@ function buildLocalizedCardTextRule(label, meta) {
     };
 }
 
-function getLocalizedCardTextTokenRules() {
+function getLocalizedCardTextTokenGroups() {
     const signature = `${currentLang}|${Object.keys(CUSTOM_TAG_DEFS || {}).sort().join(',')}|${Object.keys(CUSTOM_STATUS_DEFS || {}).sort().join(',')}`;
-    if (cardTextLocalizedRuleCache.signature === signature) return cardTextLocalizedRuleCache.rules;
+    if (cardTextLocalizedRuleCache.signature === signature) return cardTextLocalizedRuleCache.groups;
     const rules = [];
     const seen = new Set();
     const addRule = (label, meta) => {
@@ -4265,8 +4301,9 @@ function getLocalizedCardTextTokenRules() {
         });
     });
     rules.sort((a, b) => String(b.re.source).length - String(a.re.source).length);
-    cardTextLocalizedRuleCache = { signature, rules };
-    return rules;
+    const groups = groupCardTextRules(rules);
+    cardTextLocalizedRuleCache = { signature, groups };
+    return groups;
 }
 
 function buildInlineCardDict(defId, modifierText = '') {
@@ -4338,7 +4375,7 @@ function buildInlineCardDict(defId, modifierText = '') {
 
 function parseInlineCardMarker(text) {
     const source = String(text || '');
-    if (!source.toLowerCase().startsWith('[[card:')) return null;
+    if (source.slice(0, 7).toLowerCase() !== '[[card:') return null;
     const closeIndex = source.indexOf(']]', 7);
     if (closeIndex < 0) return null;
     const raw = source.slice(0, closeIndex + 2);
@@ -4768,7 +4805,7 @@ function colorizeCardText(value, options = {}) {
         .replace(/\bSwiftness\b/gi, 'Swift')
         .replace(/(?:魔法球|Mana\s*Orb)（萌芽、共生）|(?:魔法球|Mana\s*Orb)\(\s*萌芽\s*[+＋、,，]\s*共生\s*\)|\[(?:魔法球|Mana\s*Orb)\]\s*\[\s*萌芽\s*[+＋、,，]\s*共生\s*\]/gi, '[[card:ManaOrb|flag=sprout|flag=symbiosis]]')
         .replace(/(?:轻|Light)（萌芽、共生）|(?:轻|Light)\(\s*萌芽\s*[+＋、,，]\s*共生\s*\)|\[(?:轻|Light)\]\s*\[\s*萌芽\s*[+＋、,，]\s*共生\s*\]/gi, '[[card:Light|flag=sprout|flag=symbiosis]]');
-    let localizedRules = null;
+    let localizedGroups = null;
     let statusDefs = null;
     let html = '';
     let i = 0;
@@ -4785,7 +4822,8 @@ function colorizeCardText(value, options = {}) {
             i += computedToken.raw.length;
             continue;
         }
-        const iconMarker = rest.match(/^\[\[icon:([a-zA-Z0-9_:-]+)\]\]/i);
+        const hasMarkerPrefix = rest.startsWith('[[');
+        const iconMarker = hasMarkerPrefix && rest.match(/^\[\[icon:([a-zA-Z0-9_:-]+)\]\]/i);
         if (iconMarker && iconMarker[1]) {
             const iconKey = iconMarker[1];
             const termKey = getIconTermKey(iconKey);
@@ -4803,7 +4841,7 @@ function colorizeCardText(value, options = {}) {
             i += iconMarker[0].length;
             continue;
         }
-        const tagMarker = rest.match(/^\[\[tag:([^\]\r\n]+)\]\]/i);
+        const tagMarker = hasMarkerPrefix && rest.match(/^\[\[tag:([^\]\r\n]+)\]\]/i);
         if (tagMarker) {
             const flag = normalizeCardFlag(tagMarker[1]);
             const custom = getCustomTagDef(flag);
@@ -4813,7 +4851,7 @@ function colorizeCardText(value, options = {}) {
             i += tagMarker[0].length;
             continue;
         }
-        const statusMarker = rest.match(/^\[\[status:([^\]\r\n]+)\]\]/i);
+        const statusMarker = hasMarkerPrefix && rest.match(/^\[\[status:([^\]\r\n]+)\]\]/i);
         if (statusMarker && statusMarker[1]) {
             const statusKey = statusMarker[1].trim();
             if (!statusDefs) statusDefs = getAllStatusDefs();
@@ -4831,7 +4869,7 @@ function colorizeCardText(value, options = {}) {
             i += statusMarker[0].length;
             continue;
         }
-        const cardMarker = parseInlineCardMarker(rest);
+        const cardMarker = hasMarkerPrefix && parseInlineCardMarker(rest);
         if (cardMarker) {
             html += inlineCardChipHtml(cardMarker.cardDict || buildInlineCardDict(cardMarker.defId, cardMarker.modifierText));
             i += cardMarker.raw.length;
@@ -4841,28 +4879,10 @@ function colorizeCardText(value, options = {}) {
         // 反馈 #114：风味描述只处理显式标记（[[icon:]]/[[status:]]/[[card:]] 等），
         // 不再跑裸词关键词匹配，避免“赎回虚无”里的“虚无”被当作术语加粗。
         if (options.terms !== false) {
-            for (const rule of CARD_TEXT_TOKEN_RULES) {
-                const m = rest.match(rule.re);
-                if (m && m[0]) {
-                    matched = { cls: rule.cls, text: m[0] };
-                    break;
-                }
-            }
+            matched = matchCardTextRule(rest, CARD_TEXT_TOKEN_GROUPS);
             if (!matched) {
-                if (!localizedRules) localizedRules = getLocalizedCardTextTokenRules();
-                for (const rule of localizedRules) {
-                    const m = rest.match(rule.re);
-                    if (m && m[0]) {
-                        matched = {
-                            cls: rule.cls,
-                            text: m[0],
-                            termKey: rule.termKey,
-                            color: rule.color,
-                            iconKey: rule.iconKey,
-                        };
-                        break;
-                    }
-                }
+                if (!localizedGroups) localizedGroups = getLocalizedCardTextTokenGroups();
+                matched = matchCardTextRule(rest, localizedGroups);
             }
         }
         if (matched) {
