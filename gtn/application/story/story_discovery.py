@@ -1,6 +1,7 @@
 """Account-level discovery extraction for the story-mode compendium."""
 
 import re
+from functools import lru_cache
 
 from gtn.content.story.story_content import (
     STORY_BLESSINGS,
@@ -24,6 +25,25 @@ _CARD_COLLECTION_KEYS = (
     'deck', 'hand', 'draw_pile', 'discard_pile', 'exile_pile', 'equipment',
 )
 _RESOURCE_TERMS = frozenset(('D', 'H', 'E', 'M', 'electric_damage'))
+_EFFECT_RESOURCE_HINTS = {
+    'damage': 'D', 'damage_per_status': 'D', 'damage_from_shield': 'D',
+    'damage_per_elixir': 'D', 'self_damage': 'D',
+    'heal': 'H', 'self_heal': 'H', 'allies_heal': 'H', 'heal_to_full': 'H',
+    'elixir': 'E', 'turn_elixir': 'E',
+    'magic': 'M', 'turn_magic': 'M',
+    'electric_damage': 'electric_damage',
+    'magic_x_electric_damage': 'electric_damage',
+    'random_electric_damage': 'electric_damage',
+}
+_ACTIVE_REFERENCE_KINDS = {
+    'card_id': 'card', 'def_id': 'card', 'from_def_id': 'card', 'to_def_id': 'card',
+    'relic': 'relic', 'relic_id': 'relic', 'selected_relic_id': 'relic',
+    'blessing': 'blessing', 'blessing_id': 'blessing',
+    'status': 'status', 'status_id': 'status',
+    'trait': 'trait', 'trait_id': 'trait',
+    'book_id': 'book', 'enchantment_book': 'book', 'selected_enchantment_book_id': 'book',
+}
+_WALKABLE_VALUES = (dict, list, tuple)
 
 _ENCHANTMENT_TERM_GRANTS = {
     'damage_bonus': (('tag', 'power'),),
@@ -76,14 +96,31 @@ def _localized_values(value):
     return (str(value or ''),)
 
 
-def _walk_values(value):
+@lru_cache(maxsize=2048)
+def _text_discovery_references(text: str) -> tuple[tuple[str, str], ...]:
+    # Only cache parsing. Reference resolution uses the current catalogs.
+    references = [('resource', match.group(1)) for match in _RESOURCE_ICON_PATTERN.finditer(text)]
+    references.extend(
+        ('resource', match.group(1) or match.group(2)) for match in _RESOURCE_PATTERN.finditer(text)
+    )
+    references.extend(
+        (match.group(1).lower(), match.group(2)) for match in _TERM_MARKER_PATTERN.finditer(text)
+    )
+    return tuple(references)
+
+
+def _walk_values(value, fields=None):
     if isinstance(value, dict):
-        for key, item in value.items():
-            yield str(key), item
-            yield from _walk_values(item)
+        for raw_key, item in value.items():
+            key = str(raw_key)
+            if fields is None or key in fields:
+                yield key, item
+            if isinstance(item, _WALKABLE_VALUES):
+                yield from _walk_values(item, fields)
     elif isinstance(value, (list, tuple)):
         for item in value:
-            yield from _walk_values(item)
+            if isinstance(item, _WALKABLE_VALUES):
+                yield from _walk_values(item, fields)
 
 
 def _effective_card_definition(card_id, upgraded=False):
@@ -129,7 +166,7 @@ def collect_story_discoveries(state):
         term_id = str(term_id or '').strip()
         catalog = term_catalogs.get(kind)
         if catalog is not None and term_id in catalog:
-            add('term', f'{kind}:{term_id}')
+            found.add(('term', f'{kind}:{term_id}', 'base'))
 
     def add_definition_terms(definition):
         if not isinstance(definition, dict):
@@ -144,13 +181,7 @@ def collect_story_discoveries(state):
         if definition.get('cost_m') is not None:
             add_term('resource', 'M')
         for text in text_values:
-            for match in _RESOURCE_ICON_PATTERN.finditer(text):
-                add_term('resource', match.group(1))
-            for match in _RESOURCE_PATTERN.finditer(text):
-                add_term('resource', match.group(1) or match.group(2))
-            for match in _TERM_MARKER_PATTERN.finditer(text):
-                marker_kind = match.group(1).lower()
-                marker_id = match.group(2)
+            for marker_kind, marker_id in _text_discovery_references(text):
                 if marker_kind in {'tag', 'status', 'trait', 'resource'}:
                     add_term(marker_kind, marker_id)
                 elif marker_kind in {'relic', 'talent'}:
@@ -165,24 +196,10 @@ def collect_story_discoveries(state):
                     add_term('status', value)
                 if value in STORY_TAGS and key in ('tag', 'tags'):
                     add_term('tag', value)
-            if key == 'type' and value in {
-                'damage', 'damage_per_status', 'damage_from_shield',
-                'damage_per_elixir', 'self_damage',
-            }:
-                add_term('resource', 'D')
-            elif key == 'type' and value in {
-                'heal', 'self_heal', 'allies_heal', 'heal_to_full',
-            }:
-                add_term('resource', 'H')
-            elif key == 'type' and value in {'elixir', 'turn_elixir'}:
-                add_term('resource', 'E')
-            elif key == 'type' and value in {'magic', 'turn_magic'}:
-                add_term('resource', 'M')
-            elif key == 'type' and value in {
-                'electric_damage', 'magic_x_electric_damage',
-                'random_electric_damage',
-            }:
-                add_term('resource', 'electric_damage')
+            if key == 'type':
+                resource = _EFFECT_RESOURCE_HINTS.get(value)
+                if resource is not None:
+                    add_term('resource', resource)
 
     def add_card(card_or_id, upgraded=None):
         card_object = None
@@ -348,22 +365,18 @@ def collect_story_discoveries(state):
     # Current event results may reveal generated content without adding it to
     # the deck. Restrict this recursive scan to the active room and last events.
     for visible in (room, state.get('last_events') or ()):
-        for key, value in _walk_values(visible):
-            if key in ('card_id', 'def_id', 'from_def_id', 'to_def_id'):
+        for key, value in _walk_values(visible, _ACTIVE_REFERENCE_KINDS):
+            kind = _ACTIVE_REFERENCE_KINDS[key]
+            if kind == 'card':
                 add_card(value)
-            elif key in ('relic', 'relic_id', 'selected_relic_id'):
+            elif kind == 'relic':
                 add_relic(value)
-            elif key in ('blessing', 'blessing_id'):
+            elif kind == 'blessing':
                 add_blessing(value)
-            elif key in ('status', 'status_id'):
-                add_term('status', value)
-            elif key in ('trait', 'trait_id'):
-                add_term('trait', value)
-            elif key in (
-                'book_id', 'enchantment_book',
-                'selected_enchantment_book_id',
-            ):
+            elif kind == 'book':
                 add_enchantment_book(value)
+            else:
+                add_term(kind, value)
 
     for blessing_id in state.get('blessing_options') or ():
         add_blessing(blessing_id)
