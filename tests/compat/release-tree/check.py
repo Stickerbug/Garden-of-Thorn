@@ -110,11 +110,18 @@ RETIRED_SCRATCH_PROBES = frozenset('.codex-tmp/' + name for name in (
 ))
 RETIRED_DOCS = frozenset({
     'docs/COOP_ENGINE_REWRITE_PLAN.md', 'docs/aegis/plans/2026-11-19-tips-system.md',
+    'docs/GTN接入哔哩哔哩Toy技术调研.md', 'docs/images/gtn-toy-architecture.png',
     'docs/交接-卡专用原子重构.md', 'docs/交接-总览.md', 'docs/伤害预测排查-2026-09-29.md',
     'docs/原子全量清单.md', 'docs/原子参数表.md', 'docs/原子收敛与扩展计划.md',
     'docs/原子长尾与合并建议.md', 'docs/反馈中心与14号表格处理计划.md',
     'docs/更新日志-2026-11-12-草稿.md', 'docs/表格14差异清单.md', 'docs/默认值差异判定清单.md',
     'docs/赛季-塔之诅咒-素材清单.md',
+})
+RETIRED_DEPLOY_ASSETS = frozenset({
+    'scripts/BLUE_GREEN_DEPLOY.md', 'scripts/blue_green_prepare.sh', 'scripts/blue_green_status.sh',
+    'scripts/blue_green_switch_nginx.sh', 'scripts/gtn-blue-green.service.template',
+    'scripts/gtn_prepare_next.sh', 'scripts/gtn_stop_idle_instance.sh', 'scripts/gtn_switch_next.sh',
+    'tests/test_blue_green_deploy_contract.py',
 })
 RETIRED_SOLO_ASSETS = frozenset({
     'static/js/solo-local.js', 'static/js/solo-local-worker.js',
@@ -144,8 +151,6 @@ TRACKED = frozenset({
     'mods/Vanilla Cards.gtnmod',
     'mods/Void Card Addition.gtnmod',
     'mods/Void Cards DLC.gtnmod',
-    'scripts/blue_green_prepare.sh',
-    'scripts/gtn_prepare_next.sh',
     'static/css/style.css',
     'static/js/card_exporter.js',
     'static_version.txt',
@@ -544,6 +549,7 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
                            'gtn/storage/cosmetics/__init__.py', 'gtn/application/story/__init__.py'})
 NEW_SOURCE = frozenset({
     'tests/test_retired_match_modes.py', 'tests/test_untargetable_decay.py',
+    'tests/test_deploy_scripts.py', 'docs/OLD_CHANGELOGS.txt', 'gtn/content/changelog.py',
     'AGENTS.md', 'gtn/__init__.py', *MODE_SLICES, *COSMETIC_SOURCES, *LEISURE_FEEDBACK_SOURCES, *FEEDBACK_ASSET_SOURCES,
     *FEEDBACK_SERVICE_SOURCES, *CHAT_SPONSOR_SOURCES, *LEGACY_SOCIAL_STORY_SOURCES, *SOCIAL_COOP_SOURCES,
     *REPLAY_MATCH_SOURCES, *ADMIN_REPLAY_COOP_SOURCES, *ADMIN_CATALOG_R2_SOURCES, *RANK_ECONOMY_SOURCES,
@@ -657,7 +663,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
     removed = (REMOVED_ROOT | RETIRED_DOCS | RETIRED_ATOM_TOOLS | RETIRED_CONTENT_PATCH_TOOLS | RETIRED_SOLO_ASSETS
                | RETIRED_RENDER_PROBES | RETIRED_VOID_TOOLS | RETIRED_SCRATCH_PROBES | RETIRED_MODE_ASSETS
-               | {'.vscode/settings.json'})
+               | RETIRED_DEPLOY_ASSETS | {'.vscode/settings.json', 'CHANGELOG.txt'})
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:
@@ -3317,7 +3323,11 @@ def worker(tree: Path, enabled: bool) -> None:
         assert changelog.status_code == 200
         assert changelog.headers['Cache-Control'] == 'private, no-store, max-age=0'
         assert changelog.headers['Pragma'] == 'no-cache'
-        assert changelog.headers['X-GTN-Changelog-Version'] == changelog.get_json()['version']
+        changelog_archive = tree / 'docs/OLD_CHANGELOGS.txt'
+        changelog_version = hashlib.sha256(changelog_archive.read_bytes()).hexdigest()[:20]
+        changelog_payload = changelog.get_json()
+        assert changelog.headers['X-GTN-Changelog-Version'] == changelog_payload['version'] == changelog_version
+        assert changelog_payload['items']
         assert not set(Path(root).stem for root in REMOVED_ROOT).intersection(sys.modules)
         assert not any(name.partition('.')[0] in LEGACY_PACKAGE_DIRS for name in sys.modules)
         minigame_routes = {

@@ -432,6 +432,7 @@ from gtn.application.community_ops import (
     mutate_community_announcement,
     mutate_community_poll,
 )
+from gtn.content import changelog as changelog_archive
 from gtn.transport.account_integrity_http import (
     AccountIntegrityHttpPorts,
     install_account_integrity_api,
@@ -957,7 +958,9 @@ AI_TEMPORARILY_DISABLED_MESSAGE = 'Phelren 正在进行平衡性调整，暂时�
 GTN_DRAIN_FILE = os.environ.get('GTN_DRAIN_FILE', os.path.join('/tmp', f'gtn-{GTN_INSTANCE_ID}.drain')).strip()
 GTN_DRAINING_ENV = os.environ.get('GTN_DRAINING', '').strip().lower()
 _DRAIN_OVERRIDE = None
-CHANGELOG_PATH = os.environ.get('GTN_CHANGELOG_PATH', os.path.join(os.path.dirname(__file__), 'CHANGELOG.txt')).strip()
+CHANGELOG_PATH = os.environ.get(
+    'GTN_CHANGELOG_PATH', changelog_archive.default_changelog_path(os.path.dirname(__file__)),
+).strip()
 
 
 def is_beta_instance():
@@ -968,53 +971,12 @@ def is_release_instance():
     return GTN_INSTANCE == 'release'
 
 
-_CHANGELOG_DATE_RE = re.compile(r'^\s*(\d{4}-\d{2}-\d{2})\s*$')
-
-
 def read_changelog_items(limit=20):
-    try:
-        limit = max(1, min(int(limit or 20), 50))
-    except (TypeError, ValueError):
-        limit = 20
-    try:
-        with open(CHANGELOG_PATH, 'r', encoding='utf-8') as fh:
-            lines = fh.read().splitlines()
-    except FileNotFoundError:
-        return []
-    except OSError as exc:
-        admin_event('error', f'changelog_read_failed path={CHANGELOG_PATH} error={exc}')
-        return []
-
-    items = []
-    current = None
-    body = []
-    for line in lines:
-        match = _CHANGELOG_DATE_RE.match(line)
-        if match:
-            if current:
-                content = '\n'.join(body).strip()
-                if content:
-                    items.append({'date': current, 'content': content})
-            current = match.group(1)
-            body = []
-            continue
-        if current:
-            body.append(line.rstrip())
-    if current:
-        content = '\n'.join(body).strip()
-        if content:
-            items.append({'date': current, 'content': content})
-
-    items.sort(key=lambda item: item.get('date', ''), reverse=True)
-    return items[:limit]
+    return changelog_archive.read_items(CHANGELOG_PATH, limit, report_error=admin_event)
 
 
 def changelog_version():
-    try:
-        with open(CHANGELOG_PATH, 'rb') as fh:
-            return hashlib.sha256(fh.read()).hexdigest()[:20]
-    except (OSError, ValueError):
-        return ''
+    return changelog_archive.content_version(CHANGELOG_PATH)
 
 
 def is_instance_draining():

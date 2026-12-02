@@ -1,11 +1,13 @@
 import pathlib
 import shutil
 import subprocess
+import tempfile
 import unittest
+
+from gtn.content.changelog import content_version, default_changelog_path
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-APP_PY = (ROOT / 'app.py').read_text(encoding='utf-8')
 GAME_JS = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
 
 
@@ -74,14 +76,19 @@ const fetch = async () => {
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_version_depends_on_content_not_deployment_timestamp(self):
-        section = source_between(
-            APP_PY,
-            'def changelog_version():',
-            'def is_instance_draining():',
-        )
-        self.assertIn("open(CHANGELOG_PATH, 'rb')", section)
-        self.assertIn('hashlib.sha256(', section)
-        self.assertNotIn('st_mtime', section)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = pathlib.Path(temp_dir)
+            legacy = root / 'CHANGELOG.txt'
+            archive = root / 'docs' / 'OLD_CHANGELOGS.txt'
+            archive.parent.mkdir()
+            legacy.write_text('original entry', encoding='utf-8')
+            previous = content_version(default_changelog_path(temp_dir))
+            self.assertEqual(len(previous), 20)
+            shutil.copyfile(legacy, archive)
+            self.assertEqual(default_changelog_path(temp_dir), str(archive))
+            self.assertEqual(content_version(str(archive)), previous)
+            archive.write_text('new entry', encoding='utf-8')
+            self.assertNotEqual(content_version(str(archive)), previous)
 
     def test_opening_waits_for_an_inflight_refresh_before_marking_read(self):
         section = source_between(

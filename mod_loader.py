@@ -947,41 +947,6 @@ def load_all_mods(force: bool = False) -> List[Mod]:
     return mods
 
 
-def save_mod(mod: Mod):
-    os.makedirs(MODS_DIR, exist_ok=True)
-    data = mod.to_dict()
-    with open(mod.filepath, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    invalidate_mod_cache()
-
-
-def delete_mod(filepath: str):
-    if os.path.exists(filepath):
-        os.remove(filepath)
-    invalidate_mod_cache()
-
-
-def check_conflicts(mods: List[Mod]) -> List[str]:
-    conflicts = []
-    card_ids = {}
-    event_ids = {}
-    for mod in mods:
-        if not mod.enabled or mod.errors:
-            continue
-        for card in mod.cards:
-            if card.id in card_ids:
-                conflicts.append(f'卡牌ID冲突: {card.id} (来自 {card_ids[card.id]} 和 {mod.info.name if mod.info else mod.filename})')
-            else:
-                card_ids[card.id] = mod.info.name if mod.info else mod.filename
-        for event in mod.events:
-            key = f"event_{event.id}"
-            if key in event_ids:
-                conflicts.append(f'事件ID冲突: {event.id} (来自 {event_ids[key]} 和 {mod.info.name if mod.info else mod.filename})')
-            else:
-                event_ids[key] = mod.info.name if mod.info else mod.filename
-    return conflicts
-
-
 def get_enabled_mods() -> List[Mod]:
     # load_all_mods() hands out the shared cache, so copy the thin Mod wrappers
     # before flipping ``enabled`` (cards/registries stay shared and read-only).

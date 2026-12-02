@@ -1,6 +1,7 @@
 app.py
 cards.py
 db.py
+docs/OLD_CHANGELOGS.txt
 game_engine.py
 game_engine_2v2.py
 gtn/__init__.py
@@ -58,6 +59,7 @@ gtn/application/team_profiles.py
 gtn/content/achievement_catalog.py
 gtn/content/achievement_i18n.json
 gtn/content/card_i18n.py
+gtn/content/changelog.py
 gtn/content/common_zh_chars.py
 gtn/content/font_subsets.py
 gtn/content/mod_i18n.py
