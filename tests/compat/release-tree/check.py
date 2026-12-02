@@ -1111,14 +1111,22 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             candidate_changes = (
                 (timeline_import, b'REPLAY_VERSION = 2\n',
                  'b03b7dfb7d7c98b3934f4f6708afc62872e4720d6216fcd7b4c35fbde1e49cfa'),
+                (b'REPLAY_ITEM_FIELDS = (\n', b'_TIMELINE_CACHE = OrderedDict()',
+                 'c3033e4d74db269b163ea2208e08188dd16cd6a51ee2458c087cbf65bd80d37f'),
                 (b'        if safe_user_id > 0:\n', b'    if mod_source:\n',
                  'ac81d48ff7178ae5ec92af6d96f7479b11730a8b0fee88fb278fd348b02b6494'),
                 (b'def _encode_replay_for_storage(', b'def _sha256_bytes(',
                  '73bec14a0fdd207e84ed0d5599fba52d8582bf0fd306823987ea992fcee1f7b8'),
+                (b'def format_replay_id(', b'def _card_defs_snapshot(',
+                 'd2c5646cb0d6fd647fef9df02ab538745ec47f0f35c7439695453c94dc74a6a9'),
                 (b'def save_replay_snapshot(', b'def _db_file_size(path):',
                  'cae9e34fd6b3e066999a13c4cbc91ce7ae30c34576bfd77be49c620596e7cc8d'),
                 (b'_CARD_PLAY_COUNTER_MISSING = object()\n', b'def _project_card_play_counter_frame(',
                  '82a25ffcef33a714e214e8f17507859f10d0675ba8b1d2528ad1859d19469da7'),
+                (b'def _row_get(row, key, default=None):\n', b'def get_replay(',
+                 'cc2f2bd74cbfe536976830070214cf4231e3e404642cd254c6b2972b60611597'),
+                (b'def build_replay_download_package(', b'    blob = load_replay_blob(row)\n',
+                 '5185e6797677f85676d25c90490f61548c8b24e0c1d7758faf01dfe9a8c47e99'),
                 (b'def get_replay_admin_detail(', b'def export_replay_json_file(',
                  'c52dd1fbdd3fc753343ec3fa4b6e0a43d9b856770bcb160fe1a5d4babad0e869'),
             )
@@ -1147,7 +1155,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             old_visibility = expected[expected.index(b'def replay_visible_to_user('):expected.index(visibility_end)]
             visibility = core[core.index(b'def _replay_row_visible_to_user('):core.index(visibility_end)]
             assert hashlib.sha256(visibility).hexdigest() == (
-                '7c3cb544964efb81dad6c2ea3c923c723e380049a09ab67892d458f8d521177c'
+                '75f68b21fa39fccc09ecb038384446823c2c41f718b7e7b3c3865dc1b19dbd6c'
             ), 'unreviewed replay visibility query'
             expected = expected.replace(old_visibility, b'', 1)
             core = core.replace(visibility, b'', 1)

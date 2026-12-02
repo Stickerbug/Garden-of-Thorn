@@ -87,8 +87,8 @@ REPLAY_EXTERNAL_BLOBS_ENABLED = str(
 ).strip().lower() not in {'0', 'false', 'no', 'off'}
 REPLAY_ITEM_FIELDS = (
     'id', 'match_id', 'created_at', 'mode', 'player_names_json', 'winner_name', 'winner_index',
-    'round_num', 'duration_ms', 'replay_version', 'replay_sha256', 'replay_size',
-    'mod_source', 'mod_hash', 'community_mod_name', 'replay_prefix',
+    'round_num', 'duration_ms', 'replay_size', 'mod_source', 'mod_hash',
+    'community_mod_name', 'replay_prefix',
 )
 REPLAY_ITEM_COLUMNS = ', '.join(REPLAY_ITEM_FIELDS)
 _TIMELINE_CACHE = OrderedDict()
@@ -299,10 +299,6 @@ def normalize_replay_id(value):
 
 def format_replay_id(value, prefix='R'):
     return f'{normalize_replay_prefix(prefix)}-{normalize_replay_id(value)}'
-
-
-def _qualified_replay_columns(alias='r'):
-    return ', '.join(f'{alias}.{field}' for field in REPLAY_ITEM_FIELDS)
 
 
 def _card_defs_snapshot(card_defs):
@@ -1207,22 +1203,16 @@ def _row_get(row, key, default=None):
     return default
 
 
-def _replay_row_to_item(row):
-    players = []
+def _replay_player_names(row):
     try:
-        players = json.loads(row['player_names_json'] or '[]')
+        return json.loads(row['player_names_json'] or '[]')
     except Exception:
-        players = []
-    meta = {}
-    if (
-        (_row_get(row, 'mod_source') is None or _row_get(row, 'community_mod_name') is None or _row_get(row, 'mod_hash') is None)
-        and _row_get(row, 'replay_blob') is not None
-    ):
-        try:
-            meta = _decode_replay_blob(row['replay_blob']).get('meta', {})
-        except Exception:
-            meta = {}
-    replay_prefix = normalize_replay_prefix(_row_get(row, 'replay_prefix') or meta.get('replay_prefix'))
+        return []
+
+
+def _replay_row_to_item(row):
+    players = _replay_player_names(row)
+    replay_prefix = normalize_replay_prefix(_row_get(row, 'replay_prefix'))
     replay_id = int(row['id'])
     return {
         'id': replay_id,
@@ -1237,9 +1227,9 @@ def _replay_row_to_item(row):
         'round_num': row['round_num'],
         'duration_ms': row['duration_ms'],
         'replay_size': row['replay_size'],
-        'mod_source': _row_get(row, 'mod_source') or meta.get('mod_source') or 'official',
-        'community_mod_name': _row_get(row, 'community_mod_name') or meta.get('community_mod_name') or None,
-        'mod_hash': _row_get(row, 'mod_hash') or meta.get('mod_hash') or '',
+        'mod_source': _row_get(row, 'mod_source') or 'official',
+        'community_mod_name': _row_get(row, 'community_mod_name') or None,
+        'mod_hash': _row_get(row, 'mod_hash') or '',
     }
 
 
@@ -1276,10 +1266,7 @@ def build_replay_download_package(replay_id):
         ).fetchone()
     if row is None:
         return None
-    try:
-        players = json.loads(row['player_names_json'] or '[]')
-    except Exception:
-        players = []
+    players = _replay_player_names(row)
     blob = load_replay_blob(row)
     header = {
         'format': 'gtn-replay',
@@ -1327,7 +1314,10 @@ def _replay_row_visible_to_user(row: sqlite3.Row, user_id: int, username: str) -
     expected_name = str(username or '').strip().casefold()
     if not expected_name:
         return False
-    return any(str(name or '').strip().casefold() == expected_name for name in _replay_row_to_item(row).get('players', []))
+    players = _replay_player_names(row)
+    # Preserve the stored ID check from the full item projection.
+    normalize_replay_id(row['id'])
+    return any(str(name or '').strip().casefold() == expected_name for name in players)
 
 
 def recent_replay_prefixes(
@@ -1355,7 +1345,7 @@ def replay_ids_visible_to_user(
     with get_db_connection() as conn:
         rows = conn.execute(
             f'''
-            SELECT {_qualified_replay_columns('r')}, m.player_ids_json
+            SELECT r.id, r.player_names_json, m.player_ids_json
             FROM match_replays r
             LEFT JOIN matches m ON m.id = r.match_id
             WHERE r.id IN ({placeholders})
