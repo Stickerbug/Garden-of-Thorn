@@ -7218,7 +7218,7 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   gap: 8px;
 }
 
-/* 合作演示（coopdemo）：意图目标徽标 + 队友面板 */
+/* 合作演示：意图目标徽标 */
 .story-intent-target-badge {
   margin-left: 6px;
   padding: 0 6px;
@@ -7234,39 +7234,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   font-weight: 700;
 }
 
-.coop-teammate-row {
-  padding: 6px 8px;
-  border: 1px solid #4a5a3e;
-  border-radius: 8px;
-  background: rgba(30, 38, 26, .85);
-  opacity: .92;
-}
-
-.coop-teammate-row.is-me { outline: 1.5px solid #d8b84a; opacity: 1; }
-.coop-teammate-row.is-ready { border-color: #d8b84a; }
-.coop-teammate-row.is-down { opacity: .55; }
-
-.coop-teammate-title { font-weight: 600; font-size: 12.5px; color: #e8e4d8; }
-
-.coop-teammate-hpbar {
-  height: 6px;
-  margin: 4px 0 3px;
-  border-radius: 3px;
-  background: #3a3f35;
-  overflow: hidden;
-}
-
-.coop-teammate-hpbar i { display: block; height: 100%; background: #7fae6a; }
-
-.coop-teammate-stats { font-size: 11.5px; color: #b8c4a8; }
-
-.coop-teammate-round {
-  text-align: center;
-  color: #d8b84a;
-  font-size: 12px;
-  padding-top: 2px;
-}
-
 /* 合作演示：地图投票覆盖层与已投票节点标记 */
 #story-coop-vote-overlay {
   box-shadow: 0 2px 8px rgba(0,0,0,.4);
@@ -7275,83 +7242,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 .story-map-node.is-coop-voted {
   filter: drop-shadow(0 0 4px #d8b84a);
 }
-
-/* 合作联机左列（2026-10-12 合并版）：玩家信息+队友信息合成一个面板，
-   队友与主块同款 H/E/M/G 四格。 */
-.story-coop-left-column {
-  display: flex;
-  flex-direction: column;
-  width: min(320px, 38vw);
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--story-line) 82%, transparent);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--story-surface) 88%, transparent);
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(7px);
-  pointer-events: auto;
-}
-
-/* 合并后：玩家主块融入容器，去掉自身边框 */
-.story-coop-left-column > .story-persistent-player {
-  width: auto;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.story-coop-teammates {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 7px 9px;
-  border-top: 1px solid color-mix(in srgb, var(--story-line) 70%, transparent);
-}
-
-.story-coop-code {
-  display: none;
-  color: #d8b84a;
-  font-weight: 700;
-  text-align: center;
-  letter-spacing: 2px;
-  cursor: pointer;
-}
-
-.story-coop-exit {
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid #b03a2e;
-  background: #3a1e1a;
-  color: #f0c9c0;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.story-coop-exit:hover { background: #4a2620; }
-
-/* 队友块与玩家主块完全统一（复用 .story-persistent-player 全套样式），
-   仅去掉自身面板边框并加块间分隔。 */
-.story-coop-teammates .story-persistent-player {
-  width: auto;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.coop-teammate-block + .coop-teammate-block {
-  border-top: 1px solid color-mix(in srgb, var(--story-line) 70%, transparent);
-  padding-top: 6px;
-}
-
-.coop-seat-badge.is-ready { background: #8a6d1f; }
-.coop-seat-badge.is-down { background: #8e2d26; }
-
-@media (max-width: 720px) {
-  .story-coop-left-column { width: min(248px, calc(100vw - 164px)); }
-  .coop-teammate-stats { display: none; }
-}
-/* 合作模式左列：玩家信息在上，队友面板在其下方 */
 
 /* 图鉴开发按钮：任意牌直接加入手中（仅开发模式渲染） */
 .story-codex-dev-hand {
