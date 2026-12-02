@@ -56,6 +56,9 @@ REGISTRY_LIMITS = {
 }
 
 RESOURCE_REGISTRY_KEYS = ("cards", "tags", "statuses", "opening_events", "ui_components")
+_STEP_OPERATIONS = PUBLIC_ATOMS.union(
+    INTERNAL_HANDLERS, ATOMIC_OP_MACROS, RUNTIME_STEP_OPS, DUAL_STEP_AND_EXPRESSION_OPS,
+)
 
 
 @dataclass
@@ -807,9 +810,7 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
     count = 1
     # Round 89 / 批次 CK：**位置校验**——补全登记表后，取值表达式 / 条件算子的名字也在
     # 契约白名单里；把它们当步骤写要拿到明确报错，而不是"通过了校验、运行时才炸"。
-    step_ops = (set(PUBLIC_ATOMS) | set(INTERNAL_HANDLERS) | set(ATOMIC_OP_MACROS)
-                | set(RUNTIME_STEP_OPS) | set(DUAL_STEP_AND_EXPRESSION_OPS))
-    if isinstance(op, str) and op and op not in step_ops:
+    if isinstance(op, str) and op and op not in _STEP_OPERATIONS:
         if op in EXPRESSION_OPS:
             errors.append(f"{label}.op 是取值表达式算子，不能当步骤写: {op}（写在数值/文本参数位）")
         elif op in CONDITION_OPS:
