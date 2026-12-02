@@ -173,14 +173,15 @@ def _poll_payload(
     now = now or _utc_now()
     poll_id = int(row['id'])
     effective_state = _effective_poll_state(row, now)
+    # Votes always have a user ID. Count from the option index alone.
     option_rows = conn.execute(
         '''
-        SELECT o.id, o.position, o.label, COUNT(v.user_id) AS vote_count
+        SELECT o.id, o.position, o.label, (
+            SELECT COUNT(*) FROM community_poll_votes v
+            WHERE v.poll_id = o.poll_id AND v.option_id = o.id
+        ) AS vote_count
         FROM community_poll_options o
-        LEFT JOIN community_poll_votes v
-            ON v.poll_id = o.poll_id AND v.option_id = o.id
         WHERE o.poll_id = ?
-        GROUP BY o.id, o.position, o.label
         ORDER BY o.position ASC
         ''',
         (poll_id,),
@@ -345,11 +346,9 @@ def _chain_payload(conn, row, *, viewer_user_id=None, now=None):
     }
 
 
-def get_community_feed(viewer_user_id=None, *, can_manage=False):
+def get_community_feed(viewer_user_id=None, *, can_manage=False, include_activities=True):
     now = _utc_now()
     now_iso = _iso(now)
-    poll_cutoff = _iso(now - timedelta(days=COMMUNITY_ENDED_POLL_VISIBLE_DAYS))
-    chain_cutoff = _iso(now - timedelta(days=COMMUNITY_CLOSED_CHAIN_RETENTION_DAYS))
     read_state = {
         'announcements': set(),
         'polls': set(),
@@ -367,44 +366,48 @@ def get_community_feed(viewer_user_id=None, *, can_manage=False):
             ''',
             (now_iso, now_iso),
         ).fetchall()
-        poll_candidates = conn.execute(
-            '''
-            SELECT * FROM community_polls
-            WHERE state IN ('published', 'closed')
-              AND feed_visibility != 'hide'
-              AND starts_at <= ?
-            ORDER BY pinned DESC, starts_at DESC, id DESC
-            LIMIT 200
-            ''',
-            (now_iso,),
-        ).fetchall()
-        polls = [
-            row
-            for row in poll_candidates
-            if _poll_player_visible(row, now)
-        ][:20]
-        chains = conn.execute(
-            '''
-            SELECT * FROM community_chains
-            WHERE (
-                state = 'published' AND starts_at <= ?
-                AND (ends_at IS NULL OR ends_at > ?)
-            ) OR (
-                state = 'closed' AND closed_at IS NOT NULL AND closed_at >= ?
-            )
-            ORDER BY starts_at DESC, id DESC
-            LIMIT 20
-            ''',
-            (now_iso, now_iso, chain_cutoff),
-        ).fetchall()
-        poll_payloads = [
-            _poll_payload(conn, row, viewer_user_id=viewer_user_id, now=now)
-            for row in polls
-        ]
-        chain_payloads = [
-            _chain_payload(conn, row, viewer_user_id=viewer_user_id, now=now)
-            for row in chains
-        ]
+        poll_payloads = []
+        chain_payloads = []
+        if include_activities:
+            chain_cutoff = _iso(now - timedelta(days=COMMUNITY_CLOSED_CHAIN_RETENTION_DAYS))
+            poll_candidates = conn.execute(
+                '''
+                SELECT * FROM community_polls
+                WHERE state IN ('published', 'closed')
+                  AND feed_visibility != 'hide'
+                  AND starts_at <= ?
+                ORDER BY pinned DESC, starts_at DESC, id DESC
+                LIMIT 200
+                ''',
+                (now_iso,),
+            ).fetchall()
+            polls = [
+                row
+                for row in poll_candidates
+                if _poll_player_visible(row, now)
+            ][:20]
+            chains = conn.execute(
+                '''
+                SELECT * FROM community_chains
+                WHERE (
+                    state = 'published' AND starts_at <= ?
+                    AND (ends_at IS NULL OR ends_at > ?)
+                ) OR (
+                    state = 'closed' AND closed_at IS NOT NULL AND closed_at >= ?
+                )
+                ORDER BY starts_at DESC, id DESC
+                LIMIT 20
+                ''',
+                (now_iso, now_iso, chain_cutoff),
+            ).fetchall()
+            poll_payloads = [
+                _poll_payload(conn, row, viewer_user_id=viewer_user_id, now=now)
+                for row in polls
+            ]
+            chain_payloads = [
+                _chain_payload(conn, row, viewer_user_id=viewer_user_id, now=now)
+                for row in chains
+            ]
         if viewer_user_id:
             rows = conn.execute(
                 '''SELECT content_type, content_id

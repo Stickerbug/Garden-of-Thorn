@@ -7,6 +7,7 @@ from unittest import mock
 
 import app as gtn
 import db
+from gtn.application import community_ops
 
 
 class CommunityApiTests(unittest.TestCase):
@@ -166,8 +167,16 @@ class CommunityApiTests(unittest.TestCase):
         self.assertEqual(marks.status_code, 200)
         expected = {'announcements': [announcement_id], 'polls': [poll['id']], 'chains': [chain_id]}
         self.assertEqual(marks.get_json()['viewer']['read'], expected)
-        with mock.patch.object(gtn, '_current_account_user', return_value=voter):
-            self.assertEqual(self.client.get('/api/changelog').get_json()['viewer']['read'], expected)
+        with (
+            mock.patch.object(gtn, '_current_account_user', return_value=voter),
+            mock.patch.object(community_ops, '_poll_payload') as project_poll,
+            mock.patch.object(community_ops, '_chain_payload') as project_chain,
+        ):
+            changelog = self.client.get('/api/changelog')
+        self.assertEqual(changelog.status_code, 200)
+        self.assertEqual(changelog.get_json()['viewer']['read'], expected)
+        project_poll.assert_not_called()
+        project_chain.assert_not_called()
 
     def test_account_read_marker_persists_in_feed(self):
         poll = self.create_poll()

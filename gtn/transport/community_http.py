@@ -72,9 +72,10 @@ def install_changelog_api(
     def api_changelog() -> Response:
         version = changelog_version()
         user = current_account_user() if db_available() else None
-        feed = get_community_feed(user.get('id') if user else None) if db_available() else {
-            'announcements': [], 'viewer': {'authenticated': False, 'read': {}},
-        }
+        if db_available():
+            feed = get_community_feed(user.get('id') if user else None, include_activities=False)
+        else:
+            feed = {'announcements': [], 'viewer': {'authenticated': False, 'read': {}}}
         response = jsonify({
             'success': True,
             'version': version,

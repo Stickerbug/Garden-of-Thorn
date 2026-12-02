@@ -105,6 +105,8 @@ class CommunityOpsPersistenceTests(unittest.TestCase):
         voted, duplicate = cast_community_poll_vote(self.voter['id'], poll['id'], option_a)
         self.assertFalse(duplicate)
         self.assertEqual(voted['selected_option_id'], option_a)
+        self.assertEqual(voted['total_votes'], 1)
+        self.assertNotIn('vote_count', voted['options'][0])
         voted, duplicate = cast_community_poll_vote(self.voter['id'], poll['id'], option_a)
         self.assertTrue(duplicate)
         with self.assertRaisesRegex(CommunityOpsError, '不能改票'):
@@ -113,7 +115,10 @@ class CommunityOpsPersistenceTests(unittest.TestCase):
         closed, duplicate = mutate_community_poll(self.actor, poll['id'], 'close')
         self.assertFalse(duplicate)
         self.assertEqual(closed['effective_state'], 'closed')
-        self.assertEqual(sum(option['vote_count'] for option in closed['options']), 1)
+        self.assertEqual(
+            [(option['id'], option['vote_count']) for option in closed['options']],
+            [(option_a, 1), (option_b, 0)],
+        )
         with self.assertRaisesRegex(CommunityOpsError, '已经结束'):
             cast_community_poll_vote(self.staff['id'], poll['id'], option_b)
 
