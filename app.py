@@ -137,7 +137,9 @@ from gtn.application.spectator_projection import (
 from gtn.transport.latency_pong import build_latency_pong
 from gtn.transport.log_delivery import slice_state_log_for_recipient as _slice_state_log_for_recipient
 from gtn.transport.leisure_ticket_http import install_leisure_ticket_api
-from gtn.transport.socket_packet import BroadcastSnapshot, BroadcastUpdate, SocketPacket, pack_live_deck_refs
+from gtn.transport.socket_packet import (
+    BroadcastSnapshot, BroadcastUpdate, SocketPacket, pack_live_deck_refs, pack_spectator_seat_refs,
+)
 from gtn.minigames import leisure_ticket, leisure_ticket_settlement
 from gtn.storage.cosmetics import card_skins
 from gtn.application import battle_pass
@@ -7954,7 +7956,7 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
             )
         inject_player_skins(state, room, pidx, shared_payload=shared_skin_payload)
         if (
-            room.mode == '2v2'
+            room.mode in ('1v1', '2v2')
             and players.get(sid, {}).get('_compact_live_decks') is True
             and _room_action_phase_is_settled(room)
         ):
@@ -10459,6 +10461,15 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
         state[f'player{i + 1}_name'] = room_player_nickname(room, psid, '?')
     if type(prebuilt_base) is BroadcastUpdate:
         state = BroadcastUpdate(state, prebuilt_base.snapshot)
+    if (
+        prebuilt_base is not None and not force_full_log
+        and _build_spectate_frame is _DEFAULT_SPECTATE_FRAME
+        and room.mode == '2v2'
+        and state.get('phase') in ('action', 'draw', 'playing', 'response', 'choice')
+        and players.get(sid, {}).get('_compact_spectator_seats') is True
+        and socketio.server.packet_class is SocketPacket
+    ):
+        pack_spectator_seat_refs(state)
     socketio.emit('state_update', state, room=sid)
     return True
 

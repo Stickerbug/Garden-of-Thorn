@@ -437,6 +437,7 @@ def on_login(data):
             'ip': client_ip,
             '_coalesce_room_state': data.get('coalesce_room_state') is True,
             '_compact_live_decks': data.get('compact_live_decks') is True,
+            '_compact_spectator_seats': data.get('compact_spectator_seats') is True,
             'room_id': None,
             'status': initial_status,
             'login_at': login_now,

@@ -5839,13 +5839,13 @@ let gardenInitialDeckRevealTimer = null;
 // 跑到 24 次/分——被拒后必须退避，否则每 0.8 秒弹一次「操作过于频繁」。
 let gameStateResyncRateLimitedAt = 0;
 
-function cloneDeckCard(value) {
-    if (Array.isArray(value)) return value.map(cloneDeckCard);
+function clonePacketData(value) {
+    if (Array.isArray(value)) return value.map(clonePacketData);
     if (value && typeof value === 'object') {
         const copy = { ...value };
         for (const key of Object.keys(copy)) {
             const item = copy[key];
-            if (item && typeof item === 'object') copy[key] = cloneDeckCard(item);
+            if (item && typeof item === 'object') copy[key] = clonePacketData(item);
         }
         return copy;
     }
@@ -5875,7 +5875,7 @@ function unpackLiveDeckRefs(data) {
                 || typeof template.def_id !== 'string' || !Number.isSafeInteger(template.instance_id)) return false;
             let card;
             try {
-                card = cloneDeckCard(template);
+                card = clonePacketData(template);
             } catch (_) {
                 return false;
             }
@@ -5886,6 +5886,30 @@ function unpackLiveDeckRefs(data) {
         data[scope].deck = cards;
     }
     delete data.compact_decks;
+    return true;
+}
+
+function unpackSpectatorSeatRefs(data) {
+    if (!data || data.compact_spectator_seats === undefined) return true;
+    const seats = data.spectate_players;
+    if (data.compact_spectator_seats !== true || data.spectating !== true || data.mode !== '2v2'
+        || !Array.isArray(seats) || seats.length !== 4) return false;
+    const roles = ['you', 'teammate', 'opponent', 'opponent2'];
+    const views = [];
+    try {
+        for (const role of roles) {
+            const index = data[role];
+            if (!Number.isInteger(index) || index < 0 || index >= seats.length) return false;
+            const view = seats[index];
+            if (!view || typeof view !== 'object' || Array.isArray(view) || view.player_id !== index) return false;
+            // Each role used to arrive as its own JSON object, even for the same seat.
+            views.push(clonePacketData(view));
+        }
+    } catch (_) {
+        return false;
+    }
+    roles.forEach((role, index) => { data[role] = views[index]; });
+    delete data.compact_spectator_seats;
     return true;
 }
 
@@ -16994,6 +17018,7 @@ function emitSocketLogin() {
         ...getModLoginPayload(preferredMode),
         coalesce_room_state: true,
         compact_live_decks: true,
+        compact_spectator_seats: true,
     });
     return true;
 }
@@ -17857,6 +17882,11 @@ function connectSocket(serverUrl, options = {}) {
         if (!unpackLiveDeckRefs(data)) {
             gameStateResyncNeeded = true;
             requestFullGameState('invalid_compact_deck');
+            return;
+        }
+        if (!unpackSpectatorSeatRefs(data)) {
+            gameStateResyncNeeded = true;
+            requestFullGameState('invalid_compact_spectator_seats');
             return;
         }
         markNetworkMatchTransition('state_update');

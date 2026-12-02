@@ -74,6 +74,37 @@ def pack_live_deck_refs(state: dict[str, object]) -> None:
         state['compact_decks'] = scopes
 
 
+_SPECTATOR_SEAT_ROLES = ('you', 'teammate', 'opponent', 'opponent2')
+
+
+def pack_spectator_seat_refs(state: dict[str, object]) -> None:
+    """Replace repeated seat objects with indexes into this spectator packet."""
+    if SocketPacket.json is not socket_json or socket_json.dumps is not _stock_socket_dumps:
+        return
+    seats = state.get('spectate_players')
+    if type(seats) is not list or len(seats) != 4:
+        return
+    indexes = {}
+    for role in _SPECTATOR_SEAT_ROLES:
+        player = state.get(role)
+        index = player.get('player_id') if type(player) is dict else None
+        if type(index) is not int or not 0 <= index < len(seats) or seats[index] is not player:
+            return
+        indexes[role] = index
+    if not (
+        type(state) is BroadcastUpdate
+        and state.snapshot.row_wires is not None
+        and state.snapshot.fields.get('spectate_players') is seats
+    ):
+        binary = _native_packet_scan(seats) if _native_packet_scan is not None else None
+        if binary is None:
+            binary = SocketPacket.data_is_binary(seats)
+        if binary:
+            return
+    state.update(indexes)
+    state['compact_spectator_seats'] = True
+
+
 class BroadcastSnapshot:
     """Detached fields shared by authorized recipients of one event."""
 
