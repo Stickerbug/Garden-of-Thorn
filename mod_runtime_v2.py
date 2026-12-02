@@ -3135,8 +3135,7 @@ def validate_v2_ui_response(engine, context: Dict[str, Any], component: Dict[str
                     raise V2RuntimeError(f"v2 ui value does not match step: {cid}")
             values_out[cid] = int(value) if float(value).is_integer() else value
         elif ctype in ("select", "card_catalog_picker"):
-            options = _control_options(control)
-            allowed = [str(opt.get("value")) for opt in options]
+            allowed = _control_option_values(control)
             value = str(raw_value)
             if allowed and value not in allowed:
                 raise V2RuntimeError(f"invalid v2 ui select value: {cid}")
@@ -3151,8 +3150,7 @@ def validate_v2_ui_response(engine, context: Dict[str, Any], component: Dict[str
                 values_out[cid] = bool(raw_value)
         elif ctype == "multi_select":
             # Round 71 / 批次 BK：多选回应值统一成字符串列表，并按 min/max_select 校验。
-            options = _control_options(control)
-            allowed = [str(opt.get("value")) for opt in options]
+            allowed = _control_option_values(control)
             raw_values = raw_value if isinstance(raw_value, list) else (
                 [] if raw_value in (None, "") else [raw_value]
             )
@@ -3281,7 +3279,7 @@ def _request_ui_on_invalid(value: Any) -> str:
 
 def _resolve_ui_component(engine, context: Dict[str, Any], component_ref: Any) -> Dict[str, Any]:
     if isinstance(component_ref, dict):
-        return copy.deepcopy(component_ref)
+        return component_ref
     component_id = str(component_ref or "").strip()
     if not component_id:
         raise V2RuntimeError("request_ui requires component")
@@ -3296,7 +3294,7 @@ def _resolve_ui_component(engine, context: Dict[str, Any], component_ref: Any) -
             component = ((loadout.get("registries") or {}).get("ui_components") or {}).get(component_id)
     if not isinstance(component, dict):
         raise V2RuntimeError(f"unknown v2 ui component: {component_id}")
-    return copy.deepcopy(component)
+    return component
 
 
 def _sanitize_ui_component(engine, context: Dict[str, Any], component: Dict[str, Any]) -> Dict[str, Any]:
@@ -3304,13 +3302,19 @@ def _sanitize_ui_component(engine, context: Dict[str, Any], component: Dict[str,
         "id", "type", "title", "title_cn", "title_en",
         "text", "text_cn", "text_en", "controls", "buttons", "style",
     }
-    out = {key: copy.deepcopy(component[key]) for key in allowed_component_keys if key in component}
+    # These three containers are replaced by the sanitized projections below.
+    rebuilt_keys = ("controls", "buttons", "style")
+    out = {
+        key: component[key] if key in rebuilt_keys else copy.deepcopy(component[key])
+        for key in allowed_component_keys if key in component
+    }
     ctype = str(out.get("type") or "modal")
     if ctype not in {"modal", "confirm", "select", "card_catalog_picker", "slider", "number", "number_input", "card_picker", "equipment_picker", "multi_card_picker", "multi_equipment_picker", "player_picker", "target_picker", "text", "checkbox", "multi_select"}:
         raise V2RuntimeError(f"unsupported v2 ui component type: {ctype}")
     out["type"] = ctype
     controls = out.get("controls") if isinstance(out.get("controls"), list) else []
-    out["controls"] = [_sanitize_ui_control(engine, context, control) for control in controls[:50] if isinstance(control, dict)]
+    selected_controls = copy.deepcopy([control for control in controls[:50] if isinstance(control, dict)])
+    out["controls"] = [_sanitize_ui_control(engine, context, control) for control in selected_controls]
     buttons = out.get("buttons") if isinstance(out.get("buttons"), list) else []
     safe_buttons = []
     for button in buttons[:6]:
@@ -3880,14 +3884,24 @@ def _zone(engine, player_id: int, zone: str):
     return getattr(engine.players[player_id], zone, []) if zone in {"hand", "deck", "discard", "exile", "equipment"} else []
 
 
-def _control_options(control: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _bounded_control_options(control: Dict[str, Any]) -> Iterable[Any]:
     raw_options = control.get("options", [])
-    if not isinstance(raw_options, list):
-        return []
+    return raw_options[:200] if isinstance(raw_options, list) else ()
+
+
+def _control_option_value(item: Any) -> Any:
+    return item.get("value", item.get("id", item.get("label", ""))) if isinstance(item, dict) else item
+
+
+def _control_option_values(control: Dict[str, Any]) -> set[str]:
+    return {str(_control_option_value(item)) for item in _bounded_control_options(control)}
+
+
+def _control_options(control: Dict[str, Any]) -> List[Dict[str, Any]]:
     options = []
-    for item in raw_options[:200]:
+    for item in _bounded_control_options(control):
+        value = _control_option_value(item)
         if isinstance(item, dict):
-            value = item.get("value", item.get("id", item.get("label", "")))
             label = item.get("label", item.get("text", value))
             option = {
                 "value": str(value),
@@ -3899,7 +3913,8 @@ def _control_options(control: Dict[str, Any]) -> List[Dict[str, Any]]:
                 option["card"] = copy.deepcopy(item.get("card"))
             options.append(option)
         else:
-            options.append({"value": str(item), "label": str(item), "label_cn": str(item), "label_en": str(item)})
+            text = str(value)
+            options.append({"value": text, "label": text, "label_cn": text, "label_en": text})
     return options
 
 
