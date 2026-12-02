@@ -47,6 +47,20 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         self.assertIsNotNone(prediction)
         self.assertEqual(hit_mock.call_count, 2)
 
+    def test_damage_prediction_spends_evil_eye_only_in_preview(self):
+        state = {
+            'player': {'relics': []},
+            'combat': {'elixir': 3, 'power': 10},
+        }
+        card = {'def_id': 'sand', 'instance_id': 'card-sand', 'upgraded': False}
+        enemy = {'id': 'enemy-1', 'health': 60, 'evil_eye': 1, 'intent': {'entries': []}}
+
+        prediction = engine._card_damage_prediction(state, card, enemy)
+
+        self.assertEqual(prediction['hits'], [3, 12, 12, 12])
+        self.assertEqual(enemy['evil_eye'], 1)
+        self.assertEqual(engine._card_damage_prediction(state, card, enemy), prediction)
+
     def test_projection_parses_each_hand_card_once(self):
         enemy_def_id = next(iter(engine.STORY_ENEMIES))
         state = {

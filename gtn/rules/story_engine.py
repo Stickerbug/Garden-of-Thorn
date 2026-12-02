@@ -6402,7 +6402,9 @@ def _card_damage_prediction(state, card, enemy, values=None):
             else int(cost_e or 0)
         ),
     }
-    simulated_enemy = copy.deepcopy(enemy)
+    # Special damage may spend Evil Eye on the preview. It only changes a
+    # top-level counter, so the enemy's nested data can stay shared.
+    simulated_enemy = enemy.copy()
     shield = int(simulated_enemy.get('shield') or 0)
     modifiers = card.get('modifiers') or {}
     if modifiers.get('enchantment_armor_break'):
