@@ -18,6 +18,7 @@ class _MatchRow(Protocol):
 
 
 _Summary = Mapping[str, Any]
+_WINNER_SEPARATOR = re.compile(r'\s*/\s*|\s*,\s*')
 
 
 def match_winner_keys(
@@ -26,13 +27,16 @@ def match_winner_keys(
 ) -> set[str]:
     winner_keys = set()
     winner_name = str(row['winner_name'] or '').strip()
-    if winner_name and normalize_username_key(winner_name) not in {'draw', '平局'}:
-        if not re.search(r'\s*/\s*|\s*,\s*', winner_name):
-            winner_keys.add(normalize_username_key(winner_name))
-        for part in re.split(r'\s*/\s*|\s*,\s*', winner_name):
-            part_key = normalize_username_key(part)
-            if part_key and part_key not in {'draw', '平局'}:
-                winner_keys.add(part_key)
+    winner_key = normalize_username_key(winner_name) if winner_name else ''
+    if winner_name and winner_key not in {'draw', '平局'}:
+        parts = _WINNER_SEPARATOR.split(winner_name)
+        if len(parts) == 1:
+            winner_keys.add(winner_key)
+        else:
+            for part in parts:
+                part_key = normalize_username_key(part)
+                if part_key and part_key not in {'draw', '平局'}:
+                    winner_keys.add(part_key)
     try:
         winner_index = int(row['winner_index']) if row['winner_index'] is not None else None
     except (TypeError, ValueError):
@@ -69,7 +73,7 @@ def match_result_for_username(
     user_key = normalize_username_key(username)
     if not user_key:
         return raw_result
-    participant_keys = {normalize_username_key(name) for name in (player_names or []) if normalize_username_key(name)}
+    participant_keys = {key for name in (player_names or []) if (key := normalize_username_key(name))}
     winner_keys = winner_keys_for_match(row, player_names, summary)
     if winner_keys:
         return 'win' if user_key in winner_keys else 'loss'
