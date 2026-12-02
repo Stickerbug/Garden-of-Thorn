@@ -1359,24 +1359,7 @@ def build_replay_download_package(replay_id):
     }
 
 
-def replay_visible_to_user(replay_id, user_id, username=''):
-    replay_id = normalize_replay_id(replay_id)
-    try:
-        user_id = int(user_id)
-    except (TypeError, ValueError):
-        return False
-    with get_db_connection() as conn:
-        row = conn.execute(
-            f'''
-            SELECT {_qualified_replay_columns('r')}, m.player_ids_json
-            FROM match_replays r
-            LEFT JOIN matches m ON m.id = r.match_id
-            WHERE r.id = ?
-            ''',
-            (replay_id,),
-        ).fetchone()
-    if row is None:
-        return False
+def _replay_row_visible_to_user(row: sqlite3.Row, user_id: int, username: str) -> bool:
     try:
         player_ids = json.loads(row['player_ids_json'] or '[]')
     except Exception:
@@ -1398,6 +1381,34 @@ def replay_visible_to_user(replay_id, user_id, username=''):
     if not expected_name:
         return False
     return any(str(name or '').strip().casefold() == expected_name for name in _replay_row_to_item(row).get('players', []))
+
+
+def replay_ids_visible_to_user(
+    replay_ids: list[int], user_id: int | str, username: str = '',
+) -> set[int]:
+    """Verify a page of replay IDs against the current match rows."""
+    try:
+        user_id = int(user_id)
+    except (TypeError, ValueError):
+        return set()
+    if not replay_ids:
+        return set()
+    placeholders = ','.join('?' for _ in replay_ids)
+    with get_db_connection() as conn:
+        rows = conn.execute(
+            f'''
+            SELECT {_qualified_replay_columns('r')}, m.player_ids_json
+            FROM match_replays r
+            LEFT JOIN matches m ON m.id = r.match_id
+            WHERE r.id IN ({placeholders})
+            ''',
+            replay_ids,
+        ).fetchall()
+    return {row['id'] for row in rows if _replay_row_visible_to_user(row, user_id, username)}
+
+
+def replay_visible_to_user(replay_id, user_id, username=''):
+    return bool(replay_ids_visible_to_user([normalize_replay_id(replay_id)], user_id, username))
 
 
 def replay_hold_info(replay_id):

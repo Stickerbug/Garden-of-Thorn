@@ -579,6 +579,7 @@ from gtn.storage.replay_core import (
     list_replays,
     normalize_replay_id,
     release_replay_hold,
+    replay_ids_visible_to_user,
     replay_visible_to_user,
     replay_timeline,
     save_replay_snapshot,
@@ -2316,19 +2317,36 @@ def replay_admin_context_requested():
     return requested and bool(is_admin_authenticated() or is_admin_console_authenticated())
 
 
-def replay_item_visible_to_current_user(item, admin_context=False):
+def replay_items_visible_to_current_user(items: list[dict[str, object]]) -> list[dict[str, object]]:
+    if not items:
+        return items
     user_id = session.get('user_id')
-    if admin_context or is_admin_console_authenticated() or (user_id and feedback_is_staff(user_id)):
-        return True
+    if is_admin_console_authenticated() or (user_id and feedback_is_staff(user_id)):
+        return items
     username = str(session.get('username') or '').lower()
-    if user_id and (item or {}).get('id'):
+    if user_id:
         try:
-            return replay_visible_to_user(item.get('id'), user_id, username)
+            replay_ids = [normalize_replay_id(item['id']) for item in items]
+            visible_ids = replay_ids_visible_to_user(replay_ids, user_id, username)
         except Exception:
+            # Preserve each replay's fallback if one stored row cannot be read.
             pass
-    if not username:
-        return False
-    return any(str(name or '').lower() == username for name in (item or {}).get('players', []))
+        else:
+            return [item for item, replay_id in zip(items, replay_ids) if replay_id in visible_ids]
+
+    visible = []
+    for item in items:
+        if user_id and (item or {}).get('id'):
+            try:
+                if replay_visible_to_user(item['id'], user_id, username):
+                    visible.append(item)
+            except Exception:
+                pass
+            else:
+                continue
+        if username and any(str(name or '').lower() == username for name in (item or {}).get('players', [])):
+            visible.append(item)
+    return visible
 
 
 def _replay_download_rate_limit_response(replay_id, item=None, admin_context=False):
@@ -11789,7 +11807,7 @@ install_replay_api(
         db_unavailable_response=lambda: db_unavailable_response(),
         replay_api_allowed=lambda: replay_api_allowed(),
         replay_admin_context_requested=lambda: replay_admin_context_requested(),
-        replay_item_visible_to_current_user=lambda item: replay_item_visible_to_current_user(item),
+        replay_items_visible_to_current_user=lambda items: replay_items_visible_to_current_user(items),
         normalize_replay_id=lambda replay_ref: normalize_replay_id(replay_ref),
         list_replays=lambda **kwargs: list_replays(**kwargs),
         get_replay=lambda replay_ref: get_replay(replay_ref),

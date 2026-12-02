@@ -938,13 +938,21 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             expected = expected.replace(db_import, db_import + timeline_import)
             reader = b'def _timeline_index_cache_get('
             core, separator, page_reader = migrated.read_bytes().partition(reader)
+            visibility_end = b'def replay_hold_info('
+            old_visibility = expected[expected.index(b'def replay_visible_to_user('):expected.index(visibility_end)]
+            visibility = core[core.index(b'def _replay_row_visible_to_user('):core.index(visibility_end)]
+            assert hashlib.sha256(visibility).hexdigest() == (
+                '7c3cb544964efb81dad6c2ea3c923c723e380049a09ab67892d458f8d521177c'
+            ), 'unreviewed replay visibility query'
+            expected = expected.replace(old_visibility, b'', 1)
+            core = core.replace(visibility, b'', 1)
             assert separator and core == expected.split(reader, 1)[0], 'unreviewed replay storage bytes'
             assert hashlib.sha256(page_reader).hexdigest() == (
                 'e7080cb842f342e3c5c9ae01180ab243921ea84cc7a758c5db3e741bd713ef3e'
             ), 'unreviewed replay page reader'
             timeline = tree / 'gtn/storage/replay_timeline.py'
             assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (
-                'ab702d9a0c964e43e92038db1bb38670556613a31683d8042a198866e1d6d398'
+                '3dbd804ec2812d620df024e0bcc552c6aad6e170ae037edfe2f0030907b66d70'
             ), 'unreviewed replay timeline projection'
         elif name == 'story_history.py':
             assert hashlib.sha256(source).hexdigest() == BATCH39_HISTORY_PREIMAGE

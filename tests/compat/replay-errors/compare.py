@@ -151,6 +151,22 @@ def exercise(svc, db, replay_core, anchor, inject_failures):
     replay_bytes = decompress(payload[header_end + header_size:])
     assert download.headers['X-GTN-Replay-SHA256'] == sha256(replay_bytes).hexdigest()
 
+    # Initial match IDs are already cached. Recheck current account IDs and retain
+    # the name fallback only for old rows that have no positive account IDs.
+    with db.get_db_connection() as conn:
+        conn.executemany(
+            '''
+            UPDATE matches SET player_ids_json = ?
+            WHERE id = (SELECT match_id FROM match_replays WHERE id = ?)
+            ''',
+            [(json.dumps([owner['id'] + 1]), replay_core.normalize_replay_id(owned)),
+             ('[]', replay_core.normalize_replay_id(aged))],
+        )
+        conn.commit()
+    refreshed_scope = check('mine_recheck_membership', member, f'{API}?limit=2', 200).json
+    assert [item['replay_ref'] for item in refreshed_scope['items']] == [aged]
+    assert refreshed_scope['next_offset'] == 2 and not refreshed_scope['has_more']
+
     fault_cases = []
     if inject_failures:
         for dependency, path in (

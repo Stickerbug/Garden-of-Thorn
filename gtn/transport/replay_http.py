@@ -52,7 +52,7 @@ class ReplayHttpPorts:
     db_unavailable_response: Callable[[], ResponseReturnValue]
     replay_api_allowed: Callable[[], bool]
     replay_admin_context_requested: Callable[[], bool]
-    replay_item_visible_to_current_user: Callable[[ReplayItem], bool]
+    replay_items_visible_to_current_user: Callable[[list[ReplayItem]], list[ReplayItem]]
     normalize_replay_id: Callable[[str], int]
     list_replays: ListReplays
     get_replay: Callable[[str], ReplayItem | None]
@@ -94,7 +94,7 @@ def install_replay_api(app: Flask, *, ports: ReplayHttpPorts) -> None:
                 replay_ref=replay_ref,
             )
             if not admin_context and not public_scope:
-                data['items'] = [item for item in data.get('items', []) if ports.replay_item_visible_to_current_user(item)]
+                data['items'] = ports.replay_items_visible_to_current_user(data.get('items', []))
             return jsonify({'success': True, **data})
         except Exception as exc:
             ports.admin_event('error', f'replay list failed: {exc}')

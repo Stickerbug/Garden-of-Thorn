@@ -299,7 +299,6 @@ def test_replay_api_accepts_phelren_prefixed_references():
         mock.patch.object(gtn, "DB_AVAILABLE", True),
         mock.patch.object(gtn, "replay_api_allowed", return_value=True),
         mock.patch.object(gtn, "get_replay", return_value=replay_item) as get_replay,
-        mock.patch.object(gtn, "replay_item_visible_to_current_user", return_value=True),
         mock.patch.object(gtn, "replay_timeline", return_value=timeline) as get_timeline,
     ):
         detail_response = client.get("/api/replays/P-81")
