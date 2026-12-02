@@ -8,7 +8,8 @@ from gtn.rules.card_play import (
     generate_automatic_play_choice, request_card_play_input,
 )
 from gtn.rules.counter_resolution import (
-    equipment_destroy_response_player_ids, resolve_accepted_counter, restore_pending_play_card,
+    counter_trigger_matches, equipment_destroy_response_player_ids, record_pending_play_costs,
+    resolve_accepted_counter, restore_pending_play_card,
 )
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.equipment_triggers import activate_equipment_trigger
@@ -344,57 +345,29 @@ class GameEngine2v2(GameEngine):
 
 
 
-    def _card_can_counter(
-            self,
-            counter_card: CardInstance,
-            played_card: CardInstance,
-            responder_id: Optional[int] = None,
-            target_player_id: Optional[int] = None) -> bool:
-        if self._card_blocks_response(played_card):
+    def _team_counter_matches_play(
+        self, counter_card: CardInstance, played_card: CardInstance,
+        responder_id: int, *, responder_is_target: bool,
+    ) -> bool:
+        trigger = counter_card.card_def.response_trigger
+        if not counter_trigger_matches(self, played_card, trigger, responder_is_target=responder_is_target):
             return False
-        played_def = played_card.card_def
-        if counter_card.card_def.response_trigger == 'targeted':
-            if responder_id is None or target_player_id is None or int(responder_id) != int(target_player_id):
-                return False
-            if self._is_magic_antimatter_card(counter_card):
-                prev_preview = getattr(self, '_pending_response_preview', None)
-                try:
-                    preview = dict(prev_preview or {})
-                    preview.setdefault('card', played_card.to_dict())
-                    preview.setdefault('player_id', -1)
-                    preview['target_player_id'] = int(responder_id)
-                    self._pending_response_preview = preview
-                    return self._counter_card_can_counter_pending(int(responder_id), counter_card)
-                finally:
-                    self._pending_response_preview = prev_preview
+        if trigger == 'equipment_destroy':
+            return self._counter_card_can_counter_pending(responder_id, counter_card)
+        if trigger != 'targeted' or not self._is_magic_antimatter_card(counter_card):
             return True
-        if counter_card.card_def.response_trigger == 'any':
-            return True
-        if played_def.card_type == 'thorn' and counter_card.card_def.response_trigger == 'thorn':
-            return True
-        if played_def.card_type == 'bloom' and counter_card.card_def.response_trigger == 'bloom':
-            return True
-        if played_def.card_type == 'root' and counter_card.card_def.response_trigger == 'root':
-            return True
-        if self._would_heal(played_card) and counter_card.card_def.response_trigger == 'heal':
-            return True
-        if self._would_destroy_equipment(played_card) and counter_card.card_def.response_trigger == 'equipment_destroy':
-            return (
-                responder_id is not None
-                and self._counter_card_can_counter_pending(
-                    int(responder_id),
-                    counter_card,
-                )
-            )
-        if counter_card.card_def.response_trigger == 'hand_charge':
-            from gtn.rules.card_declarations import card_applies_hand_charge
-            return (
-                responder_id is not None
-                and target_player_id is not None
-                and int(responder_id) == int(target_player_id)
-                and card_applies_hand_charge(played_card)
-            )
-        return False
+
+        previous_preview = getattr(self, '_pending_response_preview', None)
+        preview = dict(previous_preview or {})
+        if 'card' not in preview:
+            preview['card'] = played_card.to_dict()
+        preview.setdefault('player_id', -1)
+        preview['target_player_id'] = responder_id
+        self._pending_response_preview = preview
+        try:
+            return self._counter_card_can_counter_pending(responder_id, counter_card)
+        finally:
+            self._pending_response_preview = previous_preview
 
     @staticmethod
     def _pending_counter_responder_id(entry) -> int:
@@ -488,15 +461,13 @@ class GameEngine2v2(GameEngine):
             if counter_cost_e > responder.elixir or counter_cost_m > responder.magic:
                 self.pending_response = pending
                 return {'success': False, 'error': '资源不足，无法反制'}
-            validation_target_id = responder_id
             previous_response_preview = getattr(self, '_pending_response_preview', None)
             self._pending_response_preview = pending
             try:
-                counter_is_eligible = self._card_can_counter(
-                    counter_card,
-                    card,
-                    responder_id=responder_id,
-                    target_player_id=validation_target_id,
+                # The window already validated that this seat was targeted
+                # or otherwise eligible to defend its equipment.
+                counter_is_eligible = not self._card_blocks_response(card) and self._team_counter_matches_play(
+                    counter_card, card, responder_id, responder_is_target=True,
                 )
             finally:
                 self._pending_response_preview = previous_response_preview
@@ -889,61 +860,47 @@ class GameEngine2v2(GameEngine):
                 responder_ids.append(responder_id)
 
         try:
+            response_targets = target_ids or [target_id]
+            precision = 'precision' in flags
             for responder_id in responder_ids:
                 if not self._is_valid_player_id(responder_id) or self.players[responder_id].health <= 0:
                     continue
-                for c in self.players[responder_id].hand:
-                    if 'precision' in flags and getattr(c.card_def, 'response_trigger', '') not in ('thorn', 'targeted'):
+                responder_is_target = (
+                    responder_id in response_targets or responder_id in equipment_destroy_responders
+                )
+                for candidate in self.players[responder_id].hand:
+                    if precision and getattr(candidate.card_def, 'response_trigger', '') not in ('thorn', 'targeted'):
                         continue
-                    target_match = any(
-                        self._card_can_counter(c, card, responder_id=responder_id, target_player_id=tid)
-                        for tid in (target_ids or [target_id])
-                    )
-                    if not target_match and responder_id in equipment_destroy_responders:
-                        target_match = self._card_can_counter(c, card, responder_id=responder_id, target_player_id=responder_id)
-                    if target_match:
-                        counter_entry = c.to_dict()
-                        counter_entry['responder_id'] = responder_id
-                        counter_cards.append(counter_entry)
+                    if self._team_counter_matches_play(
+                        candidate, card, responder_id, responder_is_target=responder_is_target,
+                    ):
+                        entry = candidate.to_dict()
+                        entry['responder_id'] = responder_id
+                        counter_cards.append(entry)
         finally:
             self._pending_response_preview = prev_preview
-        if not self._pending_response_has_payable_counter({'counter_cards': counter_cards}):
-            # 装备牌（root）无人可反制时直接结算、不开 2s 强制等待
-            # （设计 2026-09-28：没有反制牌能反制装备）。
-            if getattr(card, 'card_type', '') == 'root':
-                return None
-            # 2s 强制反制窗口：无人能反制时也开窗（隐匿在函数开头已返回 None），
-            # 到点由 app 层定时器调 resolve_forced_response 结算，不泄露手牌信息。
-            return {
-                'player_id': player_id,
-                'target_player_id': target_id,
-                'card': card.to_dict(),
-                'original_choice': choice,
-                'counter_cards': [],
-                'is_precision': 'precision' in flags,
-                'bio_pre_play_snapshot': getattr(card, '_bio_pre_play_snapshot', None),
-                'paid_e': self._actual_card_elixir_cost(card),
-                'paid_m': max(0, int(getattr(card, '_paid_m_this_play', getattr(card, 'cost_m', 0)) or 0)),
-                'forced_wait': True,
-                'forced_deadline': time.time() + self.FORCED_WAIT_SECONDS,
-            }
-        return {
+        forced_wait = not self._pending_response_has_payable_counter({'counter_cards': counter_cards})
+        # 装备牌（root）无人可反制时直接结算、不开强制等待窗口。
+        if forced_wait and getattr(card, 'card_type', '') == 'root':
+            return None
+        pending = {
             'player_id': player_id,
             'target_player_id': target_id,
             'card': card.to_dict(),
             'original_choice': choice,
-            'counter_cards': counter_cards,
-            'is_precision': 'precision' in flags,
-            'bio_pre_play_snapshot': getattr(card, '_bio_pre_play_snapshot', None),
-            'paid_e': self._actual_card_elixir_cost(card),
-            'paid_m': max(0, int(getattr(card, '_paid_m_this_play', getattr(card, 'cost_m', 0)) or 0)),
-            'forced_wait': False,
-            'responder_ids': list(responder_ids),
-            'passed_responder_ids': [],
-            # 反制窗口最长 5s：到点替未响应者「不反制」；2s 内到达的响应由
-            # app 层压到整 2s 再结算（2s 内完成也 2s 时结束暂停）。
-            'window_deadline': time.time() + self.FORCED_RESPONSE_WINDOW_SECONDS,
+            'counter_cards': [] if forced_wait else counter_cards,
+            'is_precision': precision,
         }
+        record_pending_play_costs(self, card, pending)
+        pending['forced_wait'] = forced_wait
+        if forced_wait:
+            # 同样等待 2s，避免从等待时间判断其他玩家的手牌。
+            pending['forced_deadline'] = time.time() + self.FORCED_WAIT_SECONDS
+        else:
+            pending['responder_ids'] = list(responder_ids)
+            pending['passed_responder_ids'] = []
+            pending['window_deadline'] = time.time() + self.FORCED_RESPONSE_WINDOW_SECONDS
+        return pending
 
     def _equipment_destroy_response_player_ids(self, player_id: int, card: Optional[CardInstance], choice: Optional[dict] = None) -> List[int]:
         return equipment_destroy_response_player_ids(self, player_id, card, choice, team_mode=True)

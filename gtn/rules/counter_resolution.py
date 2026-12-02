@@ -6,6 +6,7 @@ from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any, Callable, Protocol
 
 from cards import CardInstance
+from gtn.rules.card_declarations import card_applies_hand_charge
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -13,6 +14,32 @@ if TYPE_CHECKING:
 
 
 DEFERRED_COUNTER_FLAGS = '_deferred_counter_flags'
+
+
+def counter_trigger_matches(
+    engine: GameEngine, played_card: CardInstance, trigger: str, *, responder_is_target: bool,
+) -> bool:
+    """Check the played card against a counter's trigger after choosing the responding seat."""
+    if trigger == 'any':
+        return True
+    if trigger in ('thorn', 'bloom', 'root'):
+        return trigger == played_card.card_def.card_type
+    if trigger == 'targeted':
+        return responder_is_target
+    if trigger == 'hand_charge':
+        return responder_is_target and card_applies_hand_charge(played_card)
+    if trigger == 'heal':
+        return engine._would_heal(played_card)
+    if trigger == 'equipment_destroy':
+        return engine._would_destroy_equipment(played_card)
+    return False
+
+
+def record_pending_play_costs(engine: GameEngine, card: CardInstance, pending: dict) -> None:
+    """Keep the pre-payment snapshot and the actual costs across an interrupted play."""
+    pending['bio_pre_play_snapshot'] = getattr(card, '_bio_pre_play_snapshot', None)
+    pending['paid_e'] = engine._actual_card_elixir_cost(card)
+    pending['paid_m'] = max(0, int(getattr(card, '_paid_m_this_play', getattr(card, 'cost_m', 0)) or 0))
 
 
 def select_equipment_destruction_targets(

@@ -82,8 +82,10 @@ from gtn.rules.card_play import (
 from gtn.rules.counter_resolution import (
     DEFERRED_COUNTER_FLAGS,
     counter_card_after_resolution,
+    counter_trigger_matches,
     equipment_destroy_response_player_ids,
     equipment_owner_has_imminent_destruction,
+    record_pending_play_costs,
     resolve_accepted_counter,
     restore_pending_play_card,
 )
@@ -7494,18 +7496,17 @@ class GameEngine(reality_events.RealityEngineMixin):
                 and not self._card_blocks_response(card)
                 and not opp_no_resources
             ):
-                self.pending_response = {
+                pending = {
                     'card': card.to_dict(),
                     'player_id': player_id,
                     'target_player_id': response_target_id,
                     'original_choice': choice,
                     'is_precision': 'precision' in self._effective_card_flags(card),
-                    'bio_pre_play_snapshot': getattr(card, '_bio_pre_play_snapshot', None),
-                    'paid_e': self._actual_card_elixir_cost(card),
-                    'paid_m': max(0, int(getattr(card, '_paid_m_this_play', getattr(card, 'cost_m', 0)) or 0)),
-                    'forced_wait': True,
-                    'forced_deadline': time.time() + self.FORCED_WAIT_SECONDS,
                 }
+                record_pending_play_costs(self, card, pending)
+                pending['forced_wait'] = True
+                pending['forced_deadline'] = time.time() + self.FORCED_WAIT_SECONDS
+                self.pending_response = pending
                 return {'success': True, 'needs_response': True, 'card': card.to_dict()}
             return None
         self._fire_window_open_hook(
@@ -7518,10 +7519,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             'target_player_id': response_target_id,
             'original_choice': choice,
             'is_precision': 'precision' in self._effective_card_flags(card),
-            'bio_pre_play_snapshot': getattr(card, '_bio_pre_play_snapshot', None),
-            'paid_e': self._actual_card_elixir_cost(card),
-            'paid_m': max(0, int(getattr(card, '_paid_m_this_play', getattr(card, 'cost_m', 0)) or 0)),
         }
+        record_pending_play_costs(self, card, pending)
         if getattr(self, 'response_pacing', False):
             pending['forced_wait'] = False
             pending['window_deadline'] = time.time() + self.FORCED_RESPONSE_WINDOW_SECONDS
@@ -7794,8 +7793,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             counter_cost_m = int(getattr(counter_card, 'cost_m', 0) or 0)
             if counter_cost_e > responder.elixir or counter_cost_m > responder.magic:
                 return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
-            can_respond = False
-            played_card_def = card.card_def
             previous_response_preview = getattr(self, '_pending_response_preview', None)
             self._pending_response_preview = pending
             try:
@@ -7805,29 +7802,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                 )
             finally:
                 self._pending_response_preview = previous_response_preview
-            if not counter_is_eligible:
-                can_respond = False
-            elif played_card_def.card_type == 'thorn' and counter_card.card_def.response_trigger == 'thorn':
-                can_respond = True
-            elif played_card_def.card_type == 'bloom' and counter_card.card_def.response_trigger == 'bloom':
-                can_respond = True
-            elif played_card_def.card_type == 'root' and counter_card.card_def.response_trigger == 'root':
-                can_respond = True
-            elif counter_card.card_def.response_trigger == 'targeted' and responder_id == pending.get('target_player_id'):
-                can_respond = True
-            elif counter_card.card_def.response_trigger == 'any':
-                can_respond = True
-            elif self._would_heal(card) and counter_card.card_def.response_trigger == 'heal':
-                can_respond = True
-            elif self._would_destroy_equipment(card) and counter_card.card_def.response_trigger == 'equipment_destroy':
-                can_respond = True
-            elif counter_card.card_def.response_trigger == 'hand_charge':
-                from gtn.rules.card_declarations import card_applies_hand_charge
-                can_respond = (
-                    responder_id == pending.get('target_player_id')
-                    and card_applies_hand_charge(card)
-                )
-            if not can_respond:
+            if not counter_is_eligible or not counter_trigger_matches(
+                self, card, counter_card.card_def.response_trigger,
+                responder_is_target=responder_id == pending.get('target_player_id'),
+            ):
                 return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
             self._spend_resource(responder_id, 'elixir', counter_cost_e, counter_card)
             self._spend_resource(responder_id, 'magic', counter_cost_m, counter_card)
