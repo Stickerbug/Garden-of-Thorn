@@ -18,6 +18,7 @@ _SOURCE_TARGET_ALIASES = ('event_source', 'source', 'last_actor', 'damage_source
 _WIDE_TARGET_ALIASES = (*_CHOICE_TARGET_ALIASES, 'target')
 _CONTEXT_TARGET_ALIASES = (*_WIDE_TARGET_ALIASES, 'event_target', *_SOURCE_TARGET_ALIASES)
 _RANDOM_SELECTABLE_ALIASES = ('random_selectable', 'random_selectable_player')
+LEGACY_BOUNCE_CHOICE_KEYS = ('_desert_marble_targets', '_arctic_ricochet_targets')
 
 
 def event_target_references(value: Any, *, stop_after_first: bool = False) -> int:
@@ -153,6 +154,55 @@ def secondary_attack_target_ids(engine: GameEngine, card: CardInstance | None, c
             _append_secondary_target_ids(targets, seats, choice.get('_arctic_ricochet_targets', ()))
         _append_secondary_target_ids(targets, seats, _prepared_bounce_targets(choice))
     return targets
+
+
+def prepare_play_bounce_targets(
+    engine: GameEngine, player_id: int, card: CardInstance | None, choice: dict | None,
+    *, declared_only: bool = False,
+) -> dict | None:
+    """Prepare the bounce sequence and its historical choice keys."""
+    params = engine._bounce_params_for_card(card)
+    if not params:
+        return choice
+    declared_key = str(params.get('secondary_target_key') or '')
+    has_legacy_key = declared_key in engine.DECLARED_SECONDARY_KEYS
+    if declared_only and not has_legacy_key:
+        return choice
+
+    updated = dict(choice or {})
+    primary = engine._choice_target_from_choice(updated, -1)
+    if has_legacy_key:
+        if not isinstance(updated.get(declared_key), list):
+            # Older declarations draw with self allowed and exclude the previous seat.
+            updated[declared_key] = engine._random_nonrepeating_attack_targets(
+                player_id, engine._bounce_prepare_count(player_id, card, params), primary,
+            )
+        card._desert_marble_bounce_cursor = 0
+        card._desert_marble_previous_target = primary
+
+    if not isinstance(updated.get('_bounce_targets'), list):
+        for key in LEGACY_BOUNCE_CHOICE_KEYS:
+            candidate = updated.get(key)
+            if isinstance(candidate, list) and candidate:
+                updated['_bounce_targets'] = list(candidate)
+                break
+        else:
+            spec = engine._bounce_selector_spec(params)
+            updated['_bounce_targets'] = engine._random_nonrepeating_attack_targets(
+                player_id, engine._bounce_prepare_count(player_id, card, params), primary,
+                allow_self=spec['allow_self'], exclude_previous=spec['exclude_previous'],
+            )
+    card._bounce_cursor = 0
+    card._bounce_previous_target = primary
+    if not declared_only and not isinstance(updated.get('_arctic_ricochet_targets'), list):
+        updated['_arctic_ricochet_targets'] = list(updated['_bounce_targets'] or ())
+    return updated
+
+
+def prepare_declared_secondary_targets(
+    engine: GameEngine, player_id: int, card: CardInstance | None, choice: dict | None,
+) -> dict | None:
+    return prepare_play_bounce_targets(engine, player_id, card, choice, declared_only=True)
 
 
 def _resolution_targets_for_actor(engine: GameEngine, player_id: int) -> dict | None:

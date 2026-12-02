@@ -106,8 +106,8 @@ from gtn.rules.runtime_inputs import (
 )
 from gtn.rules.direct_damage import apply_health_loss, deal_direct_damage
 from gtn.rules.effect_targets import (
-    CHOSEN_EVENT_TARGET, bounce_target_ids, event_target_references, is_duel_reference_target,
-    recorded_play_targets,
+    CHOSEN_EVENT_TARGET, LEGACY_BOUNCE_CHOICE_KEYS, bounce_target_ids, event_target_references, is_duel_reference_target,
+    prepare_declared_secondary_targets, prepare_play_bounce_targets, recorded_play_targets,
     resolve_bound_target, resolve_duel_relative_targets, resolve_duel_target, resolve_group_targets,
     resolve_mode_targets, secondary_attack_target_ids, wide_strike_target_ids,
 )
@@ -10058,51 +10058,11 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     # Round 44 / batch AH: the choice keys a card may declare (``secondary_target_key``)
     # so responses and precognition see the pre-drawn bounce sequence.
-    DECLARED_SECONDARY_KEYS = ('_desert_marble_targets', '_arctic_ricochet_targets')
+    DECLARED_SECONDARY_KEYS = LEGACY_BOUNCE_CHOICE_KEYS
 
-    def _prepare_declared_secondary_targets(self, player_id: int, card: Optional[CardInstance],
-                                            choice: Optional[dict]) -> Optional[dict]:
-        """Pre-draw the sequence of the card's declared secondary target key.
-
-        The count and the pool come from the card's ``bounce`` selector
-        declaration; the choice keys keep their historical shape, so responses
-        and precognition see the identical target set.
-        """
-        declared_key = self._declared_secondary_target_key(card)
-        if declared_key not in self.DECLARED_SECONDARY_KEYS:
-            return choice
-        params = self._bounce_params_for_card(card)
-        updated = dict(choice or {})
-        if not isinstance(updated.get(declared_key), list):
-            primary_target = self._choice_target_from_choice(updated, -1)
-            updated[declared_key] = self._random_nonrepeating_attack_targets(
-                player_id,
-                self._bounce_prepare_count(player_id, card, params),
-                primary_target,
-            )
-        card._desert_marble_bounce_cursor = 0
-        card._desert_marble_previous_target = self._choice_target_from_choice(updated, -1)
-        updated = self._prepare_bounce_targets(player_id, card, updated)
-        if not isinstance(updated.get(declared_key), list):
-            updated[declared_key] = list(updated.get('_bounce_targets') or [])
-        return updated
-
-    # Historical name (``desert_cards_addition:marble`` was the first card to
-    # declare a secondary target key); kept because callers patch it by name.
-    _prepare_desert_marble_targets = _prepare_declared_secondary_targets
-
-    def _prepare_arctic_ricochet_targets(
-            self,
-            player_id: int,
-            card: Optional[CardInstance],
-            choice: Optional[dict]) -> Optional[dict]:
-        params = self._bounce_params_for_card(card)
-        if not params:
-            return choice
-        updated = self._prepare_bounce_targets(player_id, card, choice)
-        if not isinstance(updated.get('_arctic_ricochet_targets'), list):
-            updated['_arctic_ricochet_targets'] = list(updated.get('_bounce_targets') or [])
-        return updated
+    # Preserve the standalone declared-key preparation used by rules tests.
+    _prepare_declared_secondary_targets = prepare_declared_secondary_targets
+    _prepare_desert_marble_targets = prepare_declared_secondary_targets
 
     def _bounce_params_for_card(self, card: Optional[CardInstance]) -> Optional[dict]:
         """The ``bounce`` target selector this card's play declares, if any.
@@ -10110,7 +10070,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         Round 44 / batch AH: the bounce chain stopped being a dedicated atom
         (``ricochet_attack``).  The declaration now lives in the ``target`` of the
         step that deals the damage -- ``{"selector": "bounce", ...}`` -- while the
-        pre-draw still happens at play time (:meth:`_prepare_bounce_targets`), so
+        pre-draw still happens at play time (:func:`prepare_play_bounce_targets`), so
         the target set responses and precognition see is byte-identical.
         """
         if card is None:
@@ -10168,36 +10128,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             count = bounces * (layers if spec['scale_bounces_by_fission'] else 1)
         return max(0, int(count))
 
-    def _prepare_bounce_targets(self, player_id: int, card: Optional[CardInstance],
-                                choice: Optional[dict]) -> Optional[dict]:
-        """Pre-draw the non-repeating bounce target sequence of this play."""
-        params = self._bounce_params_for_card(card)
-        if not params:
-            return choice
-        spec = self._bounce_selector_spec(params)
-        updated = dict(choice or {})
-        if not isinstance(updated.get('_bounce_targets'), list):
-            prepared = None
-            for legacy_key in ('_desert_marble_targets', '_arctic_ricochet_targets'):
-                candidate = updated.get(legacy_key)
-                if isinstance(candidate, list) and candidate:
-                    # A picker (or older code) already chose the sequence.
-                    prepared = list(candidate)
-                    break
-            if prepared is None:
-                primary_target = self._choice_target_from_choice(updated, -1)
-                prepared = self._random_nonrepeating_attack_targets(
-                    player_id,
-                    self._bounce_prepare_count(player_id, card, params),
-                    primary_target,
-                    allow_self=spec['allow_self'],
-                    exclude_previous=spec['exclude_previous'],
-                )
-            updated['_bounce_targets'] = prepared
-        card._bounce_cursor = 0
-        card._bounce_previous_target = self._choice_target_from_choice(updated, -1)
-        return updated
-
     def _resolve_bounce_sequence(self, player_id: int, selector) -> List[int]:
         """``[primary] + pre-drawn bounce sequence`` for per-target atoms.
 
@@ -10227,21 +10157,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _prepare_desert_play_state(self, player_id: int, card: Optional[CardInstance],
                                    choice: Optional[dict]) -> Optional[dict]:
         self._prepare_desert_citron_play_flags(player_id, card)
-        choice = self._prepare_desert_marble_targets(player_id, card, choice)
-        return self._prepare_arctic_ricochet_targets(player_id, card, choice)
-
-    def _declared_secondary_target_key(self, card: Optional[CardInstance]) -> str:
-        """The choice key this card's declared bounce op stores its secondary
-        target list under (data: ``secondary_target_key``).
-
-        Round 6a: the response pipeline used to recognise "this is the Marble"
-        by card id; the play op now names the key it owns (a card that declares
-        no key simply owns none).
-        """
-        params = self._bounce_params_for_card(card)
-        if not params:
-            return ''
-        return str(params.get('secondary_target_key') or '')
+        return prepare_play_bounce_targets(self, player_id, card, choice)
 
     _secondary_attack_target_ids = secondary_attack_target_ids
     _bounce_target_ids = bounce_target_ids
