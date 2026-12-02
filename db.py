@@ -1534,65 +1534,66 @@ def normalize_skin_config(value):
 def row_to_user(row):
     if row is None:
         return None
-    skin_raw = row['skin_json'] if 'skin_json' in row.keys() else None
+    columns = set(row.keys())
+    skin_raw = row['skin_json'] if 'skin_json' in columns else None
     data = {
         'id': row['id'],
         'username': row['username'],
-        'player_id': row['player_id'] if 'player_id' in row.keys() else None,
+        'player_id': row['player_id'] if 'player_id' in columns else None,
         'created_at': row['created_at'],
         'last_login_at': row['last_login_at'],
         'games_played': row['games_played'],
         'wins': row['wins'],
         'losses': row['losses'],
         'draws': row['draws'],
-        'accept_friend_requests': bool(row['accept_friend_requests']) if 'accept_friend_requests' in row.keys() else True,
-        'accept_game_invites': bool(row['accept_game_invites']) if 'accept_game_invites' in row.keys() else True,
-        'searchable_by_nickname': bool(row['searchable_by_nickname']) if 'searchable_by_nickname' in row.keys() else True,
-        'searchable_by_player_id': bool(row['searchable_by_player_id']) if 'searchable_by_player_id' in row.keys() else True,
-        'allow_guest_spectators': bool(row['allow_guest_spectators']) if 'allow_guest_spectators' in row.keys() else False,
-        'false_report_count': int(row['false_report_count'] or 0) if 'false_report_count' in row.keys() else 0,
-        'reputation': int(row['reputation'] if row['reputation'] is not None else REPUTATION_INITIAL) if 'reputation' in row.keys() else REPUTATION_INITIAL,
-        'banned': bool(row['banned']) if 'banned' in row.keys() else False,
-        'ban_reason': row['ban_reason'] if 'ban_reason' in row.keys() else None,
-        'banned_at': row['banned_at'] if 'banned_at' in row.keys() else None,
-        'ban_until': row['ban_until'] if 'ban_until' in row.keys() else None,
-        'last_username_change_at': row['last_username_change_at'] if 'last_username_change_at' in row.keys() else None,
-        'deleted_at': row['deleted_at'] if 'deleted_at' in row.keys() else None,
-        'deleted': bool(row['deleted_at']) if 'deleted_at' in row.keys() else False,
-        'online_seconds': int(row['online_seconds'] or 0) if 'online_seconds' in row.keys() else 0,
-        'online_session_started_at': row['online_session_started_at'] if 'online_session_started_at' in row.keys() else None,
-        'play_seconds': int(row['play_seconds'] or 0) if 'play_seconds' in row.keys() else 0,
-        'thorn_dew_free': int(row['thorn_dew_free'] or 0) if 'thorn_dew_free' in row.keys() else 0,
-        'thorn_dew_paid': int(row['thorn_dew_paid'] or 0) if 'thorn_dew_paid' in row.keys() else 0,
-        'golden_dew': int(row['golden_dew'] or 0) if 'golden_dew' in row.keys() else 0,
-        'password_changed_at': row['password_changed_at'] if 'password_changed_at' in row.keys() else None,
+        'accept_friend_requests': bool(row['accept_friend_requests']) if 'accept_friend_requests' in columns else True,
+        'accept_game_invites': bool(row['accept_game_invites']) if 'accept_game_invites' in columns else True,
+        'searchable_by_nickname': bool(row['searchable_by_nickname']) if 'searchable_by_nickname' in columns else True,
+        'searchable_by_player_id': bool(row['searchable_by_player_id']) if 'searchable_by_player_id' in columns else True,
+        'allow_guest_spectators': bool(row['allow_guest_spectators']) if 'allow_guest_spectators' in columns else False,
+        'false_report_count': int(row['false_report_count'] or 0) if 'false_report_count' in columns else 0,
+        'reputation': int(row['reputation'] if row['reputation'] is not None else REPUTATION_INITIAL) if 'reputation' in columns else REPUTATION_INITIAL,
+        'banned': bool(row['banned']) if 'banned' in columns else False,
+        'ban_reason': row['ban_reason'] if 'ban_reason' in columns else None,
+        'banned_at': row['banned_at'] if 'banned_at' in columns else None,
+        'ban_until': row['ban_until'] if 'ban_until' in columns else None,
+        'last_username_change_at': row['last_username_change_at'] if 'last_username_change_at' in columns else None,
+        'deleted_at': row['deleted_at'] if 'deleted_at' in columns else None,
+        'deleted': bool(row['deleted_at']) if 'deleted_at' in columns else False,
+        'online_seconds': int(row['online_seconds'] or 0) if 'online_seconds' in columns else 0,
+        'online_session_started_at': row['online_session_started_at'] if 'online_session_started_at' in columns else None,
+        'play_seconds': int(row['play_seconds'] or 0) if 'play_seconds' in columns else 0,
+        'thorn_dew_free': int(row['thorn_dew_free'] or 0) if 'thorn_dew_free' in columns else 0,
+        'thorn_dew_paid': int(row['thorn_dew_paid'] or 0) if 'thorn_dew_paid' in columns else 0,
+        'golden_dew': int(row['golden_dew'] or 0) if 'golden_dew' in columns else 0,
+        'password_changed_at': row['password_changed_at'] if 'password_changed_at' in columns else None,
         'skin': normalize_skin_config(skin_raw),
         # 卡牌皮肤装备值必须随账号下发——客户端 myEquippedCardSkin 靠它渲染（图鉴/训练场全依赖）。
-        'card_skin': str(row['card_skin'] or '') if 'card_skin' in row.keys() else '',
-        'total_gr': round(float(row['total_gr'] or GR_INITIAL), 1) if 'total_gr' in row.keys() else float(GR_INITIAL),
-        'season_gr': round(float(row['season_gr'] or GR_INITIAL), 1) if 'season_gr' in row.keys() else float(GR_INITIAL),
-        'highest_gr': round(float(row['highest_gr'] or GR_INITIAL), 1) if 'highest_gr' in row.keys() else float(GR_INITIAL),
-        'total_ranked_games': int(row['total_ranked_games'] or 0) if 'total_ranked_games' in row.keys() else 0,
-        'season_ranked_games': int(row['season_ranked_games'] or 0) if 'season_ranked_games' in row.keys() else 0,
-        'gr_season_id': row['gr_season_id'] if 'gr_season_id' in row.keys() else current_gr_season()['id'],
+        'card_skin': str(row['card_skin'] or '') if 'card_skin' in columns else '',
+        'total_gr': round(float(row['total_gr'] or GR_INITIAL), 1) if 'total_gr' in columns else float(GR_INITIAL),
+        'season_gr': round(float(row['season_gr'] or GR_INITIAL), 1) if 'season_gr' in columns else float(GR_INITIAL),
+        'highest_gr': round(float(row['highest_gr'] or GR_INITIAL), 1) if 'highest_gr' in columns else float(GR_INITIAL),
+        'total_ranked_games': int(row['total_ranked_games'] or 0) if 'total_ranked_games' in columns else 0,
+        'season_ranked_games': int(row['season_ranked_games'] or 0) if 'season_ranked_games' in columns else 0,
+        'gr_season_id': row['gr_season_id'] if 'gr_season_id' in columns else current_gr_season()['id'],
         # 2026-10-02：段位对玩家展示（rank 字段）；花阶分仅供服务端内部继续计算。
         'rank': _rank.rank_payload(
-            int(row['rank_tier'] or 1) if 'rank_tier' in row.keys() else 1,
-            int(row['rank_points'] or 0) if 'rank_points' in row.keys() else 0,
-            streak=int(row['rank_streak'] or 0) if 'rank_streak' in row.keys() else 0,
+            int(row['rank_tier'] or 1) if 'rank_tier' in columns else 1,
+            int(row['rank_points'] or 0) if 'rank_points' in columns else 0,
+            streak=int(row['rank_streak'] or 0) if 'rank_streak' in columns else 0,
         ),
         'rank_cards': {
             'shield': {
-                'owned': int(row['rank_shield_cards'] or 0) if 'rank_shield_cards' in row.keys() else 0,
-                'armed': bool(int(row['rank_shield_armed'] or 0)) if 'rank_shield_armed' in row.keys() else False,
+                'owned': int(row['rank_shield_cards'] or 0) if 'rank_shield_cards' in columns else 0,
+                'armed': bool(int(row['rank_shield_armed'] or 0)) if 'rank_shield_armed' in columns else False,
             },
             'double': {
-                'owned': int(row['rank_double_cards'] or 0) if 'rank_double_cards' in row.keys() else 0,
-                'armed': bool(int(row['rank_double_armed'] or 0)) if 'rank_double_armed' in row.keys() else False,
+                'owned': int(row['rank_double_cards'] or 0) if 'rank_double_cards' in columns else 0,
+                'armed': bool(int(row['rank_double_armed'] or 0)) if 'rank_double_armed' in columns else False,
             },
             # 价格字段必须随账号下发：客户端多处渲染（商店/大厅条）依赖它，
             # 否则会显示成“无价格”，玩家误以为免费。
-            **_rank_card_price_fields_from_row(row),
+            **_rank_card_price_fields_from_row(row, columns),
         },
         'keybindings': _keybindings_from_row(row),
     }
@@ -1600,25 +1601,25 @@ def row_to_user(row):
     return data
 
 
-def _rank_card_price_fields_from_row(row):
+def _rank_card_price_fields_from_row(row, columns):
     """从 users 行内联计算段位卡当日价格字段（row_to_user 用，免额外查库）。
 
     与 rank_cards_payload 保持同一口径：当日 buys 阶梯定价，跨日归零。"""
-    from gtn.rules import rank_system as _rank
     today = _rank.beijing_day_key(datetime.now(timezone.utc))
     buys = 0
-    if 'rank_card_buys' in row.keys() and 'rank_card_day' in row.keys() \
+    if 'rank_card_buys' in columns and 'rank_card_day' in columns \
             and str(row['rank_card_day'] or '') == today:
         try:
             buys = max(0, int(row['rank_card_buys'] or 0))
         except (TypeError, ValueError):
             buys = 0
     price, currency = rank_card_price(buys)
+    next_price, next_currency = rank_card_price(buys + 1)
     return {
         'price_today': price,
         'price_today_currency': currency,
-        'price_next': rank_card_price(buys + 1)[0],
-        'price_next_currency': rank_card_price(buys + 1)[1],
+        'price_next': next_price,
+        'price_next_currency': next_currency,
         'buys_today': buys,
         'day_key': today,
     }
