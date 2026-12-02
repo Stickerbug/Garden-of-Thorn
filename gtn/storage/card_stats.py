@@ -2,12 +2,13 @@
 
 SQLite card-draft and opening-event statistics, the match-derived win rebuilds,
 average-round aggregates and the dew-per-user aggregates, using caller-provided
-database and clock callables following the other gtn.storage modules. Behaviour,
-SQL text, merge/mode/scope/sort semantics and payload keys match the previous
-db.py implementation exactly.
+database and clock callables following the other gtn.storage modules. Rebuilds
+share a chronological match projection and retain their mode and count rules.
 """
 
+from collections.abc import Iterator
 from datetime import timedelta
+from sqlite3 import Connection, Row
 from typing import Any, Callable
 
 
@@ -478,6 +479,39 @@ def _match_player_rank_tiers_for_card_stats(summary, player_count):
     return result
 
 
+def _load_win_stat_match_rows(conn: Connection) -> list[Row]:
+    # Finish the read before projecting rows or updating the statistics tables.
+    return conn.execute(
+        'SELECT mode, result, ended_at, started_at, summary_json, winner_index FROM matches ORDER BY id ASC',
+    ).fetchall()
+
+
+def _iter_win_stat_matches(
+    rows: list[Row], week_start_for_iso: Callable[..., Any], load_json: Callable[..., Any],
+) -> Iterator[tuple[Row, str, str, dict[str, Any]]]:
+    for row in rows:
+        mode = str(row['mode'] or '').strip()
+        if mode not in ('1v1', '2v2') or str(row['result'] or '').lower() not in ('win', 'draw', 'finished'):
+            continue
+        week_start = week_start_for_iso(row['ended_at'] or row['started_at'])
+        summary = load_json(row['summary_json'], {})
+        yield row, _card_draft_stats_mode_from_summary(summary, mode), week_start, summary
+
+
+_WinBuckets = dict[tuple[str | int, ...], tuple[int, int, int]]
+
+
+def _add_rebuilt_pick(
+    totals: _WinBuckets, weekly_totals: _WinBuckets, key: tuple[str | int, ...], week_start: str,
+    win_inc: int, draw_inc: int,
+) -> None:
+    picked, wins, draws = totals.get(key, (0, 0, 0))
+    totals[key] = (picked + 1, wins + win_inc, draws + draw_inc)
+    weekly_key = (week_start, *key)
+    picked, wins, draws = weekly_totals.get(weekly_key, (0, 0, 0))
+    weekly_totals[weekly_key] = (picked + 1, wins + win_inc, draws + draw_inc)
+
+
 def rebuild_card_draft_win_stats_from_matches(*, get_db_connection: Callable[..., Any], week_start_for_iso: Callable[..., Any], utc_now: Callable[..., Any], _safe_json_loads: Callable[..., Any]):
     """Rebuild card win-rate stats from persisted match summaries.
 
@@ -489,28 +523,16 @@ def rebuild_card_draft_win_stats_from_matches(*, get_db_connection: Callable[...
     totals = {}
     weekly_totals = {}
     with get_db_connection() as conn:
-        rows = conn.execute('SELECT * FROM matches ORDER BY id ASC').fetchall()
+        rows = _load_win_stat_match_rows(conn)
         scanned_matches = len(rows)
         counted_matches = 0
-        skipped_matches = 0
-        for row in rows:
-            mode = str(row['mode'] or '').strip()
-            if mode not in ('1v1', '2v2'):
-                skipped_matches += 1
-                continue
-            raw_result = str(row['result'] or '').lower()
-            if raw_result not in ('win', 'draw', 'finished'):
-                skipped_matches += 1
-                continue
-            week_start = week_start_for_iso(row['ended_at'] or row['started_at'])
-            summary = _safe_json_loads(row['summary_json'], {})
-            mode = _card_draft_stats_mode_from_summary(summary, mode)
+        for row, mode, week_start, summary in _iter_win_stat_matches(rows, week_start_for_iso, _safe_json_loads):
             player_cards = _match_draft_card_ids_by_player(summary)
             if not player_cards:
-                skipped_matches += 1
                 continue
             winner_indices, is_draw = _match_winner_player_indices_for_card_stats(row, summary)
             winner_set = set(winner_indices)
+            draw_inc = int(is_draw)
             rank_tiers = _match_player_rank_tiers_for_card_stats(summary, len(player_cards))
             added = False
             for pidx, raw_cards in enumerate(player_cards):
@@ -523,27 +545,14 @@ def rebuild_card_draft_win_stats_from_matches(*, get_db_connection: Callable[...
                     continue
                 rank_value = rank_tiers[pidx]
                 added = True
+                won = not is_draw and pidx in winner_set
                 for card_id, copies in card_copies.items():
-                    key = (mode, rank_value, card_id)
-                    picked, wins, draws = totals.get(key, (0, 0, 0))
-                    picked += 1
-                    if is_draw:
-                        draws += 1
-                    elif pidx in winner_set:
-                        wins += copies
-                    totals[key] = (picked, wins, draws)
-                    weekly_key = (week_start, mode, rank_value, card_id)
-                    week_picked, week_wins, week_draws = weekly_totals.get(weekly_key, (0, 0, 0))
-                    week_picked += 1
-                    if is_draw:
-                        week_draws += 1
-                    elif pidx in winner_set:
-                        week_wins += copies
-                    weekly_totals[weekly_key] = (week_picked, week_wins, week_draws)
+                    _add_rebuilt_pick(
+                        totals, weekly_totals, (mode, rank_value, card_id), week_start,
+                        copies if won else 0, draw_inc,
+                    )
             if added:
                 counted_matches += 1
-            else:
-                skipped_matches += 1
         conn.execute('DELETE FROM card_draft_win_stats')
         conn.execute('DELETE FROM card_draft_win_stats_weekly')
         if totals:
@@ -572,7 +581,7 @@ def rebuild_card_draft_win_stats_from_matches(*, get_db_connection: Callable[...
     return {
         'matches': scanned_matches,
         'counted_matches': counted_matches,
-        'skipped_matches': skipped_matches,
+        'skipped_matches': scanned_matches - counted_matches,
         'cards': len(totals),
         'picked_games': sum(value[0] for value in totals.values()),
         'win_games': sum(value[1] for value in totals.values()),
@@ -592,54 +601,28 @@ def rebuild_opening_event_win_stats_from_matches(*, get_db_connection: Callable[
     totals = {}
     weekly_totals = {}
     with get_db_connection() as conn:
-        rows = conn.execute('SELECT * FROM matches ORDER BY id ASC').fetchall()
+        rows = _load_win_stat_match_rows(conn)
         scanned_matches = len(rows)
         counted_matches = 0
-        skipped_matches = 0
-        for row in rows:
-            mode = str(row['mode'] or '').strip()
-            if mode not in ('1v1', '2v2'):
-                skipped_matches += 1
-                continue
-            raw_result = str(row['result'] or '').lower()
-            if raw_result not in ('win', 'draw', 'finished'):
-                skipped_matches += 1
-                continue
-            week_start = week_start_for_iso(row['ended_at'] or row['started_at'])
-            summary = _safe_json_loads(row['summary_json'], {})
-            mode = _card_draft_stats_mode_from_summary(summary, mode)
+        for row, mode, week_start, summary in _iter_win_stat_matches(rows, week_start_for_iso, _safe_json_loads):
             event_ids = summary.get('opening_event_ids_by_player')
             if not isinstance(event_ids, (list, tuple)) or not event_ids:
-                skipped_matches += 1
                 continue
             winner_indices, is_draw = _match_winner_player_indices_for_card_stats(row, summary)
             winner_set = set(winner_indices)
+            draw_inc = int(is_draw)
             added = False
             for pidx, raw_event_id in enumerate(event_ids):
                 event_id = str(raw_event_id or '').strip()
                 if not event_id or event_id.lower() == 'none':
                     continue
                 added = True
-                key = (mode, event_id)
-                picked, wins, draws = totals.get(key, (0, 0, 0))
-                picked += 1
-                if is_draw:
-                    draws += 1
-                elif pidx in winner_set:
-                    wins += 1
-                totals[key] = (picked, wins, draws)
-                weekly_key = (week_start, mode, event_id)
-                week_picked, week_wins, week_draws = weekly_totals.get(weekly_key, (0, 0, 0))
-                week_picked += 1
-                if is_draw:
-                    week_draws += 1
-                elif pidx in winner_set:
-                    week_wins += 1
-                weekly_totals[weekly_key] = (week_picked, week_wins, week_draws)
+                _add_rebuilt_pick(
+                    totals, weekly_totals, (mode, event_id), week_start,
+                    int(not is_draw and pidx in winner_set), draw_inc,
+                )
             if added:
                 counted_matches += 1
-            else:
-                skipped_matches += 1
         conn.execute('DELETE FROM opening_event_win_stats')
         conn.execute('DELETE FROM opening_event_win_stats_weekly')
         if totals:
@@ -664,7 +647,7 @@ def rebuild_opening_event_win_stats_from_matches(*, get_db_connection: Callable[
     return {
         'matches': scanned_matches,
         'counted_matches': counted_matches,
-        'skipped_matches': skipped_matches,
+        'skipped_matches': scanned_matches - counted_matches,
         'events': len(totals),
         'weekly_events': len(weekly_totals),
     }

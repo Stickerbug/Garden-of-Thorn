@@ -579,16 +579,26 @@ def _reset_pregame_deadline(room, pidx, status):
         room.pregame_deadlines.pop((pidx, status), None)
 
 
+def _advance_pause_clock(room, tick_attr: str, now: float | None) -> float:
+    now = now or time.time()
+    last = getattr(room, tick_attr, None)
+    setattr(room, tick_attr, now)
+    return 0.0 if last is None else max(0.0, now - float(last))
+
+
+def _clear_pause_clock(room, tick_attr: str) -> None:
+    if room is not None and hasattr(room, tick_attr):
+        try:
+            delattr(room, tick_attr)
+        except Exception:
+            setattr(room, tick_attr, None)
+
+
 def _pause_pregame_deadlines_locked(room, now=None):
     """Keep pregame countdowns visually frozen while a blocking player reconnects."""
     if room is None or not hasattr(room, 'pregame_deadlines'):
         return
-    now = now or time.time()
-    last = getattr(room, 'pregame_pause_last_tick', None)
-    room.pregame_pause_last_tick = now
-    if last is None:
-        return
-    delta = max(0.0, now - float(last))
+    delta = _advance_pause_clock(room, 'pregame_pause_last_tick', now)
     if delta <= 0:
         return
     for key, deadline in list(room.pregame_deadlines.items()):
@@ -599,13 +609,7 @@ def _pause_pregame_deadlines_locked(room, now=None):
 
 
 def _clear_pregame_deadline_pause(room):
-    if room is None:
-        return
-    if hasattr(room, 'pregame_pause_last_tick'):
-        try:
-            delattr(room, 'pregame_pause_last_tick')
-        except Exception:
-            room.pregame_pause_last_tick = None
+    _clear_pause_clock(room, 'pregame_pause_last_tick')
 
 
 def _pause_mulligan_deadline_locked(room, now=None):
@@ -615,12 +619,7 @@ def _pause_mulligan_deadline_locked(room, now=None):
     deadline = getattr(room, '_mulligan_deadline', None)
     if deadline is None:
         return
-    now = now or time.time()
-    last = getattr(room, '_mulligan_pause_last_tick', None)
-    room._mulligan_pause_last_tick = now
-    if last is None:
-        return
-    delta = max(0.0, now - float(last))
+    delta = _advance_pause_clock(room, '_mulligan_pause_last_tick', now)
     if delta <= 0:
         return
     try:
@@ -630,13 +629,7 @@ def _pause_mulligan_deadline_locked(room, now=None):
 
 
 def _clear_mulligan_deadline_pause(room):
-    if room is None:
-        return
-    if hasattr(room, '_mulligan_pause_last_tick'):
-        try:
-            delattr(room, '_mulligan_pause_last_tick')
-        except Exception:
-            room._mulligan_pause_last_tick = None
+    _clear_pause_clock(room, '_mulligan_pause_last_tick')
 
 
 def _mulligan_force_due_locked(room, now):
@@ -1252,8 +1245,9 @@ def _room_timer_worker():
                 emit_turn_timer_update(room)
                 _PORTS.broadcast_game_state()(room)
                 _PORTS.emit_pending_interaction_after_state_change()(room, reason='response_expired')
+            expired_turn_rooms = {room for room, _ in expired_turns} if expired_turns else ()
             for room in timer_broadcast_rooms:
-                if room not in {item[0] for item in expired_turns}:
+                if room not in expired_turn_rooms:
                     emit_turn_timer_update(room)
             for room, pidx, _status in pregame_timer_updates:
                 # A timeout may have advanced this player since the tuple was
