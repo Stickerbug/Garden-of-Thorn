@@ -11099,11 +11099,13 @@ function bindMinimalPlayCancelZone() {
     });
 }
 
-function getSelectedClassicCard() {
+function getSelectedClassicCard(withCosts = true) {
     const hand = (gameState && gameState.you && gameState.you.hand) || [];
     const cardDict = hand.find(c => c.instance_id === selectedPlayCardId);
     if (!cardDict) return null;
-    return normalizeBattleCard(cardDict, gameState.you || {});
+    return withCosts
+        ? normalizeBattleCard(cardDict, gameState.you || {})
+        : battleCardForTargeting(cardDict);
 }
 
 function getSelectedClassicTriggerEquipment() {
@@ -11154,7 +11156,7 @@ function positionClassicCursorCard(clientX, clientY, immediate = false) {
 }
 
 function syncClassicCursorCard() {
-    const card = getSelectedClassicCard();
+    const card = getSelectedClassicCard(false);
     if (!card || !classicCursorCardMode(card) || !shouldUseClassicBattle(gameState)) {
         destroyClassicCursorCard();
         return;
@@ -11338,7 +11340,7 @@ function classicCanTriggerEquipmentFromElement(elementId, cardDef, cardInst = nu
 
 function updateClassicAimHoverTarget() {
     let hoverId = '';
-    const selected = getSelectedClassicCard();
+    const selected = getSelectedClassicCard(false);
     const selectedEquipment = getSelectedClassicTriggerEquipment();
     if (!selectedEquipment && classicCursorCardMode(selected)) {
         document.querySelectorAll('.classic-fighter.is-aim-hover').forEach(item => item.classList.remove('is-aim-hover'));
@@ -11365,7 +11367,7 @@ function updateClassicAimHoverTarget() {
 
 function updateClassicAimCurve() {
     const root = $('battle-classic');
-    const selected = getSelectedClassicCard();
+    const selected = getSelectedClassicCard(false);
     const selectedEquipment = getSelectedClassicTriggerEquipment();
     const cursorMode = classicCursorCardMode(selected);
     const svg = ensureClassicAimLayer();
@@ -11413,7 +11415,7 @@ function onClassicAimPointerMove(event) {
 function cancelClassicSelection(event) {
     if (!shouldUseClassicBattle(gameState) || (selectedPlayCardId == null && classicSelectedTriggerEquipmentId == null)) return false;
     if (event) event.preventDefault();
-    const selected = getSelectedClassicCard();
+    const selected = getSelectedClassicCard(false);
     if (selected && classicCursorCardMode(selected)) returnClassicCursorCard(() => clearSelectedPlayCard());
     else clearSelectedPlayCard();
     return true;
@@ -11628,7 +11630,7 @@ function classicCanPlayFromElement(elementId) {
     const hand = (gameState && gameState.you && gameState.you.hand) || [];
     const cardDict = hand.find(c => c.instance_id === selectedPlayCardId);
     const cardDef = cardDict ? getCardDef(cardDict.def_id) : null;
-    const card = cardDef ? normalizeBattleCard(cardDict, gameState.you || {}) : null;
+    const card = cardDef ? battleCardForTargeting(cardDict) : null;
     const selfOnly = isClassicSelfOnlyCard(card);
     const role = getClassicPlayRole(card);
     if (elementId === 'classic-play-lane') return !selfOnly && role === 'stage';
@@ -11641,7 +11643,7 @@ function classicCanPlayFromElement(elementId) {
 
 function handleClassicCursorCardClick(event) {
     if (!shouldUseClassicBattle(gameState) || selectedPlayCardId == null || isActionBusy()) return;
-    const selected = getSelectedClassicCard();
+    const selected = getSelectedClassicCard(false);
     const cursorMode = classicCursorCardMode(selected);
     if (!selected || !cursorMode) return;
     if (classicCursorCard?.returning) {
@@ -11668,7 +11670,7 @@ function handleClassicCursorCardClick(event) {
 
 function getClassicPlayedCardAnimationTarget(cardDict, cardDef, targetPlayerId = -1) {
     if (!shouldUseClassicBattle(gameState) || !cardDict || !cardDef) return null;
-    const card = normalizeBattleCard(cardDict, (gameState && gameState.you) || {});
+    const card = battleCardForTargeting(cardDict);
     if (isClassicSelfOnlyCard(card)) return null;
     if (targetPlayerId >= 0) {
         return getPlayerRegionById(targetPlayerId) || getClassicFighterElementByPlayerId(targetPlayerId);
@@ -25715,7 +25717,7 @@ function animateReplayExportClassicPointer(from, to, duration, delay, seed, curs
 
 function getReplayExportFallbackCardTargetElement(card) {
     if (!card) return null;
-    const normalizedCard = normalizeBattleCard(card, (gameState && gameState.you) || {});
+    const normalizedCard = battleCardForTargeting(card);
     if (classicCursorCardMode(normalizedCard)) return null;
     const role = getClassicPlayRole(normalizedCard);
     const pickAvatar = selector => {
@@ -25786,7 +25788,7 @@ function scheduleReplayExportCardGesture(cardElement, card, targetElement, budge
         ? cardElement
         : (cardElement.querySelector && cardElement.querySelector('.card')) || cardElement;
     const sourcePoint = getReplayExportElementPoint(cardVisual, 0.58, 0.48);
-    const normalizedCard = normalizeBattleCard(card, (gameState && gameState.you) || {});
+    const normalizedCard = battleCardForTargeting(card);
     const cursorMode = classicCursorCardMode(normalizedCard);
     const interactionTarget = cursorMode ? playTarget : targetElement;
     const interactionPoint = cursorMode
@@ -26126,7 +26128,7 @@ function startReplayVideoExportTransition(index, options = {}) {
         targetElement = getReplayExportFallbackCardTargetElement(actionCard);
     }
     const actionCursorMode = actionType === 'play_card' && actionCard
-        ? classicCursorCardMode(normalizeBattleCard(actionCard, (gameState && gameState.you) || {}))
+        ? classicCursorCardMode(battleCardForTargeting(actionCard))
         : '';
     const untargetedPlayPoint = actionCursorMode
         ? getReplayExportBattleCenterPoint(getPlayGestureFallbackTarget())
@@ -31415,29 +31417,23 @@ function normalizeBattlePlayer(gs, raw, slot) {
     };
 }
 
-function normalizeBattleCard(cardDict, ownerState) {
-    const card = cardDict || {};
+function battleCardForTargeting(card) {
     const cardDef = getCardDef(card.def_id || '');
-    const costs = cardDef ? getCardDisplayCosts(card, cardDef, ownerState) : { totalE: 0, totalM: 0, flags: new Set() };
-    const image = card.image || card.image_url || (cardDef && (cardDef.image || cardDef.image_url)) || '';
-    const blindLevel = cardDef ? getCardBlindLevelForSelf(card) : 0;
     return {
-        ...card,
         def_id: card.def_id || '',
         instance_id: card.instance_id,
-        name: cardDef ? getBlindedCardDisplayName(card, cardDef) : (card.def_id || '?'),
         card_type: cardDef ? cardDef.card_type : '',
-        cost_e: costs.totalE,
-        cost_m: costs.totalM,
-        effect_text: cardDef ? getCardEffectText(cardDef) : '',
-        description: cardDef ? getCardDescriptionText(cardDef) : '',
-        flags: Array.from(costs.flags || []),
-        image,
-        image_url: image,
-        blind_level: blindLevel,
         cardDef,
         raw: card,
     };
+}
+
+function normalizeBattleCard(cardDict, ownerState) {
+    const card = battleCardForTargeting(cardDict || {});
+    const costs = card.cardDef ? getCardDisplayCosts(card.raw, card.cardDef, ownerState) : null;
+    card.cost_e = costs ? costs.totalE : 0;
+    card.cost_m = costs ? costs.totalM : 0;
+    return card;
 }
 
 function buildBattleViewModel(state) {
@@ -31471,20 +31467,14 @@ function buildBattleViewModel(state) {
         hand,
         selectedCard: selected,
         turn: {
-            round: Number(gs.round_num || 0),
-            phase: gs.phase || '',
             phaseText,
-            currentPlayer: normalizePlayerId(gs.current_player),
             isMyTurn: isMyTurn(),
-            mode: gs.mode || '',
             modeText: getModeLabel(gs.mode),
         },
-        pendingResponse: gs.pending_response || (responsePending ? responseData : null),
         playableCards,
         deckCount: Number(you.deck_count || (you.deck || []).length || 0),
         discardCount: Number(you.discard_count || (you.discard || []).length || 0),
         exileCount: Number(you.exile_count || (you.exile || []).length || 0),
-        raw: gs,
     };
 }
 

@@ -5380,19 +5380,6 @@ a.title-shop-afdian-go:hover {
     gap: 8px;
     padding: 10px;
   }
-
-  .event-option {
-    padding: 8px;
-    font-size: 12px;
-  }
-
-  .event-option .event-title {
-    font-size: 13px;
-  }
-
-  .event-option .event-desc {
-    font-size: 11px;
-  }
 }
 
 @media (max-width: 768px) and (orientation: landscape) {
@@ -6822,30 +6809,6 @@ a.title-shop-afdian-go:hover {
   color: var(--text-secondary);
   line-height: 1.28;
   flex: 1;
-}
-
-.event-card.event-health .event-header {
-  background: var(--health);
-}
-
-.event-card.event-health {
-  border-color: var(--health);
-}
-
-.event-card.event-magic .event-header {
-  background: var(--magic);
-}
-
-.event-card.event-magic {
-  border-color: var(--magic);
-}
-
-.event-card.event-fire .event-header {
-  background: var(--fire);
-}
-
-.event-card.event-fire {
-  border-color: var(--fire);
 }
 
 .game-container {
@@ -12221,57 +12184,6 @@ html.blind-level-4 .card-prediction-part.magic {
   font-weight: 800;
 }
 
-.event-selected-state {
-  width: min(520px, 100%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.event-player-status-list {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
-.event-player-status {
-  padding: 5px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.event-player-status.selected {
-  color: var(--health);
-  background: var(--health-bg);
-  border-color: rgba(46, 204, 113, 0.28);
-}
-
-.event-card .event-select-btn {
-  margin: 8px 16px 12px;
-  padding: 8px 16px;
-  font-size: 12px;
-  font-weight: 600;
-  font-family: var(--font-main);
-  background: var(--bloom-bg);
-  color: var(--bloom);
-  border: 1px solid rgba(26, 188, 156, 0.3);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background var(--transition-fast);
-  text-align: center;
-}
-
-.event-card .event-select-btn:hover {
-  background: rgba(26, 188, 156, 0.25);
-}
-
 .event-selected {
   padding: 12px 24px;
   background: var(--health-bg);
@@ -12281,11 +12193,6 @@ html.blind-level-4 .card-prediction-part.magic {
   font-weight: 700;
   font-size: 16px;
   text-align: center;
-}
-
-.event-waiting {
-  color: var(--magic);
-  font-size: 14px;
 }
 
 .btn-rematch {
@@ -15005,19 +14912,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
     width: min(220px, 100%);
   }
 
-  .event-selected-state {
-    gap: 10px;
-  }
-
-  .event-player-status-list {
-    gap: 6px;
-  }
-
-  .event-player-status {
-    padding: 4px 8px;
-    font-size: 12px;
-  }
-
   .controls-bar {
     align-items: stretch;
   }
@@ -15747,7 +15641,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
 button:not(:disabled):active,
 .btn:not(:disabled):active,
 .game-prompt-option:active,
-.event-card .event-select-btn:active,
 .draft-reroll-btn:active,
 .spectate-btn:active,
 .invite-btn:active {
