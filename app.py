@@ -127,7 +127,7 @@ from gtn.application.spectator_projection import (
 from gtn.transport.latency_pong import build_latency_pong
 from gtn.transport.log_delivery import slice_state_log_for_recipient as _slice_state_log_for_recipient
 from gtn.transport.leisure_ticket_http import install_leisure_ticket_api
-from gtn.transport.socket_packet import LobbySnapshot, LobbyUpdate, SocketPacket
+from gtn.transport.socket_packet import BroadcastSnapshot, BroadcastUpdate, SocketPacket
 from gtn.minigames import leisure_ticket, leisure_ticket_settlement
 from gtn.storage.cosmetics import card_skins
 from gtn.application import battle_pass
@@ -8068,13 +8068,13 @@ def _build_lobby_update_payloads_locked():
         if key not in scope_payload_cache:
             # Snapshot nested public fields before releasing the lock. The socket
             # emitter reads this scope snapshot for each recipient without mutating it.
-            scope_payload_cache[key] = LobbySnapshot(copy.deepcopy({
+            scope_payload_cache[key] = BroadcastSnapshot(copy.deepcopy({
                 'players': get_lobby_list(beta_mode),
                 'ongoing_games': get_ongoing_games(beta_mode),
                 'teams': team_list_for_scope(beta_mode),
                 'mode_counts': mode_counts_for_scope(beta_mode),
                 'chat_history': _lobby_chat_history_payload_locked(LOBBY_CHAT_VISIBLE_LIMIT, beta_mode),
-            }))
+            }), event='lobby_update')
         return scope_payload_cache[key]
 
     payloads = []
@@ -8082,7 +8082,7 @@ def _build_lobby_update_payloads_locked():
         if p['status'] == 'lobby':
             snapshot = payload_base_for_scope(p.get('beta_mode', False))
             base = snapshot.fields
-            payloads.append((sid, LobbyUpdate({
+            payloads.append((sid, BroadcastUpdate({
                 'players': base['players'],
                 'your_sid': sid,
                 'ongoing_games': base['ongoing_games'],
@@ -10806,12 +10806,28 @@ def emit_room_v2_ui_request(room):
 def broadcast_spectate_state(room, *, action_lock_held=False):
     # Snapshot the shared battle once; project the selected seat for each viewer.
     frame = None
-    for spid in list(room.spectators):
+    spectators = list(room.spectators)
+    for spid in spectators:
         if not room_spectator_session_is_current(room, spid):
             continue
         if frame is None:
             if send_spectate_state_to is _DEFAULT_SPECTATE_SEND:
                 frame = _build_spectate_frame_for_send(room)
+                if (
+                    BroadcastSnapshot.can_detach
+                    and _build_spectate_frame is _DEFAULT_SPECTATE_FRAME
+                    and any(
+                        other != spid and room_spectator_session_is_current(room, other)
+                        for other in spectators
+                    )
+                ):
+                    # The selected-seat views also read from this detached snapshot.
+                    snapshot = BroadcastSnapshot.detach(
+                        {'spectate_players': frame['spectate_players']}, event='state_update',
+                    )
+                    if snapshot is not None:
+                        frame.update(snapshot.fields)
+                        frame = BroadcastUpdate(frame, snapshot)
             else:
                 frame = _build_spectate_frame(room)
         send_spectate_state_to(
@@ -10863,6 +10879,8 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
     state['room_chat_history'] = room_chat_history_for_sid(room, sid, spectator=True)
     for i, psid in enumerate(room.player_sids):
         state[f'player{i + 1}_name'] = room_player_nickname(room, psid, '?')
+    if type(prebuilt_base) is BroadcastUpdate:
+        state = BroadcastUpdate(state, prebuilt_base.snapshot)
     socketio.emit('state_update', state, room=sid)
     return True
 

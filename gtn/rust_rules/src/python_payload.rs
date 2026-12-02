@@ -7,6 +7,10 @@ use pyo3::types::{
 use std::collections::HashSet;
 use std::ptr::{addr_of_mut, null_mut};
 
+const STRING_KEYS: u8 = 0;
+const NORMALIZE_INTEGER_KEYS: u8 = 1;
+const PRESERVE_INTEGER_KEYS: u8 = 2;
+
 #[pyfunction]
 pub(crate) fn packet_has_binary(data: &Bound<'_, PyAny>) -> Option<bool> {
     if cfg!(Py_GIL_DISABLED) {
@@ -20,12 +24,19 @@ pub(crate) fn packet_has_binary(data: &Bound<'_, PyAny>) -> Option<bool> {
 
 #[pyfunction]
 pub(crate) fn copy_replay_json_tree<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
-    copy_json_tree::<false>(data, 48, &mut |_| true).ok().flatten()
+    copy_json_tree::<STRING_KEYS>(data, 48, &mut |_| true).ok().flatten()
 }
 
 #[pyfunction]
 pub(crate) fn copy_replay_json_snapshot<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
-    copy_json_tree::<true>(data, 48, &mut |_| true).ok().flatten()
+    copy_json_tree::<NORMALIZE_INTEGER_KEYS>(data, 48, &mut |_| true).ok().flatten()
+}
+
+#[pyfunction]
+pub(crate) fn copy_packet_json_tree<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
+    // Keep integer keys unchanged. Socket.IO writes both 1 and "1" when both
+    // are present, while parsed replay snapshots collapse those keys.
+    copy_json_tree::<PRESERVE_INTEGER_KEYS>(data, 48, &mut |_| true).ok().flatten()
 }
 
 #[pyfunction]
@@ -47,7 +58,7 @@ pub(crate) fn copy_room_chat_entry<'py>(data: &Bound<'py, PyDict>) -> Option<Bou
             overflow.insert(ptr)
         }
     };
-    copy_json_tree::<false>(data.as_any(), 48, &mut visit_container).ok().flatten()
+    copy_json_tree::<STRING_KEYS>(data.as_any(), 48, &mut visit_container).ok().flatten()
 }
 
 /// Copy a plain-text prediction log, keeping each immutable line in Python.
@@ -224,7 +235,7 @@ fn diff_json_tree<'py>(
     Some(Some(patch))
 }
 
-fn copy_json_tree<'py, const INT_KEYS: bool>(
+fn copy_json_tree<'py, const KEYS: u8>(
     data: &Bound<'py, PyAny>,
     depth: usize,
     visit: &mut impl FnMut(*mut ffi::PyObject) -> bool,
@@ -240,16 +251,19 @@ fn copy_json_tree<'py, const INT_KEYS: bool>(
         // Reject custom keys before copying or replacing a colliding key.
         if dict
             .iter()
-            .any(|(key, _)| !key.is_exact_instance_of::<PyString>())
+            .any(|(key, _)| {
+                !(key.is_exact_instance_of::<PyString>()
+                    || (KEYS == PRESERVE_INTEGER_KEYS && key.is_exact_instance_of::<PyInt>()))
+            })
         {
-            if INT_KEYS {
+            if KEYS == NORMALIZE_INTEGER_KEYS {
                 return copy_json_dict_with_int_keys(dict, depth - 1, visit);
             }
             return Ok(None);
         }
         let copied = dict.copy()?;
         for (key, value) in copied.iter() {
-            let Some(child) = copy_json_tree::<INT_KEYS>(&value, depth - 1, visit)? else {
+            let Some(child) = copy_json_tree::<KEYS>(&value, depth - 1, visit)? else {
                 return Ok(None);
             };
             if !child.is(&value) {
@@ -268,7 +282,7 @@ fn copy_json_tree<'py, const INT_KEYS: bool>(
             .into_any()
             .downcast_into::<PyList>()?;
         for (index, value) in copied.iter().enumerate() {
-            let Some(child) = copy_json_tree::<INT_KEYS>(&value, depth - 1, visit)? else {
+            let Some(child) = copy_json_tree::<KEYS>(&value, depth - 1, visit)? else {
                 return Ok(None);
             };
             if !child.is(&value) {
@@ -302,7 +316,7 @@ fn copy_json_dict_with_int_keys<'py>(
         } else {
             return Ok(None);
         };
-        let Some(child) = copy_json_tree::<true>(&value, child_depth, visit)? else {
+        let Some(child) = copy_json_tree::<NORMALIZE_INTEGER_KEYS>(&value, child_depth, visit)? else {
             return Ok(None);
         };
         // JSON takes the last value for duplicate keys, at the first key's position.

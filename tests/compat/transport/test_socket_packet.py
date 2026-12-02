@@ -1,7 +1,7 @@
 import pytest
 from socketio.packet import ACK, EVENT, Packet
 
-from gtn.transport.socket_packet import LobbySnapshot, LobbyUpdate, SocketPacket
+from gtn.transport.socket_packet import BroadcastSnapshot, BroadcastUpdate, SocketPacket
 
 
 class PayloadList(list):
@@ -46,11 +46,11 @@ def test_socket_packet_preserves_encoding_beyond_native_scan_depth():
 def test_lobby_packet_reuses_scope_fields_in_original_recipient_order():
     players = [{'name': '玫瑰"\n', 'rank': None}]
     chat = {'items': [{'text': 'Hello 世界'}]}
-    scope = LobbySnapshot({'players': players, 'chat_history': chat})
+    scope = BroadcastSnapshot({'players': players, 'chat_history': chat}, event='lobby_update')
     for sid, scoped_players in (('player-1', players), ('player-2', players), ('player-3', [])):
         fields = {'players': scoped_players, 'your_sid': sid, 'chat_history': chat}
         plain = ['lobby_update', fields]
-        batched = ['lobby_update', LobbyUpdate(fields, scope)]
+        batched = ['lobby_update', BroadcastUpdate(fields, scope)]
         assert SocketPacket(EVENT, batched, namespace='/').encode() == Packet(EVENT, plain, namespace='/').encode()
 
     assert set(scope.fragments) == {'players', 'chat_history'}
@@ -59,10 +59,10 @@ def test_lobby_packet_reuses_scope_fields_in_original_recipient_order():
 @pytest.mark.parametrize('message', ['text', b'attachment'])
 def test_lobby_packet_keeps_namespace_ack_and_binary_fallbacks(message):
     shared = {'chat_history': {'items': [message]}}
-    scope = LobbySnapshot(shared)
+    scope = BroadcastSnapshot(shared, event='lobby_update')
     fields = {'your_sid': 'player-1', **shared}
     plain = ['lobby_update', fields]
-    batched = ['lobby_update', LobbyUpdate(fields, scope)]
+    batched = ['lobby_update', BroadcastUpdate(fields, scope)]
     for kind, namespace, packet_id in ((EVENT, '/elsewhere', None), (EVENT, '/', 7), (ACK, '/', 7)):
         assert SocketPacket(kind, batched, namespace, packet_id).encode() == Packet(
             kind, plain, namespace, packet_id,
@@ -71,3 +71,26 @@ def test_lobby_packet_keeps_namespace_ack_and_binary_fallbacks(message):
         assert SocketPacket(EVENT, batched, '/').encode() == Packet(EVENT, plain, '/').encode()
 
     assert not scope.fragments
+
+
+def test_spectator_packet_reuses_only_detached_shared_fields():
+    live = [{'custom_vars': {1: '整数键', '1': '字符串键'}}]
+    expected_players = [{'custom_vars': dict(live[0]['custom_vars'])}]
+    scope = BroadcastSnapshot.detach({'spectate_players': live}, event='state_update')
+    if scope is None:
+        assert not BroadcastSnapshot.can_detach
+        pytest.skip('native packet snapshot unavailable')
+
+    live[0]['custom_vars'][1] = 'later engine mutation'
+    detached = scope.fields['spectate_players']
+    for seat, players in ((0, detached), (1, detached), (0, live)):
+        fields = {
+            'spectate_perspective': seat, 'spectate_players': players,
+            'room_chat_history': {'items': [{'text': f'viewer {seat}'}]},
+        }
+        plain = ['state_update', {**fields, 'spectate_players': expected_players if players is detached else live}]
+        batched = ['state_update', BroadcastUpdate(fields, scope)]
+        assert SocketPacket(EVENT, batched, namespace='/').encode() == Packet(EVENT, plain, namespace='/').encode()
+
+    assert set(scope.fragments) == {'spectate_players'}
+    assert BroadcastSnapshot.detach({'spectate_players': [b'attachment']}, event='state_update') is None

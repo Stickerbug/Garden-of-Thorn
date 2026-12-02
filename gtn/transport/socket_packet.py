@@ -1,4 +1,4 @@
-"""Prepare Socket.IO packets and reuse detached lobby broadcast fields."""
+"""Prepare Socket.IO packets and reuse detached broadcast fields."""
 
 import os
 
@@ -7,25 +7,40 @@ from socketio.packet import EVENT, Packet
 
 
 _native_packet_scan = None
+_native_packet_copy = None
 if os.getenv('GTN_RUST_RULES') == '1':
-    from _gtn_rules import packet_has_binary as _native_packet_scan
+    import _gtn_rules
+
+    _native_packet_scan = _gtn_rules.packet_has_binary
+    _native_packet_copy = getattr(_gtn_rules, 'copy_packet_json_tree', None)
 
 
-class LobbySnapshot:
-    """Public fields owned by one broadcast scope and read only after capture."""
+class BroadcastSnapshot:
+    """Detached fields shared by authorized recipients of one event."""
 
-    __slots__ = ('fields', 'binary', 'fragments')
+    __slots__ = ('event', 'fields', 'binary', 'fragments')
+    can_detach = _native_packet_copy is not None
 
-    def __init__(self, fields: dict[str, object]):
+    def __init__(self, fields: dict[str, object], *, event: str):
+        self.event = event
         self.fields = fields
         self.binary: dict[str, bool] = {}
         self.fragments: dict[str, str] = {}
 
+    @classmethod
+    def detach(cls, fields: dict[str, object], *, event: str) -> 'BroadcastSnapshot | None':
+        if _native_packet_copy is None:
+            return None
+        detached = _native_packet_copy(fields)
+        if detached is None:
+            return None
+        return cls(detached, event=event)
 
-class LobbyUpdate(dict[str, object]):
+
+class BroadcastUpdate(dict[str, object]):
     __slots__ = ('snapshot',)
 
-    def __init__(self, fields: dict[str, object], snapshot: LobbySnapshot):
+    def __init__(self, fields: dict[str, object], snapshot: BroadcastSnapshot):
         super().__init__(fields)
         self.snapshot = snapshot
 
@@ -43,27 +58,35 @@ class SocketPacket(Packet):
     def encode(self) -> str | list[str | bytes | bytearray]:
         data = self.data
         if not (
-            type(data) is list and len(data) == 2 and type(data[1]) is LobbyUpdate
-            and data[0] == 'lobby_update' and type(self) is SocketPacket and self.packet_type == EVENT
+            type(data) is list and len(data) == 2 and type(data[1]) is BroadcastUpdate
+            and data[0] == data[1].snapshot.event
+            and type(self) is SocketPacket and self.packet_type == EVENT
             and self.namespace in (None, '/') and self.id is None
             and self.json is socket_json
         ):
             return super().encode()
         update = data[1]
         snapshot = update.snapshot
-        packet = [f'{EVENT}["lobby_update",{{']
+        packet = [f'{EVENT}[{socket_json.dumps(snapshot.event)},{{']
+        pending: dict[str, object] = {}
         for key, value in update.items():
-            shared = key in snapshot.fields and snapshot.fields[key] is value
-            fragment = snapshot.fragments.get(key) if shared else None
+            if key not in snapshot.fields or snapshot.fields[key] is not value:
+                pending[key] = value
+                continue
+            if pending:
+                packet.append(socket_json.dumps(pending, separators=(',', ':'))[1:-1])
+                packet.append(',')
+                pending.clear()
+            fragment = snapshot.fragments.get(key)
             if fragment is None:
                 fragment = socket_json.dumps({key: value}, separators=(',', ':'))[1:-1]
-                if shared:
-                    snapshot.fragments[key] = fragment
+                snapshot.fragments[key] = fragment
             packet.append(fragment)
             packet.append(',')
-        if update:
+        if pending:
+            packet.append(socket_json.dumps(pending, separators=(',', ':'))[1:-1])
+        elif len(packet) > 1:
             packet.pop()
-        # Join once, including the ordinary event header and all original keys.
         packet.append('}]')
         return ''.join(packet)
 
@@ -74,8 +97,8 @@ class SocketPacket(Packet):
             children = data
         elif kind is dict:
             children = data.values()
-        elif kind is LobbyUpdate and cls is SocketPacket:
-            return cls._lobby_has_binary(data)
+        elif kind is BroadcastUpdate and cls is SocketPacket:
+            return cls._broadcast_has_binary(data)
         elif data is None or kind is str or kind is int or kind is bool or kind is float:
             return False
         else:
@@ -90,18 +113,17 @@ class SocketPacket(Packet):
         return contains_binary
 
     @classmethod
-    def _lobby_has_binary(cls, update: LobbyUpdate) -> bool:
+    def _broadcast_has_binary(cls, update: BroadcastUpdate) -> bool:
         snapshot = update.snapshot
         contains_binary = False
         for key, value in update.items():
-            if key not in snapshot.fields or snapshot.fields[key] is not value:
-                contains_binary |= cls.data_is_binary(value)
-                continue
-            binary = snapshot.binary.get(key)
+            shared = key in snapshot.fields and snapshot.fields[key] is value
+            binary = snapshot.binary.get(key) if shared else None
             if binary is None:
                 binary = _native_packet_scan(value) if _native_packet_scan is not None else None
                 if binary is None:
                     binary = cls.data_is_binary(value)
-                snapshot.binary[key] = binary
+                if shared:
+                    snapshot.binary[key] = binary
             contains_binary |= binary
         return contains_binary
