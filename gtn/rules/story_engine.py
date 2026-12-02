@@ -757,16 +757,6 @@ def _initial_move_step(def_id, move_index):
     return 0
 
 
-def _find_enemy(combat, enemy_id):
-    return next(
-        (
-            enemy for enemy in combat.get('enemies', [])
-            if enemy.get('id') == enemy_id and int(enemy.get('health') or 0) > 0
-        ),
-        None,
-    )
-
-
 def _equipment_effects(combat, script=None):
     # Callers can update the equipment instance, but effects are only read.
     results = []
@@ -1822,6 +1812,39 @@ def _enchantment_prevent_player_damage(state, dealt, blocked, events, source):
     return 0, blocked + dealt
 
 
+def _mitigate_player_damage(state, amount, events, source, *, physical=False):
+    combat = state['combat']
+    amount, beeswax_blocked = _halve_damage_to_player_shield(combat, amount, events, source)
+    shield = int(combat.get('shield') or 0)
+    blocked = min(shield, amount)
+    combat['shield'] = shield - blocked
+    amount -= blocked
+    dealt, magic_blocked = _player_magic_shield(state, amount, events, source)
+    if physical and _equipment_effects(combat, 'sponge'):
+        poison = math.floor(dealt / 2)
+        if poison:
+            _apply_status(state, combat, 'poison', poison, events, source='sponge')
+        dealt = 0
+    if dealt > 0 and _has_relic(state, 'fearless_pain'):
+        reduction = min(dealt, _relic_amount(state, 'fearless_pain'))
+        dealt -= reduction
+        blocked += reduction
+    phoenix_used = max(0, int(combat.get('phoenix_used') or 0))
+    if dealt > 0 and phoenix_used < _relic_count(state, 'phoenix'):
+        combat['phoenix_used'] = phoenix_used + 1
+        blocked += dealt
+        dealt = 0
+        events.append({'type': 'damage_prevented', 'source': 'phoenix'})
+    dealt, blocked = _enchantment_prevent_player_damage(
+        state,
+        dealt,
+        blocked,
+        events,
+        source,
+    )
+    return dealt, blocked + magic_blocked + beeswax_blocked
+
+
 def _player_physical_hit(state, base_amount, attacker, events, source, victim_seat=None):
     # 合作（多席位，2026-10-12）：敌方攻击（attacker 为敌、未指定受击席）
     # 同时命中全部存活席。玩家侧自伤/反射等 attacker=None（经 _player_damage
@@ -1857,34 +1880,7 @@ def _player_physical_hit(state, base_amount, attacker, events, source, victim_se
         return 0, amount, health_before
     if combat.get('disc_active'):
         amount = math.floor(amount / 2)
-    amount, beeswax_blocked = _halve_damage_to_player_shield(combat, amount, events, source)
-    shield = int(combat.get('shield') or 0)
-    blocked = min(shield, amount)
-    combat['shield'] = shield - blocked
-    amount -= blocked
-    dealt, magic_blocked = _player_magic_shield(state, amount, events, source)
-    if _equipment_effects(combat, 'sponge'):
-        poison = math.floor(dealt / 2)
-        if poison:
-            _apply_status(state, combat, 'poison', poison, events, source='sponge')
-        dealt = 0
-    if dealt > 0 and _has_relic(state, 'fearless_pain'):
-        reduction = min(dealt, _relic_amount(state, 'fearless_pain'))
-        dealt -= reduction
-        blocked += reduction
-    phoenix_used = max(0, int(combat.get('phoenix_used') or 0))
-    if dealt > 0 and phoenix_used < _relic_count(state, 'phoenix'):
-        combat['phoenix_used'] = phoenix_used + 1
-        blocked += dealt
-        dealt = 0
-        events.append({'type': 'damage_prevented', 'source': 'phoenix'})
-    dealt, blocked = _enchantment_prevent_player_damage(
-        state,
-        dealt,
-        blocked,
-        events,
-        source,
-    )
+    dealt, blocked = _mitigate_player_damage(state, amount, events, source, physical=True)
     before = health_before
     state['player']['health'] = before - dealt
     combat['damage_taken'] = int(combat.get('damage_taken') or 0) + dealt
@@ -1893,7 +1889,7 @@ def _player_physical_hit(state, base_amount, attacker, events, source, victim_se
         if _has_relic(state, 'solid_barrier'):
             _gain_elixir(state, _relic_amount(state, 'solid_barrier'), events)
     combat['damage_taken_this_turn'] = int(combat.get('damage_taken_this_turn') or 0) + dealt
-    return dealt, blocked + magic_blocked + beeswax_blocked, before
+    return dealt, blocked, before
 
 
 def _player_raw_damage(state, amount, events, source, victim_seat=None):
@@ -1908,29 +1904,7 @@ def _player_raw_damage(state, amount, events, source, victim_seat=None):
 
     amount = max(0, int(amount))
     combat = state['combat']
-    amount, beeswax_blocked = _halve_damage_to_player_shield(combat, amount, events, source)
-    shield = int(combat.get('shield') or 0)
-    blocked = min(shield, amount)
-    combat['shield'] = shield - blocked
-    amount -= blocked
-    dealt, magic_blocked = _player_magic_shield(state, amount, events, source)
-    if dealt > 0 and _has_relic(state, 'fearless_pain'):
-        reduction = min(dealt, _relic_amount(state, 'fearless_pain'))
-        dealt -= reduction
-        blocked += reduction
-    phoenix_used = max(0, int(combat.get('phoenix_used') or 0))
-    if dealt > 0 and phoenix_used < _relic_count(state, 'phoenix'):
-        combat['phoenix_used'] = phoenix_used + 1
-        blocked += dealt
-        dealt = 0
-        events.append({'type': 'damage_prevented', 'source': 'phoenix'})
-    dealt, blocked = _enchantment_prevent_player_damage(
-        state,
-        dealt,
-        blocked,
-        events,
-        source,
-    )
+    dealt, blocked = _mitigate_player_damage(state, amount, events, source)
     before = int(state['player']['health'])
     state['player']['health'] = before - dealt
     combat['damage_taken'] = int(combat.get('damage_taken') or 0) + dealt
@@ -1948,7 +1922,7 @@ def _player_raw_damage(state, amount, events, source, victim_seat=None):
         'history': [{
             'before': before,
             'after': int(state['player']['health']),
-            'blocked': blocked + magic_blocked + beeswax_blocked,
+            'blocked': blocked,
         }],
         'source': source,
         'attacker_id': None,
@@ -3282,13 +3256,8 @@ def _resolve_pending_card_choice(state, payload, seed, events):
     if not isinstance(pending, dict):
         _fail('NO_CARD_CHOICE', '当前没有待处理的卡牌选择')
 
-    def finish_pending_choice():
-        """选完后的公共收尾：裂变重复结算的续行（若有）+ 手牌自动结算 + 战斗终检。
-
-        与 _resolve_card_choice 尾部语义一致——此前 orbit_petal/effect_choice
-        分支直接 return，若选择发生在重复结算中途（after_choice_repeat），
-        剩余重复段会被静默丢弃。"""
-        after_choice_repeat = pending.get('after_choice_repeat')
+    def finish_pending_choice(after_choice_repeat):
+        """选完后继续裂变、自动打出就绪牌并检查战斗结果。"""
         if isinstance(after_choice_repeat, dict):
             continuation_card = after_choice_repeat.get('card')
             if not isinstance(continuation_card, dict):
@@ -3322,7 +3291,7 @@ def _resolve_pending_card_choice(state, payload, seed, events):
             _fail('INVALID_SUMMON', '所选召唤物无效')
         combat.pop('pending_card_choice', None)
         _resolve_summon_effects(state, summon, 'passive', seed, events)
-        finish_pending_choice()
+        finish_pending_choice(pending.get('after_choice_repeat'))
         return
     if kind == 'orbit_petal':
         petal_id = int(payload.get('selected_petal_id') or 0)
@@ -3338,7 +3307,7 @@ def _resolve_pending_card_choice(state, payload, seed, events):
         orbit['pointer'] = pos % len(petals) if petals else 0
         events.append({'type': 'orbit_pointer_set', 'pointer': orbit['pointer']})
         _rotate_orbit(state, 1, seed, events, source='orbit_pick_and_rotate')
-        finish_pending_choice()
+        finish_pending_choice(pending.get('after_choice_repeat'))
         return
     if kind == 'effect_choice':
         # 抉择（表15 轨道使）：魔法碎片/魔法分裂器等在两个效果间选择一项。
@@ -3375,7 +3344,7 @@ def _resolve_pending_card_choice(state, payload, seed, events):
                 state, pseudo_card, source_values, effect, targets,
                 payload, seed, events, {'autoplay_depth': 0},
             )
-        finish_pending_choice()
+        finish_pending_choice(pending.get('after_choice_repeat'))
         return
     raw_ids = payload.get('selected_card_ids')
     if not isinstance(raw_ids, list):
@@ -3550,26 +3519,7 @@ def _resolve_pending_card_choice(state, payload, seed, events):
         })
     else:
         _fail('UNKNOWN_CARD_CHOICE', '无法处理该卡牌选择')
-    if isinstance(after_choice_repeat, dict):
-        continuation_card = after_choice_repeat.get('card')
-        if not isinstance(continuation_card, dict):
-            _fail('INVALID_CARD_REPEAT', '待继续结算的卡牌数据无效')
-        _continue_repeated_card_play(
-            state,
-            continuation_card,
-            after_choice_repeat.get('target_ids') or [],
-            after_choice_repeat.get('payload') or {},
-            after_choice_repeat.get('repeat_index') or 0,
-            after_choice_repeat.get('repeat_count') or 0,
-            after_choice_repeat.get('context') or {},
-            bool(after_choice_repeat.get('sewage_was_active')),
-            seed,
-            events,
-        )
-        if combat.get('pending_card_choice'):
-            return
-    _play_ready_cards_in_hand(state, seed, events)
-    _check_combat_end(state, seed, events)
+    finish_pending_choice(after_choice_repeat)
 
 
 def _bulb_restricted_targets(living):
@@ -9754,6 +9704,13 @@ def _enter_stage(state, stage, biome):
     state['biome'] = biome
 
 
+def _generate_stage_map(seed, stage, biome, difficulty, *, boss_rush):
+    from gtn.rules.story_mode import generate_boss_rush_map, generate_story_map
+
+    generate = generate_boss_rush_map if boss_rush else generate_story_map
+    return generate(seed, stage, biome, difficulty)
+
+
 def _complete_current_node(state, events, seed=None):
     from gtn.rules.story_mode import STORY_STAGES
     _route_log_completed(state)
@@ -9956,7 +9913,7 @@ def _prepare_easy_relic_choice(state, seed):
     state['reward'] = None
 
 
-def _activate_boss_rush_map(state, seed, events):
+def _activate_boss_rush_map(state):
     first = state['map']['floors'][0]['nodes'][0]
     first['status'] = 'available'
     state['current_floor'] = int(first['floor'])
@@ -9980,8 +9937,6 @@ def _prepare_boss_rush_start(state, seed):
 
 
 def _start_journey(state, payload, seed, events):
-    from gtn.rules.story_mode import generate_boss_rush_map, generate_story_map
-
     if state.get('phase') != 'journey_setup':
         _fail('JOURNEY_ALREADY_STARTED', '旅程已经开始')
     room = state.get('room') or {}
@@ -10005,13 +9960,10 @@ def _start_journey(state, payload, seed, events):
     state['journey_mode'] = journey_mode
     state['normal_battles'] = 0
     state['stage_normal_battles'] = 0
-    state['map'] = (
-        generate_boss_rush_map(seed, 1, biome, difficulty)
-        if journey_mode == 'boss_rush'
-        else generate_story_map(seed, 1, biome, difficulty)
-    )
+    story_map = _generate_stage_map(seed, 1, biome, difficulty, boss_rush=journey_mode == 'boss_rush')
+    state['map'] = story_map
     _prepare_boss_node_encounters(state, seed)
-    first = state['map']['floors'][0]['nodes'][0]
+    first = story_map['floors'][0]['nodes'][0]
     state['current_floor'] = int(first['floor'])
     state['current_node_id'] = first['id']
     if difficulty in ('hard', 'lunatic') and not any(
@@ -10790,7 +10742,7 @@ def _enter_event_node(state, node, seed, events):
         if roll < cursor:
             converted = room_type
             break
-    if converted in ('combat', 'elite'):
+    if converted == 'combat':
         state['event_miss_streak'] = 0
         if _has_relic(state, 'blessing_rest'):
             options = ['heal', 'upgrade', 'leave']
@@ -10806,24 +10758,8 @@ def _enter_event_node(state, node, seed, events):
                 'source': 'blessing_rest',
             })
             return
-        if converted == 'elite' and _has_relic(state, 'avoid_elite'):
-            encounter = _encounter_specs(
-                state,
-                'combat',
-                seed,
-                category_override='hard',
-            )
-            _start_combat(
-                state,
-                {'type': 'combat'},
-                seed,
-                events,
-                encounter_override=encounter,
-            )
-            state['combat']['reward_room_type'] = 'avoid_elite'
-        else:
-            _start_combat(state, {'type': converted}, seed, events)
-            state['combat']['reward_room_type'] = converted
+        _start_combat(state, {'type': converted}, seed, events)
+        state['combat']['reward_room_type'] = converted
         events.append({'type': 'event_converted', 'room_type': converted})
         return
     if converted == 'shop':
@@ -10933,8 +10869,6 @@ def _advance_to_stage(state, stage, biome, boss_rush, seed, events):
     2026-10-24：一二层Boss打完且奖励选完后，单群系阶段（二三层各只有一个
     群系）不再经过 stage_choice 中转界面，直接调用本助手进入下一层地图。
     """
-    from gtn.rules.story_mode import generate_boss_rush_map, generate_story_map
-
     player = state['player']
     if _difficulty(state) in ('hard', 'lunatic'):
         target_health = math.ceil(int(player.get('max_health') or 1) * 0.8)
@@ -10953,19 +10887,13 @@ def _advance_to_stage(state, stage, biome, boss_rush, seed, events):
         )
     _enter_stage(state, stage, biome)
     state['stage_normal_battles'] = 0
+    story_map = _generate_stage_map(seed, stage, biome, _difficulty(state), boss_rush=boss_rush)
+    state['map'] = story_map
+    _prepare_boss_node_encounters(state, seed)
     if boss_rush:
-        state['map'] = generate_boss_rush_map(
-            seed,
-            stage,
-            biome,
-            _difficulty(state),
-        )
-        _prepare_boss_node_encounters(state, seed)
-        _activate_boss_rush_map(state, seed, events)
+        _activate_boss_rush_map(state)
     else:
-        state['map'] = generate_story_map(seed, stage, biome, _difficulty(state))
-        _prepare_boss_node_encounters(state, seed)
-        first_floor = state['map']['floors'][0]
+        first_floor = story_map['floors'][0]
         first = first_floor['nodes'][0]
         state['current_floor'] = 1
         state['current_node_id'] = first['id']
@@ -12707,7 +12635,7 @@ def _choose_reward(state, payload, seed, events):
                 })
                 events.append({'type': 'boss_rush_start_relic_reward'})
             elif source == 'boss_rush_start_relic':
-                _activate_boss_rush_map(state, seed, events)
+                _activate_boss_rush_map(state)
             elif source == 'boss_rush_boss_elite':
                 _complete_current_node(state, events, seed)
             else:
@@ -12887,7 +12815,7 @@ def build_story_admin_jump_state(
 ):
     """Build a legal solo state at a requested stage/floor for admin tooling."""
 
-    from gtn.rules.story_mode import STORY_STAGES, generate_boss_rush_map, generate_story_map
+    from gtn.rules.story_mode import STORY_STAGES
 
     state = copy.deepcopy(source_state or {})
     _normalize_legacy_story_state(state)
@@ -12902,10 +12830,8 @@ def build_story_admin_jump_state(
     if target_biome not in allowed_biomes:
         target_biome = allowed_biomes[0]
     difficulty = _difficulty(state)
-    story_map = (
-        generate_boss_rush_map(seed, target_stage, target_biome, difficulty)
-        if journey_mode == 'boss_rush'
-        else generate_story_map(seed, target_stage, target_biome, difficulty)
+    story_map = _generate_stage_map(
+        seed, target_stage, target_biome, difficulty, boss_rush=journey_mode == 'boss_rush',
     )
     state['stage'] = target_stage
     state['biome'] = target_biome
