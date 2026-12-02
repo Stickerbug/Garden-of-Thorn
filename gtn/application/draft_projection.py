@@ -92,6 +92,16 @@ class PregameProjection:
         payload.update(self.ports.disconnect_payload(room, sid))
         self.ports.emit(event, payload, room=sid)
 
+    def _emit_selection_state(self, event, payload, room, engine, pidx, sid, status):
+        payload.update(self._seat_identity(room, engine, pidx))
+        if event == 'draft_state':
+            payload['your_status'] = status
+        payload['enemy_ids'] = self._enemy_ids(room, engine, pidx)
+        payload.update(self.ports.player_skin_payload(room))
+        self._add_timed_setup_context(payload, room, engine, pidx, sid, status)
+        payload.update(self.ports.reality_banner_payload(room))
+        self._emit_payload(event, payload, room, pidx, sid)
+
     def send_draft_state(self, room, pidx):
         sid = room.player_sids[pidx]
         if not self.ports.is_current_session(room, sid):
@@ -122,14 +132,8 @@ class PregameProjection:
             'teammate_pidx': teammate_pidx,
             'teammate_picks': teammate_picks,
             **progress,
-            **self._seat_identity(room, engine, pidx),
-            'your_status': your_status,
-            'enemy_ids': self._enemy_ids(room, engine, pidx),
-            **self.ports.player_skin_payload(room),
         }
-        self._add_timed_setup_context(payload, room, engine, pidx, sid, your_status)
-        payload.update(self.ports.reality_banner_payload(room))
-        self._emit_payload('draft_state', payload, room, pidx, sid)
+        self._emit_selection_state('draft_state', payload, room, engine, pidx, sid, your_status)
 
     def send_pregame_status_update(self, room, targets=None):
         """Update draft/setup progress without rebuilding another player's UI."""
@@ -179,13 +183,8 @@ class PregameProjection:
             'magic_options': engine.opening_event_magic_options[pidx],
             'rerolls': engine.draft_rerolls[pidx],
             'draft_picks': engine.draft_picks[pidx],
-            **self._seat_identity(room, engine, pidx),
-            'enemy_ids': self._enemy_ids(room, engine, pidx),
-            **self.ports.player_skin_payload(room),
         }
-        self._add_timed_setup_context(payload, room, engine, pidx, sid, 'event_select')
-        payload.update(self.ports.reality_banner_payload(room))
-        self._emit_payload('event_select', payload, room, pidx, sid)
+        self._emit_selection_state('event_select', payload, room, engine, pidx, sid, 'event_select')
 
     def send_event_reveal_state(self, room, pidx):
         sid = room.player_sids[pidx]
