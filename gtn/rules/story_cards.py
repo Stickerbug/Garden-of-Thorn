@@ -2,6 +2,7 @@
 
 import copy
 import math
+from collections.abc import Callable
 
 from gtn.content.story.story_content import (
     STORY_CARDS,
@@ -156,6 +157,21 @@ def _enchantment_damage_effect(effect, damage_bonus):
     return effect
 
 
+def _adjust_primary_effects(
+    values: dict, adjust_amount: Callable[[int], int], *, read_only: bool,
+) -> None:
+    effects = []
+    for effect in values.get('effects') or ():
+        if not read_only:
+            effect = copy.deepcopy(effect)
+        if effect.get('type') in ('damage', 'shield'):
+            if read_only:
+                effect = effect.copy()
+            effect['amount'] = max(0, adjust_amount(int(effect.get('amount') or 0)))
+        effects.append(effect)
+    values['effects'] = tuple(effects)
+
+
 def _card_values(card, *, read_only=False):
     definition = _card_def(card, read_only=True)
     # Projections only read nested values. Settlement still receives its own
@@ -233,16 +249,7 @@ def _card_values(card, *, read_only=False):
                 values['cost_e'], values['cost_m'] = int(current_m), int(current_e)
         primary_bonus = int(modifiers.get('primary_bonus') or 0)
         if primary_bonus:
-            boosted_effects = []
-            for effect in values.get('effects') or ():
-                boosted = copy.deepcopy(effect)
-                if boosted.get('type') in ('damage', 'shield'):
-                    boosted['amount'] = max(
-                        0,
-                        int(boosted.get('amount') or 0) + primary_bonus,
-                    )
-                boosted_effects.append(boosted)
-            values['effects'] = tuple(boosted_effects)
+            _adjust_primary_effects(values, lambda amount: amount + primary_bonus, read_only=read_only)
         damage_bonus = int(modifiers.get('damage_bonus') or 0)
         if damage_bonus:
             # 只挂字段，不折 amount：段数在运行期才知道，分摊在
@@ -267,16 +274,7 @@ def _card_values(card, *, read_only=False):
         and modifiers.get('primary_multiplier')
     ):
         multiplier = max(1.0, float(modifiers.get('primary_multiplier') or 1))
-        multiplied_effects = []
-        for effect in values.get('effects') or ():
-            multiplied = copy.deepcopy(effect)
-            if multiplied.get('type') in ('damage', 'shield'):
-                multiplied['amount'] = max(
-                    0,
-                    math.floor(int(multiplied.get('amount') or 0) * multiplier),
-                )
-            multiplied_effects.append(multiplied)
-        values['effects'] = tuple(multiplied_effects)
+        _adjust_primary_effects(values, lambda amount: math.floor(amount * multiplier), read_only=read_only)
     return values
 
 
