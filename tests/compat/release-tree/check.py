@@ -10,6 +10,7 @@ import importlib
 import inspect
 import io
 import json
+import lzma
 import os
 import re
 from pathlib import Path, PurePosixPath
@@ -121,6 +122,7 @@ RETIRED_DOCS = frozenset({
     'docs/原子长尾与合并建议.md', 'docs/反馈中心与14号表格处理计划.md',
     'docs/更新日志-2026-11-12-草稿.md', 'docs/表格14差异清单.md', 'docs/默认值差异判定清单.md',
     'docs/赛季-塔之诅咒-素材清单.md',
+    'docs/合成大花花-移植方案.md', 'docs/合成大花花-美术清单.md',
 })
 RETIRED_DEPLOY_ASSETS = frozenset({
     'scripts/BLUE_GREEN_DEPLOY.md', 'scripts/blue_green_prepare.sh', 'scripts/blue_green_status.sh',
@@ -174,7 +176,7 @@ TRACKED = frozenset({
     'mods/Void Cards DLC.gtnmod',
     'static/css/admin.css', 'static/css/experimental-ui.css', 'static/css/feedback_center.css', 'static/css/style.css',
     'static/data/moderation_rules.json',
-    'static/js/card_exporter.js',
+    'static/js/admin.js', 'static/js/card_exporter.js', 'static/js/feedback_center.js', 'static/js/suika_core.js',
     'static_version.txt',
     'templates/adminpage.html',
     'tests/preview_server_smoke.py',
@@ -189,7 +191,7 @@ TRACKED = frozenset({
     'mods/Arctic Cards Addition.gtnmod',
     'tests/test_feedback_78_autoplay_queue.py', 'tests/test_feedback_78_queue_invariants.py',
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
-    'docs/引擎原子与数据步骤清单.md', 'docs/合成大花花-移植方案.md', 'tools/atom_parameter_table.py',
+    'docs/引擎原子与数据步骤清单.md', 'tools/atom_parameter_table.py',
     'tools/sync_achievement_locales.py',
     'static/js/game.js', 'templates/index.html', 'tests/local_solo_browser_check.js',
     'tests/test_solo_isolation.py',
@@ -582,6 +584,7 @@ NEW_SOURCE = frozenset({
     'third_party/NOTICES.md',
     MODERATION_ARCHIVE,
     'tests/test_deploy_scripts.py', 'docs/OLD_CHANGELOGS.txt', 'gtn/content/changelog.py',
+    'docs/合成大花花.md',
     'AGENTS.md', 'gtn/__init__.py', *MODE_SLICES, *COSMETIC_SOURCES, *LEISURE_FEEDBACK_SOURCES, *FEEDBACK_ASSET_SOURCES,
     *FEEDBACK_SERVICE_SOURCES, *CHAT_SPONSOR_SOURCES, *LEGACY_SOCIAL_STORY_SOURCES, *SOCIAL_COOP_SOURCES,
     *REPLAY_MATCH_SOURCES, *ADMIN_REPLAY_COOP_SOURCES, *ADMIN_CATALOG_R2_SOURCES, *RANK_ECONOMY_SOURCES,
@@ -635,7 +638,7 @@ NEW_SOURCE = frozenset({
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),
     'gtn/content/__init__.py', 'gtn/content/mod_archive.py', 'gtn/content/mod_validation.py', 'gtn/content/player_ids.py',
-    'gtn/content/playerid_blacklist.txt',
+    'gtn/content/playerid_blacklist.txt.xz',
     'gtn/infrastructure/__init__.py', 'gtn/infrastructure/blocking_lane.py',
     'gtn/storage/__init__.py', 'gtn/storage/keybindings.py', 'gtn/storage/synthetic_sqlite_pack.py',
     'gtn/transport/__init__.py', 'gtn/transport/community_http.py', 'gtn/transport/http_timing.py',
@@ -894,9 +897,14 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     font_rewrites = (
         (b'from common_zh_chars import get_common_zh_chars',
          b'from gtn.content.common_zh_chars import get_common_zh_chars\n'
-         b'from gtn.content.player_ids import DEFAULT_PLAYER_ID_BLACKLIST_PATH, LEGACY_PLAYER_ID_BLACKLIST_PATH'),
+         b'from gtn.content.player_ids import (\n'
+         b'    DEFAULT_PLAYER_ID_BLACKLIST_PATH,\n'
+         b'    LEGACY_PACKAGED_PLAYER_ID_BLACKLIST_PATH,\n'
+         b'    LEGACY_PLAYER_ID_BLACKLIST_PATH,\n'
+         b')'),
         (b"os.path.normcase(os.path.join(PROJECT_DIR, 'playerid_blacklist.txt')),",
          b'os.path.normcase(DEFAULT_PLAYER_ID_BLACKLIST_PATH),\n'
+         b'    os.path.normcase(LEGACY_PACKAGED_PLAYER_ID_BLACKLIST_PATH),\n'
          b'    os.path.normcase(LEGACY_PLAYER_ID_BLACKLIST_PATH),'),
         (b'PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))',
          b'PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))'),
@@ -905,6 +913,9 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         assert font_source.count(old) == 1, old
         font_source = font_source.replace(old, new)
     assert (tree / SUBSET_FONT_CLI).read_bytes() == font_source, 'relocated font CLI bytes differ'
+    assert lzma.decompress((tree / 'gtn/content/playerid_blacklist.txt.xz').read_bytes()) == (
+        ORACLE / 'playerid_blacklist.txt'
+    ).read_bytes(), 'packaged player ID blacklist differs from the frozen bytes'
     cosmetic_store_reviews = {
         'backgrounds.py': (
             '4a1111f344990fe830946d97686291ba626e8aac22f7d233949ae7ad8d5e5de3',

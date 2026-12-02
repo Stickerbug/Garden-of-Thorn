@@ -215,7 +215,6 @@
     watcherUnread: 0,
     notifications: [],
     notificationsLoaded: false,
-    accountOpen: false,
     reportContext: null,
   };
 
@@ -330,10 +329,6 @@
       throw new Error(data.error || `HTTP ${response.status}`);
     }
     return data;
-  }
-
-  function avatarColor(skin = {}) {
-    return String(skin.primary_color || '#FFE763').trim();
   }
 
   const FC_TITLE_COLORS = Object.freeze({
@@ -789,16 +784,6 @@
     }
   }
 
-  function toggleAccountPopover(force) {
-    const panel = $('fc-account-popover');
-    if (!panel || !state.account) return;
-    const open = force === undefined ? !state.accountOpen : !!force;
-    state.accountOpen = open;
-    panel.classList.toggle('hidden', !open);
-    if (open) loadNotifications({ force: true });
-    else panel.classList.add('hidden');
-  }
-
   async function loadIssues({ reset = false } = {}) {
     if (reset) state.page = 1;
     const list = $('fc-issue-list');
@@ -906,11 +891,6 @@
     split?.classList.remove('hidden');
     $('fc-appeal-pane')?.classList.add('hidden');
     appealViewActive = false;
-  }
-
-  function showBrowse() {
-    showFeedbackSplitView();
-    closeIssue();
   }
 
   /* —— 管理员/申诉视图（自主页反馈弹窗迁入）：接口与历史对话同源。 —— */

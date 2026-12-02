@@ -1,14 +1,13 @@
 /* 休闲花园 ·「合成大花花」（Suika 类）的**纯规则核心**：只依赖传入的 matter.js，
    不碰 DOM，浏览器与 Node 跑同一份代码。
 
-   规则（用户 2026-09-22 拍板，见 docs/合成大花花-移植方案.md 第五节）：
+   规则（见 docs/合成大花花.md）：
    - 11 档链条 Bubble → Ant Egg → Ladybug → Ant Hole → Dark Ladybug → Cactus →
      Uranium Barrel → Gambler → Shiny Ladybug → Mecha Flower → Player，半径/分值照经典 Suika；
    - 同档两球相撞即合成下一档，**按合成出的新档位给分**；最高档（Player）相撞两颗直接消失，
      也按 Player 的分值给分；
    - 判负：有球停在判负线上方**满 1 秒**才结束；**刚投放的那颗不算**（下次投放后才纳入判定）；
-   - 随机只从最小的 5 档等概率取，用 32 位 xorshift（与 2048 同一套写法），
-     于是「种子 + 投放序列」可以完全重放——服务端以后可以拿它复核分数。
+   - 生成档位随分数开放并按权重抽取，随机序列由种子和 32 位 xorshift 复现。
 
    物理照搬 moonfloof/suika-game（公有领域）的手感参数：
    friction 0.006 / frictionStatic 0.006 / frictionAir 0 / restitution 0.1，
@@ -42,7 +41,7 @@ export const DROP_COOLDOWN_MS = 500;
 export const LOSE_HOLD_MS = 1000;
 export const RANDOM_TIER_POOL = 5;
 
-/* 规则 v2（对着 47.99.48.177 那套调过手感）：
+/* 规则 v2：
    - 判负要求"真的停住"：竖直速度低于 LOSE_MAX_SPEED 才计入线上停留时间；
    - 生成档位随分数开放：低分只出最小几档，越到后面越容易见到大档；
    - 按"最大可生成档位的分值"加权（最小的球权重最大），并禁止连着出同一档、
@@ -58,7 +57,7 @@ export const SPAWN_RARE_WINDOW = 8;      // 当前最高档在最近 8 颗里出
 export const SPAWN_GATE_SCORES = Object.freeze([300, 1200]);
 export const SPAWN_GATE_TIERS = Object.freeze([3, 4, 5]);
 
-/** 11 档：半径/分值是经典 Suika 曲线；贴图见 docs/合成大花花-美术清单.md。
+/** 11 档：半径/分值是经典 Suika 曲线；贴图见 docs/合成大花花.md。
     规则 v4（2026-09-23）：所有球半径整体缩到 95%——场地不变，球略小，堆叠更宽松。
     规则 v5（2026-09-24）：玩家档（第 10 档）再单独 ×0.9（≈164）。
     旧存档不作废：恢复时只继承分数、盘面重开（见 minigame_suika.js 的 legacy 分支）；

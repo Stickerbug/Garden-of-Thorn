@@ -165,7 +165,7 @@ class FusionCostAndWeightTests(unittest.TestCase):
 
     def test_multiplayer_cost_display_matches_server_and_does_not_scale_player_penalties(self):
         helpers = GAME_JS.split("function clampClientCardLayer", 1)[1].split(
-            "function clampClientExtraHits", 1
+            "const AUDIO_DEFAULTS", 1
         )[0]
         display = "function clampClientCardLayer" + helpers
         costs = GAME_JS.split("const LIVE_CARD_COST_PHASES", 1)[1].split(

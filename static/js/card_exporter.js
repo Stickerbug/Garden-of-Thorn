@@ -10,25 +10,6 @@ const TYPE_META = {
   root: { label: 'Root' },
 };
 
-const FLAG_NAMES = {
-  precision: '精准',
-  exile: '放逐',
-  sprout: '萌芽',
-  symbiosis: '共生',
-  rebound: '回转',
-  copy: '副本',
-  unique: '唯一',
-  swift: '迅捷',
-  magic_swift: '魔力迅捷',
-  power: '威力',
-  self_only: '不选择目标',
-  indestructible: '不可摧毁',
-  uncancellable: '不可取消',
-  sublime: '崇高',
-  team_limited: '队伍限定',
-  team_unique: '队伍独一',
-};
-
 let allCards = [];
 let filteredCards = [];
 let selectedCardId = '';
@@ -93,11 +74,6 @@ function safeFilename(value) {
     .replace(/[\\/:*?"<>|]/g, '_')
     .replace(/\s+/g, '_')
     .slice(0, 140);
-}
-
-function flagLabel(flag) {
-    const raw = String(flag || '').replace(/^tag_/, '').replace(/^flag_/, '');
-    return FLAG_NAMES[raw] || raw;
 }
 
 function isExportableCard(card) {

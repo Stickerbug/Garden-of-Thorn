@@ -6,9 +6,6 @@ const GTN_BETA_MODE = !!window.__GTN_BETA_MODE__;
 const GTN_INSTANCE_ID = String(window.__GTN_INSTANCE_ID__ || '');
 const GTN_INSTANCE_PORT = String(window.__GTN_INSTANCE_PORT__ || '');
 const MAX_CLIENT_CARD_LAYER = 64;
-const MAX_CLIENT_CARD_EXTRA_HITS = 32;
-const MAX_CLIENT_DAMAGE_HITS = 100;
-const MAX_CLIENT_DAMAGE_SEGMENTS = MAX_CLIENT_CARD_LAYER * MAX_CLIENT_DAMAGE_HITS;
 const GTN_ROUTE_COOKIE = 'gtn_route_port';
 const GTN_ACTIVE_ROUTE_KEY = 'gtn_active_route';
 
@@ -354,23 +351,6 @@ function fusionCostSurcharge(originalCost, fusionLevel) {
     return fusionAdjustedCost(normalizedCost, fusionLevel) - normalizedCost;
 }
 
-function clampClientExtraHits(value) {
-    const n = Math.floor(Number(value));
-    if (!Number.isFinite(n)) return 0;
-    return Math.min(MAX_CLIENT_CARD_EXTRA_HITS, Math.max(0, n));
-}
-
-function clampClientDamageHits(value) {
-    const n = Math.floor(Number(value));
-    if (!Number.isFinite(n)) return 1;
-    return Math.min(MAX_CLIENT_DAMAGE_HITS, Math.max(1, n));
-}
-
-function clampClientDamageSegments(value) {
-    const n = Math.floor(Number(value));
-    if (!Number.isFinite(n)) return 1;
-    return Math.min(MAX_CLIENT_DAMAGE_SEGMENTS, Math.max(1, n));
-}
 const AUDIO_DEFAULTS = Object.freeze({
     enabled: true,
     master: 80,
@@ -14935,185 +14915,6 @@ function getResponseTargetState(data) {
     return targetId == null ? {} : (getPlayerDataById(targetId) || {});
 }
 
-function readPlayerHealthValue(playerState, keys, fallback = 0) {
-    for (const key of keys) {
-        const value = Number(playerState && playerState[key]);
-        if (Number.isFinite(value)) return value;
-    }
-    return fallback;
-}
-
-function getClawDamageHits(cardDict, attackerState, targetState, info) {
-    const fusion = clampClientCardLayer(cardDict.fusion_level || 1);
-    const fission = clampClientCardLayer(cardDict.fission_level || 1);
-    const baseHits = clampClientDamageHits(Math.round(Number((info && info.hits) || 1)) + clampClientExtraHits(cardDict.extra_hits || 0));
-    const bonus = Math.max(0, Number(cardDict.bonus_damage || 0));
-    const power = Number(cardDict.power_value || 0);
-    const totalSegments = clampClientDamageSegments(baseHits * fission);
-    const powerPerSegment = Math.ceil(power / totalSegments);
-    const maxHealth = readPlayerHealthValue(targetState, ['max_health', 'maxHp', 'maxH', 'max_h'], 0);
-    let health = readPlayerHealthValue(targetState, ['health', 'hp', 'h'], maxHealth);
-    if (!maxHealth) {
-        const amount = Number((info && info.amount) || 5) + bonus;
-        const perHit = Math.ceil(amount * fusion / fission) + powerPerSegment;
-        return Array.from({ length: totalSegments }, () => Math.max(0, perHit));
-    }
-    const hits = [];
-    for (let i = 0; i < totalSegments; i++) {
-        const base = health >= maxHealth / 2 ? 10 : 5;
-        const dealt = Math.ceil((base + bonus) * fusion / fission) + powerPerSegment;
-        hits.push(Math.max(0, dealt));
-        health = Math.max(0, health - Math.max(0, dealt));
-    }
-    return hits;
-}
-
-function countVisibleStatusesForPrediction(playerState = {}) {
-    const fields = [
-        'poison', 'fire', 'toxic', 'dodge', 'armor', 'sluggish', 'overload', 'foresight',
-        'fracture', 'stagnation', 'blind', 'heal_block', 'weakness', 'bleed',
-        'fragment_stacks', 'skip_turn', 'attack_blocked',
-    ];
-    let count = fields.reduce((total, key) => total + (Number(playerState && playerState[key]) > 0 ? 1 : 0), 0);
-    const custom = playerState && playerState.custom_statuses && typeof playerState.custom_statuses === 'object'
-        ? playerState.custom_statuses
-        : {};
-    Object.values(custom).forEach(value => {
-        if (Number(value) > 0) count += 1;
-    });
-    return count;
-}
-
-function countCardsPlayedThisTurnForPrediction(playerState = {}) {
-    return Object.values((playerState && playerState.cards_played_this_turn) || {})
-        .reduce((total, value) => total + Math.max(0, Number(value) || 0), 0);
-}
-
-function getActualAttackDamageHits(cardDict, attackerState = {}, targetState = {}) {
-    const cardDef = getCardDef((cardDict && cardDict.def_id) || '');
-    let info = getAttackDamageBaseInfo(cardDict || {}, cardDef);
-    if (!info) return [];
-    if ((cardDict.def_id || cardDef.id || '') === 'Claw') {
-        return getClawDamageHits(cardDict || {}, attackerState || {}, targetState || {}, info);
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['Date', 'date', 'desert_cards_addition:date'])) {
-        const maxHealth = readPlayerHealthValue(attackerState, ['max_health', 'maxHp', 'maxH', 'max_h'], 0);
-        const health = readPlayerHealthValue(attackerState, ['health', 'hp', 'h'], maxHealth);
-        info = {
-            ...info,
-            amount: maxHealth > 0 && health <= maxHealth * 0.4 ? 16 : 8,
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['Spikeball', 'ocean:spikeball'])) {
-        const hand = Array.isArray(attackerState && attackerState.hand) ? attackerState.hand : [];
-        const instanceId = cardDict && cardDict.instance_id;
-        const cardIsStillInHand = instanceId != null
-            && hand.some(card => String(card && card.instance_id) === String(instanceId));
-        const flags = getEffectiveCardFlagSets(cardDict || {}, cardDef || {}).effective;
-        const boosted = flags.has('ocean_spikeball_boosted') || (cardIsStillInHand && hand.length < 4);
-        info = {
-            ...info,
-            amount: boosted ? 20 : 6,
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['Trident', 'ocean:trident'])) {
-        const tagCount = getEffectiveCardFlagSets(cardDict || {}, cardDef || {}).effective.size;
-        info = {
-            ...info,
-            amount: 21 + countVisibleStatusesForPrediction(targetState) * 5 + tagCount * 5,
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['Kale', 'garden:kale'])) {
-        info = {
-            ...info,
-            amount: 14,
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['Deliverance', 'hel:deliverance'])) {
-        const handCount = Array.isArray(targetState && targetState.hand)
-            ? targetState.hand.length
-            : Math.max(0, Number(targetState && targetState.hand_count) || 0);
-        info = {
-            ...info,
-            amount: 2 + handCount * 2,
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['PrivetBerry', 'desert_cards_addition:privet_berry'])) {
-        info = {
-            ...info,
-            amount: Math.max(0, Number(targetState && targetState.poison) || 0),
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['MechaMissile', 'factory:mechamissile'])) {
-        const targetHand = Array.isArray(targetState && targetState.hand) ? targetState.hand : [];
-        const counterCount = targetHand.reduce((count, targetCard) => {
-            const targetDef = getCardDef((targetCard && targetCard.def_id) || '');
-            return count + (targetDef && targetDef.card_type === 'guard' ? 1 : 0);
-        }, 0);
-        info = {
-            ...info,
-            amount: 6 + counterCount * 6,
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['Relativity', 'void:relativity'])) {
-        info = {
-            ...info,
-            amount: 6 + 4 * countCardsPlayedThisTurnForPrediction(attackerState),
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['MagicRelativity', 'void:magic_relativity'])) {
-        info = {
-            ...info,
-            amount: Math.max(0, 28 - 5 * countCardsPlayedThisTurnForPrediction(attackerState)),
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['MagicWing', 'void:magic_wing'])) {
-        const { totalM } = getCardDisplayCosts(cardDict || {}, cardDef || {}, attackerState || {});
-        const magic = readPlayerHealthValue(attackerState, ['magic', 'm'], 0);
-        const extraSpend = Math.min(4, Math.max(0, magic - Math.max(0, Number(totalM) || 0)));
-        info = {
-            ...info,
-            amount: 4,
-            hits: 1 + extraSpend,
-        };
-    }
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['Scythe', 'void:scythe'])) {
-        const handCount = Array.isArray(attackerState && attackerState.hand)
-            ? attackerState.hand.length
-            : Math.max(0, Number(attackerState && attackerState.hand_count) || 0);
-        info = {
-            ...info,
-            amount: Math.max(0, 40 - 5 * Math.max(0, handCount - 1)),
-        };
-    }
-    const fusion = clampClientCardLayer(cardDict.fusion_level || 1);
-    const fission = clampClientCardLayer(cardDict.fission_level || 1);
-    const bonus = Math.max(0, Number(cardDict.bonus_damage || 0));
-    let power = Number(cardDict.power_value || 0);
-    if (cardMatchesAnyLocalId(cardDict || {}, cardDef, ['Coal', 'garden:coal'])) {
-        power = Math.max(0, Number(attackerState && attackerState.fire) || 0) * 3;
-    }
-    if (info.triangle) {
-        const attackerImmune = isPredictionStatusImmune(attackerState);
-        const startStacks = attackerImmune ? 0 : Math.max(0, Number(attackerState.triangle_stacks || 0));
-        const hits = [];
-        for (let i = 0; i < clampClientDamageSegments(fission); i++) {
-            const stack = Math.min(4, startStacks + i);
-            const amount = Number(info.amount || 0) + 3 * stack + bonus;
-            hits.push(Math.max(0, Math.ceil(amount * fusion / fission) + Math.ceil(power / fission)));
-        }
-        return hits;
-    }
-    const inheritExtraHits = info.inheritExtraHits !== false && !cardMatchesAnyLocalId(cardDict, cardDef, ['Peas', 'MagicPeas']);
-    const extraHits = inheritExtraHits ? clampClientExtraHits(cardDict.extra_hits || 0) : 0;
-    const hitsPerFission = clampClientDamageHits(Math.max(1, Math.round(Number(info.hits || 1))) + extraHits);
-    const totalHits = clampClientDamageSegments(hitsPerFission * fission);
-    const amount = Number(info.amount || 0) + bonus;
-    const perHit = Math.ceil(amount * fusion / fission);
-    const powerPerSegment = Math.ceil(power / Math.max(1, totalHits));
-    return Array.from({ length: totalHits }, () => Math.max(0, perHit + powerPerSegment));
-}
-
 function getPredictionPlayerById(id) {
     const pid = normalizePlayerId(id);
     if (pid == null || !gameState) return {};
@@ -15195,17 +14996,6 @@ function getDefaultPredictionTargetState(cardDict, ownerState = null) {
     const overrideId = getPredictionTargetOverrideId(ownerState);
     if (overrideId != null) return getPredictionPlayerById(overrideId);
     return getFirstPredictionEnemyState(ownerState);
-}
-
-function getPredictionCustomStatusValue(playerState = {}, ...keys) {
-    const custom = (playerState && playerState.custom_statuses && typeof playerState.custom_statuses === 'object')
-        ? playerState.custom_statuses
-        : {};
-    return keys.reduce((sum, key) => sum + Math.max(0, Number(custom[key] || playerState[key] || 0)), 0);
-}
-
-function isPredictionStatusImmune(playerState = {}) {
-    return getPredictionCustomStatusValue(playerState, 'status_immune', 'immune', '状态免疫') > 0;
 }
 
 function formatPredictionPart(value, suffix, cls) {
@@ -18809,12 +18599,6 @@ function formatAccountPlayTime(seconds) {
     if (days > 0) return `${days}天 ${hours}小时 ${minutes}分钟`;
     if (hours > 0) return `${hours}小时 ${minutes}分钟`;
     return `${minutes}分钟`;
-}
-
-function formatGrValue(value) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return '1000';
-    return String(Math.round(n));
 }
 
 // —— 段位徽章（2026-10-02 设计）：花阶分转后台，玩家侧统一展示段位 ——
@@ -33856,22 +33640,6 @@ function isFriendlyTurn() {
     if (!gameState || gameState.spectating) return false;
     if (isMyTurn()) return true;
     return gameState.mode === '2v2' && gameState.current_player === gameState.teammate_id;
-}
-
-function getEnemyTargetOptions() {
-    if (!gameState || gameState.mode !== '2v2') return [];
-    const ids = gameState.enemy_ids || [];
-    const names = gameState.opponent_names || [];
-    const opponents = [gameState.opponent || {}, gameState.opponent2 || {}];
-    return ids.map((id, i) => {
-        const data = opponents[i] || {};
-        const alive = isPlayerAliveForTargeting(data);
-        return {
-            id,
-            label: `${localizeCanonicalPlayerName(names[i] || (UI.opponent + (i + 1)))} H:${formatTargetResourceValue(data.health)}/${formatTargetResourceValue(data.max_health)}`,
-            alive,
-        };
-    }).filter(x => x.alive);
 }
 
 function cardHasPlayableScript(cardDef) {

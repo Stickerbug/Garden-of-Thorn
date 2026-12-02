@@ -1,6 +1,5 @@
 import json
 import pathlib
-import re
 import shutil
 import subprocess
 import unittest
@@ -41,18 +40,23 @@ class ClientPredictionRuleTests(unittest.TestCase):
         self.assertIn("counterId === 'vanilla:magicbubble'", section)
         self.assertNotIn('counterDef.response_trigger === responseDef.card_type', section)
 
-    def test_fission_total_is_not_capped_as_one_damage_call(self):
-        self.assertIn(
-            'const MAX_CLIENT_DAMAGE_SEGMENTS = MAX_CLIENT_CARD_LAYER * MAX_CLIENT_DAMAGE_HITS;',
-            GAME_JS,
+    def test_server_damage_prediction_retains_all_segments(self):
+        normalize = source_between(GAME_JS, 'function normalizePredictionHits(', 'function getResponseBaseEffectPrediction(')
+        fill = source_between(GAME_JS, 'function fillPredictionFromServerOutcome(', 'function getCardPlayEffectPredictionParts(')
+        node = shutil.which('node')
+        self.assertIsNotNone(node, 'node is required for the client prediction test')
+        result = subprocess.run(
+            [node, '-e', normalize + fill + '''
+const result = { target: {} };
+const damageParts = Array.from({ length: 103 }, (_, index) => 1 + index % 7);
+fillPredictionFromServerOutcome(result, { players: { 1: { damage_parts: damageParts } } }, 0, 1);
+console.log(JSON.stringify(result.damageHits));
+'''],
+            check=True,
+            capture_output=True,
+            text=True,
         )
-        section = source_between(
-            GAME_JS,
-            'function getActualAttackDamageHits(',
-            'function getPredictionPlayerById(',
-        )
-        self.assertIn('const hitsPerFission = clampClientDamageHits(', section)
-        self.assertIn('const totalHits = clampClientDamageSegments(hitsPerFission * fission);', section)
+        self.assertEqual(json.loads(result.stdout), [1 + index % 7 for index in range(103)])
 
     def test_multi_hit_visuals_and_audio_share_the_float_timeline(self):
         section = source_between(

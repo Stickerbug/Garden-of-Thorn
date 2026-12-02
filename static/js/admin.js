@@ -2151,24 +2151,6 @@ async function runCommand(line) {
   }
 }
 
-async function updateSuggestions() {
-  const input = $('terminal-input');
-  try {
-    const data = await api(`/api/admin/complete?line=${encodeURIComponent(input.value)}`);
-    const items = data.items || [];
-    const box = $('terminal-suggestions');
-    if (!items.length) {
-      box.classList.add('hidden');
-      box.innerHTML = '';
-      return;
-    }
-    box.classList.remove('hidden');
-    box.innerHTML = items.map((item) => `<button type="button" data-suggestion="${escapeHtml(item)}">${escapeHtml(item)}</button>`).join('');
-  } catch {
-    $('terminal-suggestions').classList.add('hidden');
-  }
-}
-
 function hideSuggestions() {
   const box = $('terminal-suggestions');
   if (box) {

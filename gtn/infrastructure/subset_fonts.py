@@ -7,7 +7,11 @@ from fontTools.ttLib import TTFont
 from fontTools.subset import Subsetter, Options
 
 from gtn.content.common_zh_chars import get_common_zh_chars
-from gtn.content.player_ids import DEFAULT_PLAYER_ID_BLACKLIST_PATH, LEGACY_PLAYER_ID_BLACKLIST_PATH
+from gtn.content.player_ids import (
+    DEFAULT_PLAYER_ID_BLACKLIST_PATH,
+    LEGACY_PACKAGED_PLAYER_ID_BLACKLIST_PATH,
+    LEGACY_PLAYER_ID_BLACKLIST_PATH,
+)
 
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -30,6 +34,7 @@ EXCLUDED_FILES = {
     # 词库不是玩家可见常规文案，纳入会显著膨胀中文子集。
     os.path.normcase(os.path.join(PROJECT_DIR, 'static', 'data', 'moderation_rules.json')),
     os.path.normcase(DEFAULT_PLAYER_ID_BLACKLIST_PATH),
+    os.path.normcase(LEGACY_PACKAGED_PLAYER_ID_BLACKLIST_PATH),
     os.path.normcase(LEGACY_PLAYER_ID_BLACKLIST_PATH),
 }
 

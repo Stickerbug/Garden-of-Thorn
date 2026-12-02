@@ -80,6 +80,6 @@ def test_standalone_client_uses_all_core_endpoints():
     assert 'data-open-issue' in JS
     assert 'data-action' in JS
     assert 'fc-skin-avatar' in JS
-    assert 'toggleAccountPopover' in JS
+    assert 'await renderMessagesView()' in JS
     assert "loadNotifications" in JS
     assert '.fc-skin-avatar' in CSS

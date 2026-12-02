@@ -1988,59 +1988,6 @@ a.title-shop-afdian-go:hover {
   overflow: visible !important;
 }
 
-.leaderboard-help-btn {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 15px;
-  width: 15px;
-  min-width: 15px;
-  height: 15px;
-  min-height: 15px;
-  aspect-ratio: 1 / 1;
-  border-radius: 50%;
-  border: 1px solid currentColor;
-  background: transparent;
-  color: inherit;
-  padding: 0;
-  font-family: var(--font-main);
-  font-weight: 800;
-  font-size: 10px;
-  line-height: 1;
-  text-align: center;
-  cursor: help;
-}
-
-.leaderboard-help-btn::after {
-  content: attr(data-help);
-  position: absolute;
-  left: 50%;
-  top: calc(100% + 7px);
-  transform: translateX(-50%);
-  width: min(280px, calc(100vw - 48px));
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-md);
-  white-space: normal;
-  text-align: left;
-  font-weight: 500;
-  font-size: 12px;
-  line-height: 1.45;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 8;
-}
-
-.leaderboard-help-btn:hover::after,
-.leaderboard-help-btn:focus-visible::after,
-.leaderboard-help-btn:focus::after {
-  opacity: 1;
-}
-
 .achievements-list {
   display: flex;
   flex-direction: column;
@@ -5233,17 +5180,6 @@ a.title-shop-afdian-go:hover {
   padding: 16px;
 }
 
-.gallery-detail-card {
-  display: grid;
-  grid-template-columns: 171px 1fr;
-  gap: 18px;
-  align-items: start;
-}
-
-.gallery-detail-card #gallery-card-preview {
-  --card-w: 171px;
-}
-
 .gallery-multipetal-toggle {
   display: inline-flex;
   align-items: center;
@@ -5258,9 +5194,6 @@ a.title-shop-afdian-go:hover {
   color: #fff;
   border-color: var(--bloom);
 }
-
-.gallery-detail-info h3 { margin: 0 0 8px; }
-.gallery-detail-info p { color: var(--text-secondary); line-height: 1.7; }
 
 .gallery-tag-list {
   display: flex;
@@ -5512,17 +5445,6 @@ a.title-shop-afdian-go:hover {
     column-gap: 2px;
     row-gap: 4px;
   }
-  .gallery-detail-card {
-    grid-template-columns: 95px 1fr;
-    gap: 10px;
-  }
-  .gallery-detail-card #gallery-card-preview {
-    --card-w: 95px;
-  }
-  .gallery-detail-info h3 {
-    font-size: 16px;
-  }
-  .gallery-detail-info p,
   .gallery-simple-detail p {
     font-size: 13px;
     line-height: 1.55;
@@ -7302,83 +7224,6 @@ a.title-shop-afdian-go:hover {
   gap: 16px;
   overflow-y: auto;
   height: 100%;
-}
-
-.draft-card {
-  width: 220px;
-  min-height: 300px;
-  background: var(--bg-card);
-  border-radius: var(--radius-xl);
-  border: 2px solid var(--border-color);
-  cursor: pointer;
-  transition: border-color var(--transition-normal);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 16px;
-  gap: 8px;
-}
-
-.draft-card.card-thorn {
-  border-color: var(--thorn);
-}
-
-.draft-card.card-bloom {
-  border-color: var(--bloom);
-}
-
-.draft-card.card-root {
-  border-color: var(--root);
-}
-
-.draft-card.card-guard {
-  border-color: var(--guard);
-}
-
-.draft-card .draft-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.draft-card .draft-card-name {
-  font-family: var(--font-card);
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.draft-card.card-thorn .draft-card-name {
-  color: var(--thorn);
-}
-
-.draft-card.card-bloom .draft-card-name {
-  color: var(--bloom);
-}
-
-.draft-card.card-root .draft-card-name {
-  color: var(--root);
-}
-
-.draft-card.card-guard .draft-card-name {
-  color: var(--guard);
-}
-
-.draft-card .draft-card-cost {
-  display: flex;
-  gap: 6px;
-}
-
-.draft-card .draft-card-effect {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.draft-card .draft-card-desc {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.4;
-  margin-top: auto;
 }
 
 .pick-tag {
@@ -9717,11 +9562,6 @@ html.blind-level-4 .card-prediction-part.magic {
   margin-top: 12px;
 }
 
-.gallery-detail-info .term-intro-summary-text,
-.gallery-detail-info .term-intro-item-desc {
-  line-height: 1.58;
-}
-
 @keyframes termIntroCardIn {
   from {
     opacity: 0;
@@ -10616,96 +10456,6 @@ html.blind-level-4 .card-prediction-part.magic {
   line-height: 1.35;
 }
 
-.target-picker-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 3400;
-  pointer-events: none;
-  background: rgba(11, 22, 32, 0.08);
-  animation: pickerOverlayIn 150ms ease-out both;
-}
-
-.target-picker-panel {
-  position: fixed;
-  left: 50%;
-  top: calc(14px + env(safe-area-inset-top, 0px));
-  transform: translateX(-50%);
-  width: min(420px, calc(100vw - 24px));
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas:
-    "title cancel"
-    "subtitle cancel"
-    "buttons buttons";
-  gap: 2px 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(26, 188, 156, 0.28);
-  background: color-mix(in srgb, var(--bg-card) 96%, transparent);
-  box-shadow: var(--shadow-lg);
-  pointer-events: auto;
-  animation: panelPopIn 180ms cubic-bezier(.2,.8,.2,1) both;
-}
-
-.target-picker-title {
-  grid-area: title;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.target-picker-subtitle {
-  grid-area: subtitle;
-  color: var(--text-muted);
-  font-size: 11px;
-  min-height: 1em;
-}
-
-.target-picker-buttons {
-  grid-area: buttons;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 6px;
-}
-
-.target-picker-button {
-  border: 1px solid rgba(26, 188, 156, 0.32);
-  border-radius: 6px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  padding: 6px 9px;
-  font-family: var(--font-main);
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
-  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
-}
-
-.target-picker-button:hover {
-  border-color: rgba(26, 188, 156, 0.72);
-  background: color-mix(in srgb, var(--bg-card) 88%, rgba(26, 188, 156, 0.14));
-}
-
-.target-picker-button:active {
-  transform: scale(0.96);
-}
-
-.target-picker-cancel {
-  grid-area: cancel;
-  align-self: center;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-card);
-  color: var(--text-secondary);
-  padding: 6px 10px;
-  font-family: var(--font-main);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
 [data-player-target-region].target-pickable {
   position: relative;
   outline: 2px solid rgba(26, 188, 156, 0.78);
@@ -10921,16 +10671,6 @@ html.blind-level-4 .card-prediction-part.magic {
 @keyframes turnButtonWaitPulse {
   0%, 100% { transform: translateY(0) scale(1); filter: none; }
   40% { transform: translateY(0) scale(0.985); filter: saturate(0.92) brightness(0.98); }
-}
-
-@keyframes pickerOverlayIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes panelPopIn {
-  0% { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(0.96); }
-  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
 
 .combat-float {
@@ -11833,44 +11573,6 @@ html.blind-level-4 .card-prediction-part.magic {
 
 .pass-btn:hover {
   background: rgba(255, 71, 87, 0.25);
-}
-
-.choice-dialog {
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-xl);
-  min-width: 360px;
-  max-width: 560px;
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.choice-dialog .choice-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  margin: 6px 0;
-  background: rgba(0, 0, 0, 0.15);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
-}
-
-.choice-dialog .choice-option:hover {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: var(--bloom);
-}
-
-.choice-dialog .choice-option.selected {
-  background: var(--bloom-bg);
-  border-color: var(--bloom);
-}
-
-.choice-dialog .choice-option input[type="radio"] {
-  accent-color: var(--bloom);
 }
 
 .gameover-container {
@@ -12925,38 +12627,6 @@ html.blind-level-4 .card-prediction-part.magic {
   width: 100%;
   max-width: 500px;
   margin-top: 16px;
-}
-
-.ongoing-game-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 16px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  margin-bottom: 6px;
-}
-
-.ongoing-game-row .game-info {
-  font-size: 13px;
-  color: var(--text-primary);
-}
-
-.ongoing-game-row .spectate-btn {
-  padding: 4px 12px;
-  font-size: 12px;
-  font-family: var(--font-main);
-  background: var(--magic-bg);
-  color: var(--magic);
-  border: 1px solid rgba(52, 152, 219, 0.3);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.ongoing-game-row .spectate-btn:hover {
-  background: rgba(52, 152, 219, 0.25);
 }
 
 .draft-title {
@@ -16907,16 +16577,12 @@ button:not(:disabled):active,
 }
 
 .game-prompt-option,
-.choice-dialog .choice-option,
-.target-picker-cancel,
 .equip-item,
 .mobile-play-confirm button {
   transition: transform 100ms ease, background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .game-prompt-option:active,
-.choice-dialog .choice-option:active,
-.target-picker-cancel:active,
 .equip-item:active,
 .mobile-play-confirm button:active {
   transform: scale(0.97);
@@ -20746,7 +20412,6 @@ button.armor-meter:focus-visible {
    These chips live in explanation/preview prose, so they should match the
    surrounding text line instead of the full card layout scale. */
 .term-intro-panel .inline-card-chip.choice-card-token,
-.gallery-detail-info .inline-card-chip.choice-card-token,
 .card-hold-preview .inline-card-chip.choice-card-token,
 .choice-option-text .inline-card-chip.choice-card-token,
 .rules-body .inline-card-chip.choice-card-token {
@@ -20771,7 +20436,6 @@ button.armor-meter:focus-visible {
 }
 
 .term-intro-panel .inline-card-chip .choice-card-name,
-.gallery-detail-info .inline-card-chip .choice-card-name,
 .card-hold-preview .inline-card-chip .choice-card-name,
 .choice-option-text .inline-card-chip .choice-card-name,
 .rules-body .inline-card-chip .choice-card-name {
@@ -20781,7 +20445,6 @@ button.armor-meter:focus-visible {
 }
 
 .term-intro-panel .inline-card-chip .choice-card-extra-cost,
-.gallery-detail-info .inline-card-chip .choice-card-extra-cost,
 .card-hold-preview .inline-card-chip .choice-card-extra-cost,
 .choice-option-text .inline-card-chip .choice-card-extra-cost,
 .rules-body .inline-card-chip .choice-card-extra-cost {
@@ -20791,7 +20454,6 @@ button.armor-meter:focus-visible {
 }
 
 .term-intro-panel .inline-card-chip .choice-card-flags .card-flag,
-.gallery-detail-info .inline-card-chip .choice-card-flags .card-flag,
 .card-hold-preview .inline-card-chip .choice-card-flags .card-flag,
 .choice-option-text .inline-card-chip .choice-card-flags .card-flag,
 .rules-body .inline-card-chip .choice-card-flags .card-flag {
@@ -21610,8 +21272,6 @@ html.minimal-mobile-canvas[data-ui-style="minimal"] .achievement-toast.active {
   transform-origin: center top;
 }
 
-html.classic-mobile-canvas[data-ui-style="classic"] .target-picker-overlay,
-html.minimal-mobile-canvas[data-ui-style="minimal"] .target-picker-overlay,
 html.classic-mobile-canvas[data-ui-style="classic"] .card-drop-overlay,
 html.minimal-mobile-canvas[data-ui-style="minimal"] .card-drop-overlay {
   inset: auto;
@@ -21623,11 +21283,6 @@ html.minimal-mobile-canvas[data-ui-style="minimal"] .card-drop-overlay {
   min-height: 900px;
   transform: translate(-50%, -50%) rotate(var(--classic-mobile-rotate, 0deg)) scale(var(--classic-mobile-scale, 1));
   transform-origin: center center;
-}
-
-html.classic-mobile-canvas[data-ui-style="classic"] .target-picker-panel,
-html.minimal-mobile-canvas[data-ui-style="minimal"] .target-picker-panel {
-  width: min(460px, calc(1600px - 56px));
 }
 
 html.classic-mobile-canvas[data-ui-style="classic"] .mobile-play-confirm,
