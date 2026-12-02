@@ -10435,6 +10435,7 @@ def _build_spectate_frame(room):
 
 
 _DEFAULT_SPECTATE_FRAME = _build_spectate_frame
+_DEFAULT_SPECTATOR_FRAME_BUILDER = build_spectator_frame
 _DEFAULT_SPECTATOR_FRAME_PORTS = _SPECTATOR_FRAME_PORTS
 _DEFAULT_SPECTATOR_PROFILE_GETTER = GameRoom.get_player_profile
 _DEFAULT_SPECTATOR_PLAYER_INDEX = GameRoom.player_index
@@ -10464,9 +10465,7 @@ def _spectator_player_presentation(room: GameRoom, sid: str, fallback: str) -> S
     )
 
 
-def _build_spectate_frame_for_send(room: GameRoom) -> dict:
-    if _build_spectate_frame is not _DEFAULT_SPECTATE_FRAME:
-        return _build_spectate_frame(room)
+def _build_spectate_frame_without_chat(room: GameRoom) -> dict:
     presentation = None
     if (
         type(room) is GameRoom and room._ports is _ROOM_PORTS and type(players) is dict
@@ -10482,6 +10481,12 @@ def _build_spectate_frame_for_send(room: GameRoom) -> dict:
         room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_seat_views=True,
         player_presentation=presentation,
     )
+
+
+def _build_spectate_frame_for_send(room: GameRoom) -> dict:
+    if _build_spectate_frame is not _DEFAULT_SPECTATE_FRAME:
+        return _build_spectate_frame(room)
+    return _build_spectate_frame_without_chat(room)
 
 
 def _project_spectate_frame(room, frame, perspective):
@@ -10510,7 +10515,10 @@ def _build_spectate_state_for_send(room: GameRoom, perspective: int) -> dict:
 
 
 def _build_replay_spectate_state(room: GameRoom, *, perspective: int) -> dict:
-    frame = build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_seat_views=True)
+    if build_spectator_frame is _DEFAULT_SPECTATOR_FRAME_BUILDER:
+        frame = _build_spectate_frame_without_chat(room)
+    else:
+        frame = build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_seat_views=True)
     return _project_spectate_frame(room, frame, perspective)
 
 
