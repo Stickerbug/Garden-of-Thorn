@@ -37,7 +37,7 @@ ATOM_TOOL_NAMES = (
     'dump_mod_card.py', 'find_dead_atoms.py', 'find_op_calls.py', 'list_atoms.py', 'show_atom.py',
     'smoke_all_cards.py',
 )
-RETIRED_ATOM_INSPECTORS = frozenset({'find_dead_atoms.py', 'list_atoms.py'})
+RETIRED_ATOM_INSPECTORS = frozenset({'find_dead_atoms.py', 'list_atoms.py', 'show_atom.py'})
 RETIRED_ATOM_TOOLS = (
     frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
     | frozenset('tools/atom_tools/' + name for name in RETIRED_ATOM_INSPECTORS)
