@@ -20,10 +20,11 @@ from cards import (
     YGGDRASIL_HEAL,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, official_statuses, player_snapshots, timed_effects
+from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
+from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
     builtin_play_requirement_failure, card_has_flag, card_has_mark, card_mark_flag,
-    card_play_requirements, chromosome_selectable_discard_exists, fission_selectable_attacks_exist,
+    card_play_requirements, chromosome_selectable_discard_exists, declared_card_value, fission_selectable_attacks_exist,
     fusion_same_name_pair_exists, mimic_copyable_target_exists, satisfies_play_requirements,
     sewage_destroyable_target_exists,
 )
@@ -7345,14 +7346,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             if self._card_has_flag(getattr(eq, 'card_instance', None), flag):
                 yield owner_id, eq
 
-    def _declared_card_value(self, card_or_def, key, default=None):
-        """Read a raw top-level key from the card's data resource (mod.json)."""
-        card_def = getattr(card_or_def, 'card_def', card_or_def)
-        resource = getattr(card_def, 'v2_resource', None)
-        if isinstance(resource, dict) and key in resource:
-            return resource.get(key)
-        value = getattr(card_def, key, None)
-        return default if value is None else value
+    _declared_card_value = staticmethod(declared_card_value)
 
     def _equipment_card_label(self, equipment) -> str:
         """Display name of the card carried by an equipment instance."""
@@ -7385,45 +7379,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             if value
         )
 
-    def _bio_after_card_payment(self, player_id: int, card: CardInstance):
-        if not self._valid_player_id(player_id):
-            return
-        ps = self.players[player_id]
-        paid_e = max(0, int(getattr(card, '_paid_e_this_play', 0) or 0))
-        paid_m = max(0, int(getattr(card, '_paid_m_this_play', 0) or 0))
-        for _, eq in list(self._active_equipment_targeting_flag(player_id, 'shield_on_paid_elixir')):
-            if paid_e > 0:
-                self._add_custom_status_value(player_id, 'jungle:shield', paid_e)
-                self.log_msg(
-                    f"{self.pn(player_id)}的{self._equipment_card_label(eq)}使其获得{paid_e}层护盾")
-        for _, eq in list(self._active_equipment_targeting_flag(player_id, 'shield_on_paid_any')):
-            shield = paid_e + paid_m
-            if shield > 0:
-                self._add_custom_status_value(player_id, 'jungle:shield', shield)
-                self.log_msg(
-                    f"{self.pn(player_id)}的{self._equipment_card_label(eq)}使其获得{shield}层护盾")
-            self.deal_attack_damage(
-                player_id,
-                2,
-                1,
-                attacker_id=player_id,
-                source_card=eq.card_instance,
-                ignore_untargetable=True,
-            )
-
-        if bool(ps.custom_vars.get('bio_blood_chromosome_active')):
-            played_count = int(ps.cards_played_this_turn.get(card.def_id, 0) or 0)
-            if played_count >= 2 and not self._bio_is_magic_card(card):
-                dealt = self.deal_attack_damage(
-                    player_id,
-                    3,
-                    1,
-                    attacker_id=player_id,
-                    source_card=card,
-                    ignore_untargetable=True,
-                )
-                ps.gain_elixir(1)
-                self.log_msg(f"{self.pn(player_id)}的血染色体使其受到{dealt}D并回复1E")
+    _bio_after_card_payment = declared_card_effects.after_card_payment
 
     def _bio_apply_debt_after_recovery(self, player_id: int):
         debt = self._bio_status_value(player_id, 'debt')
@@ -7462,34 +7418,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ):
             ps.custom_vars.pop(key, None)
 
-    def _bio_after_damage_hit(self, target_id: int, amount: int):
-        if amount <= 0 or not self._valid_player_id(target_id) or self.current_player != target_id:
-            return
-        ps = self.players[target_id]
-        for _, eq in list(self._active_equipment_targeting_flag(target_id, 'damage_hit_temp_swift')):
-            candidates = [
-                card for card in ps.hand
-                if int(getattr(card, 'cost_e', 0) or 0) > 0 and self._card_selectable_by_action(card)
-            ]
-            if not candidates:
-                continue
-            selected = random.choice(candidates)
-            selected.temp_swift_value = max(0, int(getattr(selected, 'temp_swift_value', 0) or 0)) + 1
-            selected.instance_flags.add('temp_swift')
-            self.log_msg(
-                f"{self.pn(target_id)}的{self._equipment_card_label(eq)}使{selected.name_cn}获得1层暂时迅捷")
-        for _, eq in list(self._active_equipment_targeting_flag(target_id, 'damage_hit_magic_swift')):
-            candidates = [
-                card for card in ps.hand
-                if int(getattr(card, 'cost_m', 0) or 0) > 0 and self._card_selectable_by_action(card)
-            ]
-            if not candidates:
-                continue
-            selected = random.choice(candidates)
-            selected.magic_swift_value = max(0, int(getattr(selected, 'magic_swift_value', 0) or 0)) + 2
-            selected.instance_flags.add('magic_swift')
-            self.log_msg(
-                f"{self.pn(target_id)}的{self._equipment_card_label(eq)}使{selected.name_cn}获得2层魔力迅捷")
+    _bio_after_damage_hit = declared_card_effects.after_damage_hit
 
     _bio_dna_candidates_for_card = dna_replacement_candidates
 
