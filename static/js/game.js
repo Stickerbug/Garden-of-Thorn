@@ -32005,27 +32005,22 @@ function applyClassicResourcePreview(card = null, ownerState = null) {
 function getClassicPlayRole(card) {
     const type = card && card.card_type;
     const cardDef = card && (card.cardDef || getCardDef(card.def_id || ''));
-    if (type === 'thorn') {
-        return cardNeedsPlayerTarget(cardDef, card && (card.raw || card)) ? 'target' : 'enemy';
-    }
-    if (type === 'root') {
-        return cardNeedsPlayerTarget(cardDef, card && (card.raw || card)) ? 'target' : 'equip';
-    }
     if (cardNeedsPlayerTarget(cardDef, card && (card.raw || card))) return 'target';
-    if (type === 'bloom') {
-        if (cardEffectTargetsEnemy(cardDef)) return 'enemy';
-        return 'self';
-    }
+    if (type === 'thorn') return 'enemy';
+    if (type === 'root') return 'equip';
+    if (type === 'bloom') return cardEffectTargetsEnemy(cardDef) ? 'enemy' : 'self';
     return 'stage';
+}
+
+function getClassicTargetIds(card) {
+    const cardDef = card.cardDef || getCardDef(card.def_id || '');
+    return getPlayerTargetOptions(getCardTargetPickOptions(cardDef, card.raw || card), true);
 }
 
 function classicCardCanTargetPlayer(card, playerId) {
     if (!card) return false;
     const pid = normalizePlayerId(playerId);
-    if (pid == null) return false;
-    const cardDef = card.cardDef || getCardDef(card.def_id || '');
-    const targets = getPlayerTargetOptions(getCardTargetPickOptions(cardDef, card.raw || card));
-    return targets.some(target => normalizePlayerId(target && target.id) === pid);
+    return pid != null && getClassicTargetIds(card).includes(pid);
 }
 
 function cardEffectTargetsEnemy(cardDef) {
@@ -32052,12 +32047,9 @@ function cardEffectTargetsEnemy(cardDef) {
     return inspect(v2Events);
 }
 
-function getClassicPlayHint(card) {
-    if (!card) return UI.classic_select_card || UI.your_turn;
-    const cursorMode = classicCursorCardMode(card);
+function getClassicPlayHint(role, cursorMode) {
     if (cursorMode === 'self') return UI.classic_play_self_anywhere || UI.classic_play_center || UI.drag_to_play;
     if (cursorMode === 'untargeted') return UI.classic_play_anywhere || UI.classic_play_center || UI.drag_to_play;
-    const role = getClassicPlayRole(card);
     if (role === 'enemy') return UI.classic_target_enemy || UI.drag_to_play;
     if (role === 'target') return UI.classic_target_any || UI.target_pick_hint || UI.drag_to_play;
     if (role === 'self') return UI.classic_target_self || UI.drag_to_play;
@@ -32065,20 +32057,18 @@ function getClassicPlayHint(card) {
     return UI.classic_play_center || UI.drag_to_play;
 }
 
-function renderClassicPlayLane(vm) {
+function renderClassicPlayLane(selection) {
     const lane = $('classic-play-lane');
     if (!lane) return;
-    const selected = vm && vm.selectedCard;
-    const role = getClassicPlayRole(selected);
-    const cursorMode = classicCursorCardMode(selected);
-    lane.classList.toggle('is-armed', !!selected && !cursorMode && role === 'stage');
-    lane.classList.toggle('is-aim-passive', !!selected && !cursorMode && role !== 'stage');
+    const { active, role, cursorMode, hint } = selection;
+    lane.classList.toggle('is-armed', active && !cursorMode && role === 'stage');
+    lane.classList.toggle('is-aim-passive', active && !cursorMode && role !== 'stage');
     lane.classList.toggle('is-self-only', false);
     lane.classList.toggle('is-equip-role', role === 'equip');
     lane.classList.toggle('is-self-role', role === 'self');
     lane.classList.toggle('is-enemy-role', role === 'enemy');
     lane.classList.toggle('is-target-role', role === 'target');
-    const text = selected ? getClassicPlayHint(selected) : (UI.classic_select_card || UI.drag_to_play);
+    const text = active ? hint : (UI.classic_select_card || UI.drag_to_play);
     lane.innerHTML = `
         <div class="classic-lane-mark" aria-hidden="true"></div>
         <div class="classic-lane-text">${escapeHtml(text)}</div>
@@ -32199,7 +32189,7 @@ function showClassicHoverInfo(card, anchor) {
     });
 }
 
-function renderClassicFighter(container, player, side, selectedCard = null, masks = {}) {
+function renderClassicFighter(container, player, side, selection, masks = {}) {
     if (!container) return;
     const hpPct = player.maxHp > 0 ? Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100)) : 0;
     const armorValue = Math.max(0, Number(player.armor || 0) + getPlayerRootArmorValue(player.raw || {}));
@@ -32211,13 +32201,9 @@ function renderClassicFighter(container, player, side, selectedCard = null, mask
     const invincibleLabel = getCombatMeterTermLabel('invincible') || UI.status_invincible || '无敌';
     const critOffset = 7 + (armorVisible ? 47 : 0);
     const invincibleOffset = critOffset + (critVisible ? 69 : 0);
-    const role = getClassicPlayRole(selectedCard);
-    const selfOnly = isClassicSelfOnlyCard(selectedCard);
-    const cursorMode = classicCursorCardMode(selectedCard);
-    const isAnyTarget = !!selectedCard && !cursorMode && !selfOnly && role === 'target' && classicCardCanTargetPlayer(selectedCard, player.id);
-    const isHardTarget = !!selectedCard && !cursorMode && !selfOnly && (isAnyTarget || role === side || (role === 'enemy' && side === 'enemy') || (role === 'self' && side === 'self'));
-    const isSelfOnlyTarget = false;
-    const isSoftTarget = (!!selectedCard && !selfOnly && role === 'equip' && side === 'self') || isSelfOnlyTarget;
+    const { active, role, selfOnly, directTargeting, targetIds } = selection;
+    const isHardTarget = directTargeting && (role === side || !!targetIds?.includes(player.id));
+    const isSoftTarget = active && !selfOnly && role === 'equip' && side === 'self';
     container.classList.toggle('is-current', !!player.isCurrent);
     container.classList.toggle('is-defeated', !!player.isDefeated);
     // GB-409：HP 归零即挂死亡演出类——正常渲染路径持有它的开关，换局/复活
@@ -32225,7 +32211,7 @@ function renderClassicFighter(container, player, side, selectedCard = null, mask
     container.classList.toggle('classic-fighter-dead', Number(player.hp || 0) <= 0);
     container.classList.toggle('is-play-target', isHardTarget);
     container.classList.toggle('is-soft-target', isSoftTarget);
-    container.classList.toggle('is-self-only-target', isSelfOnlyTarget);
+    container.classList.remove('is-self-only-target');
     let nameEl = container.querySelector(':scope > .classic-fighter-name');
     let tileSlot = container.querySelector(':scope > .classic-card-tile-slot');
     let resourcesEl = container.querySelector(':scope > .classic-fighter-resources');
@@ -32631,6 +32617,13 @@ function renderClassicBattle(gs) {
         const selectedRole = getClassicPlayRole(selected);
         const selectedSelfOnly = isClassicSelfOnlyCard(selected);
         const selectedCursorMode = classicCursorCardMode(selected);
+        const directTargeting = !!selected && !selectedCursorMode && !selectedSelfOnly;
+        const selection = {
+            active: !!selected, role: selectedRole, cursorMode: selectedCursorMode,
+            selfOnly: selectedSelfOnly, directTargeting,
+            targetIds: directTargeting && selectedRole === 'target' ? getClassicTargetIds(selected) : null,
+            hint: selected ? getClassicPlayHint(selectedRole, selectedCursorMode) : '',
+        };
         const blindLevel = getOwnBlindLevel(gs);
         const maskOwnResources = blindLevel >= 2;
         const missingResource = !maskOwnResources && !!resourcePreviewCard && ((Number(resourcePreviewCard.cost_e || 0) > Number(vm.self.e || 0)) || (Number(resourcePreviewCard.cost_m || 0) > Number(vm.self.m || 0)));
@@ -32639,7 +32632,7 @@ function renderClassicBattle(gs) {
         root.classList.toggle('has-missing-resource', missingResource);
         root.classList.toggle('is-aiming', !!selected || !!selectedEquipment);
         root.classList.toggle('is-self-only-aim', !!selected && selectedCursorMode === 'self');
-        root.classList.toggle('is-target-aim', (!!selected && !selectedCursorMode && !selectedSelfOnly) || !!selectedEquipment);
+        root.classList.toggle('is-target-aim', directTargeting || !!selectedEquipment);
         root.classList.toggle('is-cursor-card-aim', !!selectedCursorMode);
         root.classList.toggle('is-2v2', is2v2);
         root.dataset.selectedRole = selected ? selectedRole : '';
@@ -32650,7 +32643,7 @@ function renderClassicBattle(gs) {
         $('classic-phase').textContent = vm.turn.phaseText || '';
         renderClassicRealityEvents(gs);
         const actionHint = $('classic-action-hint');
-        actionHint.textContent = selected ? getClassicPlayHint(selected) : (vm.turn.isMyTurn ? UI.your_turn : UI.opponent_turn);
+        actionHint.textContent = selected ? selection.hint : (vm.turn.isMyTurn ? UI.your_turn : UI.opponent_turn);
         actionHint.classList.remove('ai-busy-hint');
         const maskOwnPiles = blindLevel >= 3;
         const maskOwnDrawDeck = shouldMaskOwnDrawDeck();
@@ -32667,19 +32660,19 @@ function renderClassicBattle(gs) {
             maskDiscardPile: maskOwnDiscardPile,
             maskHandCount: blindLevel >= 4,
         };
-        renderClassicFighter($('classic-fighter-self'), vm.self, 'self', selected, selfMasks);
-        renderClassicFighter($('classic-fighter-enemy'), vm.enemy, 'enemy', selected, {});
+        renderClassicFighter($('classic-fighter-self'), vm.self, 'self', selection, selfMasks);
+        renderClassicFighter($('classic-fighter-enemy'), vm.enemy, 'enemy', selection);
         const enemy2El = $('classic-fighter-enemy-2');
         const allyEl = $('classic-fighter-ally');
         if (enemy2El) {
             enemy2El.classList.toggle('hidden', !is2v2);
-            if (is2v2) renderClassicFighter(enemy2El, vm.enemy2, 'enemy', selected, {});
+            if (is2v2) renderClassicFighter(enemy2El, vm.enemy2, 'enemy', selection);
         }
         if (allyEl) {
             allyEl.classList.toggle('hidden', !is2v2);
-            if (is2v2) renderClassicFighter(allyEl, vm.ally, 'ally', selected, {});
+            if (is2v2) renderClassicFighter(allyEl, vm.ally, 'ally', selection);
         }
-        renderClassicPlayLane(vm);
+        renderClassicPlayLane(selection);
         renderClassicHand(vm);
         syncClassicCursorCard();
         renderClassicLog(gs.log);
@@ -34758,8 +34751,7 @@ function normalizeTargetCandidates(candidates) {
     return String(candidates).split(',').map(s => s.trim()).filter(Boolean);
 }
 
-function targetCandidateAllows(role, candidates) {
-    const set = new Set(normalizeTargetCandidates(candidates));
+function targetCandidateAllows(role, set) {
     if (set.has('both') || set.has('all') || set.has('random_player') || set.has('random_side')) return true;
     if (role === 'self') return set.has('self') || set.has('friendly') || set.has('random_friendly');
     if (role === 'teammate') return set.has('teammate') || set.has('friendly') || set.has('random_friendly');
@@ -34767,19 +34759,26 @@ function targetCandidateAllows(role, candidates) {
     return false;
 }
 
-function getPlayerTargetOptions({ includeSelf = false, aliveOnly = true, candidates = 'enemy', forcedId = null } = {}) {
+function getPlayerTargetOptions({
+    includeSelf = false, aliveOnly = true, candidates = 'enemy', forcedId = null,
+} = {}, idsOnly = false) {
     if (!gameState) return [];
     const forcedTargetId = normalizePlayerId(forcedId);
+    const yourId = normalizePlayerId(gameState.your_id);
+    const allowed = forcedTargetId == null ? new Set(normalizeTargetCandidates(candidates)) : null;
     const out = [];
     const add = (id, data, group, role) => {
         const targetId = normalizePlayerId(id);
         if (targetId == null || (forcedTargetId != null && targetId !== forcedTargetId)) return;
-        if (forcedTargetId == null && !includeSelf && targetId === normalizePlayerId(gameState.your_id)) return;
-        if (forcedTargetId == null && !targetCandidateAllows(role, candidates)) return;
+        if (allowed && ((!includeSelf && targetId === yourId) || !targetCandidateAllows(role, allowed))) return;
         const stateData = getPlayerDataById(targetId) || data || {};
         const alive = isPlayerAliveForTargeting(stateData);
         if (aliveOnly && !alive) return;
-        if (targetId !== normalizePlayerId(gameState.your_id) && isPlayerUntargetable(stateData)) return;
+        if (targetId !== yourId && isPlayerUntargetable(stateData)) return;
+        if (idsOnly) {
+            out.push(targetId);
+            return;
+        }
         out.push({
             id: targetId,
             group,
@@ -34788,7 +34787,6 @@ function getPlayerTargetOptions({ includeSelf = false, aliveOnly = true, candida
         });
     };
     if (gameState.mode !== '2v2') {
-        const yourId = normalizePlayerId(gameState.your_id);
         const enemyId = yourId === 1 ? 0 : 1;
         add(enemyId, gameState.opponent || {}, UI.enemy_label || UI.opponent, 'enemy');
         add(yourId, gameState.you || {}, UI.you, 'self');
@@ -34797,7 +34795,7 @@ function getPlayerTargetOptions({ includeSelf = false, aliveOnly = true, candida
     const enemies = [gameState.opponent || {}, gameState.opponent2 || {}];
     (gameState.enemy_ids || []).forEach((id, i) => add(id, enemies[i], UI.enemy_label || UI.opponent, 'enemy'));
     if (gameState.teammate_id != null) add(gameState.teammate_id, gameState.teammate || {}, UI.ally_label || UI.teammate, 'teammate');
-    add(gameState.your_id, gameState.you || {}, UI.you, 'self');
+    add(yourId, gameState.you || {}, UI.you, 'self');
     return out;
 }
 
