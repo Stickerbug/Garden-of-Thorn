@@ -79,6 +79,11 @@ class PregameProjection:
             return engine.get_all_enemies(pidx)
         return [1 - pidx] if pidx in (0, 1) else []
 
+    def _add_timed_setup_context(self, payload, room, engine, pidx, sid, status):
+        payload['selected_opening_events'] = self.ports.selected_opening_events(engine)
+        payload['room_chat_history'] = self.ports.room_chat_history(room, sid)
+        payload.update(self.ports.timer_payload(room, pidx, status))
+
     def _emit_payload(self, event, payload, room, pidx, sid, *, include_mod=True):
         payload.update(self.ports.watched_timer_payload(room, pidx))
         payload.update(self.ports.instance_payload())
@@ -121,11 +126,9 @@ class PregameProjection:
             'your_status': your_status,
             'enemy_ids': self._enemy_ids(room, engine, pidx),
             **self.ports.player_skin_payload(room),
-            'selected_opening_events': self.ports.selected_opening_events(engine),
-            'room_chat_history': self.ports.room_chat_history(room, sid),
-            **self.ports.timer_payload(room, pidx, your_status),
-            **self.ports.reality_banner_payload(room),
         }
+        self._add_timed_setup_context(payload, room, engine, pidx, sid, your_status)
+        payload.update(self.ports.reality_banner_payload(room))
         self._emit_payload('draft_state', payload, room, pidx, sid)
 
     def send_pregame_status_update(self, room, targets=None):
@@ -145,10 +148,8 @@ class PregameProjection:
                 **progress,
                 **self._seat_identity(room, engine, pidx),
                 'your_status': your_status,
-                'selected_opening_events': self.ports.selected_opening_events(engine),
-                'room_chat_history': self.ports.room_chat_history(room, sid),
-                **self.ports.timer_payload(room, pidx, your_status),
             }
+            self._add_timed_setup_context(payload, room, engine, pidx, sid, your_status)
             self._emit_payload('pregame_status_update', payload, room, pidx, sid, include_mod=False)
 
     def send_event_state(self, room, pidx):
@@ -181,11 +182,9 @@ class PregameProjection:
             **self._seat_identity(room, engine, pidx),
             'enemy_ids': self._enemy_ids(room, engine, pidx),
             **self.ports.player_skin_payload(room),
-            'selected_opening_events': self.ports.selected_opening_events(engine),
-            'room_chat_history': self.ports.room_chat_history(room, sid),
-            **self.ports.timer_payload(room, pidx, 'event_select'),
-            **self.ports.reality_banner_payload(room),
         }
+        self._add_timed_setup_context(payload, room, engine, pidx, sid, 'event_select')
+        payload.update(self.ports.reality_banner_payload(room))
         self._emit_payload('event_select', payload, room, pidx, sid)
 
     def send_event_reveal_state(self, room, pidx):
@@ -193,19 +192,24 @@ class PregameProjection:
         if sid not in self.ports.players():
             return
         engine = room.engine
+        event_picks = engine.opening_event_picks
+        try:
+            draft_started = engine.player_draft_started
+        except AttributeError:
+            draft_started = [False] * len(event_picks)
         picks = []
-        for idx, picked_id in enumerate(engine.opening_event_picks):
+        for idx, picked_id in enumerate(event_picks):
             ev = self.ports.opening_event_by_id(engine, picked_id)
             picks.append({
                 'player_id': idx,
                 'player_name': engine.player_names[idx] if idx < len(engine.player_names) else f'P{idx + 1}',
                 'event': ev,
-                'ready': bool(getattr(engine, 'player_draft_started', [False] * len(engine.opening_event_picks))[idx]),
+                'ready': bool(draft_started[idx]),
             })
         payload = {
             'picks': picks,
-            'my_pick': engine.opening_event_picks[pidx],
-            'my_ready': bool(getattr(engine, 'player_draft_started', [False] * len(engine.opening_event_picks))[pidx]),
+            'my_pick': event_picks[pidx],
+            'my_ready': bool(draft_started[pidx]),
             **self._seat_identity(room, engine, pidx),
             'enemy_ids': self._enemy_ids(room, engine, pidx),
             'room_chat_history': self.ports.room_chat_history(room, sid),
@@ -240,8 +244,6 @@ class PregameProjection:
             ),
             'magic_options': magic_options_for_event,
             **self._seat_identity(room, engine, pidx),
-            'selected_opening_events': self.ports.selected_opening_events(engine),
-            'room_chat_history': self.ports.room_chat_history(room, sid),
-            **self.ports.timer_payload(room, pidx, 'sub_choice'),
         }
+        self._add_timed_setup_context(payload, room, engine, pidx, sid, 'sub_choice')
         self._emit_payload('event_sub_choice', payload, room, pidx, sid)
