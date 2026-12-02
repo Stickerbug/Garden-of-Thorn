@@ -13937,7 +13937,7 @@ window.addEventListener('resize', () => {
     window.setTimeout(refreshSpectateControlsPlacement, 80);
 }, { passive: true });
 
-function createCardElement(cardDict, options = {}) {
+function createCardElement(cardDict, options = {}, battleCard = null) {
     const { faceDown = false, small = false, draggable = false, onClick = null, showAllFlags = false, disableIntro = false, skinOverride = null } = options;
     const el = document.createElement('div');
     el.className = 'card' + (small ? ' card-small' : '') + (faceDown ? ' card-facedown' : '');
@@ -13962,7 +13962,8 @@ function createCardElement(cardDict, options = {}) {
         return el;
     }
     const defId = cardDict.def_id || '';
-    const cardDef = getCardDef(defId);
+    const resolved = battleCard?.raw === cardDict ? battleCard : null;
+    const cardDef = resolved ? resolved.cardDef : getCardDef(defId);
     if (!cardDef) {
         el.textContent = defId || '?';
         return el;
@@ -13992,7 +13993,7 @@ function createCardElement(cardDict, options = {}) {
             }
         }
     }
-    const localIds = getCardLocalIds(cardDict, cardDef);
+    const localIds = resolved?.localIds || getCardLocalIds(cardDict, cardDef);
     applyPresetCardEffectScales(el, defId, cardDef, localIds);
     const rawTypeLabel = getCardTypeLabel(cardDef.card_type) || cardDef.card_type;
     const blindLevel = getCardBlindLevelForSelf(cardDict, options);
@@ -14043,7 +14044,8 @@ function createCardElement(cardDict, options = {}) {
         : '';
     const predictionOptions = options.prediction || options.predictionOptions || {};
     const cardOwnerState = options.ownerState || options.attackerState || predictionOptions.attackerState || getCardOwnerStateForPrediction(cardDict) || (gameState && gameState.you);
-    const { totalE, totalM, flags } = getCardDisplayCosts(cardDict, cardDef, cardOwnerState, localIds);
+    const { totalE, totalM, flags } = resolved?.displayCosts
+        || getCardDisplayCosts(cardDict, cardDef, cardOwnerState, localIds);
     const swiftValue = Number(cardDef.swift_value || cardDict.swift_value || 0);
     const magicSwiftValue = Number(cardDef.magic_swift_value || cardDict.magic_swift_value || 0);
     const heavyValue = Number(cardDict.heavy_value || 0);
@@ -19610,7 +19612,7 @@ async function syncPassEntryIconForAccount() {
     if (passEntryGoldenSyncedId === uid) return;
     passEntryGoldenSyncedId = uid;
     try {
-        const data = await authRequest('/api/battle-pass', undefined, { timeoutMs: 6000 });
+        const data = await authRequest('/api/battle-pass?view=hud', undefined, { timeoutMs: 6000 });
         if (currentAccount && String(currentAccount.id) === uid) syncPassEntryIcons(data);
     } catch (_) {
         passEntryGoldenSyncedId = null;
@@ -31522,7 +31524,10 @@ function battleCardForTargeting(card) {
 
 function normalizeBattleCard(cardDict, ownerState) {
     const card = battleCardForTargeting(cardDict || {});
-    const costs = card.cardDef ? getCardDisplayCosts(card.raw, card.cardDef, ownerState) : null;
+    const localIds = card.cardDef ? getCardLocalIds(card.raw, card.cardDef) : null;
+    const costs = card.cardDef ? getCardDisplayCosts(card.raw, card.cardDef, ownerState, localIds) : null;
+    card.localIds = localIds;
+    card.displayCosts = costs;
     card.cost_e = costs ? costs.totalE : 0;
     card.cost_m = costs ? costs.totalM : 0;
     return card;
@@ -32574,7 +32579,7 @@ function renderClassicHand(vm) {
                 : () => flashStatus(getCannotPlayReason(rawCard), 2200, 'error'),
             ownerState: vm.self.raw || gameState.you || {},
             prediction: getCardPredictionOptionsForOwner(rawCard, vm.self.raw || gameState.you || {}),
-        });
+        }, card);
         cardEl.classList.add('classic-fan-card-inner');
         wrap.appendChild(cardEl);
         if (showHandOrder) {
@@ -42890,6 +42895,7 @@ async function init() {
     setupFullscreenPrompt();
     bootLoader.done();
     document.getElementById('app').style.visibility = 'visible';
+    window.dispatchEvent(new Event('gtn:boot-ready'));
     const hasSeenIntro = !!localStorage.getItem('gtn_seen_intro');
     if (!hasSeenIntro && !window.__GTN_REPLAY_VIDEO_EXPORT__) {
         setTimeout(() => openRulesModal({ firstVisit: true }), 250);

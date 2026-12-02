@@ -5,7 +5,7 @@ import sqlite3
 from collections.abc import Callable, Container
 from dataclasses import dataclass
 from functools import wraps
-from typing import Protocol, TypeVar, TypedDict
+from typing import Protocol, TypeVar, TypedDict, cast
 
 from flask import Flask, jsonify, request
 from flask.typing import ResponseReturnValue
@@ -18,6 +18,24 @@ _ChangeResult = TypeVar('_ChangeResult')
 
 class _Account(TypedDict):
     id: int | str
+
+
+class _RewardTrack(TypedDict):
+    entries: list[_Payload]
+
+
+def _hud_payload(state: _Payload) -> _Payload:
+    next_level = cast(int, state['level']) + 1
+    tracks = cast(dict[str, _RewardTrack], state['tracks'])
+    next_rewards = {}
+    for name, track in tracks.items():
+        reward = next((entry for entry in track['entries'] if entry['level'] == next_level), None)
+        entries = [] if reward is None else [{key: reward[key] for key in ('level', 'icon', 'text', 'type')}]
+        next_rewards[name] = {'entries': entries}
+    return {
+        **{key: state[key] for key in ('golden', 'level', 'xp_per_level', 'xp_into_level', 'max_level')},
+        'tracks': next_rewards,
+    }
 
 
 class _BattlePassService(Protocol):
@@ -100,6 +118,8 @@ def install_battle_pass_api(app: Flask, *, ports: BattlePassHttpPorts) -> None:
         try:
             with ports.get_db_connection() as conn:
                 payload = ports.battle_pass().state_payload(conn, int(user.get('id')))
+            if request.args.get('view') == 'hud':
+                payload = _hud_payload(payload)
             return jsonify({'success': True, **payload})
         except Exception as exc:
             return failure_response('state', '通行证加载失败', exc)

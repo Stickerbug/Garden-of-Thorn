@@ -57,6 +57,7 @@
     let storyProgress = null;
     let contentVersion = '';
     let selectedStoryCharacterId = 'common_flower';
+    let storyLoadInFlight = false;
     let actionInFlight = false;
     let selectedCombatCardId = '';
     let hoveredCombatCardId = '';
@@ -13064,8 +13065,10 @@
     }
 
     async function loadRun() {
-        showView('story-loading');
+        if (storyLoadInFlight) return;
+        storyLoadInFlight = true;
         try {
+            showView('story-loading');
             const [contentPayload, runPayload] = await Promise.all([
                 requestStoryLoadJson('/api/story/content'),
                 requestStoryLoadJson(storyRunApiUrl()),
@@ -13085,6 +13088,8 @@
             }
             showView('story-empty');
             showToast(error.message);
+        } finally {
+            storyLoadInFlight = false;
         }
     }
 
@@ -14267,6 +14272,7 @@
         }, true);
     }
 
+    loadRun();
     loadStoryMainFont();
     applyText();
     renderStoryPlayerIdentity();
@@ -14275,7 +14281,6 @@
     startStoryChat();
     startStoryPresence();
     ensureCoopDemoControls();
-    loadRun();
 })();
 
 

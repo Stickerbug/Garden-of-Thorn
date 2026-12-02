@@ -87,6 +87,22 @@
 </script>
 <style nonce="{{ csp_nonce }}">
 #app { visibility: hidden; }
+@font-face {
+  font-family: 'Kreadon Home';
+  src: url('/fonts/Kreadon-Home.subset.woff2?v={{ static_version|default('dev')|urlencode }}') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+html:not(.fonts-loaded-main) {
+  --font-main: 'Kreadon Home', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', system-ui, sans-serif;
+}
+html:not(.fonts-loaded-main) :is(.boot-title, #view-login) {
+  --font-card: 'Kreadon Demi', var(--font-main);
+}
+html:not(.fonts-loaded-main) .pass-hud {
+  font-family: var(--font-main);
+}
 </style>
 <link rel="stylesheet" href="/static/css/maintenance-banner.css?v={{ static_version|default('dev')|urlencode }}">
 </head>
@@ -1498,11 +1514,13 @@
       document.documentElement.classList.add('fonts-loaded-main');
     }).catch(() => {});
   };
-  if ('requestIdleCallback' in window) {
-    requestIdleCallback(loadMainFont, { timeout: 2500 });
-  } else {
-    window.addEventListener('load', () => setTimeout(loadMainFont, 800), { once: true });
-  }
+  window.addEventListener('gtn:boot-ready', () => {
+    if ('requestIdleCallback' in window) {
+      requestIdleCallback(loadMainFont, { timeout: 1500 });
+    } else {
+      setTimeout(loadMainFont, 100);
+    }
+  }, { once: true });
 })();
 </script>
 <script src="/static/vendor/socket.io.min.js?v=4.7.2"></script>

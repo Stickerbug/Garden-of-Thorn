@@ -175,9 +175,9 @@ def is_cjk_fallback_char(ch):
     return any(start <= cp <= end for start, end in CJK_FALLBACK_RANGES)
 
 
-def subset_font(input_path, output_path, chars, flavor='woff2'):
+def subset_font(input_path, output_path, chars, flavor='woff2', *, recalc_timestamp=True):
     print(f'  加载字体: {input_path}')
-    font = TTFont(input_path)
+    font = TTFont(input_path, recalcTimestamp=recalc_timestamp)
 
     options = Options()
     options.flavor = flavor
@@ -222,6 +222,24 @@ def subset_font(input_path, output_path, chars, flavor='woff2'):
     ratio = new_size / orig_size * 100 if orig_size > 0 else 0
     print(f'  输出: {output_path}')
     print(f'  大小: {orig_size/1024:.1f}KB -> {new_size/1024:.1f}KB ({ratio:.1f}%)')
+
+
+def subset_home_font(regular_subset_path):
+    """Use the shipped Regular glyphs for the homepage and its startup labels."""
+    template = read_text_file(os.path.join(PROJECT_DIR, 'templates', 'index.html'))
+    home_start = template.index('<div id="view-login"')
+    home_end = template.index('<div id="view-public-feedback"', home_start)
+    locale_start = template.index('  const T = {', home_end)
+    locale_end = template.index('  const t = T[', locale_start)
+    chars = {chr(code) for code in range(0x20, 0x7f)}
+    add_text_chars(chars, template[home_start:home_end])
+    add_text_chars(chars, template[locale_start:locale_end])
+    subset_font(
+        regular_subset_path,
+        os.path.join(FONTS_DIR, 'Kreadon-Home.subset.woff2'),
+        chars,
+        recalc_timestamp=False,
+    )
 
 
 def main():
@@ -270,6 +288,7 @@ def main():
 
     if os.path.exists(regular_in):
         subset_font(regular_in, regular_out, chars, flavor='woff2')
+        subset_home_font(regular_out)
     else:
         print(f'  [跳过] {regular_in} 不存在')
 

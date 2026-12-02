@@ -435,7 +435,16 @@ def install_shell_assets_api(app: Flask, *, ports: ShellAssetsHttpPorts) -> None
         return response
 
 
-_GZIP_STATIC_FILES = ('js/game.js', 'css/style.css', 'vendor/socket.io.min.js')
+_GZIP_STATIC_FILES = (
+    'js/game.js',
+    'css/style.css',
+    'vendor/socket.io.min.js',
+    'js/story.js',
+    'css/story.css',
+    'css/experimental-ui.css',
+    'js/keybindings.js',
+    'js/shared-chat-actions.js',
+)
 _MAX_GZIP_STATIC_SOURCE = 8 * 1024 * 1024
 _StaticFileVersion = tuple[int, int, int, int, int]
 

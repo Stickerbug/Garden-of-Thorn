@@ -556,7 +556,7 @@ BATCH42_WRAP_PREIMAGE = '4c8df93ad16ae3d5d616e1f7021c6fe812f5bca8394cfb918e47eef
 BATCH42_WRAP_FIXED = 'abd5f4e9bb320781ccd73aa198f6b13dbe07e9cf9b4afe433c120c7d9cfa4112'
 STORY_STYLE_SHA256 = '9d9cf5a2f5fab6b26e07337044c518ae496857fe0f46d1617606c36ba2ca8844'
 BATCH40_STORY_UI_PREIMAGE = 'b2af4ced607f0878bee69d6ec72809451e7cd7c8f382654d1d9521a4c821a5ef'
-STORY_CLIENT_SHA256 = 'cbe6a7193e9ac52f2fdcfd9603d4ab064b989714b7445422e34e1497f107858c'
+STORY_CLIENT_SHA256 = '83706820d7c0b15af138bf5e89e338cd95978ce5c3a774917a2ca08f7758837e'
 STORY_CONTENT_MODULES = tuple(SERVER_SOURCE_PATHS[name].removesuffix('.py').replace('/', '.')
                               for name in STORY_SOURCE_NAMES if name in MOVED_CONTENT_ROOTS)
 ADMIN_CATALOG_R2_SOURCES = frozenset({
@@ -598,6 +598,7 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
                            'gtn/__init__.py', 'gtn/minigames/__init__.py', 'gtn/rules/__init__.py',
                            'gtn/storage/cosmetics/__init__.py', 'gtn/application/story/__init__.py'})
 NEW_SOURCE = frozenset({
+    'static/fonts/Kreadon-Home.subset.woff2',
     'tools/gtnmod_writer.py',
     'tests/test_retired_match_modes.py', 'tests/test_untargetable_decay.py',
     'third_party/NOTICES.md',
@@ -938,7 +939,28 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     for old, new in font_rewrites:
         assert font_source.count(old) == 1, old
         font_source = font_source.replace(old, new)
-    assert (tree / SUBSET_FONT_CLI).read_bytes() == font_source, 'relocated font CLI bytes differ'
+    current_font_cli = (tree / SUBSET_FONT_CLI).read_bytes()
+    home_helper = current_font_cli[current_font_cli.index(b'def subset_home_font('):current_font_cli.index(b'def main():')]
+    assert hashlib.sha256(home_helper).hexdigest() == (
+        '999c151ae9e768d4b4aec1b964869474290502f966b4d9a0a784727c78d8e239'
+    ), 'unreviewed homepage font subset selection'
+    extra_font_rewrites = (
+        (b"def subset_font(input_path, output_path, chars, flavor='woff2'):\n",
+         b"def subset_font(input_path, output_path, chars, flavor='woff2', *, recalc_timestamp=True):\n"),
+        (b'    font = TTFont(input_path)\n',
+         b'    font = TTFont(input_path, recalcTimestamp=recalc_timestamp)\n'),
+        (b'def main():', home_helper + b'def main():'),
+        (b"        subset_font(regular_in, regular_out, chars, flavor='woff2')\n",
+         b"        subset_font(regular_in, regular_out, chars, flavor='woff2')\n"
+         b'        subset_home_font(regular_out)\n'),
+    )
+    for old, new in extra_font_rewrites:
+        assert font_source.count(old) == 1, old
+        font_source = font_source.replace(old, new)
+    assert current_font_cli == font_source, 'relocated font CLI bytes differ'
+    assert hashlib.sha256((tree / 'static/fonts/Kreadon-Home.subset.woff2').read_bytes()).hexdigest() == (
+        '42b7235a0f6396596cc51e98aa3395fd0104679e23a5ba024a58aafe3dbd0ac1'
+    ), 'unreviewed homepage font bytes'
     assert lzma.decompress((tree / 'gtn/content/playerid_blacklist.txt.xz').read_bytes()) == (
         ORACLE / 'playerid_blacklist.txt'
     ).read_bytes(), 'packaged player ID blacklist differs from the frozen bytes'
