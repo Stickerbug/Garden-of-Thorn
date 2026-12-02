@@ -2,6 +2,7 @@ import gc
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import db
 
@@ -102,6 +103,34 @@ class SocialUnreadTests(unittest.TestCase):
         _, error = db.get_dm_messages(self.bob['id'], thread_id, mark_read=True)
         self.assertIsNone(error)
         self.assertEqual(self.unread(self.bob)['dm_unread_count'], 0)
+
+    def test_dm_trim_counts_utf8_bytes_and_retains_the_newest_id(self):
+        self.request_and_accept()
+        sender, recipient = self.alice['id'], self.bob['id']
+        first, error = db.send_dm_message(sender, target_user_id=recipient, message='卡🌿', hidden=True)
+        self.assertIsNone(error)
+        thread_id = first['thread_id']
+        with db.get_db_connection() as conn:
+            conn.execute(
+                'UPDATE dm_messages SET created_at = ? WHERE thread_id = ?',
+                ('2099-01-01T00:00:00Z', thread_id),
+            )
+        _, error = db.send_dm_message(sender, target_user_id=recipient, message='x\0')
+        self.assertIsNone(error)
+
+        def messages():
+            with db.get_db_connection() as conn:
+                return [row['message'] for row in conn.execute(
+                    'SELECT message FROM dm_messages WHERE thread_id = ? ORDER BY id', (thread_id,),
+                )]
+
+        with patch.object(db, 'DM_THREAD_MAX_BYTES', 9):
+            _, error = db.send_dm_message(sender, target_user_id=recipient, message='A')
+            self.assertIsNone(error)
+            self.assertEqual(messages(), ['x\0', 'A'])
+            _, error = db.send_dm_message(sender, target_user_id=recipient, message='极极极极')
+            self.assertIsNone(error)
+            self.assertEqual(messages(), ['极极极极'])
 
     def test_migration_does_not_turn_existing_friendships_into_new_notices(self):
         now = db.utc_now()

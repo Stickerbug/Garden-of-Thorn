@@ -1,7 +1,8 @@
 """SQLite direct messages, with connection and shared social policy supplied by the caller."""
 
 import sqlite3
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from contextlib import closing
 from datetime import datetime, timedelta
 from typing import Protocol, TypedDict
 
@@ -73,24 +74,54 @@ def cleanup_old_dm_messages_once(
         return False, str(exc)
 
 
+def _utf8_dm_thread_sizes(conn: sqlite3.Connection, thread_id: int) -> sqlite3.Row | None:
+    # The total and the eviction candidates need the same transaction snapshot.
+    if not conn.in_transaction or conn.text_factory is not str:
+        return None
+    if conn.execute('PRAGMA encoding').fetchone()[0] != 'UTF-8':
+        return None
+    sizes = conn.execute(
+        '''SELECT COALESCE(SUM(length(CAST(message AS BLOB))), 0) AS byte_total,
+                  MAX(typeof(message) != 'text') AS contains_non_text,
+                  MAX(id) AS newest_id
+           FROM dm_messages WHERE thread_id = ?''',
+        (thread_id,),
+    ).fetchone()
+    return None if sizes['contains_non_text'] else sizes
+
+
+def _dm_trim_prefix_ids(rows: Iterable[sqlite3.Row | tuple[int, int]], excess: int) -> list[int]:
+    delete_ids = []
+    for message_id, byte_count in rows:
+        if excess <= 0:
+            break
+        delete_ids.append(message_id)
+        excess -= byte_count
+    return delete_ids
+
+
 def _trim_dm_thread_bytes(conn: sqlite3.Connection, thread_id, *, thread_max_bytes: int) -> None:
     try:
         tid = int(thread_id)
     except (TypeError, ValueError):
         return
-    rows = conn.execute(
-        'SELECT id, message FROM dm_messages WHERE thread_id = ? ORDER BY id ASC',
-        (tid,),
-    ).fetchall()
-    total = sum(len(str(row['message'] or '').encode('utf-8')) for row in rows)
-    if total <= thread_max_bytes:
-        return
-    delete_ids = []
-    for row in rows:
-        if total <= thread_max_bytes or len(rows) - len(delete_ids) <= 1:
-            break
-        delete_ids.append(row['id'])
-        total -= len(str(row['message'] or '').encode('utf-8'))
+    sizes = _utf8_dm_thread_sizes(conn, tid)
+    if sizes is None:
+        # Preserve Python's UTF-8 sizing for legacy encodings and non-TEXT values.
+        rows = conn.execute('SELECT id, message FROM dm_messages WHERE thread_id = ? ORDER BY id', (tid,))
+        legacy_lengths = [(row['id'], len(str(row['message'] or '').encode('utf-8'))) for row in rows]
+        excess = sum(byte_count for _, byte_count in legacy_lengths) - thread_max_bytes
+        delete_ids = _dm_trim_prefix_ids(legacy_lengths[:-1], excess)
+    else:
+        excess = sizes['byte_total'] - thread_max_bytes
+        if excess <= 0:
+            return
+        with closing(conn.execute(
+            '''SELECT id, length(CAST(message AS BLOB))
+               FROM dm_messages WHERE thread_id = ? AND id < ? ORDER BY id''',
+            (tid, sizes['newest_id']),
+        )) as rows:
+            delete_ids = _dm_trim_prefix_ids(rows, excess)
     if delete_ids:
         placeholders = ','.join('?' for _ in delete_ids)
         conn.execute(f'DELETE FROM dm_messages WHERE id IN ({placeholders})', delete_ids)
