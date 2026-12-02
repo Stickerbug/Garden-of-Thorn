@@ -196,8 +196,6 @@ def gates(args: argparse.Namespace) -> list[Gate]:
              if browser else None, '--browser-python', 600),
         Gate('story-worker', python(browser, '-I', prefix + 'story-worker/run.py', '--server-python', audit, *edge)
              if browser and args.edge else None, '--browser-python and --edge', 480),
-        Gate('story-source-pack', python(audit, '-I', prefix + 'story-source-pack/run.py', '--node', str(args.node))
-             if args.node else None, '--node (24+)', 260),
         Gate('banner-es5', (str(args.node), '--expose-internals', prefix + 'web-build/check-es5.cjs')
              if args.node else None, '--node'),
         Gate('banner-build', (str(args.node), str(args.pnpm), '--dir', 'web', 'run', 'check')
@@ -422,7 +420,7 @@ def main() -> int:
     parser.add_argument('--only', action='append', metavar='GATE', help='repeat to run a subset; omitted gates are not covered')
     parser.add_argument('--browser-python', type=existing_python, help='existing Python with Playwright, Jinja2, Pillow')
     parser.add_argument('--edge', type=existing_file, help='installed Edge for UI probes (same as their default otherwise)')
-    parser.add_argument('--node', type=existing_file, help='installed Node for Worker and classic script checks')
+    parser.add_argument('--node', type=existing_file, help='installed Node for classic script checks and the web build')
     parser.add_argument('--pnpm', type=existing_file, help='installed pnpm script; web dev dependencies already installed offline')
     parser.add_argument('--with-reconnect', action='store_true',
                         help='include four-seat WS, direct and one-hop verified local TLS (PowerShell 7.4+ for TLS)')

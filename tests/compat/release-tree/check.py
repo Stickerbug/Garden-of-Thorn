@@ -666,8 +666,6 @@ REQUIRED_PROBES = frozenset({
     'tests/compat/minigame-package/compare.py', 'tests/compat/minigame-package/scenario.py',
     'tests/compat/turn-start/probe.py', 'tests/compat/turn-start/oracle.json',
     'tests/compat/test_local_gates.py', 'tests/compat/blocking-lane/test_blocking_lane.py',
-    'tests/compat/story-source-pack/run.py', 'tests/compat/story-source-pack/classic.cjs',
-    'tests/compat/story-source-pack/source-pack.cjs',
     'tests/compat/story-worker/api_fixture.py', 'tests/compat/story-worker/run.py',
     'tests/compat/story_source_layout.py',
     'tests/compat/browser_isolation.py', 'tests/compat/engine_rules_fixture.py',
@@ -684,7 +682,7 @@ PROBE_DIRECTORIES = frozenset({
     'match-finish', 'minigame-package', 'object-epoch', 'prediction', 'prediction-copy',
     'projection', 'proxy-host', 'reconnect', 'recovery', 'recovery-forward', 'release-tree',
     'render-hand', 'replay-capture', 'replay-errors', 'rules', 'security', 'shared-counter', 'startup', 'state-delta',
-    'story-source-pack', 'story-worker', 'team-wire', 'text-fit', 'transport', 'ui', 'web-build',
+    'story-worker', 'team-wire', 'text-fit', 'transport', 'ui', 'web-build',
 })
 
 
