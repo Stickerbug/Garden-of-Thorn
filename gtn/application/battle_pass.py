@@ -1041,13 +1041,37 @@ def claimable_levels(conn, user_id):
 # 对外视图
 # --------------------------------------------------------------------------
 
-def state_payload(conn, user_id, *, now=None):
+def _track_reward_entry(level: int, track: str) -> dict[str, object]:
+    reward = reward_for(level, track)
+    return {
+        'level': level,
+        'reward': reward,
+        'text': _reward_amount_text(reward),
+        'type': reward_type_label(reward),
+        'icon': reward_icon_url(reward),
+    }
+
+
+def state_payload(conn, user_id, *, now=None, hud: bool = False):
     ensure_pass_schema(conn)
     uid = int(user_id)
     row = _ensure_progress(conn, uid, now)
     total = int(row['xp_total'] or 0)
     level = level_for_xp(total)
     golden = bool(row['golden_unlocked_at'])
+    if hud:
+        tracks = {}
+        for track in TRACKS:
+            entry = _track_reward_entry(level + 1, track)
+            tracks[track] = {'entries': [{key: entry[key] for key in ('level', 'icon', 'text', 'type')}]}
+        return {
+            'golden': golden,
+            'level': level,
+            'xp_per_level': XP_PER_LEVEL,
+            'xp_into_level': xp_into_level(total),
+            'max_level': max(PASS_MAX_LEVEL, level),
+            'tracks': tracks,
+        }
     claimed = {track: _claimed_levels(conn, uid, track) for track in TRACKS}
     claimed_sets = {track: set(claimed[track]) for track in TRACKS}
     claimable: dict[str, list[int]] = {}
@@ -1060,25 +1084,14 @@ def state_payload(conn, user_id, *, now=None):
         # 2026-11-17：满级（100 级及以后）也要能看到下一格的溢出奖励，否则 HUD 只能显示「已满级」。
         visible_max = max(PASS_MAX_LEVEL, level + 1 if level >= PASS_MAX_LEVEL else level)
         for lv in range(1, visible_max + 1):
-            reward = reward_for(lv, track)
-            text = _reward_amount_text(reward)
-            reward_type = reward_type_label(reward)
-            icon = reward_icon_url(reward)
+            entry = _track_reward_entry(lv, track)
             unlocked = lv <= level
             was_claimed = lv in claimed_set
             can_claim = unlocked and not was_claimed and track_available
             if can_claim:
                 eligible.append(lv)
-            entries.append({
-                'level': lv,
-                'reward': reward,
-                'text': text,
-                'type': reward_type,
-                'icon': icon,
-                'unlocked': unlocked,
-                'claimed': was_claimed,
-                'claimable': can_claim,
-            })
+            entry.update(unlocked=unlocked, claimed=was_claimed, claimable=can_claim)
+            entries.append(entry)
         claimable[track] = eligible
         return {
             'track': track,

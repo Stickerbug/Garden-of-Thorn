@@ -418,7 +418,7 @@ LEADERBOARD_KEYBINDINGS_SOURCES = frozenset({
 })
 ADMIN_JOBS_PASS_SOURCES = frozenset({'gtn/application/admin_jobs.py', 'gtn/application/battle_pass.py'})
 BATCH42_BATTLE_PASS_VIEW_SHA256 = '47a31aa83ff3ef2f9645642a5a974b70a51cd0eace66b4c5018f51ecf38347ff'
-BATTLE_PASS_EXTENDED_SEASON_SHA256 = '25a35a04da2e2a8e42a4739341d367f2a8a12f9e248cf6a79294a20f0e723da1'
+BATTLE_PASS_EXTENDED_SEASON_SHA256 = '2b1927c6dc1d67cfb34d85a04b65b884514834fd440737f1c7a127aba2bc2eae'
 AI_HOST_LEAVES = {'ai_local_bridge.py': 'gtn.infrastructure.ai_local_bridge',
                   'ai_training_capture.py': 'gtn.application.ai_training_capture'}
 AI_HOST_PREIMAGES = {
