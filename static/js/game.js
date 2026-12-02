@@ -36244,7 +36244,8 @@ function appendBattleLogTextWithCardChips(parent, text) {
     const raw = String(text || '');
     if (!raw) return false;
     const candidates = getBattleLogCardNameCandidates();
-    const protectedRanges = getBattleLogProtectedPlayerRanges(raw);
+    const lower = raw.toLowerCase();
+    let protectedRanges = null;
     let cursor = 0;
     let usedChip = false;
     let guard = 0;
@@ -36257,7 +36258,7 @@ function appendBattleLogTextWithCardChips(parent, text) {
             usedChip = true;
             continue;
         }
-        const nextMarkerIndex = raw.toLowerCase().indexOf('[[card:', cursor);
+        const nextMarkerIndex = lower.indexOf('[[card:', cursor);
         let best = null;
         for (const candidate of candidates) {
             const idx = raw.indexOf(candidate.text, cursor);
@@ -36266,6 +36267,7 @@ function appendBattleLogTextWithCardChips(parent, text) {
             // [[card:...|flag=...]] marker. Otherwise the card id is replaced
             // first and the marker modifiers leak into the battle log.
             if (nextMarkerIndex >= 0 && idx >= nextMarkerIndex) continue;
+            if (!protectedRanges) protectedRanges = getBattleLogProtectedPlayerRanges(raw);
             if (isInsideBattleLogProtectedRange(idx, candidate.text.length, protectedRanges)) continue;
             if (!isBattleLogCardNameBoundary(raw, idx, candidate.text.length, candidate.text)) continue;
             if (isBattleLogCardNameContextBlocked(raw, idx, candidate.text.length, candidate)) continue;
@@ -36275,10 +36277,10 @@ function appendBattleLogTextWithCardChips(parent, text) {
             }
         }
         if (nextMarkerIndex >= 0 && (!best || nextMarkerIndex < best.index)) {
-            if (nextMarkerIndex > cursor) {
+            const markerAtIndex = parseInlineCardMarker(raw.slice(nextMarkerIndex));
+            if (nextMarkerIndex > cursor && (usedChip || markerAtIndex)) {
                 appendColorizedLogText(parent, raw.slice(cursor, nextMarkerIndex));
             }
-            const markerAtIndex = parseInlineCardMarker(raw.slice(nextMarkerIndex));
             if (markerAtIndex) {
                 appendBattleLogCardChip(parent, markerAtIndex.defId, markerAtIndex.cardDict || buildInlineCardDict(markerAtIndex.defId, markerAtIndex.modifierText));
                 cursor = nextMarkerIndex + markerAtIndex.raw.length;
@@ -36287,7 +36289,7 @@ function appendBattleLogTextWithCardChips(parent, text) {
             }
         }
         if (!best) {
-            appendColorizedLogText(parent, raw.slice(cursor));
+            if (usedChip) appendColorizedLogText(parent, raw.slice(cursor));
             break;
         }
         if (best.index > cursor) {
