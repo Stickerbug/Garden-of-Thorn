@@ -3454,21 +3454,22 @@
             (event) => event?.type === 'enemy_damage'
                 && String(event?.source || '') === 'opening_lightning',
         )) return null;
-        const stagedRun = typeof structuredClone === 'function'
-            ? structuredClone(run)
-            : JSON.parse(JSON.stringify(run));
-        const enemies = stagedRun?.state?.combat?.enemies || [];
-        [...sequence].reverse().forEach((event) => {
-            if (event?.type !== 'enemy_damage') return;
+        const combat = run?.state?.combat;
+        if (!Array.isArray(combat?.enemies)) return run;
+        // Only enemy health and shield are rewound for the entrance animation.
+        const enemies = combat.enemies.map((enemy) => ({ ...enemy }));
+        for (let index = sequence.length - 1; index >= 0; index -= 1) {
+            const event = sequence[index];
+            if (event?.type !== 'enemy_damage') continue;
             const enemy = enemies.find((item) => String(item.id) === String(event.enemy_id));
-            if (!enemy) return;
+            if (!enemy) continue;
             const before = Number(event.before);
             if (Number.isFinite(before)) enemy.health = before;
             const blocked = (Array.isArray(event.history) ? event.history : [])
                 .reduce((total, hit) => total + Math.max(0, Number(hit?.blocked) || 0), 0);
             if (blocked > 0) enemy.shield = Math.max(0, Number(enemy.shield) || 0) + blocked;
-        });
-        return stagedRun;
+        }
+        return { ...run, state: { ...run.state, combat: { ...combat, enemies } } };
     }
 
     function storyEnemyActor(enemyId) {
