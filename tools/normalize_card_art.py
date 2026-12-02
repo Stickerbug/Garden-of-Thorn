@@ -19,13 +19,16 @@ from __future__ import annotations
 
 import argparse
 import io
-import os
 import pathlib
 import re
 import sys
-import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+
+if __package__:
+    from .gtnmod_writer import write_gtnmod
+else:
+    from gtnmod_writer import write_gtnmod
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODS = ROOT / "mods"
@@ -270,17 +273,7 @@ def process_package(path: pathlib.Path, size: float, ratio: float, band: float,
         except Exception as exc:  # noqa: BLE001
             issues.append((member, "规整失败: %s" % exc))
     if changed:
-        handle, temp_name = tempfile.mkstemp(suffix=".gtnmod", dir=str(path.parent))
-        os.close(handle)
-        temp_path = pathlib.Path(temp_name)
-        try:
-            with zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-                for member, content in members.items():
-                    archive.writestr(member, content)
-            os.replace(temp_path, path)
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
+        write_gtnmod(path, members.items())
     return {"changed": changed, "issues": issues, "skipped": len(skipped)}
 
 

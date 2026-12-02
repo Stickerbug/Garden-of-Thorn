@@ -47,6 +47,7 @@ RETIRED_CONTENT_PATCH_TOOLS = frozenset({
     'tools/apply_missing_translations.py',
     'tools/build_void_dlc_cards.py',
     'tools/fix_locale_card_names.py',
+    'tools/fix_markup_spacing.py',
     'tools/mark_dlc_entertainment.py',
     'tools/migrate_removed_atomic_ops.py',
     'tools/normalize_dlc_card_art.py',
@@ -317,6 +318,7 @@ TRACKED = frozenset({
     'tests/test_void_transform_and_nuke.py', 'tests/test_garden_new_cards.py',
     'tests/test_anka_prev_turn_restore.py',
     'tools/extract_card_text_rules.py', 'tools/extract_op_schema.py', 'tools/migrate_builtin_statuses.py',
+    'tools/normalize_card_art.py', 'tools/restore_package_members.py', 'tools/sync_inline_card_text.py',
     'tools/mod_atom_report.py', 'tools/status_table.py', 'tools/sync_core_status_defs.py',
 })
 MINIGAME_ROOT = frozenset({
@@ -591,6 +593,7 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
                            'gtn/__init__.py', 'gtn/minigames/__init__.py', 'gtn/rules/__init__.py',
                            'gtn/storage/cosmetics/__init__.py', 'gtn/application/story/__init__.py'})
 NEW_SOURCE = frozenset({
+    'tools/gtnmod_writer.py',
     'tests/test_retired_match_modes.py', 'tests/test_untargetable_decay.py',
     'third_party/NOTICES.md',
     MODERATION_ARCHIVE,

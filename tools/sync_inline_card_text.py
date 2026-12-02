@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import pathlib
-import tempfile
 import zipfile
+
+if __package__:
+    from .gtnmod_writer import write_gtnmod
+else:
+    from gtnmod_writer import write_gtnmod
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -46,17 +49,7 @@ def main() -> int:
         print("nothing to sync")
         return 0
     members["mod.json"] = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
-    handle, temp_name = tempfile.mkstemp(suffix=".gtnmod", dir=str(path.parent))
-    os.close(handle)
-    temp_path = pathlib.Path(temp_name)
-    try:
-        with zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-            for member, content in members.items():
-                zf.writestr(member, content)
-        os.replace(temp_path, path)
-    finally:
-        if temp_path.exists():
-            temp_path.unlink()
+    write_gtnmod(path, members.items())
     print("synced", changed, "cards in", args.package)
     return 0
 

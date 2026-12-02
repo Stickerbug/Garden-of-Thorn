@@ -6,12 +6,15 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import os
 import pathlib
 import subprocess
 import sys
-import tempfile
 import zipfile
+
+if __package__:
+    from .gtnmod_writer import write_gtnmod
+else:
+    from gtnmod_writer import write_gtnmod
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -36,17 +39,7 @@ def main() -> int:
         members = {item.filename: zf.read(item.filename) for item in zf.infolist()}
     for name, content in old_members.items():
         members[name] = content
-    handle, temp_name = tempfile.mkstemp(suffix=".gtnmod", dir=str(path.parent))
-    os.close(handle)
-    temp_path = pathlib.Path(temp_name)
-    try:
-        with zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-            for name, content in members.items():
-                zf.writestr(name, content)
-        os.replace(temp_path, path)
-    finally:
-        if temp_path.exists():
-            temp_path.unlink()
+    write_gtnmod(path, members.items())
     print("restored", len(old_members), "members in", args.package, "from", args.rev)
     return 0
 

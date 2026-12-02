@@ -17,11 +17,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import pathlib
 import sys
-import tempfile
 import zipfile
+
+if __package__:
+    from .gtnmod_writer import write_gtnmod
+else:
+    from gtnmod_writer import write_gtnmod
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -81,17 +84,7 @@ def rewrite_package(path: pathlib.Path, builtin: set) -> dict:
                     document.pop("statuses", None)
             content = json.dumps(document, ensure_ascii=False, indent=2).encode("utf-8")
         new_members.append((name, content))
-    handle, temp_name = tempfile.mkstemp(suffix=".gtnmod", dir=str(path.parent))
-    os.close(handle)
-    temp_path = pathlib.Path(temp_name)
-    try:
-        with zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-            for name, content in new_members:
-                archive.writestr(name, content)
-        os.replace(temp_path, path)
-    finally:
-        if temp_path.exists():
-            temp_path.unlink()
+    write_gtnmod(path, new_members)
     return changes
 
 
