@@ -858,6 +858,23 @@ def _gain_shield(state, amount, events, source='card', enemy=None):
     return amount
 
 
+def _heal_enemy(enemy, amount, events, *, max_health=None, report_unchanged=True, **event_fields):
+    before = int(enemy.get('health') or 0)
+    if max_health is None:
+        max_health = int(enemy.get('max_health') or before)
+    after = max_health if amount is None else min(max_health, before + amount)
+    enemy['health'] = after
+    if report_unchanged or after != before:
+        events.append({
+            'type': 'enemy_heal',
+            'enemy_id': enemy['id'],
+            'amount': after - before,
+            'before': before,
+            'after': after,
+            **event_fields,
+        })
+
+
 def _heal_player(state, amount, events, source='card'):
     if _has_relic(state, 'last_stand'):
         events.append({
@@ -1985,19 +2002,7 @@ def _player_damage(state, amount, hits, events, source, attacker=None, victim_se
         if dealt > 0 and attacker and int(attacker.get('health') or 0) > 0:
             vampire = max(0, int(attacker.get('vampire') or 0))
             if vampire:
-                before_health = int(attacker['health'])
-                attacker['health'] = min(
-                    int(attacker.get('max_health') or before_health),
-                    before_health + dealt * vampire,
-                )
-                events.append({
-                    'type': 'enemy_heal',
-                    'enemy_id': attacker['id'],
-                    'amount': int(attacker['health']) - before_health,
-                    'before': before_health,
-                    'after': int(attacker['health']),
-                    'source': 'vampire',
-                })
+                _heal_enemy(attacker, dealt * vampire, events, source='vampire')
             if 'bloodthirsty' in STORY_ENEMIES.get(attacker.get('def_id'), {}).get('traits', ()):
                 before_power = int(attacker.get('power') or 0)
                 attacker['power'] = before_power + 1
@@ -7297,15 +7302,7 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
             _gain_shield(state, amount, events, source='enemy', enemy=ally)
     elif effect_type == 'allies_heal':
         for ally in _living_enemies(combat):
-            before = int(ally['health'])
-            ally['health'] = min(int(ally['max_health']), before + amount)
-            events.append({
-                'type': 'enemy_heal',
-                'enemy_id': ally['id'],
-                'amount': int(ally['health']) - before,
-                'before': before,
-                'after': int(ally['health']),
-            })
+            _heal_enemy(ally, amount, events, max_health=int(ally['max_health']))
     elif effect_type == 'lowest_ally_shield':
         living = _living_enemies(combat)
         if living:
@@ -7330,17 +7327,11 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
         for ally in _living_enemies(combat):
             if ally.get('def_id') != effect.get('enemy_id'):
                 continue
-            before = int(ally.get('health') or 0)
-            healing = math.ceil(int(ally.get('max_health') or 1) * amount / 100)
-            ally['health'] = min(int(ally.get('max_health') or 1), before + healing)
-            events.append({
-                'type': 'enemy_heal',
-                'enemy_id': ally['id'],
-                'amount': int(ally['health']) - before,
-                'before': before,
-                'after': int(ally['health']),
-                'source': enemy['def_id'],
-            })
+            max_health = int(ally.get('max_health') or 1)
+            _heal_enemy(
+                ally, math.ceil(max_health * amount / 100), events,
+                max_health=max_health, source=enemy['def_id'],
+            )
     elif effect_type == 'adjacent_shield':
         index = combat['enemies'].index(enemy)
         for ally_index in (index - 1, index, index + 1):
@@ -7369,15 +7360,7 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
                 'destination': 'draw_pile',
             })
     elif effect_type == 'self_heal':
-        before = int(enemy['health'])
-        enemy['health'] = min(int(enemy['max_health']), before + amount)
-        events.append({
-            'type': 'enemy_heal',
-            'enemy_id': enemy['id'],
-            'amount': int(enemy['health']) - before,
-            'before': before,
-            'after': int(enemy['health']),
-        })
+        _heal_enemy(enemy, amount, events, max_health=int(enemy['max_health']))
     elif effect_type == 'damage_from_shield':
         divisor = max(1, int(effect.get('divisor') or 1))
         _player_damage(
@@ -7593,15 +7576,7 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
             'amount': amount,
         })
     elif effect_type == 'heal_to_full':
-        before = int(enemy.get('health') or 0)
-        enemy['health'] = int(enemy.get('max_health') or before)
-        events.append({
-            'type': 'enemy_heal',
-            'enemy_id': enemy['id'],
-            'amount': int(enemy['health']) - before,
-            'before': before,
-            'after': int(enemy['health']),
-        })
+        _heal_enemy(enemy, None, events)
     elif effect_type == 'lose_max_health_percent':
         before_max = int(enemy.get('max_health') or 1)
         after_max = max(1, math.floor(before_max * (100 - max(0, amount)) / 100))
@@ -8032,16 +8007,7 @@ def _enemy_turn(state, seed, events):
         if not poison:
             continue
         if 'toxic_conversion' in STORY_ENEMIES[enemy['def_id']].get('traits', ()):
-            before = int(enemy.get('health') or 0)
-            enemy['health'] = min(int(enemy.get('max_health') or before), before + poison)
-            events.append({
-                'type': 'enemy_heal',
-                'enemy_id': enemy['id'],
-                'amount': int(enemy['health']) - before,
-                'before': before,
-                'after': int(enemy['health']),
-                'source': 'toxic_conversion',
-            })
+            _heal_enemy(enemy, poison, events, source='toxic_conversion')
         else:
             _enemy_raw_damage(
                 state,
@@ -8450,18 +8416,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
             _gain_shield(state, turn_shield, events, source='turn_shield', enemy=enemy)
         regeneration = max(0, int(enemy.get('regeneration') or 0))
         if regeneration:
-            before = int(enemy.get('health') or 0)
-            enemy['health'] = min(int(enemy.get('max_health') or before), before + regeneration)
-            healed = int(enemy['health']) - before
-            if healed:
-                events.append({
-                    'type': 'enemy_heal',
-                    'enemy_id': enemy['id'],
-                    'amount': healed,
-                    'before': before,
-                    'after': int(enemy['health']),
-                    'source': 'regeneration',
-                })
+            _heal_enemy(enemy, regeneration, events, source='regeneration', report_unchanged=False)
     for delayed in combat.pop('delayed_enemy_statuses', []):
         target = next(
             (
@@ -9158,6 +9113,11 @@ def _chest_claims(room):
     return claims
 
 
+def _complete_combat_without_reward(state, seed, events, source):
+    events.append({'type': 'combat_victory', 'gold': 0, 'source': source})
+    _complete_current_node(state, events, seed)
+
+
 def _finish_combat(state, seed, events):
     # 多席位（合作）：胜利时倒地席复活到 ceil(20% 最大生命)。
     if _seat_count(state) > 1:
@@ -9183,15 +9143,13 @@ def _finish_combat(state, seed, events):
     if event_resolution == 'fight_help_spider':
         _upgrade_random_cards(state, 2, seed, events, 'creature_help_spider')
         _gain_deck_card(state, 'startled', events, source=event_resolution)
-        events.append({'type': 'combat_victory', 'gold': 0, 'source': event_resolution})
-        _complete_current_node(state, events, seed)
+        _complete_combat_without_reward(state, seed, events, event_resolution)
         return
     if event_resolution == 'fight_help_yoba':
         _gain_relic(state, 'support', seed, events)
         _gain_deck_card(state, 'injury', events, source=event_resolution)
         _gain_deck_card(state, 'fatigued', events, source=event_resolution)
-        events.append({'type': 'combat_victory', 'gold': 0, 'source': event_resolution})
-        _complete_current_node(state, events, seed)
+        _complete_combat_without_reward(state, seed, events, event_resolution)
         return
     if event_resolution == 'fight_both':
         cards = _reward_choices(state, seed, 'elite')
@@ -9217,24 +9175,17 @@ def _finish_combat(state, seed, events):
         and _difficulty(state) == 'lunatic'
         and int(node.get('floor') or 0) < int(state.get('map', {}).get('floor_count') or 16)
     ):
-        events.append({'type': 'combat_victory', 'gold': 0, 'source': 'lunatic_gate_boss'})
-        _complete_current_node(state, events, seed)
+        _complete_combat_without_reward(state, seed, events, 'lunatic_gate_boss')
         return
     if (
         room_type == 'boss'
         and is_standard_final_stage
         and int(node.get('floor') or 0) >= int(state.get('map', {}).get('floor_count') or 16)
     ):
-        events.append({'type': 'combat_victory', 'gold': 0, 'source': 'final_boss'})
-        _complete_current_node(state, events, seed)
+        _complete_combat_without_reward(state, seed, events, 'final_boss')
         return
     if room_type == 'avoid_elite':
-        events.append({
-            'type': 'combat_victory',
-            'gold': 0,
-            'source': 'avoid_elite',
-        })
-        _complete_current_node(state, events, seed)
+        _complete_combat_without_reward(state, seed, events, 'avoid_elite')
         return
     if state.get('journey_mode') == 'boss_rush' and room_type == 'boss':
         state['reward'] = _new_boss_rush_elite_reward(state, seed)
@@ -9347,7 +9298,6 @@ def _emit_enemy_defeat(state, enemy, events, parallel_group=None):
         'source_definition_id': context.get('source_definition_id'),
         'parallel_group': parallel_group,
     })
-    state_ctx = state.get('player', {})
     if _has_relic(state, 'kill_flow'):
         actor = context.get('actor_id')
         source = str(context.get('source') or '')
@@ -9415,12 +9365,10 @@ def _gain_nest_instinct_rage(state, defeated, events):
 def _resolve_enemy_death_hooks(state, seed, events):
     combat = state.get('combat') or {}
     while True:
-        defeated = [
-            enemy
-            for enemy in list(combat.get('enemies', []))
-            if int(enemy.get('health') or 0) <= 0
+        pending = [
+            enemy for enemy in combat.get('enemies', [])
+            if int(enemy.get('health') or 0) <= 0 and not enemy.get('death_hook_resolved')
         ]
-        pending = [enemy for enemy in defeated if not enemy.get('death_hook_resolved')]
         if not pending:
             break
         newly_defeated = [enemy for enemy in pending if not enemy.get('defeat_event_emitted')]
@@ -9446,16 +9394,7 @@ def _resolve_enemy_death_hooks(state, seed, events):
             for source_enemy in proliferation_sources:
                 amount = max(0, int(source_enemy.get('proliferation') or 0))
                 for ally in _living_enemies(combat):
-                    before = int(ally.get('health') or 0)
-                    ally['health'] = min(int(ally.get('max_health') or before), before + amount)
-                    events.append({
-                        'type': 'enemy_heal',
-                        'enemy_id': ally['id'],
-                        'amount': int(ally['health']) - before,
-                        'before': before,
-                        'after': int(ally['health']),
-                        'source': source_enemy['id'],
-                    })
+                    _heal_enemy(ally, amount, events, source=source_enemy['id'])
                     _gain_shield(state, amount, events, source='proliferation', enemy=ally)
                     _apply_status(state, ally, 'sturdy', 1, events, source='proliferation')
         for enemy in pending:
@@ -9637,6 +9576,19 @@ def _generate_stage_map(seed, stage, biome, difficulty, *, boss_rush):
     return generate(seed, stage, biome, difficulty)
 
 
+def _record_node_completion(state, node, events):
+    state['reward'] = None
+    state.pop('recovery_checkpoint', None)
+    state.pop('floor_entry_checkpoint', None)
+    events.append({'type': 'node_completed', 'node_id': node['id']})
+
+
+def _return_to_map_after_node(state, node):
+    _unlock_from_node(state, node['id'])
+    state['phase'] = 'map'
+    state['room'] = None
+
+
 def _complete_current_node(state, events, seed=None):
     from gtn.rules.story_mode import STORY_STAGES
     _route_log_completed(state)
@@ -9660,11 +9612,8 @@ def _complete_current_node(state, events, seed=None):
     for equipment in (state.get('combat') or {}).get('equipment', []):
         equipment.pop('turns_equipped', None)
     state['combat'] = None
-    state['reward'] = None
-    state.pop('recovery_checkpoint', None)
-    state.pop('floor_entry_checkpoint', None)
     state['player']['elixir'] = int(state['player']['max_elixir'])
-    events.append({'type': 'node_completed', 'node_id': node['id']})
+    _record_node_completion(state, node, events)
     if int(node['floor']) >= int(state.get('map', {}).get('floor_count') or 16):
         if state.get('journey_mode') == 'boss_rush':
             current_stage = int(state.get('stage') or 1)
@@ -9728,22 +9677,14 @@ def _complete_current_node(state, events, seed=None):
                 ending_event=True,
             )
     else:
-        _unlock_from_node(state, node['id'])
-        state['phase'] = 'map'
-        state['room'] = None
+        _return_to_map_after_node(state, node)
 
 
-def _complete_blessing_node(state, events, seed):
-    nodes = _node_lookup(state)
-    node = nodes[state['current_node_id']]
+def _complete_blessing_node(state, events):
+    node = _node_lookup(state)[state['current_node_id']]
     node['status'] = 'completed'
-    state['reward'] = None
-    state.pop('recovery_checkpoint', None)
-    state.pop('floor_entry_checkpoint', None)
-    events.append({'type': 'node_completed', 'node_id': node['id']})
-    _unlock_from_node(state, node['id'])
-    state['phase'] = 'map'
-    state['room'] = None
+    _record_node_completion(state, node, events)
+    _return_to_map_after_node(state, node)
 
 
 def _record_blessing(player, blessing_id):
@@ -10025,7 +9966,7 @@ def _choose_blessing(state, payload, seed, events):
 
     _record_blessing(player, blessing_id)
     state.pop('blessing_options', None)
-    _complete_blessing_node(state, events, seed)
+    _complete_blessing_node(state, events)
     events.append({'type': 'blessing_chosen', 'blessing_id': blessing_id})
 
 
@@ -12492,7 +12433,7 @@ def _choose_reward(state, payload, seed, events):
                 })
             elif source == 'blessing':
                 state.pop('blessing_options', None)
-                _complete_blessing_node(state, events, seed)
+                _complete_blessing_node(state, events)
             elif source == 'boss_rush_start_cards':
                 state['reward'] = _new_reward(
                     0,
@@ -12508,8 +12449,6 @@ def _choose_reward(state, payload, seed, events):
                 events.append({'type': 'boss_rush_start_relic_reward'})
             elif source == 'boss_rush_start_relic':
                 _activate_boss_rush_map(state)
-            elif source == 'boss_rush_boss_elite':
-                _complete_current_node(state, events, seed)
             else:
                 _complete_current_node(state, events, seed)
         else:

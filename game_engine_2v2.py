@@ -171,9 +171,7 @@ class GameEngine2v2(GameEngine):
         if (
             self.game_over
             or self.phase != 'action'
-            or self.pending_response is not None
-            or self.pending_choice is not None
-            or getattr(self, 'pending_v2_ui', None) is not None
+            or self._has_pending_action(strict_ui=True)
             or int(getattr(self, '_card_resolution_depth', 0) or 0) > 0
             or int(getattr(self, '_game_over_defer_depth', 0) or 0) > 0
         ):
@@ -434,23 +432,16 @@ class GameEngine2v2(GameEngine):
             self._advance_dead_current_player_if_ready()
 
     def _finalize_deferred_card_deaths(self, alive_before=None):
-        alive_before = list(alive_before or [])
-        eligible = {
-            player_id for player_id in range(len(self.players))
-            if player_id < len(alive_before) and bool(alive_before[player_id])
-        }
-        processed = set()
-        while True:
-            player_id = next(
-                (
-                    candidate for candidate in sorted(eligible - processed)
-                    if self.players[candidate].health <= 0
-                ),
-                None,
-            )
-            if player_id is None:
-                break
-            processed.add(player_id)
+        seat_count = len(self.players)
+        eligible = [seat for seat, was_alive in enumerate(alive_before or ()) if seat < seat_count and was_alive]
+        # Death hooks can damage another eligible seat, including an earlier one.
+        while eligible:
+            for index, player_id in enumerate(eligible):
+                if self.players[player_id].health <= 0:
+                    break
+            else:
+                return
+            del eligible[index]
             ps = self.players[player_id]
             self._check_yggdrasil(player_id)
             if ps.health <= 0:

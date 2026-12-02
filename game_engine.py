@@ -94,7 +94,7 @@ from gtn.rules.counter_resolution import (
 )
 from gtn.rules.response_windows import open_duel_response
 from gtn.rules.pile_placement import place_card_in_pile
-from gtn.rules.match_ending import check_duel_game_over, surrender_duel
+from gtn.rules.match_ending import check_duel_game_over, finish_deferred_card_deaths, surrender_duel
 from gtn.rules import card_movement, equipment_placement, equipment_removal, match_opening, queued_auto_play
 from gtn.rules.runtime_inputs import (
     choice_card_instance_ids, find_live_card_by_instance_id, find_live_card_location,
@@ -3186,12 +3186,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 )
         finally:
             self._game_over_defer_depth = max(0, self._game_over_defer_depth - 1)
-        self._game_over_defer_depth += 1
-        try:
-            self._finalize_deferred_card_deaths(alive_before)
-        finally:
-            self._game_over_defer_depth = max(0, self._game_over_defer_depth - 1)
-        self._check_game_over()
+        finish_deferred_card_deaths(self, alive_before)
 
     def _player_has_own_deck_order_visibility(self, player_id: int) -> bool:
         """花序编排（事件 11）：本局始终可见自己的抽牌堆顺序。"""
@@ -3330,18 +3325,24 @@ class GameEngine(reality_events.RealityEngineMixin):
         )
         ps.custom_vars['honey_lowest_enemy'] = True
 
+    def _has_pending_action(self, *, strict_ui: bool = False) -> bool:
+        if self.pending_response is not None or self.pending_choice is not None:
+            return True
+        pending_ui = getattr(self, 'pending_v2_ui', None)
+        return pending_ui is not None if strict_ui else bool(pending_ui)
+
     def _continue_turn_start_auto_settlement(self, player_id: int):
         if self.game_over or not self._valid_player_id(player_id):
             return
         if self.current_player != player_id:
             return
-        if self.pending_response is not None or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
+        if self._has_pending_action():
             return
         self._run_arctic_ready_cards_turn_start(player_id)
-        if self.pending_response is not None or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
+        if self._has_pending_action():
             return
         self._run_ocean_auto_cards_turn_start(player_id)
-        if self.pending_response is not None or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
+        if self._has_pending_action():
             return
         self._arm_bandages_for_action(player_id)
         self._finish_sealed_equipment_turn_start(player_id)
@@ -3388,7 +3389,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _continue_honey_control_if_needed(self, player_id: int):
         if self.game_over or self.phase != 'action' or self.current_player != player_id:
             return
-        if self.pending_response is not None or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
+        if self._has_pending_action():
             return
         ps = self.players[player_id]
         if int(getattr(ps, 'honey_control_turns', 0) or 0) <= 0:
@@ -3404,9 +3405,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 not self.game_over
                 and self.phase == 'action'
                 and self.current_player == player_id
-                and self.pending_response is None
-                and self.pending_choice is None
-                and not getattr(self, 'pending_v2_ui', None)
+                and not self._has_pending_action()
                 and int(getattr(ps, 'honey_control_turns', 0) or 0) > 0
             ):
                 target_id = self._first_auto_attack_target(player_id)
@@ -3429,7 +3428,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 )
                 if not result.get('success'):
                     break
-                if result.get('needs_response') or self.pending_response is not None or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
+                if result.get('needs_response') or self._has_pending_action():
                     return
             keep_turn = bool(ps.custom_vars.get('honey_control_keep_turn'))
             self._clear_honey_control_state(player_id)
@@ -5701,9 +5700,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             not self.game_over
             and self.phase == 'action'
             and self.current_player == player_id
-            and self.pending_response is None
-            and self.pending_choice is None
-            and not getattr(self, 'pending_v2_ui', None)
+            and not self._has_pending_action()
         ):
             if (
                 bool(getattr(self, '_turn_boundary_active', False))
@@ -5713,7 +5710,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return result
             if isinstance(self.players[player_id].custom_vars.get('arctic_ready_queue'), list):
                 self._run_arctic_ready_cards_turn_start(player_id)
-                if self.pending_response is not None or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
+                if self._has_pending_action():
                     return result
             self._continue_honey_control_if_needed(player_id)
         return result
@@ -11323,23 +11320,11 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._formal_logic_current_play_card = previous_formal_card
             self._game_over_defer_depth = max(0, self._game_over_defer_depth - 1)
             self._card_resolution_depth = max(0, int(getattr(self, '_card_resolution_depth', 1) or 1) - 1)
-            has_pending_action = bool(
-                self.pending_response is not None
-                or self.pending_choice is not None
-                or getattr(self, 'pending_v2_ui', None) is not None
-            )
-            if outermost_resolution and self._card_resolution_depth == 0 and not has_pending_action:
+            if outermost_resolution and self._card_resolution_depth == 0 and not self._has_pending_action(strict_ui=True):
                 alive_before = getattr(self, '_deferred_card_alive_before', None)
                 self._deferred_card_alive_before = None
                 self._card_resolution_target_snapshot = None
-                # Death cleanup can itself emit damage or run destroy hooks. Keep
-                # game-over checks deferred until every part of this card settles.
-                self._game_over_defer_depth += 1
-                try:
-                    self._finalize_deferred_card_deaths(alive_before)
-                finally:
-                    self._game_over_defer_depth = max(0, self._game_over_defer_depth - 1)
-                self._check_game_over()
+                finish_deferred_card_deaths(self, alive_before)
 
     def _finalize_deferred_card_deaths(self, alive_before: Optional[List[bool]] = None):
         """Mode hook for cleanup that must happen after the full card resolves."""
@@ -12248,12 +12233,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 self._run_effect_list(player_id, card, body, choice, context)
         finally:
             self._game_over_defer_depth = max(0, self._game_over_defer_depth - 1)
-        self._game_over_defer_depth += 1
-        try:
-            self._finalize_deferred_card_deaths(alive_before)
-        finally:
-            self._game_over_defer_depth = max(0, self._game_over_defer_depth - 1)
-        self._check_game_over()
+        finish_deferred_card_deaths(self, alive_before)
 
     def _equipment_op_seal_payload(self, player_id, card, params, log, choice, context):
         # Round 33 / 批次 AC：``equipment_op(mode:"seal")`` 的实现体（旧

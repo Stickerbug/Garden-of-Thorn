@@ -9,6 +9,16 @@ if TYPE_CHECKING:
     from game_engine_2v2 import GameEngine2v2
 
 
+def finish_deferred_card_deaths(engine: GameEngine, alive_before: list[bool] | None) -> None:
+    """Let death cleanup finish its own damage and destroy hooks before checking victory."""
+    engine._game_over_defer_depth += 1
+    try:
+        engine._finalize_deferred_card_deaths(alive_before)
+    finally:
+        engine._game_over_defer_depth = max(0, engine._game_over_defer_depth - 1)
+    engine._check_game_over()
+
+
 def _finish_match(engine: GameEngine, winner: int, *, team_mode: bool = False) -> None:
     engine.game_over = True
     if team_mode:

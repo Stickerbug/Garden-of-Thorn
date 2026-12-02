@@ -540,81 +540,29 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                 dealt = engine.deal_attack_damage(target_id, amount, hits, is_precision=is_precision)
             crit_hits = int(getattr(engine, "_hel_current_crit_hits", 0) or 0)
             engine._last_attack_crit_hits = crit_hits
+            damage = int(dealt or 0)
             if hasattr(engine, "_last_damage_value"):
                 try:
-                    engine._last_damage_value[target_id] = int(dealt or 0)
+                    engine._last_damage_value[target_id] = damage
                 except Exception:
                     pass
-            total += int(dealt or 0)
+            total += damage
             target_positive_hits = 0
             try:
                 hit_values = getattr(engine, "_last_positive_damage_hits", [])
                 target_positive_hits = int(hit_values[target_id] if isinstance(hit_values, list) and target_id < len(hit_values) else 0)
                 positive_hits += target_positive_hits
             except Exception:
-                if int(dealt or 0) > 0:
+                if damage > 0:
                     target_positive_hits = 1
                     positive_hits += 1
             on_hit = params.get("on_hit")
             on_hit_once = params.get("on_hit_once")
-            # GS-256：on_hit 子上下文此前复制到的是本次 deal_damage 写入前的
-            # 旧 event_value（恒 0）——"每造成X点伤害"类 on_hit（如针）必须拿到
-            # 本目标本次实伤，与父级循环后的总额写入（见下文 event_value=total）互补。
-            if int(dealt or 0) > 0 and isinstance(on_hit_once, list):
-                child_context = dict(context)
-                child_vars = dict(context.get("vars") if isinstance(context.get("vars"), dict) else {})
-                child_context.update({
-                    "event": "on_hit",
-                    "source_player": source,
-                    "target_player": target_id,
-                    "source_id": source,
-                    "target_id": target_id,
-                    "damage": int(dealt or 0),
-                    "damage_amount": int(dealt or 0),
-                    "last_damage": int(dealt or 0),
-                    "event_value": int(dealt or 0),
-                    "hit_count": max(1, int(target_positive_hits or 1)),
-                    "vars": child_vars,
-                })
-                child_vars.update({
-                    "source_id": source,
-                    "target_id": target_id,
-                    "damage": int(dealt or 0),
-                    "last_damage": int(dealt or 0),
-                    "event_value": int(dealt or 0),
-                })
-                # The callback belongs to one damaged player: a wide-strike play
-                # must not fan the hit effect back out to the whole target set.
-                _narrow_wide_targets(child_context, child_vars, target_id)
-                run_v2_steps(engine, child_context, on_hit_once)
-            if int(dealt or 0) > 0 and isinstance(on_hit, list):
-                hit_count = max(1, int(target_positive_hits or 1))
-                for hit_index in range(hit_count):
-                    child_context = dict(context)
-                    child_vars = dict(context.get("vars") if isinstance(context.get("vars"), dict) else {})
-                    child_context.update({
-                        "event": "on_hit",
-                        "source_player": source,
-                        "target_player": target_id,
-                        "source_id": source,
-                        "target_id": target_id,
-                        "damage": int(dealt or 0),
-                        "damage_amount": int(dealt or 0),
-                        "last_damage": int(dealt or 0),
-                        "event_value": int(dealt or 0),
-                        "hit_index": hit_index,
-                        "vars": child_vars,
-                    })
-                    child_vars.update({
-                        "source_id": source,
-                        "target_id": target_id,
-                        "damage": int(dealt or 0),
-                        "last_damage": int(dealt or 0),
-                        "event_value": int(dealt or 0),
-                        "hit_index": hit_index,
-                    })
-                    _narrow_wide_targets(child_context, child_vars, target_id)
-                    run_v2_steps(engine, child_context, on_hit)
+            if damage > 0 and (isinstance(on_hit_once, list) or isinstance(on_hit, list)):
+                _run_damage_hit_callbacks(
+                    engine, context, source, target_id, damage, target_positive_hits,
+                    on_hit_once, on_hit, attack=True,
+                )
             on_crit = params.get("on_crit")
             if crit_hits > 0 and isinstance(on_crit, list):
                 child_context = dict(context)
@@ -625,29 +573,18 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                     "target_player": target_id,
                     "source_id": source,
                     "target_id": target_id,
-                    "damage": int(dealt or 0),
-                    "last_damage": int(dealt or 0),
+                    "damage": damage,
+                    "last_damage": damage,
                     "crit_hits": crit_hits,
                     "vars": child_vars,
                 })
                 child_vars.update({
                     "last_crit_hits": crit_hits,
                     "target_id": target_id,
-                    "damage": int(dealt or 0),
+                    "damage": damage,
                 })
                 run_v2_steps(engine, child_context, on_crit)
-            # Round 15 / batch 3: the engine atom already honoured a step-level
-            # ``log`` template; the runtime branch used to drop it on the floor.
-            rendered = _render_step_log(engine, step, params, {
-                "target": engine.pn(target_id),
-                "source": engine.pn(source),
-                "amount": int(dealt or 0),
-                "damage": int(dealt or 0),
-                "count": int(dealt or 0),
-                "hits": hits,
-            })
-            if rendered:
-                engine.log_msg(rendered)
+            _log_damage_step(engine, step, params, source, target_id, damage, hits)
         engine._hel_current_crit_hits = prev_crit_hits
         if card is not None:
             if force_crit and not old_force:
@@ -723,50 +660,10 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                     pass
             total += target_total
             positive_hits += target_hits
-            if target_total > 0 and isinstance(on_hit_once, list):
-                child_context = dict(context)
-                child_vars = dict(context.get("vars") if isinstance(context.get("vars"), dict) else {})
-                child_context.update({
-                    "event": "on_hit",
-                    "source_id": source,
-                    "target_id": target_id,
-                    "damage": int(target_total),
-                    "last_damage": int(target_total),
-                    "event_value": int(target_total),
-                    "hit_count": max(1, int(target_hits or 1)),
-                    "vars": child_vars,
-                })
-                child_vars.update({
-                    "target_id": target_id,
-                    "damage": int(target_total),
-                    "last_damage": int(target_total),
-                    "event_value": int(target_total),
-                })
-                _narrow_wide_targets(child_context, child_vars, target_id)
-                run_v2_steps(engine, child_context, on_hit_once)
-            if target_total > 0 and isinstance(on_hit, list):
-                for hit_index in range(max(1, int(target_hits or 1))):
-                    child_context = dict(context)
-                    child_vars = dict(context.get("vars") if isinstance(context.get("vars"), dict) else {})
-                    child_context.update({
-                        "event": "on_hit",
-                        "source_id": source,
-                        "target_id": target_id,
-                        "damage": int(target_total),
-                        "last_damage": int(target_total),
-                        "event_value": int(target_total),
-                        "hit_index": hit_index,
-                        "vars": child_vars,
-                    })
-                    child_vars.update({
-                        "target_id": target_id,
-                        "damage": int(target_total),
-                        "last_damage": int(target_total),
-                        "event_value": int(target_total),
-                        "hit_index": hit_index,
-                    })
-                    _narrow_wide_targets(child_context, child_vars, target_id)
-                    run_v2_steps(engine, child_context, on_hit)
+            if target_total > 0 and (isinstance(on_hit_once, list) or isinstance(on_hit, list)):
+                _run_damage_hit_callbacks(
+                    engine, context, source, target_id, target_total, target_hits, on_hit_once, on_hit,
+                )
             if target_total > 0 and isinstance(on_kill, list):
                 victim = engine.players[target_id] if 0 <= target_id < len(engine.players) else None
                 if victim is not None and int(getattr(victim, "health", 0) or 0) <= 0:
@@ -788,18 +685,7 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                     })
                     _narrow_wide_targets(child_context, child_vars, target_id)
                     run_v2_steps(engine, child_context, on_kill)
-            # Round 15 / batch 3: honour a data-authored summary line, the same
-            # contract the engine atom for ``direct_damage`` already had.
-            rendered = _render_step_log(engine, step, params, {
-                "target": engine.pn(target_id),
-                "source": engine.pn(source),
-                "amount": int(target_total),
-                "damage": int(target_total),
-                "count": int(target_total),
-                "hits": hits,
-            })
-            if rendered:
-                engine.log_msg(rendered)
+            _log_damage_step(engine, step, params, source, target_id, target_total, hits)
         context["last_damage"] = total
         context["last_positive_hits"] = positive_hits
         context.setdefault("vars", {})["last_positive_hits"] = positive_hits
@@ -1077,6 +963,64 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
         return atomic_result
 
     raise V2RuntimeError(f"unsupported v2 op: {op}")
+
+
+def _log_damage_step(
+    engine, step: dict, params: dict, source: int, target_id: int, damage: int, hits: int,
+) -> None:
+    rendered = _render_step_log(engine, step, params, {
+        "target": engine.pn(target_id),
+        "source": engine.pn(source),
+        "amount": damage,
+        "damage": damage,
+        "count": damage,
+        "hits": hits,
+    })
+    if rendered:
+        engine.log_msg(rendered)
+
+
+def _run_damage_hit_callbacks(
+    engine, context: dict, source: int, target_id: int, damage: int, positive_hits: int,
+    on_hit_once: Any, on_hit: Any, *, attack: bool = False,
+) -> None:
+    hit_count = max(1, int(positive_hits or 1))
+    if isinstance(on_hit_once, list):
+        _run_damage_hit_callback(
+            engine, context, source, target_id, damage, on_hit_once, attack=attack, hit_count=hit_count,
+        )
+    if isinstance(on_hit, list):
+        for hit_index in range(hit_count):
+            _run_damage_hit_callback(
+                engine, context, source, target_id, damage, on_hit, attack=attack, hit_index=hit_index,
+            )
+
+
+def _run_damage_hit_callback(
+    engine, context: dict, source: int, target_id: int, damage: int, steps: list,
+    *, attack: bool, hit_count: int = 1, hit_index: int | None = None,
+) -> None:
+    child_context = dict(context)
+    parent_vars = context.get("vars")
+    child_vars = dict(parent_vars) if isinstance(parent_vars, dict) else {}
+    child_context["event"] = "on_hit"
+    if attack:
+        # Attack hooks rebind relative selectors; direct damage inherits them.
+        child_context.update(source_player=source, target_player=target_id)
+    child_context.update(source_id=source, target_id=target_id, damage=damage)
+    if attack:
+        child_context["damage_amount"] = damage
+        child_vars["source_id"] = source
+    child_context.update(last_damage=damage, event_value=damage)
+    child_vars.update(target_id=target_id, damage=damage, last_damage=damage, event_value=damage)
+    if hit_index is None:
+        child_context["hit_count"] = hit_count
+    else:
+        child_context["hit_index"] = hit_index
+        child_vars["hit_index"] = hit_index
+    child_context["vars"] = child_vars
+    _narrow_wide_targets(child_context, child_vars, target_id)
+    run_v2_steps(engine, child_context, steps)
 
 
 def _narrow_wide_targets(context: Dict[str, Any], vars_dict: Dict[str, Any], target_id: int) -> None:
@@ -1862,17 +1806,7 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
         zone = str(expr.get("zone") or op.replace("_count", ""))
         target = resolve_v2_target(engine, context, expr.get("target", "source"))
         pid = _player_id(engine, target)
-        cards = _zone(engine, pid, zone)
-        if expr.get("require_selectable"):
-            cards = [card for card in cards if _card_selectable_by_action(engine, card)]
-        # 设计 2026-09-29：``exclude_current``（同义 ``exclude_self``）排除
-        # 正在结算的这张牌——出牌效果执行期间牌还在手牌里，"其他手牌数"类
-        # 条件与"弃全部手牌"类费用都需要把它排除。
-        if expr.get("exclude_current", expr.get("exclude_self", False)):
-            current_card = context.get("card")
-            current_iid = getattr(current_card, "instance_id", None)
-            if current_iid is not None:
-                cards = [card for card in cards if getattr(card, "instance_id", None) != current_iid]
+        cards = _filter_zone_cards(engine, context, expr, _zone(engine, pid, zone))
         card_type = expr.get("card_type")
         if card_type:
             return sum(1 for c in cards if getattr(c, "card_type", "") == card_type)
@@ -1975,16 +1909,7 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
         player_id = _player_id(engine, target)
         zone = str(expr.get("zone") or "hand")
         count = max(0, _to_int(eval_v2_value(engine, context, expr.get("count", 1))))
-        cards = list(_zone(engine, player_id, zone))
-        if expr.get("require_selectable"):
-            cards = [card for card in cards if _card_selectable_by_action(engine, card)]
-        # 设计 2026-09-29：``exclude_current``（同义 ``exclude_self``）排除
-        # 正在结算的这张牌（与 zone_count 同口径）。
-        if expr.get("exclude_current", expr.get("exclude_self", False)):
-            current_card = context.get("card")
-            current_iid = getattr(current_card, "instance_id", None)
-            if current_iid is not None:
-                cards = [card for card in cards if getattr(card, "instance_id", None) != current_iid]
+        cards = _filter_zone_cards(engine, context, expr, list(_zone(engine, player_id, zone)))
         picked = []
         for _ in range(min(count, len(cards))):
             card = random.choice(cards)
@@ -1995,9 +1920,6 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
             for card in picked
             if getattr(card, "instance_id", None) is not None
         ]
-    if op == "count":
-        value = resolve_v2_target(engine, context, expr.get("selector", expr.get("of", expr.get("value", []))))
-        return len(value) if isinstance(value, list) else (1 if value is not None else 0)
     if op in ("add", "sub", "mul", "div", "min", "max", "+", "-", "*", "/"):
         math_op = {"+": "add", "-": "sub", "*": "mul", "/": "div"}.get(op, op)
         values = expr.get("values")
@@ -3882,6 +3804,17 @@ def _zone(engine, player_id: int, zone: str):
     if not _valid_player(engine, player_id):
         return []
     return getattr(engine.players[player_id], zone, []) if zone in {"hand", "deck", "discard", "exile", "equipment"} else []
+
+
+def _filter_zone_cards(engine, context: dict, expr: dict, cards: list) -> list:
+    if expr.get("require_selectable"):
+        cards = [card for card in cards if _card_selectable_by_action(engine, card)]
+    if expr.get("exclude_current", expr.get("exclude_self", False)):
+        # The active card can still be in hand during its own effect.
+        current_iid = getattr(context.get("card"), "instance_id", None)
+        if current_iid is not None:
+            cards = [card for card in cards if getattr(card, "instance_id", None) != current_iid]
+    return cards
 
 
 def _bounded_control_options(control: Dict[str, Any]) -> Iterable[Any]:
