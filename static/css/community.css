@@ -154,17 +154,6 @@
   font-weight: 800;
 }
 
-.community-empty {
-  margin: 8px 0;
-  text-align: center;
-}
-
-@media (max-width: 620px) {
-  .community-feed {
-    max-height: calc(100vh - 132px);
-  }
-}
-
 .community-chain-entries {
   max-height: 220px;
   margin: 8px 0 0;

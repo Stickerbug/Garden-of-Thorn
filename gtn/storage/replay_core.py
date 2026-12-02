@@ -565,6 +565,34 @@ def _db_file_size(path):
         return 0
 
 
+_REPLAY_BLOB_TABLES = {
+    'community_mod': 'replay_mod_blobs',
+    'card_defs': 'replay_card_def_snapshots',
+}
+
+
+def _select_orphan_replay_blobs(
+    conn: sqlite3.Connection, dep_type: str, *,
+    replay_ids: tuple[int, ...] | list[int] = (), totals: bool = False,
+) -> sqlite3.Cursor:
+    # Validate the internal type/table pair before using it in SQL. Excluded
+    # replay IDs remain the only bind parameters, including at SQLite's limit.
+    table = _REPLAY_BLOB_TABLES[dep_type]
+    fields = 'COUNT(*) AS count, COALESCE(SUM(json_size), 0) AS bytes' if totals else 'sha256, json_size'
+    exclude_replays = ''
+    if replay_ids:
+        placeholders = ','.join('?' for _ in replay_ids)
+        exclude_replays = f' AND d.replay_id NOT IN ({placeholders})'
+    return conn.execute(
+        f'''SELECT {fields} FROM {table} b
+            WHERE NOT EXISTS (
+                SELECT 1 FROM replay_dependencies d
+                WHERE d.dep_type = '{dep_type}' AND d.dep_hash = b.sha256{exclude_replays}
+            )''',
+        replay_ids,
+    )
+
+
 def storage_summary(retention_days=None):
     days = DEFAULT_RETENTION_DAYS if retention_days is None else int(retention_days)
     cutoff = _cutoff_iso(days)
@@ -600,29 +628,11 @@ def storage_summary(retention_days=None):
             FROM replay_mod_blobs
             '''
         ).fetchone()
-        orphan_mods = conn.execute(
-            '''
-            SELECT COUNT(*) AS count, COALESCE(SUM(json_size), 0) AS bytes
-            FROM replay_mod_blobs b
-            WHERE NOT EXISTS (
-                SELECT 1 FROM replay_dependencies d
-                WHERE d.dep_type = 'community_mod' AND d.dep_hash = b.sha256
-            )
-            '''
-        ).fetchone()
+        orphan_mods = _select_orphan_replay_blobs(conn, 'community_mod', totals=True).fetchone()
         cards = conn.execute(
             'SELECT COUNT(*) AS count, COALESCE(SUM(json_size), 0) AS bytes FROM replay_card_def_snapshots'
         ).fetchone()
-        orphan_cards = conn.execute(
-            '''
-            SELECT COUNT(*) AS count, COALESCE(SUM(json_size), 0) AS bytes
-            FROM replay_card_def_snapshots b
-            WHERE NOT EXISTS (
-                SELECT 1 FROM replay_dependencies d
-                WHERE d.dep_type = 'card_defs' AND d.dep_hash = b.sha256
-            )
-            '''
-        ).fetchone()
+        orphan_cards = _select_orphan_replay_blobs(conn, 'card_defs', totals=True).fetchone()
     return {
         'db': {
             'path': current_db_path,
@@ -658,32 +668,20 @@ def storage_summary(retention_days=None):
     }
 
 
+def _orphan_blob_totals(orphan_mods: list[sqlite3.Row], orphan_cards: list[sqlite3.Row]) -> dict[str, int]:
+    return {
+        'deleted_mod_blobs': len(orphan_mods),
+        'deleted_mod_blob_bytes': sum(int(row['json_size'] or 0) for row in orphan_mods),
+        'deleted_card_snapshots': len(orphan_cards),
+        'deleted_card_snapshot_bytes': sum(int(row['json_size'] or 0) for row in orphan_cards),
+    }
+
+
 def cleanup_orphan_replay_blobs(dry_run=False):
     with get_db_connection() as conn:
-        orphan_mods = conn.execute(
-            '''
-            SELECT sha256, json_size FROM replay_mod_blobs b
-            WHERE NOT EXISTS (
-                SELECT 1 FROM replay_dependencies d
-                WHERE d.dep_type = 'community_mod' AND d.dep_hash = b.sha256
-            )
-            '''
-        ).fetchall()
-        orphan_cards = conn.execute(
-            '''
-            SELECT sha256, json_size FROM replay_card_def_snapshots b
-            WHERE NOT EXISTS (
-                SELECT 1 FROM replay_dependencies d
-                WHERE d.dep_type = 'card_defs' AND d.dep_hash = b.sha256
-            )
-            '''
-        ).fetchall()
-        result = {
-            'deleted_mod_blobs': len(orphan_mods),
-            'deleted_mod_blob_bytes': sum(int(row['json_size'] or 0) for row in orphan_mods),
-            'deleted_card_snapshots': len(orphan_cards),
-            'deleted_card_snapshot_bytes': sum(int(row['json_size'] or 0) for row in orphan_cards),
-        }
+        orphan_mods = _select_orphan_replay_blobs(conn, 'community_mod').fetchall()
+        orphan_cards = _select_orphan_replay_blobs(conn, 'card_defs').fetchall()
+        result = _orphan_blob_totals(orphan_mods, orphan_cards)
         if not dry_run:
             conn.executemany('DELETE FROM replay_mod_blobs WHERE sha256 = ?', [(row['sha256'],) for row in orphan_mods])
             conn.executemany('DELETE FROM replay_card_def_snapshots WHERE sha256 = ?', [(row['sha256'],) for row in orphan_cards])
@@ -693,53 +691,9 @@ def cleanup_orphan_replay_blobs(dry_run=False):
 
 def _orphan_blob_preview_after_replay_delete(conn, replay_ids):
     ids = [int(value) for value in replay_ids]
-    if ids:
-        placeholders = ','.join('?' for _ in ids)
-        mod_sql = f'''
-            SELECT sha256, json_size FROM replay_mod_blobs b
-            WHERE NOT EXISTS (
-                SELECT 1 FROM replay_dependencies d
-                WHERE d.dep_type = 'community_mod'
-                  AND d.dep_hash = b.sha256
-                  AND d.replay_id NOT IN ({placeholders})
-            )
-        '''
-        card_sql = f'''
-            SELECT sha256, json_size FROM replay_card_def_snapshots b
-            WHERE NOT EXISTS (
-                SELECT 1 FROM replay_dependencies d
-                WHERE d.dep_type = 'card_defs'
-                  AND d.dep_hash = b.sha256
-                  AND d.replay_id NOT IN ({placeholders})
-            )
-        '''
-        orphan_mods = conn.execute(mod_sql, ids).fetchall()
-        orphan_cards = conn.execute(card_sql, ids).fetchall()
-    else:
-        orphan_mods = conn.execute(
-            '''
-            SELECT sha256, json_size FROM replay_mod_blobs b
-            WHERE NOT EXISTS (
-                SELECT 1 FROM replay_dependencies d
-                WHERE d.dep_type = 'community_mod' AND d.dep_hash = b.sha256
-            )
-            '''
-        ).fetchall()
-        orphan_cards = conn.execute(
-            '''
-            SELECT sha256, json_size FROM replay_card_def_snapshots b
-            WHERE NOT EXISTS (
-                SELECT 1 FROM replay_dependencies d
-                WHERE d.dep_type = 'card_defs' AND d.dep_hash = b.sha256
-            )
-            '''
-        ).fetchall()
-    return {
-        'deleted_mod_blobs': len(orphan_mods),
-        'deleted_mod_blob_bytes': sum(int(row['json_size'] or 0) for row in orphan_mods),
-        'deleted_card_snapshots': len(orphan_cards),
-        'deleted_card_snapshot_bytes': sum(int(row['json_size'] or 0) for row in orphan_cards),
-    }
+    orphan_mods = _select_orphan_replay_blobs(conn, 'community_mod', replay_ids=ids).fetchall()
+    orphan_cards = _select_orphan_replay_blobs(conn, 'card_defs', replay_ids=ids).fetchall()
+    return _orphan_blob_totals(orphan_mods, orphan_cards)
 
 
 def cleanup_old_replays(retention_days=None, dry_run=False):

@@ -97,8 +97,8 @@ from gtn.rules.pile_placement import place_card_in_pile
 from gtn.rules.match_ending import check_duel_game_over, finish_deferred_card_deaths, surrender_duel
 from gtn.rules import card_movement, equipment_placement, equipment_removal, match_opening, queued_auto_play
 from gtn.rules.runtime_inputs import (
-    choice_card_instance_ids, find_live_card_by_instance_id, find_live_card_location,
-    iter_live_cards_by_instance_id,
+    PLAYER_TARGET_KEYS, choice_card_instance_ids, find_live_card_by_instance_id, find_live_card_location,
+    first_numeric_player_target, iter_live_cards_by_instance_id,
 )
 from gtn.rules.direct_damage import apply_health_loss, deal_direct_damage
 from gtn.rules.effect_targets import (
@@ -5182,7 +5182,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _choice_target_from_choice(self, choice: Optional[dict], default: int = -1) -> int:
         if not isinstance(choice, dict):
             return default
-        for key in ('target_player', 'target_player_id', 'target_id'):
+        for key in PLAYER_TARGET_KEYS:
             if key in choice:
                 try:
                     return int(choice.get(key))
@@ -10178,14 +10178,9 @@ class GameEngine(reality_events.RealityEngineMixin):
             selected = self._selected_choice_target(-1)
             if 0 <= selected < len(self.players):
                 return selected
-            for key in ('target_player', 'target_player_id', 'target_id'):
-                if key in choice:
-                    try:
-                        selected = int(choice.get(key))
-                    except Exception:
-                        selected = -1
-                    if 0 <= selected < len(self.players):
-                        return selected
+            selected = first_numeric_player_target(choice, seat_count=len(self.players))
+            if selected is not None:
+                return selected
         if targets == CHOSEN_EVENT_TARGET and card.card_type not in ('thorn', 'guard'):
             return -1
         selected = self._default_enemy_target_for_event(player_id)
@@ -10203,19 +10198,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         )
         extra_context = extra_context if isinstance(extra_context, dict) else {}
         current_eq = self._find_equipment_for_card(player_id, card) if event_name != 'on_play' else None
-        target_id = -1
-        target_explicit = False
-        if isinstance(choice, dict):
-            for key in ('target_player', 'target_player_id', 'target_id'):
-                if key in choice:
-                    try:
-                        target_id = int(choice.get(key))
-                        target_explicit = True
-                        break
-                    except Exception:
-                        target_id = -1
+        chosen_target = first_numeric_player_target(choice)
+        target_explicit = chosen_target is not None
+        target_id = chosen_target if chosen_target is not None else -1
         if target_id < 0:
-            for key in ('target_player', 'target_player_id', 'target_id'):
+            for key in PLAYER_TARGET_KEYS:
                 if key in extra_context:
                     try:
                         target_id = int(extra_context.get(key))
@@ -10229,20 +10216,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 target_id = inferred_target
         if (target_id < 0 or target_id >= len(self.players)) and event_name != 'on_play':
             target_id = player_id
-        context_target_id = extra_context.get('target_id', target_id)
-        if isinstance(choice, dict):
-            for key in ('target_player', 'target_player_id', 'target_id'):
-                if key in choice:
-                    try:
-                        context_target_id = int(choice.get(key))
-                        break
-                    except Exception:
-                        pass
         context = {
             'source_player': player_id,
             'target_player': target_id,
             'source_id': extra_context.get('source_id', player_id),
-            'target_id': context_target_id,
+            'target_id': extra_context.get('target_id', target_id) if chosen_target is None else chosen_target,
             'damage_source': extra_context.get('damage_source', extra_context.get('source_id', player_id)),
             'target_player_explicit': target_explicit,
             'card': card,
@@ -11459,16 +11437,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                                      damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_BLEED)
         settle_played_card_destination(self, player_id, card, choice)
         self._garden_return_first_played_card(player_id, card)
-        target_id = player_id
-        if isinstance(choice, dict):
-            for key in ('target_player', 'target_player_id', 'target_id'):
-                if key in choice:
-                    try:
-                        target_id = int(choice.get(key))
-                        break
-                    except Exception:
-                        target_id = player_id
-        self._dispatch_card_event('card_used', player_id, card, target_id=target_id, choice=choice)
+        target_id = first_numeric_player_target(choice)
+        self._dispatch_card_event(
+            'card_used', player_id, card, target_id=player_id if target_id is None else target_id, choice=choice,
+        )
         self._run_v2_play_hook('after_play_card', player_id, card, choice)
         self._check_game_over()
         if getattr(self, 'pending_v2_ui', None):

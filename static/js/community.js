@@ -206,18 +206,6 @@
     return node;
   }
 
-  function renderAnnouncement(item) {
-    const article = createElement('article', 'community-card community-announcement');
-    const heading = createElement('div', 'community-card-heading');
-    const title = createElement('h3', '', item.title || '公告');
-    heading.appendChild(title);
-    if (item.pinned) heading.appendChild(createElement('span', 'community-badge is-pinned', '置顶'));
-    article.appendChild(heading);
-    article.appendChild(createElement('p', 'community-card-body', item.body || ''));
-    article.appendChild(createElement('div', 'community-card-meta', `发布于 ${formatTime(item.starts_at)}`));
-    return article;
-  }
-
   function renderPoll(item) {
     const article = createElement('article', 'community-card community-poll');
     const heading = createElement('div', 'community-card-heading');

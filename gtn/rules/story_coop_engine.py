@@ -4,7 +4,7 @@
 主引擎（story_engine）经席位挂载后已是"多人就绪"的单人形状——本层只做
 协调语义（都基于主引擎原动作，不改结算）：
 - 同时英雄回合：combat 动作直接透传（ready 栅栏在引擎内）；
-- 地图投票：各席投票，全员投完解析（一致=进入；分歧=按票数加权纯哈希）；
+- 地图投票：各席投票，全员投完解析（一致=进入；分歧=清票重投）；
 - 逐席赐福：各席各自选择（挂载各自结算），全员选完才进入地图；
 - 逐席奖励：战斗胜利后复制一份奖励给每席，各自领取，全员完成才回地图；
 - 房间/阶段屏障：rest/shop/event 各席各自 resolve，全员完成才推进。
@@ -13,25 +13,18 @@
 """
 
 import copy
-import hashlib
-import math
 
 from gtn.rules.story_engine import (
     StoryActionError,
+    _combat_gold_band,
     _living_seats,
     _mount_seat,
+    _prepare_starting_deck,
     _reward_claims,
+    _roll_combat_gold,
     _seat_count,
     apply_story_action,
 )
-
-# 直接透传给主引擎的动作（战斗与旅程杂项；战斗内 ready 栅栏由引擎管理）
-_PASS_THROUGH = {
-    'play_card', 'end_turn', 'use_enchantment_book', 'discard_enchantment_book',
-    'resolve_card_choice', 'opening_redraw', 'resolve_deck_operation',
-    'surrender', 'dev_set_values', 'dev_give_card', 'dev_spawn_boss',
-    'dev_jump_node', 'restart_floor', 'resume_node', 'choose_stage',
-}
 
 
 def _seat_seed(seed, seat):
@@ -87,7 +80,7 @@ def _differentiate_reward_per_seat(state, base, seat, seed):
     调用前需已挂载对应席位（卡池/遗物池依赖该席的角色与遗物）。
     """
     from gtn.rules.story_engine import (
-        _boss_relic_choices, _difficulty, _random_enchantment_book,
+        _boss_relic_choices, _random_enchantment_book,
         _random_relic, _reward_choices, _rng,
     )
     if not isinstance(base, dict):
@@ -100,12 +93,11 @@ def _differentiate_reward_per_seat(state, base, seat, seed):
         multiplied = str(reward.get('source') or '') in ('secret_passage', 'snatch') \
             or int(reward.get('round_total') or 0) >= 2
         rng = _rng(state, seat_seed, 'coop_seat_reward_gold')
-        low, high = {'boss': (100, 120), 'elite': (25, 35)}.get(room_type, (10, 20))
-        gold = rng.randint(low, high)
-        if _difficulty(state) in ('hard', 'lunatic'):
-            gold = math.floor(gold * 0.75)
+        band = _combat_gold_band(room_type)
+        gold = _roll_combat_gold(state, rng, band)
         if multiplied:
             # 按原值与区间中点的比例换算，保持乘区量级
+            low, high = band
             gold = max(1, round(gold * int(reward['gold']) / max(1, (low + high) // 2)))
         reward['gold'] = gold
         if isinstance(reward.get('claims'), dict):
@@ -152,23 +144,6 @@ def _all_seats_acted(state, key):
     return living <= seats
 
 
-def _weighted_vote_pick(state, votes):
-    """分歧投票：按票数加权的确定性哈希（不消耗 RNG 流）。"""
-    tally = {}
-    for node_id in votes.values():
-        tally[node_id] = tally.get(node_id, 0) + 1
-    namespace = f"coop_map_vote:{state.get('current_node_id') or 'start'}:{state.get('current_floor') or 1}"
-    digest = hashlib.sha256(
-        f"{state.get('journey_seed')}:{namespace}".encode('utf-8')
-    ).hexdigest()
-    roll = int(digest[:8], 16) % sum(tally.values())
-    for node_id, weight in tally.items():
-        if roll < weight:
-            return node_id
-        roll -= weight
-    return next(iter(tally))
-
-
 def _restore_pending_blessing(state):
     """赐福未全员完成：回到赐福阶段并重新锁回首层节点。"""
     state['phase'] = 'blessing'
@@ -203,9 +178,6 @@ def _apply_coop_action_impl(state, seat, action_type, payload, seed):
     coord = _coord(state)
     _mount_seat(state, seat)
 
-    if action_type in _PASS_THROUGH:
-        return apply_story_action(state, action_type, payload, seed)
-
     if action_type == 'start_journey':
         # 难度选择（任一席选定即全员生效）：共享参数由行动席结算一次，
         # 玩家层难度效果（困难/疯狂腐化卡、Boss Rush 特色卡组）逐席补齐。
@@ -215,22 +187,10 @@ def _apply_coop_action_impl(state, seat, action_type, payload, seed):
         difficulty = str(state.get('difficulty') or 'normal')
         journey_mode = str(state.get('journey_mode') or 'standard')
         if difficulty in ('hard', 'lunatic') or journey_mode == 'boss_rush':
-            from gtn.rules.story_engine import _gain_deck_card, _new_card
-            for s in range(_seat_count(state)):
-                if s == seat:
-                    continue
-                _mount_seat(state, s)
-                player = state['player']
-                if difficulty in ('hard', 'lunatic') and not any(
-                    card.get('def_id') == 'corruption' for card in player.get('deck', [])
-                ):
-                    _gain_deck_card(state, 'corruption', events, source='difficulty')
-                if journey_mode == 'boss_rush':
-                    signature = [
-                        card for card in player.get('deck', [])
-                        if card.get('def_id') not in ('basic', 'rose')
-                    ]
-                    player['deck'] = signature or [_new_card(state, 'amulet')]
+            for other_seat in range(_seat_count(state)):
+                if other_seat != seat:
+                    _mount_seat(state, other_seat)
+                    _prepare_starting_deck(state, difficulty, journey_mode, events)
             _mount_seat(state, seat)
         return state, events
 
@@ -431,7 +391,7 @@ def _apply_coop_action_impl(state, seat, action_type, payload, seed):
         coord['room_done'] = []
         return state, events
 
-    # 其余未知动作：透传（单人语义，按行动席挂载）。
+    # 战斗及其余动作由主引擎按行动席结算。
     return apply_story_action(state, action_type, payload, seed)
 
 

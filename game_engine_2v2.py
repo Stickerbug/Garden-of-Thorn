@@ -21,6 +21,7 @@ from gtn.rules.match_opening import (
     roll_opening_pressure_player, start_opening_turn,
 )
 from gtn.rules.response_windows import build_team_response_window, open_team_response, team_response_target_ids
+from gtn.rules.runtime_inputs import first_player_target
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     CORAL_SKIP_MESSAGE, TurnStartDrawResult, consume_coral_turn_skip, prepare_turn_start,
@@ -324,23 +325,13 @@ class GameEngine2v2(GameEngine):
         return False
 
     def _selected_effect_target(self, player_id: int, choice=None) -> int:
-        target_id = -1
-        if isinstance(choice, dict):
-            for key in ('target_player', 'target_player_id', 'target_id'):
-                if key in choice:
-                    target_id = choice.get(key)
-                    break
+        target_id = first_player_target(choice)
         if self._is_valid_effect_target(player_id, target_id):
             return target_id
         return player_id
 
     def _selected_attack_target(self, player_id: int, choice=None) -> int:
-        target_id = -1
-        if isinstance(choice, dict):
-            for key in ('target_player', 'target_player_id', 'target_id'):
-                if key in choice:
-                    target_id = choice.get(key)
-                    break
+        target_id = first_player_target(choice)
         if self._is_valid_attack_target(player_id, target_id):
             return target_id
         enemies = self.get_enemies(player_id)

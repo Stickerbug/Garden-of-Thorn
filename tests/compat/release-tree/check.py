@@ -72,6 +72,10 @@ RETIRED_RENDER_PROBES = frozenset({
     'tools/render_gallery_smoke.py',
     'tools/render_sts2_motion_smoke.py',
 })
+RETIRED_COPYRIGHT_TOOLS = frozenset({
+    'tools/build_copyright_manual.py',
+    'tools/build_copyright_source.py',
+})
 RETIRED_VOID_TOOLS = frozenset('.codex-tmp/' + name for name in (
     'check_void_actions.py', 'list_void_actions.py', 'prune_void_actions.py', 'show_action_branch.py',
 ))
@@ -176,9 +180,11 @@ TRACKED = frozenset({
     'mods/Void Card Addition.gtnmod',
     'mods/Void Cards DLC.gtnmod',
     'static/css/admin.css', 'static/css/experimental-ui.css', 'static/css/feedback_center.css', 'static/css/style.css',
+    'static/css/backgrounds.css', 'static/css/community.css',
     'static/css/minigame_2048.css', 'static/css/minigame_hub.css',
     'static/data/moderation_rules.json',
-    'static/js/admin.js', 'static/js/card_exporter.js', 'static/js/feedback_center.js', 'static/js/suika_core.js',
+    'static/js/admin.js', 'static/js/card_exporter.js', 'static/js/community.js', 'static/js/feedback_center.js',
+    'static/js/suika_core.js',
     'static_version.txt',
     'templates/adminpage.html',
     'tests/preview_server_smoke.py',
@@ -296,7 +302,7 @@ TRACKED = frozenset({
     'tests/test_fated_draw_timeout.py',
     'static/js/story.js', 'static/js/story-clear-settlement.js',
     'tests/test_same_name_penalty_lifecycle.py',
-    'mod_loader.py', 'tools/build_copyright_source.py',
+    'mod_loader.py',
     'static/css/battle-pass.css', 'static/css/story.css',
     'scripts/build_moderation_rules.py',
     'tests/test_opening_events_and_blood_knife.py',
@@ -704,6 +710,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
     removed = (REMOVED_ROOT | RETIRED_DOCS | RETIRED_ATOM_TOOLS | RETIRED_CONTENT_PATCH_TOOLS | RETIRED_SOLO_ASSETS
                | RETIRED_RENDER_PROBES | RETIRED_VOID_TOOLS | RETIRED_SCRATCH_PROBES | RETIRED_MODE_ASSETS
+               | RETIRED_COPYRIGHT_TOOLS
                | RETIRED_DEPLOY_ASSETS | RETIRED_UNUSED_ASSETS | {'.vscode/settings.json', 'CHANGELOG.txt'})
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
@@ -1100,6 +1107,14 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                 assert hashlib.sha256(actual).hexdigest() == digest, 'unreviewed personal replay candidates'
                 expected_start = expected.index(start) + len(start)
                 expected = expected[:expected_start] + actual + expected[expected.index(end, expected_start):]
+            stats_start, stats_end = b'def _db_file_size(path):', b'def cleanup_old_replays('
+            assert core.count(stats_start) == expected.count(stats_start) == 1
+            begin, frozen = core.index(stats_start), expected.index(stats_start)
+            stats = core[begin:core.index(stats_end, begin)]
+            assert hashlib.sha256(stats).hexdigest() == (
+                'c57c14fc102c655974424530adf62e8650a136bb1bf988b793a16a6623ccb112'
+            ), 'unreviewed replay orphan queries'
+            expected = expected[:frozen] + stats + expected[expected.index(stats_end, frozen):]
             lookup_start = core.index(b'def recent_replay_prefixes(')
             lookup_end = core.index(b'def replay_ids_visible_to_user(', lookup_start)
             assert hashlib.sha256(core[lookup_start:lookup_end]).hexdigest() == (

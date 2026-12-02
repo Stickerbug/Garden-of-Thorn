@@ -162,16 +162,13 @@ body[data-player-battle-background] #view-game > .game-container { position: rel
   font-size: 12px;
   font-weight: 700;
 }
-.background-shop-meta,
-.background-equipment-meta {
+.background-shop-meta {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
-.background-shop-meta strong,
-.background-equipment-meta strong { font-size: 14px; }
-.background-shop-meta small,
-.background-equipment-meta small {
+.background-shop-meta strong { font-size: 14px; }
+.background-shop-meta small {
   color: var(--text-muted, #786d66);
   font-size: 11px;
   line-height: 1.5;
@@ -186,14 +183,6 @@ body[data-player-battle-background] #view-game > .game-container { position: rel
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.background-equipment-item {
-  display: grid;
-  gap: 9px;
-  min-width: 0;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-color, #e3ddd6);
-}
-.background-equipment-item .title-shop-buy-btn { width: 100%; }
 .background-equipment-note {
   margin: 10px 0 16px;
   color: var(--text-muted, #786d66);

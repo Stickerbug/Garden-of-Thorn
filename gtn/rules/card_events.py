@@ -12,6 +12,7 @@ from gtn.rules.damage_types import (
     damage_type_tag, infer_damage_type,
 )
 from gtn.rules.game_engine_state import apply_card_power_value
+from gtn.rules.runtime_inputs import first_numeric_player_target
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import VALID_EVENT_HOOKS
 
@@ -99,18 +100,9 @@ def v2_hook_filter_matches(self: GameEngine, hook: dict, context: dict) -> bool:
 def v2_card_hook_context(
     self: GameEngine, hook_name: str, player_id: int, card: CardInstance, choice: dict | None = None,
 ) -> dict:
-    target_id = -1
-    target_explicit = False
-    if isinstance(choice, dict):
-        for key in ('target_player', 'target_player_id', 'target_id'):
-            if key in choice:
-                try:
-                    target_id = int(choice.get(key))
-                    target_explicit = True
-                    break
-                except Exception:
-                    target_id = -1
-    if not (0 <= target_id < len(self.players)):
+    target_id = first_numeric_player_target(choice)
+    target_explicit = target_id is not None
+    if target_id is None or not (0 <= target_id < len(self.players)):
         target_id = 1 - player_id if len(self.players) == 2 else -1
     if not (0 <= target_id < len(self.players)):
         target_id = -1

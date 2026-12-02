@@ -9113,6 +9113,19 @@ def _chest_claims(room):
     return claims
 
 
+def _combat_gold_band(room_type):
+    if room_type == 'boss':
+        return (100, 120)
+    if room_type == 'elite':
+        return (25, 35)
+    return (10, 20)
+
+
+def _roll_combat_gold(state, rng, band):
+    gold = rng.randint(*band)
+    return math.floor(gold * 0.75) if _difficulty(state) in ('hard', 'lunatic') else gold
+
+
 def _complete_combat_without_reward(state, seed, events, source):
     events.append({'type': 'combat_victory', 'gold': 0, 'source': source})
     _complete_current_node(state, events, seed)
@@ -9196,17 +9209,10 @@ def _finish_combat(state, seed, events):
             'source': 'boss_rush_boss',
         })
         return
-    rng = _rng(state, seed, 'combat_reward')
-    if room_type == 'boss':
-        gold = rng.randint(100, 120)
-    elif room_type == 'elite':
-        gold = rng.randint(25, 35)
-    else:
-        gold = rng.randint(10, 20)
+    gold = _roll_combat_gold(state, _rng(state, seed, 'combat_reward'), _combat_gold_band(room_type))
+    if room_type not in ('boss', 'elite'):
         state['normal_battles'] = int(state.get('normal_battles') or 0) + 1
         state['stage_normal_battles'] = int(state.get('stage_normal_battles') or 0) + 1
-    if _difficulty(state) in ('hard', 'lunatic'):
-        gold = math.floor(gold * 0.75)
     for _, effect in _equipment_effects(state['combat'], 'victory_gold'):
         gold += int(effect.get('amount') or 0)
     if (
@@ -9731,10 +9737,7 @@ def _new_sequential_card_reward(
 
 
 def _new_boss_rush_elite_reward(state, seed, round_index=1, round_total=2):
-    rng = _rng(state, seed, 'boss_rush_elite_gold')
-    gold = rng.randint(25, 35)
-    if _difficulty(state) in ('hard', 'lunatic'):
-        gold = math.floor(gold * 0.75)
+    gold = _roll_combat_gold(state, _rng(state, seed, 'boss_rush_elite_gold'), _combat_gold_band('elite'))
     for _, effect in _equipment_effects(state.get('combat') or {}, 'victory_gold'):
         gold += int(effect.get('amount') or 0)
     reward = _new_reward(
@@ -9803,6 +9806,26 @@ def _prepare_boss_rush_start(state, seed):
     state['room'] = None
 
 
+def _prepare_starting_deck(state, difficulty, journey_mode, events):
+    if difficulty in ('hard', 'lunatic') and not any(
+        card.get('def_id') == 'corruption'
+        for card in state['player'].get('deck', [])
+    ):
+        _gain_deck_card(state, 'corruption', events, source='difficulty')
+    if journey_mode == 'boss_rush':
+        # Boss Rush 从零构筑：只保留角色初始卡组里的「特色卡」（非基本/玫瑰），
+        # 卡组其余部分由 10 轮选牌重建。普通的花花=护身符（原行为不变）；
+        # 2026-10-14 修复：此前所有角色一律被换成护身符——轨道使的轨道玻璃/
+        # 更快、魔法师的专属卡等全部丢失。
+        signature = [
+            card for card in state['player'].get('deck', [])
+            if card.get('def_id') not in ('basic', 'rose')
+        ]
+        if not signature:
+            signature = [_new_card(state, 'amulet')]
+        state['player']['deck'] = signature
+
+
 def _start_journey(state, payload, seed, events):
     if state.get('phase') != 'journey_setup':
         _fail('JOURNEY_ALREADY_STARTED', '旅程已经开始')
@@ -9833,23 +9856,8 @@ def _start_journey(state, payload, seed, events):
     first = story_map['floors'][0]['nodes'][0]
     state['current_floor'] = int(first['floor'])
     state['current_node_id'] = first['id']
-    if difficulty in ('hard', 'lunatic') and not any(
-        card.get('def_id') == 'corruption'
-        for card in state['player'].get('deck', [])
-    ):
-        _gain_deck_card(state, 'corruption', events, source='difficulty')
+    _prepare_starting_deck(state, difficulty, journey_mode, events)
     if journey_mode == 'boss_rush':
-        # Boss Rush 从零构筑：只保留角色初始卡组里的「特色卡」（非基本/玫瑰），
-        # 卡组其余部分由 10 轮选牌重建。普通的花花=护身符（原行为不变）；
-        # 2026-10-14 修复：此前所有角色一律被换成护身符——轨道使的轨道玻璃/
-        # 更快、魔法师的专属卡等全部丢失。
-        signature = [
-            card for card in state['player'].get('deck', [])
-            if card.get('def_id') not in ('basic', 'rose')
-        ]
-        if not signature:
-            signature = [_new_card(state, 'amulet')]
-        state['player']['deck'] = signature
         first['status'] = 'locked'
     if difficulty == 'easy':
         _prepare_easy_relic_choice(state, seed)

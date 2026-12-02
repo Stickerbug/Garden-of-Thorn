@@ -6,6 +6,31 @@ from typing import Any
 
 _CARD_PILES = ("hand", "deck", "discard", "exile")
 _LIVE_CARD_ZONES = (*_CARD_PILES, "equipment")
+PLAYER_TARGET_KEYS = ("target_player", "target_player_id", "target_id")
+
+
+def first_player_target(choice: object) -> Any:
+    """Read the first submitted alias, even when later aliases are usable."""
+    if isinstance(choice, dict):
+        for key in PLAYER_TARGET_KEYS:
+            if key in choice:
+                return choice.get(key)
+    return -1
+
+
+def first_numeric_player_target(choice: object, *, seat_count: int | None = None) -> int | None:
+    """Read the first usable alias for a card event or hook."""
+    if isinstance(choice, dict):
+        for key in PLAYER_TARGET_KEYS:
+            if key not in choice:
+                continue
+            try:
+                target = int(choice.get(key))
+            except Exception:
+                continue
+            if seat_count is None or 0 <= target < seat_count:
+                return target
+    return None
 
 
 def choice_card_instance_ids(choice: dict) -> list[Any]:

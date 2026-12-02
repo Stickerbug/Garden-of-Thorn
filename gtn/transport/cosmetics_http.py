@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from functools import wraps
 import sqlite3
 from types import ModuleType
 
@@ -11,6 +13,17 @@ from flask.typing import ResponseReturnValue
 
 
 _Account = Mapping[str, object]
+_AvatarShopResult = tuple[dict[str, object] | None, str | None]
+
+
+@dataclass(frozen=True)
+class _AvatarShop:
+    label: str
+    equip_field: str
+    inventory: Callable[[object], _AvatarShopResult]
+    refresh: Callable[[object], _AvatarShopResult]
+    purchase: Callable[[object, object, object], _AvatarShopResult]
+    equip: Callable[[sqlite3.Connection, object, object], str | None]
 
 
 def install_cosmetics_api(
@@ -155,304 +168,176 @@ def install_cosmetics_api(
             return jsonify({'success': False, 'error': '装备失败'}), 500
 
 
-    @app.route('/api/player-skins')
-    def api_player_skins_inventory() -> ResponseReturnValue:
-        """玩家皮肤商店：当前三槽商品组、拥有记录与装备。"""
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
+    def require_avatar_account(
+        handler: Callable[[_Account], ResponseReturnValue],
+    ) -> Callable[[], ResponseReturnValue]:
+        @wraps(handler)
+        def require_account() -> ResponseReturnValue:
+            if not db_available():
+                return jsonify({'success': False, 'error': db_init_error()}), 503
+            user = current_account_user()
+            if not user:
+                return jsonify({'success': False, 'error': '请先登录账号'}), 401
+            return handler(user)
+
+        return require_account
+
+    def avatar_inventory(user: _Account, shop: _AvatarShop) -> ResponseReturnValue:
         try:
-            payload, error = player_skins.get_player_skin_shop(user.get('id'))
+            payload, error = shop.inventory(user.get('id'))
             if error:
                 return jsonify({'success': False, 'error': error}), 400
             return jsonify({'success': True, 'shop': payload})
         except Exception as exc:
-            admin_event('error', f'player skins inventory failed: {exc}')
+            admin_event('error', f'{shop.label}s inventory failed: {exc}')
             return jsonify({'success': False, 'error': '读取失败'}), 500
 
+    def avatar_refresh(user: _Account, shop: _AvatarShop) -> ResponseReturnValue:
+        try:
+            payload, error = shop.refresh(user.get('id'))
+            if error:
+                return jsonify({'success': False, 'error': error}), 400
+            fresh = get_user_by_id(user.get('id')) or user
+            set_account_session(fresh)
+            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
+        except sqlite3.OperationalError as exc:
+            admin_event('error', f'{shop.label} refresh failed: {exc}')
+            return jsonify({'success': False, 'error': '商店暂时不可用，请稍后再试'}), 503
+        except Exception as exc:
+            admin_event('error', f'{shop.label} refresh failed: {exc}')
+            return jsonify({'success': False, 'error': '刷新失败'}), 500
+
+    def avatar_purchase(user: _Account, shop: _AvatarShop) -> ResponseReturnValue:
+        data = request.get_json(silent=True) or {}
+        try:
+            payload, error = shop.purchase(user.get('id'), data.get('set_id'), data.get('slot'))
+            if error:
+                return jsonify({'success': False, 'error': error}), 400
+            fresh = get_user_by_id(user.get('id')) or user
+            set_account_session(fresh)
+            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
+        except sqlite3.OperationalError as exc:
+            admin_event('error', f'{shop.label} purchase failed: {exc}')
+            return jsonify({'success': False, 'error': '商店暂时不可用，请稍后再试'}), 503
+        except Exception as exc:
+            admin_event('error', f'{shop.label} purchase failed: {exc}')
+            return jsonify({'success': False, 'error': '购买失败'}), 500
+
+    def avatar_equip(user: _Account, shop: _AvatarShop) -> ResponseReturnValue:
+        data = request.get_json(silent=True) or {}
+        try:
+            with get_db_connection() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                error = shop.equip(conn, user.get('id'), data.get(shop.equip_field))
+                if error:
+                    conn.rollback()
+                    return jsonify({'success': False, 'error': error}), 400
+                conn.commit()
+            payload, shop_error = shop.inventory(user.get('id'))
+            if shop_error:
+                return jsonify({'success': False, 'error': shop_error}), 400
+            fresh = get_user_by_id(user.get('id')) or user
+            set_account_session(fresh)
+            normalized_skin = public_skin_config(fresh.get('skin'))
+            with live_players_lock():
+                for _, player in live_player_items():
+                    if player.get('user_id') == user.get('id'):
+                        player['skin'] = normalized_skin
+            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
+        except sqlite3.OperationalError as exc:
+            admin_event('error', f'{shop.label} equip failed: {exc}')
+            return jsonify({'success': False, 'error': '暂时不可用，请稍后再试'}), 503
+        except Exception as exc:
+            admin_event('error', f'{shop.label} equip failed: {exc}')
+            return jsonify({'success': False, 'error': '装备失败'}), 500
+
+    player_skin_shop = _AvatarShop(
+        label='player skin',
+        equip_field='skin_id',
+        inventory=lambda user_id: player_skins.get_player_skin_shop(user_id),
+        refresh=lambda user_id: player_skins.refresh_player_skin_shop(user_id),
+        purchase=lambda user_id, set_id, slot: player_skins.purchase_player_skin_offer(user_id, set_id, slot),
+        equip=lambda conn, user_id, value: player_skins.equip_player_skin(conn, user_id, value),
+    )
+    eye_style_shop = _AvatarShop(
+        label='eye style',
+        equip_field='eye_shape',
+        inventory=lambda user_id: eye_styles.get_eye_style_shop(user_id),
+        refresh=lambda user_id: eye_styles.refresh_eye_style_shop(user_id),
+        purchase=lambda user_id, set_id, slot: eye_styles.purchase_eye_style_offer(user_id, set_id, slot),
+        equip=lambda conn, user_id, value: eye_styles.equip_eye_style(conn, user_id, value),
+    )
+    mouth_style_shop = _AvatarShop(
+        label='mouth style',
+        equip_field='mouth_shape',
+        inventory=lambda user_id: mouth_styles.get_mouth_style_shop(user_id),
+        refresh=lambda user_id: mouth_styles.refresh_mouth_style_shop(user_id),
+        purchase=lambda user_id, set_id, slot: mouth_styles.purchase_mouth_style_offer(user_id, set_id, slot),
+        equip=lambda conn, user_id, value: mouth_styles.equip_mouth_style(conn, user_id, value),
+    )
+
+    @app.route('/api/player-skins')
+    @require_avatar_account
+    def api_player_skins_inventory(user: _Account) -> ResponseReturnValue:
+        """玩家皮肤商店：当前三槽商品组、拥有记录与装备。"""
+        return avatar_inventory(user, player_skin_shop)
 
     @app.route('/api/player-skins/refresh', methods=['POST'])
-    def api_player_skins_refresh() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        try:
-            payload, error = player_skins.refresh_player_skin_shop(user.get('id'))
-            if error:
-                return jsonify({'success': False, 'error': error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'player skin refresh failed: {exc}')
-            return jsonify({'success': False, 'error': '商店暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'player skin refresh failed: {exc}')
-            return jsonify({'success': False, 'error': '刷新失败'}), 500
-
+    @require_avatar_account
+    def api_player_skins_refresh(user: _Account) -> ResponseReturnValue:
+        return avatar_refresh(user, player_skin_shop)
 
     @app.route('/api/player-skins/purchase', methods=['POST'])
-    def api_player_skins_purchase() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        data = request.get_json(silent=True) or {}
-        try:
-            payload, error = player_skins.purchase_player_skin_offer(
-                user.get('id'), data.get('set_id'), data.get('slot')
-            )
-            if error:
-                return jsonify({'success': False, 'error': error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'player skin purchase failed: {exc}')
-            return jsonify({'success': False, 'error': '商店暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'player skin purchase failed: {exc}')
-            return jsonify({'success': False, 'error': '购买失败'}), 500
-
+    @require_avatar_account
+    def api_player_skins_purchase(user: _Account) -> ResponseReturnValue:
+        return avatar_purchase(user, player_skin_shop)
 
     @app.route('/api/player-skins/equip', methods=['POST'])
-    def api_player_skins_equip() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        data = request.get_json(silent=True) or {}
-        try:
-            with get_db_connection() as conn:
-                conn.execute('BEGIN IMMEDIATE')
-                error = player_skins.equip_player_skin(conn, user.get('id'), data.get('skin_id'))
-                if error:
-                    conn.rollback()
-                    return jsonify({'success': False, 'error': error}), 400
-                conn.commit()
-            payload, shop_error = player_skins.get_player_skin_shop(user.get('id'))
-            if shop_error:
-                return jsonify({'success': False, 'error': shop_error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            normalized_skin = public_skin_config(fresh.get('skin'))
-            with live_players_lock():
-                for sid, player in live_player_items():
-                    if player.get('user_id') == user.get('id'):
-                        player['skin'] = normalized_skin
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'player skin equip failed: {exc}')
-            return jsonify({'success': False, 'error': '暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'player skin equip failed: {exc}')
-            return jsonify({'success': False, 'error': '装备失败'}), 500
-
+    @require_avatar_account
+    def api_player_skins_equip(user: _Account) -> ResponseReturnValue:
+        return avatar_equip(user, player_skin_shop)
 
     @app.route('/api/eye-styles')
-    def api_eye_styles_inventory() -> ResponseReturnValue:
+    @require_avatar_account
+    def api_eye_styles_inventory(user: _Account) -> ResponseReturnValue:
         """眼睛商店：三槽商品组、永久拥有记录与当前装备。"""
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        try:
-            payload, error = eye_styles.get_eye_style_shop(user.get('id'))
-            if error:
-                return jsonify({'success': False, 'error': error}), 400
-            return jsonify({'success': True, 'shop': payload})
-        except Exception as exc:
-            admin_event('error', f'eye styles inventory failed: {exc}')
-            return jsonify({'success': False, 'error': '读取失败'}), 500
-
+        return avatar_inventory(user, eye_style_shop)
 
     @app.route('/api/eye-styles/refresh', methods=['POST'])
-    def api_eye_styles_refresh() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        try:
-            payload, error = eye_styles.refresh_eye_style_shop(user.get('id'))
-            if error:
-                return jsonify({'success': False, 'error': error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'eye style refresh failed: {exc}')
-            return jsonify({'success': False, 'error': '商店暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'eye style refresh failed: {exc}')
-            return jsonify({'success': False, 'error': '刷新失败'}), 500
-
+    @require_avatar_account
+    def api_eye_styles_refresh(user: _Account) -> ResponseReturnValue:
+        return avatar_refresh(user, eye_style_shop)
 
     @app.route('/api/eye-styles/purchase', methods=['POST'])
-    def api_eye_styles_purchase() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        data = request.get_json(silent=True) or {}
-        try:
-            payload, error = eye_styles.purchase_eye_style_offer(
-                user.get('id'), data.get('set_id'), data.get('slot')
-            )
-            if error:
-                return jsonify({'success': False, 'error': error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'eye style purchase failed: {exc}')
-            return jsonify({'success': False, 'error': '商店暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'eye style purchase failed: {exc}')
-            return jsonify({'success': False, 'error': '购买失败'}), 500
-
+    @require_avatar_account
+    def api_eye_styles_purchase(user: _Account) -> ResponseReturnValue:
+        return avatar_purchase(user, eye_style_shop)
 
     @app.route('/api/eye-styles/equip', methods=['POST'])
-    def api_eye_styles_equip() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        data = request.get_json(silent=True) or {}
-        try:
-            with get_db_connection() as conn:
-                conn.execute('BEGIN IMMEDIATE')
-                error = eye_styles.equip_eye_style(conn, user.get('id'), data.get('eye_shape'))
-                if error:
-                    conn.rollback()
-                    return jsonify({'success': False, 'error': error}), 400
-                conn.commit()
-            payload, shop_error = eye_styles.get_eye_style_shop(user.get('id'))
-            if shop_error:
-                return jsonify({'success': False, 'error': shop_error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            normalized_skin = public_skin_config(fresh.get('skin'))
-            with live_players_lock():
-                for sid, player in live_player_items():
-                    if player.get('user_id') == user.get('id'):
-                        player['skin'] = normalized_skin
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'eye style equip failed: {exc}')
-            return jsonify({'success': False, 'error': '暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'eye style equip failed: {exc}')
-            return jsonify({'success': False, 'error': '装备失败'}), 500
-
+    @require_avatar_account
+    def api_eye_styles_equip(user: _Account) -> ResponseReturnValue:
+        return avatar_equip(user, eye_style_shop)
 
     @app.route('/api/mouth-styles')
-    def api_mouth_styles_inventory() -> ResponseReturnValue:
+    @require_avatar_account
+    def api_mouth_styles_inventory(user: _Account) -> ResponseReturnValue:
         """嘴型商店：三槽商品组、永久拥有记录与当前装备。"""
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        try:
-            payload, error = mouth_styles.get_mouth_style_shop(user.get('id'))
-            if error:
-                return jsonify({'success': False, 'error': error}), 400
-            return jsonify({'success': True, 'shop': payload})
-        except Exception as exc:
-            admin_event('error', f'mouth styles inventory failed: {exc}')
-            return jsonify({'success': False, 'error': '读取失败'}), 500
-
+        return avatar_inventory(user, mouth_style_shop)
 
     @app.route('/api/mouth-styles/refresh', methods=['POST'])
-    def api_mouth_styles_refresh() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        try:
-            payload, error = mouth_styles.refresh_mouth_style_shop(user.get('id'))
-            if error:
-                return jsonify({'success': False, 'error': error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'mouth style refresh failed: {exc}')
-            return jsonify({'success': False, 'error': '商店暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'mouth style refresh failed: {exc}')
-            return jsonify({'success': False, 'error': '刷新失败'}), 500
-
+    @require_avatar_account
+    def api_mouth_styles_refresh(user: _Account) -> ResponseReturnValue:
+        return avatar_refresh(user, mouth_style_shop)
 
     @app.route('/api/mouth-styles/purchase', methods=['POST'])
-    def api_mouth_styles_purchase() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        data = request.get_json(silent=True) or {}
-        try:
-            payload, error = mouth_styles.purchase_mouth_style_offer(
-                user.get('id'), data.get('set_id'), data.get('slot')
-            )
-            if error:
-                return jsonify({'success': False, 'error': error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'mouth style purchase failed: {exc}')
-            return jsonify({'success': False, 'error': '商店暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'mouth style purchase failed: {exc}')
-            return jsonify({'success': False, 'error': '购买失败'}), 500
-
+    @require_avatar_account
+    def api_mouth_styles_purchase(user: _Account) -> ResponseReturnValue:
+        return avatar_purchase(user, mouth_style_shop)
 
     @app.route('/api/mouth-styles/equip', methods=['POST'])
-    def api_mouth_styles_equip() -> ResponseReturnValue:
-        if not db_available():
-            return jsonify({'success': False, 'error': db_init_error()}), 503
-        user = current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
-        data = request.get_json(silent=True) or {}
-        try:
-            with get_db_connection() as conn:
-                conn.execute('BEGIN IMMEDIATE')
-                error = mouth_styles.equip_mouth_style(conn, user.get('id'), data.get('mouth_shape'))
-                if error:
-                    conn.rollback()
-                    return jsonify({'success': False, 'error': error}), 400
-                conn.commit()
-            payload, shop_error = mouth_styles.get_mouth_style_shop(user.get('id'))
-            if shop_error:
-                return jsonify({'success': False, 'error': shop_error}), 400
-            fresh = get_user_by_id(user.get('id')) or user
-            set_account_session(fresh)
-            normalized_skin = public_skin_config(fresh.get('skin'))
-            with live_players_lock():
-                for sid, player in live_player_items():
-                    if player.get('user_id') == user.get('id'):
-                        player['skin'] = normalized_skin
-            return jsonify({'success': True, 'shop': payload, 'user': auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            admin_event('error', f'mouth style equip failed: {exc}')
-            return jsonify({'success': False, 'error': '暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            admin_event('error', f'mouth style equip failed: {exc}')
-            return jsonify({'success': False, 'error': '装备失败'}), 500
+    @require_avatar_account
+    def api_mouth_styles_equip(user: _Account) -> ResponseReturnValue:
+        return avatar_equip(user, mouth_style_shop)
 
 
     @app.route('/api/backgrounds')
