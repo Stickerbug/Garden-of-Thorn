@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- Classic GTN avatar: original skin color, oval eyes and smile curve. -->
+  <circle cx="60" cy="60" r="55.5" fill="#ffe763" stroke="#cfbb50" stroke-width="9"/>
+  <g fill="#111">
+    <ellipse cx="47.5" cy="51.6" rx="5.55" ry="11.1"/>
+    <ellipse cx="72.5" cy="51.6" rx="5.55" ry="11.1"/>
+  </g>
+  <g fill="#fff">
+    <ellipse cx="47.5" cy="47.7" rx="3.6" ry="5.1"/>
+    <ellipse cx="72.5" cy="47.7" rx="3.6" ry="5.1"/>
+  </g>
+  <path d="M20 18C36 32 64 32 80 18" transform="translate(35 67) scale(.5)" fill="none" stroke="#111" stroke-width="7" stroke-linecap="round"/>
+</svg>

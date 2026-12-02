@@ -13668,7 +13668,7 @@ html[data-home-ui="touhou"] .login-form .form-row .btn:hover::after {
 }
 /* 菜单（矢量图 mainpage-copy2）：全部入口并入左列直排（带轻微左括号弧度），
  * 12 项均布 21vh→84.8vh；x 沿设计稿曲线 7.6→3.16→7.14vw */
-html[data-home-ui="touhou"] .login-form .form-row:nth-child(3) { left: 7.6vw; top: 21vh; }
+html[data-home-ui="touhou"] #garden-entry-multiplayer { left: 7.6vw; top: 21vh; }
 html[data-home-ui="touhou"] #story-mode-entry-row { left: 6.05vw; top: 26.8vh; }
 html[data-home-ui="touhou"] #solo-training-entry-row { left: 5.2vw; top: 32.6vh; }
 html[data-home-ui="touhou"] #minigame-2048-entry-row { left: 4.3vw; top: 38.4vh; }
@@ -13856,7 +13856,7 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
     font-size: clamp(16px, 4vw, 24px);
     -webkit-text-stroke: 0.3px #7b5925;
   }
-  html[data-home-ui="touhou"] .login-form .form-row:nth-child(3) { left: 12vw; top: 26vh; }
+  html[data-home-ui="touhou"] #garden-entry-multiplayer { left: 12vw; top: 26vh; }
   html[data-home-ui="touhou"] #story-mode-entry-row { left: 9vw; top: 31.5vh; }
   html[data-home-ui="touhou"] #solo-training-entry-row { left: 7vw; top: 37vh; }
   html[data-home-ui="touhou"] #minigame-2048-entry-row { left: 5vw; top: 42.5vh; }

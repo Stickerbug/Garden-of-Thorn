@@ -1,19 +1,22 @@
-/* The beta preview and the experimental shell share the entry layouts. */
+/* Scene labels remain the game's original buttons in both layouts. */
+#garden-entry-scene {
+    display: contents;
+}
+
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) {
     --gtn-entry-grain: url('/static/assets/entry/paper-grain.png');
-    --gtn-entry-paper: #e8ddc5;
-    --gtn-entry-slip: #f7eedb;
-    --gtn-entry-ink: #272c29;
-    --gtn-entry-muted: #5d584c;
-    --gtn-entry-rule: #99886f;
-    --gtn-entry-wood: #393a34;
-    --gtn-entry-accent: #92502e;
+    --gtn-entry-paper: #eee0ba;
+    --gtn-entry-slip: #fff1cb;
+    --gtn-entry-ink: #2b282f;
+    --gtn-entry-muted: #635449;
+    --gtn-entry-rule: #a38a6b;
+    --gtn-entry-wood: #513c40;
+    --gtn-entry-accent: #9e433f;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dark"] {
-    --gtn-entry-paper: #ddd0b6;
-    --gtn-entry-slip: #ebe0ca;
-    --gtn-entry-wood: #2d3231;
+    --gtn-entry-paper: #e4d3b5;
+    --gtn-entry-slip: #f4e5c5;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
@@ -40,40 +43,36 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-but
     background-color: var(--gtn-entry-paper);
 }
 
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons .pass-top-btn {
+    position: relative;
+    inset: auto;
+    width: 84px !important;
+    height: 42px !important;
+    min-height: 0;
+}
+
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
-    display: grid;
-    grid-template-columns: minmax(330px, .62fr) minmax(0, 1fr);
-    grid-template-rows: minmax(min-content, 1fr);
-    align-items: stretch;
-    justify-content: stretch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: start;
     overflow: auto;
-    background: var(--gtn-entry-paper) var(--gtn-entry-grain) repeat;
+    overscroll-behavior-y: contain;
+    background: #332e23;
     color: var(--gtn-entry-ink);
     color-scheme: light;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden)::after {
-    content: '';
-    grid-area: 1 / 2;
-    min-height: 0;
-    border-inline-start: 6px solid var(--gtn-entry-wood);
-    box-shadow: inset 2px 0 0 #988165, inset 5px 0 10px #32281c75;
-    background: #b9a683 url('/static/assets/entry/garden.webp') 64% center / cover no-repeat;
-    pointer-events: none;
-}
-
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
-    grid-area: 1 / 1;
-    align-self: start;
-    justify-self: center;
     display: block;
     position: relative;
-    width: min(100%, 560px);
-    height: auto;
+    width: min(100%, 1480px, max(640px, calc((100vh - 178px) * 1.78)));
+    max-width: none;
     min-height: 0;
+    height: auto;
     max-height: none;
     margin: 0;
-    padding: clamp(100px, 14vh, 156px) clamp(24px, 4vw, 66px) max(26px, env(safe-area-inset-bottom));
+    padding: clamp(66px, 8vh, 92px) clamp(8px, 2vw, 25px) max(16px, env(safe-area-inset-bottom));
     overflow: visible;
     background: transparent;
     border: 0;
@@ -83,7 +82,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login .login-container {
-    padding-top: clamp(32px, 8vh, 100px);
+    padding-top: 15px;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-sub, .subtitle, .login-form, .home-footer, #login-error, .account-warning-banner) {
@@ -93,23 +92,28 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is
     transform: none;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-main .title-word, .title-sub, .subtitle, .login-divider span, #guest-divider-label, .login-form label, #account-nickname-display) {
-    color: var(--gtn-entry-ink);
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-main .title-word, .title-sub, .subtitle) {
+    color: #fff0cc;
     -webkit-text-fill-color: currentColor;
     -webkit-text-stroke: 0;
     text-shadow: none;
 }
 
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .beta-mode-badge:not(.hidden) {
+    position: absolute;
+    top: 57px;
+    right: 25px;
+}
+
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-main {
-    display: block;
+    display: inline-block;
     margin: 0;
     font-family: Georgia, 'Times New Roman', serif;
-    font-size: clamp(38px, 4.6vw, 74px);
+    font-size: clamp(29px, 3.2vw, 48px);
     font-weight: 700;
-    line-height: .97;
-    letter-spacing: -.055em;
+    line-height: 1;
+    letter-spacing: -.04em;
     text-align: start;
-    overflow-wrap: break-word;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-main .title-word {
@@ -120,24 +124,23 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ti
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-sub {
-    margin: .7rem 0 0;
-    font-size: 1.32rem;
+    display: inline-block;
+    margin: .25rem .45rem 0;
+    font-size: 1.05rem;
     font-weight: 720;
-    letter-spacing: .13em;
+    letter-spacing: .12em;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .subtitle {
-    margin: .3rem 0 1.3rem;
-    font-size: .88rem;
-    color: var(--gtn-entry-muted);
+    display: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
-    gap: 7px 12px;
-    margin: 1rem 0 0;
+    align-items: center;
+    gap: 6px 14px;
+    margin: 10px 0 0;
     pointer-events: auto;
 }
 
@@ -145,119 +148,209 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
     position: static;
     width: auto;
     min-width: 0;
+    max-width: none;
     margin: 0;
     padding: 0;
     background: none;
     transform: none;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form > :not(.home-extra-entry) {
-    grid-column: 1 / -1;
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(.login-divider, #login-nickname-row) {
+    grid-column: auto;
+    gap: 8px;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-nickname-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 3px;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-nickname-row.hidden {
-    display: none;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #input-nickname {
-    width: 100%;
-    min-width: 0;
-    min-height: 42px;
-    border: 1px solid var(--gtn-entry-rule);
-    border-radius: 2px;
-    background: var(--gtn-entry-slip);
-    color: var(--gtn-entry-ink);
-    box-shadow: inset 0 2px 3px #3b312018;
-    font-size: 16px;
-    padding: 6px 10px;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider :is(span, #guest-divider-label) {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider :is(span, #guest-divider-label),
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-nickname-row :is(label, #account-nickname-display) {
     padding: 0;
     border: 0;
     border-radius: 0;
     background: none;
     box-shadow: none;
-    font-size: .81rem;
+    color: #fff0cc !important;
+    -webkit-text-fill-color: currentColor !important;
+    -webkit-text-stroke: 0;
+    text-shadow: none;
+    font-size: .85rem;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider::before,
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider::after {
-    background: var(--gtn-entry-rule);
+    background: #d9c69977;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #input-nickname {
     width: 100%;
-    min-height: 45px;
-    margin: 0;
-    padding: 8px 12px;
+    min-width: 0;
+    min-height: 38px;
     border: 1px solid var(--gtn-entry-rule);
-    border-bottom-width: 2px;
     border-radius: 2px;
-    background: var(--gtn-entry-slip) var(--gtn-entry-grain) repeat;
+    background: var(--gtn-entry-slip);
     color: var(--gtn-entry-ink);
+    font-size: 16px;
+    padding: 4px 8px;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
+    --flower-width: 13.5%;
+    --flower-x: 27.8%;
+    --flower-y: 59.6%;
+    --flower-ground: 71.6%;
+    display: block;
+    position: relative;
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    aspect-ratio: 16 / 9;
+    margin: 4px 0;
+    border: 2px solid #c88954;
+    background: #79634a url('/static/assets/entry/garden-wide.webp') center / 100% 100% no-repeat;
+    box-shadow: 0 3px 0 #241c15;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::before,
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::after {
+    content: '';
+    position: absolute;
+    left: var(--flower-x);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::before {
+    top: var(--flower-ground);
+    left: calc(var(--flower-x) + 2%);
+    width: calc(var(--flower-width) * .86);
+    height: 2.8%;
+    border-radius: 50%;
+    background: #431f164d;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::after {
+    top: var(--flower-y);
+    width: var(--flower-width);
+    aspect-ratio: 1;
+    background: url('/static/assets/entry/classic-flower.svg') center / contain no-repeat;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene > .form-row {
+    position: absolute;
+    width: var(--label-width);
+    height: var(--label-height);
+    margin: 0;
+    padding: 0;
+    left: var(--label-x);
+    top: var(--label-y);
+    right: auto;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+    background: none;
+    pointer-events: auto;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-multiplayer {
+    --label-width: 43%;
+    --label-height: 21%;
+    --label-x: 74%;
+    --label-y: 26.4%;
+    --label-angle: -2.8deg;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #story-mode-entry-row {
+    --label-width: 16.3%;
+    --label-height: 19%;
+    --label-x: 77.1%;
+    --label-y: 54.3%;
+    --label-angle: 1.2deg;
+    --label-shear: -10deg;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #solo-training-entry-row {
+    --label-width: 14.9%;
+    --label-height: 9.6%;
+    --label-x: 54.4%;
+    --label-y: 81.6%;
+    --label-angle: 3deg;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #minigame-2048-entry-row {
+    --label-width: 9.1%;
+    --label-height: 7.4%;
+    --label-x: 93.6%;
+    --label-y: 66.1%;
+    --label-angle: 1deg;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
+    display: grid;
+    place-content: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    height: 100%;
+    margin: 0;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 2px;
+    background: none;
+    color: #382b2c;
+    -webkit-text-fill-color: currentColor;
     -webkit-text-stroke: 0;
     text-shadow: none;
-    box-shadow: inset 0 1px #fff9;
-    font-size: 1rem;
-    line-height: 1.25;
+    box-shadow: none;
+    font-size: clamp(12px, 1.45vw, 23px);
+    font-weight: 750;
+    line-height: 1.12;
     letter-spacing: normal;
     white-space: normal;
-    text-align: start;
-    transform: none;
+    overflow-wrap: anywhere;
+    text-align: center;
+    transform: rotate(var(--label-angle, 0deg)) skewX(var(--label-shear, 0deg));
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form #btn-connect {
-    min-height: 53px;
-    background-color: var(--gtn-entry-wood);
-    border-color: #292c26;
-    color: #fff3d9;
-    box-shadow: inset 0 1px #fff4, 0 2px 0 #2427234d;
-    font-size: 1.12rem;
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-connect {
+    color: #fff1bf;
+    font-size: clamp(20px, 3vw, 43px);
+    letter-spacing: .11em;
+    text-shadow: 0 1px #38231a;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048):hover:not(:disabled) {
-    border-color: var(--gtn-entry-accent);
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-connect {
+        background-image: linear-gradient(173deg, #fff2c8 30%, #d5ac71 74%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        text-shadow: none;
+        filter: drop-shadow(0 1px 1px #39271e);
+    }
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form #btn-connect:hover:not(:disabled) {
-    background-color: #4d4d3d;
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048):is(:hover, :focus-visible):not(:disabled) {
+    outline: 2px solid #fff1b2;
+    outline-offset: -2px;
+    background-color: #fff4ce2e;
+    text-decoration: underline;
+    text-underline-offset: .18em;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form .form-row > .btn::before {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > .btn:active {
+    translate: 0 1px;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form .form-row > .btn::before,
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form .form-row > .btn::after {
     content: none;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048)::after {
-    content: '';
-    position: static;
-    width: 6px;
-    height: 6px;
-    margin-inline-start: 12px;
-    flex: none;
-    border: solid currentColor;
-    border-width: 1.5px 1.5px 0 0;
-    border-radius: 0;
-    opacity: .76;
-    background: none;
-    box-shadow: none;
-    transform: rotate(45deg);
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form .home-extra-entry {
     background: transparent;
     border: 0;
     box-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form .login-utility-row {
+    grid-column: 1 / -1;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(.home-extra-entry, .login-utility-row) :is(button, a) {
@@ -271,7 +364,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
     border-radius: 0;
     background: transparent;
     box-shadow: none;
-    color: var(--gtn-entry-muted);
+    color: #fff0cc;
     -webkit-text-stroke: 0;
     text-shadow: none;
     font-size: .84rem;
@@ -280,13 +373,8 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(.home-extra-entry, .login-utility-row) :is(button, a):hover {
-    color: var(--gtn-entry-accent);
+    color: #ffca7a;
     text-decoration: underline;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :focus-visible {
-    outline: 2px solid var(--gtn-entry-accent);
-    outline-offset: 2px;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-floating-cards {
@@ -295,72 +383,115 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ho
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget:not(.hidden) {
     position: static;
-    margin: 1rem 0;
-    width: min(100%, 300px);
+    margin: .6rem 0;
+    width: min(100%, 260px);
     transform: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-error {
-    color: #8b352b;
+    color: #ffd0a8;
     -webkit-text-fill-color: currentColor;
     text-shadow: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer {
-    margin: 10px 0 0;
+    margin: 4px 0 0;
     padding: 0;
     text-align: start;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer :is(.home-copyright, .home-icp) {
-    color: var(--gtn-entry-muted) !important;
+    color: #ddc699 !important;
     -webkit-text-fill-color: currentColor !important;
     text-shadow: none !important;
     font-size: .75rem;
 }
 
-@media (max-width: 760px) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(min-content, 1fr);
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden)::after {
-        grid-area: 1 / 1;
-        height: clamp(164px, 31vh, 328px);
-        border-inline-start: 0;
-        border-bottom: 5px solid var(--gtn-entry-wood);
-        background-image: url('/static/assets/entry/garden-small.webp');
-        background-position: 65% 53%;
-        box-shadow: inset 0 -2px #9b866f;
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container,
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login .login-container {
-        grid-area: 2 / 1;
-        padding: 20px 23px max(22px, env(safe-area-inset-bottom));
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-main {
-        font-size: clamp(34px, 8vw, 55px);
+@media (min-width: 721px), (orientation: landscape) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-minigame-2048 {
+        font-size: clamp(11px, 1vw, 17px);
     }
 }
 
-@media (min-width: 761px) and (max-height: 510px) {
+@media (max-width: 720px) and (orientation: portrait) {
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
-        padding-top: 87px;
+        width: 100%;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
+        --flower-width: 19.5%;
+        --flower-x: 30.4%;
+        --flower-y: 42.1%;
+        --flower-ground: 49.4%;
+        aspect-ratio: 3 / 4;
+        background-image: url('/static/assets/entry/garden-portrait.webp');
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-multiplayer {
+        --label-width: 81%;
+        --label-height: 12.5%;
+        --label-x: 50.4%;
+        --label-y: 79.1%;
+        --label-angle: .6deg;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #story-mode-entry-row {
+        --label-width: 20%;
+        --label-height: 15%;
+        --label-x: 81.1%;
+        --label-y: 27.1%;
+        --label-angle: -1.5deg;
+        --label-shear: -8deg;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #solo-training-entry-row {
+        --label-width: 26%;
+        --label-height: 7%;
+        --label-x: 25.5%;
+        --label-y: 60.4%;
+        --label-angle: -.9deg;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #minigame-2048-entry-row {
+        --label-width: 29.9%;
+        --label-height: 7%;
+        --label-x: 72.9%;
+        --label-y: 63%;
+        --label-angle: 6deg;
+        --label-shear: -8deg;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
+        min-height: 48px;
+        font-size: clamp(14px, 3.5vw, 22px);
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-connect {
+        font-size: clamp(20px, 5vw, 38px);
     }
 }
+
+@media (forced-colors: active) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
+        background: ButtonFace;
+        border: 1px solid ButtonText;
+        color: ButtonText;
+        -webkit-text-fill-color: ButtonText;
+        text-shadow: none;
+        filter: none;
+    }
+}
+
 /* Experimental lobby. Keep the original player, match and chat surfaces mounted. */
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby {
-    --lobby-desk: #353e3f;
+    --lobby-desk: #3c3d32;
     --lobby-paper: var(--gtn-entry-paper);
     --lobby-slip: var(--gtn-entry-slip);
     --lobby-ink: var(--gtn-entry-ink);
     --lobby-muted: #5d5c50;
     --lobby-rule: #a99a7e;
     --lobby-rim: #4c5350;
-    --lobby-berry: #753f4d;
+    --lobby-berry: #863c45;
     --lobby-amber: #a96b35;
     --lobby-space: clamp(12px, 2vw, 24px);
     --text-primary: var(--lobby-ink);
@@ -375,7 +506,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby {
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dark"] #view-lobby {
-    --lobby-desk: #2d3435;
+    --lobby-desk: #2c2f25;
     --lobby-rim: #434a47;
 }
 
