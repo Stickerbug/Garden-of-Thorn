@@ -107,6 +107,54 @@ def recorded_play_targets(engine: GameEngine, context: Any) -> list[int]:
     return targets
 
 
+def _append_secondary_target_ids(
+    targets: list[int], seats: int, raw_targets: Any,
+    conversion_errors: type[Exception] | tuple[type[Exception], ...] = (TypeError, ValueError),
+) -> None:
+    for raw_target in raw_targets:
+        try:
+            target_id = int(raw_target)
+        except conversion_errors:
+            continue
+        if 0 <= target_id < seats and target_id not in targets:
+            targets.append(target_id)
+
+
+def _prepared_bounce_targets(choice: dict) -> list | tuple:
+    for key in ('_bounce_targets', '_arctic_ricochet_targets', '_desert_marble_targets'):
+        candidate = choice.get(key)
+        if isinstance(candidate, list) and candidate:
+            return candidate
+    return ()
+
+
+def bounce_target_ids(engine: GameEngine, card: CardInstance | None, choice: dict | None) -> list[int]:
+    """Read the prepared targets across all supported choice formats."""
+    targets: list[int] = []
+    if engine._bounce_params_for_card(card) and isinstance(choice, dict):
+        _append_secondary_target_ids(targets, len(engine.players), _prepared_bounce_targets(choice))
+    return targets
+
+
+def secondary_attack_target_ids(engine: GameEngine, card: CardInstance | None, choice: dict | None) -> list[int]:
+    """Resolve response seats in Marble, Ricochet and common bounce order."""
+    params = engine._bounce_params_for_card(card)
+    if not params:
+        return []
+    targets: list[int] = []
+    seats = len(engine.players)
+    if str(params.get('secondary_target_key') or '') == '_desert_marble_targets' and isinstance(choice, dict):
+        _append_secondary_target_ids(targets, seats, choice.get('_desert_marble_targets', ()), Exception)
+    spec = engine._bounce_selector_spec(params)
+    # The historical Ricochet reader evaluates this expression even without a saved choice.
+    repeats = 1 if spec['count_from'] == 'positive_hits' else engine._eval_int(0, spec['count'], card, 0)
+    if isinstance(choice, dict):
+        if repeats > 0:
+            _append_secondary_target_ids(targets, seats, choice.get('_arctic_ricochet_targets', ()))
+        _append_secondary_target_ids(targets, seats, _prepared_bounce_targets(choice))
+    return targets
+
+
 def _resolution_targets_for_actor(engine: GameEngine, player_id: int) -> dict | None:
     snapshot = getattr(engine, '_card_resolution_target_snapshot', None)
     if (

@@ -106,9 +106,10 @@ from gtn.rules.runtime_inputs import (
 )
 from gtn.rules.direct_damage import apply_health_loss, deal_direct_damage
 from gtn.rules.effect_targets import (
-    CHOSEN_EVENT_TARGET, event_target_references, is_duel_reference_target, recorded_play_targets,
+    CHOSEN_EVENT_TARGET, bounce_target_ids, event_target_references, is_duel_reference_target,
+    recorded_play_targets,
     resolve_bound_target, resolve_duel_relative_targets, resolve_duel_target, resolve_group_targets,
-    resolve_mode_targets, wide_strike_target_ids,
+    resolve_mode_targets, secondary_attack_target_ids, wide_strike_target_ids,
 )
 from gtn.rules.card_transform import (
     choose_weighted_card_id, dna_replacement_candidates, transform_equipment, transform_zone_card,
@@ -10090,15 +10091,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # declare a secondary target key); kept because callers patch it by name.
     _prepare_desert_marble_targets = _prepare_declared_secondary_targets
 
-    def _arctic_ricochet_repeat_count(self, player_id: int, card: Optional[CardInstance]) -> int:
-        params = self._bounce_params_for_card(card)
-        if not params:
-            return 0
-        spec = self._bounce_selector_spec(params)
-        if spec['count_from'] == 'positive_hits':
-            return 1
-        return max(0, self._eval_int(player_id, spec['count'], card, 0))
-
     def _prepare_arctic_ricochet_targets(
             self,
             player_id: int,
@@ -10238,20 +10230,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         choice = self._prepare_desert_marble_targets(player_id, card, choice)
         return self._prepare_arctic_ricochet_targets(player_id, card, choice)
 
-    def _desert_marble_target_ids(self, card: Optional[CardInstance],
-                                  choice: Optional[dict]) -> List[int]:
-        if self._declared_secondary_target_key(card) != '_desert_marble_targets' or not isinstance(choice, dict):
-            return []
-        result = []
-        for raw_target_id in choice.get('_desert_marble_targets', []):
-            try:
-                target_id = int(raw_target_id)
-            except Exception:
-                continue
-            if 0 <= target_id < len(self.players) and target_id not in result:
-                result.append(target_id)
-        return result
-
     def _declared_secondary_target_key(self, card: Optional[CardInstance]) -> str:
         """The choice key this card's declared bounce op stores its secondary
         target list under (data: ``secondary_target_key``).
@@ -10265,59 +10243,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             return ''
         return str(params.get('secondary_target_key') or '')
 
-    def _arctic_ricochet_target_ids(self, card: Optional[CardInstance],
-                                    choice: Optional[dict]) -> List[int]:
-        if self._arctic_ricochet_repeat_count(0, card) <= 0 or not isinstance(choice, dict):
-            return []
-        result = []
-        for raw_target_id in choice.get('_arctic_ricochet_targets', []):
-            try:
-                target_id = int(raw_target_id)
-            except (TypeError, ValueError):
-                continue
-            if 0 <= target_id < len(self.players) and target_id not in result:
-                result.append(target_id)
-        return result
-
-    def _secondary_attack_target_ids(self, card: Optional[CardInstance],
-                                     choice: Optional[dict]) -> List[int]:
-        result: List[int] = []
-        for target_id in [
-            *self._desert_marble_target_ids(card, choice),
-            *self._arctic_ricochet_target_ids(card, choice),
-            *self._bounce_target_ids(card, choice),
-        ]:
-            if target_id not in result:
-                result.append(target_id)
-        return result
-
-    def _bounce_target_ids(self, card: Optional[CardInstance],
-                           choice: Optional[dict]) -> List[int]:
-        """Prepared bounce targets of this play's ``bounce`` selector.
-
-        The keys are read in the historical order, so a picker (or an older
-        client) that filled the declared secondary key still works.
-        """
-        if not self._bounce_params_for_card(card) or not isinstance(choice, dict):
-            return []
-        raw_targets = None
-        for key in ('_bounce_targets', '_arctic_ricochet_targets', '_desert_marble_targets'):
-            candidate = choice.get(key)
-            if isinstance(candidate, list) and candidate:
-                raw_targets = candidate
-                break
-        if raw_targets is None:
-            return []
-        result: List[int] = []
-        for raw_target_id in raw_targets:
-            try:
-                target_id = int(raw_target_id)
-            except (TypeError, ValueError):
-                continue
-            if 0 <= target_id < len(self.players) and target_id not in result:
-                result.append(target_id)
-        return result
-
+    _secondary_attack_target_ids = secondary_attack_target_ids
+    _bounce_target_ids = bounce_target_ids
     _wide_strike_target_ids = wide_strike_target_ids
 
     _event_relation_matches = card_events.event_relation_matches

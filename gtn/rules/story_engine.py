@@ -3890,12 +3890,12 @@ def _resolve_card_attack(state, targets, effect, values, context, seed, events, 
         )
 
 
-def _maple_targets(state, combat, count, seed):
+def _random_living_targets(state, combat, count, seed, namespace):
     for _ in range(count):
         living = _living_enemies(combat)
         if not living:
             return
-        yield _rng(state, seed, 'maple_random_target').choice(living)
+        yield _rng(state, seed, namespace).choice(living)
 
 
 def _resolve_effect(state, card, values, effect, targets, payload, seed, events, context):
@@ -3916,19 +3916,18 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         pile_key = str(effect.get('pile') or 'draw_pile')
         card_type_filter = str(effect.get('card_type') or '')
         bonus = max(1, int(amount or 2))
-        candidates = [
-            item for item in combat.get(pile_key, [])
-            if (
-                (not card_type_filter or _card_values(item).get('type') == card_type_filter)
-                and int(_card_values(item).get('orbit') or 0) > 0
-            )
-        ] or [
-            item for item in combat.get(pile_key, [])
-            if not card_type_filter or _card_values(item).get('type') == card_type_filter
-        ]
+        eligible = []
+        orbit_cards = []
+        for item in combat.get(pile_key, []):
+            item_values = _card_values(item, read_only=True)
+            if card_type_filter and item_values.get('type') != card_type_filter:
+                continue
+            eligible.append(item)
+            if int(item_values.get('orbit') or 0) > 0:
+                orbit_cards.append(item)
+        candidates = orbit_cards or eligible
         if candidates:
             chosen = _rng(state, seed, 'orbit_upgrade_pile').choice(candidates)
-            values = _card_values(chosen)
             # GB-408：抽牌堆里的牌不一定带 modifiers——旧写法先在右侧取
             # chosen['modifiers'] 再 setdefault，KeyError 直接炸掉整个
             # resolve_card_choice，选择窗关了又无法推进，玩家被卡死。
@@ -3963,11 +3962,8 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         return
     if effect_type == 'random_damage':
         # 表15 轨道使：对随机敌人造成 XD（hits 为随机次数，逐次独立随机目标）。
-        for _ in range(max(1, int(effect.get('hits') or 1))):
-            living = _living_enemies(combat)
-            if not living:
-                break
-            enemy = _rng(state, seed, 'orbit_random_damage').choice(living)
+        count = max(1, int(effect.get('hits') or 1))
+        for enemy in _random_living_targets(state, combat, count, seed, 'orbit_random_damage'):
             _enemy_physical_damage(
                 state,
                 enemy,
@@ -4031,11 +4027,8 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         return
     if effect_type == 'random_status':
         status_key = str(effect.get('status') or 'poison')
-        for _ in range(max(0, int(effect.get('hits') or 1))):
-            living = _living_enemies(combat)
-            if not living:
-                break
-            enemy = _rng(state, seed, f'orbit_random_status:{status_key}').choice(living)
+        count = max(0, int(effect.get('hits') or 1))
+        for enemy in _random_living_targets(state, combat, count, seed, f'orbit_random_status:{status_key}'):
             _apply_status(state, enemy, status_key, max(0, int(amount or 0)), events)
         return
     if effect_type == 'orbit_durability_all':
@@ -4070,10 +4063,13 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         allowed_types = tuple(effect.get('card_types') or ())
         # 反馈：放上轨道的是弃牌堆里这些牌的「复制」，弃牌堆本身不该被摘走
         # ——此前会把牌从弃牌堆移除，玩家看到的是牌凭空消失、战后也找不回来。
-        for item in list(combat.get('discard_pile') or []):
-            item_values = _card_values(item)
+        for item in combat.get('discard_pile') or []:
+            item_values = _card_values(item, read_only=True)
             if allowed_types and item_values.get('type') not in allowed_types:
                 continue
+            # Petals persist independently of the copied card or its template.
+            item_values['name'] = copy.deepcopy(item_values.get('name'))
+            item_values['tags'] = copy.deepcopy(item_values.get('tags'))
             _orbit_new_petal(
                 state, combat, item.get('def_id'), item_values,
                 durability, events,
@@ -4470,7 +4466,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             / max(1, int(effect.get('divisor') or 1))
         )
         _resolve_card_attack(
-            state, _maple_targets(state, combat, hits, seed), effect, values,
+            state, _random_living_targets(state, combat, hits, seed, 'maple_random_target'), effect, values,
             context, seed, events, segment=(int(amount), 1),
         )
     elif effect_type == 'choose_random_generated':
@@ -4638,15 +4634,8 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
                 )
     elif effect_type == 'random_electric_damage':
         hit_count = max(1, int(effect.get('hits') or 1))
-        living = _living_enemies(combat)
-        for _ in range(hit_count):
-            if not living:
-                break
-            target = _rng(
-                state,
-                seed,
-                f'random_electric_damage:{card.get("def_id") or "card"}',
-            ).choice(living)
+        namespace = f'random_electric_damage:{card.get("def_id") or "card"}'
+        for target in _random_living_targets(state, combat, hit_count, seed, namespace):
             _enemy_electric_damage(
                 state,
                 target,
@@ -4656,7 +4645,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
                 events,
                 _localized(values.get('name')),
             )
-            living = _living_enemies(combat)
     elif effect_type == 'delayed_all_enemy_damage':
         combat.setdefault('delayed_all_enemy_damages', []).append({
             'amount': max(0, int(amount)),

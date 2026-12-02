@@ -101,6 +101,74 @@ def _card_draft_stats_mode_from_summary(summary, fallback_mode=''):
     return card_draft_stats_mode_key(f"{base}:{'+'.join(active) if active else 'original'}")
 
 
+def _live_stat_upserts(
+    table: str, dimensions: tuple[str, ...], counters: tuple[str, ...],
+) -> tuple[str, str]:
+    updates = ', '.join(f'{name} = {name} + excluded.{name}' for name in counters)
+
+    def statement(target: str, keys: tuple[str, ...]) -> str:
+        fields = (*keys, *counters, 'updated_at')
+        return (
+            f"INSERT INTO {target} ({', '.join(fields)}) "
+            f"VALUES ({', '.join('?' for _ in fields)}) "
+            f"ON CONFLICT({', '.join(keys)}) DO UPDATE SET "
+            f"{updates}, updated_at = excluded.updated_at"
+        )
+
+    return statement(table, dimensions), statement(f'{table}_weekly', ('week_start', *dimensions))
+
+
+_PICK_STAT_COUNTERS = ('shown_count', 'picked_count')
+_WIN_STAT_COUNTERS = ('picked_games', 'win_games', 'draw_games')
+_CARD_DRAFT_PICK_UPSERTS = _live_stat_upserts(
+    'card_draft_stats', ('mode', 'rank_tier', 'card_id'), _PICK_STAT_COUNTERS,
+)
+_OPENING_EVENT_PICK_UPSERTS = _live_stat_upserts(
+    'opening_event_pick_stats', ('mode', 'event_id'), _PICK_STAT_COUNTERS,
+)
+_CARD_DRAFT_WIN_UPSERTS = _live_stat_upserts(
+    'card_draft_win_stats', ('mode', 'rank_tier', 'card_id'), _WIN_STAT_COUNTERS,
+)
+_OPENING_EVENT_WIN_UPSERTS = _live_stat_upserts(
+    'opening_event_win_stats', ('mode', 'event_id'), _WIN_STAT_COUNTERS,
+)
+
+
+def _normalized_pick_counts(counts_by_id: dict[Any, Any]) -> list[tuple[str, int, int]]:
+    rows = []
+    for raw_id, counts in counts_by_id.items():
+        stat_id = str(raw_id or '').strip()
+        if not stat_id:
+            continue
+        if isinstance(counts, dict):
+            shown_inc = counts.get('shown', 0)
+            picked_inc = counts.get('picked', 0)
+        else:
+            try:
+                shown_inc, picked_inc = counts
+            except Exception:
+                continue
+        try:
+            shown_inc = int(shown_inc or 0)
+            picked_inc = int(picked_inc or 0)
+        except (TypeError, ValueError):
+            continue
+        if shown_inc <= 0 and picked_inc <= 0:
+            continue
+        rows.append((stat_id, shown_inc, picked_inc))
+    return rows
+
+
+def _winner_index_set(winner_indices: Any) -> set[int]:
+    winner_set = set()
+    for raw_idx in winner_indices or []:
+        try:
+            winner_set.add(int(raw_idx))
+        except (TypeError, ValueError):
+            continue
+    return winner_set
+
+
 def record_card_draft_pick(mode, option_ids, picked_id, rank_tier=0, *, get_db_connection: Callable[..., Any], current_week_start: Callable[..., Any], utc_now: Callable[..., Any]):
     mode_key = card_draft_stats_mode_key(mode)
     if not mode_key:
@@ -124,25 +192,11 @@ def record_card_draft_pick(mode, option_ids, picked_id, rank_tier=0, *, get_db_c
         for card_id, shown_inc in counts.items():
             picked_inc = 1 if card_id == picked else 0
             conn.execute(
-                '''
-                INSERT INTO card_draft_stats (mode, rank_tier, card_id, shown_count, picked_count, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(mode, rank_tier, card_id) DO UPDATE SET
-                    shown_count = shown_count + excluded.shown_count,
-                    picked_count = picked_count + excluded.picked_count,
-                    updated_at = excluded.updated_at
-                ''',
+                _CARD_DRAFT_PICK_UPSERTS[0],
                 (mode_key, rank_value, card_id, int(shown_inc), int(picked_inc), now),
             )
             conn.execute(
-                '''
-                INSERT INTO card_draft_stats_weekly (week_start, mode, rank_tier, card_id, shown_count, picked_count, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(week_start, mode, rank_tier, card_id) DO UPDATE SET
-                    shown_count = shown_count + excluded.shown_count,
-                    picked_count = picked_count + excluded.picked_count,
-                    updated_at = excluded.updated_at
-                ''',
+                _CARD_DRAFT_PICK_UPSERTS[1],
                 (week_start, mode_key, rank_value, card_id, int(shown_inc), int(picked_inc), now),
             )
         conn.commit()
@@ -157,52 +211,18 @@ def record_card_draft_counts(mode, card_counts, rank_tier=0, *, get_db_connectio
         rank_value = max(0, int(rank_tier or 0))
     except (TypeError, ValueError):
         rank_value = 0
-    rows = []
-    for raw_id, counts in card_counts.items():
-        card_id = str(raw_id or '').strip()
-        if not card_id:
-            continue
-        if isinstance(counts, dict):
-            shown_inc = counts.get('shown', 0)
-            picked_inc = counts.get('picked', 0)
-        else:
-            try:
-                shown_inc, picked_inc = counts
-            except Exception:
-                continue
-        try:
-            shown_inc = int(shown_inc or 0)
-            picked_inc = int(picked_inc or 0)
-        except (TypeError, ValueError):
-            continue
-        if shown_inc <= 0 and picked_inc <= 0:
-            continue
-        rows.append((card_id, shown_inc, picked_inc))
+    rows = _normalized_pick_counts(card_counts)
     if not rows:
         return False
     now = utc_now()
     week_start = current_week_start()
     with get_db_connection() as conn:
         conn.executemany(
-            '''
-            INSERT INTO card_draft_stats (mode, rank_tier, card_id, shown_count, picked_count, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(mode, rank_tier, card_id) DO UPDATE SET
-                shown_count = shown_count + excluded.shown_count,
-                picked_count = picked_count + excluded.picked_count,
-                updated_at = excluded.updated_at
-            ''',
+            _CARD_DRAFT_PICK_UPSERTS[0],
             [(mode_key, rank_value, card_id, shown_inc, picked_inc, now) for card_id, shown_inc, picked_inc in rows],
         )
         conn.executemany(
-            '''
-            INSERT INTO card_draft_stats_weekly (week_start, mode, rank_tier, card_id, shown_count, picked_count, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(week_start, mode, rank_tier, card_id) DO UPDATE SET
-                shown_count = shown_count + excluded.shown_count,
-                picked_count = picked_count + excluded.picked_count,
-                updated_at = excluded.updated_at
-            ''',
+            _CARD_DRAFT_PICK_UPSERTS[1],
             [(week_start, mode_key, rank_value, card_id, shown_inc, picked_inc, now) for card_id, shown_inc, picked_inc in rows],
         )
         conn.commit()
@@ -213,52 +233,18 @@ def record_opening_event_pick_counts(mode, event_counts, *, get_db_connection: C
     mode_key = card_draft_stats_mode_key(mode)
     if not mode_key or not isinstance(event_counts, dict):
         return False
-    rows = []
-    for raw_id, counts in event_counts.items():
-        event_id = str(raw_id or '').strip()
-        if not event_id:
-            continue
-        if isinstance(counts, dict):
-            shown_inc = counts.get('shown', 0)
-            picked_inc = counts.get('picked', 0)
-        else:
-            try:
-                shown_inc, picked_inc = counts
-            except Exception:
-                continue
-        try:
-            shown_inc = int(shown_inc or 0)
-            picked_inc = int(picked_inc or 0)
-        except (TypeError, ValueError):
-            continue
-        if shown_inc <= 0 and picked_inc <= 0:
-            continue
-        rows.append((event_id, shown_inc, picked_inc))
+    rows = _normalized_pick_counts(event_counts)
     if not rows:
         return False
     now = utc_now()
     week_start = current_week_start()
     with get_db_connection() as conn:
         conn.executemany(
-            '''
-            INSERT INTO opening_event_pick_stats (mode, event_id, shown_count, picked_count, updated_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(mode, event_id) DO UPDATE SET
-                shown_count = shown_count + excluded.shown_count,
-                picked_count = picked_count + excluded.picked_count,
-                updated_at = excluded.updated_at
-            ''',
+            _OPENING_EVENT_PICK_UPSERTS[0],
             [(mode_key, event_id, shown_inc, picked_inc, now) for event_id, shown_inc, picked_inc in rows],
         )
         conn.executemany(
-            '''
-            INSERT INTO opening_event_pick_stats_weekly (week_start, mode, event_id, shown_count, picked_count, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(week_start, mode, event_id) DO UPDATE SET
-                shown_count = shown_count + excluded.shown_count,
-                picked_count = picked_count + excluded.picked_count,
-                updated_at = excluded.updated_at
-            ''',
+            _OPENING_EVENT_PICK_UPSERTS[1],
             [(week_start, mode_key, event_id, shown_inc, picked_inc, now) for event_id, shown_inc, picked_inc in rows],
         )
         conn.commit()
@@ -269,12 +255,7 @@ def record_opening_event_win_result(mode, player_event_ids, winner_indices=None,
     mode_key = card_draft_stats_mode_key(mode)
     if not mode_key or not isinstance(player_event_ids, (list, tuple)):
         return False
-    winner_set = set()
-    for raw_idx in winner_indices or []:
-        try:
-            winner_set.add(int(raw_idx))
-        except (TypeError, ValueError):
-            continue
+    winner_set = _winner_index_set(winner_indices)
     is_draw = str(result or '').lower() == 'draw'
     rows = {}
     for pidx, raw_event_id in enumerate(player_event_ids):
@@ -294,30 +275,14 @@ def record_opening_event_win_result(mode, player_event_ids, winner_indices=None,
     week_start = current_week_start()
     with get_db_connection() as conn:
         conn.executemany(
-            '''
-            INSERT INTO opening_event_win_stats (mode, event_id, picked_games, win_games, draw_games, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(mode, event_id) DO UPDATE SET
-                picked_games = picked_games + excluded.picked_games,
-                win_games = win_games + excluded.win_games,
-                draw_games = draw_games + excluded.draw_games,
-                updated_at = excluded.updated_at
-            ''',
+            _OPENING_EVENT_WIN_UPSERTS[0],
             [
                 (mode_key, event_id, picked_inc, win_inc, draw_inc, now)
                 for event_id, (picked_inc, win_inc, draw_inc) in rows.items()
             ],
         )
         conn.executemany(
-            '''
-            INSERT INTO opening_event_win_stats_weekly (week_start, mode, event_id, picked_games, win_games, draw_games, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(week_start, mode, event_id) DO UPDATE SET
-                picked_games = picked_games + excluded.picked_games,
-                win_games = win_games + excluded.win_games,
-                draw_games = draw_games + excluded.draw_games,
-                updated_at = excluded.updated_at
-            ''',
+            _OPENING_EVENT_WIN_UPSERTS[1],
             [
                 (week_start, mode_key, event_id, picked_inc, win_inc, draw_inc, now)
                 for event_id, (picked_inc, win_inc, draw_inc) in rows.items()
@@ -333,12 +298,7 @@ def record_card_draft_win_result(mode, player_card_ids, winner_indices=None, res
         return False
     if not isinstance(player_card_ids, (list, tuple)):
         return False
-    winner_set = set()
-    for raw_idx in winner_indices or []:
-        try:
-            winner_set.add(int(raw_idx))
-        except (TypeError, ValueError):
-            continue
+    winner_set = _winner_index_set(winner_indices)
     is_draw = str(result or '').lower() == 'draw'
     rank_tiers = player_rank_tiers if isinstance(player_rank_tiers, (list, tuple)) else []
     rows = {}
@@ -367,30 +327,14 @@ def record_card_draft_win_result(mode, player_card_ids, winner_indices=None, res
     week_start = current_week_start()
     with get_db_connection() as conn:
         conn.executemany(
-            '''
-            INSERT INTO card_draft_win_stats (mode, rank_tier, card_id, picked_games, win_games, draw_games, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(mode, rank_tier, card_id) DO UPDATE SET
-                picked_games = picked_games + excluded.picked_games,
-                win_games = win_games + excluded.win_games,
-                draw_games = draw_games + excluded.draw_games,
-                updated_at = excluded.updated_at
-            ''',
+            _CARD_DRAFT_WIN_UPSERTS[0],
             [
                 (mode_key, rank_value, card_id, picked_inc, win_inc, draw_inc, now)
                 for (rank_value, card_id), (picked_inc, win_inc, draw_inc) in rows.items()
             ],
         )
         conn.executemany(
-            '''
-            INSERT INTO card_draft_win_stats_weekly (week_start, mode, rank_tier, card_id, picked_games, win_games, draw_games, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(week_start, mode, rank_tier, card_id) DO UPDATE SET
-                picked_games = picked_games + excluded.picked_games,
-                win_games = win_games + excluded.win_games,
-                draw_games = draw_games + excluded.draw_games,
-                updated_at = excluded.updated_at
-            ''',
+            _CARD_DRAFT_WIN_UPSERTS[1],
             [
                 (week_start, mode_key, rank_value, card_id, picked_inc, win_inc, draw_inc, now)
                 for (rank_value, card_id), (picked_inc, win_inc, draw_inc) in rows.items()
