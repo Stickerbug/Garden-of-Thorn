@@ -27,6 +27,13 @@ _JsonLoader = Callable[[Any, Any], Any]
 _HostFn = Callable[..., Any]
 
 
+_UPSERT_DAILY_GR_SNAPSHOT = '''
+    INSERT OR REPLACE INTO gr_daily_snapshots
+        (snapshot_date, user_id, season_id, season_gr, total_gr, season_ranked_games, total_ranked_games, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+'''
+
+
 # admin_set_user_gr 的默认参数在模块导入时求值，门面总是显式传入宿主当前值。
 GR_INITIAL = 1000
 
@@ -610,11 +617,7 @@ def rebuild_gr_from_matches(dry_run=True, *, GR_INITIAL: int, _simulate_gr_from_
         today = datetime.now(timezone.utc).date().isoformat()
         for uid, values in result['ratings'].items():
             conn.execute(
-                '''
-                INSERT OR REPLACE INTO gr_daily_snapshots
-                    (snapshot_date, user_id, season_id, season_gr, total_gr, season_ranked_games, total_ranked_games, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ''',
+                _UPSERT_DAILY_GR_SNAPSHOT,
                 (
                     today,
                     uid,
@@ -839,12 +842,7 @@ def restore_legacy_gr_archives(dry_run=True, *, _legacy_gr_archive_restore_plan_
             created_at = utc_now()
             for uid, values in ratings.items():
                 conn.execute(
-                    '''
-                    INSERT OR REPLACE INTO gr_daily_snapshots
-                        (snapshot_date, user_id, season_id, season_gr, total_gr,
-                         season_ranked_games, total_ranked_games, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ''',
+                    _UPSERT_DAILY_GR_SNAPSHOT,
                     (
                         snapshot_date,
                         uid,
@@ -1719,6 +1717,38 @@ def add_user_play_seconds(users, seconds, *, _resolve_user_ids_for_stats: _HostF
         conn.commit()
 
 
+def _read_daily_gr_snapshots(conn: Connection, uid: int, limit: int) -> list[Row]:
+    return conn.execute(
+        '''
+        SELECT snapshot_date, season_id, season_gr, total_gr, season_ranked_games, total_ranked_games, created_at
+        FROM gr_daily_snapshots
+        WHERE user_id = ?
+        ORDER BY snapshot_date DESC
+        LIMIT ?
+        ''',
+        (uid, limit),
+    ).fetchall()
+
+
+def _write_daily_gr_snapshot(
+    conn: Connection, row: Row, snapshot_date: str, uid: int, *,
+    GR_INITIAL: int, current_gr_season: _HostFn, utc_now: _HostFn,
+) -> None:
+    conn.execute(
+        _UPSERT_DAILY_GR_SNAPSHOT,
+        (
+            snapshot_date,
+            uid,
+            row['gr_season_id'] if 'gr_season_id' in row.keys() else current_gr_season()['id'],
+            float(row['season_gr'] or GR_INITIAL) if 'season_gr' in row.keys() else GR_INITIAL,
+            float(row['total_gr'] or GR_INITIAL) if 'total_gr' in row.keys() else GR_INITIAL,
+            int(row['season_ranked_games'] or 0) if 'season_ranked_games' in row.keys() else 0,
+            int(row['total_ranked_games'] or 0) if 'total_ranked_games' in row.keys() else 0,
+            utc_now(),
+        ),
+    )
+
+
 def list_user_gr_snapshots(user_id, limit=60, *, GR_INITIAL: int, current_gr_season: _HostFn, ensure_current_gr_season_for_conn: _HostFn, get_db_connection: _Connect, utc_now: _HostFn):
     try:
         uid = int(user_id)
@@ -1727,47 +1757,15 @@ def list_user_gr_snapshots(user_id, limit=60, *, GR_INITIAL: int, current_gr_sea
     safe_limit = max(1, min(int(limit or 60), 180))
     with get_db_connection() as conn:
         ensure_current_gr_season_for_conn(conn, [uid])
-        rows = conn.execute(
-            '''
-            SELECT snapshot_date, season_id, season_gr, total_gr, season_ranked_games, total_ranked_games, created_at
-            FROM gr_daily_snapshots
-            WHERE user_id = ?
-            ORDER BY snapshot_date DESC
-            LIMIT ?
-            ''',
-            (uid, safe_limit),
-        ).fetchall()
+        rows = _read_daily_gr_snapshots(conn, uid, safe_limit)
         if not rows:
             user = conn.execute('SELECT * FROM users WHERE id = ?', (uid,)).fetchone()
             if user is not None:
-                today = datetime.now(timezone.utc).date().isoformat()
-                conn.execute(
-                    '''
-                    INSERT OR REPLACE INTO gr_daily_snapshots
-                        (snapshot_date, user_id, season_id, season_gr, total_gr, season_ranked_games, total_ranked_games, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ''',
-                    (
-                        today,
-                        uid,
-                        user['gr_season_id'] if 'gr_season_id' in user.keys() else current_gr_season()['id'],
-                        float(user['season_gr'] or GR_INITIAL) if 'season_gr' in user.keys() else GR_INITIAL,
-                        float(user['total_gr'] or GR_INITIAL) if 'total_gr' in user.keys() else GR_INITIAL,
-                        int(user['season_ranked_games'] or 0) if 'season_ranked_games' in user.keys() else 0,
-                        int(user['total_ranked_games'] or 0) if 'total_ranked_games' in user.keys() else 0,
-                        utc_now(),
-                    ),
+                _write_daily_gr_snapshot(
+                    conn, user, datetime.now(timezone.utc).date().isoformat(), uid,
+                    GR_INITIAL=GR_INITIAL, current_gr_season=current_gr_season, utc_now=utc_now,
                 )
-                rows = conn.execute(
-                    '''
-                    SELECT snapshot_date, season_id, season_gr, total_gr, season_ranked_games, total_ranked_games, created_at
-                    FROM gr_daily_snapshots
-                    WHERE user_id = ?
-                    ORDER BY snapshot_date DESC
-                    LIMIT ?
-                    ''',
-                    (uid, safe_limit),
-                ).fetchall()
+                rows = _read_daily_gr_snapshots(conn, uid, safe_limit)
         conn.commit()
     return [
         {
@@ -1787,22 +1785,9 @@ def _insert_today_gr_snapshot(conn, row, *, GR_INITIAL: int, current_gr_season: 
     if row is None:
         return
     season = current_gr_season()
-    conn.execute(
-        '''
-        INSERT OR REPLACE INTO gr_daily_snapshots
-            (snapshot_date, user_id, season_id, season_gr, total_gr, season_ranked_games, total_ranked_games, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ''',
-        (
-            datetime.now(timezone.utc).date().isoformat(),
-            int(row['id']),
-            row['gr_season_id'] if 'gr_season_id' in row.keys() else season['id'],
-            float(row['season_gr'] or GR_INITIAL) if 'season_gr' in row.keys() else GR_INITIAL,
-            float(row['total_gr'] or GR_INITIAL) if 'total_gr' in row.keys() else GR_INITIAL,
-            int(row['season_ranked_games'] or 0) if 'season_ranked_games' in row.keys() else 0,
-            int(row['total_ranked_games'] or 0) if 'total_ranked_games' in row.keys() else 0,
-            utc_now(),
-        ),
+    _write_daily_gr_snapshot(
+        conn, row, datetime.now(timezone.utc).date().isoformat(), int(row['id']),
+        GR_INITIAL=GR_INITIAL, current_gr_season=lambda: season, utc_now=utc_now,
     )
 
 
