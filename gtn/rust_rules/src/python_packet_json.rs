@@ -1,4 +1,4 @@
-//! Encode exact built-in state trees using Socket.IO's compact ASCII JSON.
+//! Encode exact built-in state trees for Socket.IO and Story persistence.
 //!
 //! The host handles binary packets, custom types and unusual payloads.
 use pyo3::{ffi, prelude::*};
@@ -16,22 +16,39 @@ type KeyCache = [(*mut ffi::PyObject, u32, u32); KEY_CACHE_SLOTS];
 
 #[pyfunction]
 pub(crate) fn encode_state_update<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
+    encode::<true>(data, b"2") // Socket.IO EVENT in the root namespace, without an ACK id.
+}
+
+#[pyfunction]
+pub(crate) fn encode_story_storage_json<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
+    encode::<false>(data, b"")
+}
+
+fn encode<'py, const ASCII: bool>(
+    data: &Bound<'py, PyAny>,
+    prefix: &[u8],
+) -> Option<Bound<'py, PyAny>> {
     if cfg!(Py_GIL_DISABLED) {
         return None;
     }
     let mut bytes = Vec::with_capacity(4096);
-    bytes.push(b'2'); // Socket.IO EVENT in the root namespace, without an ACK id.
+    bytes.extend_from_slice(prefix);
     // The GIL and root keep all borrowed children alive. Exact built-in values
     // use CPython conversions that don't invoke Python callbacks.
     let mut key_cache = [(null_mut(), 0, 0); KEY_CACHE_SLOTS];
-    unsafe { value(data.as_ptr(), &mut bytes, MAX_DEPTH, &mut key_cache)? };
+    unsafe { value::<ASCII>(data.as_ptr(), &mut bytes, MAX_DEPTH, &mut key_cache)? };
+    let length = bytes.len().try_into().ok()?;
     let encoded = unsafe {
-        ffi::PyUnicode_DecodeASCII(bytes.as_ptr().cast(), bytes.len().try_into().ok()?, null())
+        if ASCII {
+            ffi::PyUnicode_DecodeASCII(bytes.as_ptr().cast(), length, null())
+        } else {
+            ffi::PyUnicode_DecodeUTF8(bytes.as_ptr().cast(), length, null())
+        }
     };
     unsafe { Bound::from_owned_ptr_or_err(data.py(), encoded) }.ok()
 }
 
-unsafe fn value(
+unsafe fn value<const ASCII: bool>(
     obj: *mut ffi::PyObject,
     bytes: &mut Vec<u8>,
     depth: usize,
@@ -42,19 +59,33 @@ unsafe fn value(
         return None;
     }
     let kind = unsafe { ffi::Py_TYPE(obj) };
+    // Story rules also hold in-memory tuples, serialized as JSON arrays.
+    let tuple = !ASCII && kind == addr_of_mut!(ffi::PyTuple_Type);
     if kind == addr_of_mut!(ffi::PyUnicode_Type) {
-        unsafe { quote(obj, bytes) }
+        unsafe { quote::<ASCII>(obj, bytes) }
     } else if kind == addr_of_mut!(ffi::PyLong_Type) {
         unsafe { integer(obj, bytes) }
-    } else if kind == addr_of_mut!(ffi::PyList_Type) {
+    } else if kind == addr_of_mut!(ffi::PyList_Type) || tuple {
         bytes.push(b'[');
-        let length = unsafe { ffi::PyList_Size(obj) };
+        let length = unsafe {
+            if tuple {
+                ffi::PyTuple_Size(obj)
+            } else {
+                ffi::PyList_Size(obj)
+            }
+        };
         for index in 0..length {
             if index != 0 {
                 bytes.push(b',');
             }
-            let child = unsafe { ffi::PyList_GetItem(obj, index) };
-            unsafe { value(child, bytes, remaining, key_cache) }?;
+            let child = unsafe {
+                if tuple {
+                    ffi::PyTuple_GetItem(obj, index)
+                } else {
+                    ffi::PyList_GetItem(obj, index)
+                }
+            };
+            unsafe { value::<ASCII>(child, bytes, remaining, key_cache) }?;
         }
         bytes.push(b']');
         Some(())
@@ -71,20 +102,20 @@ unsafe fn value(
             first = false;
             let kind = unsafe { ffi::Py_TYPE(key) };
             if kind == addr_of_mut!(ffi::PyUnicode_Type) {
-                unsafe { quote_key(key, bytes, key_cache) }?;
+                unsafe { quote_key::<ASCII>(key, bytes, key_cache) }?;
             } else if kind == addr_of_mut!(ffi::PyLong_Type)
                 || kind == addr_of_mut!(ffi::PyFloat_Type)
                 || kind == addr_of_mut!(ffi::PyBool_Type)
                 || key == unsafe { ffi::Py_None() }
             {
                 bytes.push(b'"');
-                unsafe { value(key, bytes, remaining, key_cache) }?;
+                unsafe { value::<ASCII>(key, bytes, remaining, key_cache) }?;
                 bytes.push(b'"');
             } else {
                 return None;
             }
             bytes.push(b':');
-            unsafe { value(child, bytes, remaining, key_cache) }?;
+            unsafe { value::<ASCII>(child, bytes, remaining, key_cache) }?;
         }
         bytes.push(b'}');
         Some(())
@@ -152,7 +183,7 @@ unsafe fn float(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
     Some(())
 }
 
-unsafe fn quote_key(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, cache: &mut KeyCache) -> Option<()> {
+unsafe fn quote_key<const ASCII: bool>(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, cache: &mut KeyCache) -> Option<()> {
     // Card rows reuse the same Python string keys. Cache offsets rather than
     // pointers into bytes, since the output can reallocate during this packet.
     let address = obj as usize;
@@ -166,7 +197,7 @@ unsafe fn quote_key(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, cache: &mut Ke
         bytes.extend_from_within(start as usize..end as usize);
     } else {
         let start = bytes.len();
-        unsafe { quote(obj, bytes) }?;
+        unsafe { quote::<ASCII>(obj, bytes) }?;
         let end = bytes.len();
         if end - start <= MAX_CACHED_KEY_BYTES {
             // The packet's size bound keeps both offsets within u32.
@@ -176,7 +207,7 @@ unsafe fn quote_key(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, cache: &mut Ke
     Some(())
 }
 
-unsafe fn quote(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
+unsafe fn quote<const ASCII: bool>(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
     let available = OUTPUT_LIMIT.saturating_sub(bytes.len());
     if unsafe { ffi::PyUnicode_GetLength(obj) } as usize >= available {
         return None;
@@ -193,7 +224,9 @@ unsafe fn quote(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
     }
     let text = unsafe { std::slice::from_raw_parts(text.cast::<u8>(), length as usize) };
     bytes.push(b'"');
-    if text.iter().all(|&byte| (32..127).contains(&byte) && byte != b'"' && byte != b'\\') {
+    if text.iter().all(|&byte| {
+        byte >= 32 && (!ASCII || byte < 127) && byte != b'"' && byte != b'\\'
+    }) {
         bytes.extend_from_slice(text);
     } else {
         // PyUnicode_AsUTF8AndSize returns a validated UTF-8 view.
@@ -211,6 +244,9 @@ unsafe fn quote(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
                 '\u{0008}' => bytes.extend_from_slice(b"\\b"),
                 '\u{000c}' => bytes.extend_from_slice(b"\\f"),
                 ' '..='~' => bytes.push(character as u8),
+                character if !ASCII && character >= ' ' => {
+                    bytes.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
+                }
                 _ => {
                     let mut units = [0; 2];
                     for &mut unit in character.encode_utf16(&mut units) {

@@ -1,8 +1,12 @@
 import copy
+import json
+
+import pytest
 
 import db
 from gtn.rules.story_engine import apply_story_action
 from gtn.rules.story_mode import STORY_CONTENT_VERSION, build_initial_story_state
+from gtn.storage.story_runs import _native_story_storage_json
 
 
 def _map_state(seed):
@@ -22,6 +26,23 @@ def _map_state(seed):
     )
     assert state['phase'] == 'map'
     return state
+
+
+def test_native_story_storage_keeps_python_compact_utf8_and_fallbacks():
+    encode = _native_story_storage_json
+    if encode is None:
+        pytest.skip('native story storage codec unavailable')
+    shared = ['玫瑰 🌹\u2028\x7f\x00\t\n"\\', -0.0, 1e-45, float('nan'), float('inf')]
+    value = {'坐标': {0: '旧席位', '0': '新席位'}, 'effects': (shared, shared)}
+    assert encode(value) == json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+    class CustomList(list):
+        pass
+
+    circuit = []
+    circuit.append(circuit)
+    for unsupported in ('\ud800', 2**64, circuit, CustomList([1])):
+        assert encode({'value': unsupported}) is None
 
 
 def test_manual_story_saves_roll_three_slots_and_restore_rng(tmp_path, monkeypatch):
@@ -58,6 +79,11 @@ def test_manual_story_saves_roll_three_slots_and_restore_rng(tmp_path, monkeypat
         user['id'], run['id'], 1, 'save-test-2', 'test', {}, second,
     )
     assert outcome == 'committed'
+    with db.get_db_connection() as conn:
+        stored_json = conn.execute(
+            'SELECT state_json FROM story_runs WHERE id = ?', (run['id'],),
+        ).fetchone()['state_json']
+    assert stored_json == json.dumps(second, ensure_ascii=False, separators=(',', ':'))
     saves, outcome = db.create_story_manual_save(
         user['id'], run['id'], run['state_version'],
     )

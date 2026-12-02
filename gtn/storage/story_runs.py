@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -27,6 +28,14 @@ _ManualSaveLoadOutcome = Literal[
     'not_found', 'version', 'invalid_state', 'content_version', 'phase',
     'save_not_found', 'invalid_save', 'loaded',
 ]
+
+_STANDARD_JSON_DUMPS = json.dumps
+_STANDARD_JSON_ENCODER = json.JSONEncoder
+_native_story_storage_json = None
+if os.getenv('GTN_RUST_RULES') == '1':
+    import _gtn_rules
+
+    _native_story_storage_json = getattr(_gtn_rules, 'encode_story_storage_json', None)
 
 
 class _CompletionRecorder(Protocol):
@@ -426,9 +435,18 @@ def commit_story_run_action(
     payload_json = json.dumps(
         action_payload or {}, ensure_ascii=False, separators=(',', ':'),
     )
-    state_json = json.dumps(
-        next_state or {}, ensure_ascii=False, separators=(',', ':'),
+    state = next_state or {}
+    state_json = (
+        _native_story_storage_json(state)
+        if (
+            _native_story_storage_json is not None
+            and json.dumps is _STANDARD_JSON_DUMPS
+            and json.JSONEncoder is _STANDARD_JSON_ENCODER
+        )
+        else None
     )
+    if state_json is None:
+        state_json = json.dumps(state, ensure_ascii=False, separators=(',', ':'))
 
     with open_connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
