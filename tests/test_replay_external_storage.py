@@ -1,9 +1,12 @@
 import gc
+import hashlib
 import json
 import os
+import sqlite3
 import struct
 import tempfile
 import unittest
+import zlib
 from collections import OrderedDict
 from unittest.mock import patch
 
@@ -298,6 +301,57 @@ class ReplayExternalStorageTests(unittest.TestCase):
         self.assertEqual(sum(sql.startswith('SELECT') for sql in statements), 2)
         self.assertFalse(any(sql.startswith('BEGIN') for sql in statements))
         self.assertEqual(timeline['replay']['duration_ms'], 45000)
+
+    def test_cached_inline_timeline_omits_blob_only_for_the_current_generation(self):
+        def payload(generation):
+            replay = self._summary()['replay']
+            replay['meta'] = {'generation': generation}
+            return zlib.compress(json.dumps(replay).encode())
+
+        original = payload(1)
+        replacement = payload(9)
+        with db.get_db_connection() as writer:
+            replay_id = writer.execute(
+                '''INSERT INTO match_replays (match_id, created_at, replay_version,
+                    replay_sha256, replay_size, replay_blob) VALUES (?, ?, ?, ?, ?, ?)''',
+                (42, db.utc_now(), 2, hashlib.sha256(original).hexdigest(), len(original), original),
+            ).lastrowid
+
+        selected_blobs = []
+        evict = False
+
+        def row_factory(cursor, values):
+            row = sqlite3.Row(cursor, values)
+            if 'replay_blob' in row.keys():
+                selected_blobs.append(row['replay_blob'])
+                if evict:
+                    replay_core._TIMELINE_CACHE.clear()
+            return row
+
+        def connect():
+            conn = db.get_db_connection()
+            conn.row_factory = row_factory
+            return conn
+
+        with patch.object(replay_core, 'get_db_connection', side_effect=connect):
+            partial = replay_core.replay_timeline(replay_id, offset=0, limit=2)
+            whole = replay_core.replay_timeline(replay_id)
+            self.assertEqual(partial['timeline'], whole['timeline'][:2])
+            self.assertEqual(whole['replay']['meta']['generation'], 1)
+
+            with replay_core.open_replay_timeline(replay_id, f'R-{replay_id}') as read:
+                with db.get_db_connection() as writer:
+                    writer.execute(
+                        'UPDATE match_replays SET replay_sha256 = ?, replay_size = ?, replay_blob = ? WHERE id = ?',
+                        (hashlib.sha256(replacement).hexdigest(), len(replacement), replacement, replay_id),
+                    )
+                fresh = read(offset=0, limit=1)
+            self.assertEqual(fresh['replay']['meta']['generation'], 9)
+
+            evict = True
+            self.assertEqual(replay_core.replay_timeline(replay_id, offset=0, limit=1), fresh)
+
+        self.assertEqual(selected_blobs, [original, None, replacement, None])
 
     def test_cleanup_removes_external_blob_file(self):
         replay_id = replay_core.save_replay_snapshot(

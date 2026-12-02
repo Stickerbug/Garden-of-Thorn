@@ -20,6 +20,7 @@ gtn/application/battle_pass.py
 gtn/application/chat_history_runtime.py
 gtn/application/chat_input_runtime.py
 gtn/application/chat_recall_runtime.py
+gtn/application/chat_replay_refs.py
 gtn/application/community_ops.py
 gtn/application/currency_risk.py
 gtn/application/draft_projection.py

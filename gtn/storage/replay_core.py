@@ -1380,6 +1380,17 @@ def _replay_row_visible_to_user(row: sqlite3.Row, user_id: int, username: str) -
     return any(str(name or '').strip().casefold() == expected_name for name in _replay_row_to_item(row).get('players', []))
 
 
+def recent_replay_prefixes(
+    conn: sqlite3.Connection, replay_ids: list[int], cutoff: str,
+) -> dict[int, str | None]:
+    """Read chat reference metadata without opening or decoding replay payloads."""
+    placeholders = ','.join('?' for _ in replay_ids)
+    return dict(conn.execute(
+        f'SELECT id, replay_prefix FROM match_replays WHERE id IN ({placeholders}) AND created_at > ?',
+        (*replay_ids, cutoff),
+    ))
+
+
 def replay_ids_visible_to_user(
     replay_ids: list[int], user_id: int | str, username: str = '',
 ) -> set[int]:
@@ -1521,49 +1532,53 @@ def _timeline_cache_store(replay_id, replay_sha, replay, **extra):
     return cached
 
 
-def _timeline_cache_get(row):
+def _timeline_cache_get(row, candidate, *, indexed):
     replay_id = int(row['id'])
     replay_sha = str(row['replay_sha256'] or '')
     cached = _TIMELINE_CACHE.get(replay_id)
-    if cached and cached.get('sha') == replay_sha:
-        _TIMELINE_CACHE.move_to_end(replay_id)
-        if 'timeline' not in cached:
-            cached['timeline'] = _build_timeline_from_replay(cached['replay'])
-        return cached['replay'], cached['timeline']
-    replay = _decode_replay_blob(load_replay_blob(row))
-    timeline = _build_timeline_from_replay(replay)
-    _timeline_cache_store(replay_id, replay_sha, replay, timeline=timeline)
-    return replay, timeline
-
-
-def _timeline_index_cache_get(row):
-    replay_id = int(row['id'])
-    replay_sha = str(row['replay_sha256'] or '')
-    cached = _TIMELINE_CACHE.get(replay_id)
-    if cached and cached.get('sha') == replay_sha:
-        _TIMELINE_CACHE.move_to_end(replay_id)
-        return cached
-    replay = _decode_replay_blob(load_replay_blob(row))
-    return _timeline_cache_store(
-        replay_id, replay_sha, replay,
-        timeline_index=_build_timeline_index(replay), timeline_cursor=PrefixCursor(),
-    )
+    if cached and cached['sha'] == replay_sha:
+        try:
+            _TIMELINE_CACHE.move_to_end(replay_id)
+        except KeyError:
+            pass  # Another request evicted the entry after we retained it.
+    elif candidate and candidate['sha'] == replay_sha:
+        # The SELECT may have omitted the blob using this retained entry.
+        cached = candidate
+    else:
+        replay = _decode_replay_blob(load_replay_blob(row))
+        if indexed:
+            return _timeline_cache_store(
+                replay_id, replay_sha, replay,
+                timeline_index=_build_timeline_index(replay), timeline_cursor=PrefixCursor(),
+            )
+        return _timeline_cache_store(replay_id, replay_sha, replay, timeline=_build_timeline_from_replay(replay))
+    if not indexed and 'timeline' not in cached:
+        cached['timeline'] = _build_timeline_from_replay(cached['replay'])
+    return cached
 
 
 def replay_timeline(replay_id, offset=None, limit=None, *, connection: sqlite3.Connection | None = None):
     replay_id = normalize_replay_id(replay_id)
+    candidate = _TIMELINE_CACHE.get(replay_id)
+    cached_sha = candidate['sha'] if candidate is not None else None
     with (get_db_connection() if connection is None else connection) as conn:
-        row = conn.execute('SELECT * FROM match_replays WHERE id = ?', (replay_id,)).fetchone()
+        row = conn.execute(
+            '''SELECT id, replay_sha256, replay_prefix, duration_ms, replay_blob_path, replay_size,
+                      CASE WHEN replay_sha256 = ? AND typeof(replay_sha256) = 'text'
+                           THEN NULL ELSE replay_blob END AS replay_blob
+               FROM match_replays WHERE id = ?''',
+            (cached_sha, replay_id),
+        ).fetchone()
     if row is None:
         return None
-    sliced = False
-    if offset is not None or limit is not None:
-        sliced = True
+    sliced = offset is not None or limit is not None
+    if sliced:
         safe_offset = max(0, int(offset or 0))
         safe_limit = max(1, min(int(limit or 50), 200))
-        cached = _timeline_index_cache_get(row)
-        replay = cached['replay']
-        timeline = cached.get('timeline')
+    cached = _timeline_cache_get(row, candidate, indexed=sliced)
+    replay = cached['replay']
+    timeline = cached.get('timeline')
+    if sliced:
         if timeline is not None:
             total_frames = len(timeline)
             response_timeline = timeline[safe_offset:safe_offset + safe_limit]
@@ -1574,7 +1589,6 @@ def replay_timeline(replay_id, offset=None, limit=None, *, connection: sqlite3.C
                 replay, timeline_index, safe_offset, safe_limit, cursor=cached['timeline_cursor'],
             )
     else:
-        replay, timeline = _timeline_cache_get(row)
         total_frames = len(timeline)
         safe_offset = 0
         safe_limit = total_frames

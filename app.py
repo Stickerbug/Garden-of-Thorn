@@ -117,6 +117,9 @@ from gtn.application.chat_history_runtime import (
 )
 from gtn.application.chat_input_runtime import ChatInputPorts, ChatInputRuntime
 from gtn.application.chat_recall_runtime import ChatRecallPorts, ChatRecallRuntime
+from gtn.application.chat_replay_refs import (
+    CHAT_REPLAY_REF_PATTERN, CHAT_REPLAY_REF_RECHECK_MAX, ChatReplayReferences,
+)
 from gtn.application.maintenance_notice import build_maintenance_notice_payload
 from gtn.application.replay_capture import (
     ReplayCapture, ReplayLimits, ReplayProjection, replay_json_safe as _replay_json_safe,
@@ -583,6 +586,7 @@ from gtn.storage.replay_core import (
     list_replays,
     normalize_replay_id,
     open_replay_timeline,
+    recent_replay_prefixes,
     release_replay_hold,
     replay_ids_visible_to_user,
     replay_visible_to_user,
@@ -13605,68 +13609,14 @@ def _chat_role_for_account(user_id=None, fallback=None):
     return 'player'
 
 
-# —— 聊天对局编号校验（2026-10-06 设计）——
-# 聊天里的 R-12345 / P-12345 只在「真实存在 + 前缀正确 + 30 天内」时识别为
-# 可点 chip；格式正确但暂不存在的（未来编号）存为 pending，客户端拉历史时
-# 批量复检，对局生成后自动升级。正则与客户端 shared-chat-actions 保持一致。
-CHAT_REPLAY_REF_PATTERN = re.compile(r'(?<![\w-])[RP]-\d{5}(?![\w-])')
-CHAT_REPLAY_REF_MAX_PER_MESSAGE = 8
-CHAT_REPLAY_REF_RECHECK_MAX = 25
-CHAT_REPLAY_RECENT_WINDOW_DAYS = 30
-
-
-def validate_chat_replay_refs(refs):
-    """批量校验对局编号，返回 {REF: bool}（键为大写规范形）。
-
-    判定 = match_replays 里存在该 id 且 replay_prefix 匹配且 created_at 在
-    30 天窗口内。DB 不可用/查询异常时按「未验证」处理（不识别）。
-    """
-    result = {}
-    ordered = []
-    for raw in refs:
-        ref = str(raw or '').strip().upper()
-        if not ref or ref in result or not CHAT_REPLAY_REF_PATTERN.fullmatch(ref):
-            continue
-        result[ref] = False
-        ordered.append(ref)
-    if not ordered or not DB_AVAILABLE:
-        return result
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=CHAT_REPLAY_RECENT_WINDOW_DAYS)) \
-        .strftime('%Y-%m-%dT%H:%M:%SZ')
-    try:
-        with get_db_connection() as conn:
-            for ref in ordered:
-                row = conn.execute(
-                    'SELECT 1 FROM match_replays'
-                    ' WHERE id = ? AND replay_prefix = ? AND created_at > ? LIMIT 1',
-                    (int(ref[2:]), ref[0], cutoff),
-                ).fetchone()
-                result[ref] = row is not None
-    except Exception as exc:
-        admin_event('error', f'chat replay ref validation failed: {exc}')
-    return result
-
-
-def attach_chat_replay_refs(chat_data, text):
-    """发送时扫描消息文本，把编号校验结果挂到聊天载荷上。
-
-    chat_data['replay_refs'] = {'v': [已验证], 'p': [待定]}，随载荷一起
-    持久化（normalized_message 存的就是这份 JSON）并在历史恢复时回带。
-    """
-    try:
-        refs = CHAT_REPLAY_REF_PATTERN.findall(str(text or ''))[:CHAT_REPLAY_REF_MAX_PER_MESSAGE]
-        if not refs:
-            return chat_data
-        validity = validate_chat_replay_refs(refs)
-        if not validity:
-            return chat_data
-        chat_data['replay_refs'] = {
-            'v': [ref for ref, ok in validity.items() if ok],
-            'p': [ref for ref, ok in validity.items() if not ok],
-        }
-    except Exception as exc:
-        admin_event('error', f'attach chat replay refs failed: {exc}')
-    return chat_data
+_chat_replay_refs = ChatReplayReferences(
+    db_available=lambda: DB_AVAILABLE,
+    connect=lambda: get_db_connection(),
+    load_recent_prefixes=recent_replay_prefixes,
+    log=lambda category, message: admin_event(category, message),
+)
+validate_chat_replay_refs = _chat_replay_refs.validate
+attach_chat_replay_refs = _chat_replay_refs.attach
 
 
 _chat_recall = ChatRecallRuntime(ChatRecallPorts(

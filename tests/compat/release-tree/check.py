@@ -110,7 +110,8 @@ RETIRED_SCRATCH_PROBES = frozenset('.codex-tmp/' + name for name in (
 ))
 RETIRED_DOCS = frozenset({
     'THIRD_PARTY_NOTICES.md',
-    'docs/COOP_ENGINE_REWRITE_PLAN.md', 'docs/aegis/plans/2026-11-19-tips-system.md',
+    'docs/COOP_ENGINE_REWRITE_PLAN.md', 'docs/aegis/plans/2026-11-13-story-local-engine.md',
+    'docs/aegis/plans/2026-11-19-tips-system.md',
     'docs/GTN接入哔哩哔哩Toy技术调研.md', 'docs/images/gtn-toy-architecture.png',
     'docs/交接-卡专用原子重构.md', 'docs/交接-总览.md', 'docs/伤害预测排查-2026-09-29.md',
     'docs/原子全量清单.md', 'docs/原子参数表.md', 'docs/原子收敛与扩展计划.md',
@@ -573,6 +574,7 @@ NEW_SOURCE = frozenset({
     *CONTENT_ADMIN_SOURCES, *DECKS_STORY_COOP_SOURCES, *BATCH34_SLICE_SOURCES, *BATCH35_RUNTIME_SOURCES,
     *BATCH36_RUNTIME_SOURCES, *BATCH37_RUNTIME_SOURCES, *BATCH38_RUNTIME_SOURCES, *STORY_JOURNAL_SOURCES,
     *BATCH40_RUNTIME_SOURCES, BATCH41_LOCALE_SOURCE, BATCH41_CHAT_SOURCE,
+    'gtn/application/chat_replay_refs.py',
     'gtn/rules/card_state_copy.py', 'tests/test_native_card_state_copy.py',
     'gtn/rules/draft_options.py',
     'gtn/application/draft_projection.py',
@@ -995,8 +997,27 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                 b'from functools import partial\n',
                 1,
             )
-            reader = b'def _timeline_index_cache_get('
+            reader = b'def _timeline_cache_get('
             core, separator, page_reader = migrated.read_bytes().partition(reader)
+            candidate_changes = (
+                (timeline_import, b'REPLAY_VERSION = 2\n',
+                 'b03b7dfb7d7c98b3934f4f6708afc62872e4720d6216fcd7b4c35fbde1e49cfa'),
+                (b'        if safe_user_id > 0:\n', b'    if mod_source:\n',
+                 'ac81d48ff7178ae5ec92af6d96f7479b11730a8b0fee88fb278fd348b02b6494'),
+            )
+            for start, end, digest in candidate_changes:
+                assert core.count(start) == expected.count(start) == 1
+                actual_start = core.index(start) + len(start)
+                actual = core[actual_start:core.index(end, actual_start)]
+                assert hashlib.sha256(actual).hexdigest() == digest, 'unreviewed personal replay candidates'
+                expected_start = expected.index(start) + len(start)
+                expected = expected[:expected_start] + actual + expected[expected.index(end, expected_start):]
+            lookup_start = core.index(b'def recent_replay_prefixes(')
+            lookup_end = core.index(b'def replay_ids_visible_to_user(', lookup_start)
+            assert hashlib.sha256(core[lookup_start:lookup_end]).hexdigest() == (
+                '4836320a7f2165744b64319810ed2ea1f594b89a86f4d688ccb3e4d193f68b42'
+            ), 'unreviewed chat replay lookup query'
+            core = core[:lookup_start] + core[lookup_end:]
             visibility_end = b'def replay_hold_info('
             old_visibility = expected[expected.index(b'def replay_visible_to_user('):expected.index(visibility_end)]
             visibility = core[core.index(b'def _replay_row_visible_to_user('):core.index(visibility_end)]
@@ -1007,7 +1028,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             core = core.replace(visibility, b'', 1)
             assert separator and core == expected.split(reader, 1)[0], 'unreviewed replay storage bytes'
             assert hashlib.sha256(page_reader).hexdigest() == (
-                '43139a6196be32523e80f431b7fdcef34f5bebd22a12c2871a652cd2305a6955'
+                '7fb9a43e364833e535a7b57992b2e3be30622b73ae972cac2f4afc3d644e0546'
             ), 'unreviewed replay page reader'
             timeline = tree / 'gtn/storage/replay_timeline.py'
             assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (
