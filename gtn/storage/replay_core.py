@@ -479,6 +479,8 @@ def save_replay_snapshot(match_id, summary, *, card_defs=None, game_version='', 
     }
     raw, compressed = _encode_replay_for_storage(replay)
     digest = _sha256_bytes(raw)
+    del raw
+    compressed_size = len(compressed)
     created_at = data.get('ended_at') or utc_now()
     external_path = ''
     database_blob = compressed
@@ -488,6 +490,7 @@ def save_replay_snapshot(match_id, summary, *, card_defs=None, game_version='', 
             database_blob = b''
         except OSError as exc:
             print(f'[replay_storage] external write failed; using SQLite: {exc}', flush=True)
+    del compressed
     try:
         with get_db_connection() as conn:
             card_hash = _store_card_snapshot(conn, card_defs, game_version=game_version, git_sha=git_sha)
@@ -513,7 +516,7 @@ def save_replay_snapshot(match_id, summary, *, card_defs=None, game_version='', 
                     duration_ms,
                     REPLAY_VERSION,
                     digest,
-                    len(compressed),
+                    compressed_size,
                     database_blob,
                     external_path or None,
                     data.get('mod_source') or 'official',

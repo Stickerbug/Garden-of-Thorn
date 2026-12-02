@@ -1122,7 +1122,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                 (b'def _store_community_mod_blobs(', b'def save_replay_snapshot(',
                  '8fac69e0b9f621d9077b16ee7ddab6d5189009076bb7d206cc3e8d60632ad73b'),
                 (b'def save_replay_snapshot(', b'def _db_file_size(path):',
-                 'cae9e34fd6b3e066999a13c4cbc91ce7ae30c34576bfd77be49c620596e7cc8d'),
+                 'fed1bab678793568d7e84a20e5509e69e591d19f4336031bcc3a93ac8b403340'),
                 (b'_CARD_PLAY_COUNTER_MISSING = object()\n', b'def _project_card_play_counter_frame(',
                  '82a25ffcef33a714e214e8f17507859f10d0675ba8b1d2528ad1859d19469da7'),
                 (b'def _row_get(row, key, default=None):\n', b'def get_replay(',
