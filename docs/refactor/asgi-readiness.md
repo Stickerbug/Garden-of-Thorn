@@ -1,6 +1,6 @@
 # S6｜ASGI 宿主替换就绪度（静态核查）
 
-**结论：不切换宿主。** 现有 Flask/Eventlet 仍负责真实会话、房间和写入。先量无 monkey patch 的 Flask/Socket.IO 线程版，再与原生 Starlette + python-socketio `AsyncServer` 对照。值得先做的真实小对照是现有 `latency_ping → latency_pong`，不是新增 hello/echo 事件，也不是把 Flask/Eventlet 经 WSGI→ASGI 包装后宣称迁移。这是对照设计，不是实施或授权部署。本次以 `refactor/next` 工作树（冻结基线 `0e233ac09f5f1802488981a897b0900b59b7fc7d`）做静态检查，只写本文；未 import/启动应用、运行探针、安装依赖、访问线上或读取真实数据，也未使用旧安全复现。范围依据：[工作区规范](<../../AGENTS.md>)、[执行台账](<plan.md#L7-L19>)、[S6 路线图](<../../../GTN-architecture-audit/06-路线图与性能验收.md#L16-L21>)。
+**结论：不切换宿主。** 现有 Flask/Eventlet 仍负责真实会话、房间和写入。先量无 monkey patch 的 Flask/Socket.IO 线程版，再与原生 Starlette + python-socketio `AsyncServer` 对照。值得先做的真实小对照是现有 `latency_ping → latency_pong`，不是新增 hello/echo 事件，也不是把 Flask/Eventlet 经 WSGI→ASGI 包装后宣称迁移。这是对照设计，不是实施或授权部署。本次以 `refactor/next` 工作树（冻结基线 `0e233ac09f5f1802488981a897b0900b59b7fc7d`）做静态检查，只写本文；未 import/启动应用、运行探针、安装依赖、访问线上或读取真实数据，也未使用旧安全复现。范围依据：[工作区规范](<../../AGENTS.md>)、[执行台账](<plan.md>)、[S6 路线图](<../../../GTN-architecture-audit/06-路线图与性能验收.md#L16-L21>)。
 
 ## 1. 真实入口与生命周期所有权
 
