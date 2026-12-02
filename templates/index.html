@@ -1448,36 +1448,69 @@ html:not(.fonts-loaded-main) .pass-hud {
 
 <script nonce="{{ csp_nonce }}">
 (() => {
+  // Localize the visible startup shell; game.js localizes the other views before opening them.
   const T = {
     en: {
-      bootSub: 'Loading...', bootStep: 'Preparing...', subtitle: 'Online multiplayer card battle', nickname: 'Nickname', nicknamePlaceholder: 'Enter nickname',
-      enterLobby: 'Multiplayer', storyMode: 'Story Mode', soloTraining: 'Solo Training', soloMods: 'Mod Settings', settings: 'Settings', loadLast: 'Load Last', saveDecks: 'Save Decks', startTraining: 'Start Training', back: 'Back', clearDeck: 'Clear Deck', shuffleDeck: 'Shuffle',
-      searchCards: 'Search cards', soloDeckA: 'Your Deck', soloDeckB: 'Opponent Deck',
-      lobby: 'Lobby', onlinePlayers: 'Online Players', onlineCount: 'Online: 0', ongoingGames: 'Ongoing Games', chat: 'Chat', messagePlaceholder: 'Type a message...', send: 'Send', backHome: 'Back to Home',
-      draft: 'Draft Phase', reroll: 'Reroll', selectEvent: 'Select Event', selectEventDesc: 'Select an opening event', opponent: 'Opponent', oppInfo: 'Hand:0 Deck:0 Discard:0', battleLog: 'Battle Log', you: 'You', youInfo: 'Hand:0 Deck:0 Discard:0 Exile:0', dragToPlay: 'Drag to Play',
-      endTurn: 'End Turn', viewDeck: 'View Draw Deck', viewDiscard: 'View Discard', viewExile: 'View Exile', setNextDraw: 'Set Next Draw', pauseEdit: 'Pause & Edit', surrender: 'Surrender', switchPerspective: 'Switch Perspective', leaveSpectate: 'Leave Spectate', rematch: 'Rematch', returnLobby: 'Return to Lobby',
-      modEditor: 'Mod Editor', modPlaceholder: 'Paste or edit mod JSON here...', loadMod: 'Load Mod', save: 'Save', validateJson: 'Validate JSON',
-      appearance: 'Appearance', theme: 'Theme', light: 'Light', dark: 'Dark', uiStyle: 'UI Style', minimal: 'Minimal', classic: 'Classic', homeUi: 'Home UI', homeUiSimple: 'Simple', homeUiTouhou: 'Touhou Style', language: 'Language', landscapeMode: 'Enable landscape mode', server: 'Server', address: 'Address', serverPlaceholder: 'Leave empty for default server', mods: 'Mods', audio: 'Audio', noMods: 'No mod files found', ok: 'OK', cancel: 'Cancel',
-      rotatePrompt: 'Please play in landscape mode', rotateSub: 'Rotate to Landscape', continueEnter: 'Continue'
+      bootSub: 'Loading...',
+      bootStep: 'Preparing...',
+      subtitle: 'Online multiplayer card battle',
+      nickname: 'Nickname',
+      nicknamePlaceholder: 'Enter nickname',
+      enterLobby: 'Multiplayer',
+      storyMode: 'Story Mode',
+      soloTraining: 'Solo Training',
+      settings: 'Settings',
+      dragToPlay: 'Drag to Play',
+      rotatePrompt: 'Please play in landscape mode',
+      rotateSub: 'Rotate to Landscape',
+      continueEnter: 'Continue',
     },
     zh: {
-      bootSub: '加载中...', bootStep: '准备加载...', subtitle: '在线联机卡牌对战', nickname: '昵称', nicknamePlaceholder: '输入昵称',
-      enterLobby: '多人游戏', storyMode: '故事模式', soloTraining: '单人训练场', soloMods: '模组设置', settings: '设置', loadLast: '载入上次', saveDecks: '保存牌组', startTraining: '开始训练', back: '返回', clearDeck: '清空牌组', shuffleDeck: '打乱顺序',
-      searchCards: '搜索卡牌', soloDeckA: '你的牌组', soloDeckB: '对方牌组',
-      lobby: '大厅', onlinePlayers: '在线玩家', onlineCount: '在线：0', ongoingGames: '进行中的对局', chat: '聊天', messagePlaceholder: '输入消息...', send: '发送', backHome: '返回主页',
-      draft: '选牌阶段', reroll: '刷新', selectEvent: '选择配装倾向', selectEventDesc: '选择一个配装倾向', opponent: '对手', oppInfo: '手牌:0 牌堆:0 弃牌:0', battleLog: '战斗日志', you: '你', youInfo: '手牌:0 牌堆:0 弃牌:0 放逐:0', dragToPlay: '拖动打出',
-      endTurn: '结束回合', viewDeck: '查看抽牌堆', viewDiscard: '查看弃牌堆', viewExile: '查看放逐区', setNextDraw: '设置下次抽牌', pauseEdit: '暂停并编辑', surrender: '投降', switchPerspective: '切换视角', leaveSpectate: '退出观战', rematch: '再来一局', returnLobby: '返回大厅',
-      modEditor: '模组编辑器', modPlaceholder: '在此粘贴或编辑模组 JSON...', loadMod: '加载模组', save: '保存', validateJson: '验证 JSON',
-      appearance: '外观', theme: '主题', light: '明亮', dark: '黑暗', uiStyle: '界面风格', minimal: '简约', classic: '经典', homeUi: '主页UI', homeUiSimple: '简约', homeUiTouhou: '東方Project风', language: '语言', landscapeMode: '开启横屏模式', server: '服务器', address: '地址', serverPlaceholder: '留空使用默认服务器', mods: '模组', audio: '音频', noMods: '未找到模组文件', ok: '确定', cancel: '取消',
-      rotatePrompt: '请横屏游玩', rotateSub: '请旋转至横屏', continueEnter: '继续进入'
-    }
+      bootSub: '加载中...',
+      bootStep: '准备加载...',
+      subtitle: '在线联机卡牌对战',
+      nickname: '昵称',
+      nicknamePlaceholder: '输入昵称',
+      enterLobby: '多人游戏',
+      storyMode: '故事模式',
+      soloTraining: '单人训练场',
+      settings: '设置',
+      dragToPlay: '拖动打出',
+      rotatePrompt: '请横屏游玩',
+      rotateSub: '请旋转至横屏',
+      continueEnter: '继续进入',
+    },
+    fr: {
+      bootSub: 'Loading...',
+      bootStep: 'Preparing...',
+      subtitle: 'Combat de cartes multijoueur en ligne',
+      nickname: 'Pseudo',
+      nicknamePlaceholder: 'Saisir un pseudo',
+      enterLobby: 'Multijoueur',
+      storyMode: 'Mode histoire',
+      soloTraining: 'Entraînement solo',
+      settings: 'Paramètres',
+      dragToPlay: 'Glisser pour jouer',
+      rotatePrompt: 'Veuillez jouer en mode paysage',
+      rotateSub: 'Passez en mode paysage',
+      continueEnter: 'Continuer',
+    },
+    ja: {
+      bootSub: 'Loading...',
+      bootStep: 'Preparing...',
+      subtitle: 'オンラインカード対戦',
+      nickname: 'ニックネーム',
+      nicknamePlaceholder: 'ニックネームを入力',
+      enterLobby: 'マルチプレイ',
+      storyMode: 'ストーリーモード',
+      soloTraining: 'ソロ練習場',
+      settings: '設定',
+      dragToPlay: 'ドラッグしてプレイ',
+      rotatePrompt: '横向きでプレイしてください',
+      rotateSub: '横向きにしてください',
+      continueEnter: '続ける',
+    },
   };
-  T.fr = { ...T.en, subtitle: 'Combat de cartes multijoueur en ligne', nickname: 'Pseudo', nicknamePlaceholder: 'Saisir un pseudo', enterLobby: 'Multijoueur', storyMode: 'Mode histoire', soloTraining: 'Entraînement solo', soloMods: 'Réglages des mods', settings: 'Paramètres', loadLast: 'Charger', saveDecks: 'Sauver decks', startTraining: 'Commencer', back: 'Retour', shuffleDeck: 'Mélanger', searchCards: 'Chercher cartes', soloDeckA: 'Votre deck', soloDeckB: 'Deck adverse', lobby: 'Salon', onlinePlayers: 'Joueurs en ligne', onlineCount: 'En ligne: 0', ongoingGames: 'Parties en cours', messagePlaceholder: 'Saisir un message...', send: 'Envoyer', backHome: "Retour à l'accueil", draft: 'Phase de draft', reroll: 'Relancer', selectEvent: 'Choisir événement', selectEventDesc: 'Choisir un événement de départ', opponent: 'Adversaire', oppInfo: 'Main:0 Deck:0', battleLog: 'Journal de combat', you: 'Vous', youInfo: 'Main:0 Deck:0 Défausse:0', dragToPlay: 'Glisser pour jouer', endTurn: 'Fin du tour', viewDeck: 'Voir la pioche', viewDiscard: 'Voir la défausse', viewExile: "Voir l’exil", setNextDraw: 'Fixer prochaine pioche', pauseEdit: 'Pause édition', surrender: 'Abandonner', switchPerspective: 'Changer de perspective', leaveSpectate: "Quitter l'observation", rematch: 'Rejouer', returnLobby: 'Retour au salon', modEditor: 'Éditeur de mod', modPlaceholder: 'Collez ou modifiez le JSON du mod ici...', loadMod: 'Charger le mod', save: 'Enregistrer', validateJson: 'Valider le JSON', appearance: 'Apparence', theme: 'Thème', light: 'Clair', dark: 'Sombre', language: 'Langue', landscapeMode: 'Activer le mode paysage', server: 'Serveur', address: 'Adresse', serverPlaceholder: 'Laisser vide pour le serveur par défaut', mods: 'Mods', noMods: 'Aucun fichier de mod', cancel: 'Annuler', rotatePrompt: 'Veuillez jouer en mode paysage', rotateSub: 'Passez en mode paysage', continueEnter: 'Continuer' };
-  T.ja = { ...T.en, subtitle: 'オンラインカード対戦', nickname: 'ニックネーム', nicknamePlaceholder: 'ニックネームを入力', enterLobby: 'マルチプレイ', storyMode: 'ストーリーモード', soloTraining: 'ソロ練習場', soloMods: 'Mod設定', settings: '設定', loadLast: '前回を読み込む', saveDecks: 'デッキ保存', startTraining: '開始', shuffleDeck: 'シャッフル', searchCards: 'カード検索', soloDeckA: '自分のデッキ', soloDeckB: '相手デッキ', lobby: 'ロビー', onlinePlayers: 'オンラインプレイヤー', onlineCount: 'オンライン: 0', ongoingGames: '進行中の対戦', messagePlaceholder: 'メッセージを入力...', send: '送信', backHome: 'ホームに戻る', draft: 'ドラフトフェイズ', reroll: 'リロール', selectEvent: 'イベント選択', selectEventDesc: 'オープニングイベントを選択', opponent: '相手', oppInfo: '手札:0 デッキ:0', battleLog: 'バトルログ', you: 'あなた', youInfo: '手札:0 デッキ:0 捨て札:0', dragToPlay: 'ドラッグしてプレイ', endTurn: 'ターン終了', viewDeck: '山札を見る', viewDiscard: '捨て札を見る', viewExile: '放逐を見る', setNextDraw: '次のドロー設定', pauseEdit: '中断して編集', surrender: '降参', switchPerspective: '視点切替', leaveSpectate: '観戦終了', rematch: '再戦', returnLobby: 'ロビーに戻る', modEditor: 'Modエディター', modPlaceholder: 'ここにMod JSONを貼り付けるか編集...', loadMod: 'Modを読み込む', validateJson: 'JSONを検証', appearance: '外観', theme: 'テーマ', light: 'ライト', dark: 'ダーク', language: '言語', landscapeMode: '横画面モードを有効化', server: 'サーバー', address: 'アドレス', serverPlaceholder: '空欄なら既定サーバーを使用', mods: 'Mod', noMods: 'Modファイルが見つかりません', cancel: 'キャンセル', rotatePrompt: '横向きでプレイしてください', rotateSub: '横向きにしてください', continueEnter: '続ける' };
-  T.en.lockAspectRatio = 'Lock aspect ratio (16:9)';
-  T.zh.lockAspectRatio = '锁定长宽比（16:9）';
-  T.fr.lockAspectRatio = 'Verrouiller le format (16:9)';
-  T.ja.lockAspectRatio = 'アスペクト比を固定（16:9）';
   const t = T[window.__bootLang] || T.zh;
   const setText = (sel, value) => {
     const el = document.querySelector(sel);
@@ -1492,12 +1525,21 @@ html:not(.fonts-loaded-main) .pass-hud {
     }
   };
   const setPlaceholder = (sel, value) => { const el = document.querySelector(sel); if (el) el.placeholder = value; };
-  setText('.boot-sub', t.bootSub); setText('#boot-step', t.bootStep); setText('#view-login .subtitle', t.subtitle); setText('label[for="input-nickname"]', t.nickname); setPlaceholder('#input-nickname', t.nicknamePlaceholder);
-  setText('#btn-connect', t.enterLobby); setText('#btn-story-mode', t.storyMode); setText('#btn-solo-training', t.soloTraining); setText('#btn-open-settings', t.settings); setText('#btn-card-gallery', window.__bootLang === 'zh' ? '图鉴' : 'Gallery'); setText('#btn-replays-top', window.__bootLang === 'zh' ? '回放' : 'Replays'); setText('#solo-title', t.soloTraining); setText('#btn-solo-load', t.loadLast); setText('#btn-solo-save', t.saveDecks); setText('#btn-solo-start', t.startTraining); setText('#btn-solo-back', t.back); setText('#btn-solo-shuffle-a', t.shuffleDeck); setText('#btn-solo-shuffle-b', t.shuffleDeck); setPlaceholder('#solo-card-search', t.searchCards); setText('#solo-deck-a-title', t.soloDeckA); setText('#solo-deck-b-title', t.soloDeckB);
-  setText('#view-lobby .lobby-header h2', t.lobby); setText('#view-lobby .lobby-left .lobby-section:first-child h3', t.onlinePlayers); setText('#lobby-online-count', t.onlineCount); setText('#view-lobby .lobby-left .lobby-section:last-child h3', t.ongoingGames); setText('#view-lobby .lobby-right .lobby-section h3', t.chat); setPlaceholder('#lobby-chat-input', t.messagePlaceholder); setText('#btn-lobby-chat-send', t.send); setText('#btn-lobby-back', t.backHome);
-  setText('#view-draft h2', t.draft); setText('#btn-draft-reroll', t.reroll); setText('#view-event-select h2', t.selectEvent); setText('#view-event-select .event-desc', t.selectEventDesc); setText('#opp-label', t.opponent); setText('#opp-info', t.oppInfo); document.querySelectorAll('[data-battle-panel-tab="log"] .battle-panel-tab-label').forEach(el => { el.textContent = t.battleLog; }); setText('#you-label', t.you); setText('#you-info', t.youInfo); setText('#play-zone .play-zone-hint', t.dragToPlay); setText('#btn-end-turn', t.endTurn); setText('#btn-view-deck', t.viewDeck); setText('#btn-view-discard', t.viewDiscard); setText('#btn-view-exile', t.viewExile); setText('#btn-solo-next-draw', t.setNextDraw); setText('#btn-solo-edit', t.pauseEdit); setText('#btn-prediction-target', t.predictionTarget || '修改预测目标'); setText('#btn-surrender', t.surrender); setText('#btn-switch-perspective', t.switchPerspective); setText('#btn-spectate-view-deck', t.viewDeck); setText('#btn-spectate-view-discard', t.viewDiscard); setText('#btn-spectate-view-exile', t.viewExile); setText('#btn-leave-spectate', t.leaveSpectate); setPlaceholder('#game-chat-input', t.messagePlaceholder); setText('#btn-game-chat-send', t.send);
-  setText('#btn-rematch', t.rematch); setText('#btn-return-lobby', t.returnLobby); setText('#btn-report-match', (window.__bootLang === 'zh' ? '举报本局' : 'Report Match')); setText('#view-mod-editor h2', t.modEditor); setPlaceholder('#mod-editor-area', t.modPlaceholder); setText('#btn-mod-load', t.loadMod); setText('#btn-mod-save', t.save); setText('#btn-mod-validate', t.validateJson); setText('#btn-mod-back', t.back);
-  setText('#settings-title', t.settings); setText('#settings-tab-appearance', t.appearance); setText('#settings-tab-server', t.server); setText('#settings-tab-mods', t.mods); setText('#settings-tab-audio', t.audio); setText('#settings-section-appearance', t.appearance); setText('#settings-label-theme', t.theme); setText('#settings-theme-select option[value=\"light\"]', t.light); setText('#settings-theme-select option[value=\"dark\"]', t.dark); setText('#settings-label-ui-style', t.uiStyle); setText('#settings-ui-style-select option[value=\"minimal\"]', t.minimal); setText('#settings-ui-style-select option[value=\"classic\"]', t.classic); setText('#settings-label-home-ui', t.homeUi); setText('#settings-home-ui-select option[value=\"simple\"]', t.homeUiSimple); setText('#settings-home-ui-select option[value=\"touhou\"]', t.homeUiTouhou); setText('#settings-label-lang', t.language); setText('#settings-label-landscape-mode', t.landscapeMode); setText('#settings-label-lock-aspect-ratio', t.lockAspectRatio); setText('#settings-section-server', t.server); setText('#settings-label-server', t.address); setPlaceholder('#settings-server-input', t.serverPlaceholder); setText('#settings-section-mods', t.mods); setText('#settings-section-audio', t.audio); setText('#settings-no-mods', t.noMods); setText('#btn-settings-close', t.ok); setText('#game-prompt-cancel', t.cancel); setText('.rotate-text', t.rotatePrompt); setText('.rotate-text-en', t.rotateSub); setText('#btn-dismiss-rotate', t.continueEnter);
+  setText('.boot-sub', t.bootSub);
+  setText('#boot-step', t.bootStep);
+  setText('#view-login .subtitle', t.subtitle);
+  setText('label[for="input-nickname"]', t.nickname);
+  setPlaceholder('#input-nickname', t.nicknamePlaceholder);
+  setText('#btn-connect', t.enterLobby);
+  setText('#btn-story-mode', t.storyMode);
+  setText('#btn-solo-training', t.soloTraining);
+  setText('#btn-open-settings', t.settings);
+  setText('#btn-card-gallery', window.__bootLang === 'zh' ? '图鉴' : 'Gallery');
+  setText('#btn-replays-top', window.__bootLang === 'zh' ? '回放' : 'Replays');
+  setText('#play-zone .play-zone-hint', t.dragToPlay);
+  setText('.rotate-text', t.rotatePrompt);
+  setText('.rotate-text-en', t.rotateSub);
+  setText('#btn-dismiss-rotate', t.continueEnter);
   const app = document.getElementById('app'); if (app) app.style.visibility = 'visible';
 })();
 </script>
