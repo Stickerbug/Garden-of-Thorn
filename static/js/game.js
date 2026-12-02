@@ -22796,6 +22796,28 @@ function renderReplaySetupOverlay(frame) {
     overlay.classList.remove('hidden');
 }
 
+function bindAccountReplaySeek(progress) {
+    if (!progress) return;
+    let latestSeek = 0;
+    progress.addEventListener('input', () => {
+        latestSeek += 1;
+        stopAccountReplayPlayback();
+        accountReplayFrameIndex = Number(progress.value) || 0;
+        renderAccountReplayFrame();
+    });
+    progress.addEventListener('change', async () => {
+        const index = accountReplayFrameIndex;
+        if (accountReplayTimeline[index]) return;
+        const token = accountReplayLoadToken;
+        const seek = ++latestSeek;
+        // Load only the committed position. Pointer movement still previews loaded frames.
+        const frame = await ensureAccountReplayFrame(index);
+        if (frame && token === accountReplayLoadToken && seek === latestSeek && index === accountReplayFrameIndex) {
+            renderAccountReplayFrame();
+        }
+    });
+}
+
 function ensureAccountReplayPlaybackBar() {
     let bar = $('account-replay-playback-bar');
     if (bar) return bar;
@@ -22866,14 +22888,7 @@ function ensureAccountReplayPlaybackBar() {
             renderAccountReplayFrame();
         }
     });
-    const liveProgress = bar.querySelector('#account-replay-live-progress');
-    if (liveProgress) {
-        liveProgress.addEventListener('input', (event) => {
-            stopAccountReplayPlayback();
-            accountReplayFrameIndex = Number(event.target.value) || 0;
-            renderAccountReplayFrame();
-        });
-    }
+    bindAccountReplaySeek(bar.querySelector('#account-replay-live-progress'));
     return bar;
 }
 
@@ -42594,13 +42609,7 @@ async function init() {
     if ($('btn-stats-popover-close')) $('btn-stats-popover-close').addEventListener('click', () => toggleStatsPopover(false));
     if ($('btn-leaderboard-popover-close')) $('btn-leaderboard-popover-close').addEventListener('click', () => toggleLeaderboardPopover(false));
     if ($('btn-account-replay-close')) $('btn-account-replay-close').addEventListener('click', closeAccountReplayModal);
-    if ($('account-replay-progress')) {
-        $('account-replay-progress').addEventListener('input', (event) => {
-            stopAccountReplayPlayback();
-            accountReplayFrameIndex = Number(event.target.value) || 0;
-            renderAccountReplayFrame();
-        });
-    }
+    bindAccountReplaySeek($('account-replay-progress'));
     document.querySelectorAll('[data-account-replay-control]').forEach((btn) => {
         btn.addEventListener('click', () => {
             const action = btn.dataset.accountReplayControl;
