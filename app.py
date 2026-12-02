@@ -7936,9 +7936,27 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
         _schedule_game_over_cleanup(room)
 
 
+def _room_can_coalesce_state(room):
+    seats = getattr(room, 'player_sids', ())
+    return (
+        getattr(room, 'mode', None) in ('1v1', '2v2')
+        and not getattr(room, 'ai_match', False)
+        and not getattr(room, 'spectators', None)
+        and bool(seats)
+        and all(players.get(sid, {}).get('_coalesce_room_state') is True for sid in seats)
+        and room.engine.phase == 'action'
+        and not room.engine.game_over
+        and not room.engine._has_pending_action(strict_ui=True)
+        and not getattr(room.engine, 'pending_ally_request', None)
+        and not getattr(room, 'pending_surrender_request', None)
+    )
+
+
 def _room_state_broadcast_worker(room):
     try:
         while True:
+            covered_dirty = False
+            sent = False
             if ROOM_STATE_BROADCAST_DELAY_SECONDS > 0:
                 try:
                     socketio.sleep(ROOM_STATE_BROADCAST_DELAY_SECONDS)
@@ -7967,10 +7985,15 @@ def _room_state_broadcast_worker(room):
                             room.state_broadcast_dirty = True
                         continue
                 try:
-                    _broadcast_game_state_now(
+                    if acquired_action_lock and room.state_broadcast_dirty and _room_can_coalesce_state(room):
+                        with room.state_broadcast_lock:
+                            # Requests already queued here are covered by this action-locked snapshot.
+                            covered_dirty = room.state_broadcast_dirty
+                            room.state_broadcast_dirty = False
+                    sent = _broadcast_game_state_now(
                         room,
                         action_lock_held=acquired_action_lock,
-                    )
+                    ) is not False
                 finally:
                     if acquired_action_lock:
                         action_lock.release()
@@ -7984,9 +8007,10 @@ def _room_state_broadcast_worker(room):
                     finally:
                         room._live_achievement_checking = False
             except Exception as exc:
+                sent = False
                 admin_event('error', f'room state broadcast failed room={getattr(room, "room_id", "?")}: {exc}', room_id=getattr(room, 'room_id', None))
             with room.state_broadcast_lock:
-                if room.state_broadcast_dirty:
+                if room.state_broadcast_dirty or (covered_dirty and (not sent or not _room_can_coalesce_state(room))):
                     room.state_broadcast_dirty = False
                     continue
                 room.state_broadcast_pending = False

@@ -435,6 +435,7 @@ def on_login(data):
         _PORTS.players()[sid] = {
             'nickname': name,
             'ip': client_ip,
+            '_coalesce_room_state': data.get('coalesce_room_state') is True,
             'room_id': None,
             'status': initial_status,
             'login_at': login_now,

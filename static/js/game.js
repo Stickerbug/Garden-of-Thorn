@@ -7680,6 +7680,14 @@ function updateStaticText() {
 
 function $(id) { return document.getElementById(id); }
 
+const renderedMarkup = new WeakMap();
+
+function setRenderedMarkup(container, markup) {
+    if (renderedMarkup.get(container) === markup) return;
+    container.innerHTML = markup;
+    renderedMarkup.set(container, markup);
+}
+
 function setIconButtonLabel(id, label) {
     const btn = $(id);
     if (!btn) return;
@@ -16930,6 +16938,7 @@ function emitSocketLogin() {
         skin: getCurrentSkinConfig(),
         ...activeMatchRouteLoginPayload(),
         ...getModLoginPayload(preferredMode),
+        coalesce_room_state: true,
     });
     return true;
 }
@@ -22735,21 +22744,13 @@ function ensureAccountReplayPlaybackBar() {
     return bar;
 }
 
-const replayControlMarkup = new WeakMap();
-
-function setReplayControlMarkup(container, markup) {
-    if (replayControlMarkup.get(container) === markup) return;
-    container.innerHTML = markup;
-    replayControlMarkup.set(container, markup);
-}
-
 function renderReplayViewModeButtons(container) {
     if (!container) return;
     const modes = [
         { id: 'spectate', label: UI.replay_view_spectate || '旁观', hint: UI.replay_view_spectate_hint || '' },
         { id: 'subjective', label: UI.replay_view_subjective || '主观', hint: UI.replay_view_subjective_hint || '' },
     ];
-    setReplayControlMarkup(container, modes.map(mode => `
+    setRenderedMarkup(container, modes.map(mode => `
         <button class="mini-btn account-replay-perspective-btn account-replay-viewmode-btn ${accountReplayViewMode === mode.id ? 'active' : ''}" type="button" data-account-replay-viewmode="${mode.id}" title="${escapeHtml(mode.hint)}">
             ${escapeHtml(mode.label)}
         </button>
@@ -22760,10 +22761,10 @@ function renderReplayPerspectiveButtons(container, snapshot) {
     if (!container) return;
     const players = collectReplayPlayers(snapshot, false);
     if (players.length <= 1) {
-        setReplayControlMarkup(container, '');
+        setRenderedMarkup(container, '');
         return;
     }
-    setReplayControlMarkup(container, players.map((player, i) => `
+    setRenderedMarkup(container, players.map((player, i) => `
         <button class="mini-btn account-replay-perspective-btn ${i === accountReplayPerspective ? 'active' : ''}" type="button" data-account-replay-perspective="${i}">
             ${escapeHtml(localizeCanonicalPlayerName(player.name || `P${i + 1}`))}
         </button>
@@ -23528,23 +23529,47 @@ async function authRequest(path, body, options = {}) {
     }
 }
 
+function renderAuthAccountState(previousId) {
+    if (currentAccount?.id !== previousId) {
+        stopSocialUnreadPolling();
+        dmSelectionRevision += 1;
+        stopSocialNetworkActivity();
+        socialData = { friends: [], incoming: [], outgoing: [], settings: null, unread_count: 0 };
+        dmData = { threads: [], unread_count: 0 };
+        activeSocialFriendId = null;
+        activeSocialRequestId = null;
+        activeDmThreadId = null;
+        activeDmTargetUserId = null;
+        activeDmTargetIdentifier = '';
+        activeDmMessages = [];
+        dmThreadsLastFetchAt = 0;
+        dmMessageLastFetchAt.clear();
+        dmFailureBackoff.messages.clear();
+        recordSocialBackoff('threads');
+        renderDmMessages();
+    }
+    renderAccountState();
+    if (currentAccount && (isFriendsPopoverOpen() || isSocialDetailOpen())) {
+        loadFriends(false);
+    }
+}
+
 async function refreshAuthMe() {
-    const previousId = currentAccount && currentAccount.id;
+    const previousId = currentAccount?.id;
     try {
         const data = await authRequest('/api/auth/me');
         currentAccount = data.authenticated ? data.user : null;
     } catch (_) {
         currentAccount = currentAccount || loadCachedAccount();
     }
-    if ((currentAccount && currentAccount.id) !== previousId) {
+    if (currentAccount?.id !== previousId) {
         thornDewCenter = null;
         titleShop = null;
         titleShopError = '';
         titleShopLoadedAt = 0;
     }
-    renderAccountState();
+    renderAuthAccountState(previousId);
     if (currentAccount) {
-        loadFriends(false);
         loadFeedbackSummary();
         startSocialUnreadPolling(true);
         syncClientSettingsOnAuth();
@@ -23562,12 +23587,12 @@ async function onAccountLogin() {
     if (confirmInput) confirmInput.value = '';
     try {
         const data = await authRequest('/api/auth/login', { username, password });
+        const previousId = currentAccount?.id;
         currentAccount = data.user || null;
         thornDewCenter = null;
         accountMode = 'login';
         clearAccountPasswordInputs();
-        renderAccountState();
-        loadFriends(false);
+        renderAuthAccountState(previousId);
         loadAccountReplays();
         startSocialUnreadPolling(true);
         syncClientSettingsOnAuth();
@@ -23588,12 +23613,12 @@ async function onAccountRegister() {
     }
     try {
         const data = await authRequest('/api/auth/register', { username, password, password_confirm: passwordConfirm });
+        const previousId = currentAccount?.id;
         currentAccount = data.user || null;
         thornDewCenter = null;
         accountMode = 'login';
         clearAccountPasswordInputs();
-        renderAccountState();
-        loadFriends(false);
+        renderAuthAccountState(previousId);
         loadAccountReplays();
         startSocialUnreadPolling(true);
         syncClientSettingsOnAuth();
@@ -24429,9 +24454,11 @@ async function loadFriends(markRead = false) {
         renderFriendsState();
         return;
     }
+    const accountId = currentAccount.id;
     try {
         const suffix = markRead ? '?mark_read=1' : '';
         const data = await authRequest(`/api/social/friends${suffix}`);
+        if (currentAccount?.id !== accountId) return;
         socialData = {
             friends: Array.isArray(data.friends) ? data.friends : [],
             incoming: Array.isArray(data.incoming) ? data.incoming : [],
@@ -24447,7 +24474,7 @@ async function loadFriends(markRead = false) {
         renderFriendsState();
         loadDmThreads(true);
     } catch (err) {
-        setFriendsError(err.message || UI.account_error);
+        if (currentAccount?.id === accountId) setFriendsError(err.message || UI.account_error);
     }
 }
 
@@ -24620,6 +24647,7 @@ async function loadDmThreads(renderOnly = true, options = {}) {
     }
     if (!socialBackoffReady('threads')) return;
     if (dmThreadsRequestPromise) return dmThreadsRequestPromise;
+    const accountId = currentAccount.id;
     if (dmThreadsAbortController) {
         try { dmThreadsAbortController.abort(); } catch (_) {}
     }
@@ -24632,6 +24660,7 @@ async function loadDmThreads(renderOnly = true, options = {}) {
     requestPromise = (async () => {
     try {
         const data = await authRequest(requestPath, undefined, { signal, timeoutMs: 7000 });
+        if (currentAccount?.id !== accountId) return;
         dmData = {
             threads: Array.isArray(data.threads) ? data.threads : [],
             unread_count: Number(data.unread_count || 0),
@@ -24644,6 +24673,7 @@ async function loadDmThreads(renderOnly = true, options = {}) {
         dmThreadsLastFetchAt = Date.now();
         recordSocialBackoff('threads', '', false);
     } catch (err) {
+        if (currentAccount?.id !== accountId) return;
         if (!(err && /abort|取消|超时|timeout/i.test(String(err.message || err.name || '')))) {
             recordSocialBackoff('threads', '', true);
             setFriendsError(err.message || UI.account_error);
@@ -31324,11 +31354,12 @@ function setPileInfoText(el, info) {
     el.classList.toggle('compact-info', !!info.title);
     if (Array.isArray(info.items) && info.items.length) {
         el.classList.add('pile-icon-info');
-        el.innerHTML = info.items.map(item => `<span class="pile-icon-count" title="${escapeHtml(info.title || '')}"><img src="/static/assets/ui-icons/${escapeHtml(item.icon)}.svg" alt="" aria-hidden="true"><span>${escapeHtml(item.value)}</span></span>`).join('');
+        setRenderedMarkup(el, info.items.map(item => `<span class="pile-icon-count" title="${escapeHtml(info.title || '')}"><img src="/static/assets/ui-icons/${escapeHtml(item.icon)}.svg" alt="" aria-hidden="true"><span>${escapeHtml(item.value)}</span></span>`).join(''));
         return;
     }
     el.classList.remove('pile-icon-info');
-    el.textContent = info.text;
+    renderedMarkup.delete(el);
+    if (el.childElementCount || el.textContent !== info.text) el.textContent = info.text;
 }
 
 function getBattlePlayerId(gs, slot) {
@@ -32041,7 +32072,8 @@ function renderClassicIconCounter(icon, value, title = '') {
     </span>`;
 }
 
-function renderClassicPileCounters(player, side, masks = {}) {
+function renderClassicPileCounters(container, player, side, masks = {}) {
+    if (!container) return;
     const isSelf = side === 'self';
     const handValue = isSelf && masks.maskHandCount ? '?' : player.handCount;
     const deckValue = isSelf && masks.maskDrawDeck ? '?' : player.deckCount;
@@ -32050,12 +32082,12 @@ function renderClassicPileCounters(player, side, masks = {}) {
     const exileCounter = isSelf
         ? renderClassicIconCounter('exile-pile', exileValue, UI.flag_exile || 'Exile')
         : '';
-    return `<div class="classic-fighter-piles" aria-label="piles">
+    setRenderedMarkup(container, `
         ${renderClassicIconCounter('total-pile', handValue, UI.hand || UI.card || 'Hand')}
         ${renderClassicIconCounter('draw-pile', deckValue, UI.view_draw_deck_title || UI.view_deck_title || 'Draw Deck')}
         ${renderClassicIconCounter('discard-pile', discardValue, UI.view_discard_title || 'Discard')}
         ${exileCounter}
-    </div>`;
+    `);
 }
 
 function normalizeEquipmentOwnerId(eq, player = null) {
@@ -32184,7 +32216,7 @@ function renderClassicFighter(container, player, side, selection, masks = {}) {
                 <div class="classic-equipment-ring"></div>
             </div>
             <div class="classic-hp-wrap"></div>
-            <div class="classic-fighter-piles"></div>
+            <div class="classic-fighter-piles" aria-label="piles"></div>
             <div class="classic-status-ring"></div>
         `;
         nameEl = container.querySelector(':scope > .classic-fighter-name');
@@ -32250,14 +32282,7 @@ function renderClassicFighter(container, player, side, selection, masks = {}) {
             </button>
         `;
     }
-    const nextPiles = (() => {
-        const template = document.createElement('template');
-        template.innerHTML = renderClassicPileCounters(player, side, masks).trim();
-        return template.content.firstElementChild;
-    })();
-    if (pilesEl) pilesEl.replaceWith(nextPiles);
-    else if (statusEl) statusEl.before(nextPiles);
-    else container.appendChild(nextPiles);
+    renderClassicPileCounters(pilesEl, player, side, masks);
     if (statusEl) renderClassicStatusList(statusEl, player);
     if (tileSlot) tileSlot.replaceChildren();
     const tileRow = createClassicHandTilesRow(player, side);
@@ -33034,7 +33059,7 @@ function setIconCounter(el, iconName, value, label = '') {
     const text = value == null ? '?' : String(value);
     el.classList.add('icon-counter');
     el.title = label || text;
-    el.innerHTML = `<img class="icon-counter-img" src="/static/assets/ui-icons/${escapeHtml(iconName)}.svg" alt="" aria-hidden="true"><span class="icon-counter-text">${escapeHtml(text)}</span>`;
+    setRenderedMarkup(el, `<img class="icon-counter-img" src="/static/assets/ui-icons/${escapeHtml(iconName)}.svg" alt="" aria-hidden="true"><span class="icon-counter-text">${escapeHtml(text)}</span>`);
 }
 
 function renderResourceCostInline(costE = 0, costM = 0, { bracket = false } = {}) {
