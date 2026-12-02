@@ -32458,7 +32458,10 @@ function finishClassicHandMotion(vm, container, oldRects, prev) {
     }
     // 扇形 FLIP 重排（新入场且即将演抽牌动画的卡跳过淡入，避免双重动画）
     try {
-        STS2.playFan(container, oldRects, { skipNew: drawnIds });
+        STS2.playFan(container, oldRects, {
+            skipNew: drawnIds,
+            getMeasuredRect: el => el.parentElement === container ? rects.get(el.dataset.instanceId) : null,
+        });
     } catch (flipErr) { /* 重排失败不影响对局渲染 */ }
     if (!motionAllowed) return;
 
@@ -32467,12 +32470,14 @@ function finishClassicHandMotion(vm, container, oldRects, prev) {
         const hiddenEls = [];
         const slots = [];
         hand.forEach(card => {
-            if (!drawnIds.has(String(card.instance_id ?? ''))) return;
-            const el = container.querySelector(`.classic-hand-card[data-instance-id="${CSS.escape(String(card.instance_id))}"]`);
-            if (!el) return;
+            const id = String(card.instance_id ?? '');
+            if (!drawnIds.has(id)) return;
+            const el = container.querySelector(`.classic-hand-card[data-instance-id="${CSS.escape(id)}"]`);
+            const slot = rects.get(id);
+            if (!el || !slot) return;
             el.style.visibility = 'hidden';
             hiddenEls.push(el);
-            slots.push(el.getBoundingClientRect());
+            slots.push(slot);
         });
         if (hiddenEls.length) {
             const T = STS2.TIMING;

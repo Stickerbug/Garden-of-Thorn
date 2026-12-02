@@ -299,7 +299,11 @@
 
     function observeOrbitVisuals(orbitElement, context) {
         if (!orbitElement || !context || typeof MutationObserver !== 'function') return;
-        if (context.visualObserver) context.visualObserver.disconnect();
+        if (context.visualObserver) {
+            // The start call has already refreshed the visual cache.
+            context.visualObserver.takeRecords();
+            return;
+        }
         context.visualObserver = new MutationObserver(() => {
             context.cacheDirty = true;
         });

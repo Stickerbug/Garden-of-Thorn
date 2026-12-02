@@ -371,12 +371,24 @@
         if (root.GTNMotion && !root.GTNMotion.shouldAnimate('decorative')) return;
         const duration = (opts && opts.duration) ?? 90;
         const skipNew = (opts && opts.skipNew) || null;
+        const getMeasuredRect = opts?.getMeasuredRect;
+        const moves = [];
+        // Read all of the final positions before starting any transform animations.
         container.querySelectorAll('[data-instance-id]').forEach((el) => {
-            const old = before.get(el.dataset.instanceId);
-            const newPose = el.style.transform || 'none';
+            const id = el.dataset.instanceId;
+            const old = before.get(id);
             if (!old) {
-                // 新牌默认从下方淡入；若调用方另有入场动画（如抽牌飞入）则跳过
-                if (skipNew && skipNew.has(el.dataset.instanceId)) return;
+                if (!skipNew?.has(id)) moves.push({ el, dx: null });
+                return;
+            }
+            const now = getMeasuredRect?.(el) ?? el.getBoundingClientRect();
+            const dx = old.left + old.width / 2 - (now.left + now.width / 2);
+            if (Math.abs(dx) >= 1) moves.push({ el, dx });
+        });
+        moves.forEach(({ el, dx }) => {
+            const newPose = el.style.transform || 'none';
+            if (dx == null) {
+                // 新牌默认从下方淡入；抽牌飞入交给调用方。
                 el.animate(
                     [
                         { transform: `${newPose} translateY(28px)`, opacity: 0 },
@@ -386,9 +398,6 @@
                 );
                 return;
             }
-            const now = el.getBoundingClientRect();
-            const dx = old.left + old.width / 2 - (now.left + now.width / 2);
-            if (Math.abs(dx) < 1) return;
             // FLIP：旧位姿 → 新位姿（内联样式已是新姿态，动画期间叠加位移补偿）
             el.animate(
                 [
