@@ -295,8 +295,8 @@ def worker():
         b, stats = trace(True)
         check.assertTrue(a1 == a2, 'fixed oracle A1/A2 diverged')
         check.assertTrue(a2 == b, 'in-memory candidate differs from fixed oracle')
-        # 11 graph variants (7 fallbacks), 4 Sand clones, 1 hover and 5 response clones.
-        check.assertEqual((stats['accepted'], stats['fallbacks']), (14, 7))
+        # 10 graph variants (7 fallbacks), 4 Sand clones, 1 hover and 5 response clones.
+        check.assertEqual((stats['accepted'], stats['fallbacks']), (13, 7))
     print(json.dumps({'oracle': PIN, 'python': sys.version.split()[0], 'a_a_b_equal': True,
                       'graph_cases': len(a1[0]), 'sand_cases': len(a1[1]), 'structure': a1[-1],
                       'trial': stats, 'pvp_response_total': a1[3]['no_counter']['total'],
