@@ -143,6 +143,11 @@ def read_text(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+def parse_source(path: pathlib.Path) -> tuple[ast.Module, list[str]]:
+    text = read_text(path)
+    return ast.parse(text), text.splitlines()
+
+
 def literal_text(value) -> str | None:
     """把字面量渲染成表里能读的一小段文本；不是字面量返回 None。"""
 
@@ -209,17 +214,11 @@ def param_get_key(node: ast.AST, objects, bindings=None) -> list[str] | None:
     return None
 
 
-def module_constants(paths) -> dict:
+def module_constants(trees) -> dict:
     """模块级 ``NAME = ("a", "b", …)`` 形态的常量表（模块级键名列表）。"""
 
     constants: dict[str, list[str]] = {}
-    for path in paths:
-        if not path.is_file():
-            continue
-        try:
-            tree = ast.parse(read_text(path))
-        except SyntaxError:
-            continue
+    for tree in trees:
         for node in tree.body:
             if not isinstance(node, ast.Assign) or not isinstance(node.value, (ast.Tuple, ast.List, ast.Set)):
                 continue
@@ -235,17 +234,11 @@ def module_constants(paths) -> dict:
     return constants
 
 
-def module_literal_constants(paths) -> dict:
+def module_literal_constants(trees) -> dict:
     r"""``NAME = <字面量>`` 常量表（含类属性；用于把「常量 FOR_EACH_LIMIT」显示成实际值）。"""
 
     values: dict[str, str] = {}
-    for path in paths:
-        if not path.is_file():
-            continue
-        try:
-            tree = ast.parse(read_text(path))
-        except SyntaxError:
-            continue
+    for tree in trees:
         for node in ast.walk(tree):
             if not isinstance(node, ast.Assign) or not isinstance(node.targets[0], ast.Name):
                 continue
@@ -560,13 +553,11 @@ def merge_none_guard_defaults(hits: dict, call: ast.Call, func: ast.FunctionDef,
             entry["by_path"].setdefault(path_label, set()).add(text)
 
 
-def runtime_branch_index(path: pathlib.Path, function: str, objects, *, path_label: str,
+def runtime_branch_index(source, function: str, objects, *, path_label: str,
                          constants=None, functions=None, constant_values=None) -> dict:
     """把函数体里 ``if op == …`` 分支的参数键按 op 归位。"""
 
-    text = read_text(path)
-    lines = text.splitlines()
-    tree = ast.parse(text)
+    tree, lines = source
     constants = constants or {}
     functions = functions or {}
     result: dict[str, dict] = {}
@@ -594,51 +585,22 @@ def runtime_branch_index(path: pathlib.Path, function: str, objects, *, path_lab
 # 2. 引擎原子（``_atomic_*`` + 它们调用的共享助手）
 
 
-def engine_event_hook_names() -> set:
-    """Round 90 / 批次 CL：引擎认的**卡级事件时点**写法全集。
-
-    取两处：``SCRIPT_ENTRY_ALIASES`` 的**规范名**（短名，另补 ``on_<短名>`` 写法——
-    引擎两套都认）与 ``EVENT_EFFECT_TYPES``（``events``/``effects`` 里能写的时点集合）。
-    驼峰写法（``onPlay``）是同一批的第三套拼法，文档表不逐个登记。
-    """
-
-    path = ROOT / "game_engine.py"
-    if not path.is_file():
-        return set()
-    try:
-        tree = ast.parse(read_text(path))
-    except SyntaxError:
-        return set()
-    names: set = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Assign):
-            continue
-        targets = [getattr(target, "id", None) for target in node.targets]
-        if "SCRIPT_ENTRY_ALIASES" in targets and isinstance(node.value, ast.Dict):
-            for key in node.value.keys:
-                if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                    names.add(key.value)
-                    names.add(f"on_{key.value}")
-        elif "EVENT_EFFECT_TYPES" in targets and isinstance(node.value, (ast.Set, ast.Tuple, ast.List)):
-            for item in node.value.elts:
-                if isinstance(item, ast.Constant) and isinstance(item.value, str):
-                    names.add(item.value)
-    return names
-
-
-def engine_method_index() -> dict:
-    """``方法名 → {file, node, text, params_signature}``（只看带 ``params`` 形参的方法）。"""
+def engine_source_index(sources) -> tuple[dict, set[str], dict]:
+    """Index methods, card event hooks, and literal effect aliases."""
 
     index: dict[str, dict] = {}
-    for name in ENGINE_FILES:
-        path = ROOT / name
-        if not path.is_file():
-            continue
-        text = read_text(path)
-        lines = text.splitlines()
-        tree = ast.parse(text)
+    declarations: dict[str, list[ast.expr]] = {
+        "SCRIPT_ENTRY_ALIASES": [],
+        "EVENT_EFFECT_TYPES": [],
+        "_EFFECT_ALIASES": [],
+    }
+    for name, (tree, lines) in sources.items():
         for node in ast.walk(tree):
             if not isinstance(node, ast.FunctionDef):
+                if name == "game_engine.py" and isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name) and target.id in declarations:
+                            declarations[target.id].append(node.value)
                 continue
             args = [a.arg for a in node.args.args]
             index.setdefault(node.name, {
@@ -648,15 +610,29 @@ def engine_method_index() -> dict:
                 "line": node.lineno,
                 "has_params": "params" in args,
             })
-    return index
+    event_hooks: set[str] = set()
+    for value in declarations["SCRIPT_ENTRY_ALIASES"]:
+        if isinstance(value, ast.Dict):
+            for key in value.keys:
+                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    event_hooks.update((key.value, f"on_{key.value}"))
+    for value in declarations["EVENT_EFFECT_TYPES"]:
+        if isinstance(value, (ast.Set, ast.Tuple, ast.List)):
+            event_hooks.update(item.value for item in value.elts
+                               if isinstance(item, ast.Constant) and isinstance(item.value, str))
+    aliases: dict[str, str] = {}
+    for value in declarations["_EFFECT_ALIASES"]:
+        if isinstance(value, ast.Dict):
+            for key, replacement in zip(value.keys, value.values):
+                if isinstance(key, ast.Constant) and isinstance(replacement, ast.Constant) and key.value != replacement.value:
+                    aliases[key.value] = replacement.value
+    return index, event_hooks, aliases
 
 
-def runtime_function_index(path: pathlib.Path) -> dict:
+def runtime_function_index(source) -> dict:
     """``mod_runtime_v2`` 的模块级函数（``listener_body_from_params`` 这类助手）。"""
 
-    text = read_text(path)
-    lines = text.splitlines()
-    tree = ast.parse(text)
+    tree, lines = source
     index: dict[str, dict] = {}
     for node in tree.body:
         if not isinstance(node, ast.FunctionDef):
@@ -726,23 +702,6 @@ def engine_atom_index(methods: dict, *, constants=None, runtime_functions=None,
             "helpers": helpers,
         }
     return result
-
-
-def engine_alias_map() -> dict:
-    """``game_engine._EFFECT_ALIASES``（非恒等项）。"""
-
-    text = read_text(ROOT / "game_engine.py")
-    tree = ast.parse(text)
-    mapping: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Assign):
-            continue
-        for target in node.targets:
-            if isinstance(target, ast.Name) and target.id == "_EFFECT_ALIASES" and isinstance(node.value, ast.Dict):
-                for key, value in zip(node.value.keys, node.value.values):
-                    if isinstance(key, ast.Constant) and isinstance(value, ast.Constant) and key.value != value.value:
-                        mapping[key.value] = value.value
-    return mapping
 
 
 # ---------------------------------------------------------------------------
@@ -1105,38 +1064,48 @@ def scan_usage(mods_dir: pathlib.Path) -> dict:
 def build(model: dict | None = None) -> dict:
     universe = sorted(mod_spec_v2.VALID_LOGIC_OPS)
     engine_ops = mod_spec_v2.ENGINE_ATOM_OPS
-    engine_aliases = engine_alias_map()
     advanced = set(mod_runtime_v2.ADVANCED_ATOMIC_OPS)
-    runtime_path = ROOT / "mod_runtime_v2.py"
-    source_paths = [runtime_path, ROOT / "cards.py"] + [ROOT / name for name in ENGINE_FILES]
-    constants = module_constants(source_paths)
-    constant_values = module_literal_constants(source_paths)
-    runtime_functions = runtime_function_index(runtime_path)
-    runtime_step = runtime_branch_index(runtime_path, "run_v2_step", {"params", "step"},
+    runtime = parse_source(ROOT / "mod_runtime_v2.py")
+    engines = {
+        name: parse_source(ROOT / name) for name in ENGINE_FILES
+        if name == "game_engine.py" or (ROOT / name).is_file()
+    }
+    trees = [runtime[0]]
+    cards_source = ROOT / "cards.py"
+    if cards_source.is_file():
+        try:
+            trees.append(ast.parse(read_text(cards_source)))
+        except SyntaxError:
+            pass
+    trees.extend(tree for tree, _ in engines.values())
+    constants = module_constants(trees)
+    constant_values = module_literal_constants(trees)
+    runtime_functions = runtime_function_index(runtime)
+    runtime_step = runtime_branch_index(runtime, "run_v2_step", {"params", "step"},
                                         path_label="runtime", constants=constants,
                                         functions=runtime_functions, constant_values=constant_values)
-    runtime_expr = runtime_branch_index(runtime_path, "eval_v2_value", {"expr"},
+    runtime_expr = runtime_branch_index(runtime, "eval_v2_value", {"expr"},
                                         path_label="expr", constants=constants,
                                         functions=runtime_functions, constant_values=constant_values)
     # Round 79 / 批次 BY：``collection_op`` 的实现体在 ``eval_collection_op``（按 ``mode``
     # 选子算子，不是 ``if op in (…)`` 分支），老抽取器读不到它 —— 参数表因此把它列成
     # 附录 A 的"白名单里有、引擎/运行时都没有实现"，参数也是空的。这里把实现体按
     # ``expr`` 对象补抽一遍（它确实是**取值表达式**层的算子，写在取值位而不是步骤位）。
-    expr_tree = ast.parse(read_text(runtime_path))
+    expr_tree, runtime_lines = runtime
     for collection_fn in function_defs(expr_tree, "eval_collection_op"):
         hits = collect_param_hits(collection_fn, {"expr"}, path="expr", constants=constants,
                                   constant_values=constant_values)
-        body_source = "\n".join(read_text(runtime_path).splitlines()[
+        body_source = "\n".join(runtime_lines[
             collection_fn.lineno - 1: collection_fn.end_lineno
         ])
         slot = runtime_expr.setdefault("collection_op", {"hits": {}, "source": "", "line": collection_fn.lineno})
         merge_hits(slot["hits"], hits)
         slot["source"] = (slot["source"] + "\n" + body_source).strip()
         slot["line"] = min(slot["line"], collection_fn.lineno)
-    runtime_cond = runtime_branch_index(runtime_path, "check_v2_condition", {"cond"},
+    runtime_cond = runtime_branch_index(runtime, "check_v2_condition", {"cond"},
                                         path_label="cond", constants=constants,
                                         functions=runtime_functions, constant_values=constant_values)
-    methods = engine_method_index()
+    methods, event_hooks, engine_aliases = engine_source_index(engines)
     engine_atoms = engine_atom_index(methods, constants=constants,
                                      runtime_functions=runtime_functions,
                                      constant_values=constant_values)
@@ -1177,27 +1146,11 @@ def build(model: dict | None = None) -> dict:
 
     summary = mod_atom_report.build_summary(mod_atom_report.collect(MODS_DIR))
 
-    if model is not None:
-        model.clear()
-        model.update({
-            "universe": universe,
-            "engine_ops": engine_ops,
-            "engine_aliases": engine_aliases,
-            "advanced": advanced,
-            "runtime_step": runtime_step,
-            "runtime_expr": runtime_expr,
-            "runtime_cond": runtime_cond,
-            "engine_atoms": engine_atoms,
-            "doc": doc,
-            "usage": usage,
-            "summary": summary,
-        })
-        return model
-
-    return {
+    result = {
         "universe": universe,
         "engine_ops": engine_ops,
         "engine_aliases": engine_aliases,
+        "engine_event_hooks": event_hooks,
         "advanced": advanced,
         "runtime_step": runtime_step,
         "runtime_expr": runtime_expr,
@@ -1207,6 +1160,11 @@ def build(model: dict | None = None) -> dict:
         "usage": usage,
         "summary": summary,
     }
+    if model is None:
+        return result
+    model.clear()
+    model.update(result)
+    return model
 
 
 def op_paths(model: dict, op: str) -> dict:
@@ -1896,7 +1854,7 @@ def check(model: dict, text: str, out_path: pathlib.Path) -> int:
             f"CONDITION_OPS 没登记求值器认的算子（{len(missing_cond)} 个）：{missing_cond[:8]}"
         )
     # Round 90 / 批次 CL：卡级**事件时点**同样要"表 ⊇ 引擎认的写法"。
-    event_ops = engine_event_hook_names()
+    event_ops = model["engine_event_hooks"]
     missing_events = sorted(event_ops - set(mod_spec_v2.EVENT_HOOK_OPS))
     if missing_events:
         problems.append(
