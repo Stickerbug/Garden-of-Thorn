@@ -5,6 +5,8 @@ import secrets
 
 import db
 
+from gtn.storage.shop_payments import prepare_shop_debit
+
 
 BACKGROUND_KINDS = ('theme', 'battle')
 DEFAULT_BACKGROUNDS = {'theme': 'classic', 'battle': 'classic'}
@@ -346,31 +348,14 @@ def purchase_background(user_id, kind, set_id, slot):
         if background_id in list_owned_background_ids(conn, user_id, kind):
             conn.rollback()
             return None, '你已经拥有这个背景了！'
-        user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', (int(user_id),)).fetchone()
-        if user is None:
+        debit = prepare_shop_debit(conn, int(user_id), lambda: max(0, int(offer['price'] or 0)))
+        if isinstance(debit, str):
             conn.rollback()
-            return None, '账号不存在'
-        price = max(0, int(offer['price'] or 0))
-        free_before = max(0, int(user['thorn_dew_free'] or 0))
-        paid_before = max(0, int(user['thorn_dew_paid'] or 0))
-        if free_before + paid_before < price:
-            conn.rollback()
-            return None, '荆露不足'
-        free_spent = min(free_before, price)
-        paid_spent = price - free_spent
-        free_after = free_before - free_spent
-        paid_after = paid_before - paid_spent
+            return None, debit
         now = db.utc_now()
-        conn.execute(
-            'UPDATE users SET thorn_dew_free = ?, thorn_dew_paid = ? WHERE id = ?',
-            (free_after, paid_after, int(user_id)),
-        )
+        debit.apply(conn)
         source_id = f'{active_set_id}:{offer_slot}'
-        conn.execute(
-            "INSERT INTO user_currency_transactions (user_id, currency, free_delta, paid_delta, reason, source_type, source_id, balance_free_after, balance_paid_after, admin_username, created_at) VALUES (?, 'thorn_dew', ?, ?, ?, 'background_purchase', ?, ?, ?, '', ?)",
-            (int(user_id), -free_spent, -paid_spent, '购买背景：' + definition['name'], source_id,
-             free_after, paid_after, now),
-        )
+        debit.record(conn, '购买背景：' + definition['name'], 'background_purchase', source_id, now)
         conn.execute(
             "INSERT INTO user_backgrounds (user_id, kind, background_id, acquired_source, acquired_ref, acquired_at) VALUES (?, ?, ?, 'shop', ?, ?)",
             (int(user_id), kind, background_id, source_id, now),
@@ -395,32 +380,19 @@ def refresh_background_shop(user_id, kind):
         state = _ensure_background_user_state_conn(conn, user_id, kind, shop_date)
         refresh_count = max(0, int(state['refresh_count'] or 0))
         cost = BACKGROUND_REFRESH_BASE_COST + refresh_count * BACKGROUND_REFRESH_COST_STEP
-        user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', (int(user_id),)).fetchone()
-        if user is None:
+        debit = prepare_shop_debit(conn, int(user_id), lambda: cost)
+        if isinstance(debit, str):
             conn.rollback()
-            return None, '账号不存在'
-        free_before = max(0, int(user['thorn_dew_free'] or 0))
-        paid_before = max(0, int(user['thorn_dew_paid'] or 0))
-        if free_before + paid_before < cost:
-            conn.rollback()
-            return None, '荆露不足'
-        free_spent = min(free_before, cost)
-        paid_spent = cost - free_spent
-        free_after = free_before - free_spent
-        paid_after = paid_before - paid_spent
-        conn.execute(
-            'UPDATE users SET thorn_dew_free = ?, thorn_dew_paid = ? WHERE id = ?',
-            (free_after, paid_after, int(user_id)),
-        )
+            return None, debit
+        debit.apply(conn)
         set_id = _create_background_shop_set_conn(conn, kind, shop_date, f'user:{int(user_id)}')
         conn.execute(
             'INSERT INTO background_shop_user_state (user_id, kind, active_set_id, locked, refresh_date, refresh_count, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, kind) DO UPDATE SET active_set_id = excluded.active_set_id, locked = excluded.locked, refresh_date = excluded.refresh_date, refresh_count = excluded.refresh_count, updated_at = excluded.updated_at',
             (int(user_id), kind, set_id, int(state['locked'] or 0), shop_date, refresh_count + 1, db.utc_now()),
         )
-        conn.execute(
-            "INSERT INTO user_currency_transactions (user_id, currency, free_delta, paid_delta, reason, source_type, source_id, balance_free_after, balance_paid_after, admin_username, created_at) VALUES (?, 'thorn_dew', ?, ?, ?, 'background_shop_refresh', ?, ?, ?, '', ?)",
-            (int(user_id), -free_spent, -paid_spent, '刷新背景商店（第%d次）' % (refresh_count + 1),
-             set_id + ':refresh', free_after, paid_after, db.utc_now()),
+        debit.record(
+            conn, '刷新背景商店（第%d次）' % (refresh_count + 1), 'background_shop_refresh',
+            set_id + ':refresh', db.utc_now(),
         )
         conn.commit()
         return get_background_payload(conn, user_id), None

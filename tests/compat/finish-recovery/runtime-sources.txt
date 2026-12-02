@@ -171,6 +171,7 @@ gtn/storage/rank_settlement.py
 gtn/storage/replay_core.py
 gtn/storage/replay_timeline.py
 gtn/storage/schema.py
+gtn/storage/shop_payments.py
 gtn/storage/shop_selection.py
 gtn/storage/social_identity.py
 gtn/storage/story_checkpoints.py

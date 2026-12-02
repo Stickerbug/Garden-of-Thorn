@@ -9,6 +9,8 @@ import json
 
 import db
 
+from gtn.storage.shop_payments import prepare_shop_debit
+
 
 PLAYER_SKIN_CATALOG = [
     {'skin_id': 'classic', 'name': '经典', 'price': 0, 'weight': 0, 'texture_url': ''},
@@ -279,32 +281,19 @@ def refresh_player_skin_shop(user_id):
         state = _ensure_player_skin_user_state_conn(conn, uid, shop_date)
         refresh_count = max(0, int(state['refresh_count'] or 0))
         cost = PLAYER_SKIN_REFRESH_BASE_COST + refresh_count * PLAYER_SKIN_REFRESH_COST_STEP
-        user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', (uid,)).fetchone()
-        if user is None:
+        debit = prepare_shop_debit(conn, uid, lambda: cost)
+        if isinstance(debit, str):
             conn.rollback()
-            return None, '账号不存在'
-        free_before = max(0, int(user['thorn_dew_free'] or 0))
-        paid_before = max(0, int(user['thorn_dew_paid'] or 0))
-        if free_before + paid_before < cost:
-            conn.rollback()
-            return None, '荆露不足'
-        free_spent = min(free_before, cost)
-        paid_spent = cost - free_spent
-        free_after = free_before - free_spent
-        paid_after = paid_before - paid_spent
-        conn.execute(
-            'UPDATE users SET thorn_dew_free = ?, thorn_dew_paid = ? WHERE id = ?',
-            (free_after, paid_after, uid),
-        )
+            return None, debit
+        debit.apply(conn)
         set_id = _create_player_skin_shop_set_conn(conn, shop_date, f'user:{uid}', 'manual')
         conn.execute(
             'INSERT INTO player_skin_shop_user_state (user_id, active_set_id, locked, refresh_date, refresh_count, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET active_set_id = excluded.active_set_id, locked = excluded.locked, refresh_date = excluded.refresh_date, refresh_count = excluded.refresh_count, updated_at = excluded.updated_at',
             (uid, set_id, int(state['locked'] or 0), shop_date, refresh_count + 1, db.utc_now()),
         )
-        conn.execute(
-            "INSERT INTO user_currency_transactions (user_id, currency, free_delta, paid_delta, reason, source_type, source_id, balance_free_after, balance_paid_after, admin_username, created_at) VALUES (?, 'thorn_dew', ?, ?, ?, 'player_skin_shop_refresh', ?, ?, ?, '', ?)",
-            (uid, -free_spent, -paid_spent, '刷新玩家皮肤商店（第%d次）' % (refresh_count + 1),
-             set_id + ':refresh', free_after, paid_after, db.utc_now()),
+        debit.record(
+            conn, '刷新玩家皮肤商店（第%d次）' % (refresh_count + 1), 'player_skin_shop_refresh',
+            set_id + ':refresh', db.utc_now(),
         )
         conn.commit()
     return get_player_skin_shop(uid)
@@ -350,31 +339,14 @@ def purchase_player_skin_offer(user_id, set_id, slot):
         if already_owned is not None:
             conn.rollback()
             return None, '你已经拥有这个玩家皮肤了！'
-        user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', (uid,)).fetchone()
-        if user is None:
+        debit = prepare_shop_debit(conn, uid, lambda: max(0, int(offer['price'] or 0)))
+        if isinstance(debit, str):
             conn.rollback()
-            return None, '账号不存在'
-        price = max(0, int(offer['price'] or 0))
-        free_before = max(0, int(user['thorn_dew_free'] or 0))
-        paid_before = max(0, int(user['thorn_dew_paid'] or 0))
-        if free_before + paid_before < price:
-            conn.rollback()
-            return None, '荆露不足'
-        free_spent = min(free_before, price)
-        paid_spent = price - free_spent
-        free_after = free_before - free_spent
-        paid_after = paid_before - paid_spent
+            return None, debit
         now = db.utc_now()
-        conn.execute(
-            'UPDATE users SET thorn_dew_free = ?, thorn_dew_paid = ? WHERE id = ?',
-            (free_after, paid_after, uid),
-        )
+        debit.apply(conn)
         source_id = f'{active_set_id}:{offer_slot}'
-        conn.execute(
-            "INSERT INTO user_currency_transactions (user_id, currency, free_delta, paid_delta, reason, source_type, source_id, balance_free_after, balance_paid_after, admin_username, created_at) VALUES (?, 'thorn_dew', ?, ?, ?, 'player_skin_purchase', ?, ?, ?, '', ?)",
-            (uid, -free_spent, -paid_spent, '购买玩家皮肤：' + item['name'], source_id,
-             free_after, paid_after, now),
-        )
+        debit.record(conn, '购买玩家皮肤：' + item['name'], 'player_skin_purchase', source_id, now)
         conn.execute(
             "INSERT INTO user_player_skins (user_id, skin_id, acquired_source, acquired_ref, acquired_at) VALUES (?, ?, 'shop', ?, ?)",
             (uid, skin_id, source_id, now),

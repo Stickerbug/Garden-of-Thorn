@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlite3 import Connection, Row
 from typing import Protocol
 
+from .shop_payments import prepare_shop_debit
 from .shop_selection import ShopTables, ensure_daily_shop_set, ensure_shop_user_state
 from .shop_selection import weighted_unique_shop_rows as _weighted_unique_title_ids
 
@@ -172,22 +173,11 @@ def refresh_user_title_shop(
         state = ensure_user_state(conn, uid, shop_date)
         refresh_count = max(0, int(state['refresh_count'] or 0))
         cost = refresh_base_cost() + refresh_count * refresh_cost_step()
-        user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', (uid,)).fetchone()
-        if user is None:
+        debit = prepare_shop_debit(conn, uid, lambda: cost, balance_for=thorn_dew_payload)
+        if isinstance(debit, str):
             conn.rollback()
-            return None, '账号不存在'
-        balance = thorn_dew_payload(user)
-        if balance['total'] < cost:
-            conn.rollback()
-            return None, '荆露不足'
-        free_spent = min(balance['free'], cost)
-        paid_spent = cost - free_spent
-        free_after = balance['free'] - free_spent
-        paid_after = balance['paid'] - paid_spent
-        conn.execute(
-            'UPDATE users SET thorn_dew_free = ?, thorn_dew_paid = ? WHERE id = ?',
-            (free_after, paid_after, uid),
-        )
+            return None, debit
+        debit.apply(conn)
         set_id = create_set(conn, shop_date, f'user:{uid}', 'manual')
         conn.execute(
             '''
@@ -197,15 +187,7 @@ def refresh_user_title_shop(
             ''',
             (set_id, shop_date, refresh_count + 1, utc_now(), uid),
         )
-        conn.execute(
-            '''
-            INSERT INTO user_currency_transactions (
-                user_id, currency, free_delta, paid_delta, reason, source_type, source_id,
-                balance_free_after, balance_paid_after, admin_username, created_at
-            ) VALUES (?, 'thorn_dew', ?, ?, ?, 'title_shop_refresh', ?, ?, ?, '', ?)
-            ''',
-            (uid, -free_spent, -paid_spent, '刷新称号商店', set_id, free_after, paid_after, utc_now()),
-        )
+        debit.record(conn, '刷新称号商店', 'title_shop_refresh', set_id, utc_now())
         conn.commit()
         state = conn.execute('SELECT * FROM title_shop_user_state WHERE user_id = ?', (uid,)).fetchone()
         return shop_payload(conn, uid, state, now=current), None
@@ -277,36 +259,15 @@ def purchase_user_title_shop_offer(
         if purchased is not None:
             conn.rollback()
             return None, '本轮已购买该商品'
-        user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', (uid,)).fetchone()
-        if user is None:
-            conn.rollback()
-            return None, '账号不存在'
-        price = max(0, int(offer['price'] or 0))
-        balance = thorn_dew_payload(user)
-        if balance['total'] < price:
-            conn.rollback()
-            return None, '荆露不足'
-        free_spent = min(balance['free'], price)
-        paid_spent = price - free_spent
-        free_after = balance['free'] - free_spent
-        paid_after = balance['paid'] - paid_spent
-        conn.execute(
-            'UPDATE users SET thorn_dew_free = ?, thorn_dew_paid = ? WHERE id = ?',
-            (free_after, paid_after, uid),
+        debit = prepare_shop_debit(
+            conn, uid, lambda: max(0, int(offer['price'] or 0)), balance_for=thorn_dew_payload,
         )
+        if isinstance(debit, str):
+            conn.rollback()
+            return None, debit
+        debit.apply(conn)
         source_id = f'{active_set_id}:{offer_slot}'
-        conn.execute(
-            '''
-            INSERT INTO user_currency_transactions (
-                user_id, currency, free_delta, paid_delta, reason, source_type, source_id,
-                balance_free_after, balance_paid_after, admin_username, created_at
-            ) VALUES (?, 'thorn_dew', ?, ?, ?, 'title_shop_purchase', ?, ?, ?, '', ?)
-            ''',
-            (
-                uid, -free_spent, -paid_spent, f'购买称号：{offer["name"]}', source_id,
-                free_after, paid_after, utc_now(),
-            ),
-        )
+        debit.record(conn, f'购买称号：{offer["name"]}', 'title_shop_purchase', source_id, utc_now())
         grant_title(
             conn,
             uid,

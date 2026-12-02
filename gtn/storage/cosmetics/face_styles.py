@@ -8,6 +8,7 @@ from typing import Literal
 
 import db
 
+from gtn.storage.shop_payments import prepare_shop_debit
 from gtn.storage.shop_selection import ShopTables, ensure_daily_shop_set, ensure_shop_user_state
 
 
@@ -77,28 +78,11 @@ def _schema_statements(shop: str, inventory: str, shape: str) -> tuple[str, ...]
 def _spend_thorn_dew_conn(
     conn: Connection, user_id: int, cost: int, reason: str, source_type: str, source_id: str,
 ) -> str | None:
-    user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', (int(user_id),)).fetchone()
-    if user is None:
-        return '账号不存在'
-    cost = max(0, int(cost))
-    free_before = max(0, int(user['thorn_dew_free'] or 0))
-    paid_before = max(0, int(user['thorn_dew_paid'] or 0))
-    if free_before + paid_before < cost:
-        return '荆露不足'
-    free_spent = min(free_before, cost)
-    paid_spent = cost - free_spent
-    conn.execute(
-        'UPDATE users SET thorn_dew_free = ?, thorn_dew_paid = ? WHERE id = ?',
-        (free_before - free_spent, paid_before - paid_spent, int(user_id)),
-    )
-    conn.execute(
-        """INSERT INTO user_currency_transactions (
-               user_id, currency, free_delta, paid_delta, reason, source_type, source_id,
-               balance_free_after, balance_paid_after, admin_username, created_at
-           ) VALUES (?, 'thorn_dew', ?, ?, ?, ?, ?, ?, ?, '', ?)""",
-        (int(user_id), -free_spent, -paid_spent, reason, source_type, source_id,
-         free_before - free_spent, paid_before - paid_spent, db.utc_now()),
-    )
+    debit = prepare_shop_debit(conn, int(user_id), lambda: max(0, int(cost)))
+    if isinstance(debit, str):
+        return debit
+    debit.apply(conn)
+    debit.record(conn, reason, source_type, source_id, db.utc_now())
     return None
 
 

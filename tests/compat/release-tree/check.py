@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from contextlib import closing, redirect_stdout
 from datetime import datetime
+import gzip
 import hashlib
 import importlib
 import inspect
@@ -128,8 +129,12 @@ RETIRED_DEPLOY_ASSETS = frozenset({
     'scripts/systemd/gtn-release-next-healthcheck.service', 'scripts/systemd/gtn-release-next-healthcheck.timer',
     'tests/test_blue_green_deploy_contract.py',
 })
+MODERATION_DOMAIN_SOURCE = 'third_party/moderation/sensitive-stop-words/网址.txt'
+MODERATION_DOMAIN_ARCHIVE = MODERATION_DOMAIN_SOURCE + '.gz'
 RETIRED_UNUSED_ASSETS = frozenset({
+    'static/css/game.css',
     'third_party/moderation/sensitive-stop-words/stopword.dic',
+    MODERATION_DOMAIN_SOURCE,
 })
 RETIRED_SOLO_ASSETS = frozenset({
     'static/js/solo-local.js', 'static/js/solo-local-worker.js',
@@ -166,7 +171,7 @@ TRACKED = frozenset({
     'mods/Vanilla Cards.gtnmod',
     'mods/Void Card Addition.gtnmod',
     'mods/Void Cards DLC.gtnmod',
-    'static/css/style.css',
+    'static/css/admin.css', 'static/css/style.css',
     'static/data/moderation_rules.json',
     'static/js/card_exporter.js',
     'static_version.txt',
@@ -324,8 +329,10 @@ COSMETIC_LEAVES = {
        for name in ('backgrounds', 'card_skins', 'eye_styles', 'mouth_styles', 'player_skins')},
 }
 FACE_STYLE_STORE = 'gtn/storage/cosmetics/face_styles.py'
+SHOP_PAYMENTS_SOURCE = 'gtn/storage/shop_payments.py'
 COSMETIC_SOURCES = frozenset({*(name.replace('.', '/') + '.py' for name in COSMETIC_LEAVES.values()),
-                             'gtn/storage/cosmetics/__init__.py', FACE_STYLE_STORE, 'gtn/transport/cosmetics_http.py'})
+                             'gtn/storage/cosmetics/__init__.py', FACE_STYLE_STORE, SHOP_PAYMENTS_SOURCE,
+                             'gtn/transport/cosmetics_http.py'})
 LEISURE_LEAVES = {f'{name}.py': f'gtn.minigames.{name}' for name in (
     'leisure_sessions', 'leisure_ticket', 'leisure_ticket_settlement',
 )}
@@ -572,6 +579,7 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
 NEW_SOURCE = frozenset({
     'tests/test_retired_match_modes.py', 'tests/test_untargetable_decay.py',
     'third_party/NOTICES.md',
+    MODERATION_DOMAIN_ARCHIVE,
     'tests/test_deploy_scripts.py', 'docs/OLD_CHANGELOGS.txt', 'gtn/content/changelog.py',
     'AGENTS.md', 'gtn/__init__.py', *MODE_SLICES, *COSMETIC_SOURCES, *LEISURE_FEEDBACK_SOURCES, *FEEDBACK_ASSET_SOURCES,
     *FEEDBACK_SERVICE_SOURCES, *CHAT_SPONSOR_SOURCES, *LEGACY_SOCIAL_STORY_SOURCES, *SOCIAL_COOP_SOURCES,
@@ -840,6 +848,9 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         'unreviewed moderation policy content or order')
     assert compact_rules == (json.dumps(rules, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8'), (
         'moderation policy is not compact')
+    assert gzip.decompress((tree / MODERATION_DOMAIN_ARCHIVE).read_bytes()) == (
+        ORACLE / MODERATION_DOMAIN_SOURCE
+    ).read_bytes(), 'compressed moderation domain source differs from the frozen upstream bytes'
     card_locale = (ORACLE / 'card_i18n.py').read_bytes()
     assert hashlib.sha256(card_locale).hexdigest() == BATCH42_CARD_LOCALE_SHA256
     assert (tree / BATCH42_CARD_LOCALE_SOURCE).read_bytes() == card_locale, 'relocated card locale bytes differ'
@@ -892,7 +903,11 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         assert font_source.count(old) == 1, old
         font_source = font_source.replace(old, new)
     assert (tree / SUBSET_FONT_CLI).read_bytes() == font_source, 'relocated font CLI bytes differ'
-    face_style_reviews = {
+    cosmetic_store_reviews = {
+        'backgrounds.py': (
+            '4a1111f344990fe830946d97686291ba626e8aac22f7d233949ae7ad8d5e5de3',
+            '9a6be7c87a32bb6b346abb3341ba9c8010c1d0d6652929e7ba6dfe7225220fd0',
+        ),
         'eye_styles.py': (
             'b52d7662d6ed5e6619199e502d0363fb10eb995a044b078ae8e506aeb2bfa881',
             'b0ca8441e646585092b7cf6f440ca941578a2745e852ce037cd2831c21a9100c',
@@ -901,18 +916,24 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             '214c09c38b5d99ce5092a26a6513f4d9447ef8b91e8cbf9e943110314cf70d12',
             '4bcb92212da1511f6c4df9e1cf5b77af9b41560a2c661053832526d9a8367285',
         ),
+        'player_skins.py': (
+            'c8faa8985b32337bb2a78ca390e99ac52278b0908ebc5e2c0258368359a90adb',
+            'bb31aa072f9901930934b4cfe4102d282fb8c1fa42f090dfd1ab04b730e0383f',
+        ),
     }
     for name, module in sorted(COSMETIC_LEAVES.items()):
         migrated = tree.joinpath(*module.split('.')).with_suffix('.py')
         source, actual = (ORACLE / name).read_bytes(), migrated.read_bytes()
-        if name in face_style_reviews:
-            frozen_digest, current_digest = face_style_reviews[name]
-            assert hashlib.sha256(source).hexdigest() == frozen_digest, ('face-style source drift', name)
-            assert hashlib.sha256(actual).hexdigest() == current_digest, ('unreviewed face-style binding', name)
+        if name in cosmetic_store_reviews:
+            frozen_digest, current_digest = cosmetic_store_reviews[name]
+            assert hashlib.sha256(source).hexdigest() == frozen_digest, ('cosmetic store source drift', name)
+            assert hashlib.sha256(actual).hexdigest() == current_digest, ('unreviewed cosmetic store', name)
         else:
             assert actual == source, ('relocated cosmetic bytes differ', name)
-    assert inventory[FACE_STYLE_STORE] == '4307edbf04667a0dc3a1e544a401340beb3481c2f4bc2b6e0de7393943276502', (
+    assert inventory[FACE_STYLE_STORE] == '43c505ae9711ef0748368294a52b24219510639b60d6ba11219db1254e633ed5', (
         'unreviewed shared face-style shop')
+    assert inventory[SHOP_PAYMENTS_SOURCE] == '2ab6fa3875af756025c4bee4305e191684ea653d979c1b62a8d15ff1ccea8890', (
+        'unreviewed cosmetic shop payments')
     import_rewrites = {
         'afdian_service.py': ((b'from title_styles import parse_title_style',
                                b'from gtn.content.title_styles import parse_title_style'),),
@@ -3263,7 +3284,8 @@ def worker(tree: Path, enabled: bool) -> None:
                      'gtn.rules.pending_card_effects', 'gtn.rules.runtime_inputs', 'gtn.rules.status_projection',
                      'gtn.rules.player_projection', 'gtn.rules.turn_end', 'gtn.rules.turn_start',
                      'gtn.storage.keybindings', *MATCH_LEAVES.values(),
-                     *COSMETIC_LEAVES.values(), 'gtn.storage.cosmetics.face_styles', 'gtn.transport.cosmetics_http',
+                     *COSMETIC_LEAVES.values(), 'gtn.storage.cosmetics.face_styles', 'gtn.storage.shop_payments',
+                     'gtn.transport.cosmetics_http',
                      *LEISURE_LEAVES.values(), *FEEDBACK_LEAVES.values(),
                      'gtn.application.feedback', 'gtn.transport.leisure_ticket_http',
                      *FONT_LEAVES.values(), 'gtn.transport.public_feedback_http',

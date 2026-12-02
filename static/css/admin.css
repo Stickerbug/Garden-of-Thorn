@@ -261,12 +261,7 @@ button {
   gap: 10px;
 }
 
-.storage-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
+.storage-summary-grid,
 .server-resource-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1525,14 +1520,8 @@ button {
   .resource-history-grid,
   .admin-two-col,
   .moderation-layout,
-  .report-detail-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .admin-tools-row {
-    grid-template-columns: 1fr;
-  }
-
+  .report-detail-grid,
+  .admin-tools-row,
   .registered-users-toolbar,
   .replay-toolbar,
   .user-detail-grid {

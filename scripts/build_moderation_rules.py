@@ -7,6 +7,7 @@ static/data/moderation_rules.json file.
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -31,7 +32,7 @@ SOURCE_FILES = {
     "advertising": "广告.txt",
     "sexual": "色情类.txt",
     "weapon_explosive_illegal": "涉枪涉爆违法信息关键词.txt",
-    "url_blacklist": "网址.txt",
+    "url_blacklist": "网址.txt.gz",
     "political": "政治类.txt",
 }
 
@@ -54,7 +55,9 @@ def normalize_term(value: str) -> str:
 def read_terms(path: Path) -> list[str]:
     if not path.exists():
         return []
-    content = path.read_text(encoding="utf-8-sig", errors="ignore")
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8-sig", errors="ignore") as source:
+        content = source.read()
     parts = re.split(r"[\n\r,，]+", content)
     terms = []
     seen = set()
