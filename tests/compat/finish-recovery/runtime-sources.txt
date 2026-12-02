@@ -150,6 +150,7 @@ gtn/storage/cosmetics/__init__.py
 gtn/storage/cosmetics/backgrounds.py
 gtn/storage/cosmetics/card_skins.py
 gtn/storage/cosmetics/eye_styles.py
+gtn/storage/cosmetics/face_styles.py
 gtn/storage/cosmetics/mouth_styles.py
 gtn/storage/cosmetics/player_skins.py
 gtn/storage/direct_messages.py

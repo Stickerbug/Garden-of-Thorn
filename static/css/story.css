@@ -1395,8 +1395,6 @@ button.story-settings-row:hover:not(:disabled) { border-color: var(--story-green
 .story-actor-name {
   max-width: 220px;
   overflow: hidden;
-  font-size: 17px;
-  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2439,12 +2437,9 @@ button.story-settings-row:hover:not(:disabled) { border-color: var(--story-green
 }
 
 .story-effect {
-  position: relative;
   width: 34px;
   height: 34px;
   display: grid;
-  place-items: center;
-  padding: 0;
   border: 0;
   background: transparent;
 }
@@ -2838,7 +2833,6 @@ button.story-settings-row:hover:not(:disabled) { border-color: var(--story-green
 .story-card.card.is-compact { width: 112px; min-width: 112px; }
 
 .story-combat-controls {
-  right: 14px;
   bottom: 12px;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -3068,16 +3062,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 }
 .story-enemy-group.is-compact .story-intent-entries { gap: 2px; }
 .story-enemy-group.is-compact .story-intent-entry { padding-inline: 2px; }
-.story-actor-name {
-  padding: 4px 12px;
-  border: 1px solid var(--story-line-soft);
-  border-radius: 7px;
-  color: #243042;
-  background: rgba(255, 255, 255, .92);
-  box-shadow: 0 4px 12px rgba(36, 48, 66, .08);
-  text-align: center;
-}
-
 .story-actor.is-play-target { cursor: pointer; filter: drop-shadow(0 18px 26px rgba(244, 143, 177, .28)); }
 .story-actor.is-play-target .story-portrait::after {
   content: '';
@@ -3103,7 +3087,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 0;
-  transform: translateY(7px);
 }
 .story-health-wrap > img {
   position: absolute;
@@ -3176,12 +3159,8 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 .story-aim-tip { stroke-width: 1.3; filter: drop-shadow(0 0 5px rgba(244, 143, 177, .22)); }
 
 .story-hand {
-  bottom: 48px;
-  width: min(78vw, 1020px);
-  height: 176px;
   align-items: flex-end;
   gap: 0;
-  overflow: visible;
   padding: 6px 22px 10px;
 }
 .story-hand::before {
@@ -3202,8 +3181,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   z-index: var(--fan-z, 1);
   width: clamp(76px, min(8.2vw, 19vh), 126px);
   flex: 0 0 auto;
-  margin-inline: clamp(-20px, -1.45vw, -7px);
-  transform: translateY(var(--fan-y, 0)) rotate(var(--fan-rot, 0deg));
   transform-origin: 50% 110%;
   transition: transform 180ms ease, opacity 180ms ease;
 }
@@ -3257,11 +3234,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 @keyframes storySelectedCard { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 
 .story-combat-controls {
-  right: 14px;
-  bottom: 10px;
-  width: min(248px, 19vw);
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
 .story-combat-controls .story-command {
@@ -3290,11 +3262,9 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   background: rgba(255, 255, 255, .92);
 }
 #story-end-turn {
-  grid-column: 1 / -1;
   min-height: 56px;
   border-color: var(--bloom);
   border-radius: 14px;
-  color: #fff;
   background: var(--bloom);
   font-size: 17px;
   font-weight: 700;
@@ -3353,18 +3323,13 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 
 .story-pile-grid {
   max-height: min(62vh, 460px);
-  display: grid;
   grid-template-columns: repeat(5, 62px);
-  justify-content: center;
-  align-items: start;
   gap: 15px 12px;
   margin-top: 14px;
   padding: 10px 12px 18px;
-  overflow-y: auto;
   scrollbar-width: thin;
 }
 .story-pile-tile {
-  position: relative;
   width: 62px;
   aspect-ratio: 5 / 7;
   display: grid;
@@ -3375,7 +3340,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   color: var(--story-text);
   background: var(--bg-card);
   box-shadow: 0 5px 12px var(--story-shadow);
-  container-type: inline-size;
 }
 .story-pile-tile-costs { display: flex; justify-content: space-between; }
 .story-pile-tile-costs span {
@@ -3390,12 +3354,7 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 .story-pile-tile-costs .cost-e { color: var(--elixir); }
 .story-pile-tile-costs .cost-m { color: var(--magic); }
 .story-pile-tile-name {
-  overflow: hidden;
-  color: var(--tile-color, var(--story-text));
   font: 700 8px/1.2 var(--font-card);
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .story-pile-tile-art { min-height: 0; display: grid; place-items: center; }
 .story-pile-tile-art img { width: 88%; height: 34px; object-fit: contain; }
@@ -3408,24 +3367,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 }
 .story-pile-tile-art.is-forged img:first-child {
   border-inline-end: 1px solid color-mix(in srgb, var(--tile-color) 55%, var(--story-line));
-}
-.story-pile-count {
-  position: absolute;
-  z-index: 8;
-  top: -8px;
-  right: -10px;
-  min-width: 24px;
-  padding: 2px 4px;
-  border: 1px solid var(--story-line-soft);
-  border-radius: 5px;
-  background: var(--story-surface);
-  color: var(--story-text);
-  box-shadow: 0 2px 5px var(--story-shadow);
-  font: 800 10px/1 var(--font-main);
-  text-align: center;
-  transform: rotate(30deg);
-  transform-origin: center;
-  pointer-events: none;
 }
 .story-pile-empty { grid-column: 1 / -1; padding: 58px 0; color: var(--story-muted); text-align: center; }
 
@@ -6630,10 +6571,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 }
 
 /* 图鉴卡牌的分类角标（反馈 GS-200）：贴在磁贴左下角，不遮卡面内容 */
-.story-codex-card-tile {
-  position: relative;
-}
-
 .story-codex-owner-badge {
   position: absolute;
   left: 4px;

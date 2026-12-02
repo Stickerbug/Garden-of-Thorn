@@ -278,7 +278,7 @@ def build_rules() -> dict:
 def main() -> int:
     data = build_rules()
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    OUTPUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
     counts = {
         rule_item["id"]: len(rule_item.get("terms") or [])
         for rule_item in data["rules"]

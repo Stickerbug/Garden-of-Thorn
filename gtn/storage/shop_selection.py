@@ -20,6 +20,8 @@ _Row = TypeVar('_Row', bound=_CatalogRow)
 class ShopTables(Enum):
     TITLES = 'title_shop'
     CARD_SKINS = 'card_skin_shop'
+    EYES = 'eye_shop'
+    MOUTHS = 'mouth_shop'
 
 
 def weighted_unique_shop_rows(

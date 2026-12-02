@@ -128,6 +128,9 @@ RETIRED_DEPLOY_ASSETS = frozenset({
     'scripts/systemd/gtn-release-next-healthcheck.service', 'scripts/systemd/gtn-release-next-healthcheck.timer',
     'tests/test_blue_green_deploy_contract.py',
 })
+RETIRED_UNUSED_ASSETS = frozenset({
+    'third_party/moderation/sensitive-stop-words/stopword.dic',
+})
 RETIRED_SOLO_ASSETS = frozenset({
     'static/js/solo-local.js', 'static/js/solo-local-worker.js',
     'tests/test_solo_local_api.py', 'tests/test_solo_local_bundle.py',
@@ -164,6 +167,7 @@ TRACKED = frozenset({
     'mods/Void Card Addition.gtnmod',
     'mods/Void Cards DLC.gtnmod',
     'static/css/style.css',
+    'static/data/moderation_rules.json',
     'static/js/card_exporter.js',
     'static_version.txt',
     'templates/adminpage.html',
@@ -319,8 +323,9 @@ COSMETIC_LEAVES = {
     **{f'{name}.py': f'gtn.storage.cosmetics.{name}'
        for name in ('backgrounds', 'card_skins', 'eye_styles', 'mouth_styles', 'player_skins')},
 }
+FACE_STYLE_STORE = 'gtn/storage/cosmetics/face_styles.py'
 COSMETIC_SOURCES = frozenset({*(name.replace('.', '/') + '.py' for name in COSMETIC_LEAVES.values()),
-                             'gtn/storage/cosmetics/__init__.py', 'gtn/transport/cosmetics_http.py'})
+                             'gtn/storage/cosmetics/__init__.py', FACE_STYLE_STORE, 'gtn/transport/cosmetics_http.py'})
 LEISURE_LEAVES = {f'{name}.py': f'gtn.minigames.{name}' for name in (
     'leisure_sessions', 'leisure_ticket', 'leisure_ticket_settlement',
 )}
@@ -521,6 +526,7 @@ ACHIEVEMENT_LOCALES_SOURCE = 'gtn/content/achievement_i18n.json'
 BATCH42_WRAP_STYLE = 'static/css/story.css'
 BATCH42_WRAP_PREIMAGE = '4c8df93ad16ae3d5d616e1f7021c6fe812f5bca8394cfb918e47eef17e649a85'
 BATCH42_WRAP_FIXED = 'abd5f4e9bb320781ccd73aa198f6b13dbe07e9cf9b4afe433c120c7d9cfa4112'
+STORY_STYLE_SHA256 = 'e8658e6992c963d774c685433c0cc6164f66bb64aee41b216749b8054c136172'
 BATCH40_STORY_UI_PREIMAGE = 'b2af4ced607f0878bee69d6ec72809451e7cd7c8f382654d1d9521a4c821a5ef'
 BATCH40_STORY_UI_FIXED = 'd6bf707741f8283f2126118ce0012b685ac97fba063ef3f8875f3cb47add5704'
 STORY_CONTENT_MODULES = tuple(SERVER_SOURCE_PATHS[name].removesuffix('.py').replace('/', '.')
@@ -684,7 +690,7 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
     removed = (REMOVED_ROOT | RETIRED_DOCS | RETIRED_ATOM_TOOLS | RETIRED_CONTENT_PATCH_TOOLS | RETIRED_SOLO_ASSETS
                | RETIRED_RENDER_PROBES | RETIRED_VOID_TOOLS | RETIRED_SCRATCH_PROBES | RETIRED_MODE_ASSETS
-               | RETIRED_DEPLOY_ASSETS | {'.vscode/settings.json', 'CHANGELOG.txt'})
+               | RETIRED_DEPLOY_ASSETS | RETIRED_UNUSED_ASSETS | {'.vscode/settings.json', 'CHANGELOG.txt'})
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:
@@ -827,6 +833,13 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     assert hashlib.sha256(moderation).hexdigest() == BATCH44_MODERATION_PREIMAGE
     assert moderation.count(old_base) == 1 and inventory[BATCH44_MODERATION_SOURCE] == BATCH44_MODERATION_SHA256
     assert (tree / BATCH44_MODERATION_SOURCE).read_bytes() == moderation.replace(old_base, new_base)
+    rules_asset = 'static/data/moderation_rules.json'
+    compact_rules = (tree / rules_asset).read_bytes()
+    rules = json.loads(compact_rules)
+    assert (json.dumps(rules, ensure_ascii=False, indent=2) + '\n').encode('utf-8') == (ORACLE / rules_asset).read_bytes(), (
+        'unreviewed moderation policy content or order')
+    assert compact_rules == (json.dumps(rules, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8'), (
+        'moderation policy is not compact')
     card_locale = (ORACLE / 'card_i18n.py').read_bytes()
     assert hashlib.sha256(card_locale).hexdigest() == BATCH42_CARD_LOCALE_SHA256
     assert (tree / BATCH42_CARD_LOCALE_SOURCE).read_bytes() == card_locale, 'relocated card locale bytes differ'
@@ -853,7 +866,11 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     assert story_style.count(wrap_rule) == 1
     expected_style = story_style.replace(wrap_rule, fixed_rule)
     assert hashlib.sha256(expected_style).hexdigest() == BATCH42_WRAP_FIXED
-    assert (tree / BATCH42_WRAP_STYLE).read_bytes() == expected_style, 'unreviewed story wrap style change'
+    current_story_style = (tree / BATCH42_WRAP_STYLE).read_bytes()
+    assert hashlib.sha256(current_story_style).hexdigest() == STORY_STYLE_SHA256, 'unreviewed story style change'
+    compact_rule = re.search(rb'(?m)^\.story-enemy-group\.is-compact \{[^}]+\}', current_story_style)
+    assert compact_rule and b'pointer-events: none;' in compact_rule[0]
+    assert b'.story-enemy-group.is-compact > * { pointer-events: auto; }' in current_story_style
     # GB-611: the original styling is a byte-identical prefix; only the reviewed narrow-screen block is added.
     pass_preimage = (ORACLE / BATCH41_PASS_STYLE).read_bytes()
     pass_style = (tree / BATCH41_PASS_STYLE).read_bytes()
@@ -875,9 +892,27 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         assert font_source.count(old) == 1, old
         font_source = font_source.replace(old, new)
     assert (tree / SUBSET_FONT_CLI).read_bytes() == font_source, 'relocated font CLI bytes differ'
+    face_style_reviews = {
+        'eye_styles.py': (
+            'b52d7662d6ed5e6619199e502d0363fb10eb995a044b078ae8e506aeb2bfa881',
+            'b0ca8441e646585092b7cf6f440ca941578a2745e852ce037cd2831c21a9100c',
+        ),
+        'mouth_styles.py': (
+            '214c09c38b5d99ce5092a26a6513f4d9447ef8b91e8cbf9e943110314cf70d12',
+            '4bcb92212da1511f6c4df9e1cf5b77af9b41560a2c661053832526d9a8367285',
+        ),
+    }
     for name, module in sorted(COSMETIC_LEAVES.items()):
         migrated = tree.joinpath(*module.split('.')).with_suffix('.py')
-        assert migrated.read_bytes() == (ORACLE / name).read_bytes(), ('relocated cosmetic bytes differ', name)
+        source, actual = (ORACLE / name).read_bytes(), migrated.read_bytes()
+        if name in face_style_reviews:
+            frozen_digest, current_digest = face_style_reviews[name]
+            assert hashlib.sha256(source).hexdigest() == frozen_digest, ('face-style source drift', name)
+            assert hashlib.sha256(actual).hexdigest() == current_digest, ('unreviewed face-style binding', name)
+        else:
+            assert actual == source, ('relocated cosmetic bytes differ', name)
+    assert inventory[FACE_STYLE_STORE] == '4307edbf04667a0dc3a1e544a401340beb3481c2f4bc2b6e0de7393943276502', (
+        'unreviewed shared face-style shop')
     import_rewrites = {
         'afdian_service.py': ((b'from title_styles import parse_title_style',
                                b'from gtn.content.title_styles import parse_title_style'),),
@@ -1059,22 +1094,32 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                 '57bff512944c6dae8b983ee3d5c6dd1271d22d0c714887557ad92485d672051d'
             ), 'unreviewed daily reputation recovery'
             assert actual[:begin] + source[frozen:source.index(end, frozen)] + actual[stop:] == source
-        elif name == 'story_coop_live.py':
+        elif name in {'story_coop_live.py', 'story_coop_combat.py', 'story_coop.py'}:
             declarations = (ast.FunctionDef, ast.ClassDef, ast.Assign)
             historical = {
                 ast.dump(node) for node in ast.parse(source).body if isinstance(node, declarations)
             }
             current = ast.parse(migrated.read_bytes()).body
             retained = {ast.dump(node) for node in current if isinstance(node, declarations)}
-            names = {node.name for node in current if isinstance(node, ast.FunctionDef)}
+            names = {node.name for node in current if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+            required, removed = {
+                'story_coop_live.py': (
+                    {'validate_coop_live_state', '_validate_coop_live_state_legacy',
+                     '_validate_coop_live_state_current', 'prepare_coop_stage1_setup'},
+                    {'apply_coop_journey_command', 'resolve_intro_coop_action', 'project_coop_state_for_viewer'},
+                ),
+                'story_coop_combat.py': (
+                    {'CoopCombatError', 'validate_coop_combat_state'},
+                    {'apply_coop_combat_command', 'initialize_coop_combat'},
+                ),
+                'story_coop.py': (
+                    {'CoopStoryStateError', 'validate_story_state_v10', 'build_initial_coop_story_state'},
+                    {'upgrade_v9_solo_story_state', 'story_seat_for_user'},
+                ),
+            }[name]
             assert retained < historical, 'unreviewed retired co-op validation changes'
-            assert {
-                'validate_coop_live_state', '_validate_coop_live_state_legacy',
-                '_validate_coop_live_state_current', 'prepare_coop_stage1_setup',
-            } <= names, 'historical cooperative validation is missing'
-            assert names.isdisjoint({
-                'apply_coop_journey_command', 'resolve_intro_coop_action', 'project_coop_state_for_viewer',
-            }), 'retired cooperative executor or projection remains'
+            assert required <= names, 'historical cooperative validation is missing'
+            assert names.isdisjoint(removed), 'retired cooperative execution code remains'
         elif name == 'story_history.py':
             assert hashlib.sha256(source).hexdigest() == BATCH39_HISTORY_PREIMAGE
             projected = migrated.read_bytes()
@@ -3218,7 +3263,7 @@ def worker(tree: Path, enabled: bool) -> None:
                      'gtn.rules.pending_card_effects', 'gtn.rules.runtime_inputs', 'gtn.rules.status_projection',
                      'gtn.rules.player_projection', 'gtn.rules.turn_end', 'gtn.rules.turn_start',
                      'gtn.storage.keybindings', *MATCH_LEAVES.values(),
-                     *COSMETIC_LEAVES.values(), 'gtn.transport.cosmetics_http',
+                     *COSMETIC_LEAVES.values(), 'gtn.storage.cosmetics.face_styles', 'gtn.transport.cosmetics_http',
                      *LEISURE_LEAVES.values(), *FEEDBACK_LEAVES.values(),
                      'gtn.application.feedback', 'gtn.transport.leisure_ticket_http',
                      *FONT_LEAVES.values(), 'gtn.transport.public_feedback_http',
@@ -3474,7 +3519,7 @@ def worker(tree: Path, enabled: bool) -> None:
         assert static.get_data() == (tree / 'static/js/maintenance-banner.js').read_bytes()
         story_style_response = client.get('/' + BATCH42_WRAP_STYLE, base_url=host.URL)
         assert story_style_response.status_code == 200
-        assert hashlib.sha256(story_style_response.get_data()).hexdigest() == BATCH42_WRAP_FIXED
+        assert hashlib.sha256(story_style_response.get_data()).hexdigest() == STORY_STYLE_SHA256
         result = {'http': http, 'wire': wire, 'modules': receipt, 'community_routes': len(community),
                   'cosmetic_routes': cosmetics, 'leisure_ticket_routes': leisure_ticket,
                   'public_feedback': public_feedback, 'feedback_pages': feedback_pages,

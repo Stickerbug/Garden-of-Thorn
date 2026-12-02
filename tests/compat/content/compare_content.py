@@ -209,6 +209,10 @@ def _coop_history_cases(frozen: dict[str, Any]) -> list[dict[str, Any]]:
     for field, value in (('content_version', 'unknown-coop-format'), ('schema_version', 0), ('players', {})):
         state = {**fixtures[0]['state'], field: value}
         fixtures.append({'step': f'invalid-{field}', 'state': state, 'valid': False})
+    battle = next(item['state'] for item in fixtures if item['state']['phase'] == 'combat')
+    for field, value in (('round', 0), ('seat_states', {}), ('enemies', [])):
+        state = {**battle, 'combat': {**battle['combat'], field: value}}
+        fixtures.append({'step': f'invalid-combat-{field}', 'state': state, 'valid': False})
     return fixtures
 
 

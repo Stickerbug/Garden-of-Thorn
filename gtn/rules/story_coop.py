@@ -13,7 +13,6 @@ from gtn.rules.story_mode import build_initial_story_state
 
 
 COOP_STORY_SCHEMA_VERSION = 10
-LEGACY_SOLO_STORY_SCHEMA_VERSION = 9
 COOP_STORY_MIN_PLAYERS = 2
 COOP_STORY_MAX_PLAYERS = 4
 COOP_STORY_MVP_MAX_PLAYERS = 2
@@ -182,35 +181,6 @@ def build_initial_coop_story_state(
     )
 
 
-def upgrade_v9_solo_story_state(state, member):
-    """Safely wrap a non-combat v9 solo state as a one-seat v10 party.
-
-    In-combat migration is deliberately rejected because v9 keeps one mixed
-    combat object, while v10 requires private combat zones for every seat.
-    """
-
-    if not isinstance(state, dict):
-        raise CoopStoryStateError('INVALID_STORY_STATE', '故事状态无效')
-    try:
-        schema_version = int(state.get('schema_version') or 0)
-    except (TypeError, ValueError) as exc:
-        raise CoopStoryStateError('UNSUPPORTED_SCHEMA_VERSION', '只支持迁移故事 schema v9') from exc
-    if schema_version != LEGACY_SOLO_STORY_SCHEMA_VERSION:
-        raise CoopStoryStateError('UNSUPPORTED_SCHEMA_VERSION', '只支持迁移故事 schema v9')
-    if state.get('combat') is not None:
-        raise CoopStoryStateError(
-            'COMBAT_MIGRATION_UNSUPPORTED',
-            '战斗中的单人旅程不能迁移到多人状态',
-        )
-    normalized_members = _normalize_members([member], minimum=1, maximum=1)
-    return _convert_base_state(
-        state,
-        normalized_members,
-        mode='solo',
-        max_players=1,
-    )
-
-
 def validate_story_state_v10(state, *, expected_mode=None):
     """Validate structural invariants shared by persistence and transport."""
 
@@ -325,14 +295,3 @@ def validate_story_state_v10(state, *, expected_mode=None):
         if not COOP_STORY_MIN_PLAYERS <= len(members) <= max_players <= COOP_STORY_MAX_PLAYERS:
             raise CoopStoryStateError('INVALID_MEMBER_COUNT', '多人 v10 状态的队伍人数无效')
     return True
-
-
-def story_seat_for_user(state, user_id):
-    """Resolve a server-authenticated account to its stable party seat."""
-
-    validate_story_state_v10(state)
-    target = _positive_int(user_id, code='INVALID_MEMBER_USER_ID', label='成员账号编号')
-    for member in state['party']['members']:
-        if int(member['user_id']) == target:
-            return int(member['seat'])
-    return None
