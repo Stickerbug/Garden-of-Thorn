@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cards import CardInstance
 from gtn.rules.damage_types import (
     DAMAGE_TAG_BATTERY, DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL,
     damage_type_tag, infer_damage_type,
 )
+from gtn.rules.effect_targets import CHOSEN_EVENT_TARGET, event_target_references
+from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 from gtn.rules.game_engine_state import apply_card_power_value
-from gtn.rules.runtime_inputs import first_numeric_player_target
+from gtn.rules.runtime_inputs import (
+    PLAYER_TARGET_KEYS, choice_card_instance_ids, first_numeric_player_target, iter_live_cards_by_instance_id,
+)
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import VALID_EVENT_HOOKS
 
@@ -371,6 +375,154 @@ def event_requirement_matches(engine: GameEngine, requirement: object, context: 
         elif str(actual if actual is not None else '') != str(expected):
             return False
     return True
+
+
+def default_enemy_target_for_event(self: GameEngine, player_id: int) -> int:
+    if hasattr(self, 'get_enemies'):
+        try:
+            enemies = list(self.get_enemies(player_id))
+        except Exception:
+            enemies = []
+    else:
+        enemies = [1 - player_id] if len(self.players) == 2 else []
+    for target_id in enemies:
+        if self._target_can_be_selected(player_id, target_id, allow_self=False):
+            return target_id
+    return -1
+
+
+def infer_v2_event_target(
+    self: GameEngine, player_id: int, card: CardInstance, event_name: str,
+    choice: dict | None, extra_context: dict | None,
+) -> int:
+    if event_name != 'on_play':
+        return -1
+    events = getattr(card.card_def, 'v2_events', None) or {}
+    event_def = events.get(event_name)
+    targets = event_target_references(event_def)
+    if not targets:
+        return -1
+    if self._card_is_self_only(card) and card.card_type != 'thorn':
+        return player_id
+    if card.card_type == 'guard':
+        return player_id
+    if isinstance(choice, dict):
+        selected = self._selected_choice_target(-1)
+        if 0 <= selected < len(self.players):
+            return selected
+        selected = first_numeric_player_target(choice, seat_count=len(self.players))
+        if selected is not None:
+            return selected
+    if targets == CHOSEN_EVENT_TARGET and card.card_type not in ('thorn', 'guard'):
+        return -1
+    selected = self._default_enemy_target_for_event(player_id)
+    if selected >= 0:
+        return selected
+    return -1
+
+
+def run_v2_card_event(
+    self: GameEngine, player_id: int, card: CardInstance, event_name: str,
+    choice: dict | None = None, extra_context: dict | None = None, event_def_override: Any = None,
+) -> Any:
+    event_def = (
+        event_def_override
+        if event_def_override is not None
+        else self._get_v2_event_def(card.card_def, event_name)
+    )
+    extra_context = extra_context if isinstance(extra_context, dict) else {}
+    current_eq = self._find_equipment_for_card(player_id, card) if event_name != 'on_play' else None
+    chosen_target = first_numeric_player_target(choice)
+    target_explicit = chosen_target is not None
+    target_id = chosen_target if chosen_target is not None else -1
+    if target_id < 0:
+        for key in PLAYER_TARGET_KEYS:
+            if key in extra_context:
+                try:
+                    target_id = int(extra_context.get(key))
+                    target_explicit = bool(extra_context.get('target_player_explicit', True))
+                    break
+                except Exception:
+                    target_id = -1
+    if target_id < 0 or target_id >= len(self.players):
+        inferred_target = self._infer_v2_event_target(player_id, card, event_name, choice, extra_context)
+        if 0 <= inferred_target < len(self.players):
+            target_id = inferred_target
+    if (target_id < 0 or target_id >= len(self.players)) and event_name != 'on_play':
+        target_id = player_id
+    context = {
+        'source_player': player_id,
+        'target_player': target_id,
+        'source_id': extra_context.get('source_id', player_id),
+        'target_id': extra_context.get('target_id', target_id) if chosen_target is None else chosen_target,
+        'damage_source': extra_context.get('damage_source', extra_context.get('source_id', player_id)),
+        'target_player_explicit': target_explicit,
+        'card': card,
+        'room': getattr(self, 'room', None),
+        'loadout': getattr(self, 'v2_loadout', None),
+        'vars': dict(extra_context),
+        'last_damage': int(extra_context.get('last_damage', extra_context.get('damage', extra_context.get('damage_amount', 0))) or 0),
+        'damage': int(extra_context.get('damage', extra_context.get('damage_amount', 0)) or 0),
+        'damage_amount': int(extra_context.get('damage_amount', extra_context.get('damage', 0)) or 0),
+        'event_value': extra_context.get('event_value', extra_context.get('damage_amount', extra_context.get('damage', 0))),
+        'current_event': event_name,
+        'current_action': {'choice': choice or {}, **extra_context},
+    }
+    context['vars']['listener_owner_id'] = player_id
+    # Response effects such as Mirror need the detached card object itself;
+    # an instance id cannot resolve it after the card has left its hand.
+    for response_key in ('original_card', 'original_card_instance_id', 'original_card_def_id'):
+        if response_key in extra_context:
+            context[response_key] = extra_context[response_key]
+    # Cross-target equipment events run from the affected player's context,
+    # but costs and choices still belong to the equipment owner.
+    for equipment_key in (
+        'selected_equipment_instance_id', 'selected_equipment_owner_id', TRANSFORMED_EQUIPMENT_CARD_ID,
+    ):
+        if equipment_key in extra_context:
+            context[equipment_key] = extra_context[equipment_key]
+    if event_name == 'on_play' and 'wide_strike' in self._effective_card_flags(card):
+        wide_targets = self._wide_strike_target_ids(player_id, card)
+        context['wide_strike_targets'] = wide_targets
+        context['target_players'] = wide_targets
+        context['vars']['wide_strike_targets'] = wide_targets
+        context['current_action']['wide_strike_targets'] = wide_targets
+        if wide_targets:
+            context['target_player'] = wide_targets[0]
+            context['target_id'] = wide_targets[0]
+            context['target_player_explicit'] = False
+    if current_eq is not None:
+        context['current_equipment'] = current_eq
+        context['selected_equipment_instance_id'] = current_eq.card_instance.instance_id
+        context['selected_equipment_owner_id'] = player_id
+    play_summary = {}
+    if event_name == 'on_play':
+        from gtn.rules.card_declarations import play_summary_declaration
+        play_summary = play_summary_declaration(card)
+        if play_summary.get('suppress_detail_logs'):
+            context['suppress_detail_logs'] = True
+    if isinstance(choice, dict) and (submitted_ids := choice_card_instance_ids(choice)):
+        ordered_ids = {}
+        for instance_id in submitted_ids:
+            try:
+                ordered_ids[int(instance_id)] = None
+            except Exception:
+                continue
+        if ordered_ids:
+            chosen_cards = [
+                selected for selected in iter_live_cards_by_instance_id(self, list(ordered_ids))
+                if selected is not None and self._card_selectable_by_action(selected)
+            ]
+            if chosen_cards:
+                context['chosen_card'] = chosen_cards[0]
+                context['chosen_cards'] = chosen_cards
+    result = run_v2_event(self, context, event_def)
+    if isinstance(result, dict) and result.get('needs_v2_ui'):
+        self._store_v2_ui_pause(result.get('v2_ui_pause') or {}, card)
+    elif event_name == 'on_play' and play_summary:
+        chosen_cards = context.get('chosen_cards') if isinstance(context.get('chosen_cards'), list) else []
+        self._log_card_play_summary(play_summary, player_id, bool(chosen_cards), len(chosen_cards))
+    return result
 
 
 def run_card_event(
