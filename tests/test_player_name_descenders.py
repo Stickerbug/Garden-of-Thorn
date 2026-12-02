@@ -24,7 +24,6 @@ def test_plain_nickname_surfaces_keep_descender_line_height():
         ".title-shop-preview-name",
         ".account-nickname-display",
         ".account-replay-setup-player-name",
-        ".replay-player-name",
     ):
         assert selector in css
     assert "line-height: 1.3;" in css

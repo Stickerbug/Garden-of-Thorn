@@ -34,4 +34,4 @@ $probePython = Join-Path $probe 'Scripts/python.exe'
 
 成功输出单行 JSON（`result: normal-event parity`、两宿主三路径、连接/关闭计数与 pins）；发现不匹配、意外 stderr、未退出或超时即失败。已有独立 scratch 环境可以直接运行最后一行，跳过安装。
 
-**不能推出：** Cookie、反代/TLS/WSS、浏览器/老端、真实认证与权限、房间/定时器/重连、业务 ACK、DB/对象、排空/回退或容量等价。样本只是有界的 wire 检查，不报告 P95/P99、不比较吞吐或资源，也不替代 [S6 的门禁与恢复路径](<asgi-readiness.md#L25-L34>)。
+**不能推出：** Cookie、反代/TLS/WSS、浏览器/老端、真实认证与权限、房间/定时器/重连、业务 ACK、DB/对象、排空/回退或容量等价。样本只是有界的 wire 检查，不报告 P95/P99、不比较吞吐或资源，也不替代 [S6 的门禁与恢复路径](<asgi-readiness.md#s6-acceptance-and-recovery>)。

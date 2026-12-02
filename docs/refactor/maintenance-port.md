@@ -22,4 +22,4 @@
 & $probePython -I -B tests/compat/maintenance-port/test_maintenance_notice.py --http --verify-current -v
 ```
 
-本机真实 GET/HEAD 与 OPTIONS/不支持方法已覆盖，但未验证生产代理/TLS/所有会话及错误条件、公告发布到浏览器、写入顺序/持久化、并发、容量或宿主排空回退。其余迁移必须另过 [S6 门禁](<asgi-readiness.md#L25-L34>)；旧 Flask 仍是权威。若合同失败，保留/恢复原 wrapper 内联体与原导入面，不换宿主或回滚数据。
+本机真实 GET/HEAD 与 OPTIONS/不支持方法已覆盖，但未验证生产代理/TLS/所有会话及错误条件、公告发布到浏览器、写入顺序/持久化、并发、容量或宿主排空回退。其余迁移必须另过 [S6 门禁](<asgi-readiness.md#s6-acceptance-and-recovery>)；旧 Flask 仍是权威。若合同失败，保留/恢复原 wrapper 内联体与原导入面，不换宿主或回滚数据。
