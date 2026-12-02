@@ -94,9 +94,12 @@ def backfill_match_participants_conn(
     ).fetchall()
     entries = []
     resolved_names = {}
-    for match_row in rows:
+    # Read the complete statement snapshot, then free each raw row as we index it.
+    rows.reverse()
+    while rows:
+        match_row = rows.pop()
         match_id = int(match_row['id'])
-        user_ids = list(_positive_participant_ids(load_json(match_row['player_ids_json'], [])))
+        user_ids = dict.fromkeys(_positive_participant_ids(load_json(match_row['player_ids_json'], [])))
         if not user_ids:
             # 更老的对局只存了名字（player_ids_json 为空），按 username_lower
             # 解析一次；这些行以后不会再被扫到（回填游标是 MAX(match_id)）。
@@ -112,8 +115,8 @@ def backfill_match_participants_conn(
                     resolved_names[key] = int(found['id']) if found is not None else None
                 user_id = resolved_names[key]
                 if user_id:
-                    user_ids.append(int(user_id))
-        for user_id in dict.fromkeys(user_ids):
+                    user_ids[int(user_id)] = None
+        for user_id in user_ids:
             entries.append((match_id, user_id))
     if entries:
         conn.executemany(
