@@ -323,13 +323,13 @@ def _node_lookup(state):
     }
 
 
-def _route_log_entered(state):
+def _route_log_entered(state, nodes):
     """旅程路线日志（2026-10-14，旅程历史用）：进入节点时记录
     幕/层/类型/敌人/事件等细节，完成时由 _route_log_completed 补卡牌获取。"""
     node_id = str(state.get('current_node_id') or '')
     if not node_id:
         return
-    node = _node_lookup(state).get(node_id) or {}
+    node = nodes.get(node_id) or {}
     combat = state.get('combat') if isinstance(state.get('combat'), dict) else None
     room = state.get('room') if isinstance(state.get('room'), dict) else {}
     entry = {

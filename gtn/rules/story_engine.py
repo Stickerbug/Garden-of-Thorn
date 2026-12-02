@@ -9278,13 +9278,6 @@ def _check_combat_end(state, seed, events):
     return False
 
 
-def _unlock_from_node(state, node_id):
-    nodes = _node_lookup(state)
-    for target_id in _outgoing_node_ids(state, node_id):
-        if target_id in nodes:
-            nodes[target_id]['status'] = 'available'
-
-
 def _archive_current_map(state):
     """换幕时归档当前地图（旅程历史显示全段路线用，2026-10-14）。"""
     story_map = state.get('map')
@@ -9323,8 +9316,10 @@ def _record_node_completion(state, node, events):
     events.append({'type': 'node_completed', 'node_id': node['id']})
 
 
-def _return_to_map_after_node(state, node):
-    _unlock_from_node(state, node['id'])
+def _return_to_map_after_node(state, node, nodes):
+    for target_id in _outgoing_node_ids(state, node['id']):
+        if target_id in nodes:
+            nodes[target_id]['status'] = 'available'
     state['phase'] = 'map'
     state['room'] = None
 
@@ -9417,14 +9412,15 @@ def _complete_current_node(state, events, seed=None):
                 ending_event=True,
             )
     else:
-        _return_to_map_after_node(state, node)
+        _return_to_map_after_node(state, node, nodes)
 
 
 def _complete_blessing_node(state, events):
-    node = _node_lookup(state)[state['current_node_id']]
+    nodes = _node_lookup(state)
+    node = nodes[state['current_node_id']]
     node['status'] = 'completed'
     _record_node_completion(state, node, events)
-    _return_to_map_after_node(state, node)
+    _return_to_map_after_node(state, node, nodes)
 
 
 def _record_blessing(player, blessing_id):
@@ -10390,6 +10386,7 @@ def _enter_node(state, payload, seed, events):
     if state.get('phase') != 'map':
         _fail('NOT_ON_MAP', '当前不能选择路线')
     node_id = str(payload.get('node_id') or '')
+    story_map = state.get('map')
     nodes = _node_lookup(state)
     node = nodes.get(node_id)
     if not node or node.get('status') != 'available':
@@ -10397,6 +10394,14 @@ def _enter_node(state, payload, seed, events):
     for item in nodes.values():
         if item.get('status') == 'available':
             item['status'] = 'locked'
+    _enter_available_node(state, node, seed, events)
+    if state.get('map') is not story_map:
+        nodes = _node_lookup(state)
+    _route_log_entered(state, nodes)
+
+
+def _enter_available_node(state, node, seed, events):
+    node_id = node['id']
     node['status'] = 'current'
     state['current_node_id'] = node_id
     state['current_floor'] = int(node['floor'])
@@ -12334,9 +12339,8 @@ def _dev_jump_node(state, payload, seed, events):
     state['combat'] = None
     state['room'] = None
     state['reward'] = None
-    target['status'] = 'available'
     events.append({'type': 'dev_node_jump', 'node_id': node_id, 'floor': target_floor, 'room_type': target.get('type')})
-    _enter_node(state, {'node_id': node_id}, seed, events)
+    _enter_available_node(state, target, seed, events)
 
 
 def build_story_admin_jump_state(
@@ -12544,8 +12548,6 @@ def apply_story_action(source_state, action_type, payload, seed):
     if not handler:
         _fail('UNKNOWN_ACTION', '未知故事操作')
     handler()
-    if action_type == 'enter_node':
-        _route_log_entered(state)
     # A checkpoint restored by this action can itself come from an older run.
     _normalize_legacy_story_state(state)
     _refresh_combat_projections(state)
