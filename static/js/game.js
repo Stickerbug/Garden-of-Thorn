@@ -2953,7 +2953,6 @@ function applyHomeUiStyle(style) {
     updateHomeTouhouActiveClass();
 }
 document.documentElement.classList.toggle('landscape-mode-enabled', landscapeModeEnabled);
-const UI_STYLE_MIGRATION_KEY = 'gtn_ui_style_v2_migrated';
 const HIDDEN_FEATURES_KEY = 'gtn_hidden_features_enabled';
 const STORY_TEST_WARNING_ACK_KEY = 'gtn_story_test_warning_ack_v1';
 let ai1v1TestGate = { authenticated: false, enabled: false, checkedAt: 0 };
@@ -5980,12 +5979,6 @@ const SERVER_ACTION_TIMEOUT_MS = 6000;
 const SOCKET_CONNECT_TIMEOUT_MS = 5000;
 const SOCKET_MATCH_RECOVERY_MAX_MS = 90000;
 const SOCKET_MATCH_LOGIN_RETRY_MAX_MS = 8000;
-const LEGACY_DEFAULT_SERVER_KEYS = new Set([
-    'python-online-garden-of-thorn.onrender.com',
-    'gtn.stickerbug.top',
-    '121.41.93.192',
-    '121.41.93.192:5000',
-]);
 let phase = 'connecting';
 let modDrawState = null;
 let modDrawLocalBans = [];
@@ -16716,7 +16709,6 @@ function renderChoiceOptionContent(container, option, index, config = {}) {
 }
 
 let dragState = null;
-const CARD_HOLD_PREVIEW_DELAY = 430;
 const CARD_CHIP_PREVIEW_DELAY = 360;
 const CARD_HOLD_PREVIEW_HIDE_DISTANCE = 28;
 
@@ -30422,49 +30414,6 @@ async function showYggdrasilConversionChoice() {
     return { yggdrasil_convert_def_id: options[sel] };
 }
 
-function debugLayout() {
-    const gc = document.querySelector('.game-container');
-    const view = document.getElementById('view-game');
-    const app = document.getElementById('app');
-    const oppSection = gc ? gc.querySelector('.opp-section') : null;
-    const playerSection = gc ? gc.querySelector('.player-section') : null;
-    const middleSection = gc ? gc.querySelector('.middle-section') : null;
-    const battleLog = gc ? gc.querySelector('.battle-log') : null;
-    const logContent = gc ? gc.querySelector('.log-content') : null;
-    const logHeader = gc ? gc.querySelector('.log-header') : null;
-    
-    debugLog('[LAYOUT DEBUG] =====');
-    debugLog('[LAYOUT DEBUG] app: display=', app ? getComputedStyle(app).display : '?',
-                'height=', app ? app.clientHeight : '?',
-                'computedH=', app ? getComputedStyle(app).height : '?');
-    debugLog('[LAYOUT DEBUG] view-game: display=', view ? getComputedStyle(view).display : '?',
-                'flex=', view ? getComputedStyle(view).flex : '?',
-                'height=', view ? view.clientHeight : '?',
-                'computedH=', view ? getComputedStyle(view).height : '?');
-    debugLog('[LAYOUT DEBUG] game-container: display=', gc ? getComputedStyle(gc).display : '?',
-                'gridRows=', gc ? getComputedStyle(gc).gridTemplateRows : '?',
-                'height=', gc ? gc.clientHeight : '?',
-                'computedH=', gc ? getComputedStyle(gc).height : '?');
-    debugLog('[LAYOUT DEBUG] opp-section: gridRow=', oppSection ? getComputedStyle(oppSection).gridRow : '?',
-                'height=', oppSection ? oppSection.offsetHeight : '?');
-    debugLog('[LAYOUT DEBUG] middle-section: gridRow=', middleSection ? getComputedStyle(middleSection).gridRow : '?',
-                'display=', middleSection ? getComputedStyle(middleSection).display : '?',
-                'flexDir=', middleSection ? getComputedStyle(middleSection).flexDirection : '?',
-                'height=', middleSection ? middleSection.offsetHeight : '?',
-                'computedH=', middleSection ? getComputedStyle(middleSection).height : '?');
-    debugLog('[LAYOUT DEBUG] player-section: gridRow=', playerSection ? getComputedStyle(playerSection).gridRow : '?',
-                'height=', playerSection ? playerSection.offsetHeight : '?');
-    debugLog('[LAYOUT DEBUG] battle-log: flex=', battleLog ? getComputedStyle(battleLog).flex : '?',
-                'height=', battleLog ? battleLog.offsetHeight : '?',
-                'computedH=', battleLog ? getComputedStyle(battleLog).height : '?');
-    debugLog('[LAYOUT DEBUG] log-header: height=', logHeader ? logHeader.offsetHeight : '?');
-    debugLog('[LAYOUT DEBUG] log-content: flex=', logContent ? getComputedStyle(logContent).flex : '?',
-                'maxHeight=', logContent ? getComputedStyle(logContent).maxHeight : '?',
-                'height=', logContent ? logContent.offsetHeight : '?',
-                'computedH=', logContent ? getComputedStyle(logContent).height : '?');
-    debugLog('[LAYOUT DEBUG] sum=', (oppSection ? oppSection.offsetHeight : 0) + (middleSection ? middleSection.offsetHeight : 0) + (playerSection ? playerSection.offsetHeight : 0));
-}
-
 function adjustCardSize() {
     const gc = document.querySelector('.game-container');
     if (!gc) return;
@@ -33450,16 +33399,9 @@ function canPlayCard(cardDict, resolved = null) {
     const gs = gameState;
     if (!gs || isReadOnlyBattleStatus(gs)) return false;
     const you = gs.you || {};
-    if (gs.phase !== 'action') return false;
-    if (!isMyTurn()) return false;
-    if (you.shovel_active) return false;
+    if (!isMyTurn() || you.shovel_active) return false;
     const cardDef = resolved ? resolved.cardDef : getCardDef(cardDict.def_id);
-    if (!cardDef) return false;
-    if (cardDef.card_type === 'guard' && !cardHasPlayableScript(cardDef) && !(cardDef.effects || []).length) return false;
-    const immune = isStatusImmune(you);
-    if (!immune && getActionLimitStatusValue(you, 'attack_blocked', '禁攻') > 0 && cardDef.card_type === 'thorn') return false;
-    if (!immune && getActionLimitStatusValue(you, 'attack_only', '仅攻击') > 0 && cardDef.card_type !== 'thorn') return false;
-    if (!immune && getActionLimitStatusValue(you, 'magic_blocked', '魔力封锁') > 0 && Number(cardDict.cost_m || cardDef.cost_m || 0) > 0) return false;
+    if (!cardDef || getCardPlayRestriction(you, cardDict, cardDef)) return false;
     // 蓝宝石的「手中有可选攻击牌」预检移除（#315）：客户端门让卡面变灰且零提示，
     // 玩家不知道原因；改为交服务端权威判定——无合法攻击牌时点击会收到明确的
     // 「手中没有可选择的攻击牌」提示，有牌时行为不变。
@@ -33471,21 +33413,31 @@ function canPlayCard(cardDict, resolved = null) {
     return !(totalE > elixir || totalM > magic);
 }
 
+function getCardPlayRestriction(you, cardDict, cardDef) {
+    if (cardDef.card_type === 'guard' && !cardHasPlayableScript(cardDef) && !(cardDef.effects || []).length) {
+        return 'error_waiting_response_ui';
+    }
+    if (isStatusImmune(you)) return '';
+    const isAttack = cardDef.card_type === 'thorn';
+    if (isAttack && getActionLimitStatusValue(you, 'attack_blocked', '禁攻') > 0) return 'error_attack_blocked';
+    if (!isAttack && getActionLimitStatusValue(you, 'attack_only', '仅攻击') > 0) return 'error_attack_only';
+    if (getActionLimitStatusValue(you, 'magic_blocked', '魔力封锁') > 0 && Number(cardDict.cost_m || cardDef.cost_m || 0) > 0) {
+        return 'error_magic_blocked';
+    }
+    return '';
+}
+
 function getActionLimitStatusValue(playerData, ...keys) {
     const data = playerData || {};
-    let value = 0;
-    keys.forEach(key => {
-        value = Math.max(value, Number(data[key] || 0));
-    });
     const custom = data.custom_statuses || {};
-    keys.forEach(key => {
+    let value = 0;
+    for (const key of keys) {
         const raw = custom[key];
-        if (raw && typeof raw === 'object') {
-            value = Math.max(value, Number(raw.stacks ?? raw.stack ?? raw.value ?? raw.layers ?? 0));
-        } else {
-            value = Math.max(value, Number(raw || 0));
-        }
-    });
+        const stacks = raw && typeof raw === 'object'
+            ? (raw.stacks ?? raw.stack ?? raw.value ?? raw.layers ?? 0)
+            : (raw || 0);
+        value = Math.max(value, Number(data[key] || 0), Number(stacks));
+    }
     return value;
 }
 
@@ -33508,13 +33460,11 @@ function getCannotPlayReason(cardDict) {
     if (gs.phase !== 'action') return UI.error_waiting_response_ui || UI.cannot_play;
     if (!isMyTurn()) return UI.error_not_your_turn || UI.not_your_turn || UI.cannot_play;
     if (you.shovel_active) return UI.error_action_blocked || UI.cannot_play;
-    if (cardDef.card_type === 'guard' && !cardHasPlayableScript(cardDef) && !(cardDef.effects || []).length) {
-        return UI.error_waiting_response_ui || UI.cannot_play;
+    const restriction = getCardPlayRestriction(you, cardDict, cardDef);
+    if (restriction === 'error_magic_blocked') {
+        return UI[restriction] || '本回合无法使用带有魔力消耗的卡牌';
     }
-    const immune = isStatusImmune(you);
-    if (!immune && getActionLimitStatusValue(you, 'attack_blocked', '禁攻') > 0 && cardDef.card_type === 'thorn') return UI.error_attack_blocked || UI.cannot_play;
-    if (!immune && getActionLimitStatusValue(you, 'attack_only', '仅攻击') > 0 && cardDef.card_type !== 'thorn') return UI.error_attack_only || UI.cannot_play;
-    if (!immune && getActionLimitStatusValue(you, 'magic_blocked', '魔力封锁') > 0 && Number(cardDict.cost_m || cardDef.cost_m || 0) > 0) return UI.error_magic_blocked || '本回合无法使用带有魔力消耗的卡牌';
+    if (restriction) return UI[restriction] || UI.cannot_play;
     if (isOceanSapphireCard(cardDict, cardDef) && !getOceanSapphireSelectableAttacks(cardDict).length) {
         return UI.no_attack_cards || '没有攻击牌';
     }

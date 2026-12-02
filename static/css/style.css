@@ -475,20 +475,6 @@ body {
   position: relative;
 }
 
-.login-title {
-  font-size: 36px;
-  font-weight: 700;
-  color: var(--thorn);
-  letter-spacing: 2px;
-}
-
-.login-subtitle {
-  font-size: 16px;
-  color: var(--text-secondary);
-  letter-spacing: 4px;
-  margin-bottom: 8px;
-}
-
 .login-form {
   display: flex;
   flex-direction: column;
@@ -639,7 +625,6 @@ html.home-touhou-active .top-action-buttons {
 .gallery-top-btn::before { --ui-icon-url: url("/static/assets/ui-icons/gallery.svg"); }
 .achievements-top-btn::before { --ui-icon-url: url("/static/assets/ui-icons/achievements.svg"); }
 .replay-top-btn::before { --ui-icon-url: url("/static/assets/ui-icons/replay.svg"); }
-.leaderboard-top-btn::before { --ui-icon-url: url("/static/assets/ui-icons/rank.svg"); }
 /* 2026-11-17：通行证从成就弹层移到主界面，拥有黄金之路时换成 Season Pass Pro */
 .pass-top-btn::before { --ui-icon-url: url("/static/assets/ui-icons/season-pass.svg"); }
 .pass-top-btn.pass-top-btn-pro::before { --ui-icon-url: url("/static/assets/ui-icons/season-pass-pro.svg"); }
@@ -1937,15 +1922,6 @@ a.title-shop-afdian-go:hover {
 
 .leaderboard-rank-bronze {
   color: #a7652a !important;
-}
-
-.leaderboard-weighted-head {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  overflow: visible !important;
 }
 
 .achievements-list {
@@ -6418,12 +6394,6 @@ a.title-shop-afdian-go:hover {
   text-underline-offset: 3px;
 }
 
-.lobby-player-row .mods-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-left: 6px;
-}
-
 .lobby-player-actions {
   display: flex;
   align-items: center;
@@ -6437,10 +6407,6 @@ a.title-shop-afdian-go:hover {
   font-size: 14px;
 }
 
-.lobby-player-row .invite-btn:hover {
-  background: rgba(26, 188, 156, 0.25);
-}
-
 .lobby-game-row {
   display: flex;
   align-items: center;
@@ -6450,11 +6416,6 @@ a.title-shop-afdian-go:hover {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   margin-bottom: 6px;
-}
-
-.lobby-game-row .game-info {
-  font-size: 13px;
-  color: var(--text-primary);
 }
 
 .lobby-game-row .spectate-btn {
@@ -11911,42 +11872,6 @@ html.blind-level-4 .card-prediction-part.magic {
   font-family: var(--font-main);
 }
 
-.lobby-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--thorn);
-}
-
-.lobby-subtitle {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-.lobby-section-title {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-top: 12px;
-}
-
-.lobby-empty {
-  padding: 20px;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.lobby-online-count {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.ongoing-games-section {
-  width: 100%;
-  max-width: 500px;
-  margin-top: 16px;
-}
-
 .draft-title {
   font-size: 22px;
   font-weight: 700;
@@ -15573,8 +15498,7 @@ button:not(:disabled):active,
 .btn:not(:disabled):active,
 .game-prompt-option:active,
 .draft-reroll-btn:active,
-.spectate-btn:active,
-.invite-btn:active {
+.spectate-btn:active {
   transform: scale(0.94);
 }
 
