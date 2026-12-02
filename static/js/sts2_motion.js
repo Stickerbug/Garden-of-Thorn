@@ -63,13 +63,6 @@
             y: Math.min(p0.y, p2.y) - arcHeight,
         };
     }
-    function pointOnArc(p0, p1, p2, t) {
-        const u = 1 - t;
-        return {
-            x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
-            y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y,
-        };
-    }
 
     function rectOf(thing) {
         if (!thing) return null;
@@ -118,7 +111,7 @@
     // ---------- 拖尾：卡牌剪影残影 ----------
     // 沿弧线在卡牌身后撒「小卡片剪影」：63:88 圆角矩形、细边框、无模糊，
     // 颜色 = 卡框色降透明，旋转跟随飞行方向。像实体卡甩过的重影。
-    function spawnTrailSliver(x, y, w, h, color, lifeMs, angleDeg) {
+    function spawnTrailSliver({ x, y, w, h, angle }, color, fill, lifeMs) {
         if (root.GTNMotion && !root.GTNMotion.shouldAnimate('trail')) return;
         const el = document.createElement('div');
         el.className = 'sts2-trail-card';
@@ -127,8 +120,8 @@
         el.style.width = `${w}px`;
         el.style.height = `${h}px`;
         el.style.setProperty('--sts2-sliver-border', color);
-        el.style.setProperty('--sts2-sliver-fill', withAlpha(color, 0.10));
-        if (Number.isFinite(angleDeg)) el.style.rotate = `${angleDeg}deg`;
+        el.style.setProperty('--sts2-sliver-fill', fill);
+        if (Number.isFinite(angle)) el.style.rotate = `${angle}deg`;
         el.style.setProperty('--sts2-trail-life', `${lifeMs}ms`);
         document.body.appendChild(el);
         setTimeout(() => el.remove(), lifeMs + 40);
@@ -257,39 +250,48 @@
         const frames = Math.max(24, Math.min(64, Math.round(cfg.duration / 16.7)));
         const easing = cfg.easing || linear;
         const keyframes = [];
-        const trailSpawns = []; // { atMs, x, y, w, h, angle }
         const trailStep = cfg.trailStep ?? Math.max(16, cfg.duration / 10);
-        const wantTrail = cfg.trail && cfg.trailColor
-            && (!root.GTNMotion || root.GTNMotion.shouldAnimate('trail'));
-        let prev = p0;
+        const trailSpawns = cfg.trail && cfg.trailColor
+            && (!root.GTNMotion || root.GTNMotion.shouldAnimate('trail')) ? [] : null;
+        const baseTransform = cfg.baseTransform || '';
+        const scaleDelta = cfg.scaleTo - cfg.scaleFrom;
+        let prevX = p0.x;
+        let prevY = p0.y;
         let trailAccum = Infinity;
         const stepMs = cfg.duration / frames;
         for (let i = 0; i <= frames; i += 1) {
             const rawT = i / frames;
-            const pos = pointOnArc(p0, p1, p2, easing(rawT));
-            const scale = cfg.scaleFrom + (cfg.scaleTo - cfg.scaleFrom) * rawT;
+            const t = easing(rawT);
+            const u = 1 - t;
+            const startWeight = u * u;
+            const controlWeight = 2 * u * t;
+            const endWeight = t * t;
+            const x = startWeight * p0.x + controlWeight * p1.x + endWeight * p2.x;
+            const y = startWeight * p0.y + controlWeight * p1.y + endWeight * p2.y;
+            const scale = cfg.scaleFrom + scaleDelta * rawT;
             keyframes.push({
-                transform: `${cfg.baseTransform || ''}translate(${pos.x - p0.x}px, ${pos.y - p0.y}px)`
+                transform: `${baseTransform}translate(${x - p0.x}px, ${y - p0.y}px)`
                     + ` rotate(${cfg.rotate * rawT}deg) scale(${scale})`,
                 offset: rawT,
             });
-            if (wantTrail) {
+            if (trailSpawns) {
                 trailAccum += stepMs;
                 if (trailAccum >= trailStep) {
                     trailAccum = 0;
-                    const dx = pos.x - prev.x;
-                    const dy = pos.y - prev.y;
+                    const dx = x - prevX;
+                    const dy = y - prevY;
                     const angle = (dx || dy) ? Math.atan2(dy, dx) * 180 / Math.PI - 90 : 0;
                     const s = cfg.sliverScale * scale;
                     trailSpawns.push({
                         atMs: Math.round(rawT * cfg.duration),
-                        x: pos.x,
-                        y: pos.y,
+                        x,
+                        y,
                         w: Math.max(10, cfg.width * s),
                         h: Math.max(14, cfg.height * s),
                         angle,
                     });
-                    prev = pos;
+                    prevX = x;
+                    prevY = y;
                 }
             }
         }
@@ -299,8 +301,9 @@
         }
         el.style.willChange = 'transform';
         const anim = el.animate(keyframes, { duration: cfg.duration, easing: 'linear', fill: 'forwards' });
-        const timers = trailSpawns.map((spawn) => setTimeout(
-            () => spawnTrailSliver(spawn.x, spawn.y, spawn.w, spawn.h, cfg.trailColor, 240, spawn.angle),
+        const trailFill = trailSpawns?.length ? withAlpha(cfg.trailColor, 0.10) : null;
+        const timers = trailSpawns?.map((spawn) => setTimeout(
+            () => spawnTrailSliver(spawn, cfg.trailColor, trailFill, 240),
             spawn.atMs,
         ));
         // 超时兜底：个别环境下动画时钟不推进（无头截图、渲染进程异常等），
@@ -314,7 +317,7 @@
             await anim.finished;
         } catch (err) { /* cancel / 页面隐藏等中断：按完成处理 */ }
         clearTimeout(guardId);
-        timers.forEach(clearTimeout);
+        timers?.forEach(clearTimeout);
         if (timedOut) {
             const last = keyframes[keyframes.length - 1];
             el.style.transform = last.transform;

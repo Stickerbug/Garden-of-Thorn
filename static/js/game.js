@@ -5440,7 +5440,7 @@ function translateLogLine(line) {
     }
     let m;
     const lp = localizeCanonicalPlayerName;
-    const postUse = memoizedCompactParse('p:', line, parseBattlePostUseLogForCompact);
+    const postUse = cachedBattleLogPostUse(line);
     if (postUse) {
         const localizedPostUse = formatLocalizedBattlePostUseLog(postUse);
         if (localizedPostUse) return localizedPostUse;
@@ -35980,40 +35980,54 @@ function stripBattleLogCardMarkers(text) {
 const battleLogCardMarkerCache = new Map();
 const BATTLE_LOG_MARKER_CACHE_CAP = 800;
 
-/* 行解析记忆化：日志压缩走查每行要试 4 个正则解析器，长对局每次状态
-   全量走查 ~200ms。解析器都是纯函数（只依赖行文本），按 行文本 缓存
-   分类结果后，稳态下只有新行需要真正解析。 */
+// Cache the classification once per raw line, for the active card catalogue only.
 const battleCompactParseCache = new Map();
 const BATTLE_COMPACT_PARSE_CAP = 2400;
+let compactParseCatalogue = null;
 
-function memoizedCompactParse(tag, line, parse) {
-    const key = tag + String(line || '');
-    if (battleCompactParseCache.has(key)) {
-        const hit = battleCompactParseCache.get(key);
-        battleCompactParseCache.delete(key);
-        battleCompactParseCache.set(key, hit);
-        return cloneCompactParseHit(hit);
+function battleLogParseRecord(line) {
+    if (compactParseCatalogue !== CARD_DEFS) {
+        battleCompactParseCache.clear();
+        compactParseCatalogue = CARD_DEFS;
     }
-    const value = parse(line);
-    battleCompactParseCache.set(key, value);
+    const hit = battleCompactParseCache.get(line);
+    if (hit) {
+        battleCompactParseCache.delete(line);
+        battleCompactParseCache.set(line, hit);
+        return hit;
+    }
+    const record = { entry: null, postUse: undefined };
+    battleCompactParseCache.set(line, record);
     if (battleCompactParseCache.size > BATTLE_COMPACT_PARSE_CAP) {
         battleCompactParseCache.delete(battleCompactParseCache.keys().next().value);
     }
-    return cloneCompactParseHit(value);
+    return record;
 }
 
-/* GB-387 复发（使用卡牌数 1,2,8,…,1e19）：缓存命中此前直接返回同一对象，
- * compactBattleLogEntriesForDisplay 展开进条目时嵌套的 cards 数组仍是
- * 缓存里的引用——mergeBattleUseForCompact 把同一对象与自己相加（每次
- * 自合并计数×2），且写回的变异留在缓存里跨渲染继续翻倍。必须按命中
- * 克隆（含 cards 深拷贝），缓存对象永不外流。 */
-function cloneCompactParseHit(value) {
-    if (!value) return value;
-    const copy = { ...value };
-    if (Array.isArray(value.cards)) {
-        copy.cards = value.cards.map(card => ({ ...card }));
-    }
-    return copy;
+function cachedBattleLogPostUse(line, record = battleLogParseRecord(line)) {
+    if (record.postUse === undefined) record.postUse = parseBattlePostUseLogForCompact(line);
+    return record.postUse;
+}
+
+function parseCompactBattleLogLine(line, record) {
+    const counter = parseBattleCounterLogForCompact(line);
+    if (counter) return { kind: 'counter', ...counter };
+    const use = parseBattleUseLogForCompact(line);
+    if (use) return { kind: 'use', ...use };
+    const damage = parseBattleDamageLogForCompact(line);
+    if (damage) return { kind: 'damage', ...damage };
+    const postUse = cachedBattleLogPostUse(line, record);
+    if (postUse) return { kind: 'post_use', ...postUse };
+    const cardAction = parseBattleCardActionLogForCompact(line);
+    if (cardAction) return { kind: 'card_action', ...cardAction };
+    return { kind: 'raw', text: stripBattleLogCardMarkers(line), count: 1 };
+}
+
+function appendCompactBattleLogEntry(output, parsed, rawIndex) {
+    const entry = { ...parsed, rawStart: rawIndex, rawEnd: rawIndex };
+    // Merging uses and counters updates card counts on the output entry.
+    if (parsed.cards) entry.cards = parsed.cards.map(card => ({ ...card }));
+    output.push(entry);
 }
 
 function decodeBattleLogCardMarker(text) {
@@ -36432,97 +36446,68 @@ function compactBattleLogEntriesForDisplay(log) {
     const output = [];
     const rawLines = Array.isArray(log) ? log.map(line => String(line || '')) : [];
     rawLines.forEach((line, rawIndex) => {
-        const counter = memoizedCompactParse('c:', line, parseBattleCounterLogForCompact);
-        if (counter) {
-            const last = output[output.length - 1];
-            if (last && last.kind === 'counter' && last.actor === counter.actor) {
-                mergeBattleCounterForCompact(last, counter);
+        const record = battleLogParseRecord(line);
+        const entry = record.entry ??= parseCompactBattleLogLine(line, record);
+        const last = output[output.length - 1];
+        if (entry.kind === 'counter') {
+            if (last && last.kind === 'counter' && last.actor === entry.actor) {
+                mergeBattleCounterForCompact(last, entry);
                 last.rawEnd = rawIndex;
                 return;
             }
-            output.push({ kind: 'counter', ...counter, rawStart: rawIndex, rawEnd: rawIndex });
-            return;
-        }
-        const use = memoizedCompactParse('u:', line, parseBattleUseLogForCompact);
-        if (use) {
-            const last = output[output.length - 1];
+        } else if (entry.kind === 'use') {
             const previous = output[output.length - 2];
-            if (last && last.kind === 'damage' && previous && previous.kind === 'use' && previous.actor === use.actor) {
-                mergeBattleUseForCompact(previous, use);
+            if (last && last.kind === 'damage' && previous && previous.kind === 'use' && previous.actor === entry.actor) {
+                mergeBattleUseForCompact(previous, entry);
                 previous.rawEnd = rawIndex;
                 return;
             }
-            const recentGroup = findRecentCompactUseGroup(output, use.actor);
+            const recentGroup = findRecentCompactUseGroup(output, entry.actor);
             if (recentGroup && recentGroup !== last) {
-                mergeBattleUseForCompact(recentGroup, use);
+                mergeBattleUseForCompact(recentGroup, entry);
                 recentGroup.rawEnd = rawIndex;
                 return;
             }
-            if (last && last.kind === 'use' && last.actor === use.actor) {
-                mergeBattleUseForCompact(last, use);
+            if (last && last.kind === 'use' && last.actor === entry.actor) {
+                mergeBattleUseForCompact(last, entry);
                 last.rawEnd = rawIndex;
                 return;
             }
-            output.push({ kind: 'use', ...use, rawStart: rawIndex, rawEnd: rawIndex });
-            return;
-        }
-        const damage = memoizedCompactParse('d:', line, parseBattleDamageLogForCompact);
-        if (damage) {
-            const last = output[output.length - 1];
-            if (last && last.kind === 'damage' && last.target === damage.target) {
-                last.units = (last.units || []).concat(damage.units || []);
-                last.hp = mergeBattleHpChainForCompact(last.hp, damage.hp);
-                last.rawEnd = rawIndex;
-                return;
-            }
-            const recentDamage = findRecentCompactEntry(output, 'damage', entry => entry.target === damage.target);
+        } else if (entry.kind === 'damage') {
+            const recentDamage = last && last.kind === 'damage' && last.target === entry.target
+                ? last : findRecentCompactEntry(output, 'damage', item => item.target === entry.target);
             if (recentDamage) {
-                recentDamage.units = (recentDamage.units || []).concat(damage.units || []);
-                recentDamage.hp = mergeBattleHpChainForCompact(recentDamage.hp, damage.hp);
+                recentDamage.units = (recentDamage.units || []).concat(entry.units || []);
+                recentDamage.hp = mergeBattleHpChainForCompact(recentDamage.hp, entry.hp);
                 recentDamage.rawEnd = rawIndex;
                 return;
             }
-            output.push({ kind: 'damage', ...damage, rawStart: rawIndex, rawEnd: rawIndex });
-            return;
-        }
-        const postUse = memoizedCompactParse('p:', line, parseBattlePostUseLogForCompact);
-        if (postUse) {
-            const last = output[output.length - 1];
-            if (last && last.kind === 'post_use' && mergeBattlePostUseForCompact(last, postUse)) {
+        } else if (entry.kind === 'post_use') {
+            if (last && last.kind === 'post_use' && mergeBattlePostUseForCompact(last, entry)) {
                 last.rawEnd = rawIndex;
                 return;
             }
-            const recentPostUse = findRecentCompactEntry(output, 'post_use', entry =>
-                entry.actor === postUse.actor
-                && entry.card === postUse.card
-                && entry.action === postUse.action
-                && entry.cardSignature === postUse.cardSignature
+            const recentPostUse = findRecentCompactEntry(output, 'post_use', item =>
+                item.actor === entry.actor
+                && item.card === entry.card
+                && item.action === entry.action
+                && item.cardSignature === entry.cardSignature
             );
-            if (recentPostUse && mergeBattlePostUseForCompact(recentPostUse, postUse)) {
+            if (recentPostUse && mergeBattlePostUseForCompact(recentPostUse, entry)) {
                 recentPostUse.rawEnd = rawIndex;
                 return;
             }
-            const group = findRecentCompactUseGroup(output, postUse.actor);
-            output.push({ kind: 'post_use', ...postUse, rawStart: rawIndex, rawEnd: rawIndex, groupActor: group ? group.actor : '' });
-            return;
-        }
-        const cardAction = parseBattleCardActionLogForCompact(line);
-        if (cardAction) {
-            const last = output[output.length - 1];
-            if (last && last.kind === 'card_action' && mergeBattleCardActionForCompact(last, cardAction)) {
+        } else if (entry.kind === 'card_action') {
+            if (last && last.kind === 'card_action' && mergeBattleCardActionForCompact(last, entry)) {
                 last.rawEnd = rawIndex;
                 return;
             }
-            output.push({ kind: 'card_action', ...cardAction, rawStart: rawIndex, rawEnd: rawIndex });
-            return;
-        }
-        const last = output[output.length - 1];
-        if (last && last.kind === 'raw' && last.text === line) {
+        } else if (last && last.kind === 'raw' && last.text === line) {
             last.count = Number(last.count || 1) + 1;
             last.rawEnd = rawIndex;
             return;
         }
-        output.push({ kind: 'raw', text: stripBattleLogCardMarkers(line), count: 1, rawStart: rawIndex, rawEnd: rawIndex });
+        appendCompactBattleLogEntry(output, entry, rawIndex);
     });
     return output.map(entry => ({
         type: 'battle',
