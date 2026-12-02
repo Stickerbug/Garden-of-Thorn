@@ -5681,7 +5681,12 @@ let accountReplayTotalFrames = 0;
 let accountReplayLoading = false;
 let accountReplayLoadToken = 0;
 let accountReplayControlsCollapsed = false;
-let accountReplayFrameFetches = new Map();
+const ACCOUNT_REPLAY_OPENING_FRAMES = 6;
+const ACCOUNT_REPLAY_BUFFER_FRAMES = 32;
+const ACCOUNT_REPLAY_PAGE_FRAMES = 80;
+const ACCOUNT_REPLAY_REGULAR_OFFSET = ACCOUNT_REPLAY_OPENING_FRAMES + ACCOUNT_REPLAY_BUFFER_FRAMES;
+const accountReplayFrameFetches = new Map();
+let accountReplayFrameController = null;
 let replayMode = false;
 const DEFAULT_SKIN_CONFIG = Object.freeze({ primary_color: '#FFE763', eye_shape: 'oval', mouth_shape: 'original', skin_id: 'classic' });
 const SKIN_EYE_SHAPES = new Set(['oval', 'rectangle', 'diamond', 'hexagon', 'angry', 'coin', 'dizzy']);
@@ -22730,31 +22735,39 @@ function ensureAccountReplayPlaybackBar() {
     return bar;
 }
 
+const replayControlMarkup = new WeakMap();
+
+function setReplayControlMarkup(container, markup) {
+    if (replayControlMarkup.get(container) === markup) return;
+    container.innerHTML = markup;
+    replayControlMarkup.set(container, markup);
+}
+
 function renderReplayViewModeButtons(container) {
     if (!container) return;
     const modes = [
         { id: 'spectate', label: UI.replay_view_spectate || '旁观', hint: UI.replay_view_spectate_hint || '' },
         { id: 'subjective', label: UI.replay_view_subjective || '主观', hint: UI.replay_view_subjective_hint || '' },
     ];
-    container.innerHTML = modes.map(mode => `
+    setReplayControlMarkup(container, modes.map(mode => `
         <button class="mini-btn account-replay-perspective-btn account-replay-viewmode-btn ${accountReplayViewMode === mode.id ? 'active' : ''}" type="button" data-account-replay-viewmode="${mode.id}" title="${escapeHtml(mode.hint)}">
             ${escapeHtml(mode.label)}
         </button>
-    `).join('');
+    `).join(''));
 }
 
 function renderReplayPerspectiveButtons(container, snapshot) {
     if (!container) return;
     const players = collectReplayPlayers(snapshot, false);
     if (players.length <= 1) {
-        container.innerHTML = '';
+        setReplayControlMarkup(container, '');
         return;
     }
-    container.innerHTML = players.map((player, i) => `
+    setReplayControlMarkup(container, players.map((player, i) => `
         <button class="mini-btn account-replay-perspective-btn ${i === accountReplayPerspective ? 'active' : ''}" type="button" data-account-replay-perspective="${i}">
             ${escapeHtml(localizeCanonicalPlayerName(player.name || `P${i + 1}`))}
         </button>
-    `).join('');
+    `).join(''));
 }
 
 function setAccountReplayLoadProgress(loaded, total, text) {
@@ -22798,19 +22811,18 @@ function renderAccountReplayPlaybackBar() {
         const action = replayActionLabel(frame);
         meta.textContent = action ? `${title} · ${action}` : title;
     }
-    const toggleBtn = bar.querySelector('[data-account-replay-live-control="toggle"]');
-    if (toggleBtn) toggleBtn.textContent = accountReplayControlsCollapsed ? '▾' : '▴';
     renderReplayPerspectiveButtons($('account-replay-live-perspectives'), snapshot);
     renderReplayViewModeButtons($('account-replay-viewmodes'));
     bar.querySelectorAll('[data-account-replay-live-speed]').forEach(btn => {
         const value = btn.dataset.accountReplayLiveSpeed === 'instant' ? 'instant' : Number(btn.dataset.accountReplayLiveSpeed || 1);
         btn.classList.toggle('active', value === accountReplaySpeed);
     });
+    const loadedFrames = accountReplayTimeline.reduce((count, frame) => frame ? count + 1 : count, 0);
     setAccountReplayLoadProgress(
-        accountReplayTimeline.filter(Boolean).length,
+        loadedFrames,
         accountReplayTotalFrames || accountReplayTimeline.length,
         accountReplayLoading
-            ? tf('replay_loading_progress', accountReplayTimeline.filter(Boolean).length, accountReplayTotalFrames || '?')
+            ? tf('replay_loading_progress', loadedFrames, accountReplayTotalFrames || '?')
             : ''
     );
 }
@@ -22931,53 +22943,77 @@ function mergeAccountReplayFrames(frames, offset) {
     });
 }
 
-async function fetchAccountReplayFrames(replayId, offset, limit) {
-    const data = await authRequest(`/api/replays/${encodeURIComponent(replayId)}/timeline?offset=${offset}&limit=${limit}`);
-    if (data.replay) accountReplayData = data.replay;
-    accountReplayTotalFrames = Math.max(0, Number(data.total_frames || data.timeline_total || 0) || 0);
-    mergeAccountReplayFrames(data.timeline || [], data.offset ?? offset);
-    return data;
+function resetAccountReplayFrameRequests() {
+    accountReplayLoadToken += 1;
+    accountReplayFrameController?.abort();
+    accountReplayFrameController = null;
+    accountReplayFrameFetches.clear();
+    return accountReplayLoadToken;
+}
+
+function accountReplayPageSize(offset) {
+    if (offset === 0) return ACCOUNT_REPLAY_OPENING_FRAMES;
+    return offset === ACCOUNT_REPLAY_OPENING_FRAMES ? ACCOUNT_REPLAY_BUFFER_FRAMES : ACCOUNT_REPLAY_PAGE_FRAMES;
+}
+
+function fetchAccountReplayFrames(replayId, offset, token) {
+    const key = `${token}:${offset}`;
+    if (!accountReplayFrameFetches.has(key)) {
+        const limit = accountReplayPageSize(offset);
+        if (!accountReplayFrameController && typeof AbortController === 'function') {
+            accountReplayFrameController = new AbortController();
+        }
+        const url = `/api/replays/${encodeURIComponent(replayId)}/timeline?offset=${offset}&limit=${limit}`;
+        const request = authRequest(url, undefined, { signal: accountReplayFrameController?.signal })
+            .then(data => {
+                if (token !== accountReplayLoadToken) return;
+                if (data.replay) accountReplayData = data.replay;
+                accountReplayTotalFrames = Math.max(0, Number(data.total_frames || data.timeline_total || 0) || 0);
+                mergeAccountReplayFrames(data.timeline || [], data.offset ?? offset);
+            })
+            .finally(() => accountReplayFrameFetches.delete(key));
+        accountReplayFrameFetches.set(key, request);
+    }
+    return accountReplayFrameFetches.get(key);
 }
 
 async function ensureAccountReplayFrame(index) {
-    const replayId = accountReplayData && accountReplayData.id;
+    const replayId = accountReplayData && (accountReplayData.replay_ref || accountReplayData.id);
     const safeIndex = Math.max(0, Number(index) || 0);
     if (!replayId || accountReplayTimeline[safeIndex]) return accountReplayTimeline[safeIndex] || null;
-    const chunkSize = 80;
-    const offset = Math.max(0, Math.floor(safeIndex / chunkSize) * chunkSize);
-    const key = `${replayId}:${offset}:${chunkSize}`;
-    if (!accountReplayFrameFetches.has(key)) {
-        accountReplayFrameFetches.set(key, fetchAccountReplayFrames(replayId, offset, chunkSize)
-            .catch((err) => {
-                console.warn('[replay] frame fetch failed', err);
-                throw err;
-            })
-            .finally(() => {
-                accountReplayFrameFetches.delete(key);
-            }));
+    let offset = 0;
+    if (safeIndex >= ACCOUNT_REPLAY_REGULAR_OFFSET) {
+        offset = safeIndex - ((safeIndex - ACCOUNT_REPLAY_REGULAR_OFFSET) % ACCOUNT_REPLAY_PAGE_FRAMES);
+    } else if (safeIndex >= ACCOUNT_REPLAY_OPENING_FRAMES) {
+        offset = ACCOUNT_REPLAY_OPENING_FRAMES;
     }
+    const token = accountReplayLoadToken;
     try {
-        await accountReplayFrameFetches.get(key);
-    } catch (_) {
+        await fetchAccountReplayFrames(replayId, offset, token);
+    } catch (err) {
+        if (token === accountReplayLoadToken) console.warn('[replay] frame fetch failed', err);
         return null;
     }
+    if (token !== accountReplayLoadToken) return null;
     renderAccountReplayPlaybackBar();
     return accountReplayTimeline[safeIndex] || null;
 }
 
-async function continueAccountReplayLoading(replayId, startOffset, token) {
-    const chunkSize = 80;
-    let offset = Math.max(0, Number(startOffset) || 0);
+async function continueAccountReplayLoading(replayId, token) {
     try {
-        while (token === accountReplayLoadToken && offset < accountReplayTotalFrames) {
-            const data = await fetchAccountReplayFrames(replayId, offset, chunkSize);
-            offset = Math.max(offset + chunkSize, Number(data.offset || offset) + (Array.isArray(data.timeline) ? data.timeline.length : 0));
+        for (let offset = ACCOUNT_REPLAY_OPENING_FRAMES;
+            token === accountReplayLoadToken && offset < accountReplayTotalFrames;
+            offset += accountReplayPageSize(offset)) {
+            const end = Math.min(offset + accountReplayPageSize(offset), accountReplayTotalFrames) - 1;
+            if (accountReplayTimeline[offset] && accountReplayTimeline[end]) continue;
+            await fetchAccountReplayFrames(replayId, offset, token);
+            if (token !== accountReplayLoadToken) return;
             renderAccountReplayPlaybackBar();
             if (!accountReplayTimeline[accountReplayFrameIndex]) renderAccountReplayFrame();
             await new Promise(resolve => setTimeout(resolve, 0));
         }
     } catch (err) {
-        console.warn('[replay] background frame loading stopped', err);
+        if (token === accountReplayLoadToken) console.warn('[replay] background frame loading stopped', err);
     } finally {
         if (token === accountReplayLoadToken) {
             accountReplayLoading = false;
@@ -23065,12 +23101,13 @@ function renderAccountReplayFrame() {
 }
 
 async function stepAccountReplay(delta) {
+    const token = accountReplayLoadToken;
     if (!accountReplayTimeline.length && !accountReplayTotalFrames) return false;
     accountReplayFrameIndex = Math.max(0, Math.min((accountReplayTotalFrames || accountReplayTimeline.length) - 1, accountReplayFrameIndex + delta));
     if (!accountReplayTimeline[accountReplayFrameIndex]) {
         await ensureAccountReplayFrame(accountReplayFrameIndex);
     }
-    return renderAccountReplayFrame();
+    return token === accountReplayLoadToken && renderAccountReplayFrame();
 }
 
 function switchAccountReplayPerspective() {
@@ -23085,6 +23122,7 @@ function switchAccountReplayPerspective() {
 
 async function playAccountReplay() {
     stopAccountReplayPlayback();
+    const token = accountReplayLoadToken;
     const totalFrames = accountReplayTotalFrames || accountReplayTimeline.length;
     if (!totalFrames || accountReplayFrameIndex >= totalFrames - 1) return;
     if (accountReplaySpeed === 'instant') {
@@ -23092,16 +23130,17 @@ async function playAccountReplay() {
         if (!accountReplayTimeline[accountReplayFrameIndex]) {
             await ensureAccountReplayFrame(accountReplayFrameIndex);
         }
-        renderAccountReplayFrame();
+        if (token === accountReplayLoadToken) renderAccountReplayFrame();
         return;
     }
     if (!accountReplayTimeline[accountReplayFrameIndex]) {
         await ensureAccountReplayFrame(accountReplayFrameIndex);
     }
+    if (token !== accountReplayLoadToken) return;
     const current = accountReplayTimeline[accountReplayFrameIndex] || {};
     let next = accountReplayTimeline[accountReplayFrameIndex + 1] || null;
     if (!next) next = await ensureAccountReplayFrame(accountReplayFrameIndex + 1);
-    if (!next) return;
+    if (token !== accountReplayLoadToken || !next) return;
     const delay = Math.max(80, ((Number(next.t) || 0) - (Number(current.t) || 0)) / Number(accountReplaySpeed || 1));
     accountReplayTimer = setTimeout(async () => {
         if (await stepAccountReplay(1)) playAccountReplay();
@@ -23110,7 +23149,7 @@ async function playAccountReplay() {
 
 async function openAccountReplay(replayId) {
     stopAccountReplayPlayback();
-    const loadToken = ++accountReplayLoadToken;
+    const loadToken = resetAccountReplayFrameRequests();
     accountReplayReturnContext = {
         viewId: getVisibleViewId(),
         gameState: cloneReplayJson(gameState || {}),
@@ -23125,7 +23164,6 @@ async function openAccountReplay(replayId) {
     const output = $('account-replay-frame');
     accountReplayData = { id: replayId };
     accountReplayTimeline = [];
-    accountReplayFrameFetches.clear();
     accountReplayTotalFrames = 0;
     accountReplayFrameIndex = 0;
     accountReplayPerspective = 0;
@@ -23141,13 +23179,13 @@ async function openAccountReplay(replayId) {
         `;
     }
     try {
-        await fetchAccountReplayFrames(replayId, 0, 24);
+        await fetchAccountReplayFrames(replayId, 0, loadToken);
         if (loadToken !== accountReplayLoadToken) return;
         replayMode = true;
         ensureAccountReplayPlaybackBar();
         if (!renderAccountReplayFrame()) return;
         if (modal) modal.classList.add('hidden');
-        continueAccountReplayLoading(replayId, accountReplayTimeline.filter(Boolean).length, loadToken).catch((err) => {
+        continueAccountReplayLoading(replayId, loadToken).catch((err) => {
             if (loadToken !== accountReplayLoadToken) return;
             accountReplayLoading = false;
             flashStatus(`${UI.replay_load_failed}: ${err.message || ''}`, 4000);
@@ -23163,7 +23201,7 @@ async function openAccountReplay(replayId) {
 
 function closeAccountReplayModal() {
     stopAccountReplayPlayback();
-    accountReplayLoadToken += 1;
+    resetAccountReplayFrameRequests();
     const modal = $('account-replay-modal');
     if (modal) modal.classList.add('hidden');
     const bar = $('account-replay-playback-bar');
@@ -23172,7 +23210,6 @@ function closeAccountReplayModal() {
     replayMode = false;
     accountReplayData = null;
     accountReplayTimeline = [];
-    accountReplayFrameFetches.clear();
     accountReplayFrameIndex = 0;
     accountReplayPerspective = 0;
     accountReplayTotalFrames = 0;
@@ -26280,9 +26317,8 @@ async function loadReplayForVideoExport(payload, options = {}) {
     const timeline = preparedTimeline.timeline;
     if (!timeline.length) throw new Error('Replay timeline is empty');
     stopAccountReplayPlayback();
-    accountReplayLoadToken += 1;
+    resetAccountReplayFrameRequests();
     accountReplayReturnContext = null;
-    accountReplayFrameFetches.clear();
     accountReplayTimeline = timeline;
     accountReplayTotalFrames = timeline.length;
     accountReplayFrameIndex = 0;
