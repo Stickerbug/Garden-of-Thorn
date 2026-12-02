@@ -5852,6 +5852,33 @@ function clonePacketData(value) {
     return value;
 }
 
+function unpackDeckRows(packed) {
+    if (!Array.isArray(packed)) return null;
+    const cards = [];
+    for (const row of packed) {
+        if (!Array.isArray(row)) {
+            cards.push(row);
+            continue;
+        }
+        const [index, defId, instanceId] = row;
+        if (row.length !== 3 || !Number.isInteger(index) || index < 0 || index >= cards.length
+            || typeof defId !== 'string' || !Number.isSafeInteger(instanceId)) return null;
+        const template = packed[index];
+        if (!template || typeof template !== 'object' || Array.isArray(template)
+            || typeof template.def_id !== 'string' || !Number.isSafeInteger(template.instance_id)) return null;
+        let card;
+        try {
+            card = clonePacketData(template);
+        } catch (_) {
+            return null;
+        }
+        card.def_id = defId;
+        card.instance_id = instanceId;
+        cards.push(card);
+    }
+    return cards;
+}
+
 function unpackLiveDeckRefs(data) {
     if (!data || data.compact_decks === undefined) return true;
     const scopes = data.compact_decks;
@@ -5859,30 +5886,8 @@ function unpackLiveDeckRefs(data) {
         || new Set(scopes).size !== scopes.length) return false;
     for (const scope of scopes) {
         if (scope !== 'you' && scope !== 'teammate') return false;
-        const packed = data[scope]?.deck;
-        if (!Array.isArray(packed)) return false;
-        const cards = [];
-        for (const row of packed) {
-            if (!Array.isArray(row)) {
-                cards.push(row);
-                continue;
-            }
-            const [index, defId, instanceId] = row;
-            if (row.length !== 3 || !Number.isInteger(index) || index < 0 || index >= cards.length
-                || typeof defId !== 'string' || !Number.isSafeInteger(instanceId)) return false;
-            const template = packed[index];
-            if (!template || typeof template !== 'object' || Array.isArray(template)
-                || typeof template.def_id !== 'string' || !Number.isSafeInteger(template.instance_id)) return false;
-            let card;
-            try {
-                card = clonePacketData(template);
-            } catch (_) {
-                return false;
-            }
-            card.def_id = defId;
-            card.instance_id = instanceId;
-            cards.push(card);
-        }
+        const cards = unpackDeckRows(data[scope]?.deck);
+        if (!cards) return false;
         data[scope].deck = cards;
     }
     delete data.compact_decks;
@@ -5890,17 +5895,31 @@ function unpackLiveDeckRefs(data) {
 }
 
 function unpackSpectatorSeatRefs(data) {
-    if (!data || data.compact_spectator_seats === undefined) return true;
+    if (!data || (data.compact_spectator_seats === undefined && data.compact_spectator_decks === undefined)) return true;
     const seats = data.spectate_players;
     if (data.compact_spectator_seats !== true || data.spectating !== true || data.mode !== '2v2'
         || !Array.isArray(seats) || seats.length !== 4) return false;
+    const deckScopes = data.compact_spectator_decks;
+    let roster = seats;
+    if (deckScopes !== undefined) {
+        if (!Array.isArray(deckScopes) || deckScopes.length === 0 || deckScopes.length > seats.length
+            || new Set(deckScopes).size !== deckScopes.length) return false;
+        roster = seats.slice();
+        for (const index of deckScopes) {
+            if (!Number.isInteger(index) || index < 0 || index >= seats.length) return false;
+            const seat = seats[index];
+            const deck = unpackDeckRows(seat?.deck);
+            if (!deck) return false;
+            roster[index] = { ...seat, deck };
+        }
+    }
     const roles = ['you', 'teammate', 'opponent', 'opponent2'];
     const views = [];
     try {
         for (const role of roles) {
             const index = data[role];
-            if (!Number.isInteger(index) || index < 0 || index >= seats.length) return false;
-            const view = seats[index];
+            if (!Number.isInteger(index) || index < 0 || index >= roster.length) return false;
+            const view = roster[index];
             if (!view || typeof view !== 'object' || Array.isArray(view) || view.player_id !== index) return false;
             // Each role used to arrive as its own JSON object, even for the same seat.
             views.push(clonePacketData(view));
@@ -5909,6 +5928,10 @@ function unpackSpectatorSeatRefs(data) {
         return false;
     }
     roles.forEach((role, index) => { data[role] = views[index]; });
+    if (roster !== seats) {
+        data.spectate_players = roster;
+        delete data.compact_spectator_decks;
+    }
     delete data.compact_spectator_seats;
     return true;
 }
@@ -6439,6 +6462,7 @@ let scheduledGameOverState = null;
 let gameTimelineEntries = [];
 let battleChatEntries = [];
 let roomChatHistorySignature = '';
+let roomChatHistoryBase = null;
 let battleChatMatchKey = '';
 let renderedBattleLogCount = 0;
 let renderedBattleLogTotal = 0;
@@ -17007,6 +17031,7 @@ function emitSocketLogin() {
     if (!socket || !socket.connected) return false;
     const preferredMode = normalizeMatchModeKey(localStorage.getItem('preferred_mode') || 'casual_1v1');
     localStorage.setItem('preferred_mode', preferredMode);
+    roomChatHistoryBase = null;
     socket.emit('login', {
         nickname: loginCredential || nickname,
         mode: engineModeForMatchMode(preferredMode),
@@ -17018,7 +17043,9 @@ function emitSocketLogin() {
         ...getModLoginPayload(preferredMode),
         coalesce_room_state: true,
         compact_live_decks: true,
+        room_chat_history_refs: true,
         compact_spectator_seats: true,
+        compact_spectator_decks: true,
     });
     return true;
 }
@@ -31089,15 +31116,34 @@ function roomChatHistoryItemToTimelineEntry(item = {}) {
 }
 
 function syncRoomChatHistory(data = {}) {
-    const history = data && data.room_chat_history;
+    let history = data && data.room_chat_history;
     const matchKey = phaseContextMatchKey(data);
+    const ref = data && data.room_chat_history_ref;
+    let base = null;
+    if (roomChatHistoryBase && (roomChatHistoryBase.matchKey !== matchKey
+        || data.spectating || data.solo
+        || (Number.isInteger(data.your_id) && roomChatHistoryBase.seat !== data.your_id))) {
+        roomChatHistoryBase = null;
+    }
+    if (typeof ref === 'string' && matchKey && data.mode === '1v1'
+        && !data.spectating && !data.solo && Number.isInteger(data.your_id)) {
+        if (history && Array.isArray(history.items)) {
+            base = roomChatHistoryBase = { matchKey, seat: data.your_id, ref, history };
+        } else if (roomChatHistoryBase && roomChatHistoryBase.ref === ref) {
+            base = roomChatHistoryBase;
+            history = base.history;
+        } else {
+            gameStateResyncNeeded = true;
+            requestFullGameState('room_chat_history_missing');
+        }
+    }
     if (matchKey && battleChatMatchKey && battleChatMatchKey !== matchKey) {
         battleChatEntries = [];
         roomChatHistorySignature = '';
     }
     if (matchKey) battleChatMatchKey = matchKey;
     if (!history || !Array.isArray(history.items)) return;
-    const signature = JSON.stringify([
+    const signature = base?.signature ?? JSON.stringify([
         matchKey,
         history.items.map(item => [
             item && item.id,
@@ -31114,6 +31160,7 @@ function syncRoomChatHistory(data = {}) {
             item && chatIdentitySignature(item),
         ]),
     ]);
+    if (base) base.signature = signature;
     if (signature === roomChatHistorySignature) return;
     roomChatHistorySignature = signature;
     const entries = history.items.map(roomChatHistoryItemToTimelineEntry);

@@ -77,7 +77,20 @@ def pack_live_deck_refs(state: dict[str, object]) -> None:
 _SPECTATOR_SEAT_ROLES = ('you', 'teammate', 'opponent', 'opponent2')
 
 
-def pack_spectator_seat_refs(state: dict[str, object]) -> None:
+def _packed_spectator_decks(seats: list[dict[str, object]]) -> dict[str, object] | None:
+    roster = seats.copy()
+    scopes = []
+    for index, seat in enumerate(seats):
+        packed = _pack_live_deck(seat.get('deck'))
+        if packed is not None:
+            roster[index] = {**seat, 'deck': packed}
+            scopes.append(index)
+    if not scopes:
+        return None
+    return {'spectate_players': roster, 'compact_spectator_decks': scopes}
+
+
+def pack_spectator_seat_refs(state: dict[str, object], *, pack_decks: bool = False) -> None:
     """Replace repeated seat objects with indexes into this spectator packet."""
     if SocketPacket.json is not socket_json or socket_json.dumps is not _stock_socket_dumps:
         return
@@ -91,11 +104,12 @@ def pack_spectator_seat_refs(state: dict[str, object]) -> None:
         if type(index) is not int or not 0 <= index < len(seats) or seats[index] is not player:
             return
         indexes[role] = index
-    if not (
+    detached = (
         type(state) is BroadcastUpdate
         and state.snapshot.row_wires is not None
         and state.snapshot.fields.get('spectate_players') is seats
-    ):
+    )
+    if not detached:
         binary = _native_packet_scan(seats) if _native_packet_scan is not None else None
         if binary is None:
             binary = SocketPacket.data_is_binary(seats)
@@ -103,12 +117,26 @@ def pack_spectator_seat_refs(state: dict[str, object]) -> None:
             return
     state.update(indexes)
     state['compact_spectator_seats'] = True
+    if not pack_decks:
+        return
+    if detached:
+        packed_snapshot = state.snapshot._spectator_deck_snapshot(seats)
+        if packed_snapshot is not None:
+            state.update(packed_snapshot.fields)
+            state.snapshot = packed_snapshot
+    else:
+        fields = _packed_spectator_decks(seats)
+        if fields is not None:
+            state.update(fields)
 
 
 class BroadcastSnapshot:
     """Detached fields shared by authorized recipients of one event."""
 
-    __slots__ = ('event', 'fields', 'binary', 'fragments', 'encoded', 'repeated_sequence', 'row_wires')
+    __slots__ = (
+        'event', 'fields', 'binary', 'fragments', 'encoded', 'repeated_sequence', 'row_wires',
+        '_packed_spectator_decks',
+    )
     can_detach = _native_packet_copy is not None
 
     def __init__(self, fields: dict[str, object], *, event: str):
@@ -119,6 +147,13 @@ class BroadcastSnapshot:
         self.encoded: str | None = None
         self.repeated_sequence: str | None = None
         self.row_wires: dict[int, tuple[dict[str, object], str | None]] | None = None
+
+    def _spectator_deck_snapshot(self, seats: list[dict[str, object]]) -> 'BroadcastSnapshot | None':
+        # The caller is packing the detached spectator array of this broadcast.
+        if not hasattr(self, '_packed_spectator_decks'):
+            fields = _packed_spectator_decks(seats)
+            self._packed_spectator_decks = BroadcastSnapshot(fields, event=self.event) if fields else None
+        return self._packed_spectator_decks
 
     @classmethod
     def detach(

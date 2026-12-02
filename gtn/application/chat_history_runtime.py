@@ -5,11 +5,13 @@ Room operations mutate the supplied room only; no locks are acquired here.
 """
 
 import copy
+import json
 import os
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from hashlib import blake2s
 from typing import Any
 
 
@@ -182,6 +184,17 @@ def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_
         'limit': limit,
         'total_cached': len(items),
     }
+
+
+def room_chat_history_ref(history: dict[str, Any]) -> str | None:
+    """Identify an exact authorized history, including its metadata."""
+    if len(history['items']) < 8:
+        return None
+    try:
+        encoded = json.dumps(history, separators=(',', ':')).encode('ascii')
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return blake2s(encoded, digest_size=16).hexdigest()
 
 
 class ChatHistoryRuntime:

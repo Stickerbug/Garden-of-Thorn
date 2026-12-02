@@ -115,6 +115,7 @@ from gtn.application.chat_history_runtime import (
     _room_chat_visible_player_ids,
     update_room_chat_message_id_locked,
     room_chat_history_for_sid,
+    room_chat_history_ref,
 )
 from gtn.application.chat_input_runtime import ChatInputPorts, ChatInputRuntime
 from gtn.application.chat_recall_runtime import ChatRecallPorts, ChatRecallRuntime
@@ -7853,6 +7854,31 @@ def _room_action_phase_is_settled(room):
     )
 
 
+def _emit_seated_game_state(state, sid, *, repeat_chat_room=None):
+    if (
+        state.get('mode') != '1v1'
+        or state.get('phase') != 'action'
+        or players.get(sid, {}).get('_room_chat_history_refs') is not True
+    ):
+        return socketio.emit('state_update', state, room=sid)
+    ref = room_chat_history_ref(state['room_chat_history'])
+    if ref is None:
+        return socketio.emit('state_update', state, room=sid)
+
+    state['room_chat_history_ref'] = ref
+    sent = getattr(repeat_chat_room, '_sent_room_chat_refs', None)
+    seat = state['your_id']
+    key = (state['match_key'], sid, ref)
+    if sent is not None and sent.get(seat) == key:
+        state.pop('room_chat_history')
+    result = socketio.emit('state_update', state, room=sid)
+    if repeat_chat_room is not None:
+        if sent is None:
+            sent = repeat_chat_room._sent_room_chat_refs = {}
+        sent[seat] = key
+    return result
+
+
 def _broadcast_game_state_now(room, *, action_lock_held=False):
     _broadcast_started = time.perf_counter()
     _broadcast_recipients = 0
@@ -7955,13 +7981,19 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
                 state, room.player_sids, sid, pidx, shared_profiles.__getitem__, include_opponent_lists=True,
             )
         inject_player_skins(state, room, pidx, shared_payload=shared_skin_payload)
-        if (
+        capabilities = players.get(sid, {})
+        compact_deck = (
             room.mode in ('1v1', '2v2')
-            and players.get(sid, {}).get('_compact_live_decks') is True
-            and _room_action_phase_is_settled(room)
-        ):
+            and capabilities.get('_compact_live_decks') is True
+        )
+        repeat_chat = (
+            room.mode == '1v1' and action_lock_held
+            and capabilities.get('_room_chat_history_refs') is True
+        )
+        settled = (compact_deck or repeat_chat) and _room_action_phase_is_settled(room)
+        if compact_deck and settled:
             pack_live_deck_refs(state)
-        socketio.emit('state_update', state, room=sid)
+        _emit_seated_game_state(state, sid, repeat_chat_room=room if repeat_chat and settled else None)
         _broadcast_recipients += 1
     emit_pending_choice_request(room)
     broadcast_spectate_state(room)
@@ -8111,7 +8143,7 @@ _SEAT_REFILL_PORTS = SeatRefillPorts(
     mark_player_defeated_state=lambda room, pidx, state: _mark_player_defeated_state(room, pidx, state),
     public_match_profile=lambda room, sid: _public_match_profile(room_player_profile(room, sid)),
     inject_player_skins=lambda state, room, pidx: inject_player_skins(state, room, pidx),
-    emit_state_update=lambda state, sid: socketio.emit('state_update', state, room=sid),
+    emit_state_update=lambda state, sid: _emit_seated_game_state(state, sid),
     emit_pending_response_requests=lambda room, *, only_player_index: emit_pending_response_requests(
         room, only_player_index=only_player_index,
     ),
@@ -10469,7 +10501,9 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
         and players.get(sid, {}).get('_compact_spectator_seats') is True
         and socketio.server.packet_class is SocketPacket
     ):
-        pack_spectator_seat_refs(state)
+        pack_spectator_seat_refs(
+            state, pack_decks=players.get(sid, {}).get('_compact_spectator_decks') is True,
+        )
     socketio.emit('state_update', state, room=sid)
     return True
 
