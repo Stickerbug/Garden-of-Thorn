@@ -382,6 +382,32 @@ class BattlePassTests(unittest.TestCase):
             after_baseline = bp.xp_reward_updates(conn, self.uid, baseline['cursor'])
         self.assertEqual(after_baseline['items'], [])
 
+    def test_xp_cursor_indexes_existing_positive_entries_across_seasons(self):
+        with self._conn() as conn:
+            conn.execute('DROP INDEX idx_battle_pass_xp_user_positive')
+            conn.executemany(
+                '''INSERT INTO battle_pass_xp_ledger (
+                       id, user_id, season_id, source, source_key, xp, created_at
+                   ) VALUES (?, ?, ?, 'match', ?, ?, '2026-11-12T12:00:00Z')''',
+                [
+                    (1, self.uid, 'old-season', 'match:1', 20),
+                    (2, self.uid, 'old-season', 'match:2', 0),
+                    (3, self.uid, bp.season_id(), 'match:3', 40),
+                    (4, self.uid, bp.season_id(), 'match:4', -5),
+                    (5, self.uid + 1, bp.season_id(), 'match:5', 60),
+                ],
+            )
+            conn.commit()
+
+            self.assertEqual(bp.xp_reward_updates(conn, self.uid, None), {'cursor': 3, 'items': []})
+            first = bp.xp_reward_updates(conn, self.uid, 0, limit=1)
+            second = bp.xp_reward_updates(conn, self.uid, first['cursor'], limit=1)
+            self.assertEqual(
+                [(batch['cursor'], batch['items'][0]['amount']) for batch in (first, second)],
+                [(1, 20), (3, 40)],
+            )
+            self.assertEqual(bp.xp_reward_updates(conn, self.uid, 3), {'cursor': 3, 'items': []})
+
 
     def test_milestone_cosmetics_resolve_to_real_catalogs(self):
         """里程碑只能发真实存在的皮肤/背景/称号，否则玩家领到的是空气。"""

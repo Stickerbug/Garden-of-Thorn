@@ -410,6 +410,9 @@ _SCHEMA = (
         created_at TEXT NOT NULL,
         UNIQUE (user_id, season_id, source_key)
     )''',
+    # The implicit rowid orders each user's positive entries by XP cursor.
+    '''CREATE INDEX IF NOT EXISTS idx_battle_pass_xp_user_positive
+        ON battle_pass_xp_ledger(user_id) WHERE xp > 0''',
     '''CREATE TABLE IF NOT EXISTS battle_pass_claims (
         user_id INTEGER NOT NULL,
         season_id TEXT NOT NULL,
