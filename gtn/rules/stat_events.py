@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from cards import CardInstance
     from game_engine import GameEngine
+    from gtn.rules.game_engine_state import PlayerState
 
 
 TRACKED_PLAYER_STATS = (
@@ -20,6 +21,20 @@ IMMUNITY_SUPPRESSED_COUNTS = frozenset({
     'blind', 'heal_block', 'weakness', 'bleed', 'dodge',
 })
 
+_TRACKED_PLAYER_STAT_SET = frozenset(TRACKED_PLAYER_STATS)
+
+_DIRECT_STAT_ALIASES = {
+    'health': 'health',
+    'max_health': 'max_health',
+    'elixir': 'elixir',
+    'energy': 'elixir',
+    'max_elixir': 'max_elixir',
+    'max_energy': 'max_elixir',
+    'magic': 'magic',
+    'max_magic': 'max_magic',
+    'armor': 'armor',
+}
+
 # Nested effects report their own mutations, including when delayed effects run.
 CONTAINER_EFFECTS = frozenset({
     'if', 'if_else', 'repeat', 'repeat_until', 'for_each', 'for_each_selected_card',
@@ -27,19 +42,113 @@ CONTAINER_EFFECTS = frozenset({
 })
 
 
+def _read_tracked_stat(player: PlayerState, prop: str) -> int:
+    if prop == 'hand_limit':
+        return player.hand_limit()
+    return int(getattr(player, prop, 0))
+
+
+def read_player_property(
+    self: GameEngine, target_id: int, prop: object, *, include_suppressed: bool = False,
+) -> int:
+    """Read a built-in or declared player property for the effect runtime."""
+    if target_id < 0:
+        return sum(
+            self._get_player_property_value(pid, prop, include_suppressed=include_suppressed)
+            for pid in range(len(self.players))
+        )
+    if not (0 <= target_id < len(self.players)):
+        return 0
+    ps = self.players[target_id]
+    prop = str(prop or '')
+    direct_stat = _DIRECT_STAT_ALIASES.get(prop)
+    if direct_stat is not None:
+        return _read_tracked_stat(ps, direct_stat)
+    if prop == 'invincible':
+        return 1 if bool(ps.invincible) else 0
+    if prop in IMMUNITY_SUPPRESSED_COUNTS:
+        if not include_suppressed and self._is_status_immune(target_id):
+            return 0
+        return _read_tracked_stat(ps, prop)
+    if prop in ('untargetable', 'bandage_active', 'sponge_active', 'shovel_active',
+                'negate_next_skill', 'nazar_active'):
+        if not include_suppressed and self._is_status_immune(target_id):
+            return 0
+        return 1 if bool(getattr(ps, prop, False)) else 0
+    if prop == 'skip_turn':
+        if not include_suppressed and self._is_status_immune(target_id):
+            return 0
+        return int(getattr(ps, 'skip_turn', 0))
+    if prop == 'base_max_health':
+        return int(getattr(ps, 'base_max_health', 0))
+    if prop == 'hand_size':
+        return len(ps.hand)
+    if prop == 'hand_limit':
+        return _read_tracked_stat(ps, prop)
+    if prop in ('extra_hand_limit_bonus', 'hand_limit_bonus'):
+        return int(getattr(ps, 'extra_hand_limit_bonus', 0))
+    if prop == 'deck_remaining':
+        return len(ps.deck)
+    if prop == 'deck_count':
+        return len(ps.deck)
+    if prop == 'discard_size':
+        return len(ps.discard)
+    if prop == 'discard_count':
+        return len(ps.discard)
+    if prop == 'exile_size':
+        return len(ps.exile)
+    if prop == 'exile_count':
+        return len(ps.exile)
+    if prop == 'equip_count':
+        return len(ps.equipment)
+    if prop == 'equipment_count':
+        return len(ps.equipment)
+    if prop in ('turn_damage_taken', 'turn_damage_dealt', 'last_turn_damage_taken',
+                'last_turn_damage_dealt', 'total_damage_taken', 'total_damage_dealt'):
+        return int(getattr(ps, prop, 0))
+    # Round 69 / 批次 BH：**声明式自定义属性** —— 引擎不认识的属性名读玩家
+    # ``custom_vars``（模组可自己定义计数器），写侧同一口径（见
+    # ``_set_player_property_value``）。以前未知名字两边都静默无效。
+    custom_vars = getattr(ps, 'custom_vars', None)
+    if isinstance(custom_vars, dict) and prop:
+        try:
+            return int(self._scalar_value(custom_vars.get(prop, 0), 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def needs_container_snapshot(engine: GameEngine) -> bool:
+    # Reading immunity can initialize the order of non-stacking equipment in
+    # an older room. Keep that pre-effect pass even when the values are unused.
+    return (
+        any(player.equipment for player in engine.players)
+        or engine.TRACKED_PLAYER_STATS is not TRACKED_PLAYER_STATS
+        or getattr(engine._snapshot_player_stats, '__func__', None) is not snapshot_player_stats
+        or getattr(engine._get_player_property_value, '__func__', None) is not read_player_property
+    )
+
+
 def snapshot_player_stats(engine: GameEngine) -> list[dict[str, int]]:
     snapshots = []
     read = engine._get_player_property_value
-    for target_id in range(len(engine.players)):
+    stats = engine.TRACKED_PLAYER_STATS
+    use_fields = getattr(read, '__func__', None) is read_player_property and stats is TRACKED_PLAYER_STATS
+    for target_id, player in enumerate(engine.players):
         values = {}
         immune = None
-        for prop in engine.TRACKED_PLAYER_STATS:
+        for prop in stats:
             if prop in IMMUNITY_SUPPRESSED_COUNTS:
                 if immune is None:
                     immune = engine._is_status_immune(target_id)
-                values[prop] = 0 if immune else read(target_id, prop, include_suppressed=True)
+                if immune:
+                    values[prop] = 0
+                    continue
+                values[prop] = _read_tracked_stat(player, prop) if use_fields else read(
+                    target_id, prop, include_suppressed=True,
+                )
             else:
-                values[prop] = read(target_id, prop)
+                values[prop] = _read_tracked_stat(player, prop) if use_fields else read(target_id, prop)
         snapshots.append(values)
     return snapshots
 
@@ -56,13 +165,20 @@ def dispatch_player_stat_changes(
     engine._stat_change_event_depth = depth + 1
     try:
         read = engine._get_player_property_value
+        use_fields = getattr(read, '__func__', None) is read_player_property
         for target_id in range(min(len(before), len(engine.players))):
+            player = engine.players[target_id]
             immune = None
             for prop, old_value in before[target_id].items():
-                if prop in IMMUNITY_SUPPRESSED_COUNTS:
-                    if immune is None:
-                        immune = engine._is_status_immune(target_id)
-                    new_value = 0 if immune else read(target_id, prop, include_suppressed=True)
+                suppressed = prop in IMMUNITY_SUPPRESSED_COUNTS
+                if suppressed and immune is None:
+                    immune = engine._is_status_immune(target_id)
+                if suppressed and immune:
+                    new_value = 0
+                elif use_fields and player is not None and prop in _TRACKED_PLAYER_STAT_SET:
+                    new_value = _read_tracked_stat(player, prop)
+                elif suppressed:
+                    new_value = read(target_id, prop, include_suppressed=True)
                 else:
                     new_value = read(target_id, prop)
                 if new_value == old_value:
@@ -79,6 +195,7 @@ def dispatch_player_stat_changes(
                 )
                 # A listener can change immunity before the next property is read.
                 immune = None
+                player = engine.players[target_id] if 0 <= target_id < len(engine.players) else None
     finally:
         engine._stat_change_event_depth = depth
 

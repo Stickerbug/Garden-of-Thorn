@@ -2661,82 +2661,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             eq.custom_vars[prop] = int(value)
         return eq
 
-    def _get_player_property_value(self, target_id, prop, *, include_suppressed=False):
-        if target_id < 0:
-            return sum(
-                self._get_player_property_value(pid, prop, include_suppressed=include_suppressed)
-                for pid in range(len(self.players))
-            )
-        if not (0 <= target_id < len(self.players)):
-            return 0
-        ps = self.players[target_id]
-        prop = str(prop or '')
-        if prop == 'health':
-            return int(ps.health)
-        if prop == 'max_health':
-            return int(ps.max_health)
-        if prop in ('elixir', 'energy'):
-            return int(ps.elixir)
-        if prop in ('max_elixir', 'max_energy'):
-            return int(ps.max_elixir)
-        if prop == 'magic':
-            return int(ps.magic)
-        if prop == 'max_magic':
-            return int(ps.max_magic)
-        if prop == 'armor':
-            return int(ps.armor)
-        if prop == 'invincible':
-            return 1 if bool(ps.invincible) else 0
-        if prop in stat_events.IMMUNITY_SUPPRESSED_COUNTS:
-            if not include_suppressed and self._is_status_immune(target_id):
-                return 0
-            return int(getattr(ps, prop, 0))
-        if prop in ('untargetable', 'bandage_active', 'sponge_active', 'shovel_active',
-                    'negate_next_skill', 'nazar_active'):
-            if not include_suppressed and self._is_status_immune(target_id):
-                return 0
-            return 1 if bool(getattr(ps, prop, False)) else 0
-        if prop == 'skip_turn':
-            if not include_suppressed and self._is_status_immune(target_id):
-                return 0
-            return int(getattr(ps, 'skip_turn', 0))
-        if prop == 'base_max_health':
-            return int(getattr(ps, 'base_max_health', 0))
-        if prop == 'hand_size':
-            return len(ps.hand)
-        if prop == 'hand_limit':
-            return ps.hand_limit()
-        if prop in ('extra_hand_limit_bonus', 'hand_limit_bonus'):
-            return int(getattr(ps, 'extra_hand_limit_bonus', 0))
-        if prop == 'deck_remaining':
-            return len(ps.deck)
-        if prop == 'deck_count':
-            return len(ps.deck)
-        if prop == 'discard_size':
-            return len(ps.discard)
-        if prop == 'discard_count':
-            return len(ps.discard)
-        if prop == 'exile_size':
-            return len(ps.exile)
-        if prop == 'exile_count':
-            return len(ps.exile)
-        if prop == 'equip_count':
-            return len(ps.equipment)
-        if prop == 'equipment_count':
-            return len(ps.equipment)
-        if prop in ('turn_damage_taken', 'turn_damage_dealt', 'last_turn_damage_taken',
-                    'last_turn_damage_dealt', 'total_damage_taken', 'total_damage_dealt'):
-            return int(getattr(ps, prop, 0))
-        # Round 69 / 批次 BH：**声明式自定义属性** —— 引擎不认识的属性名读玩家
-        # ``custom_vars``（模组可自己定义计数器），写侧同一口径（见
-        # ``_set_player_property_value``）。以前未知名字两边都静默无效。
-        custom_vars = getattr(ps, 'custom_vars', None)
-        if isinstance(custom_vars, dict) and prop:
-            try:
-                return int(self._scalar_value(custom_vars.get(prop, 0), 0) or 0)
-            except (TypeError, ValueError):
-                return 0
-        return 0
+    _get_player_property_value = stat_events.read_player_property
 
     def _set_player_property_value(self, target_id, prop, value):
         if not (0 <= target_id < len(self.players)):
@@ -12087,14 +12012,18 @@ class GameEngine(reality_events.RealityEngineMixin):
                     break
                 fn = getattr(self, f'_atomic_{rt}', None)
                 try:
-                    before_stats = self._snapshot_player_stats()
+                    tracks_stats = rt not in stat_events.CONTAINER_EFFECTS
+                    before_stats = (
+                        self._snapshot_player_stats()
+                        if tracks_stats or stat_events.needs_container_snapshot(self) else None
+                    )
                     if callable(fn):
                         fn(player_id, card, pm, self._format_data_step_log(lg, player_id, card, pm, context_dict) if lg else lg, choice, context_dict)
                     elif lg:
                         self.log_msg(self._format_data_step_log(lg, player_id, card, pm, context_dict))
                     else:
                         self._log_mod_runtime_error(et, RuntimeError(f'Unknown effect: {et}'), player_id, card)
-                    if rt not in stat_events.CONTAINER_EFFECTS:
+                    if tracks_stats:
                         self._dispatch_player_stat_changes(before_stats, player_id, card)
                 except (ModLoopBreak, ModLoopContinue):
                     raise
@@ -13030,14 +12959,18 @@ class GameEngine(reality_events.RealityEngineMixin):
                 resolved_type = self._EFFECT_ALIASES.get(eff_type, eff_type)
                 handler = getattr(self, f'_atomic_{resolved_type}', None)
                 try:
-                    before_stats = self._snapshot_player_stats()
+                    tracks_stats = resolved_type not in stat_events.CONTAINER_EFFECTS
+                    before_stats = (
+                        self._snapshot_player_stats()
+                        if tracks_stats or stat_events.needs_container_snapshot(self) else None
+                    )
                     if handler:
                         handler(player_id, card, params, log, choice, context_dict)
                     elif log:
                         self.log_msg(log)
                     else:
                         self._log_mod_runtime_error(eff_type, RuntimeError(f'Unknown effect: {eff_type}'), player_id, card)
-                    if resolved_type not in stat_events.CONTAINER_EFFECTS:
+                    if tracks_stats:
                         self._dispatch_player_stat_changes(before_stats, player_id, card)
                 except (ModLoopBreak, ModLoopContinue) as exc:
                     self._log_mod_runtime_error(eff_type, RuntimeError(f'{type(exc).__name__} outside loop'), player_id, card)
@@ -14002,11 +13935,8 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     TRACKED_PLAYER_STATS = stat_events.TRACKED_PLAYER_STATS
 
-    def _snapshot_player_stats(self):
-        return stat_events.snapshot_player_stats(self)
-
-    def _dispatch_player_stat_changes(self, before, source_id: int, source_card: Optional[CardInstance] = None):
-        stat_events.dispatch_player_stat_changes(self, before, source_id, source_card)
+    _snapshot_player_stats = stat_events.snapshot_player_stats
+    _dispatch_player_stat_changes = stat_events.dispatch_player_stat_changes
 
     def _declared_aura_elixir_bonus(self, equipment, owner_id: int) -> int:
         """Round 32 / 批次 AA：``aura_enemy_elixir_recovery`` 声明的合计数值。
