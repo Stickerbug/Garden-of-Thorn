@@ -446,6 +446,7 @@ class RoomDisconnect:
     def _room_disconnect_state_payload(self, room, viewer_sid=None):
         now = self.wall_now()
         entries = []
+        min_timeout = None
         disconnected = getattr(room, 'disconnected_players', None)
         for dc_sid, dc_info in list(disconnected.items()) if disconnected else ():
             if viewer_sid is not None and dc_sid == viewer_sid:
@@ -456,23 +457,27 @@ class RoomDisconnect:
             pidx, disconnected_at = timing
             timeout = self._disconnect_info_timeout(dc_info)
             remaining = int(math.ceil(max(0.0, timeout - (now - disconnected_at))))
+            nickname = dc_info.get('nickname') or self.get_player_nickname()(room, dc_sid, f'P{pidx + 1}')
+            timeout_seconds = int(timeout)
             entries.append({
                 'sid': dc_sid,
                 'player_index': pidx,
-                'nickname': dc_info.get('nickname') or self.get_player_nickname()(room, dc_sid, f'P{pidx + 1}'),
+                'nickname': nickname,
                 'disconnect_time': disconnected_at,
                 'remaining': remaining,
-                'timeout': int(timeout),
+                'timeout': timeout_seconds,
                 'attempt': int(dc_info.get('disconnect_attempt', 1) or 1),
             })
-        if entries:
+            if min_timeout is None or timeout_seconds < min_timeout:
+                min_timeout = timeout_seconds
+        if len(entries) > 1:
             entries.sort(key=lambda item: (item['remaining'], item['player_index']))
         default_timeout = self.default_timeout_seconds()
         return {
             'disconnect_state': {
                 'active': bool(entries),
                 'players': entries,
-                'reconnect_timeout': min(entry['timeout'] for entry in entries) if entries else default_timeout,
+                'reconnect_timeout': min_timeout if entries else default_timeout,
                 'wait_forever': False,
             }
         }
