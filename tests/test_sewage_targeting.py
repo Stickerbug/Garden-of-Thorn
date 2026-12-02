@@ -174,6 +174,17 @@ class TargetedCardPlayGateTests(ShippedCardTests):
         can_play, reason = engine.can_play_card(0, hand[0])
         self.assertTrue(can_play, reason)
 
+    def test_fallback_reads_live_instance_marks(self):
+        engine, hand = self._engine_with_hand('Rose')
+        card = hand[0]
+        self.assertEqual(engine.can_play_card(0, card), (True, ''))
+
+        card.instance_flags.add('mark:fusion')
+        self.assertEqual(engine.can_play_card(0, card), (False, '手中没有2张同名攻击牌'))
+
+        card.disabled_flags.add('mark:fusion')
+        self.assertEqual(engine.can_play_card(0, card), (True, ''))
+
     def test_mimic_without_other_card_is_rejected(self):
         engine, hand = self._engine_with_hand('Mimic')
         can_play, reason = engine.can_play_card(0, hand[0])

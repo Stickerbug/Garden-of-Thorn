@@ -59,36 +59,23 @@ def can_play_card(self: GameEngine, player_id: int, card: CardInstance) -> tuple
     auto_play_actor = getattr(self, '_allow_out_of_turn_auto_play_for', None)
     if self.phase != 'action' or (self.current_player != player_id and auto_play_actor != player_id):
         return False, "不是你的回合"
-    immune = self._is_status_immune(player_id)
-    if (
-        self._action_limit_status_value(player_id, 'attack_blocked', 'attack_blocked', '禁攻') > 0
-        and card_def.card_type == 'thorn' and not immune
-    ):
-        return False, "本回合无法使用攻击牌"
-    if (
-        self._action_limit_status_value(player_id, 'attack_only', 'attack_only', '仅攻击') > 0
-        and card_def.card_type != 'thorn' and not immune
-    ):
-        return False, "本回合只能使用攻击牌"
-    if self._action_limit_status_value(
-        player_id,
-        'magic_blocked',
-        'magic_blocked',
-        '魔力封锁',
-        'troll_cards:magic_blocked',
-    ) > 0 and card.cost_m > 0 and not immune:
-        return False, "本回合无法使用带有魔力消耗的卡牌"
+    if not self._is_status_immune(player_id):
+        if card_def.card_type == 'thorn':
+            if self._action_limit_status_value(player_id, 'attack_blocked', 'attack_blocked', '禁攻') > 0:
+                return False, "本回合无法使用攻击牌"
+        elif self._action_limit_status_value(player_id, 'attack_only', 'attack_only', '仅攻击') > 0:
+            return False, "本回合只能使用攻击牌"
+        if self._action_limit_status_value(
+            player_id, 'magic_blocked', 'magic_blocked', '魔力封锁', 'troll_cards:magic_blocked',
+        ) > 0 and card.cost_m > 0:
+            return False, "本回合无法使用带有魔力消耗的卡牌"
     if ps.shovel_active:
         return False, "链子效果中，无法使用卡牌"
-    # Round 7：这三张卡（amulet / acid / ransom_money）的门槛已写进卡数据的
-    # ``play_requires``，由下面这一行统一校验（文案由卡数据提供）。
     requirements_ok, requirements_reason = self._satisfies_play_requirements(player_id, card)
     if not requirements_ok:
         return False, requirements_reason
     if not self._card_play_requirements(card):
-        # Round 10: only reached by cards without a ``play_requires``
-        # declaration (shipped packs all declare it).  The built-in fallback
-        # table keeps third party packs that copied the card id working.
+        # Cards without a declaration can still opt into a built-in gate by mark.
         fallback_reason = self._builtin_play_requirement_failure(player_id, card)
         if fallback_reason:
             return False, fallback_reason

@@ -20,7 +20,12 @@ from cards import (
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from gtn.rules import card_events, card_uniqueness, official_statuses, player_snapshots, timed_effects
-from gtn.rules.card_declarations import card_has_flag
+from gtn.rules.card_declarations import (
+    builtin_play_requirement_failure, card_has_flag, card_has_mark, card_mark_flag,
+    card_play_requirements, chromosome_selectable_discard_exists, fission_selectable_attacks_exist,
+    fusion_same_name_pair_exists, mimic_copyable_target_exists, satisfies_play_requirements,
+    sewage_destroyable_target_exists,
+)
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include, effective_card_flags
 from gtn.rules.card_state_copy import copy_prediction_log, copy_response_payload
@@ -4956,77 +4961,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             position = len(zone) + position + 1
         return zone[position - 1] if 1 <= position <= len(zone) else None
 
-    def _card_play_requirements(self, card: Optional[CardInstance]) -> List[dict]:
-        """Card level ``play_requires`` gates declared by the card data."""
-        if card is None:
-            return []
-        card_def = getattr(card, 'card_def', None)
-        if card_def is None:
-            return []
-        resource = getattr(card_def, 'v2_resource', {}) or {}
-        raw = resource.get('play_requires') if isinstance(resource, dict) else None
-        if raw is None:
-            raw = getattr(card_def, 'play_requires', None)
-        if isinstance(raw, dict):
-            raw = [raw]
-        if not isinstance(raw, list):
-            return []
-        return [entry for entry in raw if isinstance(entry, dict)]
-
-    def _satisfies_play_requirements(self, player_id: int, card: Optional[CardInstance]):
-        """``(ok, reason)`` for the card's declared ``play_requires`` gates.
-
-        Requirement kinds (card data ``play_requires``):
-
-        * ``{"filter": {...}, "min": N}`` -- at least *N* cards match the shared
-          filter spec (same spec the pickers use);
-        * ``{"zones": [...], "count_parity": "odd"|"even"}`` -- the total number
-          of cards across the zones must match the parity;
-        * ``{"zones": [...], "unique_names": true}`` -- no two cards in the zones
-          share a name (``exclude_self`` skips the card being played).
-        """
-        for requirement in self._card_play_requirements(card):
-            if not isinstance(requirement, dict):
-                continue
-            error = str(requirement.get('error') or '不满足使用条件')
-            filter_spec = requirement.get('filter')
-            if isinstance(filter_spec, dict):
-                try:
-                    minimum = max(1, int(requirement.get('min', 1) or 1))
-                except Exception:
-                    minimum = 1
-                if len(self._filter_candidates(filter_spec, player_id, source_card=card)) >= minimum:
-                    continue
-                return False, str(requirement.get('error') or '没有可选择的牌')
-            parity = str(requirement.get('count_parity') or '').strip().lower()
-            if parity:
-                zones = requirement.get('zones') or [requirement.get('zone') or 'hand']
-                owner_id = self._filter_owner_id(requirement, player_id)
-                total = sum(
-                    len(self._filter_zone_cards(owner_id, zone))
-                    for zone in zones
-                )
-                if parity in ('odd', 'uneven') and total % 2 == 1:
-                    continue
-                if parity == 'even' and total % 2 == 0:
-                    continue
-                return False, error
-            if requirement.get('unique_names'):
-                zones = requirement.get('zones') or [requirement.get('zone') or 'hand']
-                owner_id = self._filter_owner_id(requirement, player_id)
-                exclude_self = requirement.get('exclude_self', True) is not False
-                names = []
-                for zone in zones:
-                    for item in self._filter_zone_cards(owner_id, zone):
-                        if exclude_self and item is card:
-                            continue
-                        names.append(str(getattr(item, 'name_cn', '') or getattr(item, 'def_id', '')))
-                if len(names) == len(set(names)):
-                    continue
-                return False, error
-            if not isinstance(filter_spec, dict):
-                continue
-        return True, ''
+    _card_play_requirements = card_play_requirements
+    _satisfies_play_requirements = satisfies_play_requirements
 
     def _ocean_sapphire_choice_is_valid(
         self,
@@ -5104,39 +5040,8 @@ class GameEngine(reality_events.RealityEngineMixin):
     # ``_card_mark_flag``) and the card package declares ``mark:<card id>``.
     # ``gtn.rules.card_declarations`` keeps its own module level fallbacks for engine
     # objects that do not implement the mark API.
-    @staticmethod
-    def _card_mark_flag(mark) -> str:
-        """Normalize a card mark name to the ``mark:<name>`` flag written by mods.
-
-        Callers pass the stable card id (``void:horn``); a value that already
-        carries the ``mark:`` prefix is accepted as is. Names are lowercase so
-        the flag survives ``normalize_card_flags`` unchanged.
-        """
-        text = str(mark or '').strip().lower()
-        if not text:
-            return ''
-        return text if text.startswith('mark:') else 'mark:' + text
-
-    def _card_has_mark(self, card_or_def, mark) -> bool:
-        """Data-mark check: does this card declare ``mark:<name>`` in its flags?
-
-        Card data owns the mechanic list, so the engine no longer has to know
-        card names. ``CardInstance`` values are resolved through
-        ``_effective_card_flags`` so instance flags, disabled flags and the
-        desert setup modifiers behave exactly like every other flag gate;
-        ``CardDef`` values are read directly.
-        """
-        wanted = self._card_mark_flag(mark)
-        if not wanted or card_or_def is None:
-            return False
-        if isinstance(card_or_def, CardInstance):
-            try:
-                flags = self._effective_card_flags(card_or_def)
-            except Exception:
-                flags = normalize_card_flags(getattr(card_or_def, 'flags', set()) or set())
-        else:
-            flags = normalize_card_flags(getattr(card_or_def, 'flags', set()) or set())
-        return wanted in flags
+    _card_mark_flag = staticmethod(card_mark_flag)
+    _card_has_mark = card_has_mark
 
     def _equipment_has_mark(self, eq, mark) -> bool:
         """Data-mark check for an equipped card (see ``_card_has_mark``)."""
@@ -5251,62 +5156,12 @@ class GameEngine(reality_events.RealityEngineMixin):
             return ''
         return handler if callable(getattr(self, handler, None)) else ''
 
-    def _builtin_play_requirement_failure(self, player_id: int, card) -> str:
-        """Refusal message of the built-in ``play_requires`` fallback, else ``''``."""
-        from gtn.rules.card_declarations import BUILTIN_PLAY_REQUIREMENT_FALLBACKS
-        for card_id, checker_name, reason in BUILTIN_PLAY_REQUIREMENT_FALLBACKS:
-            if not self._card_has_mark(card, card_id):
-                continue
-            checker = getattr(self, checker_name, None)
-            if checker is None:
-                continue
-            if not checker(player_id, card):
-                return reason
-        return ''
-
-    def _sewage_destroyable_target_exists(self, player_id: int, card) -> bool:
-        """污水门槛：场上（任意玩家）至少存在一件可摧毁装备。"""
-        for pid in range(len(self.players)):
-            for eq in self.players[pid].equipment:
-                if 'indestructible' not in self._effective_card_flags(eq.card_instance):
-                    return True
-        return False
-
-    def _fission_selectable_attacks_exist(self, player_id: int, card) -> bool:
-        """裂变门槛：手中至少有一张可选（非超然）攻击牌。"""
-        ps = self.players[player_id]
-        return any(
-            getattr(c, 'card_type', '') == 'thorn' and self._card_selectable_by_action(c)
-            for c in ps.hand
-        )
-
-    def _fusion_same_name_pair_exists(self, player_id: int, card) -> bool:
-        """聚变门槛：手中存在2张同名可选攻击牌。"""
-        ps = self.players[player_id]
-        counts: dict = {}
-        for c in ps.hand:
-            if getattr(c, 'card_type', '') == 'thorn' and self._card_selectable_by_action(c):
-                counts[c.def_id] = counts.get(c.def_id, 0) + 1
-        return any(n >= 2 for n in counts.values())
-
-    def _mimic_copyable_target_exists(self, player_id: int, card) -> bool:
-        """拟态门槛：手中存在另一张可复制（非超然、非唯一）的牌。"""
-        ps = self.players[player_id]
-        own_instance_id = getattr(card, 'instance_id', None)
-        for c in ps.hand:
-            if c is card or c.instance_id == own_instance_id:
-                continue
-            if not self._card_selectable_by_action(c):
-                continue
-            if self._has_uniqueness_flag(c):
-                continue
-            return True
-        return False
-
-    def _chromosome_selectable_discard_exists(self, player_id: int, card) -> bool:
-        """染色体门槛：弃牌堆存在可选（非超然）目标牌。"""
-        ps = self.players[player_id]
-        return any(self._card_selectable_by_action(c) for c in ps.discard)
+    _builtin_play_requirement_failure = builtin_play_requirement_failure
+    _sewage_destroyable_target_exists = sewage_destroyable_target_exists
+    _fission_selectable_attacks_exist = fission_selectable_attacks_exist
+    _fusion_same_name_pair_exists = fusion_same_name_pair_exists
+    _mimic_copyable_target_exists = mimic_copyable_target_exists
+    _chromosome_selectable_discard_exists = chromosome_selectable_discard_exists
 
     def _equipment_uses_non_stack_rule(self, eq: Optional[EquipmentInstance]) -> bool:
         return card_has_flag(getattr(eq, 'card_instance', None), 'non_stackable')
