@@ -518,12 +518,11 @@ def install_story_presence_routes(app: Flask, *, ports: StoryPresenceHttpPorts) 
 class StoryContentHttpPorts:
     """Resolve each live host dependency only at its original use site."""
 
-    STORY_CONTENT_VERSION: Callable[[], Any]
     app: Callable[[], Any]
     list_story_discoveries_without_blocking: Callable[..., Any]
     require_account_json: Callable[..., Any]
     run_off_event_loop: Callable[..., Any]
-    story_content_cached_json: Callable[..., Any]
+    story_content_cached_prefix: Callable[[], tuple[bytes, str]]
     story_progress_without_blocking: Callable[..., Any]
 
 
@@ -535,7 +534,7 @@ def install_story_content_route(app: Flask, *, ports: StoryContentHttpPorts) -> 
         user_id, _, error = ports.require_account_json()
         if error:
             return error
-        content_json, etag = ports.run_off_event_loop(ports.story_content_cached_json)
+        content_prefix, etag = ports.run_off_event_loop(ports.story_content_cached_prefix)
         if request.if_none_match.contains(etag):
             response = ports.app().response_class(status=304, mimetype='application/json')
             response.set_etag(etag)
@@ -543,14 +542,13 @@ def install_story_content_route(app: Flask, *, ports: StoryContentHttpPorts) -> 
             return response
         progress = ports.story_progress_without_blocking(user_id)
         discoveries = ports.list_story_discoveries_without_blocking(user_id)
-        body = (
-            '{"success":true,"content_version":' + json.dumps(ports.STORY_CONTENT_VERSION())
-            + ',"content":' + content_json
-            + ',"progress":' + json.dumps(progress or {}, ensure_ascii=False)
+        suffix = (
+            ',"progress":' + json.dumps(progress or {}, ensure_ascii=False)
             + ',"discoveries":' + json.dumps(discoveries or [], ensure_ascii=False)
             + '}'
-        )
-        response = ports.app().response_class(body, mimetype='application/json')
+        ).encode('utf-8')
+        # Joining bytes once keeps the buffered response in one body chunk.
+        response = ports.app().response_class(content_prefix + suffix, mimetype='application/json')
         response.set_etag(etag)
         response.headers['Cache-Control'] = 'private, no-cache'
         return response

@@ -10984,36 +10984,38 @@ _story_run_http_ports = StoryRunHttpPorts(
 install_story_run_create_route(app, ports=_story_run_http_ports)
 
 
-# 故事内容约 2.8MB、每次现建要 ~150ms（deepcopy 全部卡牌/敌人/事件），而它只跟内容版本、
-# 静态资源版本和模组签名有关，与玩家无关。这里按版本缓存「序列化好的 JSON 字符串」，
-# 并用 ETag 让浏览器复用（304 只回几十字节），冷构建则丢到线程池，别占事件循环。
-_STORY_CONTENT_CACHE = {'key': None, 'json': '', 'etag': ''}
+# 故事目录按内容、静态资源和模组版本缓存为 UTF-8 响应前缀。
+# 个性化进度和发现记录由路由单独编码，冷构建仍通过线程池。
+_STORY_CONTENT_CACHE = {'key': None, 'prefix': b'', 'etag': ''}
 
 
-def _story_content_cached_json():
+def _story_content_cached_prefix() -> tuple[bytes, str]:
     try:
         reload_mod_card_defs()
     except Exception as exc:
         admin_event('error', f'failed to reload mod card defs for story content: {exc}')
     key = (STORY_CONTENT_VERSION, GTN_STATIC_VERSION, current_mods_signature())
     cached = _STORY_CONTENT_CACHE
-    if cached.get('key') == key and cached.get('json'):
-        return cached['json'], cached['etag']
+    if cached.get('key') == key and cached.get('prefix'):
+        return cached['prefix'], cached['etag']
     payload = story_content_payload(CARD_DEFS, asset_version=GTN_STATIC_VERSION)
-    content_json = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
-    etag = hashlib.sha256(content_json.encode('utf-8')).hexdigest()[:32]
-    cached.update({'key': key, 'json': content_json, 'etag': etag})
-    return content_json, etag
+    content = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    etag = hashlib.sha256(content).hexdigest()[:32]
+    prefix = (
+        b'{"success":true,"content_version":' + json.dumps(STORY_CONTENT_VERSION).encode('utf-8')
+        + b',"content":' + content
+    )
+    cached.update({'key': key, 'prefix': prefix, 'etag': etag})
+    return prefix, etag
 
 
 # Keep host dependencies late-bound so request-time configuration and patches are honored.
 _story_content_http_ports = StoryContentHttpPorts(
-    STORY_CONTENT_VERSION=lambda: STORY_CONTENT_VERSION,
     app=lambda: app,
     list_story_discoveries_without_blocking=lambda *args, **kwargs: _list_story_discoveries_without_blocking(*args, **kwargs),
     require_account_json=lambda *args, **kwargs: _require_account_json(*args, **kwargs),
     run_off_event_loop=lambda *args, **kwargs: run_off_event_loop(*args, **kwargs),
-    story_content_cached_json=lambda *args, **kwargs: _story_content_cached_json(*args, **kwargs),
+    story_content_cached_prefix=lambda: _story_content_cached_prefix(),
     story_progress_without_blocking=lambda *args, **kwargs: _story_progress_without_blocking(*args, **kwargs),
 )
 install_story_content_route(app, ports=_story_content_http_ports)

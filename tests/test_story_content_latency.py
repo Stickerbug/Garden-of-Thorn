@@ -5,6 +5,7 @@
 """
 
 import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -13,35 +14,50 @@ import app
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME_JS = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
-STORY_HTTP = (ROOT / 'gtn' / 'transport' / 'story_http.py').read_text(encoding='utf-8')
 
 
-def test_story_content_json_is_cached_per_version():
-    first_json, first_etag = app._story_content_cached_json()
-    second_json, second_etag = app._story_content_cached_json()
+def test_story_content_prefix_is_cached_per_version():
+    first_prefix, first_etag = app._story_content_cached_prefix()
+    second_prefix, second_etag = app._story_content_cached_prefix()
 
-    # 命中缓存时直接返回同一个字符串对象（不重新 deepcopy/序列化）
-    assert first_json is second_json
+    assert first_prefix is second_prefix
     assert first_etag == second_etag
-    assert first_etag == hashlib.sha256(first_json.encode('utf-8')).hexdigest()[:32]
-    assert first_json.startswith('{') and '"cards"' in first_json
+    content = first_prefix.split(b',"content":', 1)[1]
+    assert first_etag == hashlib.sha256(content).hexdigest()[:32]
+    assert 'cards' in json.loads(content)
     assert app._STORY_CONTENT_CACHE['key'][0] == app.STORY_CONTENT_VERSION
 
 
 def test_story_content_cache_key_follows_content_version():
-    app._story_content_cached_json()
+    app._story_content_cached_prefix()
     original = app._STORY_CONTENT_CACHE['key']
     app._STORY_CONTENT_CACHE['key'] = (original[0], original[1], 'stale-signature')
-    _, _ = app._story_content_cached_json()
+    _, _ = app._story_content_cached_prefix()
     assert app._STORY_CONTENT_CACHE['key'] == original
 
 
-def test_story_content_route_uses_cache_resync_and_etag():
-    route = STORY_HTTP.split("def api_story_content_get():", 1)[1]
-    assert 'content_json, etag = ports.run_off_event_loop(ports.story_content_cached_json)' in route
-    assert "request.if_none_match.contains(etag)" in route
-    assert "response.headers['Cache-Control'] = 'private, no-cache'" in route
-    assert '"content":' in route and '+ content_json' in route
+def test_story_content_route_preserves_response_bytes_and_etag(monkeypatch):
+    prefix = b'{"success":true,"content_version":"version","content":{"cards":{}}'
+    monkeypatch.setattr(app, '_story_content_cached_prefix', lambda: (prefix, 'test-etag'))
+    monkeypatch.setattr(app, '_require_account_json', lambda: (41, 'Tester', None))
+    monkeypatch.setattr(app, '_story_progress_without_blocking', lambda user_id: {'name': '旅程'})
+    monkeypatch.setattr(app, '_list_story_discoveries_without_blocking', lambda user_id: [])
+
+    client = app.app.test_client()
+    response = client.get('/api/story/content', headers={'Accept-Encoding': 'gzip'})
+    expected = prefix + ',"progress":{"name": "旅程"},"discoveries":[]}'.encode('utf-8')
+    assert response.status_code == 200
+    assert response.data == expected
+    assert response.headers['Content-Length'] == str(len(expected))
+    assert response.headers['Cache-Control'] == 'private, no-cache'
+    assert response.headers['ETag'] == '"test-etag"'
+    assert response.headers['Content-Encoding'] == 'identity'
+
+    response = client.get('/api/story/content', headers={'If-None-Match': '"test-etag"'})
+    assert response.status_code == 304
+    assert response.data == b''
+    assert response.headers['Cache-Control'] == 'private, no-cache'
+    assert response.headers['ETag'] == '"test-etag"'
 
 
 def test_client_resyncs_before_reporting_no_response():
