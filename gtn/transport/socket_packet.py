@@ -20,12 +20,14 @@ _NATIVE_STATE_EVENTS = frozenset((
 _native_packet_scan = None
 _native_packet_copy = None
 _native_state_encode = None
+_native_fragment_encode = None
 if os.getenv('GTN_RUST_RULES') == '1':
     import _gtn_rules
 
     _native_packet_scan = _gtn_rules.packet_has_binary
     _native_packet_copy = getattr(_gtn_rules, 'copy_packet_json_tree', None)
     _native_state_encode = getattr(_gtn_rules, 'encode_state_update', None)
+    _native_fragment_encode = getattr(_gtn_rules, 'encode_packet_fragment', None)
 
 
 class BroadcastSnapshot:
@@ -64,9 +66,13 @@ def _detached_row_json(row: dict[str, object], wires: dict[int, tuple[dict[str, 
     row_id = id(row)
     _, wire = wires[row_id]
     if wire is None:
-        encoded = _native_state_encode(row) if _native_state_encode is not None else None
-        # The existing native writer prefixes its ASCII JSON with the EVENT byte.
-        wire = encoded[1:] if encoded is not None else socket_json.dumps(row, separators=(',', ':'))
+        if _native_fragment_encode is not None:
+            wire = _native_fragment_encode(row)
+        elif _native_state_encode is not None:
+            encoded = _native_state_encode(row)
+            wire = encoded[1:] if encoded is not None else None
+        if wire is None:
+            wire = socket_json.dumps(row, separators=(',', ':'))
         wires[row_id] = row, wire
     return wire
 

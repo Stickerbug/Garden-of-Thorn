@@ -2,11 +2,14 @@
 //!
 //! The host handles binary packets, custom types and unusual payloads.
 use pyo3::{ffi, prelude::*};
+use std::cell::Cell;
 use std::ffi::CStr;
 use std::io::Write;
 use std::ptr::{addr_of_mut, null, null_mut};
 
 const MAX_BYTES: usize = 4 * 1024 * 1024;
+const INITIAL_BYTES: usize = 4096;
+const MAX_RETAINED_BYTES: usize = 256 * 1024;
 const MAX_DEPTH: usize = 32;
 // Leave room for the enclosing delimiters and the longest scalar.
 const OUTPUT_LIMIT: usize = MAX_BYTES - MAX_DEPTH - 32;
@@ -14,9 +17,18 @@ const KEY_CACHE_SLOTS: usize = 128;
 const MAX_CACHED_KEY_BYTES: usize = 64;
 type KeyCache = [(*mut ffi::PyObject, u32, u32); KEY_CACHE_SLOTS];
 
+thread_local! {
+    static ENCODE_BUFFER: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
+}
+
 #[pyfunction]
 pub(crate) fn encode_state_update<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
     encode::<true>(data, b"2") // Socket.IO EVENT in the root namespace, without an ACK id.
+}
+
+#[pyfunction]
+pub(crate) fn encode_packet_fragment<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
+    encode::<true>(data, b"")
 }
 
 #[pyfunction]
@@ -31,21 +43,30 @@ fn encode<'py, const ASCII: bool>(
     if cfg!(Py_GIL_DISABLED) {
         return None;
     }
-    let mut bytes = Vec::with_capacity(4096);
+    // Own the buffer during encoding so nested calls can borrow their own storage.
+    let mut bytes = ENCODE_BUFFER.try_with(Cell::take).unwrap_or_default();
+    bytes.reserve(INITIAL_BYTES);
     bytes.extend_from_slice(prefix);
     // The GIL and root keep all borrowed children alive. Exact built-in values
     // use CPython conversions that don't invoke Python callbacks.
     let mut key_cache = [(null_mut(), 0, 0); KEY_CACHE_SLOTS];
-    unsafe { value::<ASCII>(data.as_ptr(), &mut bytes, MAX_DEPTH, &mut key_cache)? };
-    let length = bytes.len().try_into().ok()?;
-    let encoded = unsafe {
-        if ASCII {
-            ffi::PyUnicode_DecodeASCII(bytes.as_ptr().cast(), length, null())
-        } else {
-            ffi::PyUnicode_DecodeUTF8(bytes.as_ptr().cast(), length, null())
-        }
-    };
-    unsafe { Bound::from_owned_ptr_or_err(data.py(), encoded) }.ok()
+    let result = unsafe { value::<ASCII>(data.as_ptr(), &mut bytes, MAX_DEPTH, &mut key_cache) }
+        .and_then(|()| {
+            let length = bytes.len().try_into().ok()?;
+            let encoded = unsafe {
+                if ASCII {
+                    ffi::PyUnicode_DecodeASCII(bytes.as_ptr().cast(), length, null())
+                } else {
+                    ffi::PyUnicode_DecodeUTF8(bytes.as_ptr().cast(), length, null())
+                }
+            };
+            unsafe { Bound::from_owned_ptr_or_err(data.py(), encoded) }.ok()
+        });
+    if bytes.capacity() <= MAX_RETAINED_BYTES {
+        bytes.clear();
+        let _ = ENCODE_BUFFER.try_with(|buffer| buffer.set(bytes));
+    }
+    result
 }
 
 unsafe fn value<const ASCII: bool>(

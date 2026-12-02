@@ -210,24 +210,27 @@ def test_spectator_packet_reuses_only_detached_shared_fields():
     assert BroadcastSnapshot.detach({'spectate_players': [b'attachment']}, event='state_update') is None
 
 
-@pytest.mark.parametrize('native_rows', [False, True])
-def test_spectator_packet_reuses_detached_seat_rows_across_perspectives(monkeypatch, native_rows):
+@pytest.mark.parametrize('encoder_name', [None, '_native_state_encode', '_native_fragment_encode'])
+def test_spectator_packet_reuses_detached_seat_rows_across_perspectives(monkeypatch, encoder_name):
     live = [{'name': '玫瑰"\n', 'vars': {1: '整数', '1': '文本'}}, {'name': 'Player 2'}]
     scope = BroadcastSnapshot.detach(
         {'spectate_players': live}, event='state_update', repeated_sequence='spectate_players',
     )
     if scope is None:
         pytest.skip('native packet snapshot unavailable')
-    native_encode = socket_packet._native_state_encode
-    if native_rows and native_encode is None:
-        pytest.skip('native room packet encoder unavailable')
+    native_encode = getattr(socket_packet, encoder_name) if encoder_name else None
+    if encoder_name and native_encode is None:
+        pytest.skip('selected native encoder unavailable')
     encoded_rows = []
 
     def encode_row(row):
         encoded_rows.append(row)
         return native_encode(row)
 
-    monkeypatch.setattr(socket_packet, '_native_state_encode', encode_row if native_rows else None)
+    monkeypatch.setattr(socket_packet, '_native_state_encode', None)
+    monkeypatch.setattr(socket_packet, '_native_fragment_encode', None)
+    if encoder_name:
+        monkeypatch.setattr(socket_packet, encoder_name, encode_row)
     detached = scope.fields['spectate_players']
     live[0]['name'] = 'Later live state'
     for seat in (0, 1, 0):
@@ -239,7 +242,7 @@ def test_spectator_packet_reuses_detached_seat_rows_across_perspectives(monkeypa
         }
         message = ['state_update', BroadcastUpdate(fields, scope)]
         assert SocketPacket(EVENT, message).encode() == Packet(EVENT, ['state_update', fields]).encode()
-    assert encoded_rows == (detached if native_rows else [])
+    assert encoded_rows == (detached if encoder_name else [])
     assert 'spectate_players' not in scope.fragments
 
     fresh = {**fields, 'you': live[0], 'spectate_players': live}
