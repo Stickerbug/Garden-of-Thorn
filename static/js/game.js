@@ -15814,6 +15814,16 @@ function lt(texts, fallback = '') {
     return texts[currentLang] || texts.en || texts.zh || fallback || '';
 }
 
+const COMBAT_METER_TERM_LABELS = {
+    crit: { zh: '暴击', en: 'Critical', fr: 'Critique', ja: 'クリティカル' },
+    invincible: { zh: '无敌', en: 'Invincible', fr: 'Invincible', ja: '無敵' },
+    blood_shield: { zh: '血盾', en: 'Blood Shield', fr: 'Bouclier Sanguin', ja: 'ブラッドシールド' },
+};
+
+function getCombatMeterTermLabel(key) {
+    return (key === 'invincible' && UI.status_invincible) || lt(COMBAT_METER_TERM_LABELS[key]);
+}
+
 function getTermIntroLibrary() {
     const magicDamageDesc = lt({
         zh: '不能被护甲、圆盘、邪眼等减少。注意，不是“消耗魔力造成的伤害”。',
@@ -15829,10 +15839,10 @@ function getTermIntroLibrary() {
         D: { label: lt({ zh: 'D：物理伤害(Damage)', en: 'D: Physical Damage', fr: 'D : dégâts physiques', ja: 'D：物理ダメージ' }), desc: lt({ zh: '会受护甲、装备、闪避和反制影响。只有实际造成伤害，才会触发淬毒、尖牙回血等效果。', en: 'Affected by armor, equipment, dodges, and counters. Effects such as Toxic or Fang healing only trigger when damage is actually dealt.', fr: 'Affecté par l’armure, les équipements, l’esquive et les contres. Toxic ou le soin de Fang ne se déclenchent que si des dégâts sont réellement infligés.', ja: '護甲、装備、回避、反制の影響を受けます。実際にダメージを与えた時だけ淬毒や牙の回復などが発動します。' }), color: COLORS.damage },
         electric_damage: { label: lt({ zh: '电伤：电击伤害(Electric Damage)', en: 'Electric Damage', fr: 'Dégâts électriques', ja: '電撃ダメージ' }), desc: `${lt({ zh: '一种类似于物理伤害的魔法伤害。', en: 'A kind of magic damage that behaves similarly to physical damage. ', fr: 'Un type de dégâts magiques qui se comporte comme des dégâts physiques. ', ja: '物理ダメージに近い挙動をする魔法ダメージです。' })}${magicDamageDesc}`, color: COLORS.damage },
         magic_damage: { label: lt({ zh: '魔法伤害(Magic Damage)', en: 'Magic Damage', fr: 'Dégâts magiques', ja: '魔法ダメージ' }), desc: magicDamageDesc, color: COLORS.magic },
-        crit: { label: lt({ zh: '暴击', en: 'Critical', fr: 'Critique', ja: 'クリティカル' }), desc: lt({ zh: '使一次物理伤害乘以暴击倍率。初始暴击倍率为×2，部分效果可以提高倍率。', en: 'Multiplies one physical damage hit by the critical multiplier. The base multiplier is ×2, and some effects can raise it.', fr: 'Multiplie un coup de dégâts physiques par le multiplicateur critique. Le multiplicateur de base est ×2, certains effets peuvent l’augmenter.', ja: '1回の物理ダメージに暴击倍率を掛けます。基本倍率は×2で、一部効果で上昇します。' }), color: '#D4AC0D', iconKey: 'critical' },
+        crit: { label: getCombatMeterTermLabel('crit'), desc: lt({ zh: '使一次物理伤害乘以暴击倍率。初始暴击倍率为×2，部分效果可以提高倍率。', en: 'Multiplies one physical damage hit by the critical multiplier. The base multiplier is ×2, and some effects can raise it.', fr: 'Multiplie un coup de dégâts physiques par le multiplicateur critique. Le multiplicateur de base est ×2, certains effets peuvent l’augmenter.', ja: '1回の物理ダメージに暴击倍率を掛けます。基本倍率は×2で、一部効果で上昇します。' }), color: '#D4AC0D', iconKey: 'critical' },
         A: { label: lt({ zh: 'A：护甲(Armor)', en: 'A: Armor', fr: 'A : armure', ja: 'A：護甲' }), desc: lt({ zh: '用于抵消 D；不会减少中毒、灼烧等状态造成的魔法伤害。护甲不是状态，不受状态免疫影响。', en: 'Reduces D. It does not reduce magic damage from Poison, Burn, or similar states. Armor is not a status and is not affected by Status Immune.', fr: 'Réduit D. Ne réduit pas les dégâts magiques du Poison, de la Brûlure ou des états similaires. L’armure n’est pas un statut et n’est pas affectée par l’immunité aux statuts.', ja: 'D を軽減します。中毒、灼烧などの魔法ダメージは軽減しません。護甲は状態ではなく、状態免疫の影響を受けません。' }), color: COLORS.armor_text },
-        invincible: { label: UI.status_invincible || lt({ zh: '无敌', en: 'Invincible', fr: 'Invincible', ja: '無敵' }), desc: lt({ zh: '无敌期间免疫受到的伤害。无敌不是状态，不受状态免疫影响。', en: 'Prevents incoming damage while active. Invincible is not a state and is not affected by Status Immune.', fr: 'Empêche les dégâts reçus tant que l’effet est actif. Invincible n’est pas un statut et n’est pas affecté par l’immunité aux statuts.', ja: '有効中は受けるダメージを無効にします。無敵は状態ではなく、状態免疫の影響を受けません。' }), color: COLORS.elixir, iconKey: 'invincible' },
-        blood_shield: { label: lt({ zh: '血盾', en: 'Blood Shield', fr: 'Bouclier Sanguin', ja: 'ブラッドシールド' }), desc: lt({ zh: '2v2 模式下各自持有：开局为最大生命的3/4，期间自己血量不会低于自己的血盾值；自己的每个回合开始时统一衰减（3/4→2/4→1/4→0），为0后不再变动。血盾是玩家属性而不是状态，不受状态免疫影响。', en: '2v2 mode, held by each player: starts at 3/4 of max health; your health cannot drop below your own shield value; it decays at the start of each of your own turns (3/4 → 2/4 → 1/4 → 0) and stops changing at 0. Blood Shield is a player attribute, not a status, and is unaffected by Status Immune.', fr: 'Mode 2v2, détenu par chaque joueur : commence à 3/4 de la vie maximale ; votre vie ne peut pas descendre sous votre propre bouclier ; il décroît au début de chacun de vos tours (3/4 → 2/4 → 1/4 → 0) puis reste à 0. Le Bouclier Sanguin est un attribut du joueur, pas un statut ; insensible à l’immunité aux statuts.', ja: '2v2モードで各プレイヤーが所持：開幕は最大体力の3/4。効果中、自分のHは自分のシールド値を下回りません。自分の各ターン開始時に減少（3/4→2/4→1/4→0）、0で変動なし。ブラッドシールドは状態ではなくプレイヤー属性のため、状態免疫の影響を受けません。' }), color: '#B03A2E', iconKey: 'blood_shield' },
+        invincible: { label: getCombatMeterTermLabel('invincible'), desc: lt({ zh: '无敌期间免疫受到的伤害。无敌不是状态，不受状态免疫影响。', en: 'Prevents incoming damage while active. Invincible is not a state and is not affected by Status Immune.', fr: 'Empêche les dégâts reçus tant que l’effet est actif. Invincible n’est pas un statut et n’est pas affecté par l’immunité aux statuts.', ja: '有効中は受けるダメージを無効にします。無敵は状態ではなく、状態免疫の影響を受けません。' }), color: COLORS.elixir, iconKey: 'invincible' },
+        blood_shield: { label: getCombatMeterTermLabel('blood_shield'), desc: lt({ zh: '2v2 模式下各自持有：开局为最大生命的3/4，期间自己血量不会低于自己的血盾值；自己的每个回合开始时统一衰减（3/4→2/4→1/4→0），为0后不再变动。血盾是玩家属性而不是状态，不受状态免疫影响。', en: '2v2 mode, held by each player: starts at 3/4 of max health; your health cannot drop below your own shield value; it decays at the start of each of your own turns (3/4 → 2/4 → 1/4 → 0) and stops changing at 0. Blood Shield is a player attribute, not a status, and is unaffected by Status Immune.', fr: 'Mode 2v2, détenu par chaque joueur : commence à 3/4 de la vie maximale ; votre vie ne peut pas descendre sous votre propre bouclier ; il décroît au début de chacun de vos tours (3/4 → 2/4 → 1/4 → 0) puis reste à 0. Le Bouclier Sanguin est un attribut du joueur, pas un statut ; insensible à l’immunité aux statuts.', ja: '2v2モードで各プレイヤーが所持：開幕は最大体力の3/4。効果中、自分のHは自分のシールド値を下回りません。自分の各ターン開始時に減少（3/4→2/4→1/4→0）、0で変動なし。ブラッドシールドは状態ではなくプレイヤー属性のため、状態免疫の影響を受けません。' }), color: '#B03A2E', iconKey: 'blood_shield' },
         P: { label: lt({ zh: 'P：中毒(Poison)', en: 'P: Poison', fr: 'P : poison', ja: 'P：毒' }), desc: lt({ zh: '你的回合开始时，先受到等同当前 P 层数的魔法伤害；如果没有被击败，P 变为向下取整的一半，例如 10P→5P，5P→2P。', en: 'At your turn start, take magic damage equal to current P. If you survive, P halves rounded down, e.g. 10P→5P, 5P→2P.', fr: 'Au début de votre tour, subissez des dégâts magiques égaux au P actuel. Si vous survivez, P est divisé par deux arrondi à l’inférieur, ex. 10P→5P, 5P→2P.', ja: '自分のターン開始時、現在の P と同じ魔法ダメージを受けます。生存していれば P は切り捨てで半減します。例：10P→5P、5P→2P。' }), color: COLORS.poison },
         F: { label: lt({ zh: 'F：灼烧(Fire)', en: 'F: Burn', fr: 'F : brûlure', ja: 'F：火傷' }), desc: lt({ zh: '你的回合开始时，受到等同当前 F 层数的魔法伤害。灼烧层数不会减少。回合进行到 10 回合及以上后，每回合开始时对所有玩家施加1层灼烧。', en: 'At your turn start, take magic damage equal to current F. Burn stacks do not decrease. From round 10 onward, all players gain 1 Burn at each turn start.', fr: 'Au début de votre tour, subissez des dégâts magiques égaux au F actuel. Les charges de Brûlure ne diminuent pas. À partir du tour 10, tous les joueurs gagnent 1 Brûlure au début de chaque tour.', ja: '自分のターン開始時、現在の F と同じ魔法ダメージを受けます。火傷は減少しません。10ラウンド以降、各ターン開始時に全員へ火傷1層を付与します。' }), color: COLORS.fire },
         toxic: { label: `${UI.status_toxic || 'Toxic'}(Toxic)`, desc: lt({ zh: '造成实际 D 后，对目标施加与淬毒层数相同的 P 层数。伤害被完全挡住时不会触发。', en: 'After actually dealing D, apply P equal to Toxic stacks. It does not trigger if all damage is blocked.', fr: 'Après avoir réellement infligé D, applique P égal aux charges de Toxique. Ne se déclenche pas si tous les dégâts sont bloqués.', ja: '実際に D を与えた後、淬毒層数と同じ P を付与します。ダメージが完全に防がれた場合は発動しません。' }), color: '#6C3483' },
@@ -16366,15 +16376,16 @@ function getStatusIntroItem(statusInfo) {
             tags,
         };
     }
+    const termLibrary = getTermIntroLibrary();
     const builtIns = {
-        poison: { label: UI.status_poison, desc: getTermIntroLibrary().P.desc, color: COLORS.poison },
-        fire: { label: UI.status_fire, desc: getTermIntroLibrary().F.desc, color: COLORS.fire },
-        toxic: { label: UI.status_toxic, desc: getTermIntroLibrary().toxic.desc, color: '#6C3483' },
-        armor: { label: UI.status_armor || '护甲', desc: getTermIntroLibrary().A.desc, color: COLORS.armor_text },
+        poison: { label: UI.status_poison, desc: termLibrary.P.desc, color: COLORS.poison },
+        fire: { label: UI.status_fire, desc: termLibrary.F.desc, color: COLORS.fire },
+        toxic: { label: UI.status_toxic, desc: termLibrary.toxic.desc, color: '#6C3483' },
+        armor: { label: UI.status_armor || '护甲', desc: termLibrary.A.desc, color: COLORS.armor_text },
         nazar: { label: UI.status_nazar, desc: '护甲结算后，自己受到的1~9点物理伤害变为1；受到≥10点物理伤害时，伤害-9，且层数-1。自己回合结束时层数-1。', color: COLORS.magic },
         magic_nazar: { label: '魔法邪眼', desc: '存在时，敌方实际消耗E≤1的技能牌无效，然后减少1层。', color: COLORS.magic },
         equip_protect: { label: UI.status_equip_protect, desc: '保护装备不被摧毁效果破坏，常用于应对污水这类摧毁装备的牌。', color: COLORS.indestructible },
-        invincible: { label: UI.status_invincible, desc: getTermIntroLibrary().invincible.desc, color: COLORS.elixir, iconKey: 'invincible' },
+        invincible: { label: UI.status_invincible, desc: termLibrary.invincible.desc, color: COLORS.elixir, iconKey: 'invincible' },
         dodge: { label: UI.status_dodge || '闪避', desc: '受到物理伤害时，减少1层，免除本次伤害。若伤害的来源牌带有精准标签，则免除一半伤害。自己回合开始时清空层数。状态免疫存在时，闪避可以叠层，但不会生效或被消耗。', color: COLORS.guard },
         status_immune: { label: UI.status_immune || '状态免疫', desc: '效果存在时，所有状态不会生效，但会正常衰减。状态仍可被施加和累积，效果结束后剩余层数会重新生效。护甲、无敌和暴击倍率不是状态，不受状态免疫影响。', color: '#16A085' },
         immune: { label: UI.status_immune || '状态免疫', desc: '效果存在时，所有状态不会生效，但会正常衰减。状态仍可被施加和累积，效果结束后剩余层数会重新生效。护甲、无敌和暴击倍率不是状态，不受状态免疫影响。', color: '#16A085' },
@@ -16412,14 +16423,14 @@ function getStatusIntroItem(statusInfo) {
         blazing_fire: { label: '烈火', desc: '自己回合开始时，对自己施加等同于烈火层数的[[icon:F]]；不自动减少。', color: '#FF5D2E', iconKey: 'blazing_fire' },
     };
     const localizedStatusTerms = {
-        poison: { label: UI.status_poison, desc: getTermIntroLibrary().P.desc },
-        fire: { label: UI.status_fire, desc: getTermIntroLibrary().F.desc },
-        toxic: { label: UI.status_toxic, desc: getTermIntroLibrary().toxic.desc },
-        armor: { label: UI.status_armor || 'Armor', desc: getTermIntroLibrary().A.desc },
-        nazar: { label: UI.status_nazar || 'Nazar', desc: getTermIntroLibrary().nazar.desc },
-        magic_nazar: { label: lt({ zh: '魔法邪眼', en: 'Magic Nazar', fr: 'Nazar magique', ja: '魔法ナザール' }), desc: getTermIntroLibrary().magic_nazar.desc },
+        poison: { label: UI.status_poison, desc: termLibrary.P.desc },
+        fire: { label: UI.status_fire, desc: termLibrary.F.desc },
+        toxic: { label: UI.status_toxic, desc: termLibrary.toxic.desc },
+        armor: { label: UI.status_armor || 'Armor', desc: termLibrary.A.desc },
+        nazar: { label: UI.status_nazar || 'Nazar', desc: termLibrary.nazar.desc },
+        magic_nazar: { label: lt({ zh: '魔法邪眼', en: 'Magic Nazar', fr: 'Nazar magique', ja: '魔法ナザール' }), desc: termLibrary.magic_nazar.desc },
         equip_protect: { label: UI.status_equip_protect, desc: lt({ zh: builtIns.equip_protect.desc, en: 'Prevents equipment from being destroyed by destroy effects.', fr: 'Empêche un équipement d’être détruit par les effets de destruction.', ja: '装備が破壊効果で破壊されるのを防ぎます。' }) },
-        invincible: { label: UI.status_invincible, desc: getTermIntroLibrary().invincible.desc, iconKey: 'invincible' },
+        invincible: { label: UI.status_invincible, desc: termLibrary.invincible.desc, iconKey: 'invincible' },
         dodge: { label: UI.status_dodge || 'Dodge', desc: lt({ zh: builtIns.dodge.desc, en: 'When physical damage would be taken, lose 1 stack to prevent that hit. If the source card has Precision, prevent only half of the damage. Clear all stacks at the start of your turn. While Status Immune is active, Dodge can stack but does not trigger or get consumed.', fr: 'Quand des dégâts physiques devraient être subis, perdez 1 charge pour annuler ce coup. Si la carte source a Précision, seule la moitié des dégâts est annulée. Retirez toutes les charges au début de votre tour. Sous Immunité statut, Esquive peut s’accumuler mais ne se déclenche pas et n’est pas consommée.', ja: '物理ダメージを受ける時、1層減らしてそのダメージを防ぎます。発生源カードがPrecisionを持つ場合、防ぐのは半分だけです。自分のターン開始時に全層を消去します。状態免疫中は蓄積できますが発動も消費もされません。' }) },
         status_immune: { label: UI.status_immune || 'Status Immune', desc: lt({ zh: builtIns.status_immune.desc, en: 'While active, states do not take effect, but still decay normally. States can still be applied and stacked; remaining stacks work again after this ends. Armor, Invincible, and the critical multiplier are not states and are not affected by Status Immune.', fr: 'Tant que cet effet existe, les états ne prennent pas effet mais diminuent normalement. Ils peuvent encore être appliqués et cumulés ; les charges restantes refonctionnent ensuite. L’armure, Invincible et le multiplicateur critique ne sont pas des statuts et ne sont pas affectés.', ja: '存在中、状態は効果を発揮しませんが通常通り減衰します。状態は付与・蓄積され、終了後に残り層数が再び有効になります。護甲、無敵、クリティカル倍率は状態ではなく、状態免疫の影響を受けません。' }) },
         immune: { label: UI.status_immune || 'Status Immune', desc: lt({ zh: builtIns.status_immune.desc, en: 'While active, states do not take effect, but still decay normally. States can still be applied and stacked; remaining stacks work again after this ends. Armor, Invincible, and the critical multiplier are not states and are not affected by Status Immune.', fr: 'Tant que cet effet existe, les états ne prennent pas effet mais diminuent normalement. Ils peuvent encore être appliqués et cumulés ; les charges restantes refonctionnent ensuite. L’armure, Invincible et le multiplicateur critique ne sont pas des statuts et ne sont pas affectés.', ja: '存在中、状態は効果を発揮しませんが通常通り減衰します。状態は付与・蓄積され、終了後に残り層数が再び有効になります。護甲、無敵、クリティカル倍率は状態ではなく、状態免疫の影響を受けません。' }) },
@@ -32658,8 +32669,8 @@ function renderClassicFighter(container, player, side, selectedCard = null, mask
     const critMultiplier = getPlayerCritMultiplier(player.raw || player);
     const critVisible = critMultiplier != null && !masks.maskResources;
     const invincibleVisible = !!((player.raw && player.raw.invincible) || player.invincible) && !masks.maskResources;
-    const critLabel = (getTermIntroLibrary().crit || {}).label || (currentLang === 'zh' ? '暴击' : 'Critical');
-    const invincibleLabel = (getTermIntroLibrary().invincible || {}).label || UI.status_invincible || '无敌';
+    const critLabel = getCombatMeterTermLabel('crit') || (currentLang === 'zh' ? '暴击' : 'Critical');
+    const invincibleLabel = getCombatMeterTermLabel('invincible') || UI.status_invincible || '无敌';
     const critOffset = 7 + (armorVisible ? 47 : 0);
     const invincibleOffset = critOffset + (critVisible ? 69 : 0);
     const role = getClassicPlayRole(selectedCard);
@@ -33396,7 +33407,7 @@ function renderPlayerBars(containerId, playerData) {
         `;
         container.appendChild(armor);
         const crit = document.createElement('button');
-        const critLabel = (getTermIntroLibrary().crit || {}).label || (currentLang === 'zh' ? '暴击' : 'Critical');
+        const critLabel = getCombatMeterTermLabel('crit') || (currentLang === 'zh' ? '暴击' : 'Critical');
         crit.type = 'button';
         crit.className = 'crit-meter hidden';
         crit.dataset.termKey = 'term:crit';
@@ -33408,7 +33419,7 @@ function renderPlayerBars(containerId, playerData) {
         `;
         container.appendChild(crit);
         const invincible = document.createElement('button');
-        const invincibleLabel = (getTermIntroLibrary().invincible || {}).label || UI.status_invincible || '无敌';
+        const invincibleLabel = getCombatMeterTermLabel('invincible') || UI.status_invincible || '无敌';
         invincible.type = 'button';
         invincible.className = 'invincible-meter hidden';
         invincible.dataset.termKey = 'term:invincible';
@@ -33418,7 +33429,7 @@ function renderPlayerBars(containerId, playerData) {
         container.appendChild(invincible);
         /* 血盾（2v2 玩家属性）：与护甲/暴击/无敌同一套计量条样式 */
         const bloodShield = document.createElement('button');
-        const bloodShieldLabel = (getTermIntroLibrary().blood_shield || {}).label || '血盾';
+        const bloodShieldLabel = getCombatMeterTermLabel('blood_shield') || '血盾';
         bloodShield.type = 'button';
         bloodShield.className = 'blood-shield-meter hidden';
         bloodShield.dataset.termKey = 'term:blood_shield';
@@ -33457,7 +33468,7 @@ function renderPlayerBars(containerId, playerData) {
     const critMeter = container.querySelector('.crit-meter');
     if (critMeter) {
         const shown = critMultiplier != null && !masked;
-        const critLabel = (getTermIntroLibrary().crit || {}).label || (currentLang === 'zh' ? '暴击' : 'Critical');
+        const critLabel = getCombatMeterTermLabel('crit') || (currentLang === 'zh' ? '暴击' : 'Critical');
         const formatted = formatCritMultiplier(critMultiplier);
         critMeter.classList.toggle('hidden', !shown);
         critMeter.title = `${critLabel}:${formatted}`;
@@ -33470,7 +33481,7 @@ function renderPlayerBars(containerId, playerData) {
     const invincibleMeter = container.querySelector('.invincible-meter');
     if (invincibleMeter) {
         const shown = !!(playerData && playerData.invincible) && !masked;
-        const invincibleLabel = (getTermIntroLibrary().invincible || {}).label || UI.status_invincible || '无敌';
+        const invincibleLabel = getCombatMeterTermLabel('invincible') || UI.status_invincible || '无敌';
         invincibleMeter.classList.toggle('hidden', !shown);
         invincibleMeter.title = invincibleLabel;
         delete invincibleMeter.dataset.termIntroBound;
@@ -33484,7 +33495,7 @@ function renderPlayerBars(containerId, playerData) {
         if (!Number.isFinite(shieldValue)) shieldValue = Number(gameState && gameState.blood_shield);
         shieldValue = Math.max(0, shieldValue || 0);
         const shown = shieldValue > 0 && !masked;
-        const bloodShieldLabel = (getTermIntroLibrary().blood_shield || {}).label || '血盾';
+        const bloodShieldLabel = getCombatMeterTermLabel('blood_shield') || '血盾';
         bloodShieldMeter.classList.toggle('hidden', !shown);
         bloodShieldMeter.dataset.statusValue = String(shieldValue);
         bloodShieldMeter.title = `${bloodShieldLabel}:${shieldValue}`;
