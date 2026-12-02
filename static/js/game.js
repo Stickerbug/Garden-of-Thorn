@@ -32360,8 +32360,6 @@ function attachClassicStatusIntros(container) {
         });
     });
     container.querySelectorAll('.armor-meter[data-term-key], .crit-meter[data-term-key], .invincible-meter[data-term-key]').forEach(meter => {
-        delete meter.dataset.termIntroBound;
-        delete meter.dataset.termIntroSuppressClick;
         attachTermIntroToTermKey(meter, meter.dataset.termKey || 'A');
     });
 }
@@ -33440,6 +33438,9 @@ function renderPlayerBars(containerId, playerData) {
             <span class="blood-shield-meter-value">0</span>
         `;
         container.appendChild(bloodShield);
+        [armor, crit, invincible, bloodShield].forEach(meter => {
+            attachTermIntroToTermKey(meter, meter.dataset.termKey);
+        });
     }
     const wrappers = container.querySelectorAll('.bar-wrapper');
     bars.forEach((bar, i) => {
@@ -33461,9 +33462,6 @@ function renderPlayerBars(containerId, playerData) {
         armorMeter.title = `${UI.status_armor || '护甲'}:${armorValue}`;
         const valueEl = armorMeter.querySelector('.armor-meter-value');
         if (valueEl) valueEl.textContent = String(armorValue);
-        delete armorMeter.dataset.termIntroBound;
-        delete armorMeter.dataset.termIntroSuppressClick;
-        attachTermIntroToTermKey(armorMeter, 'A');
     }
     const critMeter = container.querySelector('.crit-meter');
     if (critMeter) {
@@ -33474,9 +33472,6 @@ function renderPlayerBars(containerId, playerData) {
         critMeter.title = `${critLabel}:${formatted}`;
         const valueEl = critMeter.querySelector('.crit-meter-value');
         if (valueEl) valueEl.textContent = formatted;
-        delete critMeter.dataset.termIntroBound;
-        delete critMeter.dataset.termIntroSuppressClick;
-        attachTermIntroToTermKey(critMeter, 'term:crit');
     }
     const invincibleMeter = container.querySelector('.invincible-meter');
     if (invincibleMeter) {
@@ -33484,9 +33479,6 @@ function renderPlayerBars(containerId, playerData) {
         const invincibleLabel = getCombatMeterTermLabel('invincible') || UI.status_invincible || '无敌';
         invincibleMeter.classList.toggle('hidden', !shown);
         invincibleMeter.title = invincibleLabel;
-        delete invincibleMeter.dataset.termIntroBound;
-        delete invincibleMeter.dataset.termIntroSuppressClick;
-        attachTermIntroToTermKey(invincibleMeter, 'term:invincible');
     }
     const bloodShieldMeter = container.querySelector('.blood-shield-meter');
     if (bloodShieldMeter) {
@@ -33501,9 +33493,6 @@ function renderPlayerBars(containerId, playerData) {
         bloodShieldMeter.title = `${bloodShieldLabel}:${shieldValue}`;
         const shieldValueEl = bloodShieldMeter.querySelector('.blood-shield-meter-value');
         if (shieldValueEl) shieldValueEl.textContent = String(shieldValue);
-        delete bloodShieldMeter.dataset.termIntroBound;
-        delete bloodShieldMeter.dataset.termIntroSuppressClick;
-        attachTermIntroToTermKey(bloodShieldMeter, 'term:blood_shield');
     }
 }
 
