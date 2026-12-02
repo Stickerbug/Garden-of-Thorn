@@ -6488,8 +6488,9 @@ const bootLoader = {
             this.value = Math.max(this.value, pct);
         }
     },
-    done() {        this.step(UI.init_done, 100);
-        setTimeout(() => this.el && this.el.classList.add('hidden'), 180);
+    done() {
+        this.step(UI.init_done, 100);
+        if (this.el) this.el.classList.add('hidden');
     }
 };
 
@@ -23330,13 +23331,24 @@ function collectLocalClientSettings() {
     return settings;
 }
 
+function exceedsClientSettingsLength(text, limit) {
+    return text.length > limit && (text.length > limit * 2 || Array.from(text).length > limit);
+}
+
 async function pushClientSettings() {
     if (!currentAccount || clientSettingsSyncing) return;
     clientSettingsSyncing = true;
     try {
+        const settings = collectLocalClientSettings();
+        // Match the server's Unicode length limits before serializing local caches.
+        for (const [key, value] of Object.entries(settings)) {
+            if (exceedsClientSettingsLength(key, 64) || exceedsClientSettingsLength(value, 512)) {
+                delete settings[key];
+            }
+        }
         const response = await authRequest('/api/client-settings', {
             method: 'PUT',
-            body: JSON.stringify({ settings: collectLocalClientSettings() }),
+            body: JSON.stringify({ settings }),
         }, { timeoutMs: 8000 });
         if (response && response.updated_at) {
             localStorage.setItem('gtn_settings_sync_at', response.updated_at);
@@ -23622,14 +23634,11 @@ function renderAuthAccountState(previousId) {
     }
 }
 
-async function refreshAuthMe() {
+async function refreshAuthMe(pendingResponse = null) {
     const previousId = currentAccount?.id;
-    try {
-        const data = await authRequest('/api/auth/me');
-        currentAccount = data.authenticated ? data.user : null;
-    } catch (_) {
-        currentAccount = currentAccount || loadCachedAccount();
-    }
+    const data = await (pendingResponse || authRequest('/api/auth/me').catch(() => null));
+    if (data) currentAccount = data.authenticated ? data.user : null;
+    else currentAccount = currentAccount || loadCachedAccount();
     if (currentAccount?.id !== previousId) {
         thornDewCenter = null;
         titleShop = null;
@@ -32615,7 +32624,7 @@ function renderClassicLog(log) {
         return `b:${entry.text || ''}`;
     }).join('\n')}`;
     if (content.dataset.renderSignature === signature) return;
-    const wasAtBottom = content.scrollTop + content.clientHeight >= content.scrollHeight - 30;
+    const wasAtBottom = isBattleLogAtBottom(content);
     content.innerHTML = '';
     entries.forEach(entry => content.appendChild(createBattleLogElement(entry)));
     content.dataset.renderSignature = signature;
@@ -36509,7 +36518,6 @@ function buildBattleTimelineEntries(log) {
     const currentMatchKey = phaseContextMatchKey(gameState);
     const chats = (battleChatEntries || [])
         .filter(entry => !currentMatchKey || !entry.matchKey || entry.matchKey === currentMatchKey)
-        .slice()
         .sort((a, b) => Number(a.logAnchor || 0) - Number(b.logAnchor || 0));
     pregameChatEntries.forEach((entry, index) => {
         entries.push({ ...entry, pregame: true, pregameChatSeed: index === 0 });
@@ -36531,6 +36539,10 @@ function buildBattleTimelineEntries(log) {
     return entries;
 }
 
+function isBattleLogAtBottom(content) {
+    return content.scrollTop + content.clientHeight >= content.scrollHeight - 30;
+}
+
 function renderLog(log, logStart = 0, logTotal = null) {
     const container = $('battle-log');
     if (!container) return;
@@ -36541,19 +36553,18 @@ function renderLog(log, logStart = 0, logTotal = null) {
         content.className = 'log-content';
         container.appendChild(content);
     }
-    const wasAtBottom = content.scrollTop + content.clientHeight >= content.scrollHeight - 30;
-    if (content.dataset.renderLang !== currentLang) {
-        content.dataset.renderLang = currentLang;
-        resetBattleLogState(content);
-    }
-    if (!Array.isArray(log)) log = [];
+    let wasAtBottom;
+    const languageChanged = content.dataset.renderLang !== currentLang;
     const matchKey = phaseContextMatchKey(gameState);
-    if (matchKey && renderedBattleLogMatchKey && renderedBattleLogMatchKey !== String(matchKey)) {
+    const matchChanged = matchKey && renderedBattleLogMatchKey && renderedBattleLogMatchKey !== matchKey;
+    if (languageChanged || matchChanged) {
+        wasAtBottom = isBattleLogAtBottom(content);
+        if (languageChanged) content.dataset.renderLang = currentLang;
         resetBattleLogState(content);
     }
-    if (matchKey) renderedBattleLogMatchKey = String(matchKey);
+    if (matchKey) renderedBattleLogMatchKey = matchKey;
     logStart = Number(logStart || 0);
-    const rawLog = log.map(line => String(line || ''));
+    const rawLog = Array.isArray(log) ? log.map(line => String(line || '')) : [];
     logTotal = Number(logTotal == null ? logStart + rawLog.length : logTotal);
     playAudioForNewBattleLogs(rawLog, logStart, logTotal, matchKey);
     // 短路：日志窗口、语言、聊天都没变时，时间线与 DOM 必然与上次一致——
@@ -36569,20 +36580,20 @@ function renderLog(log, logStart = 0, logTotal = null) {
     ) {
         return;
     }
+    wasAtBottom ??= isBattleLogAtBottom(content);
     renderedBattleLogChatSig = roomChatHistorySignature;
     if (logTotal < renderedBattleLogTotal || logStart > renderedBattleLogTotal) {
         resetBattleLogState(content);
         renderedBattleLogTotal = logStart;
     }
-    const nextBattleSnapshot = rawLog.map(line => String(line || ''));
     // 对齐前缀判定：旧快照在新窗口内逐行一致（允许头部截断+尾部追加）→ 可增量
     const prevSnapshot = renderedBattleLogSnapshot;
     const alignOffset = logStart >= renderedBattleLogSnapshotStart
         ? logStart - renderedBattleLogSnapshotStart
         : -1;
     const canAppendBattleLog = alignOffset >= 0
-        && prevSnapshot.length + alignOffset <= nextBattleSnapshot.length
-        && prevSnapshot.every((line, index) => line === nextBattleSnapshot[index + alignOffset]);
+        && prevSnapshot.length + alignOffset <= rawLog.length
+        && prevSnapshot.every((line, index) => line === rawLog[index + alignOffset]);
     if (!canAppendBattleLog) {
         resetBattleLogState(content);
         renderedBattleLogTotal = logStart;
@@ -36590,7 +36601,7 @@ function renderLog(log, logStart = 0, logTotal = null) {
     gameTimelineEntries = buildBattleTimelineEntries(rawLog);
     renderedBattleLogCount = rawLog.length;
     renderedBattleLogTotal = logTotal;
-    renderedBattleLogSnapshot = nextBattleSnapshot;
+    renderedBattleLogSnapshot = rawLog;
     renderedBattleLogSnapshotStart = logStart;
     // DOM 增量：时间线前缀不变时只追加新条目；边界条目签名变了就全量重建
     let domStart = renderedTimelineDomCount;
@@ -42275,15 +42286,19 @@ async function init() {
     initChangelogBadge();
     bootLoader.step(UI.init_theme_lang, 24);
     bootLoader.step(UI.init_fonts, 36);
-    if (document.fonts && document.fonts.ready) {
-        try { await document.fonts.ready; } catch (_) {}
-    }
-    bootLoader.step(UI.init_fonts_done, 48);
-    debugLog('[INIT] theme/language applied');
+    // Fetch the account early, then apply it once the chosen card data is ready.
+    const accountResponse = authRequest('/api/auth/me').catch(() => null);
+    const fontsReady = Promise.resolve(document.fonts?.ready).catch(() => {}).then(() => {
+        if (bootLoader.value < 48) bootLoader.step(UI.init_fonts_done, 48);
+    });
     await loadSettingsMods();
-    await fetchCardDefs({ useCache: true, background: true });
-    await fetchOpeningEvents({ useCache: true, background: true, prewarmQuery: true });
-    await refreshAuthMe();
+    await Promise.all([
+        fontsReady,
+        fetchCardDefs({ useCache: true, background: true }),
+        fetchOpeningEvents({ useCache: true, background: true, prewarmQuery: true }),
+    ]);
+    debugLog('[INIT] theme/language applied');
+    await refreshAuthMe(accountResponse);
     try {
         const pageUrl = new URL(window.location.href);
         if (pageUrl.searchParams.get('story') === 'login_required') {
