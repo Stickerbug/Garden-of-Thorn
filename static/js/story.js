@@ -3407,15 +3407,17 @@
         return Math.max(40, Math.round(Number(baseMs) / storyPlaybackRate));
     }
 
-    function waitForStoryAnimation(element, className, duration) {
+    function waitForStoryAnimation(element, className, duration, restart = true) {
         if (!element) return Promise.resolve();
         if (window.GTNMotion && !window.GTNMotion.shouldAnimate('essential')) {
             element.classList.remove(className);
             element.style.removeProperty('animation-duration');
             return Promise.resolve();
         }
-        element.classList.remove(className);
-        void element.offsetWidth;
+        if (restart) {
+            element.classList.remove(className);
+            void element.offsetWidth;
+        }
         element.classList.add(className);
         element.style.animationDuration = `${Math.max(1, duration / storyPlaybackRate)}ms`;
         return new Promise((resolve) => {
@@ -3681,7 +3683,7 @@
         layer.append(strike);
         try {
             await Promise.all([
-                waitForStoryAnimation(strike, 'is-striking', 520),
+                waitForStoryAnimation(strike, 'is-striking', 520, false),
                 waitForStoryAnimation(target, 'is-opening-lightning-hit', 520),
             ]);
         } finally {
@@ -3749,7 +3751,7 @@
                 trailColor: source ? motion.sampleFrameColor(source) : 'rgba(125, 128, 158, 0.5)',
             }).catch(() => {});
         } else {
-            await waitForStoryAnimation(ghost, 'is-moving', 300);
+            await waitForStoryAnimation(ghost, 'is-moving', 300, false);
         }
         ghost.remove();
     }
@@ -3852,7 +3854,7 @@
                 trail: false,
             }).catch(() => {});
         } else {
-            await waitForStoryAnimation(ghost, 'is-flying', 380);
+            await waitForStoryAnimation(ghost, 'is-flying', 380, false);
         }
         ghost.remove();
     }
@@ -3916,7 +3918,7 @@
                 sliverScale: 0.55,
             }).catch(() => {});
         } else {
-            await waitForStoryAnimation(ghost, 'is-moving', 300);
+            await waitForStoryAnimation(ghost, 'is-moving', 300, false);
         }
         ghost.remove();
     }
