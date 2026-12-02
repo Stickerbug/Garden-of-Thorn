@@ -76,13 +76,14 @@ def test_native_room_packet_falls_back_for_unsupported_trees():
         assert SocketPacket(EVENT, payload).encode() == Packet(EVENT, payload).encode()
 
 
-def test_room_packet_keeps_binary_ack_namespace_and_encoder_fallbacks(monkeypatch):
+@pytest.mark.parametrize('event', ['state_update', 'draft_state'])
+def test_room_packet_keeps_binary_ack_namespace_and_encoder_fallbacks(monkeypatch, event):
     def unexpected(_):
         pytest.fail('unexpected native encoding for a custom packet')
 
     monkeypatch.setattr(socket_packet, '_native_state_encode', unexpected)
-    payload = ['state_update', {'text': '花园'}]
-    attached = ['state_update', {'attachment': b'preview'}]
+    payload = [event, {'text': '花园'}]
+    attached = [event, {'attachment': b'preview'}]
     for kind, message, namespace, ack_id in (
         (EVENT, attached, '/', None), (EVENT, payload, '/custom', None),
         (EVENT, payload, '/', 8), (ACK, payload, '/', 8),
@@ -98,6 +99,28 @@ def test_room_packet_keeps_binary_ack_namespace_and_encoder_fallbacks(monkeypatc
 
     monkeypatch.setattr(socket_packet.socket_json, 'dumps', custom_dumps)
     assert SocketPacket(EVENT, payload).encode() == Packet(EVENT, payload).encode()
+
+
+def test_native_codec_reuses_stock_root_gameplay_event_encoding(monkeypatch):
+    encode = socket_packet._native_state_encode
+    if encode is None:
+        pytest.skip('native room packet encoder unavailable')
+    calls = []
+
+    def record(data):
+        calls.append(data)
+        return encode(data)
+
+    monkeypatch.setattr(socket_packet, '_native_state_encode', record)
+    for event in (
+        'draft_state', 'pregame_status_update', 'event_select', 'event_reveal', 'event_sub_choice',
+    ):
+        payload = [event, {'picks': [1, '杯玫瑰'], 'others_status': {0: 'ready', 1: 'drafting'}}]
+        assert SocketPacket(EVENT, payload).encode() == Packet(EVENT, payload).encode()
+        assert calls.pop() is payload
+    unrelated = ['turn_timer_update', {'remaining': 10}]
+    assert SocketPacket(EVENT, unrelated).encode() == Packet(EVENT, unrelated).encode()
+    assert not calls
 
 
 def test_lobby_packet_reuses_scope_fields_in_original_recipient_order():

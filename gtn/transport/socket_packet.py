@@ -7,6 +7,15 @@ from engineio import json as socket_json
 from socketio.packet import EVENT, Packet
 
 
+_NATIVE_STATE_EVENTS = frozenset((
+    'state_update',
+    'draft_state',
+    'pregame_status_update',
+    'event_select',
+    'event_reveal',
+    'event_sub_choice',
+))
+
 _native_packet_scan = None
 _native_packet_copy = None
 _native_state_encode = None
@@ -64,7 +73,7 @@ class SocketPacket(Packet):
         if (
             _native_state_encode is not None
             and type(data) is list and len(data) == 2
-            and type(data[0]) is str and data[0] == 'state_update' and type(data[1]) is dict
+            and type(data[0]) is str and data[0] in _NATIVE_STATE_EVENTS and type(data[1]) is dict
             and type(self) is SocketPacket and self.packet_type == EVENT
             and self.namespace in (None, '/') and self.id is None
             and self.json is socket_json and self.json.dumps is _stock_socket_dumps
