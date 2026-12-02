@@ -213,6 +213,51 @@ def test_explicit_talent_markers_unlock_the_referenced_talent():
     assert ('relic', 'dandelion_blessing', 'base') in keys
 
 
+def test_repeated_card_definitions_keep_variant_and_instance_discoveries(monkeypatch):
+    card_id = 'fixture_discovery_card'
+    definition = {
+        'description': {'zh': '[[status:weak]]'},
+        'upgrade': {
+            'description': {'zh': '[[status:vulnerable]] [[book:attract_lightning]]'},
+        },
+    }
+    monkeypatch.setitem(STORY_CARDS, card_id, definition)
+    state = {
+        'player': {'deck': [{'def_id': card_id}]},
+        'combat': {
+            'hand': [{'def_id': card_id, 'upgraded': True}],
+            'discard_pile': [{
+                'def_id': card_id,
+                'modifiers': {'extra_tags': ['sublime']},
+            }],
+            'exile_pile': [{
+                'card_id': card_id,
+                'upgraded': True,
+                'modifiers': {'enchantment_labels': {'retain': 'binding_curse'}},
+            }],
+        },
+    }
+
+    result = collect_story_discoveries(state)
+
+    expected = {
+        ('card', card_id, 'base'),
+        ('card', card_id, 'upgraded'),
+        ('enchantment_book', 'attract_lightning', 'base'),
+        ('enchantment_book', 'binding_curse', 'base'),
+        ('term', 'resource:electric_damage', 'base'),
+        ('term', 'status:vulnerable', 'base'),
+        ('term', 'status:weak', 'base'),
+        ('term', 'tag:electric_power', 'base'),
+        ('term', 'tag:retain', 'base'),
+        ('term', 'tag:sublime', 'base'),
+    }
+    assert result == [
+        {'content_type': kind, 'content_id': item_id, 'variant': variant}
+        for kind, item_id, variant in sorted(expected)
+    ]
+
+
 def test_story_discovery_storage_is_idempotent_and_can_mark_unread(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'DB_PATH', str(tmp_path / 'story-discovery.sqlite3'))
     db.init_db()
@@ -227,9 +272,21 @@ def test_story_discovery_storage_is_idempotent_and_can_mark_unread(tmp_path, mon
     assert len(inserted) == 2
     assert all(item['viewed_at'] is None for item in inserted)
     assert db.record_story_discoveries(user['id'], discoveries, 'run-1') == []
-    assert len(db.list_story_discoveries(user['id'])) == 2
 
-    assert db.mark_story_discoveries_viewed(user['id']) == 2
+    other_user, error = db.create_user('OtherExplorer', 'Aa1!aaaa')
+    assert error is None
+    upgraded = dict(discoveries[0], variant='upgraded')
+    relic = {'content_type': 'relic', 'content_id': 'dandelion_blessing', 'variant': 'base'}
+    db.record_story_discoveries(other_user['id'], [upgraded], 'other-run')
+    followup = db.record_story_discoveries(
+        user['id'], [relic, discoveries[0], upgraded, relic], 'run-2',
+    )
+    assert [(item['content_id'], item['variant']) for item in followup] == [
+        ('dandelion_blessing', 'base'), ('basic', 'upgraded'),
+    ]
+    assert len(db.list_story_discoveries(user['id'])) == 4
+
+    assert db.mark_story_discoveries_viewed(user['id']) == 4
     stored = db.list_story_discoveries(user['id'])
     assert all(item['viewed_at'] for item in stored)
     assert db.mark_story_discoveries_viewed(user['id']) == 0

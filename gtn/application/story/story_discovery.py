@@ -1,6 +1,5 @@
 """Account-level discovery extraction for the story-mode compendium."""
 
-from copy import deepcopy
 import re
 
 from gtn.content.story.story_content import (
@@ -24,6 +23,7 @@ _TERM_MARKER_PATTERN = re.compile(
 _CARD_COLLECTION_KEYS = (
     'deck', 'hand', 'draw_pile', 'discard_pile', 'exile_pile', 'equipment',
 )
+_RESOURCE_TERMS = frozenset(('D', 'H', 'E', 'M', 'electric_damage'))
 
 _ENCHANTMENT_TERM_GRANTS = {
     'damage_bonus': (('tag', 'power'),),
@@ -90,10 +90,9 @@ def _effective_card_definition(card_id, upgraded=False):
     definition = STORY_CARDS.get(str(card_id or ''))
     if not definition:
         return None
-    values = deepcopy(definition)
     if upgraded and isinstance(definition.get('upgrade'), dict):
-        values.update(deepcopy(definition['upgrade']))
-    return values
+        return definition | definition['upgrade']
+    return definition
 
 
 def _status_is_visible(value):
@@ -111,6 +110,13 @@ def collect_story_discoveries(state):
     """
     state = state if isinstance(state, dict) else {}
     found = set()
+    scanned_card_definitions = set()
+    term_catalogs = {
+        'tag': STORY_TAGS,
+        'status': STORY_STATUSES,
+        'trait': STORY_TRAITS,
+        'resource': _RESOURCE_TERMS,
+    }
 
     def add(content_type, content_id, variant='base'):
         content_type = str(content_type or '').strip().lower()
@@ -121,15 +127,7 @@ def collect_story_discoveries(state):
 
     def add_term(kind, term_id):
         term_id = str(term_id or '').strip()
-        catalog = {
-            'tag': STORY_TAGS,
-            'status': STORY_STATUSES,
-            'trait': STORY_TRAITS,
-            'resource': {
-                'D': None, 'H': None, 'E': None, 'M': None,
-                'electric_damage': None,
-            },
-        }.get(kind)
+        catalog = term_catalogs.get(kind)
         if catalog is not None and term_id in catalog:
             add('term', f'{kind}:{term_id}')
 
@@ -196,11 +194,15 @@ def collect_story_discoveries(state):
             card_id = card_or_id
             is_upgraded = bool(upgraded)
         card_id = str(card_id or '')
-        definition = _effective_card_definition(card_id, is_upgraded)
-        if not definition:
-            return
-        add('card', card_id, 'upgraded' if is_upgraded else 'base')
-        add_definition_terms(definition)
+        definition_key = (card_id, is_upgraded)
+        if definition_key not in scanned_card_definitions:
+            definition = _effective_card_definition(card_id, is_upgraded)
+            if not definition:
+                return
+            add('card', card_id, 'upgraded' if is_upgraded else 'base')
+            add_definition_terms(definition)
+            scanned_card_definitions.add(definition_key)
+        # Copies of the same card can still have different discovered modifiers.
         if isinstance(card_object, dict) and isinstance(
             card_object.get('modifiers'), dict
         ):

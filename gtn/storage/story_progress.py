@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from sqlite3 import Connection
+from itertools import chain
 from typing import Protocol
 
 
-_OpenConnection = Callable[[], AbstractContextManager[Connection]]
+_OpenConnection = Callable[[], AbstractContextManager[sqlite3.Connection]]
 _ProgressPayload = dict[str, object]
+_DiscoveryKey = tuple[str, str, str]
 
 
 class _CompletionRecorder(Protocol):
     def __call__(
         self,
-        conn: Connection,
+        conn: sqlite3.Connection,
         /,
         *,
         source_kind: str,
@@ -29,7 +31,7 @@ class _CompletionRecorder(Protocol):
 
 
 def _record_story_completion_conn(
-    conn: Connection,
+    conn: sqlite3.Connection,
     *,
     source_kind,
     source_id,
@@ -214,6 +216,43 @@ def list_story_discoveries(
     return [dict(row) for row in rows]
 
 
+def _pending_discoveries(
+    conn: sqlite3.Connection, user_id: int, candidates: list[_DiscoveryKey],
+) -> list[_DiscoveryKey]:
+    get_limit = getattr(conn, 'getlimit', None)
+    parameter_limit = get_limit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) if get_limit else 999
+    if len(candidates) * 3 + 1 > parameter_limit:
+        # Very large inputs still use one read snapshot at the binding limit.
+        existing = {
+            (row['content_type'], row['content_id'], row['variant'])
+            for row in conn.execute(
+                '''SELECT content_type, content_id, variant
+                   FROM story_discoveries WHERE user_id = ?''',
+                (user_id,),
+            )
+        }
+        return [key for key in candidates if key not in existing]
+
+    placeholders = ','.join(['(?, ?, ?)'] * len(candidates))
+    missing = {
+        (row['content_type'], row['content_id'], row['variant'])
+        for row in conn.execute(
+            f'''
+            WITH candidates(content_type, content_id, variant) AS (VALUES {placeholders})
+            SELECT c.content_type, c.content_id, c.variant
+            FROM candidates c
+            WHERE NOT EXISTS (
+                SELECT 1 FROM story_discoveries d
+                WHERE d.user_id = ? AND d.content_type = c.content_type
+                  AND d.content_id = c.content_id AND d.variant = c.variant
+            )
+            ''',
+            (*chain.from_iterable(candidates), user_id),
+        )
+    }
+    return [key for key in candidates if key in missing]
+
+
 def record_story_discoveries(
     user_id,
     discoveries,
@@ -224,7 +263,7 @@ def record_story_discoveries(
 ) -> list[dict[str, object]]:
     """Insert newly visible story content in one short write transaction."""
     user_id = int(user_id)
-    normalized = []
+    normalized: list[_DiscoveryKey] = []
     seen = set()
     for discovery in discoveries or ():
         if not isinstance(discovery, dict):
@@ -245,16 +284,7 @@ def record_story_discoveries(
     now = utc_now_iso()
     run_id = str(run_id or '').strip() or None
     with open_connection() as conn:
-        existing_rows = conn.execute(
-            '''SELECT content_type, content_id, variant
-               FROM story_discoveries WHERE user_id = ?''',
-            (user_id,),
-        ).fetchall()
-        existing = {
-            (row['content_type'], row['content_id'], row['variant'])
-            for row in existing_rows
-        }
-        pending = [key for key in normalized if key not in existing]
+        pending = _pending_discoveries(conn, user_id, normalized)
         if not pending:
             return []
         conn.execute('BEGIN IMMEDIATE')
