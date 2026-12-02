@@ -167,6 +167,20 @@ def _room_disconnected_teams(room):
     return teams_seen
 
 
+def _blocking_disconnect_start(room: Any, dc_info: Any, now: float) -> tuple[int, float] | None:
+    try:
+        pidx = int(dc_info.get('player_index', -1))
+    except Exception:
+        return None
+    if pidx < 0 or (getattr(room, 'mode', None) == '2v2' and _room_player_dead(room, pidx)):
+        return None
+    try:
+        disconnected_at = float(dc_info.get('disconnect_time') or now)
+    except Exception:
+        disconnected_at = now
+    return pidx, disconnected_at
+
+
 def _set_room_draw(room, log_message):
     e = room.engine
     e.game_over = True
@@ -177,6 +191,15 @@ def _set_room_draw(room, log_message):
     _clear_engine_turn_card_tracking(e)
     e.log_msg(log_message)
     return True
+
+
+def _set_room_winner(engine: Any, winner: int, *, team_result: bool = False) -> None:
+    engine.game_over = True
+    if team_result:
+        engine.winning_team = winner
+    engine.winner = winner
+    engine.phase = 'game_over'
+    _clear_engine_turn_card_tracking(engine)
 
 
 def _finish_room_by_health_tiebreak(room, reason='双方中途退出'):
@@ -195,11 +218,7 @@ def _finish_room_by_health_tiebreak(room, reason='双方中途退出'):
         if team_h[0] == team_h[1]:
             return _set_room_draw(room, f"{reason}，双方队伍H总和相同（{team_h[0]}），平局！")
         winner_team = 0 if team_h[0] > team_h[1] else 1
-        e.game_over = True
-        e.winning_team = winner_team
-        e.winner = winner_team
-        e.phase = 'game_over'
-        _clear_engine_turn_card_tracking(e)
+        _set_room_winner(e, winner_team, team_result=True)
         e.log_msg(f"{reason}，按队伍H总和判定：队伍{winner_team + 1}获胜（{team_h[0]}:{team_h[1]}）！")
         return True
     if len(getattr(e, 'players', [])) < 2:
@@ -209,10 +228,7 @@ def _finish_room_by_health_tiebreak(room, reason='双方中途退出'):
     if h0 == h1:
         return _set_room_draw(room, f"{reason}，双方H相同（{h0}），平局！")
     winner = 0 if h0 > h1 else 1
-    e.game_over = True
-    e.winner = winner
-    e.phase = 'game_over'
-    _clear_engine_turn_card_tracking(e)
+    _set_room_winner(e, winner)
     e.log_msg(f"{reason}，按当前H判定：{e.pn(winner)}获胜（{h0}:{h1}）！")
     return True
 
@@ -230,19 +246,12 @@ def _finish_room_by_forfeit(room, player_index, nickname, reason='中途退出')
             return False
         _force_player_death_ignoring_saves(room, player_index, nickname, reason, log=False, check_game_over=False)
         winning_team = 1 - losing_team
-        e.game_over = True
-        e.winning_team = winning_team
-        e.winner = winning_team
-        e.phase = 'game_over'
-        _clear_engine_turn_card_tracking(e)
+        _set_room_winner(e, winning_team, team_result=True)
         e.log_msg(f"{nickname}{reason}，队伍{winning_team + 1}获胜！")
         return True
     winner = 1 - player_index
     _force_player_death_ignoring_saves(room, player_index, nickname, reason, log=False, check_game_over=False)
-    e.game_over = True
-    e.winner = winner
-    e.phase = 'game_over'
-    _clear_engine_turn_card_tracking(e)
+    _set_room_winner(e, winner)
     e.log_msg(f"{nickname}{reason}，{e.pn(winner)}获胜！")
     return True
 
@@ -423,18 +432,10 @@ class RoomDisconnect:
         now = now or self.wall_now()
         teams_seen = set()
         for dc_info in getattr(room, 'disconnected_players', {}).values():
-            try:
-                pidx = int(dc_info.get('player_index', -1))
-            except Exception:
-                pidx = -1
-            if pidx < 0:
+            timing = _blocking_disconnect_start(room, dc_info, now)
+            if timing is None:
                 continue
-            if getattr(room, 'mode', None) == '2v2' and _room_player_dead(room, pidx):
-                continue
-            try:
-                disconnected_at = float(dc_info.get('disconnect_time') or now)
-            except Exception:
-                disconnected_at = now
+            pidx, disconnected_at = timing
             if now - disconnected_at < self._disconnect_info_timeout(dc_info):
                 continue
             team = _room_team_for_player(room, pidx)
@@ -445,21 +446,14 @@ class RoomDisconnect:
     def _room_disconnect_state_payload(self, room, viewer_sid=None):
         now = self.wall_now()
         entries = []
-        for dc_sid, dc_info in list((getattr(room, 'disconnected_players', {}) or {}).items()):
+        disconnected = getattr(room, 'disconnected_players', None)
+        for dc_sid, dc_info in list(disconnected.items()) if disconnected else ():
             if viewer_sid is not None and dc_sid == viewer_sid:
                 continue
-            try:
-                pidx = int(dc_info.get('player_index', -1))
-            except Exception:
-                pidx = -1
-            if pidx < 0:
+            timing = _blocking_disconnect_start(room, dc_info, now)
+            if timing is None:
                 continue
-            if getattr(room, 'mode', None) == '2v2' and _room_player_dead(room, pidx):
-                continue
-            try:
-                disconnected_at = float(dc_info.get('disconnect_time') or now)
-            except Exception:
-                disconnected_at = now
+            pidx, disconnected_at = timing
             timeout = self._disconnect_info_timeout(dc_info)
             remaining = int(math.ceil(max(0.0, timeout - (now - disconnected_at))))
             entries.append({
@@ -471,12 +465,14 @@ class RoomDisconnect:
                 'timeout': int(timeout),
                 'attempt': int(dc_info.get('disconnect_attempt', 1) or 1),
             })
-        entries.sort(key=lambda item: (item.get('remaining', 0), item.get('player_index', 999)))
+        if entries:
+            entries.sort(key=lambda item: (item['remaining'], item['player_index']))
+        default_timeout = self.default_timeout_seconds()
         return {
             'disconnect_state': {
                 'active': bool(entries),
                 'players': entries,
-                'reconnect_timeout': min((entry['timeout'] for entry in entries), default=self.default_timeout_seconds()),
+                'reconnect_timeout': min(entry['timeout'] for entry in entries) if entries else default_timeout,
                 'wait_forever': False,
             }
         }

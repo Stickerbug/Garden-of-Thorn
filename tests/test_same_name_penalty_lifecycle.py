@@ -1,6 +1,6 @@
-import inspect
 import pathlib
 import unittest
+from types import SimpleNamespace
 
 from cards import CardInstance
 from game_engine import GameEngine
@@ -97,12 +97,29 @@ class SameNamePenaltyLifecycleTests(unittest.TestCase):
         self.assertIn('ownerId === currentPlayerId', section)
 
     def test_forced_server_end_paths_clear_penalty(self):
-        draw = inspect.getsource(room_disconnect._set_room_draw)
-        health_tiebreak = inspect.getsource(room_disconnect._finish_room_by_health_tiebreak)
-        forfeit = inspect.getsource(room_disconnect._finish_room_by_forfeit)
-        self.assertIn('_clear_engine_turn_card_tracking(e)', draw)
-        self.assertGreaterEqual(health_tiebreak.count('_clear_engine_turn_card_tracking(e)'), 2)
-        self.assertGreaterEqual(forfeit.count('_clear_engine_turn_card_tracking(e)'), 2)
+        for mode, build_engine in (('1v1', self._prime_1v1), ('2v2', GameEngine2v2)):
+            for outcome in ('draw', 'health', 'forfeit'):
+                with self.subTest(mode=mode, outcome=outcome):
+                    engine = build_engine()
+                    room = SimpleNamespace(engine=engine, mode=mode)
+                    for player_id, player in enumerate(engine.players):
+                        player.health = 100
+                        self._set_turn_cards(engine, player_id)
+                    if outcome == 'forfeit':
+                        ended = room_disconnect._finish_room_by_forfeit(room, 0, 'Player One')
+                    else:
+                        if outcome == 'health':
+                            engine.players[-1].health += 10
+                        ended = room_disconnect._finish_room_by_health_tiebreak(room)
+                    self.assertTrue(ended)
+                    self.assertTrue(engine.game_over)
+                    self.assertEqual(engine.phase, 'game_over')
+                    self.assertEqual(engine.winner, -1 if outcome == 'draw' else 1)
+                    if mode == '2v2':
+                        self.assertEqual(engine.winning_team, engine.winner)
+                    for player in engine.players:
+                        self.assertEqual(player.cards_played_this_turn, {})
+                        self.assertEqual(player.cards_played_this_turn_instance_ids, [])
 
 
 if __name__ == '__main__':
