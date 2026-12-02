@@ -122,6 +122,7 @@ RETIRED_DEPLOY_ASSETS = frozenset({
     'scripts/BLUE_GREEN_DEPLOY.md', 'scripts/blue_green_prepare.sh', 'scripts/blue_green_status.sh',
     'scripts/blue_green_switch_nginx.sh', 'scripts/gtn-blue-green.service.template',
     'scripts/gtn_prepare_next.sh', 'scripts/gtn_stop_idle_instance.sh', 'scripts/gtn_switch_next.sh',
+    'scripts/systemd/gtn-release-next-healthcheck.service', 'scripts/systemd/gtn-release-next-healthcheck.timer',
     'tests/test_blue_green_deploy_contract.py',
 })
 RETIRED_SOLO_ASSETS = frozenset({
