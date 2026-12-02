@@ -1,7 +1,6 @@
 # 第三方来源说明
 
-本项目在仓库中保留了部分第三方数据文件，用于在构建阶段生成聊天审核规则。
-游戏服务器运行时不会联网拉取这些第三方仓库。
+本页记录随 GTN 提供的第三方素材、运行库和聊天审核词库的来源与许可证。
 
 ## fwwdn/sensitive-stop-words
 
@@ -61,8 +60,7 @@
 
 ## Pyodide
 
-- 来源：<https://github.com/pyodide/pyodide>（官方 npm 包 `pyodide@314.0.7`）
-- 本地路径：`static/vendor/pyodide`
-- 许可证：Mozilla Public License 2.0（`static/vendor/pyodide/package.json` 中标记为 `MPL-2.0`）
-- 在 GTN 中的用途：在浏览器模块 Worker 中运行与服务器相同的 Python GameEngine、模组加载器和训练场规则。
-- 说明：运行库与 Python 标准库均随站点本地提供，不依赖 CDN；仅普通单人训练场使用。
+- 来源：<https://github.com/pyodide/pyodide>（0.26.4）
+- 本地路径：`static/pyodide`
+- 许可证：Mozilla Public License 2.0（MPL-2.0）
+- 在 GTN 中的用途：故事模式的浏览器 Worker 加载本地运行库与 Python 标准库。

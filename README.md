@@ -49,4 +49,4 @@ $env:GTN_DB_PATH = './gtn-dev.sqlite3'
 
 ## 许可
 
-© 2026 Stickerbug 与 Garden of Thorn 贡献者，保留所有权利。[项目许可](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+© 2026 Stickerbug 与 Garden of Thorn 贡献者，保留所有权利。[项目许可](LICENSE) · [第三方声明](third_party/NOTICES.md)

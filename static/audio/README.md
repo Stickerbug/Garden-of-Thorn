@@ -33,7 +33,7 @@ Audio direction:
   entire packs.
 
 When adding downloaded assets, keep files small and include license/source notes
-in `THIRD_PARTY_NOTICES.md`.
+in the [third-party notices](../../third_party/NOTICES.md).
 
 Current music slots:
 

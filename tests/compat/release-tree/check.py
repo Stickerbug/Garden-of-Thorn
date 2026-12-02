@@ -109,6 +109,7 @@ RETIRED_SCRATCH_PROBES = frozenset('.codex-tmp/' + name for name in (
     'show_void_cards.py',
 ))
 RETIRED_DOCS = frozenset({
+    'THIRD_PARTY_NOTICES.md',
     'docs/COOP_ENGINE_REWRITE_PLAN.md', 'docs/aegis/plans/2026-11-19-tips-system.md',
     'docs/GTN接入哔哩哔哩Toy技术调研.md', 'docs/images/gtn-toy-architecture.png',
     'docs/交接-卡专用原子重构.md', 'docs/交接-总览.md', 'docs/伤害预测排查-2026-09-29.md',
@@ -127,6 +128,11 @@ RETIRED_SOLO_ASSETS = frozenset({
     'static/js/solo-local.js', 'static/js/solo-local-worker.js',
     'tests/test_solo_local_api.py', 'tests/test_solo_local_bundle.py',
     'tests/test_solo_local_frontend.py', 'tests/test_solo_local_parity.py', 'tests/test_solo_local_runner.py',
+    *('static/vendor/pyodide/' + name for name in (
+        'README.md', 'console-v2.html', 'console.html', 'ffi.d.ts', 'package.json', 'pyodide-lock.json',
+        'pyodide.asm.esm.js', 'pyodide.asm.wasm', 'pyodide.d.ts', 'pyodide.esm.js', 'pyodide.js',
+        'pyodide.js.map', 'pyodide.mjs.map', 'python_stdlib.zip',
+    )),
 })
 RETIRED_SOLO_ENDPOINTS = (
     ('GET', '/api/solo-local-runtime'), ('POST', '/api/solo-local-community'),
@@ -137,6 +143,7 @@ TRACKED = frozenset({
     '.gitignore',
     'README.md',
     'docs/README.md',
+    'static/audio/README.md',
     'docs/卡图尺寸规范.md',
     'mods/Bio Cards Addition.gtnmod',
     'mods/Desert Cards Addition.gtnmod',
@@ -549,6 +556,7 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
                            'gtn/storage/cosmetics/__init__.py', 'gtn/application/story/__init__.py'})
 NEW_SOURCE = frozenset({
     'tests/test_retired_match_modes.py', 'tests/test_untargetable_decay.py',
+    'third_party/NOTICES.md',
     'tests/test_deploy_scripts.py', 'docs/OLD_CHANGELOGS.txt', 'gtn/content/changelog.py',
     'AGENTS.md', 'gtn/__init__.py', *MODE_SLICES, *COSMETIC_SOURCES, *LEISURE_FEEDBACK_SOURCES, *FEEDBACK_ASSET_SOURCES,
     *FEEDBACK_SERVICE_SOURCES, *CHAT_SPONSOR_SOURCES, *LEGACY_SOCIAL_STORY_SOURCES, *SOCIAL_COOP_SOURCES,
