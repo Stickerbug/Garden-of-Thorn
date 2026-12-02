@@ -26,6 +26,7 @@
     <link rel="stylesheet" href="/static/css/experimental-ui.css?v={{ static_version|default('dev')|urlencode }}">
     <link rel="stylesheet" href="/static/css/experimental-entry.css?v={{ static_version|default('dev')|urlencode }}">
 <script src="/static/js/experimental-ui.js?v={{ static_version|default('dev')|urlencode }}"></script>
+<script defer src="/static/js/experimental-entry.js?v={{ static_version|default('dev')|urlencode }}"></script>
 <script nonce="{{ csp_nonce }}">
 (() => {
   window.__GTN_BETA_MODE__ = {{ beta_mode|default(false)|tojson }};

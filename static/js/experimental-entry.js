@@ -1,0 +1,224 @@
+/* Position the original home buttons on the four projected sign faces. */
+(() => {
+    'use strict';
+
+    // BEGIN generated scene geometry
+    const geometry = {"wide":{"width":960,"height":540,"controls":{"multiplayer":[[567.67,90.14],[895.72,92.56],[887.93,167.9],[566.07,163.72]],"story":[[700.96,230.45],[838.97,224.85],[854.56,338.75],[707.46,343.21]],"training":[[444.39,411.11],[624.46,416.92],[622.59,464.78],[444.85,458.4]],"leisure":[[744.23,406.46],[918.38,411.89],[920.23,480.99],[744.47,474.61]]},"avatar":{"x":287,"y":351.52,"ground":409,"width":121}},"portrait":{"width":600,"height":800,"controls":{"multiplayer":[[136.49,596.19],[466.08,589.39],[460.16,655.39],[142.39,662.78]],"story":[[352.71,226.95],[451.58,220.8],[458.22,309.02],[356.35,315.48]],"training":[[133.65,456.79],[278.11,454.6],[278.65,503.61],[137.77,506.03]],"leisure":[[340.92,447.13],[475.09,445.13],[476.06,500.59],[341.73,502.89]]},"avatar":{"x":148,"y":318.6,"ground":368,"width":104}}};
+    // END generated scene geometry
+
+    const root = document.documentElement;
+    const view = document.getElementById('view-login');
+    const scene = document.getElementById('garden-entry-scene');
+    if (!view || !scene) return;
+
+    const container = view.querySelector('.login-container');
+    const controlKey = {
+        'garden-entry-multiplayer': 'multiplayer',
+        'story-mode-entry-row': 'story',
+        'solo-training-entry-row': 'training',
+        'minigame-2048-entry-row': 'leisure',
+    };
+    const controls = Array.from(scene.children).map((row) => ({
+        row, button: row.querySelector('button'), key: controlKey[row.id],
+    })).filter(({ button, key }) => button && key);
+    const toolbar = root.querySelector('#app > .top-action-buttons');
+    const obstacles = Array.from(view.querySelectorAll(
+        '.title-main, .title-sub, #garden-entry-identity, #home-identity-widget, ' +
+        '#account-warning-banner, #login-error, #garden-entry-tools button, #garden-entry-tools a, .home-footer',
+    ));
+    if (toolbar) obstacles.push(toolbar);
+    const status = document.querySelector('#app > .status-bar');
+    const tips = document.getElementById('gtn-tips');
+    if (status) obstacles.push(status);
+    if (tips) obstacles.push(tips);
+    const context = document.createElement('canvas').getContext('2d');
+    const touch = window.matchMedia('(pointer: coarse)');
+    const highContrast = window.matchMedia('(forced-colors: active)');
+    const maxFont = { multiplayer: 76, story: 45, training: 42, leisure: 38 };
+    const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+    const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const pixels = (value) => `${Math.round(value * 100) / 100}px`;
+
+    function bounds(points) {
+        return {
+            left: Math.min(...points.map((point) => point[0])),
+            right: Math.max(...points.map((point) => point[0])),
+            top: Math.min(...points.map((point) => point[1])),
+            bottom: Math.max(...points.map((point) => point[1])),
+        };
+    }
+
+    function fits(a, b) {
+        return a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+    }
+
+    function overlaps(a, b, gap = 3) {
+        return a.left < b.right + gap && a.right > b.left - gap &&
+            a.top < b.bottom + gap && a.bottom > b.top - gap;
+    }
+
+    function cropOffsets(canvas, image, min, max, margin, alignment) {
+        const overflow = Math.max(0, image - canvas);
+        const preferred = -overflow * alignment;
+        const earliest = Math.max(-overflow, margin - min);
+        const latest = Math.min(0, canvas - margin - max);
+        if (earliest > latest) return [preferred];
+        return [...new Set([clamp(preferred, earliest, latest), earliest, latest])];
+    }
+
+    function perspective(points, width, height) {
+        // Rectangle-to-quad homography. Origin is the projected top-left corner.
+        const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = points;
+        const dx1 = x1 - x2;
+        const dx2 = x3 - x2;
+        const dx3 = x0 - x1 + x2 - x3;
+        const dy1 = y1 - y2;
+        const dy2 = y3 - y2;
+        const dy3 = y0 - y1 + y2 - y3;
+        const determinant = dx1 * dy2 - dx2 * dy1;
+        if (Math.abs(determinant) < 0.01) return null;
+        const g = (dx3 * dy2 - dx2 * dy3) / determinant;
+        const h = (dx1 * dy3 - dx3 * dy1) / determinant;
+        const matrix = [
+            (1 + g) * (x1 - x0) / width, (1 + g) * (y1 - y0) / width, 0, g / width,
+            (1 + h) * (x3 - x0) / height, (1 + h) * (y3 - y0) / height, 0, h / height,
+            0, 0, 1, 0, 0, 0, 0, 1,
+        ];
+        return `matrix3d(${matrix.map((value) => Math.round(value * 1e7) / 1e7).join(',')})`;
+    }
+
+    function measureFace(control, points) {
+        const [tl, tr, br, bl] = points;
+        const top = distance(tl, tr);
+        const bottom = distance(bl, br);
+        const left = distance(tl, bl);
+        const right = distance(tr, br);
+        const width = (top + bottom) / 2;
+        const height = (left + right) / 2;
+        // Measure the perpendicular height as well as the slanted side length.
+        const perpendicular = (a, b, c) => Math.abs(
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]),
+        ) / distance(a, b);
+        const hitHeight = Math.min(perpendicular(tl, tr, bl), perpendicular(bl, br, tr));
+        const minTarget = touch.matches ? 54 : 44;
+        if (Math.min(top, bottom, hitHeight) < minTarget) return null;
+        const transform = perspective(points, width, height);
+        if (!transform) return null;
+
+        const text = control.button.textContent.trim();
+        context.font = `700 32px ${getComputedStyle(control.button).fontFamily}`;
+        const textWidth = Math.max(1, context.measureText(text).width);
+        const spinnerWidth = control.button.classList.contains('is-loading') ? 26 : 0;
+        const font = Math.floor(Math.min(
+            maxFont[control.key], hitHeight * .69, 32 * (width - spinnerWidth) * .87 / textWidth,
+        ));
+        const readability = font * Math.min(top, bottom) / width;
+        if (readability < (touch.matches ? 21 : 17)) return null;
+        return { ...control, bounds: bounds(points), width, height, font, transform, origin: tl };
+    }
+
+    let frame = 0;
+    function update() {
+        frame = 0;
+        if (root.dataset.uiShell !== 'experimental' && root.dataset.betaMode !== 'true') return;
+        const width = scene.clientWidth;
+        const height = scene.clientHeight;
+        if (!width || !height) return;
+        const style = getComputedStyle(scene);
+        const sceneGeometry = geometry[style.getPropertyValue('--scene-layout').trim()];
+        if (!sceneGeometry || !context) return;
+        const scale = Math.max(width / sceneGeometry.width, height / sceneGeometry.height);
+        const imageWidth = sceneGeometry.width * scale;
+        const imageHeight = sceneGeometry.height * scale;
+        const clip = scene.getBoundingClientRect();
+        const localBounds = (r) => ({
+            left: (r.left - clip.left) * width / clip.width,
+            right: (r.right - clip.left) * width / clip.width,
+            top: (r.top - clip.top) * height / clip.height,
+            bottom: (r.bottom - clip.top) * height / clip.height,
+        });
+        const toolbarBottom = toolbar?.getClientRects().length
+            ? localBounds(toolbar.getBoundingClientRect()).bottom + 26
+            : 0;
+        container.style.setProperty('--entry-toolbar-title-top', pixels(toolbarBottom));
+        const blocked = obstacles.flatMap((element) => {
+            if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') return [];
+            if (!element.matches('.title-main, .title-sub')) return [localBounds(element.getBoundingClientRect())];
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            return Array.from(text.getClientRects(), localBounds);
+        });
+        const bottom = Math.min(height - 76, ...blocked.filter((rect) => rect.top > height * .58).map((rect) => rect.top));
+        const viewBounds = { left: 8, top: 6, right: width - 8, bottom: height - 6 };
+        const active = controls.filter(({ button }) => button.getClientRects().length)
+            .map((control) => ({
+                ...control, points: sceneGeometry.controls[control.key].map(([x, y]) => [x * scale, y * scale]),
+            }));
+        if (!active.length) return;
+        const extent = bounds(active.flatMap(({ points }) => points));
+        const alignmentX = Number(style.getPropertyValue('--scene-align-x'));
+        const alignmentY = Number(style.getPropertyValue('--scene-align-y'));
+        const cropX = cropOffsets(width, imageWidth, extent.left, extent.right, viewBounds.left, alignmentX);
+        const cropY = cropOffsets(height, imageHeight, extent.top, extent.bottom, viewBounds.top, alignmentY);
+        let placement = null;
+        if (!highContrast.matches) {
+            for (const x of cropX) {
+                for (const y of cropY) {
+                    const faces = active.map((control) => measureFace(
+                        control, control.points.map(([px, py]) => [px + x, py + y]),
+                    ));
+                    if (faces.some((face) => !face || !fits(face.bounds, viewBounds) ||
+                        blocked.some((block) => overlaps(face.bounds, block)))) continue;
+                    if (faces.some((face, index) =>
+                        faces.slice(index + 1).some((next) => overlaps(face.bounds, next.bounds, 0)))) continue;
+                    placement = { x, y, faces };
+                    break;
+                }
+                if (placement) break;
+            }
+        }
+
+        const x = placement ? placement.x : cropX[0];
+        const y = placement ? placement.y : cropY[0];
+        container.style.setProperty('--entry-picture-width', pixels(imageWidth));
+        container.style.setProperty('--entry-picture-height', pixels(imageHeight));
+        container.style.setProperty('--entry-crop-x', pixels(x));
+        container.style.setProperty('--entry-crop-y', pixels(y));
+        container.style.setProperty('--entry-controls-bottom', pixels(height - bottom + 10));
+
+        const { avatar } = sceneGeometry;
+        const avatarWidth = avatar.width || sceneGeometry.width * .12;
+        const avatarInset = Math.min(width * .5, avatarWidth * scale * .5 + 9);
+        const avatarX = clamp(avatar.x, (avatarInset - x) / scale, (width - avatarInset - x) / scale);
+        container.style.setProperty('--flower-x', avatarX / sceneGeometry.width);
+        container.style.setProperty('--flower-y', avatar.y / sceneGeometry.height);
+        container.style.setProperty('--flower-ground', avatar.ground / sceneGeometry.height);
+        container.style.setProperty('--flower-width', avatarWidth / sceneGeometry.width);
+
+        for (const face of placement?.faces || []) {
+            face.row.style.setProperty('--entry-label-x', pixels(face.origin[0]));
+            face.row.style.setProperty('--entry-label-y', pixels(face.origin[1]));
+            face.row.style.setProperty('--entry-label-width', pixels(face.width));
+            face.row.style.setProperty('--entry-label-height', pixels(face.height));
+            face.row.style.setProperty('--entry-label-font', pixels(face.font));
+            face.row.style.setProperty('--entry-label-transform', face.transform);
+        }
+        scene.dataset.entryLayout = placement ? 'projected' : 'shelf';
+    }
+
+    function schedule() {
+        if (!frame) frame = window.requestAnimationFrame(update);
+    }
+
+    window.addEventListener('resize', schedule);
+    if (window.ResizeObserver) {
+        const sizes = new ResizeObserver(schedule);
+        sizes.observe(scene);
+        obstacles.forEach((element) => sizes.observe(element));
+    }
+    const changes = new MutationObserver(schedule);
+    changes.observe(root, { attributes: true, attributeFilter: ['data-ui-shell', 'data-beta-mode', 'class', 'lang'] });
+    changes.observe(scene, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+    document.fonts?.ready.then(schedule);
+    schedule();
+})();
