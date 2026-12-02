@@ -11,6 +11,46 @@ from gtn.rules.story_mode import build_initial_story_state
 
 
 class StoryPerformanceHotspotTests(unittest.TestCase):
+    def test_story_copy_preserves_shared_values_and_mixed_legacy_seat_keys(self):
+        hand = [{'def_id': 'basic'}]
+        player = {'deck': hand}
+        effects = ({'type': 'damage', 'amount': 9},)
+        state = {
+            'player': player,
+            'players': [player],
+            'combat': {'hand': hand, 'seat_states': {'0': {}, 0: {'hand': hand}}},
+            'generated': effects,
+            'other_generated': effects,
+        }
+
+        snapshot = engine._checkpoint_snapshot(state)
+
+        self.assertEqual(snapshot['combat'], state['combat'])
+        self.assertEqual(list(snapshot['combat']['seat_states']), ['0', 0])
+        self.assertIs(snapshot['player'], snapshot['players'][0])
+        self.assertIs(snapshot['combat']['hand'], snapshot['combat']['seat_states'][0]['hand'])
+        self.assertIs(snapshot['combat']['hand'], snapshot['player']['deck'])
+        self.assertIs(snapshot['generated'], snapshot['other_generated'])
+        snapshot['generated'][0]['amount'] = 1
+        snapshot['combat']['hand'].clear()
+        self.assertEqual(effects[0]['amount'], 9)
+        self.assertEqual(hand, [{'def_id': 'basic'}])
+
+    def test_story_copy_preserves_legacy_object_deepcopy(self):
+        calls = []
+
+        class LegacyValue:
+            def __deepcopy__(self, memo):
+                calls.append(self)
+                return {'detached': True}
+
+        value = LegacyValue()
+        snapshot = engine._checkpoint_snapshot({'left': [value], 'right': [value]})
+
+        self.assertEqual(calls, [value])
+        self.assertIs(snapshot['left'][0], snapshot['right'][0])
+        self.assertEqual(snapshot['left'][0], {'detached': True})
+
     def test_checkpoint_excludes_old_checkpoints_before_deepcopy(self):
         player = {'deck': [{'def_id': 'basic', 'instance_id': 'card-1'}]}
         state = {

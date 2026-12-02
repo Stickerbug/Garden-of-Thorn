@@ -52,6 +52,7 @@ from gtn.rules.story_journal import (
     _capture_floor_entry_checkpoint,
     _capture_recovery_checkpoint,
     _checkpoint_snapshot as _checkpoint_snapshot,
+    _copy_story_state,
     _extract_deck_log,
     _finalize_story_events,
     _localized,
@@ -12934,7 +12935,7 @@ def apply_story_action(source_state, action_type, payload, seed):
             and 'recovery_checkpoint' in source_state
         ):
             source_state['recovery_checkpoint'] = None
-    state = copy.deepcopy(source_state or {})
+    state = _copy_story_state(source_state or {})
     _normalize_legacy_story_state(state)
     payload = payload if isinstance(payload, dict) else {}
     events = _StoryEventList(state)

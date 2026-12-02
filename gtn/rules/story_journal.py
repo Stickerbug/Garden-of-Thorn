@@ -1,6 +1,7 @@
 """Story action journals, checkpoints, and event presentation."""
 
 import copy
+from typing import Any
 
 from gtn.content.story.story_content import (
     STORY_CARDS,
@@ -95,6 +96,70 @@ def _story_presentation_diff(before, after):
     return patch
 
 
+# Persisted states use scalar keys and values. In-memory states can also share
+# mutable containers across the active player, seats, and generated cards.
+_STORY_STATE_ATOMS = frozenset((str, int, float, bool, type(None)))
+_DEFAULT_DEEPCOPY = copy.deepcopy
+_STORY_STATE_COPY_DISPATCH = {
+    kind: copy._deepcopy_dispatch.get(kind)
+    for kind in (*_STORY_STATE_ATOMS, dict, list, tuple)
+}
+_COPYING_TUPLE = object()
+
+
+class _UnsupportedStoryStateCopy(Exception):
+    pass
+
+
+def _copy_plain_story_value(value: Any, memo: dict[int, Any]) -> Any:
+    identity = id(value)
+    if identity in memo:
+        clone = memo[identity]
+        if clone is _COPYING_TUPLE:
+            raise _UnsupportedStoryStateCopy
+        return clone
+    kind = type(value)
+    if kind is dict:
+        clone = {}
+        memo[identity] = clone
+        for key, child in value.items():
+            if type(key) not in _STORY_STATE_ATOMS:
+                raise _UnsupportedStoryStateCopy
+            if type(child) not in _STORY_STATE_ATOMS:
+                child = _copy_plain_story_value(child, memo)
+            clone[key] = child
+    elif kind is list:
+        clone = value.copy()
+        memo[identity] = clone
+        for index, child in enumerate(value):
+            if type(child) not in _STORY_STATE_ATOMS:
+                clone[index] = _copy_plain_story_value(child, memo)
+    elif kind is tuple:
+        memo[identity] = _COPYING_TUPLE
+        items = [
+            child if type(child) in _STORY_STATE_ATOMS else _copy_plain_story_value(child, memo)
+            for child in value
+        ]
+        clone = value if all(old is new for old, new in zip(value, items)) else tuple(items)
+        memo[identity] = clone
+    else:
+        raise _UnsupportedStoryStateCopy
+    return clone
+
+
+def _copy_story_state(state: Any) -> Any:
+    """Detach story containers while preserving shared player and seat references."""
+    if copy.deepcopy is _DEFAULT_DEEPCOPY and all(
+        copy._deepcopy_dispatch.get(kind) is copier
+        for kind, copier in _STORY_STATE_COPY_DISPATCH.items()
+    ):
+        try:
+            return _copy_plain_story_value(state, {})
+        except (_UnsupportedStoryStateCopy, RecursionError):
+            pass
+    return copy.deepcopy(state)
+
+
 def _checkpoint_snapshot(state):
     # Exclude earlier checkpoints and events before copying the owned snapshot.
     snapshot = {
@@ -103,7 +168,7 @@ def _checkpoint_snapshot(state):
         if key not in ('recovery_checkpoint', 'floor_entry_checkpoint')
     }
     snapshot.setdefault('last_events', [])
-    return copy.deepcopy(snapshot)
+    return _copy_story_state(snapshot)
 
 
 def _capture_recovery_checkpoint(state, kind):
@@ -125,8 +190,8 @@ def _restore_recovery_checkpoint(state, events):
     if not isinstance(snapshot, dict):
         _fail('NO_RECOVERY_CHECKPOINT', '当前节点没有可恢复的检查点')
     event_counter = int(state.get('presentation_event_counter') or 0)
-    floor_entry_checkpoint = copy.deepcopy(state.get('floor_entry_checkpoint'))
-    restored = copy.deepcopy(snapshot)
+    floor_entry_checkpoint = _copy_story_state(state.get('floor_entry_checkpoint'))
+    restored = _copy_story_state(snapshot)
     state.clear()
     state.update(restored)
     # 2026-10-16 修复：银行回档刷钱——恢复检查点时银行余额取
@@ -170,7 +235,7 @@ def _restore_floor_entry_checkpoint(state, events):
         _fail('NO_FLOOR_ENTRY_CHECKPOINT', '当前层没有可重新开始的检查点')
     bank_before = int(checkpoint.get('_bank_before_restore') or 0) if isinstance(checkpoint, dict) else 0
     event_counter = int(state.get('presentation_event_counter') or 0)
-    restored = copy.deepcopy(snapshot)
+    restored = _copy_story_state(snapshot)
     state.clear()
     state.update(restored)
     # 2026-11-08：记录本旅程用过「重新开始本层」，结局文案的神秘人物伤害
