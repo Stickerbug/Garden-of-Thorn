@@ -204,6 +204,7 @@ TRACKED = frozenset({
     'tests/test_feedback_78_autoplay_queue.py', 'tests/test_feedback_78_queue_invariants.py',
     *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
     'docs/引擎原子与数据步骤清单.md', 'tools/atom_parameter_table.py',
+    'docs/状态总表.md', 'docs/自定义状态能力与官方状态原子化.md',
     'tools/sync_achievement_locales.py',
     'static/js/game.js', 'templates/index.html', 'tests/local_solo_browser_check.js',
     'tests/test_solo_isolation.py',
@@ -549,9 +550,9 @@ ACHIEVEMENT_LOCALES_SOURCE = 'gtn/content/achievement_i18n.json.gz'
 BATCH42_WRAP_STYLE = 'static/css/story.css'
 BATCH42_WRAP_PREIMAGE = '4c8df93ad16ae3d5d616e1f7021c6fe812f5bca8394cfb918e47eef17e649a85'
 BATCH42_WRAP_FIXED = 'abd5f4e9bb320781ccd73aa198f6b13dbe07e9cf9b4afe433c120c7d9cfa4112'
-STORY_STYLE_SHA256 = '039ff19f0e975544b1ddb8b9b4729b4b2839a744c8c7c7d712aef4f2a459c446'
+STORY_STYLE_SHA256 = '78454f1f07fdc51faf73cc93cebe13959717778c53b43e59e1a4553dd7b5b93f'
 BATCH40_STORY_UI_PREIMAGE = 'b2af4ced607f0878bee69d6ec72809451e7cd7c8f382654d1d9521a4c821a5ef'
-STORY_CLIENT_SHA256 = '23df9d2e07abba6cd3da7cab03bd3334187364835bf634295100dc449f0aa5ca'
+STORY_CLIENT_SHA256 = '61aa05b731ef9590d6f1c47024aa1cf550755630488b5620af8083c24d68ced6'
 STORY_CONTENT_MODULES = tuple(SERVER_SOURCE_PATHS[name].removesuffix('.py').replace('/', '.')
                               for name in STORY_SOURCE_NAMES if name in MOVED_CONTENT_ROOTS)
 ADMIN_CATALOG_R2_SOURCES = frozenset({

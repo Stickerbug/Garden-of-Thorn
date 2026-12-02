@@ -20,10 +20,10 @@
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import pathlib
 import sys
+from types import SimpleNamespace
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -33,7 +33,9 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 from gtn.rules import official_statuses  # noqa: E402
+from game_engine import GameEngine  # noqa: E402
 import mod_atom_report  # noqa: E402
+from mod_runtime_v2 import _MOD_STATUS_ATTRIBUTES  # noqa: E402
 
 MODS = ROOT / "mods"
 DEFAULT_OUT = ROOT / "docs" / "状态总表.md"
@@ -81,33 +83,24 @@ def collect_references() -> tuple:
     return usage
 
 
-def engine_builtin_statuses() -> list:
-    """引擎内建短状态：运行时词表（``_status_label`` / ``_builtin_status_attr``）。"""
-
-    runtime = (ROOT / "mod_runtime_v2.py").read_text(encoding="utf-8", errors="replace")
-    try:
-        tree = ast.parse(runtime)
-    except SyntaxError:
-        return []
-    tables = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name in ("_status_label", "_builtin_status_attr"):
-            for item in ast.walk(node):
-                if isinstance(item, ast.Dict):
-                    for key, value in zip(item.keys, item.values):
-                        if isinstance(key, ast.Constant) and isinstance(key.value, str) \
-                                and isinstance(value, ast.Constant) and isinstance(value.value, str):
-                            tables.setdefault(node.name, {})[key.value] = value.value
-    labels = tables.get("_status_label", {})
-    attrs = tables.get("_builtin_status_attr", {})
-    out = []
-    for key, label in sorted(labels.items()):
-        out.append({
-            "id": key,
-            "label": label,
-            "attr": attrs.get(key, ""),
-        })
-    return out
+def engine_builtin_statuses() -> list[dict[str, str]]:
+    """列出原表的短状态别名，并从运行时取字段和日志名。"""
+    aliases = {name for name in _MOD_STATUS_ATTRIBUTES if name.isascii()}
+    # 原表另列这些中文短名及使用自定义层数的旧状态。
+    aliases.update({
+        "仅攻击", "无法选中", "禁攻",
+        "blood_debt", "血债", "immune", "status_immune", "状态免疫",
+        "magic_blocked", "魔力封锁", "magic_nazar", "magicNazar", "魔法邪眼",
+        "nazar", "Nazar", "邪眼", "unable_counter", "无法反制",
+    })
+    without_loadout = SimpleNamespace(_get_v2_status_def=lambda _: None)
+    rows = []
+    for name in sorted(aliases):
+        attr = _MOD_STATUS_ATTRIBUTES.get(name, "")
+        canonical = "nazar" if name in ("Nazar", "邪眼") else attr or name
+        label = "护甲" if canonical == "armor" else GameEngine._status_log_label(without_loadout, canonical)
+        rows.append({"id": name, "label": label, "attr": attr})
+    return rows
 
 
 def package_declared_statuses() -> list:
