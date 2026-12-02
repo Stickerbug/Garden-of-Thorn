@@ -2794,10 +2794,6 @@ a.title-shop-afdian-go:hover {
   line-height: 1.2;
 }
 
-.account-gr-chart-item {
-  grid-column: 1 / -1;
-}
-
 /* —— 段位徽章（2026-10-02）：大段稀有度填充色边框 + 小段卡面图标 —— */
 .rank-badge {
   display: inline-flex;
@@ -2951,11 +2947,6 @@ a.title-shop-afdian-go:hover {
   white-space: nowrap;
 }
 
-/* 邀请预览的段位徽章 */
-.invite-gr-rank {
-  margin: 4px 0;
-}
-
 /* 段位预估三列（当前/胜/负） */
 .invite-gr-badges {
   display: flex;
@@ -2996,67 +2987,6 @@ a.title-shop-afdian-go:hover {
   border-radius: 4px;
   background: rgba(255, 217, 74, 0.15);
   color: var(--accent, #ffd94a);
-}
-
-.account-gr-chart-svg {
-  display: block;
-  width: 100%;
-  height: 96px;
-  margin-top: 6px;
-  background: color-mix(in srgb, var(--bg-primary) 86%, transparent);
-  border-radius: 6px;
-}
-
-.account-gr-chart-svg polyline {
-  fill: none;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.account-gr-chart-season {
-  stroke: #5aa469;
-}
-
-.account-gr-chart-total {
-  stroke: rgba(112, 132, 167, 0.72);
-}
-
-/* GS-285：折线图每个采样点的悬停热区（透明、可命中，title 提示数值） */
-.account-gr-chart-svg rect.account-gr-chart-hover {
-  fill: transparent;
-  pointer-events: all;
-}
-
-.account-gr-chart-legend {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 5px;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.account-gr-chart-legend i {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  margin-right: 4px;
-  vertical-align: -1px;
-}
-
-.account-gr-chart-legend i.season { background: #5aa469; }
-.account-gr-chart-legend i.total { background: rgba(112, 132, 167, 0.86); }
-
-.account-gr-chart-empty {
-  margin-top: 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.account-thorn-dew-item {
-  grid-column: 1 / -1;
 }
 
 .thorn-dew-card {
@@ -3225,37 +3155,8 @@ a.title-shop-afdian-go:hover {
   color: var(--text-primary);
 }
 
-.invite-gr-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 14px;
-  padding: 3px 0;
-  font-size: 14px;
-}
-
-.invite-gr-row b {
-  font-weight: 700;
-}
-
-.invite-gr-row b.positive {
-  color: var(--health);
-}
-
-.invite-gr-row b.negative {
-  color: var(--damage);
-}
-
-.invite-gr-row b.neutral,
 .invite-gr-preview.is-neutral {
   color: var(--text-secondary);
-}
-
-.invite-gr-repeat {
-  margin-top: 6px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  text-align: center;
 }
 
 .friend-name-row {
