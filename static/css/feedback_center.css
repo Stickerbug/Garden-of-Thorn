@@ -248,16 +248,6 @@ a:hover {
   text-decoration: none;
 }
 
-.fc-account-avatar {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: 50%;
-  border: 2px solid var(--fc-avatar-border, #cfbb50);
-  background: var(--fc-avatar-color, #ffe763);
-  box-shadow: inset 0 0 0 6px var(--fc-avatar-color, #ffe763);
-}
-
 .fc-account-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -432,60 +422,6 @@ button.fc-account-popover-link:focus-visible {
   font-size: 12px;
 }
 
-/* ----- page shell, Mojira-style white main panel ----- */
-.fc-page {
-  width: 100%;
-  padding: 4px 8px 12px;
-}
-
-.fc-browse {
-  width: 100%;
-  max-width: 1440px;
-  min-height: calc(100vh - 80px);
-  margin: 0 auto;
-  background: var(--fc-surface);
-  border: 1px solid #ebecf0;
-  border-radius: var(--fc-radius);
-  box-shadow: 0 1px 3px rgba(9, 30, 66, 0.12);
-  overflow: hidden;
-}
-
-.fc-layout {
-  display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
-  min-height: calc(100vh - 80px);
-  align-items: stretch;
-}
-
-/* ----- sidebar filters ----- */
-.fc-sidebar {
-  border-right: 1px solid #ebecf0;
-  background: #fff;
-}
-
-.fc-sidebar-panel {
-  position: sticky;
-  top: 66px;
-  padding: 20px 20px 28px;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.fc-panel-title {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.1px;
-}
-
-.fc-project-copy {
-  color: var(--fc-text-soft);
-  font-size: 12.5px;
-  line-height: 1.55;
-  margin: 7px 0 18px;
-}
-
 .fc-field {
   display: block;
   margin: 14px 0;
@@ -522,52 +458,7 @@ button.fc-account-popover-link:focus-visible {
   resize: vertical;
 }
 
-.fc-sidebar-note {
-  color: var(--fc-muted);
-  font-size: 12px;
-  line-height: 1.5;
-  border-top: 1px solid #ebecf0;
-  padding-top: 14px;
-  margin-top: 18px;
-}
-
-/* ----- list column ----- */
-.fc-content {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: #fff;
-}
-
-.fc-list-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 20px 12px;
-  border-bottom: 1px solid #ebecf0;
-  background: #fff;
-}
-
-.fc-list-header h1 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.15px;
-}
-
-.fc-list-header p {
-  margin: 1px 0 0;
-  color: var(--fc-muted);
-  font-size: 12px;
-}
-
-.fc-issue-list {
-  flex: 1;
-  overflow: auto;
-  min-height: 260px;
-}
-
+/* ----- issue list ----- */
 .fc-issue-row {
   display: block;
   width: 100%;
@@ -592,33 +483,11 @@ button.fc-account-popover-link:focus-visible {
   border-left-color: var(--fc-accent);
 }
 
-.fc-issue-title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.fc-issue-title strong {
-  font-size: 14px;
-  color: var(--fc-text);
-}
-
 .fc-issue-key {
   color: var(--fc-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11.5px;
   white-space: nowrap;
-}
-
-.fc-issue-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 10px;
-  margin-top: 7px;
-  color: var(--fc-muted);
-  font-size: 12px;
 }
 
 .fc-user-line {
@@ -712,18 +581,6 @@ button.fc-account-popover-link:focus-visible {
 }
 
 /* ----- detail ----- */
-.fc-detail {
-  width: 100%;
-  max-width: 1440px;
-  min-height: calc(100vh - 80px);
-  margin: 0 auto;
-  background: #fff;
-  border: 1px solid #ebecf0;
-  border-radius: var(--fc-radius);
-  box-shadow: 0 1px 3px rgba(9, 30, 66, 0.12);
-  padding: 22px 32px 40px;
-}
-
 .fc-detail-nav {
   display: flex;
   justify-content: space-between;
@@ -940,7 +797,6 @@ button.fc-account-popover-link:focus-visible {
   margin-top: 3px;
 }
 
-.fc-comment-actions,
 .fc-inline-actions {
   display: flex;
   gap: 8px;
@@ -1168,54 +1024,6 @@ html.fc-scroll-locked body {
 
   .fc-tab {
     padding: 0 8px;
-  }
-
-  .fc-page {
-    padding: 0;
-  }
-
-  .fc-browse,
-  .fc-detail {
-    border-radius: 0;
-    border-left: 0;
-    border-right: 0;
-    min-height: calc(100vh - 58px);
-  }
-
-  .fc-layout {
-    grid-template-columns: 1fr;
-    min-height: auto;
-  }
-
-  .fc-sidebar {
-    border-right: 0;
-    border-bottom: 1px solid #ebecf0;
-  }
-
-  .fc-sidebar-panel {
-    position: static;
-    padding: 12px;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 14px;
-  }
-
-  .fc-sidebar-panel .fc-panel-title,
-  .fc-sidebar-panel .fc-project-copy,
-  .fc-sidebar-note {
-    grid-column: 1 / -1;
-  }
-
-  .fc-sidebar-panel .fc-project-copy {
-    margin-bottom: 10px;
-  }
-
-  .fc-sidebar-note {
-    display: none;
-  }
-
-  .fc-detail {
-    padding: 16px;
   }
 }
 
@@ -1452,11 +1260,6 @@ html.fc-scroll-locked body {
   font-weight: 700;
 }
 
-.fc-issue-title,
-.fc-issue-meta {
-  display: none;
-}
-
 .fc-issue-top {
   display: flex;
   align-items: center;
@@ -1581,28 +1384,6 @@ html.fc-scroll-locked body {
 
 .fc-issue-row.is-resolved .fc-row-icon {
   opacity: 0.45;
-}
-
-.fc-issue-title strong {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.fc-issue-meta {
-  margin-top: 4px;
-  font-size: 11.5px;
-  color: #6b778c;
-}
-
-.fc-issue-meta .fc-status,
-.fc-issue-meta .fc-user-line span:last-child {
-  display: none;
-}
-
-.fc-issue-meta .fc-avatar-mini {
-  width: 16px;
-  height: 16px;
 }
 
 .fc-pagination {
