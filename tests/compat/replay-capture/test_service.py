@@ -39,6 +39,22 @@ def test_native_replay_int_keys_match_json_without_changing_chat_copy(monkeypatc
     assert replay_json_safe(legacy) == {'1': 'replaced'}
 
 
+def test_native_replay_budget_counts_the_same_utf8_bytes(monkeypatch):
+    native = pytest.importorskip('_gtn_rules')
+    count = getattr(native, 'replay_state_json_size', None)
+    if count is None:
+        pytest.skip('installed Rust extension predates replay byte accounting')
+
+    monkeypatch.setattr(replay_capture, '_native_replay_json_size', count)
+    state = {'hand': [{3: '花🌸\n'}], 'moves': (1, 2), 'power': -0.0}
+    expected = len(json.dumps(state, ensure_ascii=False, default=str).encode('utf-8'))
+    assert count(state) == replay_capture._state_size(state) == expected
+
+    legacy = {'large': 2**83}
+    assert count(legacy) is None
+    assert replay_capture._state_size(legacy) == len(json.dumps(legacy).encode('utf-8'))
+
+
 def test_native_replay_delta_preserves_patch_order_and_depth_fallback():
     native = pytest.importorskip('_gtn_rules')
     delta = getattr(native, 'replay_state_delta', None)

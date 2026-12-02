@@ -11,9 +11,12 @@ from typing import Any, Callable, Protocol
 ReplayPayload = dict[str, Any]
 _DELTA_UNCHANGED = object()
 _SETUP_PHASES = frozenset(('draft', 'event_select', 'event_reveal', 'event_sub_choice', 'sub_choice'))
+_STOCK_JSON_DUMPS = json.dumps
+_STOCK_JSON_ENCODER = json.JSONEncoder
 
 _copy_replay_json_tree = None
 _native_replay_state_delta = None
+_native_replay_json_size = None
 if os.getenv('GTN_RUST_RULES') == '1':
     import _gtn_rules
 
@@ -21,6 +24,7 @@ if os.getenv('GTN_RUST_RULES') == '1':
         _gtn_rules, 'copy_replay_json_snapshot', _gtn_rules.copy_replay_json_tree,
     )
     _native_replay_state_delta = getattr(_gtn_rules, 'replay_state_delta', None)
+    _native_replay_json_size = getattr(_gtn_rules, 'replay_state_json_size', None)
 
 
 class _ReplayEngine(Protocol):
@@ -84,6 +88,14 @@ def _round(engine: object) -> int:
 
 def _state_size(state: ReplayPayload) -> int:
     try:
+        if (
+            _native_replay_json_size is not None
+            and json.dumps is _STOCK_JSON_DUMPS
+            and json.JSONEncoder is _STOCK_JSON_ENCODER
+        ):
+            size = _native_replay_json_size(state)
+            if size is not None:
+                return size
         return len(json.dumps(state, ensure_ascii=False, default=str).encode('utf-8'))
     except Exception:
         return 0

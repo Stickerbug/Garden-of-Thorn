@@ -36,10 +36,34 @@ pub(crate) fn encode_story_storage_json<'py>(data: &Bound<'py, PyAny>) -> Option
     encode::<false>(data, b"")
 }
 
+#[pyfunction]
+pub(crate) fn replay_state_json_size(data: &Bound<'_, PyAny>) -> Option<usize> {
+    // Replay accounting uses json.dumps' default separators and counts UTF-8 bytes.
+    encode_with::<false, true, _>(data, b"", |bytes| Some(bytes.len()))
+}
+
 fn encode<'py, const ASCII: bool>(
     data: &Bound<'py, PyAny>,
     prefix: &[u8],
 ) -> Option<Bound<'py, PyAny>> {
+    encode_with::<ASCII, false, _>(data, prefix, |bytes| {
+        let length = bytes.len().try_into().ok()?;
+        let encoded = unsafe {
+            if ASCII {
+                ffi::PyUnicode_DecodeASCII(bytes.as_ptr().cast(), length, null())
+            } else {
+                ffi::PyUnicode_DecodeUTF8(bytes.as_ptr().cast(), length, null())
+            }
+        };
+        unsafe { Bound::from_owned_ptr_or_err(data.py(), encoded) }.ok()
+    })
+}
+
+fn encode_with<const ASCII: bool, const SPACED: bool, T>(
+    data: &Bound<'_, PyAny>,
+    prefix: &[u8],
+    finish: impl FnOnce(&[u8]) -> Option<T>,
+) -> Option<T> {
     if cfg!(Py_GIL_DISABLED) {
         return None;
     }
@@ -50,18 +74,9 @@ fn encode<'py, const ASCII: bool>(
     // The GIL and root keep all borrowed children alive. Exact built-in values
     // use CPython conversions that don't invoke Python callbacks.
     let mut key_cache = [(null_mut(), 0, 0); KEY_CACHE_SLOTS];
-    let result = unsafe { value::<ASCII>(data.as_ptr(), &mut bytes, MAX_DEPTH, &mut key_cache) }
-        .and_then(|()| {
-            let length = bytes.len().try_into().ok()?;
-            let encoded = unsafe {
-                if ASCII {
-                    ffi::PyUnicode_DecodeASCII(bytes.as_ptr().cast(), length, null())
-                } else {
-                    ffi::PyUnicode_DecodeUTF8(bytes.as_ptr().cast(), length, null())
-                }
-            };
-            unsafe { Bound::from_owned_ptr_or_err(data.py(), encoded) }.ok()
-        });
+    let result =
+        unsafe { value::<ASCII, SPACED>(data.as_ptr(), &mut bytes, MAX_DEPTH, &mut key_cache) }
+            .and_then(|()| finish(&bytes));
     if bytes.capacity() <= MAX_RETAINED_BYTES {
         bytes.clear();
         let _ = ENCODE_BUFFER.try_with(|buffer| buffer.set(bytes));
@@ -69,7 +84,7 @@ fn encode<'py, const ASCII: bool>(
     result
 }
 
-unsafe fn value<const ASCII: bool>(
+unsafe fn value<const ASCII: bool, const SPACED: bool>(
     obj: *mut ffi::PyObject,
     bytes: &mut Vec<u8>,
     depth: usize,
@@ -98,6 +113,9 @@ unsafe fn value<const ASCII: bool>(
         for index in 0..length {
             if index != 0 {
                 bytes.push(b',');
+                if SPACED {
+                    bytes.push(b' ');
+                }
             }
             let child = unsafe {
                 if tuple {
@@ -106,7 +124,7 @@ unsafe fn value<const ASCII: bool>(
                     ffi::PyList_GetItem(obj, index)
                 }
             };
-            unsafe { value::<ASCII>(child, bytes, remaining, key_cache) }?;
+            unsafe { value::<ASCII, SPACED>(child, bytes, remaining, key_cache) }?;
         }
         bytes.push(b']');
         Some(())
@@ -119,6 +137,9 @@ unsafe fn value<const ASCII: bool>(
         while unsafe { ffi::PyDict_Next(obj, &mut position, &mut key, &mut child) } != 0 {
             if !first {
                 bytes.push(b',');
+                if SPACED {
+                    bytes.push(b' ');
+                }
             }
             first = false;
             let kind = unsafe { ffi::Py_TYPE(key) };
@@ -130,13 +151,16 @@ unsafe fn value<const ASCII: bool>(
                 || key == unsafe { ffi::Py_None() }
             {
                 bytes.push(b'"');
-                unsafe { value::<ASCII>(key, bytes, remaining, key_cache) }?;
+                unsafe { value::<ASCII, SPACED>(key, bytes, remaining, key_cache) }?;
                 bytes.push(b'"');
             } else {
                 return None;
             }
             bytes.push(b':');
-            unsafe { value::<ASCII>(child, bytes, remaining, key_cache) }?;
+            if SPACED {
+                bytes.push(b' ');
+            }
+            unsafe { value::<ASCII, SPACED>(child, bytes, remaining, key_cache) }?;
         }
         bytes.push(b'}');
         Some(())
