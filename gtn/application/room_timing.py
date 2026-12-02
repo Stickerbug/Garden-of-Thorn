@@ -701,26 +701,36 @@ def _add_draft_pick_time_bonus(room, pidx, now=None):
 
 def _pregame_timer_payload(room, pidx, status=None, now=None):
     engine = getattr(room, 'engine', None)
+    remaining = total = None
     if engine is None:
-        return {'pregame_timer_remaining': None, 'pregame_timer_total': None, 'pregame_timer_status': None, 'pregame_timer_paused': False}
-    status = status or (engine.get_player_status(pidx) if hasattr(engine, 'get_player_status') else None)
-    timeout = _pregame_timeout_for_status(status, room, pidx)
-    if timeout is None:
-        return {'pregame_timer_remaining': None, 'pregame_timer_total': None, 'pregame_timer_status': status, 'pregame_timer_paused': _PORTS._room_has_blocking_disconnect()(room)}
-    now = now or time.time()
-    if not hasattr(room, 'pregame_deadlines'):
-        room.pregame_deadlines = {}
-    key = (pidx, status)
-    deadline = room.pregame_deadlines.get(key)
-    if deadline is None:
-        deadline = now + float(timeout)
-        room.pregame_deadlines[key] = deadline
+        status = None
+    else:
+        status = status or (engine.get_player_status(pidx) if hasattr(engine, 'get_player_status') else None)
+        timeout = _pregame_timeout_for_status(status, room, pidx)
+        if timeout is not None:
+            now = now or time.time()
+            if not hasattr(room, 'pregame_deadlines'):
+                room.pregame_deadlines = {}
+            key = (pidx, status)
+            deadline = room.pregame_deadlines.get(key)
+            if deadline is None:
+                deadline = now + float(timeout)
+                room.pregame_deadlines[key] = deadline
+            remaining = int(math.ceil(max(0.0, float(deadline) - now)))
+            total = int(timeout)
     return {
-        'pregame_timer_remaining': int(math.ceil(max(0.0, float(deadline) - now))),
-        'pregame_timer_total': int(timeout),
+        'pregame_timer_remaining': remaining,
+        'pregame_timer_total': total,
         'pregame_timer_status': status,
-        'pregame_timer_paused': _PORTS._room_has_blocking_disconnect()(room),
+        'pregame_timer_paused': engine is not None and _PORTS._room_has_blocking_disconnect()(room),
     }
+
+
+_WATCH_TIMER_PRIORITY = {'event_select': 0, 'event_reveal': 1, 'drafting': 2, 'sub_choice': 3}
+
+
+def _watch_timer_priority(candidate: tuple[int, Any]) -> int:
+    return _WATCH_TIMER_PRIORITY.get(candidate[1], 99)
 
 
 def _watched_pregame_timer_payload(room, pidx, now=None):
@@ -733,7 +743,7 @@ def _watched_pregame_timer_payload(room, pidx, now=None):
         own_status = None
     if own_status != 'ready':
         return {}
-    player_count = len(getattr(room, 'player_sids', []) or getattr(engine, 'players', []) or [])
+    player_count = len(getattr(room, 'player_sids', ()) or getattr(engine, 'players', ()) or ())
     candidates = []
     for other_idx in range(player_count):
         if other_idx == pidx:
@@ -753,18 +763,11 @@ def _watched_pregame_timer_payload(room, pidx, now=None):
             'watching_pregame_timer_remaining': None,
             'watching_pregame_timer_total': None,
         }
-    status_priority = {
-        'event_select': 0,
-        'event_reveal': 1,
-        'drafting': 2,
-        'sub_choice': 3,
-    }
-    names = getattr(engine, 'player_names', []) or []
+    names = getattr(engine, 'player_names', ()) or ()
+    # Seats were collected in index order, so priority ties stay in that order.
+    candidates.sort(key=_watch_timer_priority)
     watching_timers = []
-    for target_idx, target_status in sorted(
-        candidates,
-        key=lambda item: (status_priority.get(item[1], 99), item[0]),
-    ):
+    for target_idx, target_status in candidates:
         timer = _pregame_timer_payload(room, target_idx, target_status, now=now)
         watching_timers.append({
             'player': target_idx,
@@ -774,17 +777,15 @@ def _watched_pregame_timer_payload(room, pidx, now=None):
             'total': timer.get('pregame_timer_total'),
             'paused': timer.get('pregame_timer_paused'),
         })
-    if not watching_timers:
-        return {}
     first = watching_timers[0]
     return {
         'watching_pregame_timers': watching_timers,
-        'watching_pregame_timer_player': first.get('player'),
-        'watching_pregame_timer_name': first.get('name'),
-        'watching_pregame_timer_status': first.get('status'),
-        'watching_pregame_timer_remaining': first.get('remaining'),
-        'watching_pregame_timer_total': first.get('total'),
-        'watching_pregame_timer_paused': first.get('paused'),
+        'watching_pregame_timer_player': first['player'],
+        'watching_pregame_timer_name': first['name'],
+        'watching_pregame_timer_status': first['status'],
+        'watching_pregame_timer_remaining': first['remaining'],
+        'watching_pregame_timer_total': first['total'],
+        'watching_pregame_timer_paused': first['paused'],
     }
 
 
