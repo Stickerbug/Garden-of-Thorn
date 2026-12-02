@@ -11,6 +11,39 @@ _PlayerRow = Row | Mapping[str, Any]
 _Season = Mapping[str, str]
 _EquippedTitles = Callable[[Connection, list[int]], dict[int, list[_Payload]]]
 _NameStyle = Callable[[Connection, int], _Payload | None]
+_PLAYER_COLUMNS = '''id, username, player_id, games_played, wins, losses, draws,
+                     rank_tier, rank_points, rank_streak,
+                     season_ranked_games, total_ranked_games, gr_season_id'''
+
+
+def _eligible_users_sql(table: str, games_column: str, scope: str) -> str:
+    season = '' if scope == 'total' else f'AND {table}.gr_season_id = ?'
+    return f'''
+        {table}.deleted_at IS NULL
+        AND COALESCE({table}.banned, 0) = 0
+        AND COALESCE({table}.{games_column}, 0) >= ?
+        AND COALESCE({table}.games_played, 0) >= ?
+        {season}
+    '''
+
+
+def _descending_rank_fields(table: str, games_column: str) -> tuple[str, ...]:
+    return (
+        f'COALESCE({table}.rank_tier, 1)',
+        f'COALESCE({table}.rank_points, 0)',
+        f'COALESCE({table}.rank_streak, 0)',
+        f'COALESCE({table}.{games_column}, 0)',
+        f'{table}.wins',
+    )
+
+
+def _rank_comparison_key(table: str, other_table: str, games_column: str) -> str:
+    *rank_fields, wins = _descending_rank_fields(table, games_column)
+    # SQLite sorts NULL wins last for DESC. Swap the two usernames to keep
+    # their ASC tie-breaker when comparing the descending tuple with >.
+    return ', '.join((
+        *rank_fields, f'{wins} IS NOT NULL', f'COALESCE({wins}, 0)', f'{other_table}.username_lower',
+    ))
 
 
 class _RankRules(Protocol):
@@ -83,33 +116,17 @@ def list_leaderboard(
     with get_db_connection() as conn:
         season = ensure_current_gr_season_for_conn(conn)
         games_col = 'total_ranked_games' if scope == 'total' else 'season_ranked_games'
-        gr_col = 'total_gr' if scope == 'total' else 'season_gr'
-        season_filter = '' if scope == 'total' else 'AND gr_season_id = ?'
-        params = [min_games]
-        if scope != 'total':
-            params.append(season['id'])
-        params.append(limit)
+        rank_params = (min_games, min_games) if scope == 'total' else (min_games, min_games, season['id'])
+        descending = ', '.join(f'{field} DESC' for field in _descending_rank_fields('u', games_col))
         rows = conn.execute(
             f'''
-            SELECT id, username, player_id, games_played, wins, losses, draws,
-                   rank_tier, rank_points, rank_streak,
-                   season_ranked_games, total_ranked_games, gr_season_id
-            FROM users
-            WHERE deleted_at IS NULL
-              AND COALESCE(banned, 0) = 0
-              AND COALESCE({games_col}, 0) >= ?
-              AND COALESCE(games_played, 0) >= ?
-              {season_filter}
-            ORDER BY
-                COALESCE(rank_tier, 1) DESC,
-                COALESCE(rank_points, 0) DESC,
-                COALESCE(rank_streak, 0) DESC,
-                COALESCE({games_col}, 0) DESC,
-                wins DESC,
-                username_lower ASC
+            SELECT {_PLAYER_COLUMNS}
+            FROM users AS u
+            WHERE {_eligible_users_sql('u', games_col, scope)}
+            ORDER BY {descending}, u.username_lower ASC
             LIMIT ?
             ''',
-            (params[0], min_games, *params[1:-1], params[-1]),
+            (*rank_params, limit),
         ).fetchall()
         titles_by_user = equipped_titles_by_user_conn(conn, [row['id'] for row in rows])
         name_styles_by_user = {
@@ -166,55 +183,35 @@ def get_leaderboard_rank(
     with get_db_connection() as conn:
         season = ensure_current_gr_season_for_conn(conn, [uid])
         games_col = 'total_ranked_games' if scope == 'total' else 'season_ranked_games'
-        gr_col = 'total_gr' if scope == 'total' else 'season_gr'
-        season_filter = '' if scope == 'total' else 'AND gr_season_id = ?'
-        row_params = [uid, min_games]
-        rank_params = [min_games]
-        if scope != 'total':
-            row_params.append(season['id'])
-            rank_params.append(season['id'])
+        rank_params = (min_games, min_games) if scope == 'total' else (min_games, min_games, season['id'])
+        user_filter = _eligible_users_sql('u', games_col, scope)
         row = conn.execute(
             f'''
-            SELECT id, username, player_id, games_played, wins, losses, draws,
-                   rank_tier, rank_points, rank_streak,
-                   season_ranked_games, total_ranked_games, gr_season_id
-            FROM users
-            WHERE id = ?
-              AND deleted_at IS NULL
-              AND COALESCE(banned, 0) = 0
-              AND COALESCE({games_col}, 0) >= ?
-              AND COALESCE(games_played, 0) >= ?
-              {season_filter}
+            SELECT {_PLAYER_COLUMNS}
+            FROM users AS u
+            WHERE u.id = ? AND {user_filter}
             ''',
-            (row_params[0], row_params[1], min_games, *row_params[2:]),
+            (uid, *rank_params),
         ).fetchone()
         if row is None:
             conn.commit()
             return None
-        ranked_rows = conn.execute(
+        # Re-read the player's sort keys in the same statement that ranks the
+        # eligible users. A change after the payload read remains observable.
+        ranked_row = conn.execute(
             f'''
-            SELECT id
-            FROM users
-            WHERE deleted_at IS NULL
-              AND COALESCE(banned, 0) = 0
-              AND COALESCE({games_col}, 0) >= ?
-              AND COALESCE(games_played, 0) >= ?
-              {season_filter}
-            ORDER BY
-                COALESCE(rank_tier, 1) DESC,
-                COALESCE(rank_points, 0) DESC,
-                COALESCE(rank_streak, 0) DESC,
-                COALESCE({games_col}, 0) DESC,
-                wins DESC,
-                username_lower ASC
+            SELECT 1 + (
+                SELECT COUNT(*) FROM users AS other
+                WHERE {_eligible_users_sql('other', games_col, scope)}
+                  AND ({_rank_comparison_key('other', 'u', games_col)})
+                    > ({_rank_comparison_key('u', 'other', games_col)})
+            ) AS rank
+            FROM users AS u
+            WHERE u.id = ? AND {user_filter}
             ''',
-            (rank_params[0], min_games, *rank_params[1:]),
-        ).fetchall()
-        rank = 0
-        for idx, ranked in enumerate(ranked_rows, start=1):
-            if int(ranked['id']) == uid:
-                rank = idx
-                break
+            (*rank_params, uid, *rank_params),
+        ).fetchone()
+        rank = ranked_row['rank'] if ranked_row is not None else 0
         titles = equipped_titles_by_user_conn(conn, [uid]).get(uid, [])
         name_style = title_name_style_conn(conn, uid)
         conn.commit()
