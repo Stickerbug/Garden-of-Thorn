@@ -31620,11 +31620,7 @@ function classicEquipmentMeta(player, eq, index, total) {
     const resourceState = canTrigger ? lacksEquipmentTriggerResource(cardDef) : null;
     const lacksResource = !!(resourceState && (resourceState.lacksElixir || resourceState.lacksMagic));
     const triggerSelected = canTrigger && String(instanceId) === String(classicSelectedTriggerEquipmentId);
-    const cost = canTrigger ? getEquipmentTriggerCost(cardDef) : null;
-    const costText = cost ? [
-        cost.totalE > 0 ? `${cost.totalE}E` : '',
-        cost.totalM > 0 ? `${cost.totalM}M` : '',
-    ].filter(Boolean).join(' ') || '0E' : '';
+    const costText = resourceState ? formatEquipmentTriggerCost(resourceState.cost) : '';
     const triggerHint = canTrigger
         ? `${name}${targetSuffix} 触发：${costText}${lacksResource ? '（资源不足）' : ''}`
         : `${name}${targetSuffix}`;
@@ -31635,20 +31631,6 @@ function classicEquipmentMeta(player, eq, index, total) {
         itemKey,
         CLASSIC_EQUIP_SPIN_PERIOD_S,
     );
-    const topText = escapeHtml(topParts.join(' · '));
-    const topHtml = topParts.length
-        ? `<span class="classic-equip-top">${topText}</span>`
-        : '';
-    const iconHtml = getEquipmentIconHtml(cardInst, cardDef);
-    const turnsText = turns ? escapeHtml(String(turns)) : '';
-    const turnsHtml = turns
-        ? `<span class="classic-equip-turns">${turnsText}</span>`
-        : '';
-    const armorTitle = UI.term_equipment_armor || '装备护甲';
-    const armorText = equipArmor ? escapeHtml(String(equipArmor)) : '';
-    const armorHtml = equipArmor
-        ? `<span class="classic-equip-armor" title="${escapeHtml(armorTitle)}">${armorText}</span>`
-        : '';
     return {
         id: instanceId,
         angle: total ? (index / total) * 360 : 0,
@@ -31658,14 +31640,11 @@ function classicEquipmentMeta(player, eq, index, total) {
         canTrigger,
         lacksResource,
         triggerSelected,
-        topText,
-        topHtml,
-        iconHtml,
-        turnsText,
-        turnsHtml,
-        armorText,
-        armorTitle,
-        armorHtml,
+        topText: escapeHtml(topParts.join(' · ')),
+        iconHtml: getEquipmentIconHtml(cardInst, cardDef),
+        turnsText: turns ? String(turns) : '',
+        armorText: equipArmor ? String(equipArmor) : '',
+        armorTitle: UI.term_equipment_armor || '装备护甲',
     };
 }
 
@@ -31713,18 +31692,15 @@ function buildClassicEquipmentChipElement(player, eq, index, total, orbiter) {
     const meta = classicEquipmentMeta(player, eq, index, total);
     const chip = document.createElement('span');
     chip.className = 'classic-equip-chip';
-    chip.dataset.instanceId = meta.id;
-    chip.title = meta.triggerHint;
-    chip.style.setProperty('--chip-color', meta.typeColor);
-    chip.style.setProperty('--equip-angle', `${meta.angle}deg`);
-    chip.style.setProperty('--equip-spin-delay', `${meta.spinDelay}s`);
-    chip.style.setProperty(
-        '--equip-orbit-delay',
-        `${GTNEquipmentMotion.counterDelaySeconds(orbiter, CLASSIC_EQUIP_ORBIT_PERIOD_S).toFixed(3)}s`,
-    );
+    syncClassicEquipmentChipStyle(chip, meta, orbiter);
     const visual = document.createElement('span');
     visual.className = 'classic-equip-visual';
-    visual.innerHTML = `${meta.topHtml}${meta.iconHtml}${meta.turnsHtml}${meta.armorHtml}`;
+    const top = meta.topText ? `<span class="classic-equip-top">${meta.topText}</span>` : '';
+    const turns = meta.turnsText ? `<span class="classic-equip-turns">${meta.turnsText}</span>` : '';
+    const armor = meta.armorText
+        ? `<span class="classic-equip-armor" title="${escapeHtml(meta.armorTitle)}">${meta.armorText}</span>`
+        : '';
+    visual.innerHTML = `${top}${meta.iconHtml}${turns}${armor}`;
     chip.appendChild(visual);
     chip.__gtnEquipIcon = meta.iconHtml;
     updateClassicEquipmentTriggerClasses(chip, meta);
@@ -31747,9 +31723,7 @@ function updateClassicEquipmentTriggerClasses(chip, meta) {
     }
 }
 
-function syncClassicEquipmentChip(chip, player, eq, index, total, orbiter) {
-    if (!chip) return;
-    const meta = classicEquipmentMeta(player, eq, index, total);
+function syncClassicEquipmentChipStyle(chip, meta, orbiter) {
     chip.dataset.instanceId = meta.id;
     chip.title = meta.triggerHint;
     chip.style.setProperty('--chip-color', meta.typeColor);
@@ -31763,6 +31737,12 @@ function syncClassicEquipmentChip(chip, player, eq, index, total, orbiter) {
             `${GTNEquipmentMotion.counterDelaySeconds(orbiter, CLASSIC_EQUIP_ORBIT_PERIOD_S).toFixed(3)}s`,
         );
     }
+}
+
+function syncClassicEquipmentChip(chip, player, eq, index, total, orbiter) {
+    if (!chip) return;
+    const meta = classicEquipmentMeta(player, eq, index, total);
+    syncClassicEquipmentChipStyle(chip, meta, orbiter);
     updateClassicEquipmentTriggerClasses(chip, meta);
     syncClassicEquipmentVisual(chip, meta);
 }
@@ -31770,8 +31750,8 @@ function syncClassicEquipmentChip(chip, player, eq, index, total, orbiter) {
 function syncClassicEquipmentRing(ring, player) {
     if (!ring || !player) return;
     const equipment = Array.isArray(player.equipment) ? player.equipment : [];
-    const isInitialPopulation = !ring.querySelector(':scope > .classic-equipment-orbiter');
     let orbiter = ring.querySelector(':scope > .classic-equipment-orbiter');
+    const isInitialPopulation = !orbiter;
     if (!orbiter) {
         orbiter = document.createElement('div');
         orbiter.className = 'classic-equipment-orbiter';
@@ -35059,6 +35039,11 @@ function getEquipmentTriggerCost(cardDef) {
     };
 }
 
+function formatEquipmentTriggerCost({ totalE, totalM }) {
+    if (totalE > 0 && totalM > 0) return `${totalE}E ${totalM}M`;
+    return totalM > 0 ? `${totalM}M` : `${totalE}E`;
+}
+
 function lacksEquipmentTriggerResource(cardDef) {
     const cost = getEquipmentTriggerCost(cardDef);
     return {
@@ -35191,14 +35176,8 @@ function renderEquipment(containerId, playerData, isMyEquipment) {
         if (canTriggerEquipmentNow(cardInst, cardDef, eqDict, isMyEquipment)) {
             const btn = document.createElement('button');
             btn.className = 'btn btn-small btn-equip-trigger';
-            const triggerCost = getEquipmentTriggerCost(cardDef);
-            const triggerCostE = triggerCost.totalE;
-            const triggerCostM = triggerCost.totalM;
-            const triggerCostText = [
-                triggerCostE > 0 ? `${triggerCostE}E` : '',
-                triggerCostM > 0 ? `${triggerCostM}M` : '',
-            ].filter(Boolean).join(' ') || '0E';
             const resourceState = lacksEquipmentTriggerResource(cardDef);
+            const triggerCostText = formatEquipmentTriggerCost(resourceState.cost);
             const lacksElixir = resourceState.lacksElixir;
             const lacksMagic = resourceState.lacksMagic;
             const lacksResource = lacksElixir || lacksMagic;

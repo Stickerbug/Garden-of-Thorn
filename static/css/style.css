@@ -7087,18 +7087,6 @@ a.title-shop-afdian-go:hover {
   text-shadow: none;
 }
 
-.bar-wrapper.bar-health .bar-label {
-  color: var(--health);
-}
-
-.bar-wrapper.bar-elixir .bar-label {
-  color: var(--elixir);
-}
-
-.bar-wrapper.bar-magic .bar-label {
-  color: var(--magic);
-}
-
 .bar-track {
   width: clamp(80px, 12vw, 120px);
   height: 20px;
@@ -7118,18 +7106,6 @@ a.title-shop-afdian-go:hover {
 
 .bar-fill.bar-fill-instant {
   transition: none !important;
-}
-
-.bar-health .bar-fill {
-  background: #2ECC71;
-}
-
-.bar-elixir .bar-fill {
-  background: #F1C40F;
-}
-
-.bar-magic .bar-fill {
-  background: #3498DB;
 }
 
 .armor-meter {
@@ -7249,14 +7225,6 @@ a.title-shop-afdian-go:hover {
 
 .crit-meter.hidden {
   display: none !important;
-}
-
-.crit-meter-label {
-  font-weight: 700;
-}
-
-.crit-meter-label::after {
-  content: ":";
 }
 
 .crit-meter-value {
@@ -7601,16 +7569,6 @@ a.title-shop-afdian-go:hover {
 
 .card-draggable:active {
   cursor: grabbing;
-}
-
-.card-selected {
-  --card-frame-color: var(--bloom);
-  box-shadow: 0 0 8px var(--bloom-glow), 0 0 16px var(--bloom-glow);
-  transform: translateY(-4px);
-}
-
-.hand-area .card-selected {
-  transform: translateY(-1px);
 }
 
 .card.tap-selected {
@@ -11844,36 +11802,9 @@ html.blind-level-4 .card-prediction-part.magic {
   font-weight: 600;
 }
 
-.play-zone .play-zone-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-align: center;
-  pointer-events: none;
-}
-
-.play-zone.active .play-zone-label {
-  color: var(--bloom);
-}
-
 .play-zone .pending-card {
   text-align: center;
   padding: 8px;
-}
-
-.play-zone .pending-card .card-name {
-  font-weight: 700;
-  font-size: 12px;
-}
-
-.play-zone .pending-card .card-type-label {
-  font-size: 10px;
-}
-
-.play-zone .pending-card .waiting-text {
-  font-size: 10px;
-  color: var(--damage);
-  margin-top: 4px;
 }
 
 .btn-end-turn {
