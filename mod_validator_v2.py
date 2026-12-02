@@ -75,12 +75,19 @@ class ValidationResult:
 
 
 def validate_mod_v2(data: Any, source: str = "", *, allow_reserved_namespaces: bool = False) -> ValidationResult:
-    errors: List[str] = []
-    warnings: List[str] = []
     if not isinstance(data, dict):
         return ValidationResult(errors=["v2 模组根节点必须是对象"])
+    return validate_owned_mod_v2(
+        copy.deepcopy(data), allow_reserved_namespaces=allow_reserved_namespaces,
+    )
 
-    normalized = copy.deepcopy(data)
+
+def validate_owned_mod_v2(
+    normalized: Dict[str, Any], *, allow_reserved_namespaces: bool = False,
+) -> ValidationResult:
+    """Normalize a privately owned mod document in place during validation."""
+    errors: List[str] = []
+    warnings: List[str] = []
     if normalized.get("format_version") != FORMAT_VERSION:
         errors.append(f"format_version 必须为 {FORMAT_VERSION}")
         normalized["format_version"] = FORMAT_VERSION

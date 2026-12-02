@@ -7,7 +7,7 @@ import hashlib
 import mimetypes
 import zipfile
 from typing import TYPE_CHECKING, Dict, Iterator, List, Optional, Any
-from mod_validator_v2 import validate_mod_v2
+from mod_validator_v2 import validate_owned_mod_v2
 from gtn.content.mod_archive import (
     GTNMOD_ASSET_DIRS,
     GTNMOD_ASSET_EXTS,
@@ -641,7 +641,9 @@ def _v2_event_steps(event_def: Any) -> List[dict]:
 
 
 def _v2_card_to_legacy_data(resource: dict) -> dict:
-    card = copy.deepcopy(resource or {})
+    resource = resource or {}
+    # The legacy view reads v2_events and v2_resource as independent copies.
+    card = copy.deepcopy({key: value for key, value in resource.items() if key != 'events'})
     runtime_id = str(card.get('legacy_id') or card.get('runtime_id') or card.get('id') or '').strip()
     card['id'] = runtime_id
     cost = card.get('cost') if isinstance(card.get('cost'), dict) else {}
@@ -656,9 +658,9 @@ def _v2_card_to_legacy_data(resource: dict) -> dict:
             tag_text = tag_text.split(':', 1)[1]
         flags.add(normalize_card_flag(tag_text))
     card['flags'] = list(flags)
-    events = card.get('events') if isinstance(card.get('events'), dict) else {}
+    events = resource.get('events') if isinstance(resource.get('events'), dict) else {}
     card['v2_events'] = copy.deepcopy(events)
-    card['v2_resource'] = copy.deepcopy(resource or {})
+    card['v2_resource'] = copy.deepcopy(resource)
     card['v2_mod_id'] = str(card.get('_mod_id') or '')
     card['effects'] = []
     card['trigger_effects'] = []
@@ -687,17 +689,15 @@ def load_v2_mod_from_data(data: dict, source: str = "memory", allow_reserved_nam
     if not isinstance(data, dict):
         mod.errors.append('模组根节点必须是对象')
         return mod
-    localized_data = apply_mod_locales(data)
-    validation = validate_mod_v2(
-        localized_data,
-        source=mod.filename,
+    validation = validate_owned_mod_v2(
+        apply_mod_locales(data),
         allow_reserved_namespaces=allow_reserved_namespaces,
     )
     mod.errors = validation.errors
     mod.warnings = validation.warnings
     mod.validation_hash = validation.content_hash
     mod.content_hash = validation.content_hash
-    normalized = validation.normalized if validation.normalized else copy.deepcopy(data)
+    normalized = validation.normalized
     mod.editor = normalized.get('editor', {}) if isinstance(normalized.get('editor', {}), dict) else {}
     manifest_data = normalized.get('manifest') if isinstance(normalized.get('manifest'), dict) else {}
     mod.locales = copy.deepcopy(normalized.get('locales', {})) if isinstance(normalized.get('locales'), dict) else {}
