@@ -4371,7 +4371,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
     elif effect_type == 'temporary_cost_down':
         scope = effect.get('scope')
         for hand_card in combat['hand']:
-            hand_values = _card_values(hand_card)
+            hand_values = _card_values(hand_card, read_only=True)
             if scope != 'all' and hand_values.get('type') != scope:
                 continue
             modifiers = hand_card.setdefault('modifiers', {})
@@ -4401,16 +4401,20 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             events,
             context.get('autoplay_depth', 0),
         )
-        by_id = {
-            item['instance_id']: item
-            for pile_name in ('hand', 'discard_pile')
-            for item in combat.get(pile_name, [])
-        }
-        attacks = sum(
-            1 for instance_id in drawn_ids
-            if instance_id in by_id
-            and _card_values(by_id[instance_id]).get('type') == 'thorn'
-        )
+        attacks = 0
+        if drawn_ids:
+            drawn_id_set = set(drawn_ids)
+            by_id = {
+                item['instance_id']: item
+                for pile_name in ('hand', 'discard_pile')
+                for item in combat.get(pile_name, [])
+                if item['instance_id'] in drawn_id_set
+            }
+            attacks = sum(
+                1 for instance_id in drawn_ids
+                if instance_id in by_id
+                and _card_values(by_id[instance_id], read_only=True).get('type') == 'thorn'
+            )
         power = max(0, int(effect.get('power') or 0)) * (
             attacks if int(amount) > 1 else 1
         )
@@ -4860,7 +4864,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
     elif effect_type == 'discard_nonmagic_draw_magic':
         discarded = []
         for hand_card in list(combat.get('hand', [])):
-            raw_m = _card_values(hand_card).get('cost_m')
+            raw_m = _card_values(hand_card, read_only=True).get('cost_m')
             if raw_m in ('X', 'x') or int(raw_m or 0) > 0:
                 continue
             combat['hand'].remove(hand_card)
