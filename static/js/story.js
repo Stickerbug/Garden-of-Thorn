@@ -8754,24 +8754,48 @@
         return actions;
     }
 
-    function storyCodexFilterOption(key, definition, count, selectedSet, onChange, options = {}) {
+    function storyCodexFilterOption(key, count, selectedSet, text, color) {
         const label = document.createElement('label');
         label.className = `story-codex-filter-option${selectedSet.has(key) ? ' is-active' : ''}`;
-        if (options.color) label.style.setProperty('--story-filter-color', options.color);
+        if (color) label.style.setProperty('--story-filter-color', color);
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = selectedSet.has(key);
         const name = document.createElement('span');
-        name.textContent = localize(definition?.name) || String(options.fallback || key);
+        name.textContent = text || key;
         const total = document.createElement('small');
         total.textContent = String(count);
         checkbox.addEventListener('change', () => {
             if (checkbox.checked) selectedSet.add(key);
             else selectedSet.delete(key);
-            onChange();
+            renderStoryCodex();
         });
         label.append(checkbox, name, total);
         return label;
+    }
+
+    function appendStoryCodexFilter(parent, { title, facet, counts, selected, describe, entries = counts }) {
+        const heading = document.createElement('strong');
+        heading.className = 'story-codex-filter-title';
+        heading.textContent = title;
+        parent.append(heading, storyCodexFilterActions(
+            () => {
+                counts.forEach((_, key) => selected.add(key));
+                renderStoryCodex();
+            },
+            () => {
+                selected.clear();
+                renderStoryCodex();
+            },
+        ));
+        const options = document.createElement('div');
+        options.className = 'story-codex-filter-options';
+        options.dataset.storyScrollKey = `codex-card-${facet}-options`;
+        for (const [key, count] of entries) {
+            const { text, color } = describe(key);
+            options.append(storyCodexFilterOption(key, count, selected, text, color));
+        }
+        parent.append(options);
     }
 
     /* 反馈 GS-200 + 2026-10-19 防卡顿：图鉴默认只展示已选择角色的卡池
@@ -8785,7 +8809,7 @@
         return new Set(['neutral', ownerKey]);
     }
 
-    function ensureStoryCodexCardFilters(records) {
+    function ensureStoryCodexCardFilters() {
         if (storyCodexCardFiltersReady) return;
         Object.keys(storyContent?.rarities || {}).forEach((key) => storyCodexRarities.add(key));
         Object.keys(storyContent?.card_types || {}).forEach((key) => storyCodexTypes.add(key));
@@ -8827,7 +8851,7 @@
 
     function renderStoryCodexCards(sidebar, detail) {
         const records = storyCodexCardRecords();
-        ensureStoryCodexCardFilters(records);
+        ensureStoryCodexCardFilters();
         const rarityCounts = new Map();
         const typeCounts = new Map();
         const ownerCounts = new Map();
@@ -8841,75 +8865,31 @@
             ownerCounts.set(owner, (ownerCounts.get(owner) || 0) + 1);
         });
 
-        /* 分类筛选（GS-200）：与稀有度/类型同一套选项样式 */
-        const ownerTitle = document.createElement('strong');
-        ownerTitle.className = 'story-codex-filter-title';
-        ownerTitle.textContent = t.codexOwner;
-        sidebar.append(ownerTitle, storyCodexFilterActions(
-            () => {
-                ownerCounts.forEach((_, key) => storyCodexOwners.add(key));
-                renderStoryCodex();
-            },
-            () => {
-                storyCodexOwners.clear();
-                renderStoryCodex();
-            },
-        ));
-        const ownerOptions = document.createElement('div');
-        ownerOptions.className = 'story-codex-filter-options';
-        ownerOptions.dataset.storyScrollKey = 'codex-card-owner-options';
-        [...ownerCounts.keys()].sort((left, right) => {
-            const li = OWNER_ORDER.indexOf(left);
-            const ri = OWNER_ORDER.indexOf(right);
-            return (li < 0 ? 999 : li) - (ri < 0 ? 999 : ri) || left.localeCompare(right);
-        }).forEach((key) => {
-            const option = storyCodexFilterOption(
-                key,
-                { name: { zh: storyCodexOwnerLabel(key), en: storyCodexOwnerLabel(key) } },
-                ownerCounts.get(key) || 0,
-                storyCodexOwners,
-                renderStoryCodex,
-            );
-            ownerOptions.append(option);
+        appendStoryCodexFilter(sidebar, {
+            title: t.codexOwner, facet: 'owner', counts: ownerCounts, selected: storyCodexOwners,
+            entries: [...ownerCounts.entries()].sort(([left], [right]) => {
+                const li = OWNER_ORDER.indexOf(left);
+                const ri = OWNER_ORDER.indexOf(right);
+                return (li < 0 ? 999 : li) - (ri < 0 ? 999 : ri) || left.localeCompare(right);
+            }),
+            describe: (key) => ({ text: storyCodexOwnerLabel(key) }),
         });
-        sidebar.append(ownerOptions);
-
-        const rarityTitle = document.createElement('strong');
-        rarityTitle.className = 'story-codex-filter-title';
-        rarityTitle.textContent = t.codexRarity;
-        sidebar.append(rarityTitle, storyCodexFilterActions(
-            () => {
-                rarityCounts.forEach((_, key) => storyCodexRarities.add(key));
-                renderStoryCodex();
+        appendStoryCodexFilter(sidebar, {
+            title: t.codexRarity, facet: 'rarity', counts: rarityCounts, selected: storyCodexRarities,
+            entries: [...rarityCounts.entries()].sort(([left], [right]) => {
+                const leftIndex = STORY_RARITY_ORDER.indexOf(left);
+                const rightIndex = STORY_RARITY_ORDER.indexOf(right);
+                const orderCompare = (leftIndex < 0 ? 999 : leftIndex) - (rightIndex < 0 ? 999 : rightIndex);
+                return orderCompare || left.localeCompare(right);
+            }),
+            describe: (key) => {
+                const definition = storyContent?.rarities?.[key] || {
+                    name: { zh: '特殊', en: 'Special' },
+                    color: '#D4AC0D',
+                };
+                return { text: localize(definition.name), color: definition.color };
             },
-            () => {
-                storyCodexRarities.clear();
-                renderStoryCodex();
-            },
-        ));
-        const rarityOptions = document.createElement('div');
-        rarityOptions.className = 'story-codex-filter-options';
-        rarityOptions.dataset.storyScrollKey = 'codex-card-rarity-options';
-        [...rarityCounts.entries()].sort(([left], [right]) => {
-            const leftIndex = STORY_RARITY_ORDER.indexOf(left);
-            const rightIndex = STORY_RARITY_ORDER.indexOf(right);
-            const orderCompare = (leftIndex < 0 ? 999 : leftIndex) - (rightIndex < 0 ? 999 : rightIndex);
-            return orderCompare || left.localeCompare(right);
-        }).forEach(([key, count]) => {
-            const definition = storyContent?.rarities?.[key] || {
-                name: { zh: '特殊', en: 'Special' },
-                color: '#D4AC0D',
-            };
-            rarityOptions.append(storyCodexFilterOption(
-                key,
-                definition,
-                count,
-                storyCodexRarities,
-                renderStoryCodex,
-                { color: definition.color },
-            ));
         });
-        sidebar.append(rarityOptions);
 
         const shell = document.createElement('div');
         shell.className = 'story-codex-card-shell';
@@ -8923,34 +8903,13 @@
         observeStoryCodexCardFits(grid);
         const typeSidebar = document.createElement('aside');
         typeSidebar.className = 'story-codex-type-filter';
-        const typeTitle = document.createElement('strong');
-        typeTitle.className = 'story-codex-filter-title';
-        typeTitle.textContent = t.codexType;
-        typeSidebar.append(typeTitle, storyCodexFilterActions(
-            () => {
-                typeCounts.forEach((_, key) => storyCodexTypes.add(key));
-                renderStoryCodex();
+        appendStoryCodexFilter(typeSidebar, {
+            title: t.codexType, facet: 'type', counts: typeCounts, selected: storyCodexTypes,
+            describe: (key) => {
+                const definition = storyContent?.card_types?.[key];
+                return { text: localize(definition?.name), color: definition?.color || `var(--${key})` };
             },
-            () => {
-                storyCodexTypes.clear();
-                renderStoryCodex();
-            },
-        ));
-        const typeOptions = document.createElement('div');
-        typeOptions.className = 'story-codex-filter-options';
-        typeOptions.dataset.storyScrollKey = 'codex-card-type-options';
-        typeCounts.forEach((count, key) => {
-            const definition = storyContent?.card_types?.[key] || { name: { en: key } };
-            typeOptions.append(storyCodexFilterOption(
-                key,
-                definition,
-                count,
-                storyCodexTypes,
-                renderStoryCodex,
-                { color: definition.color || `var(--${key})` },
-            ));
         });
-        typeSidebar.append(typeOptions);
 
         const visible = records.filter((record) => (
             storyCodexRarities.has(String(record.definition.rarity || 'common'))
@@ -9275,30 +9234,15 @@
         detail.append(layout, intents);
     }
 
-    function renderStoryCodexEnemies(sidebar, detail) {
-        const records = storyCodexEnemyRecords().filter((record) => (
-            storyCodexSearchMatches(record.id, record.definition)
-        ));
+    function renderStoryCodexEntries(sidebar, detail, records, { scrollKey, rowClass = '', renderRow, renderDetail }) {
         const list = document.createElement('div');
         list.className = 'story-codex-entry-list';
-        list.dataset.storyScrollKey = 'codex-enemy-list';
+        list.dataset.storyScrollKey = scrollKey;
         records.forEach((record) => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = `story-codex-entry-row${storyCodexSelectedId === record.id ? ' is-active' : ''}`;
-            if (record.definition.image_url) {
-                const image = document.createElement('img');
-                image.src = record.definition.image_url;
-                image.alt = '';
-                button.append(image);
-            }
-            const copy = document.createElement('span');
-            const name = document.createElement('strong');
-            name.textContent = localize(record.definition.name) || record.id;
-            const meta = document.createElement('small');
-            meta.textContent = t.codexObservedIntents(record.intents.size);
-            copy.append(name, meta);
-            button.append(copy);
+            button.className = `story-codex-entry-row${rowClass}${storyCodexSelectedId === record.id ? ' is-active' : ''}`;
+            renderRow(button, record);
             button.addEventListener('click', () => {
                 storyCodexSelectedId = record.id;
                 renderStoryCodex();
@@ -9310,8 +9254,41 @@
             detail.append(storyCodexEmpty());
             return;
         }
-        if (!records.some((record) => record.id === storyCodexSelectedId)) storyCodexSelectedId = records[0].id;
-        renderStoryCodexEnemyDetail(records.find((record) => record.id === storyCodexSelectedId), detail);
+        const selected = records.find((record) => record.id === storyCodexSelectedId) || records[0];
+        storyCodexSelectedId = selected.id;
+        renderDetail(selected, detail);
+    }
+
+    function appendStoryCodexEntrySummary(button, record, imageUrl, metadata) {
+        if (imageUrl !== undefined) {
+            const image = document.createElement('img');
+            image.src = imageUrl;
+            image.alt = '';
+            button.append(image);
+        }
+        const copy = document.createElement('span');
+        const name = document.createElement('strong');
+        name.textContent = localize(record.definition.name) || record.id;
+        const meta = document.createElement('small');
+        meta.textContent = metadata;
+        copy.append(name, meta);
+        button.append(copy);
+    }
+
+    function renderStoryCodexEnemies(sidebar, detail) {
+        const records = storyCodexEnemyRecords().filter((record) => (
+            storyCodexSearchMatches(record.id, record.definition)
+        ));
+        renderStoryCodexEntries(sidebar, detail, records, {
+            scrollKey: 'codex-enemy-list',
+            renderRow(button, record) {
+                appendStoryCodexEntrySummary(
+                    button, record, record.definition.image_url || undefined,
+                    t.codexObservedIntents(record.intents.size),
+                );
+            },
+            renderDetail: renderStoryCodexEnemyDetail,
+        });
     }
 
     function storyCodexTalentRecords(kind) {
@@ -9398,31 +9375,18 @@
             renderStoryCodex();
         }));
         const records = storyCodexTalentRecords(storyCodexTalentKind);
-        const list = document.createElement('div');
-        list.className = 'story-codex-entry-list';
-        list.dataset.storyScrollKey = `codex-talent-list:${storyCodexTalentKind}`;
-        records.forEach((record) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = `story-codex-entry-row is-text${storyCodexSelectedId === record.id ? ' is-active' : ''}`;
-            const name = document.createElement('strong');
-            name.textContent = localize(record.definition.name)
-                || localize(record.definition.description)
-                || t.codexUnknownTalent;
-            button.append(name);
-            button.addEventListener('click', () => {
-                storyCodexSelectedId = record.id;
-                renderStoryCodex();
-            });
-            list.append(button);
+        renderStoryCodexEntries(sidebar, detail, records, {
+            scrollKey: `codex-talent-list:${storyCodexTalentKind}`,
+            rowClass: ' is-text',
+            renderRow(button, record) {
+                const name = document.createElement('strong');
+                name.textContent = localize(record.definition.name)
+                    || localize(record.definition.description)
+                    || t.codexUnknownTalent;
+                button.append(name);
+            },
+            renderDetail: renderStoryCodexTalentDetail,
         });
-        sidebar.append(list);
-        if (!records.length) {
-            detail.append(storyCodexEmpty());
-            return;
-        }
-        if (!records.some((record) => record.id === storyCodexSelectedId)) storyCodexSelectedId = records[0].id;
-        renderStoryCodexTalentDetail(records.find((record) => record.id === storyCodexSelectedId), detail);
     }
 
     function storyCodexEnchantmentBookRecords() {
@@ -9443,44 +9407,23 @@
 
     function renderStoryCodexEnchantmentBooks(sidebar, detail) {
         const records = storyCodexEnchantmentBookRecords();
-        const list = document.createElement('div');
-        list.className = 'story-codex-entry-list';
-        list.dataset.storyScrollKey = 'codex-enchantment-book-list';
-        records.forEach((record) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = `story-codex-entry-row${storyCodexSelectedId === record.id ? ' is-active' : ''}`;
-            const image = document.createElement('img');
-            image.src = String(record.definition.image_url || '');
-            image.alt = '';
-            const copy = document.createElement('span');
-            const name = document.createElement('strong');
-            name.textContent = localize(record.definition.name) || record.id;
-            const rarity = document.createElement('small');
-            rarity.textContent = localize(storyContent?.rarities?.[record.definition.rarity]?.name)
-                || String(record.definition.rarity || '');
-            copy.append(name, rarity);
-            button.append(image, copy);
-            button.addEventListener('click', () => {
-                storyCodexSelectedId = record.id;
-                renderStoryCodex();
-            });
-            list.append(button);
+        renderStoryCodexEntries(sidebar, detail, records, {
+            scrollKey: 'codex-enchantment-book-list',
+            renderRow(button, record) {
+                const rarity = record.definition.rarity;
+                appendStoryCodexEntrySummary(
+                    button, record, String(record.definition.image_url || ''),
+                    localize(storyContent?.rarities?.[rarity]?.name) || String(rarity || ''),
+                );
+            },
+            renderDetail(record, pane) {
+                const wrapper = document.createElement('article');
+                wrapper.className = 'story-codex-enchantment-book-detail';
+                wrapper.append(createStoryEnchantmentBookTile({ book_id: record.id }, { actions: false }));
+                appendStoryCodexRelated(wrapper, storyCodexDefinitionReferences(record.definition));
+                pane.append(wrapper);
+            },
         });
-        sidebar.append(list);
-        if (!records.length) {
-            detail.append(storyCodexEmpty());
-            return;
-        }
-        if (!records.some((record) => record.id === storyCodexSelectedId)) {
-            storyCodexSelectedId = records[0].id;
-        }
-        const record = records.find((item) => item.id === storyCodexSelectedId);
-        const wrapper = document.createElement('article');
-        wrapper.className = 'story-codex-enchantment-book-detail';
-        wrapper.append(createStoryEnchantmentBookTile({ book_id: record.id }, { actions: false }));
-        appendStoryCodexRelated(wrapper, storyCodexDefinitionReferences(record.definition));
-        detail.append(wrapper);
     }
 
     function storyCodexTermDefinition(kind, id) {
@@ -9521,56 +9464,43 @@
         const termKind = storyTermModeKind(storyCodexMode) || storyCodexTermKind;
         storyCodexTermKind = termKind;
         const records = storyCodexTermRecords(termKind);
-        const list = document.createElement('div');
-        list.className = 'story-codex-entry-list';
-        list.dataset.storyScrollKey = `codex-term-list:${storyCodexTermKind}`;
-        records.forEach((record) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = `story-codex-entry-row is-term${storyCodexSelectedId === record.id ? ' is-active' : ''}`;
-            if (record.kind === 'status' || record.kind === 'tag') {
-                const listColor = record.kind === 'status'
-                    ? STORY_STATUS_COLORS[record.id]
-                    : ((STORY_TAG_STYLES[String(record.id || '').toLowerCase()] || {}).color || '');
-                if (listColor) {
-                    button.classList.add('is-term-color');
-                    button.style.setProperty('--story-term-color', listColor);
+        renderStoryCodexEntries(sidebar, detail, records, {
+            scrollKey: `codex-term-list:${storyCodexTermKind}`,
+            rowClass: ' is-term',
+            renderRow(button, record) {
+                if (record.kind === 'status' || record.kind === 'tag') {
+                    const listColor = record.kind === 'status'
+                        ? STORY_STATUS_COLORS[record.id]
+                        : ((STORY_TAG_STYLES[String(record.id || '').toLowerCase()] || {}).color || '');
+                    if (listColor) {
+                        button.classList.add('is-term-color');
+                        button.style.setProperty('--story-term-color', listColor);
+                    }
                 }
-            }
-            if (record.kind === 'tag') {
-                const tag = storyTagElement(record.id);
-                if (tag) button.append(tag);
-            } else if (record.kind === 'status' || record.kind === 'trait') {
-                const icon = document.createElement('img');
-                icon.src = record.kind === 'status'
-                    ? storyStatusIconUrl(record.id)
-                    : storyTraitIconUrl(record.id);
-                icon.alt = '';
-                button.append(icon);
-            } else if (record.kind === 'resource') {
-                button.append(createStoryInlineIcon(record.id));
-            }
-            if (record.kind !== 'tag') {
-                const name = document.createElement('strong');
-                name.textContent = localize(record.definition.name) || record.id;
-                if (record.kind === 'status') {
-                    name.classList.add(`story-inline-status-${record.id}`);
+                if (record.kind === 'tag') {
+                    const tag = storyTagElement(record.id);
+                    if (tag) button.append(tag);
+                } else if (record.kind === 'status' || record.kind === 'trait') {
+                    const icon = document.createElement('img');
+                    icon.src = record.kind === 'status'
+                        ? storyStatusIconUrl(record.id)
+                        : storyTraitIconUrl(record.id);
+                    icon.alt = '';
+                    button.append(icon);
+                } else if (record.kind === 'resource') {
+                    button.append(createStoryInlineIcon(record.id));
                 }
-                button.append(name);
-            }
-            button.addEventListener('click', () => {
-                storyCodexSelectedId = record.id;
-                renderStoryCodex();
-            });
-            list.append(button);
+                if (record.kind !== 'tag') {
+                    const name = document.createElement('strong');
+                    name.textContent = localize(record.definition.name) || record.id;
+                    if (record.kind === 'status') {
+                        name.classList.add(`story-inline-status-${record.id}`);
+                    }
+                    button.append(name);
+                }
+            },
+            renderDetail: renderStoryCodexTermDetail,
         });
-        sidebar.append(list);
-        if (!records.length) {
-            detail.append(storyCodexEmpty());
-            return;
-        }
-        if (!records.some((record) => record.id === storyCodexSelectedId)) storyCodexSelectedId = records[0].id;
-        renderStoryCodexTermDetail(records.find((record) => record.id === storyCodexSelectedId), detail);
     }
 
     function storyCodexEmpty() {

@@ -1315,7 +1315,11 @@ def test_story_scrollable_lists_keep_position_when_the_same_view_rerenders():
     assert "if (identity.startsWith('codex-')) return identity;" in STORY_JS
     assert 'detail.dataset.storyScrollKey = `codex-detail:${storyCodexMode}:${subtype}:${storyCodexSelectedId}`;' in STORY_JS
     assert "grid.dataset.storyScrollKey = 'codex-card-grid';" in STORY_JS
-    assert "list.dataset.storyScrollKey = 'codex-enemy-list';" in STORY_JS
+    list_renderer = STORY_JS.split('function renderStoryCodexEntries(', 1)[1].split(
+        'function appendStoryCodexEntrySummary(', 1,
+    )[0]
+    assert 'list.dataset.storyScrollKey = scrollKey;' in list_renderer
+    assert "scrollKey: 'codex-enemy-list'" in STORY_JS
     assert "renderCombat(state, false);" in STORY_JS
 
     for function_name in ('renderCombat', 'renderStoryCodex'):
