@@ -31453,8 +31453,15 @@ function buildBattleViewModel(state) {
     );
     const ally = is2v2 ? normalizeBattlePlayer(gs, gs.teammate || {}, 'ally') : null;
     const enemy2 = is2v2 ? normalizeBattlePlayer(gs, gs.opponent2 || {}, 'enemy2') : null;
-    const hand = (you.hand || []).map(card => normalizeBattleCard(card, you));
-    const selected = hand.find(card => card.instance_id === selectedPlayCardId) || null;
+    const playableCards = new Set();
+    let selected = null;
+    const hand = (you.hand || []).map(raw => {
+        const card = normalizeBattleCard(raw, you);
+        if (!selected && card.instance_id === selectedPlayCardId) selected = card;
+        const resolved = gs === gameState && raw?.def_id ? card : null;
+        if (!isReadOnlyBattle && canPlayCard(raw, resolved)) playableCards.add(card.instance_id);
+        return card;
+    });
     const phaseText = formatBattlePhaseText(gs);
     return {
         self,
@@ -31473,8 +31480,7 @@ function buildBattleViewModel(state) {
             modeText: getModeLabel(gs.mode),
         },
         pendingResponse: gs.pending_response || (responsePending ? responseData : null),
-        playableCards: isReadOnlyBattle ? new Set() : new Set((you.hand || []).filter(canPlayCard).map(card => card.instance_id)),
-        log: Array.isArray(gs.log) ? gs.log : [],
+        playableCards,
         deckCount: Number(you.deck_count || (you.deck || []).length || 0),
         discardCount: Number(you.discard_count || (you.discard || []).length || 0),
         exileCount: Number(you.exile_count || (you.exile || []).length || 0),
@@ -32505,7 +32511,6 @@ function renderClassicHand(vm) {
     const count = hand.length;
     hand.forEach((card, index) => {
         const rawCard = card.raw || card;
-        const cardDef = getCardDef(rawCard.def_id || '');
         const playable = vm.playableCards.has(card.instance_id);
         const offset = index - (count - 1) / 2;
         const rotate = Math.max(-13, Math.min(13, offset * 4.2));
@@ -32561,14 +32566,14 @@ function renderClassicHand(vm) {
     finishClassicHandMotion(vm, container, oldRects, motionPrev);
 }
 
-function renderClassicLog(vm) {
+function renderClassicLog(log) {
     const content = $('classic-log-content');
     if (!content) return;
     const drawer = $('classic-log-drawer') || content.closest('.classic-log-drawer');
     if (drawer) drawer.classList.toggle('blind-log-masked', getOwnBlindLevel() >= 2);
     const entries = gameTimelineEntries.length
         ? gameTimelineEntries.slice(-80)
-        : (vm.log || []).slice(-80).map(text => ({ type: 'battle', text }));
+        : (Array.isArray(log) ? log : []).slice(-80).map(text => ({ type: 'battle', text }));
     const signature = `${currentLang}|${entries.map(entry => {
         if (!entry) return '';
         if (entry.type === 'chat') {
@@ -32677,7 +32682,7 @@ function renderClassicBattle(gs) {
         renderClassicPlayLane(vm);
         renderClassicHand(vm);
         syncClassicCursorCard();
-        renderClassicLog(vm);
+        renderClassicLog(gs.log);
         if (selected) scheduleClassicAimCurveUpdate();
         else {
             const aim = $('classic-aim-layer');
@@ -33264,44 +33269,32 @@ function renderOppHand(oppData, containerId = 'opp-hand') {
     const fallbackOwnerId = Number.isFinite(oppOwnerId)
         ? oppOwnerId
         : Number(gameState && gameState.your_id) === 0 ? 1 : 0;
-    const useSpectate2v2Chip = !!(isSpectating && gameState && gameState.mode === '2v2');
+    const fullCards = isSpectating && gameState?.mode !== '2v2';
     const revealedHand = oppData.revealed_hand || oppData.hand;
-    const revealedTagCards = oppData.revealed_tag_cards || [];
-    if (revealedHand && revealedHand.length > 0) {
-        revealedHand.forEach(cd => {
-            const prediction = getCardPredictionOptionsForOwner(cd, oppData);
-            const el = isSpectating && !useSpectate2v2Chip
-                ? createCardElement(cd, { small: true, prediction, ownerState: oppData })
-                : createCardChoiceChip(cd, { previewOptions: { prediction, ownerState: oppData } });
-            el.classList.add(isSpectating && !useSpectate2v2Chip ? 'opp-hand-card' : 'opp-hand-chip');
-            if (isSpectating && !useSpectate2v2Chip) attachFloatingCardPreview(el, cd, { prediction, ownerState: oppData });
-            container.appendChild(el);
-        });
-    } else if (revealedTagCards.length > 0) {
-        const count = oppData.hand_count || 0;
-        const sortedRevealed = [...revealedTagCards].sort((a, b) => (a.instance_id || 0) - (b.instance_id || 0));
-        const hiddenCount = Math.max(0, count - sortedRevealed.length);
-        // Show revealed cards as chips (hide 'revealed' tag on chip, but keep in preview)
-        sortedRevealed.forEach(cd => {
-            const prediction = getCardPredictionOptionsForOwner(cd, oppData);
-            const el = isSpectating && !useSpectate2v2Chip
-                ? createCardElement(cd, { small: true, prediction, ownerState: oppData })
-                : createCardChoiceChip(cd, { hideFlags: ['revealed'], previewOptions: { prediction, ownerState: oppData } });
-            el.classList.add(isSpectating && !useSpectate2v2Chip ? 'opp-hand-card' : 'opp-hand-chip');
-            if (isSpectating && !useSpectate2v2Chip) attachFloatingCardPreview(el, cd, { prediction, ownerState: oppData });
-            container.appendChild(el);
-        });
-        appendHandCardBacks(container, hiddenCount, () =>
-            createCardElement({ owner_id: fallbackOwnerId }, { faceDown: true, small: true }));
-    } else {
-        const count = oppData.hand_count || 0;
-        if (getOwnBlindLevel() >= 3 && count > 0) {
-            appendUnknownHandMarker(container);
-            return;
-        }
-        appendHandCardBacks(container, count, () =>
-            createCardElement({ owner_id: fallbackOwnerId }, { faceDown: true, small: true }));
+    const fullReveal = revealedHand && revealedHand.length > 0;
+    const taggedCards = oppData.revealed_tag_cards || [];
+    const visibleCards = fullReveal ? revealedHand
+        : (taggedCards.length > 0 ? [...taggedCards].sort((a, b) => (a.instance_id || 0) - (b.instance_id || 0)) : null);
+    visibleCards?.forEach(cd => {
+        const previewOptions = {
+            prediction: getCardPredictionOptionsForOwner(cd, oppData), ownerState: oppData,
+        };
+        const el = fullCards
+            ? createCardElement(cd, { small: true, ...previewOptions })
+            : createCardChoiceChip(cd, fullReveal ? { previewOptions } : { hideFlags: ['revealed'], previewOptions });
+        el.classList.add(fullCards ? 'opp-hand-card' : 'opp-hand-chip');
+        if (fullCards) attachFloatingCardPreview(el, cd, previewOptions);
+        container.appendChild(el);
+    });
+    if (fullReveal) return;
+    const count = oppData.hand_count || 0;
+    if (!visibleCards && getOwnBlindLevel() >= 3 && count > 0) {
+        appendUnknownHandMarker(container);
+        return;
     }
+    const hiddenCount = visibleCards ? Math.max(0, count - visibleCards.length) : count;
+    appendHandCardBacks(container, hiddenCount, () =>
+        createCardElement({ owner_id: fallbackOwnerId }, { faceDown: true, small: true }));
 }
 
 function renderTeammateHand(teammateData) {
@@ -33309,7 +33302,7 @@ function renderTeammateHand(teammateData) {
     if (!container) return;
     removeFloatingCardPreview();
     container.innerHTML = '';
-    const useSpectate2v2Chip = !!(isSpectating && gameState && gameState.mode === '2v2');
+    const fullCards = isSpectating && gameState?.mode !== '2v2';
     const hand = teammateData.hand || [];
     if (teammateData.hand_hidden_by_blind) {
         hand.forEach(card => container.appendChild(createTeammateBlindHandChip(card)));
@@ -33320,11 +33313,15 @@ function renderTeammateHand(teammateData) {
         return;
     }
     hand.forEach(card => {
-        const prediction = getCardPredictionOptionsForOwner(card, teammateData);
-        const el = isSpectating && !useSpectate2v2Chip
-            ? createCardElement(card, { small: true, prediction, ownerState: teammateData })
-            : createTeammateHandChip(card, teammateData);
-        if (isSpectating && !useSpectate2v2Chip) attachFloatingCardPreview(el, card, { prediction, ownerState: teammateData });
+        if (!fullCards) {
+            container.appendChild(createTeammateHandChip(card, teammateData));
+            return;
+        }
+        const previewOptions = {
+            prediction: getCardPredictionOptionsForOwner(card, teammateData), ownerState: teammateData,
+        };
+        const el = createCardElement(card, { small: true, ...previewOptions });
+        attachFloatingCardPreview(el, card, previewOptions);
         container.appendChild(el);
     });
 }
@@ -33359,14 +33356,9 @@ function createTeammateHandChip(cardDict, ownerState = null) {
     el.title = name;
     el.style.borderColor = typeColor;
     el.style.color = typeColor;
-    attachFloatingCardPreview(el, cardDict, {
-        ownerState,
-        prediction: getCardPredictionOptionsForOwner(cardDict, ownerState),
-    });
-    attachTermIntroToCard(el, cardDict, {
-        ownerState,
-        prediction: getCardPredictionOptionsForOwner(cardDict, ownerState),
-    });
+    const options = { ownerState, prediction: getCardPredictionOptionsForOwner(cardDict, ownerState) };
+    attachFloatingCardPreview(el, cardDict, options);
+    attachTermIntroToCard(el, cardDict, options);
     return el;
 }
 
@@ -33491,14 +33483,14 @@ function renderPlayerHand(playerData) {
     hasPlayerHandSnapshot = true;
 }
 
-function canPlayCard(cardDict) {
+function canPlayCard(cardDict, resolved = null) {
     const gs = gameState;
     if (!gs || isReadOnlyBattleStatus(gs)) return false;
     const you = gs.you || {};
     if (gs.phase !== 'action') return false;
     if (!isMyTurn()) return false;
     if (you.shovel_active) return false;
-    const cardDef = getCardDef(cardDict.def_id);
+    const cardDef = resolved ? resolved.cardDef : getCardDef(cardDict.def_id);
     if (!cardDef) return false;
     if (cardDef.card_type === 'guard' && !cardHasPlayableScript(cardDef) && !(cardDef.effects || []).length) return false;
     const immune = isStatusImmune(you);
@@ -33510,10 +33502,10 @@ function canPlayCard(cardDict) {
     // 「手中没有可选择的攻击牌」提示，有牌时行为不变。
     const elixir = you.elixir || 0;
     const magic = you.magic || 0;
-    const { totalE, totalM } = getCardDisplayCosts(cardDict, cardDef, you);
-    if (totalE > elixir) return false;
-    if (totalM > magic) return false;
-    return true;
+    let totalE = resolved?.cost_e;
+    let totalM = resolved?.cost_m;
+    if (!resolved) ({ totalE, totalM } = getCardDisplayCosts(cardDict, cardDef, you));
+    return !(totalE > elixir || totalM > magic);
 }
 
 function getActionLimitStatusValue(playerData, ...keys) {
@@ -36952,7 +36944,7 @@ function refreshBattleLogViews() {
     const gs = gameState || {};
     renderLog(gs.log || [], gs.log_start || 0, gs.log_total);
     if (shouldUseClassicBattle(gs)) {
-        renderClassicLog(buildBattleViewModel(gs));
+        renderClassicLog(gs.log);
     }
     updateBattlePanelTabs(gs);
 }
