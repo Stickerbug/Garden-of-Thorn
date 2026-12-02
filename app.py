@@ -10990,22 +10990,25 @@ _STORY_CONTENT_CACHE = {'key': None, 'prefix': b'', 'etag': ''}
 
 
 def _story_content_cached_prefix() -> tuple[bytes, str]:
+    global _STORY_CONTENT_CACHE
     try:
         reload_mod_card_defs()
     except Exception as exc:
         admin_event('error', f'failed to reload mod card defs for story content: {exc}')
-    key = (STORY_CONTENT_VERSION, GTN_STATIC_VERSION, current_mods_signature())
+    story_version, static_version = STORY_CONTENT_VERSION, GTN_STATIC_VERSION
+    key = (story_version, static_version, _MODS_SIGNATURE)
     cached = _STORY_CONTENT_CACHE
     if cached.get('key') == key and cached.get('prefix'):
         return cached['prefix'], cached['etag']
-    payload = story_content_payload(CARD_DEFS, asset_version=GTN_STATIC_VERSION)
+    payload = story_content_payload(CARD_DEFS.copy(), asset_version=static_version)
     content = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     etag = hashlib.sha256(content).hexdigest()[:32]
     prefix = (
-        b'{"success":true,"content_version":' + json.dumps(STORY_CONTENT_VERSION).encode('utf-8')
+        b'{"success":true,"content_version":' + json.dumps(story_version).encode('utf-8')
         + b',"content":' + content
     )
-    cached.update({'key': key, 'prefix': prefix, 'etag': etag})
+    if key == (STORY_CONTENT_VERSION, GTN_STATIC_VERSION, _MODS_SIGNATURE):
+        _STORY_CONTENT_CACHE = {'key': key, 'prefix': prefix, 'etag': etag}
     return prefix, etag
 
 

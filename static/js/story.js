@@ -13069,8 +13069,9 @@
         storyLoadInFlight = true;
         try {
             showView('story-loading');
+            const catalogUrl = STORY_COOP_DEMO ? '/api/story/content' : '/api/story/content?view=catalog';
             const [contentPayload, runPayload] = await Promise.all([
-                requestStoryLoadJson('/api/story/content'),
+                requestStoryLoadJson(catalogUrl),
                 requestStoryLoadJson(storyRunApiUrl()),
             ]);
             storyContent = contentPayload.content || {};

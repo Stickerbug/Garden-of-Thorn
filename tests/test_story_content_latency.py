@@ -4,6 +4,7 @@
 而且是在事件循环里同步跑的；玩家进入故事模式就会按一下整个服务器。
 """
 
+import gzip
 import hashlib
 import json
 import re
@@ -36,6 +37,23 @@ def test_story_content_cache_key_follows_content_version():
     assert app._STORY_CONTENT_CACHE['key'] == original
 
 
+def test_story_content_cache_uses_the_loaded_mod_generation(monkeypatch):
+    monkeypatch.setattr(app, '_STORY_CONTENT_CACHE', {'key': None})
+    monkeypatch.setattr(app, '_MODS_SIGNATURE', ('loaded',))
+    monkeypatch.setattr(app, 'current_mods_signature', lambda: ('on-disk',))
+    monkeypatch.setattr(app, 'reload_mod_card_defs', lambda: None)
+    monkeypatch.setattr(app, 'story_content_payload', lambda *args, **kwargs: {'generation': app._MODS_SIGNATURE[0]})
+
+    loaded, loaded_etag = app._story_content_cached_prefix()
+    assert b'"generation":"loaded"' in loaded
+    assert app._STORY_CONTENT_CACHE['key'][2] == ('loaded',)
+
+    monkeypatch.setattr(app, '_MODS_SIGNATURE', ('on-disk',))
+    updated, updated_etag = app._story_content_cached_prefix()
+    assert b'"generation":"on-disk"' in updated
+    assert updated_etag != loaded_etag
+
+
 def test_story_content_route_preserves_response_bytes_and_etag(monkeypatch):
     prefix = b'{"success":true,"content_version":"version","content":{"cards":{}}'
     monkeypatch.setattr(app, '_story_content_cached_prefix', lambda: (prefix, 'test-etag'))
@@ -58,6 +76,46 @@ def test_story_content_route_preserves_response_bytes_and_etag(monkeypatch):
     assert response.data == b''
     assert response.headers['Cache-Control'] == 'private, no-cache'
     assert response.headers['ETag'] == '"test-etag"'
+
+
+def test_catalog_uses_static_bytes_with_private_revalidation(monkeypatch):
+    prefix = '{"success":true,"content_version":"version","content":{"title":"旅程"}'.encode('utf-8')
+    monkeypatch.setattr(app, '_story_content_cached_prefix', lambda: (prefix, 'legacy-etag'))
+    monkeypatch.setattr(app, '_require_account_json', lambda: (42, 'Tester', None))
+
+    def reject_personalized_read(user_id):
+        raise AssertionError('catalog must not read account data')
+
+    monkeypatch.setattr(app, '_story_progress_without_blocking', reject_personalized_read)
+    monkeypatch.setattr(app, '_list_story_discoveries_without_blocking', reject_personalized_read)
+    client = app.app.test_client()
+    path = '/api/story/content?view=catalog'
+    gzip_headers = {'Accept-Encoding': 'gzip, deflate'}
+    identity = client.get(path, headers={'Accept-Encoding': 'gzip;q=0'})
+    compressed = client.get(path, headers=gzip_headers)
+    assert identity.status_code == compressed.status_code == 200
+    assert identity.headers['Content-Encoding'] == 'identity'
+    assert compressed.headers['Content-Encoding'] == 'gzip'
+    assert identity.data == gzip.decompress(compressed.data) == prefix + b'}'
+    assert identity.headers['ETag'] != compressed.headers['ETag']
+    assert identity.headers['ETag'] != '"legacy-etag"'
+    for response in (identity, compressed):
+        assert response.headers['Cache-Control'] == 'private, no-cache'
+        assert {'Accept-Encoding', 'Cookie'} <= set(response.vary)
+
+    etag = compressed.headers['ETag']
+    assert client.get(path, headers={**gzip_headers, 'If-None-Match': etag}).status_code == 304
+    assert client.get(path, headers={'If-None-Match': etag}).status_code == 200
+    prefix = prefix.replace(b'"version"', b'"new-version"')
+    updated = client.get(path, headers={**gzip_headers, 'If-None-Match': etag})
+    assert updated.status_code == 200
+    assert updated.headers['ETag'] != etag
+    assert gzip.decompress(updated.data) == prefix + b'}'
+
+    monkeypatch.setattr(app, '_require_account_json', lambda: (None, None, app._json_error('请先登录账号', 401)))
+    denied = client.get(path, headers={**gzip_headers, 'If-None-Match': updated.headers['ETag']})
+    assert denied.status_code == 401
+    assert denied.headers['Content-Encoding'] == 'identity'
 
 
 def test_client_resyncs_before_reporting_no_response():

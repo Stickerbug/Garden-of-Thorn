@@ -1,13 +1,15 @@
 """Story HTTP routes installed by the Flask host."""
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import re
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
-from functools import wraps
+from functools import lru_cache, wraps
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Protocol, TypeVar, cast
 
 from flask import Flask, jsonify, request, session
@@ -526,6 +528,14 @@ class StoryContentHttpPorts:
     story_progress_without_blocking: Callable[..., Any]
 
 
+@lru_cache(maxsize=2)
+def _story_catalog_variant(prefix: bytes, use_gzip: bool) -> tuple[bytes, str]:
+    body = prefix + b'}'
+    if use_gzip:
+        body = gzip.compress(body, compresslevel=6, mtime=0)
+    return body, hashlib.sha256(body).hexdigest()[:32]
+
+
 def install_story_content_route(app: Flask, *, ports: StoryContentHttpPorts) -> None:
     """Register the story content view in its original slot."""
 
@@ -534,6 +544,26 @@ def install_story_content_route(app: Flask, *, ports: StoryContentHttpPorts) -> 
         user_id, _, error = ports.require_account_json()
         if error:
             return error
+        if request.args.get('view') == 'catalog':
+            encodings = request.accept_encodings
+            use_gzip = encodings['gzip'] > 0 and encodings['gzip'] >= encodings['identity']
+
+            def prepare_catalog() -> tuple[bytes, str]:
+                prefix, _ = ports.story_content_cached_prefix()
+                return _story_catalog_variant(prefix, use_gzip)
+
+            body, etag = ports.run_off_event_loop(prepare_catalog)
+            response = (
+                ports.app().response_class(status=304)
+                if request.if_none_match.contains(etag)
+                else ports.app().response_class(body, mimetype='application/json')
+            )
+            response.set_etag(etag)
+            response.headers['Cache-Control'] = 'private, no-cache'
+            response.vary.update(('Accept-Encoding', 'Cookie'))
+            if use_gzip:
+                response.headers['Content-Encoding'] = 'gzip'
+            return response
         content_prefix, etag = ports.run_off_event_loop(ports.story_content_cached_prefix)
         if request.if_none_match.contains(etag):
             response = ports.app().response_class(status=304, mimetype='application/json')
