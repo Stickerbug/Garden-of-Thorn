@@ -136,6 +136,12 @@ def update_room_chat_message_id_locked(room, local_chat_id, message_id):
     return False
 
 
+def _recent_entries(items: list[_ChatItem], limit: int) -> list[_ChatItem]:
+    if limit and limit > 0 and (type(limit) is not int or limit < len(items)):
+        return items[-limit:]
+    return items
+
+
 def _copy_chat_entry(entry: _ChatItem) -> _ChatItem:
     if type(entry) is dict:
         copied = _native_copy_room_chat_entry(entry)
@@ -147,7 +153,8 @@ def _copy_chat_entry(entry: _ChatItem) -> _ChatItem:
 def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_LIMIT):
     if room is None:
         return {'items': [], 'limit': limit, 'total_cached': 0}
-    items = list(getattr(room, 'chat_history', []) or [])
+    chat_history = getattr(room, 'chat_history', None)
+    items = list(chat_history) if chat_history else ()
     try:
         pidx = room.player_index(sid) if sid is not None else -1
     except Exception:
@@ -170,10 +177,8 @@ def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_
         item.pop('visible_player_ids', None)
         item.pop('spectator_visible', None)
         visible.append(item)
-    if limit and limit > 0:
-        visible = visible[-limit:]
     return {
-        'items': visible,
+        'items': _recent_entries(visible, limit),
         'limit': limit,
         'total_cached': len(items),
     }
@@ -214,8 +219,7 @@ class ChatHistoryRuntime:
             items.sort(key=lambda item: float(item.get('ts', 0)) if isinstance(item, dict) else 0)
         else:
             items = list(self._lobby_chat_cache_locked(beta_mode))
-        if limit and limit > 0:
-            items = items[-limit:]
+        items = _recent_entries(items, limit)
         copy_entry = _copy_chat_entry if _native_copy_room_chat_entry is not None else copy.deepcopy
         return [copy_entry(item) for item in items]
 
@@ -407,9 +411,7 @@ class ChatHistoryRuntime:
 
     def admin_game_chat_recent_locked(self, limit=ADMIN_GAME_CHAT_VISIBLE_LIMIT):
         items = list(self._ports.admin_cache())
-        if limit and limit > 0:
-            items = items[-limit:]
-        return [copy.deepcopy(item) for item in items]
+        return [copy.deepcopy(item) for item in _recent_entries(items, limit)]
 
     def append_room_chat_locked(self, room, payload, now=None, recipients=None, spectator_visible=False, pregame=False):
         if room is None:
