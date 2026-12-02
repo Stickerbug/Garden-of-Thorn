@@ -5685,6 +5685,7 @@ let accountReplayControlsCollapsed = false;
 const ACCOUNT_REPLAY_OPENING_FRAMES = 6;
 const ACCOUNT_REPLAY_BUFFER_FRAMES = 32;
 const ACCOUNT_REPLAY_PAGE_FRAMES = 80;
+const ACCOUNT_REPLAY_SEEK_FRAMES = 4;
 const ACCOUNT_REPLAY_REGULAR_OFFSET = ACCOUNT_REPLAY_OPENING_FRAMES + ACCOUNT_REPLAY_BUFFER_FRAMES;
 const accountReplayFrameFetches = new Map();
 let accountReplayFrameController = null;
@@ -22811,7 +22812,7 @@ function bindAccountReplaySeek(progress) {
         const token = accountReplayLoadToken;
         const seek = ++latestSeek;
         // Load only the committed position. Pointer movement still previews loaded frames.
-        const frame = await ensureAccountReplayFrame(index);
+        const frame = await ensureAccountReplayFrame(index, { seek: true });
         if (frame && token === accountReplayLoadToken && seek === latestSeek && index === accountReplayFrameIndex) {
             renderAccountReplayFrame();
         }
@@ -23113,10 +23114,9 @@ function accountReplayPageSize(offset) {
     return offset === ACCOUNT_REPLAY_OPENING_FRAMES ? ACCOUNT_REPLAY_BUFFER_FRAMES : ACCOUNT_REPLAY_PAGE_FRAMES;
 }
 
-function fetchAccountReplayFrames(replayId, offset, token) {
-    const key = `${token}:${offset}`;
+function fetchAccountReplayFrames(replayId, offset, token, limit = accountReplayPageSize(offset)) {
+    const key = `${token}:${offset}:${limit}`;
     if (!accountReplayFrameFetches.has(key)) {
-        const limit = accountReplayPageSize(offset);
         if (!accountReplayFrameController && typeof AbortController === 'function') {
             accountReplayFrameController = new AbortController();
         }
@@ -23134,7 +23134,7 @@ function fetchAccountReplayFrames(replayId, offset, token) {
     return accountReplayFrameFetches.get(key);
 }
 
-async function ensureAccountReplayFrame(index) {
+async function ensureAccountReplayFrame(index, { seek = false } = {}) {
     const replayId = accountReplayData && (accountReplayData.replay_ref || accountReplayData.id);
     const safeIndex = Math.max(0, Number(index) || 0);
     if (!replayId || accountReplayTimeline[safeIndex]) return accountReplayTimeline[safeIndex] || null;
@@ -23144,9 +23144,15 @@ async function ensureAccountReplayFrame(index) {
     } else if (safeIndex >= ACCOUNT_REPLAY_OPENING_FRAMES) {
         offset = ACCOUNT_REPLAY_OPENING_FRAMES;
     }
+    let limit = accountReplayPageSize(offset);
+    if (seek) {
+        // Explicit jumps only need a small window, even while a full page is arriving.
+        offset = safeIndex - ((safeIndex - offset) % ACCOUNT_REPLAY_SEEK_FRAMES);
+        limit = Math.min(limit, ACCOUNT_REPLAY_SEEK_FRAMES);
+    }
     const token = accountReplayLoadToken;
     try {
-        await fetchAccountReplayFrames(replayId, offset, token);
+        await fetchAccountReplayFrames(replayId, offset, token, limit);
     } catch (err) {
         if (token === accountReplayLoadToken) console.warn('[replay] frame fetch failed', err);
         return null;
@@ -23161,8 +23167,10 @@ async function continueAccountReplayLoading(replayId, token) {
         for (let offset = ACCOUNT_REPLAY_OPENING_FRAMES;
             token === accountReplayLoadToken && offset < accountReplayTotalFrames;
             offset += accountReplayPageSize(offset)) {
-            const end = Math.min(offset + accountReplayPageSize(offset), accountReplayTotalFrames) - 1;
-            if (accountReplayTimeline[offset] && accountReplayTimeline[end]) continue;
+            const end = Math.min(offset + accountReplayPageSize(offset), accountReplayTotalFrames);
+            let nextMissing = offset;
+            while (nextMissing < end && accountReplayTimeline[nextMissing]) nextMissing += 1;
+            if (nextMissing === end) continue;
             await fetchAccountReplayFrames(replayId, offset, token);
             if (token !== accountReplayLoadToken) return;
             renderAccountReplayPlaybackBar();
