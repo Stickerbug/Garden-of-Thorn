@@ -12015,7 +12015,7 @@ install_account_progression_api(
         leisure_ticket=lambda: leisure_ticket,
         card_skins=lambda: card_skins,
         battle_pass=lambda: battle_pass,
-        get_user_title_center=lambda user_id: get_user_title_center(user_id),
+        list_reward_title_inventory=lambda user_id: db_module.list_reward_title_inventory(user_id),
         load_mod_unlock_state=lambda user_id: mod_unlocks.load_state(user_id),
         get_story_progress=lambda user_id: get_story_progress(user_id),
         story_characters=lambda: STORY_CHARACTERS,

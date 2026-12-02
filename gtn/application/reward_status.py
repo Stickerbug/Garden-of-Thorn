@@ -27,7 +27,7 @@ class RewardStatusPorts:
     get_ticket_balance: Callable[[Any, _UserId], int]
     get_card_skin_payload: Callable[[Any, _UserId], _JsonPayload]
     get_xp_reward_updates: Callable[[Any, _UserId, int | None], _JsonPayload]
-    get_user_title_center: Callable[[_UserId | None], _JsonPayload | None]
+    list_reward_title_inventory: Callable[[_UserId | None], list[dict[str, str]]]
     load_mod_unlock_state: Callable[[_UserId | None], _JsonPayload | None]
     get_story_progress: Callable[[_UserId | None], _JsonPayload | None]
     story_characters: Callable[[], Mapping[str, Mapping[str, Any]]]
@@ -51,19 +51,12 @@ def build_reward_status_payload(
         ticket_balance = ports.get_ticket_balance(conn, user_id)
         owned_skins = ports.get_card_skin_payload(conn, user_id).get('items') or []
         xp_updates = ports.get_xp_reward_updates(conn, user_id, xp_after_id)
-    title_items = (ports.get_user_title_center(user_id) or {}).get('items') or []
+    titles = ports.list_reward_title_inventory(user_id)
     unlocked_mods = (ports.load_mod_unlock_state(user_id) or {}).get('unlocked_official') or []
     progress_characters = (ports.get_story_progress(user_id) or {}).get('characters') or {}
     story_characters = ports.story_characters()
     inventory = {
-        'titles': [
-            {
-                'id': str(item.get('id') or item.get('title_id') or ''),
-                'name': str(item.get('name') or item.get('name_cn') or item.get('name_en') or ''),
-            }
-            for item in title_items
-            if isinstance(item, dict) and (item.get('id') or item.get('title_id'))
-        ],
+        'titles': titles,
         'skins': [
             {
                 'id': str(item.get('skin_id') or ''),

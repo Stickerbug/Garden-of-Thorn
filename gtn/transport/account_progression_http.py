@@ -45,7 +45,7 @@ class AccountProgressionHttpPorts:
     leisure_ticket: Callable[[], Any]
     card_skins: Callable[[], Any]
     battle_pass: Callable[[], Any]
-    get_user_title_center: Callable[[_AccountId | None], _Payload | None]
+    list_reward_title_inventory: Callable[[_AccountId | None], list[dict[str, str]]]
     load_mod_unlock_state: Callable[[_AccountId | None], _Payload | None]
     get_story_progress: Callable[[_AccountId | None], _Payload | None]
     story_characters: Callable[[], Mapping[str, Mapping[str, Any]]]
@@ -81,7 +81,7 @@ def _reward_status_ports(ports: AccountProgressionHttpPorts) -> RewardStatusPort
         get_xp_reward_updates=lambda conn, user_id, after_id: (
             ports.battle_pass().xp_reward_updates(conn, user_id, after_id)
         ),
-        get_user_title_center=lambda user_id: ports.get_user_title_center(user_id),
+        list_reward_title_inventory=lambda user_id: ports.list_reward_title_inventory(user_id),
         load_mod_unlock_state=lambda user_id: ports.load_mod_unlock_state(user_id),
         get_story_progress=lambda user_id: ports.get_story_progress(user_id),
         story_characters=lambda: ports.story_characters(),

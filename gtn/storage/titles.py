@@ -64,6 +64,10 @@ def _title_style_from_row(
         return solid_title_style(name or '?', color or 'neutral')
 
 
+def _visible_equipped_slots(equipped_slots: Iterable[int], max_equipped: int) -> list[int]:
+    return sorted({int(slot) for slot in equipped_slots if 1 <= int(slot) <= max_equipped})
+
+
 def _title_row_payload(
     row: Row | None,
     equipped_slots: Iterable[int] | None = None,
@@ -77,7 +81,7 @@ def _title_row_payload(
         return None
     keys = set(row.keys()) if hasattr(row, 'keys') else set()
     style = _title_style_from_row(row)
-    slots = sorted({int(slot) for slot in (equipped_slots or []) if 1 <= int(slot) <= max_equipped})
+    slots = _visible_equipped_slots(equipped_slots or (), max_equipped)
     quantity = max(1, int(row['quantity'] or 1)) if 'quantity' in keys else 1
     return {
         'id': str(row['title_id'] or ''),
@@ -103,15 +107,17 @@ def _title_row_payload(
     }
 
 
-def _list_user_titles_conn(
+def _owned_titles_and_equipment_conn(
     conn: Connection,
-    user_id: int | str,
-    include_inactive: bool = False,
+    uid: int,
     *,
-    _title_row_payload: Callable[..., _Payload | None],
-) -> list[_Payload]:
-    uid = int(user_id)
+    include_inactive: bool = False,
+    names_only: bool = False,
+) -> tuple[list[Row], dict[str, list[int]]]:
     where_active = '' if include_inactive else 'AND c.active = 1'
+    columns = 'c.title_id, c.name' if names_only else (
+        'c.*, ut.user_id, ut.quantity, ut.acquired_source, ut.acquired_ref, ut.acquired_at'
+    )
     equipment = {}
     for row in conn.execute(
         'SELECT title_id, equipped_slot FROM user_title_equipment WHERE user_id = ? ORDER BY equipped_slot',
@@ -120,7 +126,7 @@ def _list_user_titles_conn(
         equipment.setdefault(str(row['title_id']), []).append(int(row['equipped_slot']))
     rows = conn.execute(
         f'''
-        SELECT c.*, ut.user_id, ut.quantity, ut.acquired_source, ut.acquired_ref, ut.acquired_at
+        SELECT {columns}
         FROM user_titles ut
         JOIN title_catalog c ON c.title_id = ut.title_id
         WHERE ut.user_id = ? {where_active} AND ut.quantity > 0
@@ -128,12 +134,41 @@ def _list_user_titles_conn(
         ''',
         (uid,),
     ).fetchall()
+    return rows, equipment
+
+
+def _owned_title_sort_key(name: object, slots: Iterable[int]) -> tuple[int, int, str]:
+    return (0 if slots else 1, min(slots, default=999), str(name or '').lower())
+
+
+def _list_user_titles_conn(
+    conn: Connection,
+    user_id: int | str,
+    include_inactive: bool = False,
+    *,
+    _title_row_payload: Callable[..., _Payload | None],
+) -> list[_Payload]:
+    rows, equipment = _owned_titles_and_equipment_conn(conn, int(user_id), include_inactive=include_inactive)
     items = [_title_row_payload(row, equipment.get(str(row['title_id']), [])) for row in rows]
-    return sorted(items, key=lambda item: (
-        0 if item.get('equipped_slots') else 1,
-        min(item.get('equipped_slots') or [999]),
-        str(item.get('name') or '').lower(),
+    return sorted(items, key=lambda item: _owned_title_sort_key(item.get('name'), item.get('equipped_slots') or ()))
+
+
+def list_reward_title_inventory(
+    user_id: int | str | None, *, get_db_connection: _Connect, max_equipped: int,
+) -> list[dict[str, str]]:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return []
+    with get_db_connection() as conn:
+        user = conn.execute('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL', (uid,)).fetchone()
+        if user is None:
+            return []
+        rows, equipment = _owned_titles_and_equipment_conn(conn, uid, names_only=True)
+    rows.sort(key=lambda row: _owned_title_sort_key(
+        row['name'], _visible_equipped_slots(equipment.get(str(row['title_id']), ()), max_equipped),
     ))
+    return [{'id': str(row['title_id']), 'name': str(row['name'] or '')} for row in rows if row['title_id']]
 
 
 def _equipped_titles_by_user_conn(

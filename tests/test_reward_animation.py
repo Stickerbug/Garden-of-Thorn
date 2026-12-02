@@ -380,7 +380,30 @@ class RewardStatusApiTests(unittest.TestCase):
             self.assertIn('Garden Cards Addition.gtnmod', {item['id'] for item in inventory['mods']})
             self.assertIn('common_flower', {item['id'] for item in inventory['characters']})
 
+    def test_status_projects_only_ordered_owned_title_names(self):
+        uid = self.user['id']
+        with db.get_db_connection() as conn:
+            for title_id, title_name, equip in (
+                ('first-title', 'Alpha', False),
+                ('equipped-title', 'Zulu', True),
+                ('inactive-title', 'Hidden', False),
+            ):
+                db._upsert_title_catalog_conn(conn, title_id, title_name, '#D4AF37')
+                db._grant_user_title_conn(conn, uid, title_id, equip=equip)
+            conn.execute("UPDATE title_catalog SET active = 0 WHERE title_id = 'inactive-title'")
+            conn.commit()
 
+        with (
+            mock.patch.object(app, '_current_account_user', return_value=self.user),
+            mock.patch.object(db, '_title_style_from_row') as load_style,
+        ):
+            response = self.client.get('/api/rewards/status')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['inventory']['titles'], [
+            {'id': 'equipped-title', 'name': 'Zulu'},
+            {'id': 'first-title', 'name': 'Alpha'},
+        ])
+        load_style.assert_not_called()
 
     def test_status_baseline_never_replays_old_xp_rewards(self):
         """刚打开页面（没有游标）不能把历史经验记录当新奖励播动画。"""

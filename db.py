@@ -3301,6 +3301,12 @@ def get_user_title_center(user_id):
     )
 
 
+def list_reward_title_inventory(user_id):
+    return _titles_storage.list_reward_title_inventory(
+        user_id, get_db_connection=get_db_connection, max_equipped=TITLE_MAX_EQUIPPED,
+    )
+
+
 def set_user_equipped_titles(user_id, title_ids):
     return _titles_storage.set_user_equipped_titles(
         user_id,
