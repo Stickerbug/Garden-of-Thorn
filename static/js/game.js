@@ -2629,14 +2629,31 @@ let storyCardBordersHidden = localStorage.getItem('gtn_story_hide_card_borders')
  * touhou=東方Project风——斜排大标题、阶梯式菜单、飘动卡牌背景、右下角皮肤调控位。 */
 let homeUiStyle = localStorage.getItem('gtn_home_ui') === 'touhou' ? 'touhou' : 'simple';
 document.documentElement.setAttribute('data-home-ui', homeUiStyle);
-let homeFloatingCardsSpawned = false;
+let homeFloatingCards = null;
+function syncHomeFloatingCards() {
+    const active = document.documentElement.classList.contains('home-touhou-active');
+    const animate = window.GTNMotion
+        ? window.GTNMotion.shouldAnimate('continuous')
+        : !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!active || document.hidden || !animate) {
+        homeFloatingCards?.stop();
+        return;
+    }
+    if (!homeFloatingCards) homeFloatingCards = createHomeFloatingCards();
+    homeFloatingCards?.start();
+}
+if (window.GTNMotion) {
+    window.GTNMotion.onChange(syncHomeFloatingCards);
+} else {
+    document.addEventListener('visibilitychange', syncHomeFloatingCards);
+}
 function updateHomeTouhouActiveClass(viewId = activeViewId) {
     const active = homeUiStyle === 'touhou' && viewId === 'view-login';
     document.documentElement.classList.toggle('home-touhou-active', active);
     const widget = $('home-identity-widget');
     if (widget) widget.classList.toggle('hidden', !active);
+    syncHomeFloatingCards();
     if (active) {
-        spawnHomeFloatingCards();
         fillHomeIdentityWidget();
         setupHomeExtraEntries();
     }
@@ -2803,12 +2820,9 @@ function setupHomeExtraEntries() {
     const feedbackSrc = $('btn-public-feedback-center');
     if (feedbackLink && feedbackSrc) feedbackLink.textContent = feedbackSrc.textContent || '反馈中心';
 }
-function spawnHomeFloatingCards() {
+function createHomeFloatingCards() {
     const container = $('home-floating-cards');
-    if (!container || homeFloatingCardsSpawned) return;
-    homeFloatingCardsSpawned = true;
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || (window.GTNMotion && !window.GTNMotion.shouldAnimate('continuous'))) return;
+    if (!container) return null;
     /* 来源：CARD_DEFS＝当前启用模组合并后的全部卡牌定义（官方＋模组），
      * 预过滤出有卡面图的，并按 URL 去重成卡面池 */
     const seenUrls = new Set();
@@ -2821,7 +2835,7 @@ function spawnHomeFloatingCards() {
             pool.push(url);
         }
     }
-    if (!pool.length) return;
+    if (!pool.length) return null;
     const columnCount = Math.min(22, Math.max(10, Math.round(window.innerWidth / 96)));
     /* 会话种子 + 会话起点（sessionStorage）：同一标签页内刷新时，第 k 张卡
      * 的卡面/位置/速度/出生时刻全部由 (种子, k) 哈希决定——刷新只是按当前
@@ -2865,27 +2879,34 @@ function spawnHomeFloatingCards() {
     };
     /* 不重复窗口：第 k 张的卡面避开前 W 张，同屏与近几屏内基本见不到重复 */
     const noRepeatWindow = Math.min(pool.length - 1, 60);
-    const indexCache = new Map();
-    const indexForSpawn = (k) => {
-        if (indexCache.has(k)) return indexCache.get(k);
-        let salt = 0;
-        let idx = Math.floor(hash01(k, salt) * pool.length) % pool.length;
-        for (let tries = 0; tries < 24 && noRepeatWindow > 0; tries++) {
-            let clash = false;
-            for (let back = 1; back <= noRepeatWindow && k - back >= 0; back++) {
-                if (indexForSpawn(k - back) === idx) { clash = true; break; }
-            }
-            if (!clash) break;
-            salt += 1;
-            idx = Math.floor(hash01(k, salt) * pool.length) % pool.length;
-        }
-        indexCache.set(k, idx);
-        return idx;
-    };
     /* 出生节奏：列多出得密，列少出得疏；同屏数量与旧版固定批相当 */
     const interval = Math.min(5.2, Math.max(2.6, 48 / columnCount));
-    const spawnTime = (k) => sessionStartMs / 1000 + k * interval + hash01(k, 3) * interval * 0.5;
-    const riseDuration = (k) => 34 + hash01(k, 5) * 30;
+    const maxRiseDuration = 64;
+    // 同时保留仍在画面里的卡和下一张卡需要检查的不重复窗口。
+    const indices = new Array(noRepeatWindow + Math.ceil(maxRiseDuration / interval) + 2);
+    const maxMissedSpawns = 512;
+    let nextIndex = 0;
+    const indexForSpawn = (k) => {
+        for (; nextIndex <= k; nextIndex += 1) {
+            const index = nextIndex;
+            let salt = 0;
+            let idx = Math.floor(hash01(index, salt) * pool.length) % pool.length;
+            for (let tries = 0; tries < 24 && noRepeatWindow > 0; tries++) {
+                let clash = false;
+                for (let back = 1; back <= noRepeatWindow && index - back >= 0; back++) {
+                    if (indices[(index - back) % indices.length] === idx) { clash = true; break; }
+                }
+                if (!clash) break;
+                salt += 1;
+                idx = Math.floor(hash01(index, salt) * pool.length) % pool.length;
+            }
+            indices[index % indices.length] = idx;
+        }
+        return indices[k % indices.length];
+    };
+    let sessionStartSec = sessionStartMs / 1000;
+    const spawnTime = (k) => sessionStartSec + k * interval + hash01(k, 3) * interval * 0.5;
+    const riseDuration = (k) => 34 + hash01(k, 5) * (maxRiseDuration - 34);
     const spawnCard = (k, delayedBySec) => {
         const url = pool[indexForSpawn(k)];
         const depth = 0.35 + hash01(k, 11) * 0.65;
@@ -2925,24 +2946,47 @@ function spawnHomeFloatingCards() {
         });
         container.appendChild(rise);
     };
-    /* 重放：把当前仍在空中的卡按各自相位补齐（负 delay 直接入戏） */
-    const bootSec = Date.now() / 1000;
     let nextK = 0;
-    while (spawnTime(nextK) <= bootSec) {
-        const age = bootSec - spawnTime(nextK);
-        if (age < riseDuration(nextK)) spawnCard(nextK, age);
-        nextK += 1;
+    let timer = null;
+    const firstPossibleSpawn = (now) => Math.max(0, Math.floor((now - sessionStartSec - maxRiseDuration) / interval));
+    function resetSchedule(now) {
+        sessionStartSec = now;
+        nextK = 0;
+        nextIndex = 0;
+        container.textContent = '';
+        try {
+            sessionStorage.setItem('gtn_home_hfc_start', String(Math.round(now * 1000)));
+        } catch (_) {}
     }
-    /* 之后按时间表持续出生新卡 */
-    window.setInterval(() => {
-        const now = Date.now() / 1000;
-        let guard = 0;
-        while (spawnTime(nextK) <= now && guard < 8) {
-            spawnCard(nextK, Math.max(0, now - spawnTime(nextK)));
+    function renderScheduledCards(now, limit = Infinity) {
+        const first = firstPossibleSpawn(now);
+        // 挂起很久时重新开始装饰动画，避免一次补算所有错过的卡面。
+        if (first - nextIndex > maxMissedSpawns) resetSchedule(now);
+        else nextK = Math.max(nextK, first);
+        for (let count = 0; count < limit && spawnTime(nextK) <= now; count += 1) {
+            const age = now - spawnTime(nextK);
+            if (age < riseDuration(nextK)) spawnCard(nextK, age);
             nextK += 1;
-            guard += 1;
         }
-    }, 400);
+    }
+
+    return {
+        start() {
+            if (timer !== null) return;
+            const now = Date.now() / 1000;
+            // 恢复时只创建此刻仍在空中的卡，以原会话时间重放相位。
+            nextK = firstPossibleSpawn(now);
+            if (nextK < nextIndex - indices.length) resetSchedule(now);
+            renderScheduledCards(now);
+            timer = window.setInterval(() => renderScheduledCards(Date.now() / 1000, 8), 400);
+        },
+        stop() {
+            if (timer === null) return;
+            window.clearInterval(timer);
+            timer = null;
+            container.textContent = '';
+        },
+    };
 }
 function applyHomeUiStyle(style) {
     homeUiStyle = style === 'touhou' ? 'touhou' : 'simple';
