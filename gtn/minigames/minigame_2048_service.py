@@ -696,18 +696,18 @@ def leaderboard(conn, *, window: str = "14d", limit: int = DEFAULT_LEADERBOARD_L
         where += " AND r.verified_at >= ? AND r.verified_at < ?"
         params.extend([now_iso(start), now_iso(end)])
     # 每个账号只留「分数最高、同分方块最大、再按 id 最小」的那一行：用窗口函数
-    # 在 SQL 里先排好再取 rn = 1，不再把窗口内全部记录搬进 Python 排序去重。
+    # 先按编号选出最好成绩，再读取获选记录的显示字段。
     sql = (
         "WITH b29_best AS ("
-        "SELECT r.id, r.user_id, r.game_id, r.score, r.max_tile, r.op_index,"
-        " r.verified_at, r.source, r.rules_version,"
+        "SELECT r.id,"
         " ROW_NUMBER() OVER (PARTITION BY r.user_id"
         " ORDER BY r.score DESC, r.max_tile DESC, r.id ASC) AS b29_rn"
         " FROM minigame_2048_records r" + where + ")"
-        " SELECT r.id, r.user_id, r.game_id, r.score, r.max_tile, r.op_index,"
-        " r.verified_at, r.source, r.rules_version, u.username AS username"
-        " FROM b29_best r JOIN users u ON u.id = r.user_id"
-        " WHERE r.b29_rn = 1"
+        " SELECT r.user_id, r.game_id, r.score, r.max_tile, r.op_index,"
+        " r.verified_at, r.source, u.username AS username"
+        " FROM b29_best AS best JOIN minigame_2048_records AS r ON r.id = best.id"
+        " JOIN users u ON u.id = r.user_id"
+        " WHERE best.b29_rn = 1"
         " ORDER BY r.score DESC, r.max_tile DESC, r.id ASC"
     )
     rows = conn.execute(sql, tuple(params)).fetchall()
