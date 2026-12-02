@@ -6457,6 +6457,7 @@ const COMBAT_FLOAT_MAX_LAST_DELAY_MS = COMBAT_FLOAT_TOTAL_LIMIT_MS - COMBAT_FLOA
 const COMBAT_HIT_STEP_MS = 170;
 const combatImpactCleanupTimers = new WeakMap();
 const combatPulseCleanupTimers = new WeakMap();
+const classicHealthFeedbackTimers = new WeakMap();
 let targetPickCleanup = null;
 let gameOverRenderTimer = null;
 let scheduledGameOverState = null;
@@ -34291,6 +34292,15 @@ function shouldMaskRenderedBarRegion(region) {
     return (pid === selfId && blindLevel >= 2) || (pid !== selfId && blindLevel >= 3);
 }
 
+function clearClassicHealthFeedbackAfter(element, className) {
+    clearTimeout(classicHealthFeedbackTimers.get(element));
+    const timer = setTimeout(() => {
+        element.classList.remove(className);
+        classicHealthFeedbackTimers.delete(element);
+    }, 520);
+    classicHealthFeedbackTimers.set(element, timer);
+}
+
 function setRenderedBarValue(selector, key, value, max, immediate = false) {
     const region = document.querySelector(selector);
     let wrapper = region && region.querySelector(`[data-bar-key="${key}"]`);
@@ -34350,18 +34360,20 @@ function setRenderedBarValue(selector, key, value, max, immediate = false) {
     wrapper.dataset.renderedValue = String(cur);
     if (!immediate && wrapper.classList.contains('classic-hp-wrap')) {
         const changed = Number.isFinite(prevValue) ? cur - prevValue : 0;
-        const cls = changed < 0 ? 'classic-hp-hit' : changed > 0 ? 'classic-hp-heal' : 'classic-hp-change';
-        wrapper.classList.remove('classic-hp-hit', 'classic-hp-heal', 'classic-hp-change');
-        wrapper.offsetHeight;
+        // Reasserting the same staged value must not cancel the active hit or heal.
+        if (!changed) return;
+        const cls = changed < 0 ? 'classic-hp-hit' : 'classic-hp-heal';
+        const fighter = changed < 0 ? wrapper.closest('.classic-fighter') : null;
+        wrapper.classList.remove('classic-hp-hit', 'classic-hp-heal');
+        if (fighter) fighter.classList.remove('classic-hit-shake');
+        // Commit both resets in one layout read before restarting the animations.
+        void wrapper.offsetHeight;
         wrapper.classList.add(cls);
-        const fighter = wrapper.closest('.classic-fighter');
-        if (fighter && changed < 0) {
-            fighter.classList.remove('classic-hit-shake');
-            fighter.offsetHeight;
+        if (fighter) {
             fighter.classList.add('classic-hit-shake');
-            setTimeout(() => fighter.classList.remove('classic-hit-shake'), 520);
+            clearClassicHealthFeedbackAfter(fighter, 'classic-hit-shake');
         }
-        setTimeout(() => wrapper.classList.remove(cls), 520);
+        clearClassicHealthFeedbackAfter(wrapper, cls);
     }
 }
 
