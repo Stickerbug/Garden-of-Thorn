@@ -11,7 +11,7 @@ import random
 import threading
 import time
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -1539,6 +1539,35 @@ def disband_team_for_sid_locked(sid):
     return True
 
 
+_INVITE_MOD_UNLOCK_MESSAGE = '需要先选择要解锁的官方模组，才能进入天梯 1v1/2v2。'
+
+
+def _ranked_invite_failure(
+    inviter: dict[str, Any], other: dict[str, Any],
+) -> tuple[str, str | None] | None:
+    """Check ranked eligibility before applying the duel's rank-gap rule."""
+    eligible, reason = _PORTS.ranked_match_eligibility()([inviter, other])
+    if not eligible:
+        return '当前玩家或模组配置不符合天梯资格', reason
+    rank_reason = _PORTS._rank_match_block_reason()(inviter, other)
+    if rank_reason:
+        return _PORTS._rank_match_block_message()(rank_reason), rank_reason
+    return None
+
+
+def _emit_invite_mod_unlock_notices(
+    sids: Iterable[str], match_mode: str, *, recheck: bool = False,
+) -> None:
+    for sid in sids:
+        player = _PORTS.players().get(sid, {})
+        if recheck and not _PORTS.mod_unlock_required_for_match_mode()(player, match_mode):
+            continue
+        _PORTS.socketio().emit('mod_unlock_required', {
+            'match_mode': match_mode,
+            **_PORTS.player_mod_unlock_state()(player),
+        }, room=sid)
+
+
 def on_invite(data):
     sid = _PORTS.request().sid
     data = _PORTS.socket_guard()('invite', data, require_player=True)
@@ -1604,13 +1633,9 @@ def on_invite(data):
             if _PORTS.mod_unlock_required_for_match_mode()(player, inviter_match_mode)
         ]
         if blocked_mod_unlock_sids:
-            for blocked_sid in blocked_mod_unlock_sids:
-                _PORTS.socketio().emit('mod_unlock_required', {
-                    'match_mode': inviter_match_mode,
-                    **_PORTS.player_mod_unlock_state()(_PORTS.players().get(blocked_sid, {})),
-                }, room=blocked_sid)
+            _emit_invite_mod_unlock_notices(blocked_mod_unlock_sids, inviter_match_mode)
             _PORTS.emit()('server_error', {
-                'message': '需要先选择要解锁的官方模组，才能进入天梯 1v1/2v2。',
+                'message': _INVITE_MOD_UNLOCK_MESSAGE,
                 'reason': 'mod_unlock_choice_required',
             })
             return
@@ -1624,17 +1649,10 @@ def on_invite(data):
             }
 
         if inviter_match_mode in _PORTS.RANKED_MATCH_MODES():
-            eligible, reason = _PORTS.ranked_match_eligibility()([inviter, target])
-            if not eligible:
-                _PORTS.emit()('server_error', {'message': '当前玩家或模组配置不符合天梯资格', 'reason': reason})
-                return
-            # 设计 2026-10-02 段位差规则同样覆盖 1v1 直接邀请（挑战）路径。
-            _rank_reason = _PORTS._rank_match_block_reason()(inviter, target)
-            if _rank_reason:
-                _PORTS.emit()('server_error', {
-                    'message': _PORTS._rank_match_block_message()(_rank_reason),
-                    'reason': _rank_reason,
-                })
+            failure = _ranked_invite_failure(inviter, target)
+            if failure is not None:
+                message, reason = failure
+                _PORTS.emit()('server_error', {'message': message, 'reason': reason})
                 return
         if not _PORTS.same_match_mod_preference()(inviter_match_mode, [inviter, target]):
             message = '模组组合不一致，无法开始对局'
@@ -1699,30 +1717,17 @@ def on_invite(data):
             _PORTS.mod_unlock_required_for_match_mode()(inviter, inviter_match_mode)
             or _PORTS.mod_unlock_required_for_match_mode()(target, inviter_match_mode)
         ):
-            for blocked_sid in (sid, target_sid):
-                blocked_player = _PORTS.players().get(blocked_sid, {})
-                if _PORTS.mod_unlock_required_for_match_mode()(blocked_player, inviter_match_mode):
-                    _PORTS.socketio().emit('mod_unlock_required', {
-                        'match_mode': inviter_match_mode,
-                        **_PORTS.player_mod_unlock_state()(blocked_player),
-                    }, room=blocked_sid)
+            _emit_invite_mod_unlock_notices((sid, target_sid), inviter_match_mode, recheck=True)
             _PORTS.emit()('server_error', {
-                'message': '需要先选择要解锁的官方模组，才能进入天梯 1v1/2v2。',
+                'message': _INVITE_MOD_UNLOCK_MESSAGE,
                 'reason': 'mod_unlock_choice_required',
             })
             return
         if inviter_match_mode in _PORTS.RANKED_MATCH_MODES():
-            eligible, reason = _PORTS.ranked_match_eligibility()([inviter, target])
-            if not eligible:
-                _PORTS.emit()('server_error', {'message': '当前玩家或模组配置不符合天梯资格', 'reason': reason})
-                return
-            # 设计 2026-10-02 段位差规则同样覆盖 1v1 直接邀请（挑战）路径。
-            _rank_reason = _PORTS._rank_match_block_reason()(inviter, target)
-            if _rank_reason:
-                _PORTS.emit()('server_error', {
-                    'message': _PORTS._rank_match_block_message()(_rank_reason),
-                    'reason': _rank_reason,
-                })
+            failure = _ranked_invite_failure(inviter, target)
+            if failure is not None:
+                message, reason = failure
+                _PORTS.emit()('server_error', {'message': message, 'reason': reason})
                 return
         if not _PORTS.same_match_mod_preference()(inviter_match_mode, [inviter, target]):
             _PORTS.emit()('server_error', {'message': '模组组合不一致，无法开始对局', 'reason': 'mod_mismatch'})
@@ -1875,18 +1880,11 @@ def on_accept_invite(data):
             _PORTS.emit_match_start_failed()([inviter_sid, sid], '邀请已失效：对局类型不一致', reason='match_mode_mismatch')
             return
         if match_type == 'ranked':
-            eligible, reason = _PORTS.ranked_match_eligibility()([inviter, accepter])
-            if not eligible:
-                _PORTS.emit_match_start_failed()([inviter_sid, sid], '当前玩家或模组配置不符合天梯资格', reason=reason)
-                return
             # 邀请与接受之间段位可能变化，成局前再强制一次段位差规则。
-            _rank_reason = _PORTS._rank_match_block_reason()(inviter, accepter)
-            if _rank_reason:
-                _PORTS.emit_match_start_failed()(
-                    [inviter_sid, sid],
-                    _PORTS._rank_match_block_message()(_rank_reason),
-                    reason=_rank_reason,
-                )
+            failure = _ranked_invite_failure(inviter, accepter)
+            if failure is not None:
+                message, reason = failure
+                _PORTS.emit_match_start_failed()([inviter_sid, sid], message, reason=reason)
                 return
         if not _PORTS.same_runtime_scope_players()(inviter, accepter):
             _PORTS.emit_match_start_failed()([inviter_sid, sid], _PORTS.runtime_scope_mismatch_message()(), reason='runtime_scope_mismatch')
@@ -1895,16 +1893,10 @@ def on_accept_invite(data):
             _PORTS.mod_unlock_required_for_match_mode()(inviter, inviter_match_mode)
             or _PORTS.mod_unlock_required_for_match_mode()(accepter, inviter_match_mode)
         ):
-            for blocked_sid in (inviter_sid, sid):
-                blocked_player = _PORTS.players().get(blocked_sid, {})
-                if _PORTS.mod_unlock_required_for_match_mode()(blocked_player, inviter_match_mode):
-                    _PORTS.socketio().emit('mod_unlock_required', {
-                        'match_mode': inviter_match_mode,
-                        **_PORTS.player_mod_unlock_state()(blocked_player),
-                    }, room=blocked_sid)
+            _emit_invite_mod_unlock_notices((inviter_sid, sid), inviter_match_mode, recheck=True)
             _PORTS.emit_match_start_failed()(
                 [inviter_sid, sid],
-                '需要先选择要解锁的官方模组，才能进入天梯 1v1/2v2。',
+                _INVITE_MOD_UNLOCK_MESSAGE,
                 reason='mod_unlock_choice_required',
             )
             return

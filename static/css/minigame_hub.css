@@ -147,12 +147,6 @@
   font-weight: 700;
 }
 
-.mh-badge-soon {
-  background: transparent;
-  border: 1px solid var(--border-color);
-  color: var(--text-muted);
-}
-
 .mh-card-desc {
   margin: 0;
   color: var(--text-secondary);
@@ -183,21 +177,6 @@
 .mh-play:focus-visible {
   background: var(--leisure-accent-hover);
   border-color: var(--leisure-accent-hover);
-}
-
-.mh-play-disabled,
-.mh-play-disabled:hover {
-  background: transparent;
-  border-color: var(--border-color);
-  color: var(--text-muted);
-  cursor: not-allowed;
-}
-
-/* 制作中的卡片：整体压暗一点，一眼能看出还没做 */
-.mh-card-soon {
-  border-style: dashed;
-  box-shadow: none;
-  opacity: .78;
 }
 
 @media (max-width: 520px) {

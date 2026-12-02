@@ -3,8 +3,10 @@
 
 import ast
 import concurrent.futures
+import gzip
 import json
 import pathlib
+import tempfile
 
 from sync_mod_locales import _google_translate
 
@@ -12,7 +14,7 @@ from sync_mod_locales import _google_translate
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CONTENT_DIR = ROOT / "gtn" / "content"
 CATALOG_FILE = CONTENT_DIR / "achievement_catalog.py"
-OUTPUT_FILE = CONTENT_DIR / "achievement_i18n.json"
+OUTPUT_FILE = CONTENT_DIR / "achievement_i18n.json.gz"
 LOCALE_OVERRIDES = {
     "creative_mode_mana_pool": {
         "name": {
@@ -86,7 +88,12 @@ def main():
         "languages": ["zh", "en", "fr", "ja"],
         "achievements": build_locales(),
     }
-    OUTPUT_FILE.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    payload = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    with tempfile.TemporaryDirectory(dir=OUTPUT_FILE.parent) as directory:
+        pending = pathlib.Path(directory) / OUTPUT_FILE.name
+        with pending.open("wb") as file, gzip.GzipFile(filename="", mode="wb", fileobj=file, mtime=0) as archive:
+            archive.write(payload)
+        pending.replace(OUTPUT_FILE)
     print(f"wrote {len(document['achievements'])} achievements to {OUTPUT_FILE}")
 
 

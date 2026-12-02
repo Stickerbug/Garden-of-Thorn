@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from contextlib import closing, redirect_stdout
 from datetime import datetime
+import gzip
 import hashlib
 import importlib
 import inspect
@@ -175,6 +176,7 @@ TRACKED = frozenset({
     'mods/Void Card Addition.gtnmod',
     'mods/Void Cards DLC.gtnmod',
     'static/css/admin.css', 'static/css/experimental-ui.css', 'static/css/feedback_center.css', 'static/css/style.css',
+    'static/css/minigame_2048.css', 'static/css/minigame_hub.css',
     'static/data/moderation_rules.json',
     'static/js/admin.js', 'static/js/card_exporter.js', 'static/js/feedback_center.js', 'static/js/suika_core.js',
     'static_version.txt',
@@ -532,7 +534,7 @@ BATCH49_RECONNECT_SOURCE = 'gtn/application/reconnect_candidates.py'
 BATCH49_REBUILD_SOURCE = 'gtn/storage/match_account_rebuild.py'
 MATCH_RECORDS_SOURCE = 'gtn/storage/match_records.py'
 ACHIEVEMENT_CATALOG_SOURCE = 'gtn/content/achievement_catalog.py'
-ACHIEVEMENT_LOCALES_SOURCE = 'gtn/content/achievement_i18n.json'
+ACHIEVEMENT_LOCALES_SOURCE = 'gtn/content/achievement_i18n.json.gz'
 BATCH42_WRAP_STYLE = 'static/css/story.css'
 BATCH42_WRAP_PREIMAGE = '4c8df93ad16ae3d5d616e1f7021c6fe812f5bca8394cfb918e47eef17e649a85'
 BATCH42_WRAP_FIXED = 'abd5f4e9bb320781ccd73aa198f6b13dbe07e9cf9b4afe433c120c7d9cfa4112'
@@ -835,6 +837,9 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     locale_preimage = (ORACLE / 'mod_i18n.py').read_bytes()
     assert hashlib.sha256(locale_preimage).hexdigest() == BATCH41_LOCALE_SHA256
     assert inventory[BATCH41_LOCALE_SOURCE] == MOD_LOCALE_SHA256, 'unreviewed mod locale source bytes'
+    assert gzip.decompress((tree / ACHIEVEMENT_LOCALES_SOURCE).read_bytes()) == (
+        ORACLE / 'achievement_i18n.json'
+    ).read_bytes(), 'achievement locale archive differs from frozen bytes'
     statuses = (ORACLE / 'official_statuses.py').read_bytes()
     assert hashlib.sha256(statuses).hexdigest() == BATCH43_STATUS_SHA256
     assert (tree / BATCH43_STATUS_SOURCE).read_bytes() == statuses, 'relocated official status table bytes differ'
@@ -1120,12 +1125,13 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         elif name == 'account_integrity.py':
             actual = migrated.read_bytes()
             start = b'def recover_reputation_daily('
-            end = b'def preview_recover_reputation('
-            assert actual.count(start) == source.count(start) == 1
-            begin, frozen = actual.index(start), source.index(start)
+            helper = b'class _ReputationRecovery:'
+            end = b'def _match('
+            assert actual.count(helper) == actual.count(start) == source.count(start) == 1
+            begin, frozen = actual.index(helper), source.index(start)
             stop = actual.index(end, begin)
             assert hashlib.sha256(actual[begin:stop]).hexdigest() == (
-                '57bff512944c6dae8b983ee3d5c6dd1271d22d0c714887557ad92485d672051d'
+                '8b95cc2da8355cefcbe09970acec1c3c49687e29e5e6e4be4c2b1e2e4bb54ebe'
             ), 'unreviewed daily reputation recovery'
             assert actual[:begin] + source[frozen:source.index(end, frozen)] + actual[stop:] == source
         elif name in {'story_coop_live.py', 'story_coop_combat.py', 'story_coop.py'}:
@@ -3492,7 +3498,9 @@ def worker(tree: Path, enabled: bool) -> None:
         assert db.ACHIEVEMENT_DEF_MAP is catalog.ACHIEVEMENT_DEF_MAP
         assert db.ACHIEVEMENT_DEF_MAP['first_win']['name_i18n']['fr']
         receipt['gtn.content.achievement_catalog'] = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
-        receipt[ACHIEVEMENT_LOCALES_SOURCE] = hashlib.sha256((tree / ACHIEVEMENT_LOCALES_SOURCE).read_bytes()).hexdigest()
+        receipt[ACHIEVEMENT_LOCALES_SOURCE] = hashlib.sha256(
+            gzip.decompress((tree / ACHIEVEMENT_LOCALES_SOURCE).read_bytes())
+        ).hexdigest()
         coop_content = sys.modules[COOP_LEAVES['story_coop_content.py']]
         coop_live = sys.modules[COOP_LEAVES['story_coop_live.py']]
         assert coop_content.COOP_STORY_CONTENT is coop_live.COOP_STORY_CONTENT

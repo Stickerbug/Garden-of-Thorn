@@ -1,7 +1,9 @@
 """Achievement definitions and their bundled translations."""
 
+import gzip
 import json
 import os
+import zlib
 
 
 ACHIEVEMENT_DEFS = [
@@ -92,9 +94,13 @@ ACHIEVEMENT_DEFS = [
 def _load_achievement_i18n() -> None:
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'achievement_i18n.json')
     try:
-        with open(path, 'r', encoding='utf-8') as handle:
+        try:
+            source = gzip.open(path + '.gz', 'rt', encoding='utf-8')
+        except FileNotFoundError:
+            source = open(path, 'r', encoding='utf-8')
+        with source as handle:
             payload = json.load(handle)
-    except (OSError, ValueError, TypeError):
+    except (OSError, EOFError, ValueError, TypeError, zlib.error):
         return
     entries = payload.get('achievements') if isinstance(payload, dict) else {}
     if not isinstance(entries, dict):

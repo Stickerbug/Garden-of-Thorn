@@ -280,12 +280,53 @@ def apply_match_penalty(user_id, kind, business_id, *, ranked=False, match_id=No
                              now=now, match_id=match_id, metadata={'ranked': bool(ranked)})
 
 
+class _ReputationRecovery:
+    # Keep partial cursors alive across days and entities, including the final
+    # preview read, so short-circuiting preserves the existing WAL snapshots.
+    def __init__(self, conn):
+        self.conn = conn
+
+    def eligible_days(self, last, today, member_ids, current_reputation):
+        placeholders = ','.join('?' for _ in member_ids)
+        for offset in range(1, max(0, (today - last).days) + 1):
+            recovery_day = last + timedelta(days=offset)
+            activity_day = recovery_day - timedelta(days=1)
+            activity_date = activity_day.isoformat()
+            self._deductions = self.conn.execute(
+                f'''SELECT delta,metadata_json FROM reputation_ledger WHERE reputation_date=? AND
+                    (user_id IN ({placeholders}) OR link_group_id IN
+                     (SELECT group_id FROM account_link_members WHERE user_id IN ({placeholders})))''',
+                (activity_date, *member_ids, *member_ids),
+            )
+            deduction = any(
+                int(entry['delta']) < 0
+                or int(json.loads(entry['metadata_json']).get('requested_delta', 0)) < 0
+                for entry in self._deductions
+            )
+            reputation = current_reputation()
+            if deduction or reputation >= 100:
+                continue
+            if reputation >= 40:
+                start = datetime.combine(activity_day, datetime.min.time(), BJ)
+                self._matches = self.conn.execute(
+                    'SELECT participant_ids_json FROM gr_match_results WHERE played_at>=? AND played_at<?',
+                    (_iso(start), _iso(start + timedelta(days=1))),
+                )
+                if not any(
+                    set(json.loads(item['participant_ids_json'])) & set(member_ids)
+                    for item in self._matches
+                ):
+                    continue
+            yield recovery_day, activity_date
+
+
 def recover_reputation_daily(*, now=None, user_id=None):
     """Catch up completed Beijing days; one recovery per entity/day, never per login."""
     now = _time(now)
     today = now.astimezone(BJ).date()
     results = []
     with _transaction() as conn:
+        recovery = _ReputationRecovery(conn)
         ids = [_id(user_id)] if user_id is not None else [r['id'] for r in conn.execute('SELECT id FROM users WHERE deleted_at IS NULL')]
         seen = set()
         for uid in ids:
@@ -301,32 +342,16 @@ def recover_reputation_daily(*, now=None, user_id=None):
             last = datetime.fromisoformat(last_text or today.isoformat()).date()
             member_ids = _members(conn, gid) if gid else [uid]
             current = int((group if group is not None else row)['reputation'])
-            placeholders = ','.join('?' for _ in member_ids)
-            for offset in range(1, max(0, (today-last).days) + 1):
-                recovery_day = last + timedelta(days=offset)
-                activity_day = recovery_day - timedelta(days=1)
-                entries = conn.execute(
-                    f'''SELECT delta,metadata_json FROM reputation_ledger WHERE reputation_date=? AND
-                        (user_id IN ({placeholders}) OR link_group_id IN
-                         (SELECT group_id FROM account_link_members WHERE user_id IN ({placeholders})))''',
-                    (activity_day.isoformat(), *member_ids, *member_ids),
-                )
-                deduction = any(int(entry['delta']) < 0 or
-                                int(json.loads(entry['metadata_json']).get('requested_delta',0)) < 0 for entry in entries)
-                eligible = current < 40
-                if not deduction and not eligible and current < 100:
-                    start = datetime.combine(activity_day, datetime.min.time(), BJ)
-                    matches = conn.execute('SELECT participant_ids_json FROM gr_match_results WHERE played_at>=? AND played_at<?',
-                                           (_iso(start), _iso(start+timedelta(days=1))))
-                    eligible = any(set(json.loads(m['participant_ids_json'])) & set(member_ids) for m in matches)
-                if not deduction and eligible and current < 100:
-                    change = _change_conn(conn, uid, 5, 'daily_recovery',
-                        f'reputation:daily:{entity[0]}:{entity[1]}:{recovery_day.isoformat()}',
-                        datetime.combine(recovery_day, datetime.min.time(), BJ),
-                        metadata={'activity_date': activity_day.isoformat()})
-                    results.append(change)
-                    if not change['duplicate']:
-                        current = int(change['value_after'])
+            for recovery_day, activity_date in recovery.eligible_days(
+                last, today, member_ids, lambda: current,
+            ):
+                change = _change_conn(conn, uid, 5, 'daily_recovery',
+                    f'reputation:daily:{entity[0]}:{entity[1]}:{recovery_day.isoformat()}',
+                    datetime.combine(recovery_day, datetime.min.time(), BJ),
+                    metadata={'activity_date': activity_date})
+                results.append(change)
+                if not change['duplicate']:
+                    current = int(change['value_after'])
             if gid:
                 conn.execute('UPDATE account_link_groups SET last_recovery_date=? WHERE id=?', (today.isoformat(), gid))
                 conn.execute("UPDATE users SET reputation_last_recovery_date=? WHERE id IN (SELECT user_id FROM account_link_members WHERE group_id=? AND status='active')", (today.isoformat(), gid))
@@ -341,6 +366,7 @@ def preview_recover_reputation(*, now=None, user_id=None):
     today = now.astimezone(BJ).date()
     entities = []
     with closing(db.get_db_connection()) as conn:
+        recovery = _ReputationRecovery(conn)
         ids = (
             [_id(user_id)]
             if user_id is not None
@@ -377,40 +403,16 @@ def preview_recover_reputation(*, now=None, user_id=None):
             ]
             simulated = int(profile_conn(conn, uid)['value'])
             days = []
-            for offset in range(1, max(0, (today - last).days) + 1):
-                recovery_day = last + timedelta(days=offset)
-                activity_day = recovery_day - timedelta(days=1)
-                placeholders = ','.join('?' for _ in member_ids)
-                entries = conn.execute(
-                    f'''SELECT delta,metadata_json FROM reputation_ledger WHERE reputation_date=? AND
-                        (user_id IN ({placeholders}) OR link_group_id IN
-                         (SELECT group_id FROM account_link_members WHERE user_id IN ({placeholders})))''',
-                    (activity_day.isoformat(), *member_ids, *member_ids),
-                )
-                deduction = any(
-                    int(entry['delta']) < 0
-                    or int(json.loads(entry['metadata_json']).get('requested_delta', 0)) < 0
-                    for entry in entries
-                )
-                eligible = simulated < 40
-                if not deduction and not eligible and simulated < 100:
-                    start = datetime.combine(activity_day, datetime.min.time(), BJ)
-                    matches = conn.execute(
-                        'SELECT participant_ids_json FROM gr_match_results WHERE played_at>=? AND played_at<?',
-                        (_iso(start), _iso(start + timedelta(days=1))),
-                    )
-                    eligible = any(
-                        set(json.loads(item['participant_ids_json'])) & set(member_ids)
-                        for item in matches
-                    )
-                if not deduction and eligible and simulated < 100:
-                    delta = min(5, 100 - simulated)
-                    simulated += delta
-                    days.append({
-                        'recovery_day': recovery_day.isoformat(),
-                        'delta': delta,
-                        'value_after': simulated,
-                    })
+            for recovery_day, _ in recovery.eligible_days(
+                last, today, member_ids, lambda: simulated,
+            ):
+                delta = min(5, 100 - simulated)
+                simulated += delta
+                days.append({
+                    'recovery_day': recovery_day.isoformat(),
+                    'delta': delta,
+                    'value_after': simulated,
+                })
             entities.append({
                 'entity': entity[0],
                 'entity_id': entity[1],

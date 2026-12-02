@@ -1,5 +1,7 @@
 """冰火两重天：10 层灼烧 + 30 层霜冻（同一名敌方玩家）。"""
 
+import gzip
+import json
 from types import SimpleNamespace
 
 import db
@@ -7,6 +9,7 @@ from game_engine import GameEngine, qualifies_backwater_achievement
 from gtn.application.achievement_flags import (
     achievement_duel_double_resources, build_live_achievement_flags, build_match_achievement_flags,
 )
+from gtn.content import achievement_catalog
 
 
 def make_engine():
@@ -30,6 +33,22 @@ def test_achievement_definition_and_locales():
     for lang in ('zh', 'en', 'fr', 'ja'):
         assert definition['name_i18n'][lang]
         assert definition['description_i18n'][lang]
+
+
+def test_achievement_locale_archive_takes_precedence_over_legacy_json(tmp_path, monkeypatch):
+    monkeypatch.setattr(achievement_catalog, '__file__', str(tmp_path / 'achievement_catalog.py'))
+    entry = {'id': 'example'}
+    monkeypatch.setattr(achievement_catalog, 'ACHIEVEMENT_DEFS', [entry])
+    raw = tmp_path / 'achievement_i18n.json'
+    payload = {'achievements': {'example': {'name': {'zh': '旧版'}}}}
+    raw.write_text(json.dumps(payload), encoding='utf-8')
+    achievement_catalog._load_achievement_i18n()
+    assert entry['name_i18n']['zh'] == '旧版'
+
+    payload['achievements']['example']['name']['zh'] = '当前版'
+    raw.with_suffix('.json.gz').write_bytes(gzip.compress(json.dumps(payload).encode('utf-8')))
+    achievement_catalog._load_achievement_i18n()
+    assert entry['name_i18n']['zh'] == '当前版'
 
 
 def test_metric_reaches_threshold_at_10_fire_and_30_frost():

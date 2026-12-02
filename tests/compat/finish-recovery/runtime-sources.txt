@@ -60,7 +60,7 @@ gtn/application/story/story_local.py
 gtn/application/story/story_score.py
 gtn/application/team_profiles.py
 gtn/content/achievement_catalog.py
-gtn/content/achievement_i18n.json
+gtn/content/achievement_i18n.json.gz
 gtn/content/card_i18n.py
 gtn/content/changelog.py
 gtn/content/common_zh_chars.py
