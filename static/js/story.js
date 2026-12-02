@@ -8890,8 +8890,7 @@
         );
     }
 
-    function cardSelectionSpec(card, combatState = activeRun?.state?.combat || {}) {
-        const values = cardValues(card);
+    function cardSelectionSpec(card, combatState = activeRun?.state?.combat || {}, values = cardValues(card)) {
         const effects = values?.effects || [];
         const combat = combatState || {};
         for (const [effectIndex, effect] of effects.entries()) {
@@ -9825,8 +9824,7 @@
         $('story-enchantment-books-dialog')?.showModal();
     }
 
-    function createStoryCard(card, options = {}) {
-        const values = cardValues(card);
+    function createStoryCard(card, options = {}, values = cardValues(card)) {
         const element = document.createElement(options.interactive === false ? 'article' : 'button');
         const cardType = values?.type || 'unknown';
         const blinded = options.blinded === true;
@@ -14242,8 +14240,8 @@
         });
     }
 
-    function canSatisfyCardSelection(card, combat) {
-        const spec = cardSelectionSpec(card, combat);
+    function canSatisfyCardSelection(card, combat, values) {
+        const spec = cardSelectionSpec(card, combat, values);
         return !spec || spec.source.length >= spec.minimum;
     }
 
@@ -14574,28 +14572,31 @@
         hand?.replaceChildren();
         hand?.classList.toggle('has-selected-card', Boolean(selected));
         const cards = combat.hand || [];
-        const frenzyForcesAttack = (state.player?.relics || []).includes('frenzy_relic')
+        const authoritativePlayableIds = Array.isArray(combat.playable_card_ids)
+            ? new Set(combat.playable_card_ids.map(String))
+            : null;
+        const frenzyForcesAttack = !authoritativePlayableIds
+            && (state.player?.relics || []).includes('frenzy_relic')
             && cards.some((handCard) => cardValues(handCard)?.type === 'thorn');
+        const predictionTargetId = cards.length ? storyPredictionTargetId(state) : '';
         cards.forEach((card, index) => {
-            const values = cardValues(card);
-            const tags = new Set(values?.tags || []);
-            const costE = values?.cost_e === 'X' ? 0 : Number(values?.cost_e || 0);
-            const authoritativePlayableIds = Array.isArray(combat.playable_card_ids)
-                ? new Set(combat.playable_card_ids.map(String))
-                : null;
-            const fallbackPlayable = values
-                && !tags.has('unplayable')
-                && Number(combat.elixir) >= costE
-                && Number(combat.magic) >= Number(values.cost_m || 0)
-                && combat.turn === 'player'
-                && !combat.opening_redraw_pending
-                && !combat.pending_card_choice
-                && (!frenzyForcesAttack || values.type === 'thorn')
-                && (combat.card_play_limit == null || Number(combat.cards_played_this_turn || 0) < Number(combat.card_play_limit))
-                && canSatisfyCardSelection(card, combat);
-            const playable = authoritativePlayableIds
-                ? authoritativePlayableIds.has(String(card.instance_id || ''))
-                : fallbackPlayable;
+            let values;
+            let playable;
+            if (authoritativePlayableIds) {
+                playable = authoritativePlayableIds.has(String(card.instance_id || ''));
+            } else {
+                values = cardValues(card);
+                playable = values
+                    && !values.tags.includes('unplayable')
+                    && Number(combat.elixir) >= (values.cost_e === 'X' ? 0 : Number(values.cost_e || 0))
+                    && Number(combat.magic) >= Number(values.cost_m || 0)
+                    && combat.turn === 'player'
+                    && !combat.opening_redraw_pending
+                    && !combat.pending_card_choice
+                    && (!frenzyForcesAttack || values.type === 'thorn')
+                    && (combat.card_play_limit == null || Number(combat.cards_played_this_turn || 0) < Number(combat.card_play_limit))
+                    && canSatisfyCardSelection(card, combat, values);
+            }
             const wrapper = document.createElement('div');
             wrapper.className = 'story-hand-card';
             wrapper.dataset.instanceId = String(card.instance_id || '');
@@ -14612,9 +14613,9 @@
                 disabled: !playable,
                 blinded: blindActive,
                 enablePrediction: true,
-                predictionTargetId: storyPredictionTargetId(state),
+                predictionTargetId,
                 onClick: (event) => selectCombatCard(state, card, event),
-            }));
+            }, values));
             if (storyShowHandOrder) {
                 const orderBadge = document.createElement('span');
                 orderBadge.className = 'story-hand-order-badge';

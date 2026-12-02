@@ -849,7 +849,7 @@ def test_story_card_choice_rules_cover_sewage_and_share_candidate_validation():
         1,
     )[0]
     playable_branch = STORY_JS.split(
-        'function canSatisfyCardSelection(card, combat) {',
+        'function canSatisfyCardSelection(card, combat, values) {',
         1,
     )[1].split(
         'function storyIntentStatusLabel(status)',
@@ -858,7 +858,7 @@ def test_story_card_choice_rules_cover_sewage_and_share_candidate_validation():
 
     assert "['choose_exile', 'copy_hand_card', 'make_card_free', 'active_discard'].includes(type)" in selection_branch
     assert "!(cardValues(item)?.tags || []).includes('sublime')" in selection_branch
-    assert 'const spec = cardSelectionSpec(card, combat);' in playable_branch
+    assert 'const spec = cardSelectionSpec(card, combat, values);' in playable_branch
     assert 'spec.source.length >= spec.minimum' in playable_branch
 
 
