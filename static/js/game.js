@@ -17797,6 +17797,30 @@ function connectSocket(serverUrl, options = {}) {
         handleEventSubChoice(data);
         syncOpponentDisconnectModalFromState(data);
     });
+    function syncClosedResponsePanel(data) {
+        if (data.pending_response === null && responsePending) {
+            responsePending = false;
+            responseData = null;
+            removeFloatingCardPreview();
+            const rp = $('response-panel');
+            if (rp) { rp.innerHTML = ''; rp.classList.add('hidden'); }
+            if (responseTimerId) { clearInterval(responseTimerId); responseTimerId = null; }
+        }
+    }
+    function renderOngoingBattle(previousGameState, data) {
+        clearScheduledGameOver();
+        if (!areSequentialGameStates(previousGameState, data)) {
+            pendingLocalResourceCosts = [];
+            pendingOptimisticResourceCosts = [];
+        }
+        queueVisibleHandExileAnimations(previousGameState, data);
+        resetPlayPredictionCache();
+        renderGame(data);
+        showStateDeltas(previousGameState, data);
+        maybeShowGardenInitialDeckReveal(data);
+        if (data.pending_v2_ui) showV2UiRequest(data.pending_v2_ui);
+        optimisticResourceOverride = null;
+    }
     bindSocketEvent('state_update', (data) => {
         debugLog('[client] state_update: phase=', data.phase, 'current_player=', data.current_player, 'your_id=', data.your_id, 'pending_response=', data.pending_response != null, 'spectating=', data.spectating);
         // 超时补发的状态查询回来了：对局没丢，撤掉「服务器没有响应」的兜底提示。
@@ -17880,14 +17904,7 @@ function connectSocket(serverUrl, options = {}) {
         } else if (!responsePending) {
             pendingPlayCard = null;
         }
-        if (data.pending_response === null && responsePending) {
-            responsePending = false;
-            responseData = null;
-            removeFloatingCardPreview();
-            const rp = $('response-panel');
-            if (rp) { rp.innerHTML = ''; rp.classList.add('hidden'); }
-            if (responseTimerId) { clearInterval(responseTimerId); responseTimerId = null; }
-        }
+        syncClosedResponsePanel(data);
         schedulePendingResponseRecoveryFromState(data);
         syncMulliganPanel(data);
         if (data.pending_choice == null && choicePending) {
@@ -17907,18 +17924,7 @@ function connectSocket(serverUrl, options = {}) {
             renderGameOverAfterFinalAnimation(previousGameState, data, { fullScreen: true, tutorial: false });
             optimisticResourceOverride = null;
         } else {
-            clearScheduledGameOver();
-            if (!areSequentialGameStates(previousGameState, data)) {
-                pendingLocalResourceCosts = [];
-                pendingOptimisticResourceCosts = [];
-            }
-            queueVisibleHandExileAnimations(previousGameState, data);
-            resetPlayPredictionCache();
-            renderGame(data);
-            showStateDeltas(previousGameState, data);
-            maybeShowGardenInitialDeckReveal(data);
-            if (data.pending_v2_ui) showV2UiRequest(data.pending_v2_ui);
-            optimisticResourceOverride = null;
+            renderOngoingBattle(previousGameState, data);
         }
         syncOpponentDisconnectModalFromState(data);
     });
@@ -17957,14 +17963,7 @@ function connectSocket(serverUrl, options = {}) {
         if (data.pending_response == null && !responsePending) {
             pendingPlayCard = null;
         }
-        if (data.pending_response === null && responsePending) {
-            responsePending = false;
-            responseData = null;
-            removeFloatingCardPreview();
-            const rp = $('response-panel');
-            if (rp) { rp.innerHTML = ''; rp.classList.add('hidden'); }
-            if (responseTimerId) { clearInterval(responseTimerId); responseTimerId = null; }
-        }
+        syncClosedResponsePanel(data);
         if (data.pending_choice == null && choicePending) {
             invalidateChoiceRequest();
         }
@@ -17983,18 +17982,7 @@ function connectSocket(serverUrl, options = {}) {
             }
             optimisticResourceOverride = null;
         } else {
-            clearScheduledGameOver();
-            if (!areSequentialGameStates(previousGameState, data)) {
-                pendingLocalResourceCosts = [];
-                pendingOptimisticResourceCosts = [];
-            }
-            queueVisibleHandExileAnimations(previousGameState, data);
-            resetPlayPredictionCache();
-            renderGame(data);
-            showStateDeltas(previousGameState, data);
-            maybeShowGardenInitialDeckReveal(data);
-            if (data.pending_v2_ui) showV2UiRequest(data.pending_v2_ui);
-            optimisticResourceOverride = null;
+            renderOngoingBattle(previousGameState, data);
         }
         if (isOrdinarySoloBattle()) schedulePendingResponseRecoveryFromState(data);
         if (tutorialMode) {
@@ -30212,19 +30200,7 @@ function renderEventSelect(data) {
         ] : null),
     });
     if (container.dataset.eventSelectSignature === eventSignature && container.querySelector('.event-options')) {
-        const rerolls = Number(data.rerolls || 0);
-        if (rerollBtn) {
-            const canReroll = rerolls > 0;
-            rerollBtn.textContent = `${UI.event_reroll || '刷新'} (${rerolls})`;
-            rerollBtn.disabled = !canReroll;
-            rerollBtn.style.opacity = canReroll ? '1' : '0.4';
-            rerollBtn.style.cursor = canReroll ? 'pointer' : 'not-allowed';
-            rerollBtn.style.pointerEvents = canReroll ? 'auto' : 'none';
-            rerollBtn.style.display = '';
-            rerollBtn.onclick = () => {
-                socket.emit('reroll_opening_event');
-            };
-        }
+        updateOpeningEventReroll(rerollBtn, Number(data.rerolls || 0));
         return;
     }
     container.dataset.eventSelectSignature = eventSignature;
@@ -30261,8 +30237,10 @@ function renderEventSelect(data) {
         eventsRow.appendChild(card);
     });
     container.appendChild(eventsRow);
-    // Use the HTML button for reroll (shared refresh count with draft)
-    const rerolls = Number(data.rerolls || 0);
+    updateOpeningEventReroll(rerollBtn, Number(data.rerolls || 0));
+}
+
+function updateOpeningEventReroll(rerollBtn, rerolls) {
     if (rerollBtn) {
         const canReroll = rerolls > 0;
         rerollBtn.textContent = `${UI.event_reroll || '刷新'} (${rerolls})`;
@@ -34778,29 +34756,7 @@ function renderGameOverAfterFinalAnimation(previous, next, options = {}) {
             markClassicDeathFallen(next);
             updateStatus(UI.game_over);
             const scheduledMatchKey = nextMatchKey || previousMatchKey;
-            scheduledGameOverState = next;
-            gameOverRenderTimer = setTimeout(() => {
-                gameOverRenderTimer = null;
-                const currentMatchKey = phaseContextMatchKey(gameState) || activeNetworkMatchKey;
-                if (
-                    scheduledMatchKey
-                    && (
-                        retiredNetworkMatchKeys.has(scheduledMatchKey)
-                        || (currentMatchKey && currentMatchKey !== scheduledMatchKey)
-                    )
-                ) {
-                    scheduledGameOverState = null;
-                    return;
-                }
-                const finalState = preserveGameOverLogState(
-                    gameState && gameState.phase === 'game_over' ? gameState : scheduledGameOverState,
-                    scheduledGameOverState
-                );
-                scheduledGameOverState = null;
-                if (!finalState || finalState.phase !== 'game_over') return;
-                if (options.fullScreen === false) renderGame(finalState);
-                else renderGameOver(finalState);
-            }, 1100);
+            scheduleGameOverRender(next, scheduledMatchKey, 1100, options);
             return;
         }
         if (options.fullScreen === false) renderGame(next);
@@ -34819,7 +34775,11 @@ function renderGameOverAfterFinalAnimation(previous, next, options = {}) {
     updateStatus(UI.game_over);
     const delay = estimateGameOverAnimationDelay(previous, stableNext);
     const scheduledMatchKey = phaseContextMatchKey(stableNext);
-    scheduledGameOverState = stableNext;
+    scheduleGameOverRender(stableNext, scheduledMatchKey, delay, options);
+}
+
+function scheduleGameOverRender(next, scheduledMatchKey, delay, options) {
+    scheduledGameOverState = next;
     gameOverRenderTimer = setTimeout(() => {
         gameOverRenderTimer = null;
         const currentMatchKey = phaseContextMatchKey(gameState) || activeNetworkMatchKey;
@@ -35335,18 +35295,22 @@ function renderEquipment(containerId, playerData, isMyEquipment) {
     });
 }
 
-function getBattleUseTemplateParts(actorName) {
-    const table = currentLang === 'zh' ? null : (LOG_TEXT[currentLang] || LOG_TEXT.en);
-    const template = table && table.use_simple ? table.use_simple : '{p}使用了{card}';
+function getBattleCardTemplateParts(actorName, counter) {
+    const useChinese = currentLang === 'zh';
+    const table = useChinese ? null : (LOG_TEXT[currentLang] || LOG_TEXT.en);
+    const fallback = counter ? '使用' : '使用了';
+    const template = counter
+        ? (useChinese ? '{p}使用{card}进行反制！' : (table?.counter || '{p} counters with {card}'))
+        : (table?.use_simple || '{p}使用了{card}');
     const rendered = template.replace('{p}', actorName || '').replace('{card}', '\u0000');
     const parts = rendered.split('\u0000');
     return {
-        before: parts[0] == null ? `${actorName || ''}使用了` : parts[0],
+        before: parts[0] == null ? `${actorName || ''}${fallback}` : parts[0],
         after: parts.length > 1 ? parts.slice(1).join('') : '',
     };
 }
 
-function renderBattleUseLogChipLine(el, entry) {
+function renderBattleUseOrCounterLogChipLine(el, entry) {
     const cards = Array.isArray(entry && entry.cards) && entry.cards.length
         ? entry.cards
         : [{
@@ -35364,7 +35328,7 @@ function renderBattleUseLogChipLine(el, entry) {
         bindInlineCardChips(el, { interactive: true });
         return;
     }
-    const parts = getBattleUseTemplateParts(localizePlayerNameInText(entry.actor || ''));
+    const parts = getBattleCardTemplateParts(localizePlayerNameInText(entry.actor || ''), entry.kind === 'counter');
     appendColorizedLogText(el, parts.before);
     usableCards.forEach((card, index) => {
         if (index > 0) appendColorizedLogText(el, '、');
@@ -35391,55 +35355,6 @@ function getForcedTargetForCard(cardDef, cardDict = null) {
     if (cardHasSelfOnlyFlag(cardDict || {}, cardDef)) return null;
     if (cardDef.card_type !== 'thorn' && !cardNeedsPlayerTarget(cardDef, cardDict)) return null;
     return forcedId;
-}
-
-function getBattleCounterTemplateParts(actorName) {
-    const table = LOG_TEXT[currentLang] || LOG_TEXT.en;
-    const template = currentLang === 'zh'
-        ? '{p}使用{card}进行反制！'
-        : (table && table.counter ? table.counter : '{p} counters with {card}');
-    const rendered = template.replace('{p}', actorName || '').replace('{card}', '\u0000');
-    const parts = rendered.split('\u0000');
-    return {
-        before: parts[0] == null ? `${actorName || ''}使用` : parts[0],
-        after: parts.length > 1 ? parts.slice(1).join('') : '',
-    };
-}
-
-function renderBattleCounterLogChipLine(el, entry) {
-    const cards = Array.isArray(entry && entry.cards) && entry.cards.length
-        ? entry.cards
-        : [{
-            card: entry && entry.card,
-            cardDict: (entry && entry.cardDict && typeof entry.cardDict === 'object') ? entry.cardDict : null,
-            count: entry && entry.count,
-        }];
-    const usableCards = cards.map(card => {
-        const rawCardDict = (card && card.cardDict && typeof card.cardDict === 'object') ? card.cardDict : null;
-        const resolved = resolveBattleLogCardReference(card && card.card, rawCardDict);
-        return { ...card, cardDict: resolved.cardDict, defId: resolved.defId };
-    }).filter(card => card.defId);
-    if (!usableCards.length) {
-        el.innerHTML = colorizeBattleLogText(stripBattleLogCardMarkers(entry && entry.text ? entry.text : ''));
-        bindInlineCardChips(el, { interactive: true });
-        return;
-    }
-    const parts = getBattleCounterTemplateParts(localizePlayerNameInText(entry.actor || ''));
-    appendColorizedLogText(el, parts.before);
-    usableCards.forEach((card, index) => {
-        if (index > 0) appendColorizedLogText(el, '、');
-        const chip = createCardChoiceChip({ ...(card.cardDict || {}), def_id: card.defId }, { hideInstanceOnlyFlags: false });
-        chip.classList.add('battle-log-card-chip');
-        el.appendChild(chip);
-        const count = Math.max(1, Number(card.count || 1));
-        if (count > 1) {
-            const countSpan = document.createElement('span');
-            countSpan.className = 'battle-log-card-count';
-            countSpan.textContent = `×${count}`;
-            el.appendChild(countSpan);
-        }
-    });
-    if (parts.after) appendColorizedLogText(el, parts.after);
 }
 
 function renderBattlePostUseLogChipLine(el, entry) {
@@ -35889,12 +35804,8 @@ function createBattleLogElement(entry) {
     else if (styleLine.includes('+e') || styleLine.includes('energy') || styleLine.includes('energia') || styleLine.includes('\u80fd\u91cf')) el.classList.add('log-elixir');
     else if (styleLine.includes('+m') || styleLine.includes('magic') || styleLine.includes('magie') || styleLine.includes('mana') || styleLine.includes('\u9b54\u529b')) el.classList.add('log-magic');
     else if (line.includes('===')) el.classList.add('log-round');
-    if (entry && entry.kind === 'use') {
-        renderBattleUseLogChipLine(el, entry);
-        return el;
-    }
-    if (entry && entry.kind === 'counter') {
-        renderBattleCounterLogChipLine(el, entry);
+    if (entry && (entry.kind === 'use' || entry.kind === 'counter')) {
+        renderBattleUseOrCounterLogChipLine(el, entry);
         return el;
     }
     if (entry && entry.kind === 'post_use') {

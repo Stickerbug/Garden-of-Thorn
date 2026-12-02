@@ -4319,24 +4319,6 @@ a.title-shop-afdian-go:hover {
   gap: 10px;
 }
 
-.replay-player {
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-sm);
-}
-
-.replay-player.current {
-  border-color: var(--magic);
-  box-shadow: 0 0 0 2px rgba(142, 68, 173, 0.14);
-}
-
-.replay-player.defeated {
-  opacity: 0.62;
-}
-
 .replay-player-head {
   display: flex;
   align-items: center;
@@ -4413,33 +4395,6 @@ a.title-shop-afdian-go:hover {
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 900;
-}
-
-.replay-status-chip,
-.replay-card-chip {
-  max-width: 118px;
-  padding: 3px 6px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.15;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.replay-card-chip.face-down {
-  color: var(--text-secondary);
-  background: repeating-linear-gradient(
-    45deg,
-    var(--bg-primary),
-    var(--bg-primary) 5px,
-    var(--bg-card) 5px,
-    var(--bg-card) 10px
-  );
 }
 
 .replay-side {
@@ -6325,63 +6280,6 @@ a.title-shop-afdian-go:hover {
 
 .login-form .form-row input:not([type="checkbox"])::placeholder {
   color: var(--text-muted);
-}
-
-.login-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.login-field label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  min-width: 60px;
-}
-
-.login-field input {
-  flex: 1;
-  padding: 8px 12px;
-  font-size: 13px;
-  font-family: var(--font-main);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  outline: none;
-  transition: border-color var(--transition-fast);
-}
-
-.login-field input:focus {
-  border-color: var(--magic);
-}
-
-.login-field input::placeholder {
-  color: var(--text-muted);
-}
-
-.login-btn {
-  width: 100%;
-  padding: 12px;
-  font-size: 15px;
-  font-weight: 700;
-  font-family: var(--font-main);
-  background: var(--bloom);
-  color: #fff;
-  border: 1px solid var(--bloom);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.login-btn:hover:not(:disabled) {
-  background: #1dd1a1;
-}
-
-.login-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .login-error {
@@ -12904,24 +12802,6 @@ html.blind-level-4 .card-prediction-part.magic {
   color: var(--text-primary);
 }
 
-.connecting-container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  font-size: 18px;
-  color: var(--magic);
-}
-
-.connecting-container .spinner {
-  width: 24px;
-  height: 24px;
-  border: 3px solid var(--border-color);
-  border-top-color: var(--magic);
-  border-radius: 50%;
-  margin-right: 12px;
-}
-
 .error-container {
   display: flex;
   flex-direction: column;
@@ -12933,151 +12813,6 @@ html.blind-level-4 .card-prediction-part.magic {
 
 .error-message {
   font-size: 16px;
-  color: var(--damage);
-}
-
-.scan-section {
-  margin-top: 16px;
-  width: 320px;
-}
-
-.scan-btn {
-  padding: 6px 14px;
-  font-size: 12px;
-  font-family: var(--font-main);
-  background: var(--magic-bg);
-  color: var(--magic);
-  border: 1px solid rgba(52, 152, 219, 0.3);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.scan-btn:hover:not(:disabled) {
-  background: rgba(52, 152, 219, 0.25);
-}
-
-.scan-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.scan-status {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-left: 8px;
-}
-
-.scan-results {
-  margin-top: 8px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  max-height: 120px;
-  overflow-y: auto;
-}
-
-.scan-result-row {
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--text-primary);
-  cursor: pointer;
-  border-bottom: 1px solid var(--border-color);
-  transition: background var(--transition-fast);
-}
-
-.scan-result-row:last-child {
-  border-bottom: none;
-}
-
-.scan-result-row:hover {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.local-ip-info {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 8px;
-}
-
-.server-hint {
-  font-size: 11px;
-  color: var(--magic);
-  margin-top: 4px;
-}
-
-.login-settings-btn {
-  padding: 8px 16px;
-  font-size: 12px;
-  font-family: var(--font-main);
-  background: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
-}
-
-.login-settings-btn:hover {
-  color: var(--text-secondary);
-  border-color: var(--border-light);
-}
-
-.settings-modal .settings-section {
-  margin-bottom: 16px;
-}
-
-.settings-modal .settings-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 6px;
-}
-
-.settings-modal select {
-  width: 100%;
-  padding: 8px;
-  font-size: 13px;
-  font-family: var(--font-main);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  outline: none;
-  cursor: pointer;
-}
-
-.settings-modal .theme-toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.settings-modal .theme-toggle input[type="checkbox"] {
-  accent-color: var(--bloom);
-  width: 18px;
-  height: 18px;
-}
-
-.settings-modal .mod-list {
-  max-height: 150px;
-  overflow-y: auto;
-}
-
-.settings-modal .mod-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  font-size: 12px;
-  color: var(--text-primary);
-}
-
-.settings-modal .mod-item input[type="checkbox"] {
-  accent-color: var(--bloom);
-}
-
-.settings-modal .mod-item.mod-error {
   color: var(--damage);
 }
 
@@ -13331,55 +13066,6 @@ body.spectate-disconnect-modal-active #classic-leave-spectate:not(.hidden) {
   min-height: 38px;
   padding: 8px 14px;
   font-size: 12px;
-}
-
-.conversion-modal .conversion-entry {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: rgba(0, 0, 0, 0.15);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  margin-bottom: 6px;
-}
-
-.conversion-modal .conversion-entry .card-name-col {
-  font-weight: 600;
-  color: var(--text-primary);
-  flex: 1;
-}
-
-.conversion-modal .conversion-entry .card-count-col {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.conversion-modal .conversion-entry input[type="number"] {
-  width: 50px;
-  padding: 4px;
-  font-size: 12px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  text-align: center;
-  outline: none;
-}
-
-.conversion-modal .conversion-entry input[type="number"]:focus {
-  border-color: var(--magic);
-}
-
-.conversion-modal .count-display {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--magic);
-  margin-top: 8px;
-}
-
-.conversion-modal .count-display.over-limit {
-  color: var(--damage);
 }
 
 .tooltip {
@@ -16570,7 +16256,6 @@ button:not(:disabled):active,
 .game-prompt-option:active,
 .event-card .event-select-btn:active,
 .draft-reroll-btn:active,
-.login-btn:active,
 .spectate-btn:active,
 .invite-btn:active {
   transform: scale(0.94);

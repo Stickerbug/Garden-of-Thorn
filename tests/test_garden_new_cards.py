@@ -386,6 +386,9 @@ class GardenNewCardsTests(unittest.TestCase):
         engine.players[1].health = 20
         kale = CardInstance("Kale")
         engine.players[0].hand = [kale]
+        prediction = engine.simulate_card_play_prediction(0, kale.instance_id, self.target_choice(1))
+        self.assertTrue(prediction["ok"], prediction)
+        self.assertEqual(prediction["players"]["1"]["damage_parts"], [14, 14])
         result = engine.play_card(0, kale.instance_id, self.target_choice(1))
         self.assertTrue(result.get("success"), result)
         self.assertEqual(engine.players[1].health, -8)
@@ -394,6 +397,9 @@ class GardenNewCardsTests(unittest.TestCase):
         engine.players[0].fire = 2
         coal = CardInstance("Coal")
         engine.players[0].hand = [coal]
+        prediction = engine.simulate_card_play_prediction(0, coal.instance_id, self.target_choice(1))
+        self.assertTrue(prediction["ok"], prediction)
+        self.assertEqual(prediction["players"]["1"]["damage_parts"], [12])
         result = engine.play_card(0, coal.instance_id, self.target_choice(1))
         self.assertTrue(result.get("success"), result)
         # Workbook 14: Coal deals 8 + 2 x the caster's Fire stacks on play.
@@ -512,8 +518,6 @@ class GardenNewCardsTests(unittest.TestCase):
         game_js = (ROOT / "static" / "js" / "game.js").read_text(encoding="utf-8")
         self.assertIn("maybeShowGardenInitialDeckReveal(data)", game_js)
         self.assertIn("createClassicCardTile(card", game_js)
-        self.assertIn("['Kale', 'garden:kale']", game_js)
-        self.assertIn("['Coal', 'garden:coal']", game_js)
         self.assertIn("equipmentTriggerUsesEffectTarget", game_js)
 
 
