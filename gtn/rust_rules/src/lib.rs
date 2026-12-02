@@ -157,10 +157,14 @@ fn visit_reordered_positions(
 }
 
 #[cfg(feature = "python")]
+mod python_packet_json;
+
+#[cfg(feature = "python")]
 mod python_payload;
 
 #[cfg(feature = "python")]
 mod python {
+    use super::python_packet_json::encode_state_update;
     use super::python_payload::{
         apply_replay_state_delta, copy_packet_json_tree, copy_prediction_log, copy_replay_json_snapshot,
         copy_replay_json_tree, copy_room_chat_entry, packet_has_binary, replay_state_delta,
@@ -345,6 +349,7 @@ mod python {
         module.add_function(wrap_pyfunction!(place_pile_cards, module)?)?;
         module.add_function(wrap_pyfunction!(exchange_opening_cards, module)?)?;
         module.add_function(wrap_pyfunction!(packet_has_binary, module)?)?;
+        module.add_function(wrap_pyfunction!(encode_state_update, module)?)?;
         module.add_function(wrap_pyfunction!(copy_packet_json_tree, module)?)?;
         module.add_function(wrap_pyfunction!(copy_prediction_log, module)?)?;
         module.add_function(wrap_pyfunction!(copy_replay_json_tree, module)?)?;

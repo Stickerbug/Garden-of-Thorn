@@ -1,6 +1,7 @@
 import pytest
 from socketio.packet import ACK, EVENT, Packet
 
+from gtn.transport import socket_packet
 from gtn.transport.socket_packet import BroadcastSnapshot, BroadcastUpdate, SocketPacket
 
 
@@ -11,6 +12,10 @@ class PayloadList(list):
 class BrokenPayloadList(list):
     def __iter__(self):
         raise TypeError('invalid attachment sequence')
+
+
+class PayloadDict(dict):
+    pass
 
 
 @pytest.mark.parametrize('packet_type', [EVENT, ACK])
@@ -41,6 +46,58 @@ def test_socket_packet_preserves_encoding_beyond_native_scan_depth():
     for _ in range(40):
         data = [data]
     assert SocketPacket(EVENT, data).encode() == Packet(EVENT, data).encode()
+
+
+def test_native_room_packet_matches_stock_json_numbers_and_text():
+    encode = socket_packet._native_state_encode
+    if encode is None:
+        pytest.skip('native room packet encoder unavailable')
+    payload = ['state_update', {
+        'text': ' `"\\/\x00\x1f\x7f\b\t\n\r\f 玫瑰 🌹 \u2028',
+        'values': [None, False, True, -(2**63), 2**63-1, -0.0, 0.0, 1.0, 1e-45, 1e80,
+                   float('inf'), float('-inf'), float('nan')],
+        'keys': {1: 'numeric', '1': 'text', 0.5: 'fraction', False: 'false', None: 'null'},
+    }]
+    expected = Packet(EVENT, payload).encode()
+    assert encode(payload) == expected
+    assert SocketPacket(EVENT, payload).encode() == expected
+
+
+def test_native_room_packet_falls_back_for_unsupported_trees():
+    encode = socket_packet._native_state_encode
+    if encode is None:
+        pytest.skip('native room packet encoder unavailable')
+    deep = 0
+    for _ in range(36):
+        deep = [deep]
+    for value in ('\ud800', 2**64, deep, '荆' * 750000, PayloadList([1]), PayloadDict(x=1), (1, 2)):
+        payload = ['state_update', {'value': value}]
+        assert encode(payload) is None
+        assert SocketPacket(EVENT, payload).encode() == Packet(EVENT, payload).encode()
+
+
+def test_room_packet_keeps_binary_ack_namespace_and_encoder_fallbacks(monkeypatch):
+    def unexpected(_):
+        pytest.fail('unexpected native encoding for a custom packet')
+
+    monkeypatch.setattr(socket_packet, '_native_state_encode', unexpected)
+    payload = ['state_update', {'text': '花园'}]
+    attached = ['state_update', {'attachment': b'preview'}]
+    for kind, message, namespace, ack_id in (
+        (EVENT, attached, '/', None), (EVENT, payload, '/custom', None),
+        (EVENT, payload, '/', 8), (ACK, payload, '/', 8),
+    ):
+        assert SocketPacket(kind, message, namespace, ack_id).encode() == Packet(
+            kind, message, namespace, ack_id,
+        ).encode()
+
+    dumps = socket_packet.socket_json.dumps
+
+    def custom_dumps(value, **kwargs):
+        return dumps(value, ensure_ascii=False, **kwargs)
+
+    monkeypatch.setattr(socket_packet.socket_json, 'dumps', custom_dumps)
+    assert SocketPacket(EVENT, payload).encode() == Packet(EVENT, payload).encode()
 
 
 def test_lobby_packet_reuses_scope_fields_in_original_recipient_order():

@@ -1,6 +1,7 @@
 """Prepare Socket.IO packets and reuse detached broadcast fields."""
 
 import os
+from json import dumps as _stock_socket_dumps
 
 from engineio import json as socket_json
 from socketio.packet import EVENT, Packet
@@ -8,11 +9,13 @@ from socketio.packet import EVENT, Packet
 
 _native_packet_scan = None
 _native_packet_copy = None
+_native_state_encode = None
 if os.getenv('GTN_RUST_RULES') == '1':
     import _gtn_rules
 
     _native_packet_scan = _gtn_rules.packet_has_binary
     _native_packet_copy = getattr(_gtn_rules, 'copy_packet_json_tree', None)
+    _native_state_encode = getattr(_gtn_rules, 'encode_state_update', None)
 
 
 class BroadcastSnapshot:
@@ -58,6 +61,17 @@ class SocketPacket(Packet):
 
     def encode(self) -> str | list[str | bytes | bytearray]:
         data = self.data
+        if (
+            _native_state_encode is not None
+            and type(data) is list and len(data) == 2
+            and type(data[0]) is str and data[0] == 'state_update' and type(data[1]) is dict
+            and type(self) is SocketPacket and self.packet_type == EVENT
+            and self.namespace in (None, '/') and self.id is None
+            and self.json is socket_json and self.json.dumps is _stock_socket_dumps
+        ):
+            encoded = _native_state_encode(data)
+            if encoded is not None:
+                return encoded
         if not (
             type(data) is list and len(data) == 2 and type(data[1]) is BroadcastUpdate
             and data[0] == data[1].snapshot.event
