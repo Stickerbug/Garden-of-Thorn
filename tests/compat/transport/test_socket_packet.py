@@ -245,3 +245,34 @@ def test_spectator_packet_reuses_detached_seat_rows_across_perspectives(monkeypa
     fresh = {**fields, 'you': live[0], 'spectate_players': live}
     message = ['state_update', BroadcastUpdate(fresh, scope)]
     assert SocketPacket(EVENT, message).encode() == Packet(EVENT, ['state_update', fresh]).encode()
+
+
+def test_spectator_packet_scans_fresh_attachments_alongside_detached_rows(monkeypatch):
+    scope = BroadcastSnapshot.detach(
+        {'spectate_players': [{'name': 'Rose'}]},
+        event='state_update', repeated_sequence='spectate_players',
+    )
+    if scope is None:
+        pytest.skip('native packet snapshot unavailable')
+    seats = scope.fields['spectate_players']
+    detached_ids = {id(seats), id(seats[0])}
+    scan = socket_packet._native_packet_scan
+
+    def scan_fresh(value):
+        assert id(value) not in detached_ids
+        return scan(value)
+
+    monkeypatch.setattr(socket_packet, '_native_packet_scan', scan_fresh)
+    fields = {'you': seats[0], 'spectate_players': seats, 'late': {'preview': b'attachment'}}
+    update = BroadcastUpdate(fields, scope)
+    assert SocketPacket(EVENT, ['state_update', update]).encode() == Packet(
+        EVENT, ['state_update', fields],
+    ).encode()
+
+    update['spectate_players'] = [{'preview': b'replacement'}]
+    assert SocketPacket(EVENT, ['state_update', update]).encode() == Packet(
+        EVENT, ['state_update', dict(update)],
+    ).encode()
+    update['later'] = BrokenPayloadList([0])
+    with pytest.raises(TypeError, match='invalid attachment sequence'):
+        SocketPacket(EVENT, ['state_update', update])

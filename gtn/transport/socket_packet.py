@@ -181,7 +181,19 @@ class SocketPacket(Packet):
     def _broadcast_has_binary(cls, update: BroadcastUpdate) -> bool:
         snapshot = update.snapshot
         contains_binary = False
+        rows = snapshot.row_wires
         for key, value in update.items():
+            # These same objects were already validated by the detached JSON
+            # copier. Recipient-local additions still take the regular scan.
+            if rows is not None and (
+                (type(value) is dict and id(value) in rows)
+                or (
+                    type(key) is str
+                    and key == snapshot.repeated_sequence
+                    and snapshot.fields.get(key) is value
+                )
+            ):
+                continue
             shared = key in snapshot.fields and snapshot.fields[key] is value
             binary = snapshot.binary.get(key) if shared else None
             if binary is None:
