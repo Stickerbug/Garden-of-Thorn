@@ -41,7 +41,7 @@ import mod_spec_v2  # noqa: E402
 
 DOC_LIST = ROOT / "docs" / "引擎原子与数据步骤清单.md"
 DEFAULT_OUT = ROOT / "docs" / "原子参数表.md"
-ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py", "gtn/rules/card_movement.py")
+ENGINE_FILES = ("game_engine.py", "game_engine_2v2.py", "gtn/rules/card_movement.py", "gtn/rules/card_play.py")
 MODS_DIR = ROOT / "mods"
 
 # Round 82 / 批次 CC：**引擎侧的参数读取点搭桥表**——``op -> [game_engine 方法名]``。
@@ -52,7 +52,7 @@ ENGINE_PARAM_BRIDGES = {
     "request": (
         "_choice_type_for_effect",
         "_choice_type_for_request",
-        "_choice_request_satisfied",
+        "choice_request_satisfied",
         "_queue_card_choice",
         "_effect_tree_allows_dead_target",
         "_card_matches_filter",

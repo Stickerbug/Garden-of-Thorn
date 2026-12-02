@@ -12,6 +12,7 @@ from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
 from gtn.rules.pile_placement import reorder_deck
+from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -243,6 +244,179 @@ def request_card_play_input(
         if getattr(engine, 'pending_v2_ui', None) is not None:
             return {'success': True, 'needs_v2_ui': True, 'card': card.to_dict()}
     return None
+
+
+def choice_request_satisfied(
+    self: GameEngine, effect: dict | None, choice: dict | None, card: CardInstance | None = None,
+) -> bool:
+    """Validate a submitted play choice against the live card zones."""
+    if not isinstance(effect, dict):
+        return True
+    params = self._effect_params(effect)
+    choice_type = self._choice_type_for_effect(effect, card)
+    current_iid = getattr(card, 'instance_id', None)
+    if choice_type in ('choose_card_from_hand', 'choose_cards_from_hand', 'choose_card_to_discard'):
+        # Resolve the zone owner even for mandatory picks: a selector can consume RNG.
+        request_owner = self._choice_target_from_choice(choice, -1)
+        if self._valid_player_id(request_owner):
+            owner_id = request_owner
+        else:
+            owner_id, _, _ = self._find_card_location(card)
+            request_owner = self._choice_target_id_for_request(
+                owner_id if owner_id is not None else 0, effect,
+            )
+            if self._valid_player_id(request_owner):
+                owner_id = request_owner
+        if params.get('continue_on_cancel'):
+            owner = self.players[owner_id] if owner_id is not None and 0 <= owner_id < len(self.players) else None
+            has_selectable_card = any(
+                getattr(hand_card, 'instance_id', None) != current_iid
+                and self._card_selectable_by_action(hand_card)
+                for hand_card in getattr(owner, 'hand', [])
+            )
+            if not has_selectable_card:
+                return True
+    if not isinstance(choice, dict):
+        return False
+    if choice.get('cancelled') and params.get('continue_on_cancel'):
+        return True
+    request_kind = self._request_kind_of(effect)
+    if request_kind == 'target' or choice_type == 'choose_target':
+        return self._choice_target_from_choice(choice) >= 0
+    if request_kind == 'confirm' or choice_type == 'confirm':
+        return any(key in choice for key in ('confirmed', 'accepted'))
+    single_id = choice.get('target_instance_id')
+    if current_iid is not None:
+        if single_id == current_iid:
+            return False
+        ids = choice.get('target_instance_ids')
+        if isinstance(ids, list) and current_iid in ids:
+            return False
+    first_selected = None
+    submitted_ids = choice_card_instance_ids(choice)
+    for selected_card in iter_live_cards_by_instance_id(self, submitted_ids):
+        if selected_card is None or not self._card_selectable_by_action(selected_card):
+            return False
+        if first_selected is None:
+            first_selected = selected_card
+    filter_spec = params.get('filter') if isinstance(params, dict) else None
+    if isinstance(filter_spec, dict) and filter_spec and request_kind == 'card':
+        owner_id, _, _ = self._find_card_location(card)
+        if owner_id is None:
+            owner_id = int(getattr(self, 'current_player', 0) or 0)
+        if single_id is None or first_selected is None or not self._card_matches_filter(
+            first_selected, filter_spec, owner_id, source_card=card,
+        ):
+            return False
+    if choice_type == 'choose_same_attacks_from_hand':
+        ids = choice.get('target_instance_ids')
+        return isinstance(ids, list) and bool(ids)
+    if choice_type == 'choose_cards_from_hand':
+        ids = choice.get('target_instance_ids')
+        if isinstance(ids, list) and bool(ids):
+            if self._card_has_flag(card, 'fusion_pair_request'):
+                try:
+                    normalized_ids = [int(instance_id) for instance_id in ids]
+                except (TypeError, ValueError):
+                    return False
+                if len(normalized_ids) != 2 or len(set(normalized_ids)) != 2:
+                    return False
+                selected_cards = [self._find_card_by_instance_id(instance_id) for instance_id in normalized_ids]
+                if any(selected_card is None for selected_card in selected_cards):
+                    return False
+                selected_locations = [self._find_card_location(selected_card) for selected_card in selected_cards]
+                selected_owner_ids = {location[0] for location in selected_locations}
+                if len(selected_owner_ids) != 1 or any(location[1] != 'hand' for location in selected_locations):
+                    return False
+                source_owner_id, _, _ = self._find_card_location(card)
+                selected_owner_id = next(iter(selected_owner_ids))
+                if source_owner_id is not None and selected_owner_id != source_owner_id:
+                    return False
+                if any(selected_card.card_type != 'thorn' for selected_card in selected_cards):
+                    return False
+                if selected_cards[0].def_id != selected_cards[1].def_id:
+                    return False
+            return True
+        # Round 84 / 批次 CF：``min_count`` 的缺省**按窗口类型分流**（不是两条路径冲突）：
+        # "手牌多选"= 必须选，缺省 1；"牌堆/弃牌堆多选"= 可以一张都不选，缺省 0。
+        # 两个默认值都具名了，免得以后再被当成"不一致"来"统一"。
+        min_count = self._eval_int(
+            0, params.get('min_count', self.MIN_COUNT_DEFAULT_MUST_PICK), card,
+            self.MIN_COUNT_DEFAULT_MUST_PICK,
+        ) if params else self.MIN_COUNT_DEFAULT_MUST_PICK
+        max_count = self._eval_int(0, params.get('max_count', min_count), card, min_count) if params else self.MIN_COUNT_DEFAULT_MUST_PICK
+        if min_count <= 0 and isinstance(ids, list):
+            return True
+        if min_count <= 1 and max_count <= 1 and choice.get('target_instance_id') is not None:
+            return True
+        return False
+    if choice_type == 'choose_cards_from_discard':
+        raw_ids = choice.get('target_instance_ids')
+        if not isinstance(raw_ids, list):
+            return False
+        ids = []
+        for raw_id in raw_ids:
+            try:
+                ids.append(int(raw_id))
+            except Exception:
+                return False
+        min_count = max(0, self._eval_int(
+            0, params.get('min_count', self.MIN_COUNT_DEFAULT_OPTIONAL), card,
+            self.MIN_COUNT_DEFAULT_OPTIONAL,
+        ))
+        max_count = max(min_count, self._eval_int(0, params.get('max_count', len(ids)), card, len(ids)))
+        if not (min_count <= len(ids) <= max_count) or len(ids) != len(set(ids)):
+            return False
+        owner_id, _, _ = self._find_card_location(card)
+        if owner_id is None:
+            owner_id = int(getattr(self, 'current_player', -1) or 0)
+        if not (0 <= owner_id < len(self.players)):
+            return False
+        remaining = set(ids)
+        if not remaining:
+            return True
+        for candidate in self.players[owner_id].discard:
+            instance_id = getattr(candidate, 'instance_id', None)
+            if instance_id in remaining and self._card_selectable_by_action(candidate):
+                remaining.remove(instance_id)
+                if not remaining:
+                    return True
+        return False
+    if choice_type == 'choose_ocean_sapphire':
+        owner_id, _, _ = self._find_card_location(card)
+        if owner_id is None:
+            try:
+                selected_iid = int(choice.get('target_instance_id'))
+            except (TypeError, ValueError):
+                return False
+            selected_card = self._find_card_by_instance_id(selected_iid)
+            owner_id, zone_name, _ = self._find_card_location(selected_card)
+            if owner_id is None or zone_name != 'hand':
+                return False
+        if not self._valid_player_id(owner_id):
+            return False
+        return self._ocean_sapphire_choice_is_valid(owner_id, card, choice)
+    if choice_type == 'choose_arctic_ruby':
+        owner_id, zone_name, _ = self._find_card_location(card)
+        if owner_id is None or zone_name != 'hand':
+            try:
+                selected_iid = int(choice.get('target_instance_id'))
+            except (TypeError, ValueError):
+                return False
+            selected_card = self._find_card_by_instance_id(selected_iid)
+            owner_id, zone_name, _ = self._find_card_location(selected_card)
+            if owner_id is None or zone_name != 'hand':
+                return False
+        return self._arctic_ruby_choice_is_valid(owner_id, card, choice)
+    if choice_type in ('choose_card_from_discard',):
+        return choice.get('target_def_id') is not None or choice.get('target_instance_id') is not None
+    if choice_type in (
+        'choose_attack_from_hand', 'choose_card_from_hand', 'choose_card_to_discard',
+        'choose_from_deck', 'choose_from_discard', 'choose_from_exile',
+        'choose_equipment', 'choose_enemy_equipment', 'choose_from_enemy_hand',
+    ):
+        return choice.get('target_instance_id') is not None or choice.get('target_def_id') is not None
+    return bool(choice)
 
 
 def choice_is_cancelled(choice: object) -> bool:
