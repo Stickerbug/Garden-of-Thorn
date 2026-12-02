@@ -106,10 +106,11 @@ from gtn.rules.runtime_inputs import (
 )
 from gtn.rules.direct_damage import apply_health_loss, deal_direct_damage
 from gtn.rules.effect_targets import (
-    CHOSEN_EVENT_TARGET, LEGACY_BOUNCE_CHOICE_KEYS, bounce_target_ids, event_target_references, is_duel_reference_target,
-    prepare_declared_secondary_targets, prepare_play_bounce_targets, recorded_play_targets,
+    CHOSEN_EVENT_TARGET, LEGACY_BOUNCE_CHOICE_KEYS, bounce_target_ids, data_step_targets,
+    event_target_references, is_duel_reference_target, list_effect_targets,
+    prepare_declared_secondary_targets, prepare_play_bounce_targets,
     resolve_bound_target, resolve_duel_relative_targets, resolve_duel_target, resolve_group_targets,
-    resolve_mode_targets, secondary_attack_target_ids, wide_strike_target_ids,
+    resolve_mode_targets, resolve_step_targets, secondary_attack_target_ids, wide_strike_target_ids,
 )
 from gtn.rules.card_transform import (
     choose_weighted_card_id, dna_replacement_candidates, transform_equipment, transform_zone_card,
@@ -8008,64 +8009,8 @@ class GameEngine(reality_events.RealityEngineMixin):
     def get_enemy_equipment(self, player_id: int) -> List[EquipmentInstance]:
         return self.players[1 - player_id].equipment
 
-    def _data_step_targets(self, player_id, card, selector, context=None):
-        """Round 32 / 批次 AA：按 v2 运行时的词表解析一步的目标玩家集合。
-
-        生命 / 资源 / 抽牌三族原先由运行时用 ``resolve_v2_target`` +
-        ``_as_player_list`` 解析目标，里面有一组只有运行时认得的"上下文集合"
-        选择器（``all_selectable`` / ``play_targets`` / ``target_players`` …）；
-        合并进引擎原子后必须沿用同一套解析，否则 4 人局的
-        ``target:"all_selectable"`` 会从"全队"退化成"自己"。
-        运行时解析为空时回落引擎自己的选择器词表（老效果表的写法国）。
-        """
-
-        resolved = []
-        try:
-            from mod_runtime_v2 import _as_player_list as _rt_player_list
-            from mod_runtime_v2 import resolve_v2_target as _rt_resolve_target
-            runtime_context = dict(context) if isinstance(context, dict) else {}
-            runtime_context.setdefault('source_player', player_id)
-            resolved = list(_rt_player_list(self, _rt_resolve_target(self, runtime_context, selector)))
-        except Exception:
-            resolved = []
-        if not resolved:
-            resolved = self._list_effect_targets(player_id, card, selector, context)
-        return [target_id for target_id in resolved if self._valid_player_id(target_id)]
-
-    def _list_effect_targets(self, player_id, card, selector, context=None):
-        """Resolve a data-step target selector into a de-duplicated player list.
-
-        A wide-strike play records every chosen target in the effect context, so
-        generic atoms must expand that instead of collapsing back to one player.
-        Accepts a single selector, an explicit list of selectors or plain ids.
-        """
-        if context is None or not isinstance(context, dict):
-            context = getattr(self, '_active_effect_context', {}) or {}
-        if isinstance(selector, (list, tuple, set)):
-            resolved = []
-            for item in selector:
-                for target_id in self._list_effect_targets(player_id, card, item, context):
-                    if target_id not in resolved:
-                        resolved.append(target_id)
-            return resolved
-        if isinstance(selector, str) and selector.strip().lower() in (
-            'target', 'event_target', 'chosen_target', 'choice_target', 'wide_strike_targets',
-        ):
-            if selector.strip().lower() == 'wide_strike_targets':
-                expanded = []
-                for target_id in self._wide_strike_target_ids(player_id, card):
-                    if target_id not in expanded:
-                        expanded.append(target_id)
-                if expanded:
-                    return expanded
-            recorded = recorded_play_targets(self, context)
-            if recorded:
-                return recorded
-        try:
-            raw_targets = self._resolve_targets(player_id, selector)
-        except Exception:
-            raw_targets = []
-        return [target_id for target_id in raw_targets if self._valid_player_id(target_id)]
+    _data_step_targets = data_step_targets
+    _list_effect_targets = list_effect_targets
 
     def _card_needs_choice(self, card: CardInstance) -> bool:
         # Round 7：原先按 def_id 硬编码的 8 张卡（裂变/融合/拟态/染色体/污水/辣椒/罗盘/磁铁）
@@ -11291,19 +11236,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         'random_side',
     )
 
-    def _resolve_step_targets(self, player_id, card, selector, context=None):
-        """Player list for a generic data step.
-
-        Scalar selectors keep the single-target semantics the replaced bespoke
-        atoms used; only an explicit list or a known multi-target selector expands
-        to several players.
-        """
-        if isinstance(selector, (list, tuple, set)):
-            return self._list_effect_targets(player_id, card, selector, context)
-        if isinstance(selector, str) and selector.strip().lower() in self._MULTI_TARGET_SELECTORS:
-            return self._list_effect_targets(player_id, card, selector, context)
-        target_id = self._resolve_target(player_id, selector)
-        return [target_id] if self._valid_player_id(target_id) else []
+    _resolve_step_targets = resolve_step_targets
 
     # ------------------------------------------------------------------
     # Round 14 / 批次 2：区域、位置与选择器的统一入口

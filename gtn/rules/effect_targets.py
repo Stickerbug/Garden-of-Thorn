@@ -108,6 +108,84 @@ def recorded_play_targets(engine: GameEngine, context: Any) -> list[int]:
     return targets
 
 
+def _single_effect_targets(
+    engine: GameEngine, player_id: int, card: CardInstance | None, selector: Any, context: dict,
+) -> list[int]:
+    if isinstance(selector, str):
+        key = selector.strip().lower()
+        if key == 'wide_strike_targets':
+            expanded = []
+            for target_id in engine._wide_strike_target_ids(player_id, card):
+                if target_id not in expanded:
+                    expanded.append(target_id)
+            if expanded:
+                return expanded
+        if key in ('target', 'event_target', 'chosen_target', 'choice_target', 'wide_strike_targets'):
+            recorded = recorded_play_targets(engine, context)
+            if recorded:
+                return recorded
+    try:
+        raw_targets = engine._resolve_targets(player_id, selector)
+    except Exception:
+        return []
+    return [target_id for target_id in raw_targets if engine._valid_player_id(target_id)]
+
+
+def _append_effect_targets(
+    engine: GameEngine, player_id: int, card: CardInstance | None, selectors: list | tuple | set,
+    context: dict, targets: list[int],
+) -> None:
+    for item in selectors:
+        if isinstance(item, (list, tuple, set)):
+            _append_effect_targets(engine, player_id, card, item, context, targets)
+            continue
+        for target_id in _single_effect_targets(engine, player_id, card, item, context):
+            if target_id not in targets:
+                targets.append(target_id)
+
+
+def list_effect_targets(
+    engine: GameEngine, player_id: int, card: CardInstance | None, selector: Any, context: Any = None,
+) -> list[int]:
+    """Expand an engine selector, keeping the first occurrence from nested groups."""
+    if not isinstance(context, dict):
+        context = getattr(engine, '_active_effect_context', {}) or {}
+    if isinstance(selector, (list, tuple, set)):
+        targets: list[int] = []
+        _append_effect_targets(engine, player_id, card, selector, context, targets)
+        return targets
+    return _single_effect_targets(engine, player_id, card, selector, context)
+
+
+def data_step_targets(
+    engine: GameEngine, player_id: int, card: CardInstance | None, selector: Any, context: Any = None,
+) -> list[int]:
+    """Resolve runtime context first, falling back to older engine selectors."""
+    try:
+        from mod_runtime_v2 import _as_player_list, resolve_v2_target
+
+        runtime_context = dict(context) if isinstance(context, dict) else {}
+        runtime_context.setdefault('source_player', player_id)
+        targets = _as_player_list(engine, resolve_v2_target(engine, runtime_context, selector))
+    except Exception:
+        targets = []
+    if not targets:
+        targets = engine._list_effect_targets(player_id, card, selector, context)
+    return [target_id for target_id in targets if engine._valid_player_id(target_id)]
+
+
+def resolve_step_targets(
+    engine: GameEngine, player_id: int, card: CardInstance | None, selector: Any, context: Any = None,
+) -> list[int]:
+    """Expand known groups while retaining single-target behavior for other selectors."""
+    if isinstance(selector, (list, tuple, set)) or (
+        isinstance(selector, str) and selector.strip().lower() in engine._MULTI_TARGET_SELECTORS
+    ):
+        return engine._list_effect_targets(player_id, card, selector, context)
+    target_id = engine._resolve_target(player_id, selector)
+    return [target_id] if engine._valid_player_id(target_id) else []
+
+
 def _append_secondary_target_ids(
     targets: list[int], seats: int, raw_targets: Any,
     conversion_errors: type[Exception] | tuple[type[Exception], ...] = (TypeError, ValueError),
