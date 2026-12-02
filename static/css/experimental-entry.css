@@ -14,6 +14,9 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) {
     --gtn-entry-rule: #a38a6b;
     --gtn-entry-wood: #513c40;
     --gtn-entry-accent: #9e433f;
+    --entry-nav-size: clamp(54px, 4.5vw, 68px);
+    --entry-pass-width: clamp(138px, 12.6vw, 204px);
+    --entry-pro-pass-width: clamp(178px, 16.8vw, 268px);
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dark"] {
@@ -22,8 +25,16 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dar
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
-    gap: 4px;
-    padding: 5px;
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    top: max(12px, env(safe-area-inset-top));
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    gap: 5px;
+    max-width: 54%;
+    overflow-x: auto;
+    padding: 6px;
+    overscroll-behavior-inline: contain;
     border: 1px solid var(--gtn-entry-rule);
     border-radius: 2px;
     background: var(--gtn-entry-slip) var(--gtn-entry-grain) repeat;
@@ -31,13 +42,35 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
-    width: 42px;
-    height: 42px;
-    padding: 3px;
+    flex: 0 0 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    width: var(--entry-nav-size);
+    height: var(--entry-nav-size);
+    padding: 2px;
     border: 1px solid transparent;
     border-radius: 2px;
     background: transparent;
+    color: var(--gtn-entry-ink);
     box-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn)::before {
+    width: 65%;
+    height: 59%;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) .top-icon-label {
+    position: static;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    margin: 0;
+    clip: auto;
+    font-size: clamp(14px, 1.15vw, 17px);
+    line-height: 1;
+    text-overflow: ellipsis;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn):is(:hover, :focus-visible, [aria-pressed="true"]) {
@@ -48,17 +81,23 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn {
     position: relative;
     inset: auto;
-    width: 84px !important;
-    height: 42px !important;
+    flex: 0 0 auto;
+    width: var(--entry-pass-width) !important;
+    height: auto !important;
     min-height: 0;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
+    width: var(--entry-pro-pass-width) !important;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
     --entry-viewport-w: 100vw;
     --entry-viewport-h: 100vh;
     --entry-edge: max(18px, env(safe-area-inset-left));
-    --entry-title-top: 73px;
-    --entry-title-size: clamp(29px, 4.4vw, 58px);
+    --entry-title-top: max(46px, calc(env(safe-area-inset-top) + 14px));
+    --entry-title-size: clamp(40px, 5.1vw, 86px);
+    --entry-title-column: min(47%, 760px);
     display: block;
     position: relative;
     min-height: 0;
@@ -69,7 +108,12 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
-    display: block;
+    display: grid;
+    grid-template-columns: var(--entry-title-column) minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+    justify-content: stretch;
+    gap: 6px 0;
     position: absolute;
     inset: 0;
     width: 100%;
@@ -78,7 +122,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
     max-height: none;
     max-width: none;
     margin: 0;
-    padding: 0;
+    padding: var(--entry-title-top) var(--entry-edge) 0;
     overflow: visible;
     background: transparent;
     border: 0;
@@ -88,10 +132,10 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login .login-container {
-    --entry-title-top: 25px;
+    --entry-title-top: max(27px, env(safe-area-inset-top));
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-sub, .subtitle, .login-form, .home-footer, #login-error, .account-warning-banner) {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.home-footer, .account-warning-banner) {
     position: absolute;
     width: auto;
     max-width: none;
@@ -99,29 +143,40 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-main .title-word, .title-sub, .subtitle) {
-    color: #fff0cc;
+    color: #fff3cd;
     -webkit-text-fill-color: currentColor;
     -webkit-text-stroke: 0;
-    text-shadow: 0 2px 4px #382315, 0 1px 13px #291c15;
+    text-shadow: -1px -1px #423022, 1px -1px #423022, -1px 1px #423022, 1px 1px #423022, 0 3px 4px #392719;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .beta-mode-badge:not(.hidden) {
     position: absolute;
-    top: 57px;
-    right: 25px;
+    top: max(12px, env(safe-area-inset-top));
+    left: var(--entry-edge);
+    right: auto;
+    z-index: 2;
+    pointer-events: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-sub, #garden-entry-identity, #login-error) {
+    position: relative;
+    inset: auto;
+    grid-column: 1;
+    z-index: 2;
+    min-width: 0;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    transform: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-main {
     display: block;
-    left: var(--entry-edge);
-    top: var(--entry-title-top);
-    z-index: 2;
-    margin: 0;
-    font-family: Georgia, 'Times New Roman', serif;
+    font-family: var(--font-card);
     font-size: var(--entry-title-size);
     font-weight: 700;
-    line-height: 1;
-    letter-spacing: -.04em;
+    line-height: .99;
+    letter-spacing: -.025em;
     text-align: start;
 }
 
@@ -134,12 +189,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ti
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-sub {
     display: block;
-    left: var(--entry-edge);
-    top: calc(var(--entry-title-top) + var(--entry-title-size) + 5px);
-    z-index: 2;
-    margin: 0;
-    font-size: 1.05rem;
-    font-weight: 720;
+    font: 700 clamp(23px, 2.5vw, 34px) / 1.2 var(--font-card);
     letter-spacing: .12em;
 }
 
@@ -148,13 +198,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .su
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form {
-    display: block;
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    margin: 0;
+    display: contents;
     pointer-events: none;
 }
 
@@ -174,6 +218,11 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
     background: none;
 }
 
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-nickname-row {
+    flex-direction: column;
+    align-items: stretch;
+}
+
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider :is(span, #guest-divider-label),
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-nickname-row :is(label, #account-nickname-display) {
     padding: 0;
@@ -185,7 +234,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #lo
     -webkit-text-fill-color: currentColor !important;
     -webkit-text-stroke: 0;
     text-shadow: none;
-    font-size: .85rem;
+    font-size: clamp(16px, 1.5vw, 20px);
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider::before,
@@ -196,13 +245,13 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #input-nickname {
     width: 100%;
     min-width: 0;
-    min-height: 38px;
-    border: 1px solid var(--gtn-entry-rule);
+    min-height: clamp(50px, 4.4vw, 62px);
+    border: 2px solid #9e724a;
     border-radius: 2px;
     background: var(--gtn-entry-slip);
     color: var(--gtn-entry-ink);
-    font-size: 16px;
-    padding: 4px 8px;
+    font: 600 clamp(18px, 1.7vw, 24px) / 1.25 var(--font-main);
+    padding: 6px 10px;
 }
 
 @supports (width: 1cqw) {
@@ -213,24 +262,20 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #in
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
         --entry-viewport-w: 100cqw;
         --entry-viewport-h: 100cqh;
-        --entry-title-size: clamp(29px, 4.4cqw, 58px);
     }
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-identity {
-    position: absolute;
+    align-self: start;
     display: block;
-    left: var(--entry-edge);
-    top: calc(var(--entry-title-top) + var(--entry-title-size) + 40px);
-    z-index: 2;
-    width: min(285px, 56%);
-    padding: 5px 10px 10px;
-    background: #30281bc2;
+    width: min(100%, 395px);
+    margin-top: 8px;
+    padding: 7px 12px 12px;
+    border: 1px solid #d5a66b99;
+    border-radius: 2px;
+    background: #3b2c20ed;
+    box-shadow: 0 2px 0 #32251855;
     pointer-events: auto;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-identity .login-divider {
-    font-size: .76rem;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-tools {
@@ -250,6 +295,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
     position: static;
     width: auto;
     min-width: 0;
+    min-height: 0;
     margin: 0;
     padding: 0;
     text-shadow: 0 1px 3px #281914;
@@ -260,7 +306,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .account-warning-banner {
-    top: 7px;
+    top: max(111px, calc(env(safe-area-inset-top) + 98px));
     right: max(18px, env(safe-area-inset-right));
     z-index: 3;
 }
@@ -279,7 +325,11 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not
     text-shadow: 0 1px 2px #241811;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .gtn-tips[data-view="view-login"] {
+    bottom: calc(max(62px, env(safe-area-inset-bottom) + 57px) + var(--gtn-chat-lift, 0px));
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
     --scene-ratio: 1.7777778;
     --scene-align-x: 1;
     --scene-align-y: .58;
@@ -291,6 +341,12 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
     --flower-x: .278;
     --flower-y: .596;
     --flower-ground: .716;
+    --flower-left: calc(var(--scene-x) + var(--scene-w) * var(--flower-x));
+    --flower-top: calc(var(--scene-y) + var(--scene-h) * var(--flower-y));
+    --flower-size: calc(var(--scene-w) * var(--flower-width));
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
     display: block;
     position: absolute;
     inset: 0;
@@ -300,7 +356,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
     margin: 0;
     border: 0;
     background-color: #79634a;
-    background-image: url('/static/assets/entry/garden-wide.webp');
+    background-image: url('/static/assets/entry/garden-wide.webp?v=9b66eeff');
     background-position: var(--scene-x) var(--scene-y);
     background-size: var(--scene-w) var(--scene-h);
     background-repeat: no-repeat;
@@ -311,7 +367,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::after {
     content: '';
     position: absolute;
-    left: calc(var(--scene-x) + var(--scene-w) * var(--flower-x));
+    left: var(--flower-left);
     transform: translate(-50%, -50%);
     pointer-events: none;
 }
@@ -326,10 +382,14 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::after {
-    top: calc(var(--scene-y) + var(--scene-h) * var(--flower-y));
-    width: calc(var(--scene-w) * var(--flower-width));
+    top: var(--flower-top);
+    width: var(--flower-size);
     aspect-ratio: 1;
     background: url('/static/assets/entry/classic-flower.svg') center / contain no-repeat;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container:has(#home-identity-widget:not(.hidden)) #garden-entry-scene::after {
+    content: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene > .form-row {
@@ -355,33 +415,33 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
     --label-width: 0.43;
     --label-height: 0.21;
     --label-x: 0.74;
-    --label-y: 0.264;
+    --label-y: 0.251;
     --label-angle: -2.8deg;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #story-mode-entry-row {
-    --label-width: 0.163;
-    --label-height: 0.19;
-    --label-x: 0.771;
-    --label-y: 0.543;
-    --label-angle: 1.2deg;
-    --label-shear: -10deg;
+    --label-width: 0.174;
+    --label-height: 0.18;
+    --label-x: 0.763;
+    --label-y: 0.535;
+    --label-angle: -1.5deg;
+    --label-shear: -18deg;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #solo-training-entry-row {
-    --label-width: 0.149;
-    --label-height: 0.096;
+    --label-width: 0.17;
+    --label-height: 0.09;
     --label-x: 0.544;
-    --label-y: 0.816;
+    --label-y: 0.824;
     --label-angle: 3deg;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #minigame-2048-entry-row {
-    --label-width: 0.091;
-    --label-height: 0.074;
-    --label-x: 0.936;
-    --label-y: 0.661;
-    --label-angle: 1deg;
+    --label-width: 0.095;
+    --label-height: 0.07;
+    --label-x: 0.934;
+    --label-y: 0.665;
+    --label-angle: .4deg;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
@@ -401,8 +461,9 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
     -webkit-text-stroke: 0;
     text-shadow: none;
     box-shadow: none;
-    font-size: clamp(12px, 1.45vw, 23px);
-    font-weight: 750;
+    font-family: var(--font-card);
+    font-size: clamp(16px, 2vw, 33px);
+    font-weight: 700;
     line-height: 1.12;
     letter-spacing: normal;
     white-space: normal;
@@ -412,21 +473,14 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-connect {
-    color: #fff1bf;
-    font-size: clamp(20px, 3vw, 43px);
-    letter-spacing: .11em;
-    text-shadow: 0 1px #38231a;
+    color: #fff1c1;
+    font-size: clamp(28px, 4vw, 66px);
+    letter-spacing: .07em;
+    text-shadow: 0 2px #512815;
 }
 
-@supports (background-clip: text) or (-webkit-background-clip: text) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-connect {
-        background-image: linear-gradient(173deg, #fff2c8 30%, #d5ac71 74%);
-        -webkit-background-clip: text;
-        background-clip: text;
-        -webkit-text-fill-color: transparent;
-        text-shadow: none;
-        filter: drop-shadow(0 1px 1px #39271e);
-    }
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-minigame-2048 {
+    font-size: clamp(14px, 1.35vw, 24px);
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048):is(:hover, :focus-visible):not(:disabled) {
@@ -461,18 +515,32 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
     align-items: center;
     gap: .35em;
     width: auto;
-    min-height: 36px;
-    padding: 5px 0;
+    min-height: 44px;
+    padding: 4px 7px;
     border: 0;
     border-radius: 0;
-    background: transparent;
+    background: #3b2821e6;
     box-shadow: none;
     color: #fff0cc;
     -webkit-text-stroke: 0;
     text-shadow: none;
-    font-size: .84rem;
+    font: 700 clamp(16px, 1.35vw, 20px) / 1.15 var(--font-card);
     white-space: normal;
     transform: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-tools #home-entry-pass {
+    gap: 7px;
+    padding: 4px 10px;
+    background: #f9e6b8;
+    color: #423123;
+    font-size: clamp(18px, 1.5vw, 23px);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-entry-pass-icon {
+    width: 2em;
+    height: 1.2em;
+    margin: 0;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(.home-extra-entry, .login-utility-row) :is(button, a):hover {
@@ -481,26 +549,64 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-floating-cards {
-    visibility: hidden;
+    display: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget:not(.hidden) {
-    position: absolute;
-    left: var(--entry-edge);
-    bottom: 45px;
+    position: absolute !important;
+    left: var(--flower-left);
+    top: var(--flower-top);
+    right: auto;
+    bottom: auto;
     z-index: 2;
     margin: 0;
-    width: min(100%, 220px);
-    transform: none;
+    width: var(--flower-size);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget :is(.home-id-top, .home-id-card, .home-id-avatar) {
+    pointer-events: auto;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget .home-id-avatar {
+    width: 100%;
+    height: 100%;
+    box-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget .home-id-top {
+    position: absolute;
+    left: 50%;
+    bottom: -14px;
+    z-index: 1;
+    transform: translateX(-50%);
+    min-height: 36px;
+    background: #3b2821e6;
+    color: #fff0cc;
+    font-size: clamp(15px, 1.5vw, 20px);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget .home-id-cards {
+    position: absolute;
+    inset: 43% -35% 6%;
+    justify-content: space-between;
+    gap: 0;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget .home-id-card {
+    width: 22%;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-error {
-    left: var(--entry-edge);
-    top: calc(var(--entry-title-top) + var(--entry-title-size) + 122px);
-    z-index: 2;
     color: #ffd0a8;
     -webkit-text-fill-color: currentColor;
     text-shadow: 0 1px 3px #2e211b;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-error:empty {
+    display: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer {
@@ -520,37 +626,95 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
     font-size: .72rem;
 }
 
-@media (min-width: 721px), (orientation: landscape) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-minigame-2048 {
-        font-size: clamp(11px, 1vw, 17px);
+@media (max-height: 620px) and (orientation: landscape), (min-aspect-ratio: 20 / 9) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
+        left: max(12px, env(safe-area-inset-left));
+        right: auto;
+        max-width: 49%;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
+        --entry-title-top: max(131px, calc(env(safe-area-inset-top) + 120px));
+        --entry-title-size: clamp(35px, 4.7vw, 66px);
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .beta-mode-badge:not(.hidden) {
+        top: calc(var(--entry-title-top) - 23px);
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login #garden-entry-tools {
+        left: auto;
+        width: 36%;
+        gap: 2px 4px;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
+        --flower-y: .649;
+        --flower-ground: .749;
+        --flower-width: .112;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]):not(.home-touhou-active) #view-login .login-container {
+        --flower-x: .405;
+        --flower-y: .62;
+        --flower-ground: .706;
+        --flower-width: .096;
     }
 }
 
 @media (max-aspect-ratio: 1 / 1) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
+        left: max(8px, env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+        max-width: none;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
+        --entry-edge: max(14px, env(safe-area-inset-left));
+        --entry-title-top: max(139px, calc(env(safe-area-inset-top) + 126px));
+        --entry-title-size: clamp(39px, 8.5vw, 69px);
+        --entry-title-column: 67%;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-identity {
+        width: min(89.5%, 395px);
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .beta-mode-badge:not(.hidden) {
+        top: calc(var(--entry-title-top) - 24px);
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .gtn-tips[data-view="view-login"] {
+        bottom: calc(max(94px, env(safe-area-inset-bottom) + 89px) + var(--gtn-chat-lift, 0px));
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
         --scene-ratio: .75;
         --scene-align-x: .52;
         --scene-align-y: .59;
-        --flower-width: .195;
-        --flower-x: .304;
-        --flower-y: .421;
-        --flower-ground: .494;
-        background-image: url('/static/assets/entry/garden-portrait.webp');
+        --flower-width: .18;
+        --flower-x: .322;
+        --flower-y: .413;
+        --flower-ground: .487;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
+        background-image: url('/static/assets/entry/garden-portrait.webp?v=131d4ace');
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-multiplayer {
         --label-width: 0.81;
         --label-height: 0.125;
-        --label-x: 0.504;
-        --label-y: 0.791;
+        --label-x: 0.494;
+        --label-y: 0.787;
         --label-angle: .6deg;
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #story-mode-entry-row {
-        --label-width: 0.2;
+        --label-width: 0.224;
         --label-height: 0.15;
-        --label-x: 0.758;
-        --label-y: 0.271;
+        --label-x: 0.789;
+        --label-y: 0.267;
         --label-angle: -1.5deg;
         --label-shear: -8deg;
     }
@@ -558,15 +722,15 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #solo-training-entry-row {
         --label-width: 0.26;
         --label-height: 0.07;
-        --label-x: 0.279;
-        --label-y: 0.604;
+        --label-x: 0.254;
+        --label-y: 0.599;
         --label-angle: -.9deg;
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #minigame-2048-entry-row {
         --label-width: 0.299;
         --label-height: 0.07;
-        --label-x: 0.704;
+        --label-x: 0.722;
         --label-y: 0.63;
         --label-angle: 6deg;
         --label-shear: -8deg;
@@ -574,16 +738,16 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
         min-height: 48px;
-        font-size: clamp(14px, 3.4vw, 23px);
+        font-size: clamp(17px, 4.3vw, 29px);
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-connect {
-        font-size: clamp(20px, 5vw, 38px);
+        font-size: clamp(28px, 6.6vw, 51px);
     }
 }
 
 @media (min-aspect-ratio: 1001 / 1000) and (max-aspect-ratio: 7 / 5) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
         --flower-x: .429;
     }
 }
