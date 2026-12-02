@@ -71,10 +71,10 @@ def _new_card(state, def_id, upgraded=False, modifiers=None):
     return card
 
 
-def _card_def(card):
+def _card_def(card, *, read_only=False):
     generated = card.get('generated') if isinstance(card, dict) else None
     if isinstance(generated, dict):
-        return copy.deepcopy(generated)
+        return generated if read_only else copy.deepcopy(generated)
     definition = STORY_CARDS.get(str(card.get('def_id') or ''))
     if not definition:
         # 反馈 #368：泰坦锻造卡（titan:XXXX 依赖 generated 字段）在个别流转
@@ -126,7 +126,7 @@ def _enchantment_damage_effect(effect, damage_bonus):
 
 
 def _card_values(card, *, read_only=False):
-    definition = _card_def(card)
+    definition = _card_def(card, read_only=True)
     # Projections only read nested values. Settlement still receives its own
     # nested data because the runtime can modify it.
     values = definition.copy() if read_only else copy.deepcopy(definition)
@@ -254,7 +254,9 @@ def _card_tags(values):
 
 
 def _card_has_tag(card, tag):
-    return str(tag) in _card_tags(_card_values(card))
+    tag = str(tag)
+    values = _card_values(card, read_only=True)
+    return any(str(value) == tag for value in values.get('tags', ()))
 
 
 def _card_is_upgradable(card):

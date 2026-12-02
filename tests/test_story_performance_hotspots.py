@@ -116,6 +116,42 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         self.assertIn('card-1', state['combat']['damage_predictions'])
         self.assertIn('card-2', state['combat']['damage_predictions'])
 
+    def test_opening_pile_classifies_each_card_once_and_preserves_shuffle_order(self):
+        seed = 'story-innate-partition'
+        state = build_initial_story_state(seed)
+        deck = [
+            {'instance_id': 'ordinary-a', 'def_id': 'basic'},
+            {'instance_id': 'native', 'def_id': 'mage_cotton', 'upgraded': True},
+            {'instance_id': 'ordinary-b', 'def_id': 'rose'},
+            {'instance_id': 'granted', 'def_id': 'basic', 'modifiers': {'extra_tags': ['innate']}},
+        ]
+        state['player']['deck'] = deck
+        shuffled = list(deck)
+        engine._rng(copy.deepcopy(state), seed, 'combat_start').shuffle(shuffled)
+        innate = {'native', 'granted'}
+        expected = [card for card in shuffled if card['instance_id'] not in innate]
+        expected.extend(card for card in shuffled if card['instance_id'] in innate)
+
+        with patch.object(engine, '_card_has_tag', wraps=engine._card_has_tag) as has_tag:
+            fields = engine._initial_seat_combat_fields(state, seed, 0)
+
+        self.assertEqual(fields['draw_pile'], expected)
+        self.assertEqual(has_tag.call_count, len(deck))
+        for card, original in zip(fields['draw_pile'], expected):
+            self.assertIsNot(card, original)
+
+    def test_generated_card_tag_read_keeps_settlement_effects_detached(self):
+        card = {
+            'def_id': 'titan:fixture',
+            'generated': {'tags': ('innate',), 'effects': ({'type': 'damage', 'amount': 9},)},
+        }
+
+        self.assertTrue(engine._card_has_tag(card, 'innate'))
+        values = engine._card_values(card)
+        values['effects'][0]['amount'] = 2
+
+        self.assertEqual(card['generated']['effects'][0]['amount'], 9)
+
     def test_playable_check_has_no_unused_hand_projection(self):
         source = Path(engine.__file__).read_text(encoding='utf-8')
         block = source.split('def _is_card_playable(', 1)[1].split('def _selected_cards(', 1)[0]

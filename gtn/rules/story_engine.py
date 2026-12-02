@@ -411,7 +411,7 @@ def _enchantment_card_selection(state, payload, target_kind):
         _fail('INVALID_ENCHANTMENT_CARD_TYPE', '请选择攻击牌')
     if target_kind == 'skill_card' and _card_values(selected[0]).get('type') != 'bloom':
         _fail('INVALID_ENCHANTMENT_CARD_TYPE', '请选择技能牌')
-    if target_kind == 'exile_card' and 'exile' not in _card_tags(_card_values(selected[0])):
+    if target_kind == 'exile_card' and not _card_has_tag(selected[0], 'exile'):
         _fail('INVALID_ENCHANTMENT_CARD_TYPE', '请选择具有放逐的牌')
     if target_kind == 'cost_card':
         values = _card_values(selected[0])
@@ -1317,7 +1317,7 @@ def _card_exiled_by_void(card):
     return bool(
         modifiers.get('force_void')
         or (
-            'void' in _card_tags(_card_values(card))
+            _card_has_tag(card, 'void')
             and not modifiers.get('remove_exile')
         )
     )
@@ -1554,9 +1554,9 @@ def _draw_filter_matches(card, filter_name):
         return True
     if filter_name == 'zero_e':
         # X 费用不属于「0 费」，不能参与 zero_e 抽牌。
-        return _card_numeric_cost(_card_values(card).get('cost_e')) == 0
+        return _card_numeric_cost(_card_values(card, read_only=True).get('cost_e')) == 0
     if filter_name == 'positive_m':
-        raw_m = _card_values(card).get('cost_m')
+        raw_m = _card_values(card, read_only=True).get('cost_m')
         cost = _card_numeric_cost(raw_m)
         if cost is None:
             return isinstance(raw_m, str) and raw_m.strip().upper() == 'X'
@@ -1566,7 +1566,7 @@ def _draw_filter_matches(card, filter_name):
 
 def _card_has_positive_e_cost(card) -> bool:
     """「正 E 费」判定：``'X'``（核弹）消耗全部 E，视为正费用；非法值按 0 计。"""
-    raw = _card_values(card).get('cost_e')
+    raw = _card_values(card, read_only=True).get('cost_e')
     cost = _card_numeric_cost(raw)
     if cost is None:
         return isinstance(raw, str) and raw.strip().upper() == 'X'
@@ -1579,7 +1579,7 @@ def _apply_machine_learning_void(state, card, events, source):
     if not flowers:
         return False
     modifiers = card.setdefault('modifiers', {})
-    if modifiers.get('force_void') or 'void' in _card_tags(_card_values(card)):
+    if modifiers.get('force_void') or _card_has_tag(card, 'void'):
         return False
     modifiers['force_void'] = True
     events.append({
@@ -1667,7 +1667,7 @@ def _play_ready_cards_in_hand(state, seed, events, autoplay_depth=0):
             (
                 item for item in list(combat.get('hand', []))
                 if item['instance_id'] not in skipped
-                and 'ready' in _card_tags(_card_values(item))
+                and _card_has_tag(item, 'ready')
                 and _is_card_playable(state, item, automatic=True)
             ),
             None,
@@ -2928,11 +2928,10 @@ def _surrender_run(state, events):
     events.append({'type': 'game_over'})
 
 
-def _must_play_attack_card(state, card, value_resolver=None):
-    resolve = value_resolver or _card_values
+def _must_play_attack_card(state, values, resolve):
     if not _has_relic(state, 'frenzy_relic'):
         return False
-    if resolve(card).get('type') == 'thorn':
+    if values.get('type') == 'thorn':
         return False
     return any(
         resolve(hand_card).get('type') == 'thorn'
@@ -2940,11 +2939,9 @@ def _must_play_attack_card(state, card, value_resolver=None):
     )
 
 
-def _must_play_flagged_card(state, card, value_resolver=None):
+def _must_play_flagged_card(state, card, values, resolve):
     """恶魔的瘟疫（表15）：此牌在手牌中且可支付费用时，必须先打出此牌。"""
-    resolve = value_resolver or _card_values
     combat = state.get('combat') or {}
-    values = resolve(card)
     if values.get('must_play_first'):
         return False
     for hand_card in combat.get('hand', []):
@@ -2954,24 +2951,23 @@ def _must_play_flagged_card(state, card, value_resolver=None):
         if not hand_values.get('must_play_first'):
             continue
         cost = max(0, int(hand_values.get('cost_e') or 0))
-        extra = 0
-        if int(combat.get('elixir') or 0) >= cost + extra:
+        if int(combat.get('elixir') or 0) >= cost:
             return True
     return False
 
 
-def _is_card_playable(state, card, automatic=False, value_resolver=None):
-    resolve = value_resolver or _card_values
+def _is_card_playable(state, card, automatic=False, value_resolver=None, *, values=None):
+    resolve = value_resolver or (lambda item: _card_values(item, read_only=True))
     combat = state.get('combat') or {}
-    values = resolve(card)
+    values = resolve(card) if values is None else values
     tags = _card_tags(values)
     if (
         'unplayable' in tags
         or combat.get('turn') != 'player'
         or combat.get('opening_redraw_pending')
         or combat.get('pending_card_choice')
-        or (not automatic and _must_play_attack_card(state, card, resolve))
-        or (not automatic and _must_play_flagged_card(state, card, resolve))
+        or (not automatic and _must_play_attack_card(state, values, resolve))
+        or (not automatic and _must_play_flagged_card(state, card, values, resolve))
         or (
             values.get('type') == 'thorn'
             and int(combat.get('attack_blocked') or 0) > 0
@@ -3004,7 +3000,7 @@ def _is_card_playable(state, card, automatic=False, value_resolver=None):
             # resolution discards whatever exists instead of blocking the play.
             pass
         if effect_type == 'recover_exiled' and not any(
-            'sublime' not in _card_tags(_card_values(item))
+            not _card_has_tag(item, 'sublime')
             for item in combat.get('exile_pile', [])
         ):
             return False
@@ -3050,7 +3046,7 @@ def _selected_cards(combat, payload, source_card, key='selected_card_ids', pile=
         card = next((item for item in source if item.get('instance_id') == instance_id), None)
         if not card or card is source_card:
             _fail('INVALID_CARD_SELECTION', '所选卡牌不在可选范围内')
-        if 'sublime' in _card_tags(_card_values(card)):
+        if _card_has_tag(card, 'sublime'):
             _fail('INVALID_CARD_SELECTION', '带有崇高的牌无法被该行为选中')
         selected.append(card)
         seen.add(instance_id)
@@ -3066,7 +3062,7 @@ def _validate_card_selections(combat, card, values, payload):
             exact = effect_type in ('copy_hand_card', 'make_card_free') or bool(effect.get('exact'))
             available = len([
                 item for item in combat['hand']
-                if item is not card and 'sublime' not in _card_tags(_card_values(item))
+                if item is not card and not _card_has_tag(item, 'sublime')
             ])
             if effect_type == 'choose_exile' and available == 0:
                 required = 0
@@ -3128,7 +3124,7 @@ def _repeated_card_selection_spec(combat, card, values):
             cards = [
                 item for item in combat.get('hand', [])
                 if item is not card
-                and 'sublime' not in _card_tags(_card_values(item))
+                and not _card_has_tag(item, 'sublime')
             ]
             requested = max(1, int(effect.get('amount') or 1))
             exact = (
@@ -3166,7 +3162,7 @@ def _repeated_card_selection_spec(combat, card, values):
         if effect_type == 'recover_exiled':
             cards = [
                 item for item in combat.get('exile_pile', [])
-                if 'sublime' not in _card_tags(_card_values(item))
+                if not _card_has_tag(item, 'sublime')
             ]
             requested = max(1, int(effect.get('amount') or 1))
             return {
@@ -3179,7 +3175,7 @@ def _repeated_card_selection_spec(combat, card, values):
         if effect_type == 'discard_to_draw_top':
             cards = [
                 item for item in combat.get('discard_pile', [])
-                if 'sublime' not in _card_tags(_card_values(item))
+                if not _card_has_tag(item, 'sublime')
             ]
             required = 1 if combat.get('discard_pile') else 0
             return {
@@ -4328,7 +4324,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             # 2026-11-14：可选张数（exact=False）空选择就是「弃 0 张」，不兜底全弃。
             candidates = [
                 item for item in combat['hand']
-                if item is not card and 'sublime' not in _card_tags(_card_values(item))
+                if item is not card and not _card_has_tag(item, 'sublime')
             ]
             requested = max(1, int(amount or 1))
             if 0 < len(candidates) <= requested:
@@ -4344,7 +4340,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
     elif effect_type == 'random_active_discard':
         candidates = [
             item for item in combat['hand']
-            if item is not card and 'sublime' not in _card_tags(_card_values(item))
+            if item is not card and not _card_has_tag(item, 'sublime')
         ]
         requested = max(0, int(amount))
         selected = _rng(state, seed, 'random_active_discard').sample(
@@ -4363,7 +4359,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         candidates = [
             item for item in list(combat['hand'])
             if item is not card
-            and 'sublime' not in _card_tags(_card_values(item))
+            and not _card_has_tag(item, 'sublime')
             and (
                 effect.get('filter') != 'positive_e'
                 or _card_has_positive_e_cost(item)
@@ -4629,7 +4625,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         )
         candidates = [
             item for item in combat.get('hand', [])
-            if 'sublime' not in _card_tags(_card_values(item))
+            if not _card_has_tag(item, 'sublime')
         ]
         requested_discard = max(0, int(effect.get('discard') or 0))
         required = min(requested_discard, len(candidates))
@@ -5037,7 +5033,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         candidates = [
             copy.deepcopy(item)
             for item in combat.get('hand', [])
-            if 'sublime' not in _card_tags(_card_values(item))
+            if not _card_has_tag(item, 'sublime')
         ]
         required = min(max(0, int(effect.get('choose') or 0)), len(candidates))
         if required:
@@ -5586,7 +5582,7 @@ def _finalize_played_card(
     if sewage_was_active and state.get('phase') == 'combat':
         discard_candidates = [
             item for item in combat.get('hand', [])
-            if 'sublime' not in _card_tags(_card_values(item))
+            if not _card_has_tag(item, 'sublime')
         ]
         if discard_candidates:
             discarded = _rng(state, seed, 'sewage_active_discard').choice(
@@ -5767,7 +5763,7 @@ def _play_card(state, payload, seed, events, autoplay_depth=0):
     if not card:
         _fail('CARD_NOT_IN_HAND', '这张牌不在手牌中')
     values = _card_values(card)
-    if not _is_card_playable(state, card, automatic=bool(payload.get('automatic'))):
+    if not _is_card_playable(state, card, automatic=bool(payload.get('automatic')), values=values):
         _fail('CARD_NOT_PLAYABLE', '当前无法打出这张牌')
     sewage_was_active = bool(combat.get('sewage_active'))
     _validate_card_selections(combat, card, values, payload)
@@ -6749,10 +6745,16 @@ def _initial_seat_combat_fields(state, seed, seat, next_battle_weak=0):
                 card.setdefault('modifiers', {})['primary_bonus'] = primary_bonus
     shuffle_namespace = 'combat_start' if seat == 0 else f'combat_start:seat:{seat}'
     _rng(state, seed, shuffle_namespace).shuffle(draw_pile)
-    innate_cards = [card for card in draw_pile if _card_has_tag(card, 'innate')]
-    if innate_cards:
-        draw_pile = [card for card in draw_pile if not _card_has_tag(card, 'innate')]
-        draw_pile.extend(innate_cards)
+    ordinary_cards = []
+    innate_cards = []
+    for card in draw_pile:
+        if _card_has_tag(card, 'innate'):
+            innate_cards.append(card)
+        else:
+            ordinary_cards.append(card)
+    # Leave the last cards on top, in the original shuffled order.
+    ordinary_cards.extend(innate_cards)
+    draw_pile = ordinary_cards
     return {
         'elixir': int(player['max_elixir']),
         'magic': story_combat_starting_magic(player),
@@ -11118,12 +11120,10 @@ def _resolve_deck_operation(state, payload, seed, events):
             # 必须保留——之前这里把 modifiers 整段丢掉，钟爱标记会凭空消失。
             # 2026-11-15：升级状态与牌上已有的标签同样跟着牌走——升级过的初始牌
             # 附魔之后仍是升级版；【永恒】等标签不能因为附魔版定义没写就消失。
-            previous_tags = tuple(_card_tags(_card_values(card)))
+            previous_tags = _card_tags(_card_values(card, read_only=True))
             card['def_id'] = enchanted_def
-            dropped_tags = [
-                tag for tag in previous_tags
-                if tag not in _card_tags(_card_values(card))
-            ]
+            new_tags = _card_tags(_card_values(card, read_only=True))
+            dropped_tags = [tag for tag in previous_tags if tag not in new_tags]
             if dropped_tags:
                 modifiers = card.setdefault('modifiers', {})
                 extra_tags = list(modifiers.get('extra_tags') or ())
