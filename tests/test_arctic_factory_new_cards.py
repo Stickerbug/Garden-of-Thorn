@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
+from game_engine_2v2 import GameEngine2v2
 from gtn.application.room import create_live_room_engine
 from mod_loader import load_mod
 
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ARCTIC_PACKAGE = ROOT / "mods" / "Arctic Cards Addition.gtnmod"
 FACTORY_PACKAGE = ROOT / "mods" / "Factory Cards DLC.gtnmod"
 FACTORY_PARENT_PACKAGE = ROOT / "mods" / "Factory Cards Addition.gtnmod"
-NEW_CARD_IDS = {"Pinecone", "Ruby", "Lithium", "Assembler"}
+NEW_CARD_IDS = {"Icicle", "Pinecone", "Ruby", "Lithium", "Assembler"}
 
 
 class ArcticFactoryNewCardsTests(unittest.TestCase):
@@ -43,8 +44,8 @@ class ArcticFactoryNewCardsTests(unittest.TestCase):
                 CARD_DEFS[card_id] = previous
 
     @staticmethod
-    def action_engine():
-        engine = GameEngine()
+    def action_engine(engine_type=GameEngine):
+        engine = engine_type()
         engine.phase = "action"
         engine.current_player = 0
         for player in engine.players:
@@ -61,6 +62,26 @@ class ArcticFactoryNewCardsTests(unittest.TestCase):
             player.custom_statuses = {}
             player.custom_vars = {}
         return engine
+
+    def test_icicle_automatically_hits_enemy_at_turn_start_in_both_modes(self):
+        for engine_type, defender_id in ((GameEngine, 1), (GameEngine2v2, 2)):
+            with self.subTest(mode=engine_type.__name__):
+                engine = self.action_engine(engine_type)
+                icicle = CardInstance("Icicle")
+                engine.players[0].hand = [icicle]
+
+                engine._start_player_turn(0)
+
+                if engine_type is GameEngine2v2:
+                    pending = engine.pending_response
+                    self.assertIsNotNone(pending)
+                    self.assertEqual(pending["target_player_id"], defender_id)
+                    self.assertTrue(pending["forced_wait"])
+                    self.assertTrue(engine.resolve_forced_response()["success"])
+                    self.assertEqual(engine.players[1].health, 100)
+                self.assertEqual(engine.players[defender_id].health, 94)
+                self.assertNotIn(icicle, engine.players[0].hand)
+                self.assertEqual([card.def_id for card in engine.players[0].discard], ["Icicle", "Icicle"])
 
     @staticmethod
     def target_choice(target_id):

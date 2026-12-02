@@ -46,13 +46,19 @@ def _play_needs_input(result: dict) -> bool:
 
 
 @contextmanager
-def _automatic_play_context(engine: GameEngine, player_id: int, *, no_cost: bool) -> Iterator[None]:
+def _automatic_play_context(
+    engine: GameEngine, player_id: int,
+    *, no_cost: bool, out_of_turn: bool = True, resolve_choices: bool = True,
+) -> Iterator[None]:
     previous_actor = getattr(engine, '_allow_out_of_turn_auto_play_for', None)
     previous_choice = getattr(engine, '_auto_resolve_choices_for', None)
     previous_cost = getattr(engine, '_auto_play_no_cost_for', None)
-    engine._allow_out_of_turn_auto_play_for = player_id
-    engine._auto_resolve_choices_for = player_id
-    engine._auto_play_no_cost_for = player_id if no_cost else previous_cost
+    if out_of_turn:
+        engine._allow_out_of_turn_auto_play_for = player_id
+    if resolve_choices:
+        engine._auto_resolve_choices_for = player_id
+    if no_cost:
+        engine._auto_play_no_cost_for = player_id
     try:
         yield
     finally:
@@ -61,9 +67,10 @@ def _automatic_play_context(engine: GameEngine, player_id: int, *, no_cost: bool
         engine._auto_play_no_cost_for = previous_cost
 
 
-def _dispatch_queued_play(
+def dispatch_automatic_play(
     engine: GameEngine, player_id: int, instance_id: int, choice: dict | None, *, target_id: int | None = None,
 ) -> dict:
+    """Keep the selected seat explicit for the team engine's play entry point."""
     if not hasattr(engine, 'num_players'):
         return engine.play_card(player_id, instance_id, choice)
     if target_id is None:
@@ -177,7 +184,7 @@ def _bio_drain_auto_play_queue(self: GameEngine) -> None:
             if card is None:
                 continue
             with _automatic_play_context(self, player_id, no_cost=bool(entry.get('no_cost'))):
-                result = _dispatch_queued_play(self, player_id, card.instance_id, entry.get('choice'))
+                result = dispatch_automatic_play(self, player_id, card.instance_id, entry.get('choice'))
             if isinstance(result, dict) and _play_needs_input(result):
                 break
         if not queue:
@@ -326,6 +333,44 @@ def _remove_turn_start_entry(entries: list, entry) -> None:
         if candidate is entry:
             del entries[index]
             return
+
+
+def run_arctic_ready_cards_turn_start(self: GameEngine, player_id: int) -> None:
+    if not self._valid_player_id(player_id) or self.game_over or self.phase != 'action':
+        return
+    ps = self.players[player_id]
+    queue = ps.custom_vars.get('arctic_ready_queue')
+    if not isinstance(queue, list):
+        queue = [
+            int(card.instance_id)
+            for card in list(ps.hand)
+            if 'arctic:ready' in self._effective_card_flags(card)
+        ]
+        ps.custom_vars['arctic_ready_queue'] = queue
+    while queue and not self.game_over and self.phase == 'action':
+        if _auto_play_waiting(self):
+            return
+        instance_id = int(queue.pop(0))
+        card = ps.find_hand_card(instance_id)
+        if card is None or 'arctic:ready' not in self._effective_card_flags(card):
+            continue
+        can_play, _ = self.can_play_card(player_id, card)
+        if not can_play:
+            continue
+        target_id = self._default_auto_target_choice(
+            player_id,
+            allow_self='self_target' in self._effective_card_flags(card),
+        )
+        choice = {}
+        if target_id >= 0:
+            choice = {'target_player_id': target_id, 'target_player': target_id, 'target_id': target_id}
+        with _automatic_play_context(self, player_id, no_cost=False):
+            result = dispatch_automatic_play(self, player_id, instance_id, choice, target_id=target_id)
+        if not result.get('success'):
+            continue
+        if _play_needs_input(result):
+            return
+    ps.custom_vars.pop('arctic_ready_queue', None)
 
 
 def register_turn_start_auto_play(self: GameEngine, player_id, card, params, log, choice, context) -> None:
@@ -495,7 +540,7 @@ def run_turn_start_auto_play(self: GameEngine, player_id: int) -> None:
         no_cost = str(entry.get('cost', 'normal') or 'normal').strip().lower() == 'free'
         with _automatic_play_context(self, player_id, no_cost=no_cost):
             try:
-                result = _dispatch_queued_play(self, player_id, auto_card.instance_id, auto_choice, target_id=target_id)
+                result = dispatch_automatic_play(self, player_id, auto_card.instance_id, auto_choice, target_id=target_id)
             except Exception:
                 if auto_card in ps.hand:
                     ps.hand.remove(auto_card)
@@ -513,3 +558,156 @@ def run_turn_start_auto_play(self: GameEngine, player_id: int) -> None:
             continue
         if _auto_play_waiting(self):
             break
+
+
+def _random_auto_play_target(
+    self: GameEngine, actor_id: int, top_card: CardInstance, flags: set[str], *, needs_target: bool,
+) -> int:
+    """Random legal target for a card that is played automatically.
+
+    The card decides what it needs: ``wide_strike``/``self_only`` cards need
+    no target, attack cards hit an enemy (plus the player itself when they
+    carry ``self_target``) and every other card follows the ``allowed``
+    value of its own target request.
+    """
+    if not needs_target or 'wide_strike' in flags or 'self_only' in flags:
+        return -1
+    from gtn.rules.declared_card_effects import forced_random_target
+
+    if top_card.card_type == 'thorn':
+        if hasattr(self, 'get_enemies'):
+            candidate_ids = list(self.get_enemies(actor_id))
+        else:
+            candidate_ids = [pid for pid in range(len(self.players)) if pid != actor_id]
+        if 'self_target' in flags:
+            candidate_ids.append(actor_id)
+        candidates = [
+            tid for tid in dict.fromkeys(candidate_ids)
+            if self._target_can_be_selected(actor_id, tid, allow_self='self_target' in flags)
+        ]
+        return forced_random_target(self, actor_id, candidates)
+    request = self._get_choice_request(top_card)
+    request_params = self._effect_params(request) if isinstance(request, dict) else {}
+    allowed = str(request_params.get('allowed', 'any') or 'any').strip().lower()
+    if allowed in ('self', 'owner'):
+        candidate_ids = [actor_id]
+    elif allowed in ('enemy', 'enemies', 'opponent', 'opponents'):
+        candidate_ids = list(self.get_enemies(actor_id)) if hasattr(self, 'get_enemies') else [pid for pid in range(len(self.players)) if pid != actor_id]
+    elif allowed in ('friendly', 'ally', 'allies'):
+        candidate_ids = [pid for pid in range(len(self.players)) if self._same_timer_side(actor_id, pid)]
+    else:
+        candidate_ids = list(range(len(self.players)))
+    candidates = [
+        tid for tid in dict.fromkeys(candidate_ids)
+        if self._target_can_be_selected(actor_id, tid, allow_self=True)
+    ]
+    return forced_random_target(self, actor_id, candidates)
+
+
+def play_zone_top(self: GameEngine, player_id: int, params: dict, log: str | bool | None) -> None:
+    """Make a player play the first selectable card of one of their zones.
+
+    Used by equipment that forces another player to keep playing cards; the
+    default parameters reproduce the void Kitty behaviour (deck top, free
+    play, random legal target, card returned to its zone when it cannot be
+    played).
+    """
+    if not self._valid_player_id(player_id):
+        return
+    require_turn_player = params.get('require_turn_player', 'self')
+    if require_turn_player is not None:
+        turn_player_id = (
+            player_id
+            if str(require_turn_player).strip().lower() in ('self', 'owner', 'source')
+            else self._resolve_target(player_id, require_turn_player)
+        )
+        if int(getattr(self, 'current_player', -1)) != int(turn_player_id):
+            return
+        if getattr(self, '_turn_start_skipped_player_id', None) == turn_player_id:
+            return
+        owner = self.players[turn_player_id] if self._valid_player_id(turn_player_id) else None
+        if owner is not None and (
+            int(getattr(owner, 'skip_turn', 0) or 0) > 0
+            or int(getattr(owner, 'forced_skip_turn', 0) or 0) > 0
+        ):
+            return
+    actor_selector = params.get('actor', {'ref': 'equipment_target'})
+    actor_id = self._resolve_target(player_id, actor_selector)
+    if not self._valid_player_id(actor_id) or self.players[actor_id].health <= 0:
+        return
+    if bool(params.get('skip_when_actor_skipped', True)):
+        actor = self.players[actor_id]
+        if (
+            int(getattr(actor, 'skip_turn', 0) or 0) > 0
+            or int(getattr(actor, 'forced_skip_turn', 0) or 0) > 0
+        ):
+            return
+    zone = str(params.get('zone', 'deck') or 'deck').strip().lower()
+    actor_ps = self.players[actor_id]
+    live_zone = {
+        'deck': actor_ps.deck,
+        'discard': actor_ps.discard,
+        'exile': actor_ps.exile,
+    }.get(zone, actor_ps.hand)
+    card_index = -1
+    for index, candidate in enumerate(list(live_zone)):
+        if self._card_selectable_by_action(candidate):
+            card_index = index
+            break
+    if card_index < 0:
+        return
+    top_card = live_zone[card_index]
+    flags = self._effective_card_flags(top_card)
+    target_id = -1
+    if bool(params.get('random_target', True)):
+        needs_target = top_card.card_type == 'thorn' or (
+            'self_only' not in flags
+            and (
+                self._v2_play_requires_choice_target(top_card)
+                or self._root_play_requires_owner_target(top_card)
+            )
+        )
+        target_id = _random_auto_play_target(self, actor_id, top_card, flags, needs_target=needs_target)
+        if needs_target and 'wide_strike' not in flags and 'self_only' not in flags and target_id < 0:
+            return
+    else:
+        target_id = self._resolve_target(actor_id, params.get('target', 'target'))
+    if top_card not in live_zone:
+        return
+    live_zone.remove(top_card)
+    self.players[actor_id].add_to_hand(
+        top_card,
+        trigger_enter_hand=bool(params.get('enter_hand_trigger', False)),
+    )
+    card_name = top_card.name_cn
+    self.log_msg(self._format_step_log(
+        log or "小猫使{actor}自动打出{card}",
+        target=self.pn(actor_id),
+        source=self.pn(player_id),
+        name=card_name,
+        card=card_name,
+        actor=self.pn(actor_id),
+        count=1,
+    ))
+    auto_choice = {'_ally_approved': True}
+    if target_id >= 0:
+        auto_choice.update({'target_player_id': target_id, 'target_player': target_id, 'target_id': target_id})
+    free_play = str(params.get('cost', 'free') or 'free').strip().lower() == 'free'
+    with _automatic_play_context(
+        self, actor_id, no_cost=free_play,
+        out_of_turn=bool(params.get('out_of_turn', True)),
+        resolve_choices=bool(params.get('auto_resolve_choices', True)),
+    ):
+        result = dispatch_automatic_play(self, actor_id, top_card.instance_id, auto_choice, target_id=target_id)
+    failure_mode = str(params.get('on_failure', 'return') or 'return').strip().lower()
+    pending_windows = result is not None and _play_needs_input(result)
+    if (
+        failure_mode != 'keep_hand'
+        and not pending_windows
+        and top_card in self.players[actor_id].hand
+    ):
+        # The play did not consume the card: put it back where it came from
+        # so a forced play can never strand a card in the actor's hand.
+        self.players[actor_id].hand.remove(top_card)
+        index = min(max(0, card_index), len(live_zone))
+        live_zone.insert(index, top_card)

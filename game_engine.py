@@ -75,7 +75,7 @@ from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.card_play import (
     check_hand_play_permission, check_hand_play_start, choice_is_cancelled,
-    commit_card_play, commit_unpaid_choice_play, finish_negated_card_play, keep_automatic_play_target,
+    commit_card_play, commit_unpaid_choice_play, finish_negated_card_play, generate_automatic_play_choice,
     legacy_play_rule, play_legacy_card_effect, request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
 )
@@ -4405,49 +4405,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._finish_turn_boundary()
         self._continue_honey_control_if_needed(player_id)
 
-    def _run_arctic_ready_cards_turn_start(self, player_id: int):
-        if not self._valid_player_id(player_id) or self.game_over or self.phase != 'action':
-            return
-        ps = self.players[player_id]
-        queue = ps.custom_vars.get('arctic_ready_queue')
-        if not isinstance(queue, list):
-            queue = [
-                int(card.instance_id)
-                for card in list(ps.hand)
-                if 'arctic:ready' in self._effective_card_flags(card)
-            ]
-            ps.custom_vars['arctic_ready_queue'] = queue
-        while queue and not self.game_over and self.phase == 'action':
-            if self.pending_response is not None or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
-                return
-            instance_id = int(queue.pop(0))
-            card = ps.find_hand_card(instance_id)
-            if card is None or 'arctic:ready' not in self._effective_card_flags(card):
-                continue
-            can_play, _ = self.can_play_card(player_id, card)
-            if not can_play:
-                continue
-            target_id = self._default_auto_target_choice(
-                player_id,
-                allow_self='self_target' in self._effective_card_flags(card),
-            )
-            choice = {}
-            if target_id >= 0:
-                choice = {'target_player_id': target_id, 'target_player': target_id, 'target_id': target_id}
-            previous_auto_actor = getattr(self, '_allow_out_of_turn_auto_play_for', None)
-            previous_auto_choice = getattr(self, '_auto_resolve_choices_for', None)
-            self._allow_out_of_turn_auto_play_for = player_id
-            self._auto_resolve_choices_for = player_id
-            try:
-                result = self.play_card(player_id, instance_id, choice)
-            finally:
-                self._allow_out_of_turn_auto_play_for = previous_auto_actor
-                self._auto_resolve_choices_for = previous_auto_choice
-            if not result.get('success'):
-                continue
-            if result.get('needs_response') or result.get('needs_choice') or result.get('needs_v2_ui'):
-                return
-        ps.custom_vars.pop('arctic_ready_queue', None)
+    _run_arctic_ready_cards_turn_start = queued_auto_play.run_arctic_ready_cards_turn_start
 
     def _first_auto_attack_target(self, player_id: int) -> int:
         if 0 <= player_id < len(self.players):
@@ -4522,10 +4480,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                     break
                 self.log_msg(f"自动控制：{self.pn(player_id)}自动打出{next_card.name_cn}")
                 auto_choice = {'target_player_id': target_id, 'target_player': target_id, 'target_id': target_id}
-                if len(getattr(self, 'players', []) or []) > 2:
-                    result = self.play_card(player_id, next_card.instance_id, target_player_id=target_id, choice=auto_choice)
-                else:
-                    result = self.play_card(player_id, next_card.instance_id, auto_choice)
+                result = queued_auto_play.dispatch_automatic_play(
+                    self, player_id, next_card.instance_id, auto_choice, target_id=target_id,
+                )
                 if not result.get('success'):
                     break
                 if result.get('needs_response') or self.pending_response is not None or self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
@@ -7592,30 +7549,12 @@ class GameEngine(reality_events.RealityEngineMixin):
         if early_result is not None:
             return early_result
         choice, forced_target_id = self._apply_forced_target_choice(player_id, card, choice)
-        auto_choice_mode = getattr(self, '_auto_resolve_choices_for', None) == player_id
         auto_no_cost = getattr(self, '_auto_play_no_cost_for', None) == player_id
-        if auto_choice_mode and self._card_needs_choice(card) and not self._choice_satisfies_request(card, choice):
-            choice_request = self._get_choice_request(card, choice)
-            choice_params = self._effect_params(choice_request)
-            choice_target_id = self._choice_target_id_for_request(player_id, choice_request)
-            preview_pending = {
-                'card': card.to_dict(),
-                'player_id': player_id,
-                'choice_type': self._choice_type_for_effect(choice_request, card),
-                'choice_params': choice_params,
-                'target_player_id': choice_target_id,
-                'original_choice': dict(choice) if isinstance(choice, dict) else None,
-            }
-            generated_choice = self._default_choice_for_pending(preview_pending)
-            if isinstance(generated_choice, dict):
-                generated_choice = keep_automatic_play_target(
-                    self, player_id, card, generated_choice,
-                    choice_type=preview_pending['choice_type'],
-                    selected_target_id=self._choice_target_from_choice(choice),
-                )
-                if generated_choice is None:
-                    return {'success': False, 'error': '没有可选中的玩家'}
-                choice = {**(choice or {}), **generated_choice}
+        generated_choice, rejected = generate_automatic_play_choice(self, player_id, card, choice)
+        if rejected is not None:
+            return rejected
+        if generated_choice is not None:
+            choice = {**(choice or {}), **generated_choice}
         card_flags = self._effective_card_flags(card)
         if self._ocean_spikeball_should_boost(player_id, card):
             card_flags.update({'precision', 'wide_strike'})
@@ -8681,7 +8620,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if mode == 'copy':
             return queued_auto_play.queue_copy_play(self, player_id, card, forwarded, log)
         if mode in ('zone_top', 'zone', 'top', 'zone_card'):
-            return self._auto_play_zone_top_payload(player_id, card, forwarded, log, choice, context)
+            return queued_auto_play.play_zone_top(self, player_id, forwarded, log)
         if mode in ('queue', 'register', 'each_turn'):
             return self._auto_play_queue_payload(player_id, card, forwarded, log, choice, context)
         self._log_mod_runtime_error(
@@ -17619,182 +17558,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         if self._has_other_prop_snapshot_targeting(owner_target, store_name, exclude_eq=eq):
             return
         self._restore_prop_snapshot_store(owner_target, store_name)
-
-    def _random_auto_play_target(self, actor_id: int, top_card: CardInstance) -> int:
-        """Random legal target for a card that is played automatically.
-
-        The card decides what it needs: ``wide_strike``/``self_only`` cards need
-        no target, attack cards hit an enemy (plus the player itself when they
-        carry ``self_target``) and every other card follows the ``allowed``
-        value of its own target request.
-        """
-        flags = self._effective_card_flags(top_card)
-        if 'wide_strike' in flags or 'self_only' in flags:
-            return -1
-        if top_card.card_type == 'thorn':
-            if hasattr(self, 'get_enemies'):
-                candidate_ids = list(self.get_enemies(actor_id))
-            else:
-                candidate_ids = [pid for pid in range(len(self.players)) if pid != actor_id]
-            if 'self_target' in flags:
-                candidate_ids.append(actor_id)
-            candidates = [
-                tid for tid in dict.fromkeys(candidate_ids)
-                if self._target_can_be_selected(actor_id, tid, allow_self='self_target' in flags)
-            ]
-            from gtn.rules.declared_card_effects import forced_random_target
-            return forced_random_target(self, actor_id, candidates)
-        needs_target = self._v2_play_requires_choice_target(top_card) or self._root_play_requires_owner_target(top_card)
-        if not needs_target:
-            return -1
-        request = self._get_choice_request(top_card)
-        request_params = self._effect_params(request) if isinstance(request, dict) else {}
-        allowed = str(request_params.get('allowed', 'any') or 'any').strip().lower()
-        if allowed in ('self', 'owner'):
-            candidate_ids = [actor_id]
-        elif allowed in ('enemy', 'enemies', 'opponent', 'opponents'):
-            candidate_ids = list(self.get_enemies(actor_id)) if hasattr(self, 'get_enemies') else [pid for pid in range(len(self.players)) if pid != actor_id]
-        elif allowed in ('friendly', 'ally', 'allies'):
-            candidate_ids = [pid for pid in range(len(self.players)) if self._same_timer_side(actor_id, pid)]
-        else:
-            candidate_ids = list(range(len(self.players)))
-        candidates = [
-            tid for tid in dict.fromkeys(candidate_ids)
-            if self._target_can_be_selected(actor_id, tid, allow_self=True)
-        ]
-        from gtn.rules.declared_card_effects import forced_random_target
-        return forced_random_target(self, actor_id, candidates)
-
-    def _auto_play_zone_top_payload(self, player_id, card, params, log, choice, context):
-        # Round 33 / 批次 AC：``auto_play(mode:"zone_top")`` 的实现体（旧
-        # ``auto_play_zone_top``：把某区顶牌自动打出，Kitty 类）。
-        """Make a player play the first selectable card of one of their zones.
-
-        Used by equipment that forces another player to keep playing cards; the
-        default parameters reproduce the void Kitty behaviour (deck top, free
-        play, random legal target, card returned to its zone when it cannot be
-        played).
-        """
-        if not self._valid_player_id(player_id):
-            return
-        require_turn_player = params.get('require_turn_player', 'self')
-        if require_turn_player is not None:
-            turn_player_id = (
-                player_id
-                if str(require_turn_player).strip().lower() in ('self', 'owner', 'source')
-                else self._resolve_target(player_id, require_turn_player)
-            )
-            if int(getattr(self, 'current_player', -1)) != int(turn_player_id):
-                return
-            if getattr(self, '_turn_start_skipped_player_id', None) == turn_player_id:
-                return
-            owner = self.players[turn_player_id] if self._valid_player_id(turn_player_id) else None
-            if owner is not None and (
-                int(getattr(owner, 'skip_turn', 0) or 0) > 0
-                or int(getattr(owner, 'forced_skip_turn', 0) or 0) > 0
-            ):
-                return
-        actor_selector = params.get('actor', {'ref': 'equipment_target'})
-        actor_id = self._resolve_target(player_id, actor_selector)
-        if not self._valid_player_id(actor_id) or self.players[actor_id].health <= 0:
-            return
-        if bool(params.get('skip_when_actor_skipped', True)):
-            actor = self.players[actor_id]
-            if (
-                int(getattr(actor, 'skip_turn', 0) or 0) > 0
-                or int(getattr(actor, 'forced_skip_turn', 0) or 0) > 0
-            ):
-                return
-        zone = str(params.get('zone', 'deck') or 'deck').strip().lower()
-        actor_ps = self.players[actor_id]
-        live_zone = {
-            'deck': actor_ps.deck,
-            'discard': actor_ps.discard,
-            'exile': actor_ps.exile,
-        }.get(zone, actor_ps.hand)
-        card_index = -1
-        for index, candidate in enumerate(list(live_zone)):
-            if self._card_selectable_by_action(candidate):
-                card_index = index
-                break
-        if card_index < 0:
-            return
-        top_card = live_zone[card_index]
-        flags = self._effective_card_flags(top_card)
-        target_id = -1
-        if bool(params.get('random_target', True)):
-            needs_target = top_card.card_type == 'thorn' or (
-                'self_only' not in flags
-                and (
-                    self._v2_play_requires_choice_target(top_card)
-                    or self._root_play_requires_owner_target(top_card)
-                )
-            )
-            target_id = self._random_auto_play_target(actor_id, top_card)
-            if needs_target and 'wide_strike' not in flags and 'self_only' not in flags and target_id < 0:
-                return
-        else:
-            target_id = self._resolve_target(actor_id, params.get('target', 'target'))
-        if top_card not in live_zone:
-            return
-        live_zone.remove(top_card)
-        self.players[actor_id].add_to_hand(
-            top_card,
-            trigger_enter_hand=bool(params.get('enter_hand_trigger', False)),
-        )
-        card_name = top_card.name_cn
-        self.log_msg(self._format_step_log(
-            log or "小猫使{actor}自动打出{card}",
-            target=self.pn(actor_id),
-            source=self.pn(player_id),
-            name=card_name,
-            card=card_name,
-            actor=self.pn(actor_id),
-            count=1,
-        ))
-        auto_choice = {'_ally_approved': True}
-        if target_id >= 0:
-            auto_choice.update({'target_player_id': target_id, 'target_player': target_id, 'target_id': target_id})
-        previous_auto_actor = getattr(self, '_allow_out_of_turn_auto_play_for', None)
-        previous_auto_choice = getattr(self, '_auto_resolve_choices_for', None)
-        previous_auto_no_cost = getattr(self, '_auto_play_no_cost_for', None)
-        out_of_turn = bool(params.get('out_of_turn', True))
-        free_play = str(params.get('cost', 'free') or 'free').strip().lower() == 'free'
-        if out_of_turn:
-            self._allow_out_of_turn_auto_play_for = actor_id
-        if bool(params.get('auto_resolve_choices', True)):
-            self._auto_resolve_choices_for = actor_id
-        if free_play:
-            self._auto_play_no_cost_for = actor_id
-        result = None
-        try:
-            if hasattr(self, 'teams'):
-                result = self.play_card(actor_id, top_card.instance_id, target_id, auto_choice)
-            else:
-                result = self.play_card(actor_id, top_card.instance_id, auto_choice)
-        finally:
-            self._allow_out_of_turn_auto_play_for = previous_auto_actor
-            self._auto_resolve_choices_for = previous_auto_choice
-            self._auto_play_no_cost_for = previous_auto_no_cost
-        failure_mode = str(params.get('on_failure', 'return') or 'return').strip().lower()
-        pending_windows = (
-            result is not None
-            and (
-                result.get('needs_response')
-                or result.get('needs_choice')
-                or result.get('needs_v2_ui')
-            )
-        )
-        if (
-            failure_mode != 'keep_hand'
-            and not pending_windows
-            and top_card in self.players[actor_id].hand
-        ):
-            # The play did not consume the card: put it back where it came from
-            # so a forced play can never strand a card in the actor's hand.
-            self.players[actor_id].hand.remove(top_card)
-            index = min(max(0, card_index), len(live_zone))
-            live_zone.insert(index, top_card)
 
     def _garden_equipment_targeting(self, player_id: int, *marks: str):
         if not self._valid_player_id(player_id):

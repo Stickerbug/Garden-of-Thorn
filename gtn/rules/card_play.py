@@ -47,27 +47,53 @@ def check_hand_play_permission(
     return {'success': False, 'error': reason}
 
 
-def keep_automatic_play_target(
-    engine: GameEngine, player_id: int, card: CardInstance, generated_choice: dict,
-    *, choice_type: str, selected_target_id: int,
-) -> dict | None:
-    """Keep the play target when a separate hand picker identifies its owner."""
+def generate_automatic_play_choice(
+    engine: GameEngine, player_id: int, card: CardInstance, choice: dict | None,
+    *, target_player_id: int = -1,
+) -> tuple[dict | None, dict | None]:
+    """Fill a missing choice for an automatic play, or return its rejection."""
+    if (
+        getattr(engine, '_auto_resolve_choices_for', None) != player_id
+        or not engine._card_needs_choice(card)
+        or engine._choice_satisfies_request(card, choice)
+    ):
+        return None, None
+    request = engine._get_choice_request(card, choice)
+    choice_type = engine._choice_type_for_effect(request, card)
+    preview = {
+        'card': card.to_dict(),
+        'player_id': player_id,
+        'choice_type': choice_type,
+        'choice_params': engine._effect_params(request),
+        'target_player_id': (
+            target_player_id if target_player_id >= 0
+            else engine._choice_target_id_for_request(player_id, request)
+        ),
+        'original_choice': dict(choice) if isinstance(choice, dict) else None,
+    }
+    generated = engine._default_choice_for_pending(preview)
+    if not isinstance(generated, dict):
+        return None, None
+    # A separate hand picker identifies its own zone owner. Keep the play target.
+    selected_target_id = (
+        target_player_id if target_player_id >= 0 else engine._choice_target_from_choice(choice)
+    )
     if (
         choice_type != 'choose_card_from_hand'
         or selected_target_id < 0
         or not engine._card_has_flag(card, 'combined_choice_target')
     ):
-        return generated_choice
+        return generated, None
     if not engine._target_can_be_selected(
         player_id, selected_target_id, alive_required=not engine._play_allows_dead_target(card),
     ):
-        return None
+        return None, {'success': False, 'error': '没有可选中的玩家'}
     return {
-        **generated_choice,
+        **generated,
         'target_player': selected_target_id,
         'target_player_id': selected_target_id,
         'target_id': selected_target_id,
-    }
+    }, None
 
 
 def request_card_play_input(

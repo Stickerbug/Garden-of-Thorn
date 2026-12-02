@@ -5,7 +5,7 @@ from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.card_play import (
     check_hand_play_permission, check_hand_play_start, commit_card_play,
-    keep_automatic_play_target, request_card_play_input,
+    generate_automatic_play_choice, request_card_play_input,
 )
 from gtn.rules.counter_resolution import (
     equipment_destroy_response_player_ids, resolve_accepted_counter, restore_pending_play_card,
@@ -964,37 +964,17 @@ class GameEngine2v2(GameEngine):
         choice, forced_target_id = self._apply_forced_target_choice(player_id, card, choice)
         if forced_target_id is not None:
             target_player_id = forced_target_id
-        auto_choice_mode = getattr(self, '_auto_resolve_choices_for', None) == player_id
         auto_no_cost = getattr(self, '_auto_play_no_cost_for', None) == player_id
-        if auto_choice_mode and self._card_needs_choice(card) and not self._choice_satisfies_request(card, choice):
-            choice_request = self._get_choice_request(card, choice)
-            preview_pending = {
-                'card': card.to_dict(),
-                'player_id': player_id,
-                'choice_type': self._choice_type_for_effect(choice_request, card),
-                'choice_params': self._effect_params(choice_request),
-                'target_player_id': (
-                    target_player_id if target_player_id >= 0
-                    else self._choice_target_id_for_request(player_id, choice_request)
-                ),
-                'original_choice': dict(choice) if isinstance(choice, dict) else None,
-            }
-            generated_choice = self._default_choice_for_pending(preview_pending)
-            if isinstance(generated_choice, dict):
-                selected_target_id = (
-                    target_player_id if target_player_id >= 0 else self._choice_target_from_choice(choice)
-                )
-                generated_choice = keep_automatic_play_target(
-                    self, player_id, card, generated_choice,
-                    choice_type=preview_pending['choice_type'],
-                    selected_target_id=selected_target_id,
-                )
-                if generated_choice is None:
-                    return {'success': False, 'error': '没有可选中的玩家'}
-                choice = {**(choice or {}), **generated_choice}
-                generated_target = self._choice_target_from_choice(generated_choice, target_player_id)
-                if generated_target >= 0:
-                    target_player_id = generated_target
+        generated_choice, rejected = generate_automatic_play_choice(
+            self, player_id, card, choice, target_player_id=target_player_id,
+        )
+        if rejected is not None:
+            return rejected
+        if generated_choice is not None:
+            choice = {**(choice or {}), **generated_choice}
+            generated_target = self._choice_target_from_choice(generated_choice, target_player_id)
+            if generated_target >= 0:
+                target_player_id = generated_target
         validation_target_id = target_player_id
         if validation_target_id < 0 and self._card_has_flag(card, 'combined_choice_target'):
             validation_target_id = self._choice_target_from_choice(choice)
