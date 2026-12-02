@@ -4374,28 +4374,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     _card_play_requirements = card_play_requirements
     _satisfies_play_requirements = satisfies_play_requirements
 
-    def _ocean_sapphire_choice_is_valid(
-        self,
-        player_id: int,
-        source_card: CardInstance,
-        choice: Optional[dict],
-    ) -> bool:
-        if not self._valid_player_id(player_id) or not isinstance(choice, dict):
-            return False
-        target_id = self._choice_target_from_choice(choice, -1)
-        if not self._target_can_be_selected(player_id, target_id, allow_self=True):
-            return False
-        try:
-            selected_iid = int(choice.get('target_instance_id'))
-        except (TypeError, ValueError):
-            return False
-        selected = self.players[player_id].find_hand_card(selected_iid)
-        if selected is None:
-            return False
-        return any(
-            getattr(candidate, 'instance_id', None) == selected_iid
-            for candidate in self._ocean_sapphire_selectable_attacks(player_id, source_card)
-        )
+    _ocean_sapphire_choice_is_valid = card_filters.selected_attack_is_valid
 
     def _arctic_ruby_selectable_attacks(
         self,
@@ -4419,25 +4398,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             source_card=source_card,
         )
 
-    def _arctic_ruby_choice_is_valid(
-        self,
-        player_id: int,
-        source_card: CardInstance,
-        choice: Optional[dict],
-    ) -> bool:
-        if not self._valid_player_id(player_id) or not isinstance(choice, dict):
-            return False
-        try:
-            selected_iid = int(choice.get('target_instance_id'))
-        except (TypeError, ValueError):
-            return False
-        selected = self.players[player_id].find_hand_card(selected_iid)
-        if selected is None:
-            return False
-        return any(
-            getattr(candidate, 'instance_id', None) == selected_iid
-            for candidate in self._arctic_ruby_selectable_attacks(player_id, source_card)
-        )
+    _arctic_ruby_choice_is_valid = card_filters.arctic_ruby_choice_is_valid
 
     can_play_card = check_card_play_allowed
     _get_extra_e_for_card = extra_elixir_cost

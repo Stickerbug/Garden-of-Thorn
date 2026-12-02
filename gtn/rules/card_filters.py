@@ -21,6 +21,38 @@ _LIVE_FILTER_FIELDS = frozenset({
 })
 
 
+def selected_attack_is_valid(
+    self: GameEngine, player_id: int, source_card: CardInstance, choice: dict | None, *, sapphire: bool = True,
+) -> bool:
+    if not self._valid_player_id(player_id) or not isinstance(choice, dict):
+        return False
+    if sapphire:
+        target_id = self._choice_target_from_choice(choice, -1)
+        if not self._target_can_be_selected(player_id, target_id, allow_self=True):
+            return False
+    try:
+        selected_id = int(choice.get('target_instance_id'))
+    except (TypeError, ValueError):
+        return False
+    selected = self.players[player_id].find_hand_card(selected_id)
+    if selected is None:
+        return False
+    candidates = (
+        self._ocean_sapphire_selectable_attacks(player_id, source_card) if sapphire
+        else self._arctic_ruby_selectable_attacks(player_id, source_card)
+    )
+    for candidate in candidates:
+        if getattr(candidate, 'instance_id', None) == selected_id:
+            return True
+    return False
+
+
+def arctic_ruby_choice_is_valid(
+    self: GameEngine, player_id: int, source_card: CardInstance, choice: dict | None,
+) -> bool:
+    return selected_attack_is_valid(self, player_id, source_card, choice, sapphire=False)
+
+
 def filter_owner_id(self: GameEngine, filter_spec: Any, player_id: int, default_owner_id: int | None = None) -> int:
     spec = filter_spec if isinstance(filter_spec, dict) else {}
     owner_selector = spec.get('owner')
