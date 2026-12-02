@@ -18573,6 +18573,17 @@ button.armor-meter:focus-visible {
   to { transform: rotate(360deg); }
 }
 
+/* Keep target and turn highlights visible without continuously repainting shadows on slow devices. */
+:root.gtn-low-performance [data-player-target-region].target-pickable:not(.target-feedback-pulse):not(.turn-focus-pulse),
+:root.gtn-low-performance .classic-play-lane.is-self-only {
+  animation-name: none;
+}
+
+:root.gtn-low-performance .player-avatar.is-current::before {
+  animation-name: none;
+  box-shadow: 0 0 12px rgba(244,143,177,0.16);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .classic-equipment-orbiter {
     animation-duration: 1ms !important;
