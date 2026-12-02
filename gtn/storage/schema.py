@@ -542,6 +542,11 @@ def init_db_schema(
         )
         conn.execute('CREATE INDEX IF NOT EXISTS idx_currency_tx_user ON user_currency_transactions(user_id, id DESC)')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_currency_tx_created ON user_currency_transactions(created_at)')
+        # The implicit rowid supports both the reward cursor and newest-first history.
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_currency_tx_golden_user "
+            "ON user_currency_transactions(user_id) WHERE currency = 'golden_dew'"
+        )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_currency_tx_achievement_awards "
             "ON user_currency_transactions(user_id, source_id, free_delta, paid_delta) "
