@@ -2614,6 +2614,23 @@ def _player_attack_hit_amount(
     return max(0, amount)
 
 
+def _physical_hit_amounts(state, enemy, base_amount, effect, hit_count, attack_multiplier):
+    """Return first and subsequent hit damage before the target spends defenses."""
+    power_bonus = _player_power_bonus(state, effect)
+    enchant_bonus = max(0, int(effect.get('enchantment_damage_bonus') or 0))
+    first = _player_attack_hit_amount(
+        state, enemy, base_amount, effect,
+        attack_multiplier=attack_multiplier, power_bonus=power_bonus + enchant_bonus,
+    )
+    rest = first
+    if enchant_bonus and hit_count > 1:
+        rest = _player_attack_hit_amount(
+            state, enemy, base_amount, effect,
+            attack_multiplier=attack_multiplier, power_bonus=power_bonus,
+        )
+    return first, rest
+
+
 def _enemy_special_damage_amount(enemy, amount, consume=False):
     amount = max(0, int(amount))
     if amount <= 0:
@@ -2699,27 +2716,8 @@ def _enemy_physical_damage(
         return 0
     # 力量（combat power）加在每一段；卡牌威力（附魔书伤害+D）只加首段
     # （2026-10-13 设计：两者口径不同）。
-    power_bonus = _player_power_bonus(state, values)
-    enchant_bonus = max(0, int(values.get('enchantment_damage_bonus') or 0))
-    base_hit_amount = _player_attack_hit_amount(
-        state,
-        enemy,
-        base_amount,
-        values,
-        attack_multiplier=attack_multiplier,
-        power_bonus=power_bonus,
-    )
-    first_hit_amount = (
-        _player_attack_hit_amount(
-            state,
-            enemy,
-            base_amount,
-            values,
-            attack_multiplier=attack_multiplier,
-            power_bonus=power_bonus + enchant_bonus,
-        )
-        if enchant_bonus > 0
-        else base_hit_amount
+    first_hit_amount, base_hit_amount = _physical_hit_amounts(
+        state, enemy, base_amount, values, hit_count, attack_multiplier,
     )
     tags = _card_tags(values)
     precise = 'precise' in tags
@@ -3525,8 +3523,9 @@ def _resolve_pending_card_choice(state, payload, seed, events):
     _check_combat_end(state, seed, events)
 
 
-def _selectable_enemy_targets(combat, values):
-    living = _living_enemies(combat)
+def _selectable_enemy_targets(combat, values, *, living=None):
+    if living is None:
+        living = _living_enemies(combat)
     if not living:
         return []
     if 'wide' in _card_tags(values):
@@ -6416,26 +6415,12 @@ def _card_damage_prediction(state, card, enemy, values=None):
         if segment is None:
             continue
         base_amount, hits = segment
-        # 力量加在每一段；卡牌威力只加首段（与实际结算同口径，2026-10-13）。
-        power_bonus = _player_power_bonus(state, effect)
-        enchant_bonus = max(0, int(effect.get('enchantment_damage_bonus') or 0))
-        first_value = _player_attack_hit_amount(
-            state,
-            simulated_enemy,
-            base_amount,
-            effect,
-            attack_multiplier=context.get('attack_multiplier', 1),
-            power_bonus=power_bonus + enchant_bonus,
+        if not hits:
+            continue
+        first_value, raw_value = _physical_hit_amounts(
+            state, simulated_enemy, base_amount, effect, hits, context['attack_multiplier'],
         )
-        raw_value = _player_attack_hit_amount(
-            state,
-            simulated_enemy,
-            base_amount,
-            effect,
-            attack_multiplier=context.get('attack_multiplier', 1),
-            power_bonus=power_bonus,
-        )
-        for hit_index in range(max(0, hits)):
+        for hit_index in range(hits):
             hit_value = first_value if hit_index == 0 else raw_value
             if dodge > 0:
                 dodge -= 1
@@ -6473,23 +6458,28 @@ def _refresh_combat_projections(state):
     # 只在本次投影内复用卡牌解析结果。动作结算已结束，手牌在投影期间不会
     # 变化；不跨动作缓存，避免 modifiers 或升级变化后读到旧值。
     values_by_instance = {
-        str(card.get('instance_id') or ''): _card_values(card)
+        str(card.get('instance_id') or ''): _card_values(card, read_only=True)
         for card in hand
         if card.get('instance_id') is not None
     }
 
     def projection_values(card):
         cached = values_by_instance.get(str(card.get('instance_id') or ''))
-        return cached if cached is not None else _card_values(card)
+        return cached if cached is not None else _card_values(card, read_only=True)
 
     predictions = {}
     # 反馈 #120：失明期间不向客户端下发手牌伤害预测。只把卡面 prediction 关掉的话，
     # activeRun.state / F12 仍能直接读到这些数值，所以必须在引擎侧跳过。
     if not bool(combat.get('blind_active')):
         for card in hand:
-            by_target = {}
             values = projection_values(card)
-            targets = _selectable_enemy_targets(combat, values) if values.get('target') == 'enemy' else living
+            if values.get('type') != 'thorn':
+                continue
+            by_target = {}
+            targets = (
+                _selectable_enemy_targets(combat, values, living=living)
+                if values.get('target') == 'enemy' else living
+            )
             for enemy in targets:
                 prediction = _card_damage_prediction(state, card, enemy, values=values)
                 if prediction:

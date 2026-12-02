@@ -125,15 +125,18 @@ def _enchantment_damage_effect(effect, damage_bonus):
     return effect
 
 
-def _card_values(card):
+def _card_values(card, *, read_only=False):
     definition = _card_def(card)
-    values = copy.deepcopy(definition)
+    # Projections only read nested values. Settlement still receives its own
+    # nested data because the runtime can modify it.
+    values = definition.copy() if read_only else copy.deepcopy(definition)
     upgrade_level = max(
         int(card.get('upgrade_level') or 0),
         1 if card.get('upgraded') else 0,
     )
     if upgrade_level:
-        values.update(copy.deepcopy(definition.get('upgrade') or {}))
+        upgrade = definition.get('upgrade') or {}
+        values.update(upgrade if read_only else copy.deepcopy(upgrade))
     if (definition.get('upgrade') or {}).get('infinite'):
         damage = 18 + 6 * upgrade_level
         values['effects'] = tuple(

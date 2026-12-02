@@ -35,17 +35,22 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         self.assertIs(snapshot['player'], snapshot['players'][0])
         self.assertIsNot(snapshot['map'], state['map'])
 
-    def test_damage_prediction_has_no_overwritten_third_hit_calculation(self):
+    def test_damage_prediction_only_calculates_distinct_physical_hit_values(self):
         state = {
             'player': {'relics': []},
             'combat': {'elixir': 3, 'magic': 0, 'turn_damage_multiplier': 1},
         }
-        card = {'def_id': 'basic', 'instance_id': 'card-basic', 'upgraded': False}
         enemy = {'id': 'enemy-1', 'health': 30, 'shield': 0}
-        with patch('gtn.rules.story_engine._player_attack_hit_amount', wraps=engine._player_attack_hit_amount) as hit_mock:
-            prediction = engine._card_damage_prediction(state, card, enemy)
-        self.assertIsNotNone(prediction)
-        self.assertEqual(hit_mock.call_count, 2)
+        for modifiers, expected_hits, expected_calls in (
+            ({}, [2, 2, 2, 2], 1),
+            ({'damage_bonus': 3}, [5, 2, 2, 2], 2),
+        ):
+            with self.subTest(modifiers=modifiers):
+                card = {'def_id': 'sand', 'instance_id': 'card-sand', 'modifiers': modifiers}
+                with patch.object(engine, '_player_attack_hit_amount', wraps=engine._player_attack_hit_amount) as compute:
+                    prediction = engine._card_damage_prediction(state, card, enemy)
+                self.assertEqual(prediction['hits'], expected_hits)
+                self.assertEqual(compute.call_count, expected_calls)
 
     def test_damage_prediction_spends_evil_eye_only_in_preview(self):
         state = {
