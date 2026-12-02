@@ -5868,6 +5868,8 @@
 
     const STORY_RESOURCE_SLOT_COUNT = 10;
 
+    const storyResourceOrbRenderState = new WeakMap();
+
     function renderResourceOrbs(containerId, current, spend, kind) {
         const container = $(containerId);
         if (!container) return;
@@ -5875,8 +5877,8 @@
         const cost = Math.max(0, Math.floor(Number(spend) || 0));
         const slots = STORY_RESOURCE_SLOT_COUNT;
         const label = `${kind.toUpperCase()} ${now}`;
-        if (!cost && container.childElementCount === slots
-            && container.getAttribute('aria-label') === label && !container.querySelector('.will-spend')) return;
+        const previous = storyResourceOrbRenderState.get(container);
+        if (previous?.now === now && previous.cost === cost && previous.kind === kind) return;
         container.style.setProperty('--story-resource-slots', String(STORY_RESOURCE_SLOT_COUNT));
         container.setAttribute('aria-label', label);
         container.title = label;
@@ -5908,6 +5910,7 @@
             if (chunk.willSpend) orb.classList.add('will-spend');
             container.append(orb);
         });
+        storyResourceOrbRenderState.set(container, { now, cost, kind });
     }
 
     function selectedCombatCard(state) {
@@ -6941,23 +6944,39 @@
         renderStoryEnchantmentBooks();
     }
 
+    const storyBookSlotRenderState = new WeakMap();
+
     function renderStoryBookSlots() {
         const slots = $('story-hud-book-slots');
         if (!slots) return;
-        const books = activeRun?.state?.player?.enchantment_books || [];
         const player = activeRun?.state?.player;
+        const books = player?.enchantment_books || [];
         const limit = storyEnchantmentBookLimit(player);
         const label = $('story-hud-books-label');
-        if (label) label.textContent = `${t.enchantmentBooks} ${books.length}/${limit}`;
-        const fragment = document.createDocumentFragment();
+        if (label) {
+            const labelText = `${t.enchantmentBooks} ${books.length}/${limit}`;
+            if (label.textContent !== labelText) label.textContent = labelText;
+        }
+
+        const catalog = storyContent?.enchantment_books;
+        const visible = [];
         for (let index = 0; index < limit; index += 1) {
-            const book = books[index] || null;
+            const book = books[index];
+            const bookId = String(book?.book_id || '');
+            visible.push(book && catalog?.[bookId] ? [String(book.instance_id || ''), bookId] : null);
+        }
+        const key = JSON.stringify(visible);
+        const previous = storyBookSlotRenderState.get(slots);
+        if (previous && previous.catalog === catalog && previous.key === key) return;
+        const fragment = document.createDocumentFragment();
+        for (const entry of visible) {
             const slot = document.createElement('button');
             slot.type = 'button';
             slot.className = 'story-hud-book-slot';
-            const definition = book ? (storyContent?.enchantment_books?.[String(book.book_id || '')] || null) : null;
-            if (book && definition) {
-                slot.dataset.bookInstanceId = String(book.instance_id || '');
+            if (entry) {
+                const [instanceId, bookId] = entry;
+                const definition = catalog[bookId];
+                slot.dataset.bookInstanceId = instanceId;
                 slot.title = localize(definition.name) || t.enchantmentBooks;
                 if (definition.image_url) {
                     const image = document.createElement('img');
@@ -6973,6 +6992,7 @@
             fragment.append(slot);
         }
         slots.replaceChildren(fragment);
+        storyBookSlotRenderState.set(slots, { catalog, key });
     }
 
     function openStoryEnchantmentBooks() {
