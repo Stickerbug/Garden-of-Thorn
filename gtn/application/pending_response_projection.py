@@ -43,7 +43,11 @@ def group_response_counter_cards(
             continue
         if only_player_index is not None and responder_id != only_player_index:
             continue
-        by_responder.setdefault(responder_id, []).append(counter_card)
+        cards = by_responder.get(responder_id)
+        if cards is None:
+            by_responder[responder_id] = [counter_card]
+        else:
+            cards.append(counter_card)
     return by_responder
 
 
@@ -228,19 +232,20 @@ class PendingResponseProjection:
         played_card = pending.get('card') or {}
         player_id = pending_response_player_id(pending)
         team = room.mode == '2v2'
+        counter_groups: Iterable[tuple[int, list[Any]]]
         if team:
-            counters_by_seat = group_response_counter_cards(
+            counter_groups = group_response_counter_cards(
                 pending, self.pending_responder_ids(room, pending), only_player_index=only_player_index,
-            )
+            ).items()
         else:
             responder = 1 - player_id
             if only_player_index is not None and responder != only_player_index:
                 return
             if responder < 0 or (live_sid is not None and responder >= len(room.player_sids)):
                 return
-            counters_by_seat = {responder: collect_response_counter_cards(engine, responder, played_card)}
+            counter_groups = ((responder, collect_response_counter_cards(engine, responder, played_card)),)
 
-        for responder, counters in counters_by_seat.items():
+        for responder, counters in counter_groups:
             recipient: int | str = responder
             if live_sid is not None:
                 if team and not 0 <= responder < len(room.player_sids):
