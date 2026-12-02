@@ -3,10 +3,7 @@ import math
 import time  # Response-window callers can patch the shared clock through this module.
 from typing import List, Optional, Tuple, Set
 from game_engine import GameEngine, EquipmentInstance
-from gtn.rules.card_play import (
-    check_hand_play_permission, check_hand_play_start, commit_card_play,
-    generate_automatic_play_choice, request_card_play_input,
-)
+from gtn.rules.card_play import play_from_hand
 from gtn.rules.card_uniqueness import enforce_team_unique_cards
 from gtn.rules.counter_resolution import (
     counter_trigger_matches, equipment_destroy_response_player_ids,
@@ -491,101 +488,9 @@ class GameEngine2v2(GameEngine):
         return equipment_destroy_response_player_ids(self, player_id, card, choice, team_mode=True)
 
     def play_card(self, player_id: int, card_instance_id: int, target_player_id: int = -1, choice=None) -> dict:
-        target_player_id = self._normalize_player_id(target_player_id)
-        ps = self.players[player_id] if self._is_valid_player_id(player_id) else None
-        if ps is None:
-            return {'success': False, 'error': '无效玩家'}
-        if ps.health <= 0:
-            return {'success': False, 'error': '阵亡玩家无法行动'}
-        card = ps.find_hand_card(card_instance_id) if ps else None
-        if card is None:
-            return {'success': False, 'error': '手牌中没有这张牌'}
-        early_result = check_hand_play_start(self, ps, player_id, card, card_instance_id)
-        if early_result is not None:
-            return early_result
-        choice, forced_target_id = self._apply_forced_target_choice(player_id, card, choice)
-        if forced_target_id is not None:
-            target_player_id = forced_target_id
-        auto_no_cost = getattr(self, '_auto_play_no_cost_for', None) == player_id
-        generated_choice, rejected = generate_automatic_play_choice(
-            self, player_id, card, choice, target_player_id=target_player_id,
+        return play_from_hand(
+            self, player_id, card_instance_id, choice, target_player_id=self._normalize_player_id(target_player_id),
         )
-        if rejected is not None:
-            return rejected
-        if generated_choice is not None:
-            choice = {**(choice or {}), **generated_choice}
-            generated_target = self._choice_target_from_choice(generated_choice, target_player_id)
-            if generated_target >= 0:
-                target_player_id = generated_target
-        validation_target_id = target_player_id
-        if validation_target_id < 0 and self._card_has_flag(card, 'combined_choice_target'):
-            validation_target_id = self._choice_target_from_choice(choice)
-        requires_target = (
-            self._card_requires_target(card, target_supplied=validation_target_id >= 0)
-            and not self._ocean_spikeball_should_boost(player_id, card)
-        )
-        if ('self_only' in card.flags and card.card_type != 'thorn') or card.card_type == 'guard':
-            target_player_id = player_id
-        elif requires_target:
-            allow_self = True
-            alive_required = True
-            if card.card_type == 'thorn':
-                allow_self = (
-                    forced_target_id == validation_target_id
-                    or 'self_target' in self._effective_card_flags(card)
-                )
-                if validation_target_id == player_id and not allow_self:
-                    return {'success': False, 'error': '攻击牌不能选择自己作为目标'}
-            else:
-                alive_required = not self._play_allows_dead_target(card)
-            # A new play checks current eligibility even during a nested card resolution.
-            if not self._target_can_be_selected(
-                player_id, validation_target_id, allow_self=allow_self, alive_required=alive_required,
-            ):
-                return {'success': False, 'error': '没有可选中的玩家'}
-        if target_player_id >= 0:
-            if choice is None:
-                choice = {}
-            choice['target_player'] = target_player_id
-            choice['target_player_id'] = target_player_id
-            choice['target_id'] = target_player_id
-        if self.game_over:
-            return {'success': False, 'error': '娓告垙宸茬粡缁撴潫'}
-        if self.current_player != player_id and getattr(self, '_allow_out_of_turn_auto_play_for', None) != player_id:
-            return {'success': False, 'error': '涓嶆槸浣犵殑鍥炲悎'}
-        denied = check_hand_play_permission(self, player_id, card, no_cost=auto_no_cost)
-        if denied is not None:
-            return denied
-        if target_player_id != player_id and self.is_ally(player_id, target_player_id) and self.players[target_player_id].health > 0:
-            if not (choice and choice.get('_ally_approved')):
-                self.pending_ally_request = {
-                    'player_id': player_id,
-                    'target_player_id': target_player_id,
-                    'card_instance_id': card_instance_id,
-                    'card': card.to_dict(),
-                    'choice': dict(choice or {}),
-                }
-                return {'success': True, 'needs_ally_consent': True, 'card': card.to_dict(), 'target_player_id': target_player_id}
-        input_result = request_card_play_input(self, player_id, card, choice)
-        if input_result is not None:
-            return input_result
-        committed, choice = commit_card_play(self, player_id, card, choice, no_cost=auto_no_cost)
-        if not committed:
-            return {'success': False, 'error': '移出手牌失败'}
-        self._active_choice = choice if isinstance(choice, dict) else {}
-        try:
-            if self._card_needs_choice(card) and not self._choice_satisfies_request(card, choice):
-                result = self._execute_card_effect(player_id, card, choice)
-                self._enforce_unique_cards_for_all()
-                return result
-            response_result = self._check_card_response_after_choice(player_id, card, choice)
-            if response_result:
-                return response_result
-            result = self._execute_card_effect(player_id, card, choice)
-            self._enforce_unique_cards_for_all()
-            return result
-        finally:
-            self._active_choice = None
 
     def end_turn(self, player_id: int) -> dict:
         if self._is_valid_player_id(player_id) and self.players[player_id].health <= 0:

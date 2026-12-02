@@ -79,10 +79,9 @@ from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.card_play import (
     can_play_card as check_card_play_allowed,
-    card_local_id_values, cards_played_this_turn_count, check_hand_play_permission,
-    check_hand_play_start, choice_is_cancelled, choice_request_satisfied, extra_elixir_cost,
-    commit_card_play, commit_unpaid_choice_play, finish_negated_card_play, generate_automatic_play_choice,
-    legacy_play_rule, play_legacy_card_effect, request_card_play_input, request_deck_reorder,
+    card_local_id_values, cards_played_this_turn_count, choice_is_cancelled, choice_request_satisfied,
+    commit_unpaid_choice_play, extra_elixir_cost, finish_negated_card_play,
+    legacy_play_rule, play_from_hand, play_legacy_card_effect, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
 )
 from gtn.rules.counter_resolution import (
@@ -5616,86 +5615,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     resolve_forced_response = resolve_forced_response
 
     def play_card(self, player_id: int, card_instance_id: int, choice: Optional[dict] = None) -> dict:
-        ps = self.players[player_id]
-        card = ps.find_hand_card(card_instance_id)
-        if card is None:
-            return {'success': False, 'error': '卡牌不在手中'}
-        early_result = check_hand_play_start(self, ps, player_id, card, card_instance_id)
-        if early_result is not None:
-            return early_result
-        choice, forced_target_id = self._apply_forced_target_choice(player_id, card, choice)
-        auto_no_cost = getattr(self, '_auto_play_no_cost_for', None) == player_id
-        generated_choice, rejected = generate_automatic_play_choice(self, player_id, card, choice)
-        if rejected is not None:
-            return rejected
-        if generated_choice is not None:
-            choice = {**(choice or {}), **generated_choice}
-        card_flags = self._effective_card_flags(card)
-        if self._ocean_spikeball_should_boost(player_id, card):
-            card_flags.update({'precision', 'wide_strike'})
-        if card.card_type == 'thorn' and 'wide_strike' not in card_flags:
-            target_id = self._choice_target_from_choice(choice, 1 - player_id)
-            if not self._target_can_be_selected(
-                player_id,
-                target_id,
-                allow_self=(
-                    self.reality_cancel_target_restrictions()
-                    or 'self_target' in card_flags
-                    or forced_target_id == target_id
-                ),
-            ):
-                return {'success': False, 'error': '没有可选中的玩家'}
-            # 操纵现实（事件20·鲁莽攻击）：所有卡强制与上次目标不同——相同则
-            # 改指另一名可选中玩家（1v1 即改指自己，自指限制已取消）。
-            if (
-                self.reality_forces_distinct_target()
-                and isinstance(choice, dict)
-                and self._choice_target_from_choice(choice, -1) >= 0
-            ):
-                last_target = self.reality_last_target(player_id)
-                if last_target is not None and int(last_target) == int(target_id):
-                    alternatives = [
-                        index for index in range(len(self.players))
-                        if index != target_id
-                        and self._target_can_be_selected(player_id, index, allow_self=True)
-                    ]
-                    if alternatives:
-                        target_id = alternatives[0]
-                        self.log_msg(f'{self.pn(player_id)}的操纵现实：目标强制改为{self.pn(target_id)}')
-                self.reality_record_last_target(player_id, target_id)
-            # Preserve the attack target across a later card/equipment picker.
-            # Picker payloads also carry target_player_id for the zone owner.
-            choice = dict(choice or {})
-            choice['target_player'] = target_id
-            choice['target_player_id'] = target_id
-            choice['target_id'] = target_id
-        elif 'wide_strike' not in card_flags and (self._v2_play_requires_choice_target(card) or self._root_play_requires_owner_target(card)):
-            target_id = self._choice_target_from_choice(choice, -1)
-            allow_dead_target = self._play_allows_dead_target(card)
-            if target_id >= 0 and not self._target_can_be_selected(
-                player_id,
-                target_id,
-                allow_self=True,
-                alive_required=not allow_dead_target,
-            ):
-                return {'success': False, 'error': '没有可选中的玩家'}
-        denied = check_hand_play_permission(self, player_id, card, no_cost=auto_no_cost)
-        if denied is not None:
-            return denied
-        input_result = request_card_play_input(self, player_id, card, choice)
-        if input_result is not None:
-            return input_result
-        committed, choice = commit_card_play(self, player_id, card, choice, no_cost=auto_no_cost)
-        if not committed:
-            return {'success': False, 'error': '移出手牌失败'}
-        response_result = self._check_card_response_after_choice(player_id, card, choice)
-        if response_result:
-            return response_result
-        result = self._execute_card_effect(player_id, card, choice)
-        ps.custom_vars['void_last_played_def_id'] = getattr(card, 'def_id', '')
-        ps.custom_vars.pop('void_current_previous_def_id', None)
-        self._enforce_unique_cards_for_all()
-        return result
+        return play_from_hand(self, player_id, card_instance_id, choice)
 
     def _can_pay_counter_card(self, player_id: int, card: CardInstance) -> bool:
         if not (0 <= player_id < len(self.players)) or card is None:

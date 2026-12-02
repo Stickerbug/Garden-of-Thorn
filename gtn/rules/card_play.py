@@ -555,6 +555,176 @@ def commit_card_play(
     return True, choice
 
 
+def _prepare_duel_target(
+    self: GameEngine, player_id: int, card: CardInstance, choice: dict | None, forced_target_id: int | None,
+) -> tuple[dict | None, str | None]:
+    card_flags = self._effective_card_flags(card)
+    if self._ocean_spikeball_should_boost(player_id, card):
+        card_flags.update({'precision', 'wide_strike'})
+    if card.card_type == 'thorn' and 'wide_strike' not in card_flags:
+        target_id = self._choice_target_from_choice(choice, 1 - player_id)
+        if not self._target_can_be_selected(
+            player_id,
+            target_id,
+            allow_self=(
+                self.reality_cancel_target_restrictions()
+                or 'self_target' in card_flags
+                or forced_target_id == target_id
+            ),
+        ):
+            return choice, '没有可选中的玩家'
+        # Reality event 20 redirects a repeated target to another selectable seat.
+        if (
+            self.reality_forces_distinct_target()
+            and isinstance(choice, dict)
+            and self._choice_target_from_choice(choice, -1) >= 0
+        ):
+            last_target = self.reality_last_target(player_id)
+            if last_target is not None and int(last_target) == int(target_id):
+                alternatives = [
+                    index for index in range(len(self.players))
+                    if index != target_id
+                    and self._target_can_be_selected(player_id, index, allow_self=True)
+                ]
+                if alternatives:
+                    target_id = alternatives[0]
+                    self.log_msg(f'{self.pn(player_id)}的操纵现实：目标强制改为{self.pn(target_id)}')
+            self.reality_record_last_target(player_id, target_id)
+        # A later zone picker can have its own target_player_id.
+        choice = dict(choice or {})
+        choice['target_player'] = target_id
+        choice['target_player_id'] = target_id
+        choice['target_id'] = target_id
+    elif 'wide_strike' not in card_flags and (self._v2_play_requires_choice_target(card) or self._root_play_requires_owner_target(card)):
+        target_id = self._choice_target_from_choice(choice, -1)
+        allow_dead_target = self._play_allows_dead_target(card)
+        if target_id >= 0 and not self._target_can_be_selected(
+            player_id,
+            target_id,
+            allow_self=True,
+            alive_required=not allow_dead_target,
+        ):
+            return choice, '没有可选中的玩家'
+    return choice, None
+
+
+def _prepare_team_target(
+    self: GameEngine, player_id: int, card: CardInstance, choice: dict | None,
+    target_player_id: int, forced_target_id: int | None,
+) -> tuple[dict | None, int, str | None]:
+    validation_target_id = target_player_id
+    if validation_target_id < 0 and self._card_has_flag(card, 'combined_choice_target'):
+        validation_target_id = self._choice_target_from_choice(choice)
+    requires_target = (
+        self._card_requires_target(card, target_supplied=validation_target_id >= 0)
+        and not self._ocean_spikeball_should_boost(player_id, card)
+    )
+    if ('self_only' in card.flags and card.card_type != 'thorn') or card.card_type == 'guard':
+        target_player_id = player_id
+    elif requires_target:
+        allow_self = True
+        alive_required = True
+        if card.card_type == 'thorn':
+            allow_self = (
+                forced_target_id == validation_target_id
+                or 'self_target' in self._effective_card_flags(card)
+            )
+            if validation_target_id == player_id and not allow_self:
+                return choice, target_player_id, '攻击牌不能选择自己作为目标'
+        else:
+            alive_required = not self._play_allows_dead_target(card)
+        # A new play checks current eligibility even during a nested card resolution.
+        if not self._target_can_be_selected(
+            player_id, validation_target_id, allow_self=allow_self, alive_required=alive_required,
+        ):
+            return choice, target_player_id, '没有可选中的玩家'
+    if target_player_id >= 0:
+        if choice is None:
+            choice = {}
+        choice['target_player'] = target_player_id
+        choice['target_player_id'] = target_player_id
+        choice['target_id'] = target_player_id
+    if self.game_over:
+        return choice, target_player_id, '娓告垙宸茬粡缁撴潫'
+    if self.current_player != player_id and getattr(self, '_allow_out_of_turn_auto_play_for', None) != player_id:
+        return choice, target_player_id, '涓嶆槸浣犵殑鍥炲悎'
+    return choice, target_player_id, None
+
+
+def play_from_hand(
+    self: GameEngine, player_id: int, card_instance_id: int, choice: dict | None,
+    *, target_player_id: int | None = None,
+) -> dict:
+    """Prepare, pay for, and resolve the hand play in the caller's mode."""
+    team_mode = target_player_id is not None
+    player = self.players[player_id] if not team_mode or self._is_valid_player_id(player_id) else None
+    if team_mode:
+        if player is None:
+            return {'success': False, 'error': '无效玩家'}
+        if player.health <= 0:
+            return {'success': False, 'error': '阵亡玩家无法行动'}
+    card = player.find_hand_card(card_instance_id) if not team_mode or player else None
+    if card is None:
+        return {'success': False, 'error': '手牌中没有这张牌' if team_mode else '卡牌不在手中'}
+    result = check_hand_play_start(self, player, player_id, card, card_instance_id)
+    if result is not None:
+        return result
+    choice, forced_target_id = self._apply_forced_target_choice(player_id, card, choice)
+    if team_mode and forced_target_id is not None:
+        target_player_id = forced_target_id
+    no_cost = getattr(self, '_auto_play_no_cost_for', None) == player_id
+    generated, rejected = generate_automatic_play_choice(
+        self, player_id, card, choice, target_player_id=target_player_id if team_mode else -1,
+    )
+    if rejected is not None:
+        return rejected
+    if generated is not None:
+        choice = {**(choice or {}), **generated}
+        if team_mode and (target := self._choice_target_from_choice(generated, target_player_id)) >= 0:
+            target_player_id = target
+    if team_mode:
+        choice, target_player_id, error = _prepare_team_target(
+            self, player_id, card, choice, target_player_id, forced_target_id,
+        )
+    else:
+        choice, error = _prepare_duel_target(self, player_id, card, choice, forced_target_id)
+    if error is not None:
+        return {'success': False, 'error': error}
+    denied = check_hand_play_permission(self, player_id, card, no_cost=no_cost)
+    if denied is not None:
+        return denied
+    if (
+        team_mode and target_player_id != player_id and self.is_ally(player_id, target_player_id)
+        and self.players[target_player_id].health > 0 and not (choice and choice.get('_ally_approved'))
+    ):
+        self.pending_ally_request = {
+            'player_id': player_id, 'target_player_id': target_player_id,
+            'card_instance_id': card_instance_id, 'card': card.to_dict(), 'choice': dict(choice or {}),
+        }
+        return {'success': True, 'needs_ally_consent': True, 'card': card.to_dict(), 'target_player_id': target_player_id}
+    result = request_card_play_input(self, player_id, card, choice)
+    if result is not None:
+        return result
+    committed, choice = commit_card_play(self, player_id, card, choice, no_cost=no_cost)
+    if not committed:
+        return {'success': False, 'error': '移出手牌失败'}
+    if team_mode:
+        self._active_choice = choice if isinstance(choice, dict) else {}
+    try:
+        if not (team_mode and self._card_needs_choice(card) and not self._choice_satisfies_request(card, choice)):
+            response = self._check_card_response_after_choice(player_id, card, choice)
+            if response:
+                return response
+        result = self._execute_card_effect(player_id, card, choice)
+        if not team_mode:
+            player.custom_vars['void_last_played_def_id'] = getattr(card, 'def_id', '')
+            player.custom_vars.pop('void_current_previous_def_id', None)
+        self._enforce_unique_cards_for_all()
+        return result
+    finally:
+        if team_mode:
+            self._active_choice = None
+
 
 def finish_negated_card_play(
     engine: GameEngine, player: PlayerState, player_id: int, card: CardInstance, choice: dict | None,
