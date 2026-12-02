@@ -3924,23 +3924,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 self.log_msg(f"{self.pn(target_id)}的琥珀减免{prevented}点伤害，暂时威力变为{hand_card.power_value}")
         return max(0, int(damage))
 
-    def _has_equipment(self, player_id: int, *marks: str) -> bool:
-        """Does an active equipment carrying one of these data marks target ``player_id``?"""
-        if not (0 <= player_id < len(self.players)) or not marks:
-            return False
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in getattr(owner_state, 'equipment', []) or []:
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                try:
-                    effect_target = int(getattr(eq, 'effect_target', owner_id))
-                except Exception:
-                    effect_target = owner_id
-                if effect_target != player_id:
-                    continue
-                if any(self._equipment_has_mark(eq, mark) for mark in marks):
-                    return True
-        return False
+    _has_equipment = equipment_placement.has_equipment
 
     def _card_has_flag(self, card_or_def, flag: str) -> bool:
         """Data flag check for a card instance or card def (non-mark namespace)."""
@@ -3948,24 +3932,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return card_has_flag(card_or_def, flag)
         return card_flags_include(getattr(card_or_def, 'flags', None), str(flag))
 
-    def _has_flag_equipment(self, player_id: int, flag: str) -> bool:
-        """Does an active equipment declaring ``flag`` target ``player_id``?"""
-        if not (0 <= player_id < len(self.players)):
-            return False
-        for owner_id, owner_state in enumerate(self.players):
-            for eq in getattr(owner_state, 'equipment', []) or []:
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                try:
-                    effect_target = int(getattr(eq, 'effect_target', owner_id))
-                except Exception:
-                    effect_target = owner_id
-                if effect_target != player_id:
-                    continue
-                if self._card_has_flag(getattr(eq, 'card_instance', None), flag):
-                    return True
-        return False
-
+    _has_flag_equipment = equipment_placement.has_targeted_equipment
 
     def _get_corruption_count(self) -> int:
         count = 0

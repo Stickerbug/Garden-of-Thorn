@@ -138,6 +138,39 @@ def iter_equipment_targeting_player(
             yield owner_id, equipment
 
 
+def has_targeted_equipment(
+    engine: GameEngine, player_id: int, flag: str | None, *, marks: tuple[str, ...] | None = None,
+) -> bool:
+    """Find a flag or a legacy mark on equipment affecting a seat."""
+    if not 0 <= player_id < len(engine.players) or marks == ():
+        return False
+    for owner_id, owner in enumerate(engine.players):
+        # These existence queries read the live zone in equipment order.
+        for equipment in getattr(owner, 'equipment', ()) or ():
+            if not engine._non_stack_equipment_is_active(equipment):
+                continue
+            try:
+                target_id = getattr(equipment, 'effect_target', owner_id)
+                if type(target_id) is not int:
+                    target_id = int(target_id)
+            except Exception:
+                target_id = owner_id
+            if target_id != player_id:
+                continue
+            if marks is None:
+                if engine._card_has_flag(getattr(equipment, 'card_instance', None), flag):
+                    return True
+            else:
+                for mark in marks:
+                    if engine._equipment_has_mark(equipment, mark):
+                        return True
+    return False
+
+
+def has_equipment(engine: GameEngine, player_id: int, *marks: str) -> bool:
+    return has_targeted_equipment(engine, player_id, None, marks=marks)
+
+
 def _count_targeted_flags(engine: GameEngine, *flags: str) -> tuple[list[int], ...]:
     seats = len(engine.players)
     counts = tuple([0] * seats for _ in flags)
