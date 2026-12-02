@@ -25,7 +25,7 @@ class RewardStatusPorts:
     get_thorn_dew_reward_updates: Callable[..., _JsonPayload]
     get_db_connection: Callable[[], Any]
     get_ticket_balance: Callable[[Any, _UserId], int]
-    get_card_skin_payload: Callable[[Any, _UserId], _JsonPayload]
+    list_reward_card_skin_inventory: Callable[[Any, _UserId], list[dict[str, str]]]
     get_xp_reward_updates: Callable[[Any, _UserId, int | None], _JsonPayload]
     list_reward_title_inventory: Callable[[_UserId | None], list[dict[str, str]]]
     load_mod_unlock_state: Callable[[_UserId | None], _JsonPayload | None]
@@ -49,7 +49,7 @@ def build_reward_status_payload(
     )
     with ports.get_db_connection() as conn:
         ticket_balance = ports.get_ticket_balance(conn, user_id)
-        owned_skins = ports.get_card_skin_payload(conn, user_id).get('items') or []
+        owned_skins = ports.list_reward_card_skin_inventory(conn, user_id)
         xp_updates = ports.get_xp_reward_updates(conn, user_id, xp_after_id)
     titles = ports.list_reward_title_inventory(user_id)
     unlocked_mods = (ports.load_mod_unlock_state(user_id) or {}).get('unlocked_official') or []
@@ -57,15 +57,7 @@ def build_reward_status_payload(
     story_characters = ports.story_characters()
     inventory = {
         'titles': titles,
-        'skins': [
-            {
-                'id': str(item.get('skin_id') or ''),
-                'name': str(item.get('name') or item.get('skin_id') or ''),
-                'image_url': str(item.get('front_url') or ''),
-            }
-            for item in owned_skins
-            if isinstance(item, dict) and item.get('owned') and item.get('skin_id')
-        ],
+        'skins': owned_skins,
         'mods': [
             {'id': str(filename), 'name': str(filename)}
             for filename in unlocked_mods

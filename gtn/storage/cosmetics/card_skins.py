@@ -79,6 +79,10 @@ def skin_art_revision(skin_id):
     return TOWER_CURSE_SKIN_ART_REVISION if str(skin_id or '').startswith('tower_curse_') else CARD_SKIN_ART_REVISION
 
 
+def _skin_art_url(skin_id: str, side: str) -> str:
+    return f'/static/assets/card-skins/{side}/{skin_id}.svg?v={skin_art_revision(skin_id)}'
+
+
 def skin_layout(skin_id):
     """皮肤的数据显示布局；空/未知皮肤一律按一般皮肤的默认布局。"""
     item = SKIN_BY_ID.get(str(skin_id or '').strip())
@@ -178,7 +182,6 @@ def equip_card_skin(conn, user_id, skin_id):
 
 def card_skin_payload(conn, user_id):
     """外观页/客户端需要的完整皮肤信息。"""
-    ensure_card_skin_schema(conn)
     owned = list_owned_card_skins(conn, user_id)
     equipped = get_equipped_card_skin(conn, user_id)
     items = []
@@ -191,14 +194,27 @@ def card_skin_payload(conn, user_id):
             'layout': skin_layout(item['skin_id']),
             'owned': item['skin_id'] in owned,
             'equipped': item['skin_id'] == equipped,
-            'front_url': f"/static/assets/card-skins/front/{item['skin_id']}.svg?v={skin_art_revision(item['skin_id'])}",
-            'back_url': f"/static/assets/card-skins/back/{item['skin_id']}.svg?v={skin_art_revision(item['skin_id'])}",
+            'front_url': _skin_art_url(item['skin_id'], 'front'),
+            'back_url': _skin_art_url(item['skin_id'], 'back'),
         })
     return {
         'items': items,
         'equipped': equipped,
         'default_back_url': f'/static/assets/card-skins/back/{DEFAULT_CARD_BACK}.svg?v={CARD_SKIN_ART_REVISION}',
     }
+
+
+def list_reward_card_skin_inventory(conn, user_id) -> list[dict[str, str]]:
+    owned = list_owned_card_skins(conn, user_id)
+    return [
+        {
+            'id': str(item['skin_id']),
+            'name': str(item['name'] or item['skin_id']),
+            'image_url': _skin_art_url(item['skin_id'], 'front'),
+        }
+        for item in CARD_SKIN_CATALOG
+        if item['skin_id'] and item['skin_id'] in owned
+    ]
 
 
 def public_card_skins_for_room(room):

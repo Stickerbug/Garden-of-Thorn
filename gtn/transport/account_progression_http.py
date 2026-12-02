@@ -75,8 +75,8 @@ def _reward_status_ports(ports: AccountProgressionHttpPorts) -> RewardStatusPort
         get_ticket_balance=lambda conn, user_id: (
             ports.leisure_ticket().get_ticket_balance(conn, user_id)
         ),
-        get_card_skin_payload=lambda conn, user_id: (
-            ports.card_skins().card_skin_payload(conn, user_id)
+        list_reward_card_skin_inventory=lambda conn, user_id: (
+            ports.card_skins().list_reward_card_skin_inventory(conn, user_id)
         ),
         get_xp_reward_updates=lambda conn, user_id, after_id: (
             ports.battle_pass().xp_reward_updates(conn, user_id, after_id)

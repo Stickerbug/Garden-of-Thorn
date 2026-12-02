@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 import app
 import db
 from gtn.minigames import leisure_ticket
+from gtn.storage.cosmetics import card_skins
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -404,6 +405,41 @@ class RewardStatusApiTests(unittest.TestCase):
             {'id': 'first-title', 'name': 'Alpha'},
         ])
         load_style.assert_not_called()
+
+    def test_status_projects_owned_card_skins_in_catalog_order(self):
+        uid = self.user['id']
+        with db.get_db_connection() as conn:
+            conn.executemany(
+                '''INSERT INTO user_card_skins (user_id, skin_id, acquired_at)
+                   VALUES (?, ?, ?)''',
+                [(uid, skin, db.utc_now()) for skin in ('tower_curse_ironclad', '叶框', 'old-skin')],
+            )
+            conn.commit()
+
+        with (
+            mock.patch.object(app, '_current_account_user', return_value=self.user),
+            mock.patch.object(
+                card_skins, 'ensure_card_skin_schema', wraps=card_skins.ensure_card_skin_schema,
+            ) as ensure,
+            mock.patch.object(card_skins, 'get_equipped_card_skin') as load_equipped,
+        ):
+            response = self.client.get('/api/rewards/status')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['inventory']['skins'], [
+            {
+                'id': '叶框',
+                'name': '叶框',
+                'image_url': f'/static/assets/card-skins/front/叶框.svg?v={card_skins.CARD_SKIN_ART_REVISION}',
+            },
+            {
+                'id': 'tower_curse_ironclad',
+                'name': '铁甲战士',
+                'image_url': '/static/assets/card-skins/front/tower_curse_ironclad.svg'
+                             f'?v={card_skins.TOWER_CURSE_SKIN_ART_REVISION}',
+            },
+        ])
+        ensure.assert_called_once()
+        load_equipped.assert_not_called()
 
     def test_status_baseline_never_replays_old_xp_rewards(self):
         """刚打开页面（没有游标）不能把历史经验记录当新奖励播动画。"""
