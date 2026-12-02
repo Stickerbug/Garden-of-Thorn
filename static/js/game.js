@@ -12817,20 +12817,23 @@ function setCustomRegistries(tags, statuses) {
 }
 
 function getCardDefSource() {
-    // 图鉴与单人训练场使用「全部已安装模组」的定义：训练场是可折叠的模组目录，
-    // 不再按当前是否启用模组来决定能不能选/能不能显示。
-    if (
-        (phase === 'gallery' || phase === 'solo_edit' || soloMode)
-        && GALLERY_CARD_DEFS
-        && Object.keys(GALLERY_CARD_DEFS).length
-    ) {
-        return GALLERY_CARD_DEFS;
-    }
-    return CARD_DEFS;
+    // Gallery and the training builder show the installed catalogue.
+    return phase === 'gallery' || phase === 'solo_edit' || soloMode
+        ? getGalleryCardDefs()
+        : CARD_DEFS;
 }
 
+let lastGalleryCatalogue;
+let nonEmptyGalleryCatalogue = null;
+
 function getGalleryCardDefs() {
-    return (GALLERY_CARD_DEFS && Object.keys(GALLERY_CARD_DEFS).length) ? GALLERY_CARD_DEFS : CARD_DEFS;
+    if (lastGalleryCatalogue !== GALLERY_CARD_DEFS) {
+        lastGalleryCatalogue = GALLERY_CARD_DEFS;
+        nonEmptyGalleryCatalogue = GALLERY_CARD_DEFS && Object.keys(GALLERY_CARD_DEFS).length
+            ? GALLERY_CARD_DEFS
+            : null;
+    }
+    return nonEmptyGalleryCatalogue || CARD_DEFS;
 }
 
 function getCardDef(defId) {
@@ -12917,26 +12920,26 @@ function maybeRefreshCardDefsForPayload(payload, reason = 'payload') {
 }
 
 function getCardLocalIds(cardDict, cardDef) {
-    const ids = [];
+    const ids = new Set();
     const push = value => {
         if (value == null) return;
         const raw = String(value).trim();
-        if (!raw) return;
-        ids.push(raw);
-        const local = raw.includes(':') ? raw.split(':').pop() : raw;
-        ids.push(local);
+        if (!raw || ids.has(raw)) return;
+        ids.add(raw);
+        const local = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;
+        ids.add(local);
         const pascal = local
             .split(/[_-]+/)
             .filter(Boolean)
             .map(part => part.charAt(0).toUpperCase() + part.slice(1))
             .join('');
-        if (pascal) ids.push(pascal);
+        if (pascal) ids.add(pascal);
     };
     push(cardDict && cardDict.def_id);
     push(cardDict && cardDict.id);
     push(cardDef && cardDef.id);
     push(cardDef && cardDef.legacy_id);
-    return Array.from(new Set(ids));
+    return Array.from(ids);
 }
 
 function cardMatchesAnyLocalId(cardDict, cardDef, values) {
@@ -12944,17 +12947,13 @@ function cardMatchesAnyLocalId(cardDict, cardDef, values) {
     return getCardLocalIds(cardDict, cardDef).some(id => wanted.has(id));
 }
 
-function isVoidPlaceholderCard(cardDict, cardDef) {
-    return cardMatchesAnyLocalId(cardDict || {}, cardDef || {}, ['Void', 'void:void']);
+function isVoidPlaceholderCard(localIds) {
+    return localIds.includes('Void') || localIds.includes('void:void');
 }
 
-function isArcticNukeCard(cardDict, cardDef) {
-    return cardMatchesAnyLocalId(cardDict || {}, cardDef || {}, ['Nuke', 'arctic:nuke']);
-}
-
-function getCardDisplayCostELabel(cardDict, cardDef, numericCost) {
-    if (isVoidPlaceholderCard(cardDict, cardDef)) return '?';
-    if (isArcticNukeCard(cardDict, cardDef)) return 'X';
+function getCardDisplayCostELabel(cardDict, cardDef, numericCost, localIds = getCardLocalIds(cardDict, cardDef)) {
+    if (isVoidPlaceholderCard(localIds)) return '?';
+    if (localIds.includes('Nuke') || localIds.includes('arctic:nuke')) return 'X';
     return numericCost;
 }
 
@@ -12966,7 +12965,11 @@ function getFlagLabel(flag) {
     return UI[`tag_${normalized}`] || UI[`flag_${normalized}`] || normalized;
 }
 
-function getCardDisplayCosts(cardDict, cardDef, ownerState = null) {
+const LIVE_CARD_COST_PHASES = new Set(['action', 'response', 'choice']);
+
+function getCardDisplayCosts(
+    cardDict, cardDef, ownerState = null, localIds = getCardLocalIds(cardDict, cardDef),
+) {
     const customVars = cardDict.custom_vars && typeof cardDict.custom_vars === 'object' ? cardDict.custom_vars : {};
     const baseE = customVars.formal_logic_temporary_cost_e != null
         ? Number(customVars.formal_logic_temporary_cost_e || 0)
@@ -12987,10 +12990,9 @@ function getCardDisplayCosts(cardDict, cardDef, ownerState = null) {
     normalizeFlagList(cardDict.disabled_flags || []).forEach(flag => flags.delete(flag));
     const ownerId = normalizePlayerId(ownerState && ownerState.player_id);
     const currentPlayerId = normalizePlayerId(gameState && gameState.current_player);
-    const livePenaltyPhases = new Set(['action', 'response', 'choice']);
     const isLivePenaltyPhase = !!gameState
         && !gameState.game_over
-        && livePenaltyPhases.has(String(gameState.phase || '').toLowerCase());
+        && LIVE_CARD_COST_PHASES.has(String(gameState.phase || '').toLowerCase());
     const isOwnersActiveTurn = isLivePenaltyPhase
         && ownerId != null
         && currentPlayerId != null
@@ -12998,9 +13000,6 @@ function getCardDisplayCosts(cardDict, cardDef, ownerState = null) {
     const playedThisTurn = isOwnersActiveTurn && ownerState && ownerState.cards_played_this_turn
         ? ownerState.cards_played_this_turn
         : null;
-    const dup = playedThisTurn
-        ? getCardLocalIds(cardDict, cardDef).reduce((sum, id) => sum + Number(playedThisTurn[id] || 0), 0)
-        : 0;
     const swiftValue = Number(cardDef.swift_value || cardDict.swift_value || 0);
     const magicSwiftValue = Number(cardDef.magic_swift_value || cardDict.magic_swift_value || 0);
     const heavyValue = Number(cardDict.heavy_value || 0);
@@ -13013,8 +13012,10 @@ function getCardDisplayCosts(cardDict, cardDef, ownerState = null) {
         0,
         baseE + fusionExtraE + heavyValue + tempHeavyValue - mimicDiscount - swiftValue - tempSwiftValue,
     );
-    let extraE = flags.has('symbiosis') ? 0 : dup;
-    if (cardMatchesAnyLocalId(cardDict, cardDef, ['Bamboo', 'jungle:bamboo'])) {
+    let extraE = playedThisTurn && !flags.has('symbiosis')
+        ? localIds.reduce((sum, id) => sum + Number(playedThisTurn[id] || 0), 0)
+        : 0;
+    if (localIds.includes('Bamboo') || localIds.includes('jungle:bamboo')) {
         const hand = Array.isArray(ownerState && ownerState.hand) ? ownerState.hand : [];
         extraE -= hand.filter(c => c && c !== cardDict && cardMatchesAnyLocalId(c, getCardDef(c.def_id || ''), ['Bamboo', 'jungle:bamboo'])).length;
     }
@@ -14148,7 +14149,7 @@ function createCardElement(cardDict, options = {}) {
         : '';
     const predictionOptions = options.prediction || options.predictionOptions || {};
     const cardOwnerState = options.ownerState || options.attackerState || predictionOptions.attackerState || getCardOwnerStateForPrediction(cardDict) || (gameState && gameState.you);
-    const { totalE, totalM, flags } = getCardDisplayCosts(cardDict, cardDef, cardOwnerState);
+    const { totalE, totalM, flags } = getCardDisplayCosts(cardDict, cardDef, cardOwnerState, localIds);
     const swiftValue = Number(cardDef.swift_value || cardDict.swift_value || 0);
     const magicSwiftValue = Number(cardDef.magic_swift_value || cardDict.magic_swift_value || 0);
     const heavyValue = Number(cardDict.heavy_value || 0);
@@ -14230,8 +14231,8 @@ function createCardElement(cardDict, options = {}) {
     if (cardDef.card_type === 'thorn' && predictionHtml) {
         el.classList.add('card-effect-fit-prediction');
     }
-    const displayCostE = getCardDisplayCostELabel(cardDict, cardDef, totalE);
-    const displayCostM = isVoidPlaceholderCard(cardDict, cardDef) ? '?' : totalM;
+    const displayCostE = getCardDisplayCostELabel(cardDict, cardDef, totalE, localIds);
+    const displayCostM = isVoidPlaceholderCard(localIds) ? '?' : totalM;
     const bottomHtml = (predictionEligible || flagsHtml)
         ? `<div class="card-bottom-zone ${predictionHtml ? 'has-prediction' : ''}">
                 ${predictionEligible ? `<span class="card-prediction-holder">${predictionHtml || ''}</span>` : ''}
@@ -14703,8 +14704,9 @@ function createClassicCardTile(cardDict, options = {}) {
     const blinded = blindLevel > 0;
     const hideTypeByBlind = blindLevel >= 2;
     const typeColor = getCardBlindDisplayColor(cardDef, blindLevel);
-    const costs = getCardDisplayCosts(cardDict, cardDef, ownerState);
-    const displayCostE = getCardDisplayCostELabel(cardDict, cardDef, costs.totalE);
+    const localIds = getCardLocalIds(cardDict, cardDef);
+    const costs = getCardDisplayCosts(cardDict, cardDef, ownerState, localIds);
+    const displayCostE = getCardDisplayCostELabel(cardDict, cardDef, costs.totalE, localIds);
     const imageUrl = getCardArtUrl(cardDict, cardDef) || `/static/cards/${encodeURIComponent(defId)}.webp`;
     tile.dataset.defId = defId;
     if (cardDict.instance_id != null) tile.dataset.instanceId = String(cardDict.instance_id);

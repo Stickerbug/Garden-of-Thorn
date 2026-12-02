@@ -168,10 +168,10 @@ class FusionCostAndWeightTests(unittest.TestCase):
             "function clampClientExtraHits", 1
         )[0]
         display = "function clampClientCardLayer" + helpers
-        costs = GAME_JS.split("function getCardDisplayCosts", 1)[1].split(
+        costs = GAME_JS.split("const LIVE_CARD_COST_PHASES", 1)[1].split(
             "function isOwnBlindActive", 1
         )[0]
-        costs = "function getCardDisplayCosts" + costs
+        costs = "const LIVE_CARD_COST_PHASES" + costs
         harness = r'''
 const MAX_CLIENT_CARD_LAYER = 64;
 function normalizeFlagList(values) { return Array.isArray(values) ? values : []; }
