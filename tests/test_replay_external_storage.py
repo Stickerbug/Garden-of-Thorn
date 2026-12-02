@@ -175,7 +175,7 @@ class ReplayExternalStorageTests(unittest.TestCase):
             first_page = replay_core.replay_timeline(replay_id, offset=0, limit=18)
             merge.reset_mock()
             next_page = replay_core.replay_timeline(replay_id, offset=18, limit=2)
-            self.assertEqual(merge.call_count, 3)
+            self.assertEqual(merge.call_count, 2)
         self.assertEqual(first_page['timeline'] + next_page['timeline'], whole[:20])
         replay_core._TIMELINE_CACHE.clear()
 

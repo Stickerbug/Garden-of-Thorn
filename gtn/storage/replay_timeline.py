@@ -377,6 +377,7 @@ class PrefixCursor:
 
     bookmarks: tuple[int, ...] = ()
     opening_state: dict[str, Any] | None = None
+    verified_prefix: tuple[int, Any] | None = None
 
 
 def _prefix_state(ref: dict[str, Any], frames: list, actions: list) -> Any:
@@ -417,6 +418,9 @@ def materialize_slice(
         if _is_full_state(state):
             last_state = state
             start = bookmark + 1
+    checkpoint = cursor.verified_prefix if cursor is not None else None
+    if checkpoint is not None and start < checkpoint[0] <= prefix_end:
+        start, last_state = checkpoint
     for index in range(start, prefix_end):
         state = _prefix_state(refs[index], frames, actions)
         if state:
@@ -446,4 +450,8 @@ def materialize_slice(
     if cursor is not None and discovered:
         verified = set(cursor.bookmarks).union(discovered)
         cursor.bookmarks = tuple(sorted(verified)[-_MAX_PREFIX_BOOKMARKS:])
+    if cursor is not None and matches_prefix:
+        checkpoint = cursor.verified_prefix
+        if checkpoint is None or end > checkpoint[0]:
+            cursor.verified_prefix = end, last_state
     return timeline

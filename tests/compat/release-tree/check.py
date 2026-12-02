@@ -1204,7 +1204,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             ), 'unreviewed replay page reader'
             timeline = tree / 'gtn/storage/replay_timeline.py'
             assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (
-                '97c711c5ab7b2de2f257084117aa22508f88b6ae6fc8c015f51cff33e905c690'
+                'e2dd797c9998daaccf98099013acc341e62f143345bcaebea526c612451fcaad'
             ), 'unreviewed replay timeline projection'
         elif name == 'account_integrity.py':
             actual = migrated.read_bytes()
