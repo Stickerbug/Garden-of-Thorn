@@ -3,6 +3,7 @@
   "private": true,
   "packageManager": "pnpm@11.28.5",
   "scripts": {
+    "dev": "node ../scripts/dev_server.js",
     "build": "tsc --project tsconfig.json",
     "check": "tsc --project tsconfig.json && node static-artifact.cjs",
     "update:static": "tsc --project tsconfig.json && node static-artifact.cjs --update"

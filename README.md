@@ -98,6 +98,8 @@ python app.py
 
 默认监听 `127.0.0.1:5000`，在本机打开 `http://127.0.0.1:5000` 即可进入游戏。端口可通过 `GTN_PORT` 或 `PORT` 修改。
 
+Windows 的 Node.js 预览从仓库根目录运行 `npm --prefix web run dev -- --host 127.0.0.1`，也可直接执行 `node scripts/dev_server.js --host 127.0.0.1`。两种命令都使用仓库的 `.venv\Scripts\python.exe`，默认端口为 `7100`。
+
 如需在局域网中访问，可将监听地址改为 `0.0.0.0`：
 
 ```powershell

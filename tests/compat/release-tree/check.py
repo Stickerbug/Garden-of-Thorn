@@ -149,6 +149,7 @@ TRACKED = frozenset({
     'static/js/card_exporter.js',
     'static_version.txt',
     'templates/adminpage.html',
+    'tests/preview_server_smoke.py',
     'tests/test_ai_1v1_gate.py',
     'tests/test_desert_new_cards.py',
     'tests/test_minimal_hand_layout_contract.py',
@@ -525,7 +526,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
                    'achievement_i18n.json', 'HANDOFF.md', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
                    'official_statuses.py', 'moderation.py', 'game_engine_urf.py', 'atomic_registry.py',
-                   'engine_runtime_support.py'})
+                   'engine_runtime_support.py', 'package.json'})
 RETIRED_MODE_ASSETS = frozenset({
     'static/assets/ui-icons/sell-equipment.svg',
     'tests/test_infinite_fire_mod_exclusions.py',

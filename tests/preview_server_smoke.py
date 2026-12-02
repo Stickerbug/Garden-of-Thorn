@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as temp_dir:
         'GTN_SESSION_COOKIE_SECURE': '0',
     })
     process = subprocess.Popen(
-        [NPM, 'run', 'dev', '--', '--host', '127.0.0.1', '--port', '7100'],
+        [NPM, '--prefix', 'web', 'run', 'dev', '--', '--host', '127.0.0.1', '--port', '7100'],
         cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding='utf-8',
     )
