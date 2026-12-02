@@ -156,6 +156,34 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         self.assertIn('card-1', state['combat']['damage_predictions'])
         self.assertIn('card-2', state['combat']['damage_predictions'])
 
+    def test_projection_reuses_bulb_targets_and_refreshes_hands_after_state_changes(self):
+        hand = [
+            {'instance_id': 'normal', 'def_id': 'basic'},
+            {'instance_id': 'wide', 'def_id': 'lightning'},
+            {'instance_id': 'priority', 'def_id': 'demon_plague'},
+        ]
+        enemies = [
+            {'id': 'normal-enemy', 'def_id': 'soldier_ant', 'health': 60},
+            {'id': 'bulb-enemy', 'def_id': 'soldier_ant', 'health': 60, 'bulb': '1'},
+            {'id': 'dead-enemy', 'def_id': 'soldier_ant', 'health': 0},
+        ]
+        combat = {'turn': 'player', 'elixir': 5, 'hand': hand, 'enemies': enemies}
+        state = {'player': {'relics': []}, 'combat': combat}
+
+        with patch.object(engine, '_bulb_restricted_targets', wraps=engine._bulb_restricted_targets) as bulb_scan:
+            engine._refresh_combat_projections(state)
+        self.assertEqual(bulb_scan.call_count, 1)
+        predictions = combat['damage_predictions']
+        self.assertEqual(list(predictions['normal']['by_target']), ['bulb-enemy'])
+        self.assertEqual(list(predictions['wide']['by_target']), ['normal-enemy', 'bulb-enemy'])
+        self.assertEqual(combat['playable_card_ids'], ['priority'])
+
+        combat.update(elixir=3, blind_active=True)
+        engine._refresh_combat_projections(state)
+
+        self.assertEqual(combat['damage_predictions'], {})
+        self.assertEqual(combat['playable_card_ids'], ['normal', 'wide'])
+
     def test_opening_pile_classifies_each_card_once_and_preserves_shuffle_order(self):
         seed = 'story-innate-partition'
         state = build_initial_story_state(seed)

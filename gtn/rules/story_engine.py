@@ -40,6 +40,7 @@ from gtn.rules.story_cards import (
     _copy_card_instance,
     _enchantment_damage_effect as _enchantment_damage_effect,
     _ensure_card_removable,
+    _has_card_value_tag,
     _has_relic,
     _is_story_primary_card,
     _new_card,
@@ -2967,18 +2968,31 @@ def _must_play_flagged_card(state, card, values, resolve):
     return False
 
 
-def _is_card_playable(state, card, automatic=False, value_resolver=None, *, values=None):
+def _must_play_other_card(state, card, values, resolve):
+    return (
+        _must_play_attack_card(state, values, resolve)
+        or _must_play_flagged_card(state, card, values, resolve)
+    )
+
+
+def _is_card_playable(
+    state, card, automatic=False, value_resolver=None, *, values=None,
+    priority_gate=None, target_resolver=None,
+):
     resolve = value_resolver or (lambda item: _card_values(item, read_only=True))
     combat = state.get('combat') or {}
     values = resolve(card) if values is None else values
-    tags = _card_tags(values)
     if (
-        'unplayable' in tags
+        _has_card_value_tag(values, 'unplayable')
         or combat.get('turn') != 'player'
         or combat.get('opening_redraw_pending')
         or combat.get('pending_card_choice')
-        or (not automatic and _must_play_attack_card(state, values, resolve))
-        or (not automatic and _must_play_flagged_card(state, card, values, resolve))
+        or (
+            not automatic and (
+                priority_gate(card, values) if priority_gate is not None
+                else _must_play_other_card(state, card, values, resolve)
+            )
+        )
         or (
             values.get('type') == 'thorn'
             and int(combat.get('attack_blocked') or 0) > 0
@@ -3017,8 +3031,13 @@ def _is_card_playable(state, card, automatic=False, value_resolver=None, *, valu
             return False
     if combat.get('card_play_limit') is not None and int(combat.get('cards_played_this_turn') or 0) >= int(combat['card_play_limit']):
         return False
-    if values.get('target') == 'enemy' and not _selectable_enemy_targets(combat, values):
-        return False
+    if values.get('target') == 'enemy':
+        targets = (
+            target_resolver(values) if target_resolver is not None
+            else _selectable_enemy_targets(combat, values)
+        )
+        if not targets:
+            return False
     cost_e = values.get('cost_e')
     if cost_e == 'X':
         cost_e = 0
@@ -3532,17 +3551,18 @@ def _resolve_pending_card_choice(state, payload, seed, events):
     _check_combat_end(state, seed, events)
 
 
-def _selectable_enemy_targets(combat, values, *, living=None):
+def _bulb_restricted_targets(living):
+    return [enemy for enemy in living if int(enemy.get('bulb') or 0) > 0] or living
+
+
+def _selectable_enemy_targets(combat, values, *, living=None, get_restricted_targets=None):
     if living is None:
         living = _living_enemies(combat)
-    if not living:
-        return []
-    if 'wide' in _card_tags(values):
+    if not living or _has_card_value_tag(values, 'wide'):
         return living
-    bulbs = [enemy for enemy in living if int(enemy.get('bulb') or 0) > 0]
-    if bulbs:
-        living = bulbs
-    return living
+    if get_restricted_targets is not None:
+        return get_restricted_targets()
+    return _bulb_restricted_targets(living)
 
 
 def _card_targets(combat, values, payload):
@@ -3550,7 +3570,7 @@ def _card_targets(combat, values, payload):
     # GB-401/403：广域优先于目标取向判定——bloom/root 型 wide 卡（氰化物
     # 药丸、铀）默认 target=self，此前先走 self 分支把"对所有敌人"的效果
     # 结算到了玩家自己身上。
-    if 'wide' in _card_tags(values):
+    if _has_card_value_tag(values, 'wide'):
         return living
     if values.get('target') != 'enemy':
         return [combat]
@@ -6393,16 +6413,9 @@ def _enemy_intent(state, enemy):
     }
 
 
-def _card_damage_prediction(state, card, enemy, values=None):
-    if not enemy:
-        return None
-    values = values or _card_values(card)
-    if values.get('type') != 'thorn':
-        return None
-    combat = state['combat']
-    predicted = []
+def _card_preview_context(combat, values):
     cost_e = values.get('cost_e')
-    context = {
+    return {
         'attack_multiplier': float(combat.get('next_attack_multiplier') or 1),
         'x_cost': (
             int(combat.get('elixir') or 0)
@@ -6410,15 +6423,27 @@ def _card_damage_prediction(state, card, enemy, values=None):
             else int(cost_e or 0)
         ),
     }
-    # Special damage may spend Evil Eye on the preview. It only changes a
-    # top-level counter, so the enemy's nested data can stay shared.
-    simulated_enemy = enemy.copy()
+
+
+def _card_damage_prediction(state, card, enemy, values=None, *, context=None, precise=None):
+    if not enemy:
+        return None
+    values = values or _card_values(card)
+    if values.get('type') != 'thorn':
+        return None
+    combat = state['combat']
+    predicted = []
+    if context is None:
+        context = _card_preview_context(combat, values)
+    # The active Evil Eye counter is the only enemy field a preview can spend.
+    simulated_enemy = enemy.copy() if enemy.get('evil_eye') else enemy
     shield = int(simulated_enemy.get('shield') or 0)
     modifiers = card.get('modifiers') or {}
     if modifiers.get('enchantment_armor_break'):
         shield = 0
     dodge = max(0, int(simulated_enemy.get('evade') or 0))
-    precise = 'precise' in _card_tags(values)
+    if precise is None:
+        precise = _has_card_value_tag(values, 'precise')
     for effect in values.get('effects') or ():
         segment = _player_attack_effect_segment(state, effect, enemy, context)
         if segment is None:
@@ -6476,6 +6501,29 @@ def _refresh_combat_projections(state):
         cached = values_by_instance.get(str(card.get('instance_id') or ''))
         return cached if cached is not None else _card_values(card, read_only=True)
 
+    restricted = None
+
+    def restricted_targets():
+        nonlocal restricted
+        if restricted is None:
+            restricted = _bulb_restricted_targets(living)
+        return restricted
+
+    def projection_targets(values):
+        return _selectable_enemy_targets(
+            combat, values, living=living, get_restricted_targets=restricted_targets,
+        )
+
+    priority_by_kind = {}
+
+    def projection_priority(card, values):
+        # All other cards in this scan use the same resolved values. A card
+        # without must_play_first cannot change the answer by excluding itself.
+        key = (values.get('type') == 'thorn', bool(values.get('must_play_first')))
+        if key not in priority_by_kind:
+            priority_by_kind[key] = _must_play_other_card(state, card, values, projection_values)
+        return priority_by_kind[key]
+
     predictions = {}
     # 反馈 #120：失明期间不向客户端下发手牌伤害预测。只把卡面 prediction 关掉的话，
     # activeRun.state / F12 仍能直接读到这些数值，所以必须在引擎侧跳过。
@@ -6485,12 +6533,15 @@ def _refresh_combat_projections(state):
             if values.get('type') != 'thorn':
                 continue
             by_target = {}
-            targets = (
-                _selectable_enemy_targets(combat, values, living=living)
-                if values.get('target') == 'enemy' else living
-            )
+            targets = projection_targets(values) if values.get('target') == 'enemy' else living
+            if not targets:
+                continue
+            context = _card_preview_context(combat, values)
+            precise = _has_card_value_tag(values, 'precise')
             for enemy in targets:
-                prediction = _card_damage_prediction(state, card, enemy, values=values)
+                prediction = _card_damage_prediction(
+                    state, card, enemy, values=values, context=context, precise=precise,
+                )
                 if prediction:
                     by_target[enemy['id']] = prediction
             if by_target:
@@ -6500,7 +6551,10 @@ def _refresh_combat_projections(state):
     combat['playable_card_ids'] = [
         card['instance_id']
         for card in hand
-        if _is_card_playable(state, card, value_resolver=projection_values)
+        if _is_card_playable(
+            state, card, value_resolver=projection_values,
+            priority_gate=projection_priority, target_resolver=projection_targets,
+        )
     ]
     for enemy in combat.get('enemies', []):
         if int(enemy.get('health') or 0) > 0:

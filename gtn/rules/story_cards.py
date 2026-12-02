@@ -253,10 +253,16 @@ def _card_tags(values):
     return set(str(tag) for tag in values.get('tags', ()))
 
 
+def _has_card_value_tag(values: dict, tag: str) -> bool:
+    for value in values.get('tags', ()):
+        if str(value) == tag:
+            return True
+    return False
+
+
 def _card_has_tag(card, tag):
     tag = str(tag)
-    values = _card_values(card, read_only=True)
-    return any(str(value) == tag for value in values.get('tags', ()))
+    return _has_card_value_tag(_card_values(card, read_only=True), tag)
 
 
 def _card_is_upgradable(card):
