@@ -49,6 +49,30 @@ _RoleLookup = Callable[[int], _Payload | None]
 _EquippedTitlesFor = Callable[[Connection, list[int]], Mapping[int, list[_Payload]]]
 
 
+def account_win_rate(games_played: Any, wins: Any) -> float:
+    games = int(games_played or 0)
+    won = int(wins or 0)
+    return round(won / games * 100, 1) if games else 0.0
+
+
+def public_account_fields(row: Row | None) -> _Payload | None:
+    """Read the account fields used by an accepted friend's public profile."""
+    if row is None:
+        return None
+    return {
+        'id': row['id'],
+        'username': row['username'],
+        'player_id': row['player_id'] if 'player_id' in row.keys() else None,
+        'created_at': row['created_at'],
+        'last_login_at': row['last_login_at'],
+        'games_played': row['games_played'],
+        'wins': row['wins'],
+        'losses': row['losses'],
+        'draws': row['draws'],
+        'win_rate': account_win_rate(row['games_played'], row['wins']),
+    }
+
+
 def identity_from_title_map(user_id: Any, titles_by_user: _TitlesByUser | None) -> _TitleIdentity:
     try:
         uid = int(user_id)

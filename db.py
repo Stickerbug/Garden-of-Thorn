@@ -1629,9 +1629,9 @@ def row_to_admin_user(row):
     user = row_to_user(row)
     if user is None:
         return None
-    games = int(user.get('games_played') or 0)
-    wins = int(user.get('wins') or 0)
-    user['win_rate'] = round(wins / games * 100, 1) if games else 0.0
+    user['win_rate'] = _social_identity_storage.account_win_rate(
+        user.get('games_played'), user.get('wins'),
+    )
     return user
 
 
@@ -4154,11 +4154,20 @@ def _identity_from_title_map(user_id, titles_by_user):
     return _social_identity_storage.identity_from_title_map(user_id, titles_by_user)
 
 
+_DEFAULT_SOCIAL_ACCOUNT_PROJECTIONS = (row_to_user, row_to_admin_user, _role_row_to_profile)
+
+
 def _public_social_user(row, conn=None, titles_by_user=None, role_by_user=None):
-    # Keep legacy facade hooks late-bound within the projection.
+    project_account = row_to_admin_user
+    # Legacy hooks may consume the full account projection.
+    if (
+        isinstance(row, sqlite3.Row)
+        and (row_to_user, row_to_admin_user, _role_row_to_profile) == _DEFAULT_SOCIAL_ACCOUNT_PROJECTIONS
+    ):
+        project_account = _social_identity_storage.public_account_fields
     return _social_identity_storage.public_social_user(
         row, conn, titles_by_user, role_by_user,
-        row_to_admin_user=lambda row: row_to_admin_user(row),
+        row_to_admin_user=project_account,
         identity_from_title_map=lambda uid, titles: _identity_from_title_map(uid, titles),
         title_identity_fields_conn=lambda conn, uid: _title_identity_fields_conn(conn, uid),
         title_name_style_conn=lambda conn, uid: _title_name_style_conn(conn, uid),
