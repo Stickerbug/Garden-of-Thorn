@@ -2461,7 +2461,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             card.instance_flags.discard('swift')
             card.disabled_flags.add('swift')
 
-    _handle_draw_callback = card_events.handle_draw_callback
+    # Pickle restores a bound method by its function name. Keep both snapshot spellings.
+    _handle_draw_callback = handle_draw_callback = card_events.handle_draw_callback
 
     def _coerce_mod_var_initial(self, value) -> int:
         try:
