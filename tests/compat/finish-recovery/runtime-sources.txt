@@ -128,6 +128,7 @@ gtn/rules/story_journal.py
 gtn/rules/story_mode.py
 gtn/rules/story_progress.py
 gtn/rules/story_verify.py
+gtn/rules/timed_effects.py
 gtn/rules/turn_end.py
 gtn/rules/turn_start.py
 gtn/storage/achievement_backfill.py

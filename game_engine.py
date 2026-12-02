@@ -19,7 +19,7 @@ from cards import (
     YGGDRASIL_HEAL,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from gtn.rules import card_events, official_statuses, player_snapshots
+from gtn.rules import card_events, official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include
@@ -11936,74 +11936,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return player_a != player_b
         return player_a != player_b
 
-    def _timer_trigger_matches(self, entry: dict, current_player: int, phase: str = 'normal') -> bool:
-        trigger = str(entry.get('trigger') or 'target_turn_start')
-        owner_id = int(entry.get('owner_id', current_player))
-        target_id = int(entry.get('target_id', owner_id))
-        if trigger == 'target_turn_start_after_status_clear':
-            return phase == 'after_status_clear' and current_player == target_id
-        if trigger == 'target_turn_start_after_draw':
-            return phase == 'after_turn_start_draw' and current_player == target_id
-        if trigger in ('target_turn_end', 'turn_end'):
-            return phase == 'turn_end' and current_player == target_id
-        if trigger == 'owner_turn_end':
-            return phase == 'turn_end' and current_player == owner_id
-        if trigger == 'any_turn_end':
-            return phase == 'turn_end'
-        if phase != 'normal':
-            return False
-        if trigger in ('target_turn_start', 'turn_start'):
-            return current_player == target_id
-        if trigger == 'owner_turn_start':
-            return current_player == owner_id
-        if trigger == 'friendly_turn_start':
-            return self._same_timer_side(owner_id, current_player)
-        if trigger == 'enemy_turn_start':
-            return self._opposite_timer_side(owner_id, current_player)
-        if trigger == 'any_turn_start':
-            return True
-        return False
-
-    def _timer_targets(self, player_id: int, target) -> List[int]:
-        if target in ('global', 'team'):
-            return [player_id]
-        try:
-            ids = self._resolve_targets(player_id, target)
-        except Exception:
-            ids = [player_id]
-        ids = [int(pid) for pid in ids if isinstance(pid, int) and 0 <= pid < len(self.players)]
-        return ids or [player_id]
-
-    def _clone_timer_effects(self, effects):
-        try:
-            return json.loads(json.dumps(effects or [], ensure_ascii=False))
-        except Exception:
-            return list(effects or [])
-
-    def _register_timed_effect(self, owner_id: int, target_id: int, trigger: str, duration: int,
-                               effects, card=None, condition=None):
-        if duration <= 0 or not effects:
-            return
-        if not hasattr(self, 'timed_effects') or not isinstance(self.timed_effects, list):
-            self.timed_effects = []
-        timer_serial = int(getattr(self, '_timed_effect_serial', 0) or 0) + 1
-        self._timed_effect_serial = timer_serial
-        entry = {
-            '_timer_id': timer_serial,
-            'owner_id': owner_id,
-            'target_id': target_id,
-            'trigger': trigger or 'target_turn_start',
-            'remaining': max(1, min(int(duration), 999)),
-            'effects': self._clone_timer_effects(effects),
-        }
-        if condition is not None:
-            cloned_condition = self._clone_timer_effects([condition])
-            entry['condition'] = cloned_condition[0] if cloned_condition else condition
-        if card is not None and getattr(card, 'instance_id', None) is not None:
-            entry['card_instance_id'] = card.instance_id
-        self.timed_effects.append(entry)
-        if len(self.timed_effects) > 200:
-            self.timed_effects = self.timed_effects[-200:]
+    _timer_targets = timed_effects.timer_targets
+    _register_timed_effect = timed_effects.register_timed_effect
 
     def _run_target_turn_start_after_draw_equipment(self, current_player: int) -> None:
         """Run equipment events that resolve after the target's turn-start draw."""
@@ -12026,67 +11960,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 {'source_id': owner_id, 'target_id': effect_target_id},
             )
 
-    def _run_timed_effects_for_turn(self, current_player: int, phase: str = 'normal'):
-        if not getattr(self, 'timed_effects', None):
-            return
-        pending = list(self.timed_effects)
-        self.timed_effects = []
-        kept = []
-        processed_count = 0
-        while pending and processed_count < 512:
-            entry = pending.pop(0)
-            if not isinstance(entry, dict):
-                continue
-            if not self._timer_trigger_matches(entry, current_player, phase):
-                kept.append(entry)
-                continue
-            timer_id = entry.get('_timer_id')
-            if timer_id is None:
-                timer_id = int(getattr(self, '_timed_effect_serial', 0) or 0) + 1
-                self._timed_effect_serial = timer_id
-                entry['_timer_id'] = timer_id
-            if bool(getattr(self, '_turn_boundary_active', False)):
-                key = ('timed_effect', str(phase or ''), int(current_player), int(timer_id))
-                if not self._turn_boundary_claim(key):
-                    kept.append(entry)
-                    continue
-            owner_id = int(entry.get('owner_id', current_player))
-            target_id = int(entry.get('target_id', owner_id))
-            remaining = int(entry.get('remaining', 0))
-            timer_card = None
-            if entry.get('card_instance_id') is not None:
-                timer_card = self._find_card_by_instance_id(entry.get('card_instance_id'))
-            timer_context = {
-                'event': 'timed_effect',
-                'source_id': owner_id,
-                'target_id': target_id,
-                'timer_current_player': current_player,
-                'timer_remaining': remaining,
-            }
-            condition = entry.get('condition')
-            condition_holds = True
-            if condition is not None:
-                condition_holds = self._loop_iteration_allows(owner_id, timer_card, condition, timer_context)
-            if condition_holds:
-                self._run_effect_list(
-                    owner_id,
-                    timer_card,
-                    entry.get('effects', []),
-                    None,
-                    timer_context,
-                )
-            entry['remaining'] = remaining - 1
-            if entry['remaining'] > 0:
-                kept.append(entry)
-            processed_count += 1
-            if self.timed_effects:
-                pending.extend(self.timed_effects)
-                self.timed_effects = []
-        if pending:
-            kept.extend(pending)
-        if self.timed_effects:
-            kept.extend(self.timed_effects)
-        self.timed_effects = kept[-200:]
+    _run_timed_effects_for_turn = timed_effects.run_timed_effects_for_turn
 
     # ------------------------------------------------------------------
     # Round 37 / 批次 AD-2：延迟效果族三合一 —— ``delayed_effect``
