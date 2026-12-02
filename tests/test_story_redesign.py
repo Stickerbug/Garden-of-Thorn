@@ -904,6 +904,35 @@ def test_normal_rewards_are_primary_but_shops_can_offer_neutral_cards():
     )
 
 
+def test_reward_rarity_exhaustion_uses_remaining_cards_in_catalog_order(monkeypatch):
+    definitions = {
+        'common_attack': {'rarity': 'common', 'type': 'thorn'},
+        'rare_bloom': {'rarity': 'rare', 'type': 'bloom'},
+        'rare_attack': {'rarity': 'rare', 'type': 'thorn'},
+        'ultra_attack': {'rarity': 'ultra', 'type': 'thorn'},
+    }
+    pools = []
+
+    class FirstCardRng:
+        def choice(self, pool):
+            pools.append(tuple(pool))
+            return pool[0]
+
+        def random(self):
+            return 0.5
+
+    monkeypatch.setattr(story_engine, 'STORY_CARDS', definitions)
+    monkeypatch.setattr(story_engine, 'story_reward_card_ids', lambda character: tuple(definitions))
+    monkeypatch.setattr(story_engine, '_reward_rarity', lambda state, room, rng: 'rare')
+    monkeypatch.setattr(story_engine, '_rng', lambda state, seed, namespace: FirstCardRng())
+    state = {'player': {'relics': ['coward_defense', 'foresight']}}
+
+    rewards = _reward_choices(state, 'rarity-exhaustion')
+
+    assert [item['card_id'] for item in rewards] == ['rare_attack', 'common_attack', 'ultra_attack']
+    assert pools == [('rare_attack',), ('common_attack', 'ultra_attack'), ('ultra_attack',)]
+
+
 def test_relic_pools_exhaust_into_consolation_and_shop_excludes_rich():
     state = _started_state('relic-pool-rules')
     assert 'rich' not in story_engine._natural_relic_pool(state, for_shop=True)

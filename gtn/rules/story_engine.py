@@ -8913,36 +8913,34 @@ def _reward_rarity(state, room_type, rng):
     return result
 
 
+def _offer_card_definitions(state, card_ids):
+    exclude_bloom = _has_relic(state, 'coward_defense')
+    for card_id in card_ids:
+        definition = STORY_CARDS[card_id]
+        if not (exclude_bloom and definition.get('type') == 'bloom'):
+            yield card_id, definition
+
+
 def _reward_choices(state, seed, room_type='combat', count=3):
     if _has_relic(state, 'foresight'):
         count += _relic_count(state, 'foresight')
     rng = _rng(state, seed, f'card_reward:{room_type}')
     choices = []
     character_id = str(state.get('player', {}).get('character_id') or 'common_flower')
-    eligible_ids = [
-        card_id for card_id in story_reward_card_ids(character_id)
-        if not (
-            _has_relic(state, 'coward_defense')
-            and STORY_CARDS[card_id].get('type') == 'bloom'
-        )
-    ]
-    used_card_ids = set()
+    eligible_ids = []
+    by_rarity = {}
+    for card_id, definition in _offer_card_definitions(state, story_reward_card_ids(character_id)):
+        eligible_ids.append(card_id)
+        by_rarity.setdefault(definition['rarity'], []).append(card_id)
     for _ in range(count):
         rarity = _reward_rarity(state, room_type, rng)
-        pool = [
-            card_id for card_id in eligible_ids
-            if STORY_CARDS[card_id]['rarity'] == rarity
-            and card_id not in used_card_ids
-        ]
-        if not pool:
-            pool = [
-                card_id for card_id in eligible_ids
-                if card_id not in used_card_ids
-            ]
+        pool = by_rarity.get(rarity) or eligible_ids
         if not pool:
             break
         card_id = rng.choice(pool)
-        used_card_ids.add(card_id)
+        # Both views retain catalog order, including when a rarity is exhausted.
+        eligible_ids.remove(card_id)
+        by_rarity[STORY_CARDS[card_id]['rarity']].remove(card_id)
         upgraded_chance = {1: 0, 2: 0.25, 3: 0.5, 4: 1}.get(int(state.get('stage') or 1), 0)
         if _difficulty(state) in ('hard', 'lunatic'):
             upgraded_chance *= 0.5
@@ -10104,15 +10102,12 @@ def _make_shop(state, seed):
         ('rare', 'neutral', 1, 75),
         ('ultra', 'neutral', 1, 150),
     )
+    card_pools = {}
+    for card_id, definition in _offer_card_definitions(state, story_shop_card_ids(character_id)):
+        key = (definition['rarity'], definition['owner'])
+        card_pools.setdefault(key, []).append(card_id)
     for rarity, owner, count, base in slots:
-        pool = [
-            card_id for card_id in story_shop_card_ids(character_id)
-            if STORY_CARDS[card_id]['rarity'] == rarity and STORY_CARDS[card_id]['owner'] == owner
-            and not (
-                _has_relic(state, 'coward_defense')
-                and STORY_CARDS[card_id].get('type') == 'bloom'
-            )
-        ]
+        pool = list(card_pools.get((rarity, owner), ()))
         rng.shuffle(pool)
         for card_id in pool[:count]:
             cards.append({
@@ -10125,8 +10120,12 @@ def _make_shop(state, seed):
                 'sold': False,
             })
     relics = []
+    relic_pools = {}
+    for relic_id in _natural_relic_pool(state, for_shop=True):
+        rarity = STORY_RELICS[relic_id].get('rarity')
+        relic_pools.setdefault(rarity, []).append(relic_id)
     for rarity, base in (('common', 175), ('rare', 225), ('ultra', 275)):
-        pool = _natural_relic_pool(state, rarity=rarity, for_shop=True)
+        pool = relic_pools.get(rarity)
         if pool:
             relics.append({
                 'id': f'shop-relic-{len(relics)}',
@@ -10136,7 +10135,7 @@ def _make_shop(state, seed):
                 'base_price': base,
                 'sold': False,
             })
-    if not relics and not _natural_relic_pool(state, for_shop=True):
+    if not relic_pools:
         relics.append({
             'id': 'shop-relic-0',
             'relic_id': 'consolation',
@@ -10933,13 +10932,9 @@ def _restock_shop_item(state, item, seed, events, item_type):
         owner = item.get('owner')
         character_id = str(state.get('player', {}).get('character_id') or 'common_flower')
         pool = [
-            card_id for card_id in story_shop_card_ids(character_id)
-            if STORY_CARDS[card_id]['rarity'] == rarity
-            and STORY_CARDS[card_id]['owner'] == owner
-            and not (
-                _has_relic(state, 'coward_defense')
-                and STORY_CARDS[card_id].get('type') == 'bloom'
-            )
+            card_id
+            for card_id, definition in _offer_card_definitions(state, story_shop_card_ids(character_id))
+            if definition['rarity'] == rarity and definition['owner'] == owner
         ]
         if not pool:
             return
