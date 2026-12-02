@@ -22300,43 +22300,34 @@ function replayCardInstanceKey(card) {
     return `d:${defId}:${card.fusion_level || 1}:${card.fission_level || 1}:${card.held_turns || 0}:${card.bonus_damage || 0}`;
 }
 
-function replayCardHasExileFlag(card) {
-    if (!card || typeof card !== 'object') return false;
+function replayCardFlags(card) {
+    if (!card || typeof card !== 'object') return null;
     const def = getCardDef(card.def_id || card.id || '');
-    const { effective } = getEffectiveCardFlagSets(card, def || {});
-    return effective.has('exile');
+    return getEffectiveCardFlagSets(card, def || {}).effective;
 }
 
 function normalizeReplayPlayerZones(player) {
     if (!player || typeof player !== 'object') return player || {};
     const normalized = { ...player };
-    const zones = {
-        hand: Array.isArray(normalized.hand) ? normalized.hand.slice() : [],
-        equipment: Array.isArray(normalized.equipment) ? normalized.equipment.slice() : [],
-        exile: Array.isArray(normalized.exile) ? normalized.exile.slice() : [],
-        discard: Array.isArray(normalized.discard) ? normalized.discard.slice() : [],
-        deck: Array.isArray(normalized.deck) ? normalized.deck.slice() : [],
-    };
-    zones.discard = zones.discard.filter(card => {
-        if (replayCardHasExileFlag(card)) {
-            zones.exile.push(card);
-            return false;
-        }
-        return true;
-    });
+    const cardsIn = zone => Array.isArray(normalized[zone]) ? normalized[zone] : [];
     const seen = new Set();
-    const keepUnique = cards => cards.filter(card => {
+    const keepUnique = card => {
         const key = replayCardInstanceKey(card);
         if (!key) return true;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
+    };
+    normalized.hand = cardsIn('hand').filter(keepUnique);
+    normalized.equipment = cardsIn('equipment').filter(keepUnique);
+    normalized.exile = cardsIn('exile').filter(keepUnique);
+    const discard = cardsIn('discard').filter(card => {
+        if (!replayCardFlags(card)?.has('exile')) return true;
+        if (keepUnique(card)) normalized.exile.push(card);
+        return false;
     });
-    normalized.hand = keepUnique(zones.hand);
-    normalized.equipment = keepUnique(zones.equipment);
-    normalized.exile = keepUnique(zones.exile);
-    normalized.discard = keepUnique(zones.discard);
-    normalized.deck = keepUnique(zones.deck);
+    normalized.discard = discard.filter(keepUnique);
+    normalized.deck = cardsIn('deck').filter(keepUnique);
     delete normalized.deck_ordered;
     delete normalized.discard_ordered;
     normalized.hand_count = normalized.hand.length;
@@ -25259,17 +25250,12 @@ function createReplayExportPlayedCardSource(card, actorId, previousState) {
 }
 
 function isReplayExportRevealedCard(card) {
-    if (!card || typeof card !== 'object') return false;
-    const cardDef = getCardDef(card.def_id || card.id || '');
-    const { effective } = getEffectiveCardFlagSets(card, cardDef || {});
-    return effective.has('revealed') && !effective.has('sublime');
+    const flags = replayCardFlags(card);
+    return flags !== null && flags.has('revealed') && !flags.has('sublime');
 }
 
 function isReplayExportSublimeCard(card) {
-    if (!card || typeof card !== 'object') return false;
-    const cardDef = getCardDef(card.def_id || card.id || '');
-    const { effective } = getEffectiveCardFlagSets(card, cardDef || {});
-    return effective.has('sublime');
+    return replayCardFlags(card)?.has('sublime') ?? false;
 }
 
 function buildReplayExportOpponentView(player) {
@@ -26004,7 +25990,7 @@ function trimReplayExportPostGameFrames(timeline) {
 
 function prepareReplayTimelineForVideoExport(sourceTimeline) {
     const timeline = Array.isArray(sourceTimeline)
-        ? sourceTimeline.filter(Boolean).map(frame => cloneReplayJson(frame))
+        ? sourceTimeline.filter(Boolean)
         : [];
     if (!timeline.length) return { timeline: [], skipped: 0 };
     const gameplayActions = new Set([
@@ -26026,7 +26012,7 @@ function prepareReplayTimelineForVideoExport(sourceTimeline) {
     }
     if (firstActionIndex < 0) {
         const trimmed = trimReplayExportPostGameFrames(timeline);
-        return { timeline: trimmed.timeline, skipped: 0, trimmed_post_game_frames: trimmed.trimmed };
+        return { timeline: trimmed.timeline.map(cloneReplayJson), skipped: 0, trimmed_post_game_frames: trimmed.trimmed };
     }
 
     // Keep the state immediately before the first action so the first played
@@ -26036,6 +26022,7 @@ function prepareReplayTimelineForVideoExport(sourceTimeline) {
     const prepared = timeline.slice(sourceIndex);
     const introMs = 900;
     const originalFirstActionTime = Number(timeline[firstActionIndex] && timeline[firstActionIndex].t || 0);
+    prepared[0] = cloneReplayJson(prepared[0]);
     const sourceFrame = prepared[0] || {};
     delete sourceFrame.setup_summary;
     sourceFrame.phase = 'action';
@@ -26054,12 +26041,15 @@ function prepareReplayTimelineForVideoExport(sourceTimeline) {
             });
         }
     }
-    prepared.forEach((frame, index) => {
+    // The first frame is already detached. Copy only the later frames that will be rendered.
+    const trimmed = trimReplayExportPostGameFrames(prepared);
+    trimmed.timeline.forEach((value, index, frames) => {
+        const frame = index ? cloneReplayJson(value) : value;
+        frames[index] = frame;
         frame.i = index;
         if (index === 0) return;
         frame.t = Math.max(introMs, Number(frame.t || 0) - originalFirstActionTime + introMs);
     });
-    const trimmed = trimReplayExportPostGameFrames(prepared);
     return {
         timeline: trimmed.timeline,
         skipped: sourceIndex,

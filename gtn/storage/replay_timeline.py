@@ -151,18 +151,12 @@ def _extract_setup_actions(actions, player_count):
             event_id = payload.get('event_id')
             selected[actor]['event_id'] = event_id
             selected[actor]['event_name'] = _OPENING_EVENT_NAMES_CN.get(str(event_id), str(event_id or ''))
-            if isinstance(payload.get('sub_choice'), dict) and payload.get('sub_choice'):
-                selected[actor].setdefault('changes', []).append({
-                    'label': '配装变化',
-                    'text': _format_setup_change_value(payload.get('sub_choice')),
-                })
-        else:
-            sub_choice = payload.get('sub_choice')
-            if isinstance(sub_choice, dict) and sub_choice:
-                selected[actor].setdefault('changes', []).append({
-                    'label': '配装变化',
-                    'text': _format_setup_change_value(sub_choice),
-                })
+        sub_choice = payload.get('sub_choice')
+        if isinstance(sub_choice, dict) and sub_choice:
+            selected[actor].setdefault('changes', []).append({
+                'label': '配装变化',
+                'text': _format_setup_change_value(sub_choice),
+            })
     return selected
 
 
@@ -329,29 +323,28 @@ def build_index(replay: dict[str, Any]) -> list[dict[str, Any]]:
         'sort_phase': 0,
     }]
     order = 1
-    for source_index, frame in enumerate(keyframes):
-        if isinstance(frame, dict) and not _is_replay_setup_noise_frame(frame):
+    has_sequence = False
+    for kind, records, is_setup_noise in (
+        ('frame', keyframes, _is_replay_setup_noise_frame),
+        ('action', actions, _is_replay_setup_noise_action),
+    ):
+        for source_index, record in enumerate(records):
+            if is_setup_noise(record):
+                continue
+            time_ms = int(record.get('t') or 0)
+            sequence = record.get('seq')
+            if sequence is not None:
+                sequence = safe_int(sequence, -1)
+                has_sequence = True
             refs.append({
-                'kind': 'frame',
+                'kind': kind,
                 'source_index': source_index,
-                't': int(frame.get('t') or 0),
-                'seq': safe_int(frame.get('seq'), -1) if frame.get('seq') is not None else None,
+                't': time_ms,
+                'seq': sequence,
                 'order': order,
                 'sort_phase': 1,
             })
             order += 1
-    for source_index, action in enumerate(actions):
-        if isinstance(action, dict) and not _is_replay_setup_noise_action(action):
-            refs.append({
-                'kind': 'action',
-                'source_index': source_index,
-                't': int(action.get('t') or 0),
-                'seq': safe_int(action.get('seq'), -1) if action.get('seq') is not None else None,
-                'order': order,
-                'sort_phase': 1,
-            })
-            order += 1
-    has_sequence = any(item.get('seq') is not None for item in refs if item.get('kind') != 'setup')
     if has_sequence:
         refs.sort(key=lambda item: (
             item.get('sort_phase', 1),
@@ -367,31 +360,22 @@ def _materialize_timeline_ref(frames, actions, ref, display_index, fallback_stat
     if kind == 'setup':
         item = _build_setup_summary_frame(opening_state, actions)
         has_stored_state = False
-    elif kind == 'frame':
-        frame = frames[int(ref.get('source_index') or 0)]
-        stored_state = frame.get('state')
-        has_stored_state = bool(stored_state)
-        item = {
-            't': int(frame.get('t') or 0),
-            'phase': frame.get('phase') or 'summary',
-            'round': frame.get('round') or 0,
-            'current_player': frame.get('current_player'),
-            'state': stored_state if has_stored_state else (fallback_state or {}),
-            'log': [],
-        }
     else:
-        action = actions[int(ref.get('source_index') or 0)]
-        stored_state = action.get('state')
+        is_frame = kind == 'frame'
+        records = frames if is_frame else actions
+        record = records[int(ref.get('source_index') or 0)]
+        stored_state = record.get('state')
         has_stored_state = bool(stored_state)
         item = {
-            't': int(action.get('t') or 0),
-            'phase': action.get('phase') or '',
-            'round': action.get('round') or 0,
-            'current_player': action.get('current_player'),
-            'action': action,
-            'state': stored_state if has_stored_state else (fallback_state or {}),
-            'log': [],
+            't': int(record.get('t') or 0),
+            'phase': record.get('phase') or ('summary' if is_frame else ''),
+            'round': record.get('round') or 0,
+            'current_player': record.get('current_player'),
         }
+        if not is_frame:
+            item['action'] = record
+        item['state'] = stored_state if has_stored_state else (fallback_state or {})
+        item['log'] = []
     item['i'] = display_index
     return item, has_stored_state
 
