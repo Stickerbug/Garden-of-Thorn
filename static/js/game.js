@@ -32918,7 +32918,19 @@ function renderClassicBattle(gs, preparedHand = null) {
         destroyClassicCursorCard();
         root.classList.add('hidden');
         root.setAttribute('aria-hidden', 'true');
-        oldContainer.classList.remove('classic-battle-hidden');
+        // Direct classic renders and deferred snapshots can need fresh minimal hands.
+        try {
+            if (!preparedHand) {
+                renderOppHand(gs.opponent || {});
+                renderPlayerHand(gs.you || {});
+                if (gs.mode === '2v2') {
+                    renderOppHand(gs.opponent2 || {}, 'opp2-hand');
+                    renderTeammateHand(gs.teammate || {});
+                }
+            }
+        } finally {
+            oldContainer.classList.remove('classic-battle-hidden');
+        }
         return false;
     }
 }
@@ -33030,19 +33042,33 @@ function renderGame(data) {
     renderPlayerBars('you-bars', getOptimisticPlayerBarsData(you));
     renderStatusTags('opp-status', opp);
     renderStatusTags('you-status', you);
-    renderOppHand(opp);
-    const preparedHand = renderPlayerHand(you);
+    const deferMinimalHands = classicContainer && gameContainer?.classList.contains('classic-battle-hidden')
+        && !isSpectating && !gs.spectating && !replayExportPlayerView && !replayMode && !gs.replay_mode
+        && !gs.solo && !gs.ai_test && !gs.tutorial && !tutorialMode && shouldUseClassicBattle(gs);
+    if (deferMinimalHands) {
+        removeFloatingCardPreview();
+        for (const id of ['you-hand', 'opp-hand', 'opp2-hand', 'teammate-hand']) {
+            const hand = $(id);
+            if (hand?.firstChild) hand.textContent = '';
+        }
+    } else {
+        renderOppHand(opp);
+    }
+    if (selectedPlayCardId != null && !(you.hand || []).some(card => card.instance_id === selectedPlayCardId)) {
+        clearSelectedPlayCard({ skipRender: true });
+    }
+    const preparedHand = deferMinimalHands ? null : renderPlayerHand(you);
     renderEquipment('opp-equip', opp, false);
     renderEquipment('you-equip', you, true);
 
     if (is2v2) {
         renderPlayerBars('opp2-bars', opp2);
         renderStatusTags('opp2-status', opp2);
-        renderOppHand(opp2, 'opp2-hand');
+        if (!deferMinimalHands) renderOppHand(opp2, 'opp2-hand');
         renderEquipment('opp2-equip', opp2, false);
         renderPlayerBars('teammate-bars', teammate);
         renderStatusTags('teammate-status', teammate);
-        renderTeammateHand(teammate);
+        if (!deferMinimalHands) renderTeammateHand(teammate);
         renderEquipment('teammate-equip', teammate, false);
         const opp2Info = $('opp2-info');
         if (opp2Info) setPileInfoText(opp2Info, formatPlayerPileInfo(opp2, true, true));
@@ -33668,9 +33694,10 @@ function renderPlayerHand(playerData) {
     const container = $('you-hand');
     if (!container) return;
     const oldRects = new Map();
-    // When live motion is suppressed, skip both the transition and its input lock.
+    // Hidden and suppressed live transitions should not lock the visible battle.
     const motionAllowed = hasPlayerHandSnapshot && !isSpectating
-        && (replayMode || !window.GTNMotion || window.GTNMotion.shouldAnimate('trajectory'));
+        && (replayMode || (!container.closest('.classic-battle-hidden')
+            && (!window.GTNMotion || window.GTNMotion.shouldAnimate('trajectory'))));
     if (motionAllowed) {
         container.querySelectorAll('.card[data-instance-id]').forEach(el => {
             oldRects.set(String(el.dataset.instanceId), el.getBoundingClientRect());
@@ -33679,9 +33706,6 @@ function renderPlayerHand(playerData) {
     container.innerHTML = '';
     const hand = playerData.hand || [];
     updateMinimalHandLayout(container, hand.length);
-    if (selectedPlayCardId != null && !hand.some(c => c.instance_id === selectedPlayCardId)) {
-        clearSelectedPlayCard();
-    }
     const myTurn = isMyTurn();
     const sameOwner = playerData === gameState?.you;
     const preparedHand = hand.map(cardDict => normalizeBattleCard(cardDict, playerData));
