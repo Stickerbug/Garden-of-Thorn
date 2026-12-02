@@ -10497,7 +10497,7 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
         prebuilt_base is not None and not force_full_log
         and _build_spectate_frame is _DEFAULT_SPECTATE_FRAME
         and room.mode == '2v2'
-        and state.get('phase') in ('action', 'draw', 'playing', 'response', 'choice')
+        and state.get('phase') in ('action', 'draw', 'playing', 'response', 'choice', 'game_over')
         and players.get(sid, {}).get('_compact_spectator_seats') is True
         and socketio.server.packet_class is SocketPacket
     ):
