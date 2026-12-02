@@ -10,6 +10,9 @@ const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DEPTH: usize = 32;
 // Leave room for the enclosing delimiters and the longest scalar.
 const OUTPUT_LIMIT: usize = MAX_BYTES - MAX_DEPTH - 32;
+const KEY_CACHE_SLOTS: usize = 128;
+const MAX_CACHED_KEY_BYTES: usize = 64;
+type KeyCache = [(*mut ffi::PyObject, u32, u32); KEY_CACHE_SLOTS];
 
 #[pyfunction]
 pub(crate) fn encode_state_update<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
@@ -20,14 +23,20 @@ pub(crate) fn encode_state_update<'py>(data: &Bound<'py, PyAny>) -> Option<Bound
     bytes.push(b'2'); // Socket.IO EVENT in the root namespace, without an ACK id.
     // The GIL and root keep all borrowed children alive. Exact built-in values
     // use CPython conversions that don't invoke Python callbacks.
-    unsafe { value(data.as_ptr(), &mut bytes, MAX_DEPTH)? };
+    let mut key_cache = [(null_mut(), 0, 0); KEY_CACHE_SLOTS];
+    unsafe { value(data.as_ptr(), &mut bytes, MAX_DEPTH, &mut key_cache)? };
     let encoded = unsafe {
         ffi::PyUnicode_DecodeASCII(bytes.as_ptr().cast(), bytes.len().try_into().ok()?, null())
     };
     unsafe { Bound::from_owned_ptr_or_err(data.py(), encoded) }.ok()
 }
 
-unsafe fn value(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, depth: usize) -> Option<()> {
+unsafe fn value(
+    obj: *mut ffi::PyObject,
+    bytes: &mut Vec<u8>,
+    depth: usize,
+    key_cache: &mut KeyCache,
+) -> Option<()> {
     let remaining = depth.checked_sub(1)?;
     if bytes.len() >= OUTPUT_LIMIT {
         return None;
@@ -45,7 +54,7 @@ unsafe fn value(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, depth: usize) -> O
                 bytes.push(b',');
             }
             let child = unsafe { ffi::PyList_GetItem(obj, index) };
-            unsafe { value(child, bytes, remaining) }?;
+            unsafe { value(child, bytes, remaining, key_cache) }?;
         }
         bytes.push(b']');
         Some(())
@@ -62,20 +71,20 @@ unsafe fn value(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, depth: usize) -> O
             first = false;
             let kind = unsafe { ffi::Py_TYPE(key) };
             if kind == addr_of_mut!(ffi::PyUnicode_Type) {
-                unsafe { quote(key, bytes) }?;
+                unsafe { quote_key(key, bytes, key_cache) }?;
             } else if kind == addr_of_mut!(ffi::PyLong_Type)
                 || kind == addr_of_mut!(ffi::PyFloat_Type)
                 || kind == addr_of_mut!(ffi::PyBool_Type)
                 || key == unsafe { ffi::Py_None() }
             {
                 bytes.push(b'"');
-                unsafe { value(key, bytes, remaining) }?;
+                unsafe { value(key, bytes, remaining, key_cache) }?;
                 bytes.push(b'"');
             } else {
                 return None;
             }
             bytes.push(b':');
-            unsafe { value(child, bytes, remaining) }?;
+            unsafe { value(child, bytes, remaining, key_cache) }?;
         }
         bytes.push(b'}');
         Some(())
@@ -140,6 +149,30 @@ unsafe fn float(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>) -> Option<()> {
         return Some(());
     };
     bytes.extend_from_slice(literal);
+    Some(())
+}
+
+unsafe fn quote_key(obj: *mut ffi::PyObject, bytes: &mut Vec<u8>, cache: &mut KeyCache) -> Option<()> {
+    // Card rows reuse the same Python string keys. Cache offsets rather than
+    // pointers into bytes, since the output can reallocate during this packet.
+    let address = obj as usize;
+    let slot = ((address >> 4) ^ (address >> 13)) & (KEY_CACHE_SLOTS - 1);
+    let (key, start, end) = cache[slot];
+    if key == obj {
+        let len = (end - start) as usize;
+        if len >= OUTPUT_LIMIT.saturating_sub(bytes.len()) {
+            return None;
+        }
+        bytes.extend_from_within(start as usize..end as usize);
+    } else {
+        let start = bytes.len();
+        unsafe { quote(obj, bytes) }?;
+        let end = bytes.len();
+        if end - start <= MAX_CACHED_KEY_BYTES {
+            // The packet's size bound keeps both offsets within u32.
+            cache[slot] = (obj, start as u32, end as u32);
+        }
+    }
     Some(())
 }
 

@@ -63,6 +63,22 @@ def test_native_room_packet_matches_stock_json_numbers_and_text():
     assert SocketPacket(EVENT, payload).encode() == expected
 
 
+def test_native_room_packet_reuses_quoted_keys_after_output_grows():
+    encode = socket_packet._native_state_encode
+    if encode is None:
+        pytest.skip('native room packet encoder unavailable')
+    escaped_key = '花园"\\\n🌹'
+    long_key = '花瓣' * 70
+    instances = [
+        {escaped_key: i, long_key: {1: 'numeric', '1': 'text'}, f'card-{i}': 'preview'}
+        for i in range(240)
+    ]
+    payload = ['state_update', {'instances': instances}]
+    expected = Packet(EVENT, payload).encode()
+    assert 4096 < len(expected) < 4 * 1024 * 1024
+    assert encode(payload) == expected
+
+
 def test_native_room_packet_falls_back_for_unsupported_trees():
     encode = socket_packet._native_state_encode
     if encode is None:
