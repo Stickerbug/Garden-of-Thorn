@@ -243,6 +243,195 @@ def handle_draw_callback(self: GameEngine, player_id: int, card: CardInstance | 
     self._apply_electric_web_draw_damage(player_id, 1)
 
 
+def _event_side_matches(engine: GameEngine, first_id: int, second_id: int, relation: str) -> bool:
+    if relation in ('teammate', 'ally'):
+        return engine._same_timer_side(first_id, second_id) and second_id != first_id
+    if relation in ('friendly', 'same_side'):
+        return engine._same_timer_side(first_id, second_id)
+    if relation == 'enemy':
+        return engine._opposite_timer_side(first_id, second_id)
+    return False
+
+
+def event_relation_matches(engine: GameEngine, listener_owner: int, actor_id: int, relation: str) -> bool:
+    relation = str(relation or 'any')
+    if relation in ('any', 'all', 'both'):
+        return 0 <= actor_id < len(engine.players)
+    if relation in ('self', 'owner'):
+        return actor_id == listener_owner
+    return _event_side_matches(engine, listener_owner, actor_id, relation)
+
+
+def card_target_reaction_relation(engine: GameEngine, actor_id: int, target_id: int, relation: str) -> bool:
+    relation = str(relation or 'any')
+    if relation in ('any', 'all', 'both'):
+        return engine._valid_player_id(actor_id)
+    if relation in ('self', 'owner'):
+        return actor_id == target_id
+    return _event_side_matches(engine, actor_id, target_id, relation)
+
+
+def trigger_card_target_reactions(
+    engine: GameEngine, player_id: int, card: CardInstance | None, choice: dict | None = None,
+) -> None:
+    """Run the ``card_targeted`` reactions of equipment on every selected target.
+
+    The engine owns the event ("this play selected that player") and the
+    packs own the reaction body and its relation filter, so cards like the
+    Vampire Fang keep working without the engine matching the card id.
+    """
+    if card is None:
+        return
+    for selected_id in engine._selected_player_targets_for_play(player_id, card, choice):
+        for owner_id, eq in list(engine._iter_equipment_targeting_player(selected_id)):
+            reaction_def = engine._get_v2_event_def(eq.card_def, 'on_card_targeted')
+            if not reaction_def:
+                if not engine._has_card_event(eq.card_def, 'card_targeted'):
+                    continue
+                reaction_def = {}
+            relation = reaction_def.get('relation', 'any') if isinstance(reaction_def, dict) else 'any'
+            if not engine._card_target_reaction_relation(player_id, selected_id, relation):
+                continue
+            engine._run_card_event(owner_id, eq.card_instance, 'card_targeted', None, {
+                'source_id': player_id,
+                'target_id': selected_id,
+                'target_player_explicit': True,
+                'event_card': card,
+                'event_choice': dict(choice or {}) if isinstance(choice, dict) else {},
+            })
+
+
+def event_wrapper_matches(
+    engine: GameEngine, owner_id: int, event_name: str, params: dict, extra_context: dict | None,
+) -> bool:
+    context = extra_context or {}
+    relation = str(params.get('relation', 'any') or 'any')
+    actor_id = int(context.get('source_id', owner_id))
+    if event_name in ('equipment_destroyed', 'player_stat_changed'):
+        actor_id = int(context.get('target_id', actor_id))
+    if not engine._event_relation_matches(owner_id, actor_id, relation):
+        return False
+    if event_name == 'card_used':
+        expected_type = str(params.get('card_type', 'any') or 'any')
+        actual_type = str(context.get('event_card_type', '') or '')
+        if expected_type != 'any' and actual_type != expected_type:
+            return False
+    if event_name == 'resource_spent':
+        expected_resource = str(params.get('resource', 'elixir') or 'elixir')
+        actual_resource = str(context.get('resource', '') or '')
+        if expected_resource != actual_resource:
+            return False
+        threshold = max(1, engine._eval_int(owner_id, params.get('amount', 1), None, 1))
+        if int(context.get('amount', 0) or 0) < threshold:
+            return False
+    if event_name == 'player_stat_changed':
+        expected_prop = str(params.get('property', 'health') or 'health')
+        actual_prop = str(context.get('property', '') or '')
+        if expected_prop != actual_prop:
+            return False
+        expected_dir = str(params.get('direction', 'change') or 'change')
+        actual_dir = str(context.get('direction', 'change') or 'change')
+        if expected_dir != 'change' and expected_dir != actual_dir:
+            return False
+    return True
+
+
+def resource_event_repeat_count(engine: GameEngine, owner_id: int, params: dict, extra_context: dict | None) -> int:
+    if not extra_context:
+        return 1
+    amount = int(extra_context.get('amount', 0) or 0)
+    threshold = max(1, engine._eval_int(owner_id, params.get('amount', 1), None, 1))
+    return max(1, amount // threshold)
+
+
+def event_requirement_matches(engine: GameEngine, requirement: object, context: dict) -> bool:
+    """Evaluate a data declared event filter (``events.<hook>.require``).
+
+    The block lists context fields that must match before the hook runs, for
+    example ``{"damage_kind": "attack", "damage_type": "physical",
+    "min_damage": 1}``.  Cards own their trigger conditions instead of the
+    engine listing their names.
+    """
+    if not isinstance(requirement, dict) or not requirement:
+        return True
+    context = context if isinstance(context, dict) else {}
+    for key, expected in requirement.items():
+        if key == 'min_damage':
+            actual_damage = int(context.get('damage_amount', context.get('damage', 0)) or 0)
+            try:
+                if actual_damage < int(expected):
+                    return False
+            except (TypeError, ValueError):
+                return False
+            continue
+        actual = context.get(key)
+        if isinstance(expected, (list, tuple, set)):
+            if actual not in expected:
+                return False
+        elif str(actual if actual is not None else '') != str(expected):
+            return False
+    return True
+
+
+def run_card_event(
+    engine: GameEngine, owner_id: int, card: CardInstance, event_name: str,
+    choice: dict | None = None, extra_context: dict | None = None,
+) -> bool:
+    equipped = engine._find_equipment_for_card(owner_id, card)
+    if equipped is not None and not engine._equipment_runtime_active(equipped):
+        return False
+    v2_event_name = f'on_{event_name}'
+    event_def = engine._get_v2_event_def(card.card_def, v2_event_name)
+    if isinstance(event_def, dict) and event_def.get('require'):
+        if not engine._event_requirement_matches(event_def.get('require'), extra_context or {}):
+            return False
+    if event_def:
+        if not engine._claim_turn_boundary_card_event(owner_id, card, event_name, extra_context):
+            return True
+        engine._run_v2_card_event(owner_id, card, v2_event_name, choice, extra_context)
+        return True
+    if engine._has_script_entry(card.card_def, event_name):
+        effects = engine._get_script_effects(card.card_def, event_name)
+        if not effects:
+            return False
+        if not engine._claim_turn_boundary_card_event(owner_id, card, event_name, extra_context):
+            return True
+        engine._run_effect_list(
+            owner_id,
+            card,
+            effects,
+            choice,
+            {'event': event_name, **(extra_context or {})},
+        )
+        return True
+    matching_params = []
+    for effect in card.card_def.effects or []:
+        if not isinstance(effect, dict) or effect.get('type') != v2_event_name:
+            continue
+        params = effect.get('params', {}) or {}
+        if engine._event_wrapper_matches(owner_id, event_name, params, extra_context):
+            matching_params.append(params)
+    if not matching_params:
+        return False
+    if not engine._claim_turn_boundary_card_event(owner_id, card, event_name, extra_context):
+        return True
+    for params in matching_params:
+        if v2_event_name == 'on_equipment_trigger' and params.get('destroy_self'):
+            eq = engine._find_equipment_for_card(owner_id, card)
+            if eq is not None and not engine._destroy_equipment(owner_id, eq):
+                continue
+        repeat_count = engine._resource_event_repeat_count(owner_id, params, extra_context) if event_name == 'resource_spent' else 1
+        for repeat_index in range(repeat_count):
+            engine._run_effect_list(
+                owner_id,
+                card,
+                params.get('effects', []),
+                choice,
+                {'event': event_name, 'repeat_index': repeat_index + 1, **(extra_context or {}), 'listener_owner_id': owner_id},
+            )
+    return True
+
+
 def _listener_roster(engine: GameEngine) -> list[tuple[int, CardInstance]]:
     roster = []
     seen = set()

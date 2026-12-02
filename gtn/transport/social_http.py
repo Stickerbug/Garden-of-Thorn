@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping, MutableMapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
+from functools import wraps
 import sqlite3
 from typing import Literal, Protocol, TypedDict
 
@@ -18,6 +19,7 @@ _DbResult = tuple[_Payload | None, str | None]
 _RequireAccount = Callable[[], tuple[_UserId, str | None, ResponseReturnValue | None]]
 _DbBusyResponse = Callable[[sqlite3.OperationalError], ResponseReturnValue]
 _DbSlowLog = Callable[[str, float, str], None]
+_SocialView = Callable[[_UserId, str | None], ResponseReturnValue]
 
 
 class _DmCacheEntry(TypedDict):
@@ -132,16 +134,43 @@ class SocialDmPorts:
     admin_event: Callable[[str, str], None]
 
 
+def _social_account_required(
+    ports: SocialPorts | SocialDmPorts,
+) -> Callable[[_SocialView], Callable[[], ResponseReturnValue]]:
+    def decorate(view: _SocialView) -> Callable[[], ResponseReturnValue]:
+        @wraps(view)
+        def authenticated_view() -> ResponseReturnValue:
+            if not ports.db_available():
+                return ports.db_unavailable_response()
+            user_id, username, auth_error = ports.require_account_json()
+            if auth_error:
+                return auth_error
+            return view(user_id, username)
+
+        return authenticated_view
+
+    return decorate
+
+
 def install_social_api(app: Flask, *, ports: SocialPorts) -> None:
     """Register the six account social routes before keybindings."""
+    require_account = _social_account_required(ports)
+
+    def change_friendship(change: Callable[[_Payload], _DbResult]) -> ResponseReturnValue:
+        data = request.get_json(silent=True) or {}
+        try:
+            result, error = change(data)
+        except sqlite3.OperationalError as exc:
+            return ports.db_busy_response(exc)
+        if error:
+            return jsonify({'success': False, 'error': error}), 400
+        for notify_user_id in ports.pop_social_notify_user_ids(result):
+            ports.emit_dm_update_for_user(notify_user_id)
+        return jsonify({'success': True, **(result or {})})
 
     @app.route('/api/social/friends')
-    def api_social_friends():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
+    @require_account
+    def api_social_friends(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
         mark_read = str(request.args.get('mark_read') or '').lower() in ('1', 'true', 'yes')
         try:
             started = ports.perf_counter()
@@ -164,12 +193,8 @@ def install_social_api(app: Flask, *, ports: SocialPorts) -> None:
 
 
     @app.route('/api/social/unread')
-    def api_social_unread():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
+    @require_account
+    def api_social_unread(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
         try:
             started = ports.perf_counter()
             data, error = ports.social_unread_counts_cached(user_id)
@@ -182,74 +207,34 @@ def install_social_api(app: Flask, *, ports: SocialPorts) -> None:
 
 
     @app.route('/api/social/friends/add', methods=['POST'])
-    def api_social_friend_add():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
-        data = request.get_json(silent=True) or {}
-        try:
+    @require_account
+    def api_social_friend_add(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
+        def add(data: _Payload) -> _DbResult:
             started = ports.perf_counter()
             result, error = ports.add_friend_request(user_id, data.get('identifier', ''))
             ports.db_slow_log('/api/social/friends/add', (ports.perf_counter() - started) * 1000, 'friend_add')
-        except sqlite3.OperationalError as exc:
-            return ports.db_busy_response(exc)
-        if error:
-            return jsonify({'success': False, 'error': error}), 400
-        notify_user_ids = ports.pop_social_notify_user_ids(result)
-        for notify_user_id in notify_user_ids:
-            ports.emit_dm_update_for_user(notify_user_id)
-        return jsonify({'success': True, **(result or {})})
+            return result, error
+
+        return change_friendship(add)
 
 
     @app.route('/api/social/friends/respond', methods=['POST'])
-    def api_social_friend_respond():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
-        data = request.get_json(silent=True) or {}
-        try:
-            result, error = ports.respond_friend_request(user_id, data.get('request_id'), data.get('action'))
-        except sqlite3.OperationalError as exc:
-            return ports.db_busy_response(exc)
-        if error:
-            return jsonify({'success': False, 'error': error}), 400
-        notify_user_ids = ports.pop_social_notify_user_ids(result)
-        for notify_user_id in notify_user_ids:
-            ports.emit_dm_update_for_user(notify_user_id)
-        return jsonify({'success': True, **(result or {})})
+    @require_account
+    def api_social_friend_respond(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
+        return change_friendship(lambda data: ports.respond_friend_request(
+            user_id, data.get('request_id'), data.get('action'),
+        ))
 
 
     @app.route('/api/social/friends/remove', methods=['POST'])
-    def api_social_friend_remove():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
-        data = request.get_json(silent=True) or {}
-        try:
-            result, error = ports.remove_friend(user_id, data.get('user_id'))
-        except sqlite3.OperationalError as exc:
-            return ports.db_busy_response(exc)
-        if error:
-            return jsonify({'success': False, 'error': error}), 400
-        notify_user_ids = ports.pop_social_notify_user_ids(result)
-        for notify_user_id in notify_user_ids:
-            ports.emit_dm_update_for_user(notify_user_id)
-        return jsonify({'success': True, **(result or {})})
+    @require_account
+    def api_social_friend_remove(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
+        return change_friendship(lambda data: ports.remove_friend(user_id, data.get('user_id')))
 
 
     @app.route('/api/social/settings', methods=['POST'])
-    def api_social_settings_update():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
+    @require_account
+    def api_social_settings_update(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
         data = request.get_json(silent=True) or {}
         settings, error = ports.update_user_social_settings(user_id, data)
         if error:
@@ -266,14 +251,11 @@ def install_social_api(app: Flask, *, ports: SocialPorts) -> None:
 
 def install_social_dm_api(app: Flask, *, ports: SocialDmPorts) -> None:
     """Register the four direct-message routes after public feedback."""
+    require_account = _social_account_required(ports)
 
     @app.route('/api/social/dm/threads')
-    def api_social_dm_threads():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
+    @require_account
+    def api_social_dm_threads(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
         try:
             limit = max(1, min(int(request.args.get('limit', 50) or 50), 50))
         except Exception:
@@ -296,12 +278,8 @@ def install_social_dm_api(app: Flask, *, ports: SocialDmPorts) -> None:
 
 
     @app.route('/api/social/dm/messages')
-    def api_social_dm_messages():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
+    @require_account
+    def api_social_dm_messages(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
         try:
             limit = max(1, min(int(request.args.get('limit', 50) or 50), 50))
         except Exception:
@@ -321,12 +299,8 @@ def install_social_dm_api(app: Flask, *, ports: SocialDmPorts) -> None:
 
 
     @app.route('/api/social/dm/messages/read', methods=['POST'])
-    def api_social_dm_messages_read():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, _, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
+    @require_account
+    def api_social_dm_messages_read(user_id: _UserId, _username: str | None) -> ResponseReturnValue:
         data = request.get_json(silent=True) or {}
         try:
             limit = max(1, min(int(data.get('limit', 50) or 50), 50))
@@ -351,12 +325,8 @@ def install_social_dm_api(app: Flask, *, ports: SocialDmPorts) -> None:
 
 
     @app.route('/api/social/dm/send', methods=['POST'])
-    def api_social_dm_send():
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        user_id, user, auth_error = ports.require_account_json()
-        if auth_error:
-            return auth_error
+    @require_account
+    def api_social_dm_send(user_id: _UserId, user: str | None) -> ResponseReturnValue:
         muted, mute_info = ports.is_user_muted_db(user_id)
         if muted:
             remaining = 0

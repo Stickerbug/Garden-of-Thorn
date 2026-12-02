@@ -2486,40 +2486,36 @@ def _enemy_electric_damage(state, enemy, amount, hits, seed, events, source):
     return total
 
 
-def _player_attack_effect_segment(state, effect, target, context):
-    """Return the base damage and hit count for one card attack effect."""
+def _player_attack_effect_segment(state, effect, target, context=None, *, track_actor=None):
+    """Return base damage and hits for a player card, including a mechanical copy."""
     combat = state['combat']
     effect_type = str(effect.get('type') or '')
     amount = int(effect.get('amount') or 0)
+    actor = combat
+    if track_actor is not None:
+        actor = track_actor
+        amount = max(0, amount)
     if effect_type == 'damage':
-        base_amount = amount
         hits = max(1, int(effect.get('hits') or 1))
     elif effect_type == 'damage_per_status':
-        base_amount = amount
         hits = int(effect.get('base_hits') or 0) + _status_count(target)
     elif effect_type == 'damage_per_active_discard':
-        base_amount = amount + int(combat.get('active_discards_this_combat') or 0)
+        amount += int(combat.get('active_discards_this_combat') or 0)
         hits = 1
     elif effect_type == 'damage_from_shield':
-        base_amount = (
-            int(combat.get('shield') or 0) * amount
-            + int(effect.get('bonus') or 0)
-        )
+        amount = int(actor.get('shield') or 0) * amount + int(effect.get('bonus') or 0)
         hits = 1
     elif effect_type == 'damage_per_elixir':
-        base_amount = amount
-        hits = int(context.get('x_cost') or 0)
-    elif effect_type == 'damage_per_rotation':
-        # 相对论（表15 轨道使）：基础伤害 ×（1+本回合已旋转次数）。
-        base_amount = amount
-        hits = 1 + int((state.get('combat', {}).get('orbit') or {}).get('rotations_this_turn') or 0)
+        x_cost = context.get('x_cost') if track_actor is None else actor.get('track_elixir')
+        hits = int(x_cost or 0)
+    elif effect_type == 'damage_per_rotation' and track_actor is None:
+        hits = 1 + int((combat.get('orbit') or {}).get('rotations_this_turn') or 0)
     else:
         return None
-    # 卡牌威力（附魔书「伤害+D」）只加成第一段（2026-10-13 设计，与多人
-    # 9.27 口径一致）：不再按 ceil(D/段数) 分摊到每段（GB-206 旧口径），
-    # 基础段值保持干净，首段加成由 _enemy_physical_damage / 预测读取
-    # enchantment_damage_bonus 字段实现。
-    return max(0, base_amount), max(0, hits)
+    # Mechanical copies floor the printed amount before applying the effect.
+    # Player cards floor the final base amount before hit modifiers, including
+    # the first-hit enchantment bonus.
+    return (max(0, amount) if track_actor is None else amount), max(0, hits)
 
 
 def _player_power_bonus(state, effect=None):
@@ -5992,9 +5988,8 @@ def _enemy_intent(state, enemy):
                 'summary': '',
             }
         card = track[0]
-        values = _card_values(card)
-        damage, shield, can_draw = _mechanical_track_base_totals(card)
-        recycled = damage + shield < 10 and not can_draw
+        values = _card_values(card, read_only=True)
+        recycled = _mechanical_track_recycles(values)
         card_name = values.get('name') or card.get('def_id')
         label = {
             'zh': (
@@ -7589,23 +7584,19 @@ _MECHANICAL_TRACK_DRAW_EFFECTS = frozenset({
 })
 
 
-def _mechanical_track_base_totals(card):
-    values = _card_values(card)
-    damage = 0
-    shield = 0
+def _mechanical_track_recycles(values):
+    total = 0
     can_draw = False
     for effect in values.get('effects') or ():
         effect_type = str(effect.get('type') or '')
         amount = max(0, int(effect.get('amount') or 0))
         if effect_type in STORY_PLAYER_ATTACK_EFFECT_TYPES:
-            damage += amount * max(1, int(effect.get('hits') or 1))
-        elif effect_type in {
-            'shield', 'decaying_shield', 'shield_with_power',
-        }:
-            shield += amount
+            total += amount * max(1, int(effect.get('hits') or 1))
+        elif effect_type in {'shield', 'decaying_shield', 'shield_with_power'}:
+            total += amount
         if effect_type in _MECHANICAL_TRACK_DRAW_EFFECTS:
             can_draw = True
-    return damage, shield, can_draw
+    return total < 10 and not can_draw
 
 
 def _mechanical_track_draw_rotations(state, effect):
@@ -7642,29 +7633,9 @@ def _mechanical_track_gain_power(enemy, amount, events, source):
     })
 
 
-def _mechanical_track_attack_segment(state, enemy, effect):
-    combat = state['combat']
-    effect_type = str(effect.get('type') or '')
-    amount = max(0, int(effect.get('amount') or 0))
-    if effect_type == 'damage':
-        return amount, max(1, int(effect.get('hits') or 1))
-    if effect_type == 'damage_from_shield':
-        return (
-            int(enemy.get('shield') or 0) * amount
-            + int(effect.get('bonus') or 0),
-            1,
-        )
-    if effect_type == 'damage_per_status':
-        return amount, max(0, int(effect.get('base_hits') or 0) + _status_count(combat))
-    if effect_type == 'damage_per_active_discard':
-        return amount + int(combat.get('active_discards_this_combat') or 0), 1
-    if effect_type == 'damage_per_elixir':
-        return amount, max(0, int(enemy.get('track_elixir') or 0))
-    return None
-
-
-def _resolve_mechanical_track_card(state, enemy, card, seed, events):
-    values = _card_values(card)
+def _resolve_mechanical_track_card(state, enemy, card, seed, events, *, values=None):
+    if values is None:
+        values = _card_values(card)
     card_name = _localized(values.get('name'))
     repeats = 1
     if values.get('type') == 'bloom' and card.get('def_id') != 'fission':
@@ -7677,7 +7648,7 @@ def _resolve_mechanical_track_card(state, enemy, card, seed, events):
             if rotations:
                 extra_rotations += rotations
                 continue
-            attack = _mechanical_track_attack_segment(state, enemy, effect)
+            attack = _player_attack_effect_segment(state, effect, state['combat'], track_actor=enemy)
             if attack is not None:
                 amount, hits = attack
                 multiplier = float(enemy.pop('track_attack_multiplier', 1) or 1)
@@ -7710,7 +7681,7 @@ def _resolve_mechanical_track_card(state, enemy, card, seed, events):
                     source=card['def_id'],
                     enemy=enemy,
                 )
-            elif effect_type == 'power':
+            elif effect_type in ('power', 'elixir'):
                 _mechanical_track_gain_power(enemy, amount, events, card['def_id'])
             elif effect_type == 'status':
                 # 机械轨道是敌方在执行这张牌：对玩家施加的负面状态来源记为
@@ -7733,8 +7704,6 @@ def _resolve_mechanical_track_card(state, enemy, card, seed, events):
                     events,
                     source=card['def_id'],
                 )
-            elif effect_type == 'elixir':
-                _mechanical_track_gain_power(enemy, amount, events, card['def_id'])
             elif effect_type == 'elixir_if_active_discard':
                 if int(state['combat'].get('active_discards_this_turn') or 0) > 0:
                     _mechanical_track_gain_power(enemy, amount, events, card['def_id'])
@@ -7773,8 +7742,7 @@ def _mechanical_flower_turn(state, enemy, seed, events):
         resolved += 1
         card = track.pop(0)
         values = _card_values(card)
-        damage, shield, can_draw = _mechanical_track_base_totals(card)
-        recycled = damage + shield < 10 and not can_draw
+        recycled = _mechanical_track_recycles(values)
         events.append({
             'type': 'enemy_action',
             'enemy_id': enemy['id'],
@@ -7802,6 +7770,7 @@ def _mechanical_flower_turn(state, enemy, seed, events):
                 card,
                 seed,
                 events,
+                values=values,
             )
             if card.get('track_persistent'):
                 track.append(card)

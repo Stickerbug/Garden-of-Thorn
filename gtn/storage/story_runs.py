@@ -20,14 +20,10 @@ _CommitOutcome = Literal['not_found', 'duplicate', 'invalid_state', 'content_ver
 _ManualSavePayload = dict[str, object]
 _ListManualSaves = Callable[[int, str], list[_ManualSavePayload]]
 _SnapshotState = Callable[[_StoryState], _StoryState]
-_ManualSaveCreateOutcome = Literal[
-    'not_found', 'version', 'invalid_state', 'content_version', 'phase', 'saved',
-]
+_ManualSaveSourceError = Literal['not_found', 'version', 'invalid_state', 'content_version', 'phase']
+_ManualSaveCreateOutcome = Literal[_ManualSaveSourceError, 'saved']
 _ManualSaveDeleteOutcome = Literal['not_found', 'save_not_found', 'deleted']
-_ManualSaveLoadOutcome = Literal[
-    'not_found', 'version', 'invalid_state', 'content_version', 'phase',
-    'save_not_found', 'invalid_save', 'loaded',
-]
+_ManualSaveLoadOutcome = Literal[_ManualSaveSourceError, 'save_not_found', 'invalid_save', 'loaded']
 
 _STANDARD_JSON_DUMPS = json.dumps
 _STANDARD_JSON_ENCODER = json.JSONEncoder
@@ -185,6 +181,30 @@ def list_story_manual_saves(
     return [payload_from_row(row) for row in rows]
 
 
+def _read_manual_save_source(
+    conn: Connection, user_id: int, run_id: str, expected_version: int,
+    *, json_module: Callable[[], ModuleType], state_is_stable: Callable[[object], bool],
+) -> tuple[Row | None, _StoryState | None, _ManualSaveSourceError | None]:
+    row = conn.execute(
+        '''SELECT * FROM story_runs
+           WHERE id = ? AND user_id = ? AND status = 'active' LIMIT 1''',
+        (run_id, user_id),
+    ).fetchone()
+    if row is None:
+        return None, None, 'not_found'
+    if int(row['state_version']) != expected_version:
+        return row, None, 'version'
+    try:
+        state = json_module().loads(row['state_json'] or '{}')
+    except (TypeError, ValueError, json_module().JSONDecodeError):
+        return row, None, 'invalid_state'
+    if str(state.get('content_version') or '') != str(row['content_version'] or ''):
+        return row, None, 'content_version'
+    if not state_is_stable(state):
+        return row, None, 'phase'
+    return row, state, None
+
+
 def create_story_manual_save(
     user_id: int | str,
     run_id: str | None,
@@ -205,28 +225,13 @@ def create_story_manual_save(
     now = utc_now_iso()
     with open_connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
-        run_row = conn.execute(
-            '''SELECT * FROM story_runs
-               WHERE id = ? AND user_id = ? AND status = 'active' LIMIT 1''',
-            (run_id, user_id),
-        ).fetchone()
-        if run_row is None:
+        run_row, state, error = _read_manual_save_source(
+            conn, user_id, run_id, expected_state_version,
+            json_module=json_module, state_is_stable=state_is_stable,
+        )
+        if error is not None:
             conn.rollback()
-            return None, 'not_found'
-        if int(run_row['state_version']) != expected_state_version:
-            conn.rollback()
-            return payload_from_row(run_row), 'version'
-        try:
-            state = json_module().loads(run_row['state_json'] or '{}')
-        except (TypeError, ValueError, json_module().JSONDecodeError):
-            conn.rollback()
-            return payload_from_row(run_row), 'invalid_state'
-        if str(state.get('content_version') or '') != str(run_row['content_version'] or ''):
-            conn.rollback()
-            return payload_from_row(run_row), 'content_version'
-        if not state_is_stable(state):
-            conn.rollback()
-            return payload_from_row(run_row), 'phase'
+            return (payload_from_row(run_row) if run_row is not None else None), error
 
         snapshot = snapshot_state(state)
         snapshot_json = json_module().dumps(
@@ -344,29 +349,14 @@ def load_story_manual_save(
     now = utc_now_iso()
     with open_connection() as conn:
         conn.execute('BEGIN IMMEDIATE')
-        run_row = conn.execute(
-            '''SELECT * FROM story_runs
-               WHERE id = ? AND user_id = ? AND status = 'active' LIMIT 1''',
-            (run_id, user_id),
-        ).fetchone()
-        if run_row is None:
+        run_row, _, error = _read_manual_save_source(
+            conn, user_id, run_id, expected_state_version,
+            json_module=json_module, state_is_stable=state_is_stable,
+        )
+        if error is not None:
             conn.rollback()
-            return None, 'not_found'
-        if int(run_row['state_version']) != expected_state_version:
-            conn.rollback()
-            return payload_from_row(run_row), 'version'
-        try:
-            current_state = json_module().loads(run_row['state_json'] or '{}')
-        except (TypeError, ValueError, json_module().JSONDecodeError):
-            conn.rollback()
-            return payload_from_row(run_row), 'invalid_state'
+            return (payload_from_row(run_row) if run_row is not None else None), error
         row_content_version = str(run_row['content_version'] or '')
-        if str(current_state.get('content_version') or '') != row_content_version:
-            conn.rollback()
-            return payload_from_row(run_row), 'content_version'
-        if not state_is_stable(current_state):
-            conn.rollback()
-            return payload_from_row(run_row), 'phase'
         save_row = conn.execute(
             '''SELECT * FROM story_manual_saves
                WHERE id = ? AND run_id = ? AND user_id = ? LIMIT 1''',
