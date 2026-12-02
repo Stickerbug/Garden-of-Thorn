@@ -48,7 +48,7 @@ class NativeCardCopyTests(unittest.TestCase):
         ):
             copy.deepcopy(first)
             backend.assert_not_called()
-            result = card_state_copy.copy_response_engine(NestedCopy())
+            result = card_state_copy.copy_prediction_engine(NestedCopy())
             backend.assert_called_once()
             self.assertIs(backend.call_args.args[0], first.__dict__)
             self.assertEqual(result.instance_id, first.instance_id)
@@ -68,7 +68,7 @@ class NativeCardCopyTests(unittest.TestCase):
         try:
             with patch.object(card_state_copy, '_native_copy', Mock()):
                 with self.assertRaisesRegex(ValueError, 'copy failed'):
-                    card_state_copy.copy_response_engine(BrokenCopy())
+                    card_state_copy.copy_prediction_engine(BrokenCopy())
                 self.assertIs(card_state_copy._prediction_memo.get(), previous_context)
         finally:
             card_state_copy._prediction_memo.reset(token)
@@ -80,7 +80,7 @@ class NativeCardCopyTests(unittest.TestCase):
         card.flag_alias = card.disabled_flags
         native = card_state_copy._native_copy
         with patch.object(card_state_copy, '_native_copy', wraps=native) as tracked:
-            clone = card_state_copy.copy_response_engine(card)
+            clone = card_state_copy.copy_prediction_engine(card)
             tracked.assert_called_once()
             self.assertEqual(clone.__dict__, card.__dict__)
             self.assertIs(clone.empty_alias, clone.custom_vars)
@@ -103,7 +103,7 @@ class NativeCardCopyTests(unittest.TestCase):
         card.hook = InstallHook()
         card.tail = tail
         try:
-            clone = card_state_copy.copy_response_engine(card)
+            clone = card_state_copy.copy_prediction_engine(card)
         finally:
             copy.deepcopy = original
         self.assertEqual(clone.tail, ['new hook'])
@@ -122,9 +122,9 @@ class NativeCardCopyTests(unittest.TestCase):
             return accepted
 
         with patch.object(card_state_copy, '_native_copy', side_effect=record_decision):
-            plain = card_state_copy.copy_response_engine(card)
+            plain = card_state_copy.copy_prediction_engine(card)
             card.custom_vars['nested'] = {'times': [3, 4]}
-            nested = card_state_copy.copy_response_engine(card)
+            nested = card_state_copy.copy_prediction_engine(card)
 
         self.assertEqual(decisions, [True, False])
         self.assertEqual(list(plain.custom_vars), ['turns', 'label', 'active', 'limit', 'cleared'])
@@ -146,12 +146,12 @@ class NativeCardCopyTests(unittest.TestCase):
         engine.log = [f'战报 {line}' for line in range(128)]
         engine.log_alias = engine.log
         with patch.object(card_state_copy, '_native_log_copy', wraps=card_state_copy._native_log_copy) as native:
-            cloned = card_state_copy.copy_response_engine(engine)
+            cloned = card_state_copy.copy_prediction_engine(engine)
             native.assert_called_once()
             self.assertEqual(cloned.log, engine.log)
             self.assertIs(cloned.log_alias, cloned.log)
             self.assertIsNot(cloned.log, engine.log)
             self.assertIs(cloned.log[0], engine.log[0])
             engine.log.append(CustomLine('legacy'))
-            self.assertEqual(card_state_copy.copy_response_engine(engine).log[-1], 'custom copy')
+            self.assertEqual(card_state_copy.copy_prediction_engine(engine).log[-1], 'custom copy')
             self.assertEqual(native.call_count, 2)

@@ -150,6 +150,7 @@ from gtn.application.ai_training_capture import (
     room_capture_summary,
 )
 from game_engine import GameEngine, qualifies_backwater_achievement
+from gtn.rules.card_state_copy import copy_prediction_engine
 from gtn.rules.match_opening import v2_opening_event_payload
 from game_engine_2v2 import GameEngine2v2
 from gtn.application import solo_history
@@ -17190,6 +17191,7 @@ _GAME_ACTION_SOCKET_PORTS = GameActionSocketPorts(
     broadcast_game_state=lambda: broadcast_game_state,
     build_choice_request_payload=lambda: build_choice_request_payload,
     capture_room_ai_training_decision=lambda: capture_room_ai_training_decision,
+    copy_prediction_engine=copy_prediction_engine,
     emit=lambda: emit,
     emit_or_resolve_pending_response=lambda: emit_or_resolve_pending_response,
     emit_pending_interaction_after_state_change=lambda: emit_pending_interaction_after_state_change,

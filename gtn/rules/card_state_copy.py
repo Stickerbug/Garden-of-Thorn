@@ -1,4 +1,4 @@
-"""Optional native copies inside pending-response simulations."""
+"""Optional native copies inside isolated gameplay predictions."""
 
 from contextvars import ContextVar
 import copy
@@ -39,7 +39,7 @@ _LIST_COPIER = copy._deepcopy_dispatch.get(list)
 _TEXT_COPIER = copy._deepcopy_dispatch.get(str)
 
 
-def copy_response_engine(engine):
+def copy_prediction_engine(engine):
     if _native_copy is None and _native_log_copy is None:
         return copy.deepcopy(engine)
     memo = {}
@@ -50,7 +50,7 @@ def copy_response_engine(engine):
         _prediction_memo.reset(token)
 
 
-def copy_response_log(log, memo):
+def copy_prediction_log(log, memo):
     if (
         _native_log_copy is not None and _prediction_memo.get() is memo
         and type(log) is list and len(log) >= _NATIVE_LOG_MIN_LINES

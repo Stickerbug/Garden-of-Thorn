@@ -23,7 +23,7 @@ from gtn.rules import card_events, official_statuses, player_snapshots
 from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include
-from gtn.rules.card_state_copy import copy_response_log
+from gtn.rules.card_state_copy import copy_prediction_log
 from gtn.rules import prediction
 from gtn.rules.draft_options import (
     commit_draft_pick, commit_draft_reroll, ensure_first_bloom_draft_includes_sewage, generate_draft_options,
@@ -345,7 +345,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             elif attr in self.DEEPCOPY_SHALLOW_ATTRS:
                 setattr(clone, attr, copy.copy(value))
             elif attr == 'log':
-                setattr(clone, attr, copy_response_log(value, memo))
+                setattr(clone, attr, copy_prediction_log(value, memo))
             else:
                 setattr(clone, attr, copy.deepcopy(value, memo))
         clone._bind_player_callbacks()

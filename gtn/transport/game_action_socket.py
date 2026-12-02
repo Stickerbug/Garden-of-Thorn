@@ -11,7 +11,6 @@ _requester_prediction_view_pid）。宿主全局（socketio、玩家/房间表�
 保持迁移前的 monkeypatch 语义与模块初始化顺序。本模块只 import 标准库，
 绝不 import app/db/gtn。
 """
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -53,6 +52,7 @@ class GameActionSocketPorts:
     broadcast_game_state: Callable[[], Any]
     build_choice_request_payload: Callable[[], Any]
     capture_room_ai_training_decision: Callable[[], Any]
+    copy_prediction_engine: Callable[[Any], Any]
     emit: Callable[[], Any]
     emit_or_resolve_pending_response: Callable[[], Any]
     emit_pending_interaction_after_state_change: Callable[[], Any]
@@ -249,7 +249,7 @@ def _emit_training_predictions(sid, engine, entries, request_payload):
             if request_payload.get('solo_revision', revision) != revision:
                 return None
             viewer_pid = _PORTS._solo_view_perspective()(sid, engine)
-            snapshot = deepcopy(engine)
+            snapshot = _PORTS.copy_prediction_engine(engine)
         finally:
             action_lock.release()
 

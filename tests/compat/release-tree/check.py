@@ -2341,9 +2341,10 @@ def batch38_runtime_contract(svc, db, tree: Path) -> dict:
     socket_module = sys.modules['gtn.transport.game_action_socket']
     ports = svc._GAME_ACTION_SOCKET_PORTS
     assert isinstance(ports, socket_module.GameActionSocketPorts) and socket_module._PORTS is ports
-    assert ports.__dataclass_params__.frozen and len(ports.__dataclass_fields__) == 59
+    assert ports.__dataclass_params__.frozen and len(ports.__dataclass_fields__) == 60
     assert ports._is_ordinary_solo_training() is svc._is_ordinary_solo_training
     assert ports._run_training_prediction() is svc._run_training_prediction
+    assert ports.copy_prediction_engine is svc.copy_prediction_engine
     assert ports._solo_action_lock_for_sid() is svc._solo_action_lock_for_sid
     assert ports._solo_action_work_budget() == svc.SOLO_ACTION_WORK_BUDGET
     assert ports._solo_view_perspective() is svc._solo_view_perspective

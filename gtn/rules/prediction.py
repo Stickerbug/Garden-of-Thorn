@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from typing import Any, TYPE_CHECKING
 
 from cards import CardInstance
-from gtn.rules.card_state_copy import copy_response_engine
+from gtn.rules.card_state_copy import copy_prediction_engine
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -163,7 +163,7 @@ def simulate_card_play(
             _OWNED_PLAY_PREDICTION.set(None)
             sim = engine
         else:
-            sim = copy.deepcopy(engine)
+            sim = copy_prediction_engine(engine)
         # 预测基线：丢弃未决交互。真实局里 pending_response（等待反制的
         # 那张牌）会在模拟的 drive 阶段被消化，其效果日志与扣费混入
         # 「这张悬停牌」的预测（串显）；预测只展示本牌效果，直接清掉。
@@ -272,7 +272,7 @@ def simulate_pending_response_damage(
     target_id = _response_prediction_target_id(engine, responder_id)
     sim = None
     try:
-        sim = copy_response_engine(engine)
+        sim = copy_prediction_engine(engine)
         sim_target_id = _response_prediction_target_id(sim, responder_id)
         before_health = int(getattr(sim.players[sim_target_id], 'health', 0))
         before_poison = int(getattr(sim.players[sim_target_id], 'poison', 0))
@@ -348,7 +348,7 @@ def build_disguised_response_prediction(
     disguised = engine._sewers_confusion_disguise(responder_id, played_card)
     if not disguised:
         return engine.build_response_damage_prediction(responder_id, counter_cards or [])
-    sim = copy.deepcopy(engine)
+    sim = copy_prediction_engine(engine)
     try:
         if isinstance(getattr(sim, 'pending_response', None), dict):
             sim.pending_response = copy.deepcopy(sim.pending_response)
@@ -371,7 +371,7 @@ def pending_response_would_be_lethal_for(engine: GameEngine, player_id: int) -> 
         return False
     sim = None
     try:
-        sim = copy.deepcopy(engine)
+        sim = copy_prediction_engine(engine)
         if sim.pending_response is None:
             preview = getattr(sim, '_pending_response_preview', None)
             if preview is not None:
