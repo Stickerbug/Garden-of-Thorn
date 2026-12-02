@@ -48,6 +48,16 @@ class _PresentationEffects(dict[str, int]):
         return _ZERO_PRESENTATION_EFFECTS | self
 
 
+def _story_presentation_effects(actor: dict) -> _PresentationEffects:
+    effects = _PresentationEffects()
+    for key, value in actor.items():
+        if value and key in _ZERO_PRESENTATION_EFFECTS:
+            amount = int(value)
+            if amount:
+                effects[key] = amount
+    return effects
+
+
 def _story_presentation_state(state):
     """Return the compact combat state that must track each visual event."""
     combat = state.get('combat')
@@ -55,24 +65,15 @@ def _story_presentation_state(state):
         return {}
     player = state.get('player') or {}
 
-    def actor_state(actor, include_health=False):
-        effects = _PresentationEffects()
-        for key, value in actor.items():
-            if value and key in _ZERO_PRESENTATION_EFFECTS:
-                amount = int(value)
-                if amount:
-                    effects[key] = amount
-        result = {'effects': effects}
-        if include_health:
-            result['health'] = int(actor.get('health') or 0)
-            result['max_health'] = max(1, int(actor.get('max_health') or 1))
-        return result
-
     enemies = {}
     for enemy in combat.get('enemies') or ():
         enemy_id = str(enemy.get('id') or '')
         if enemy_id:
-            enemies[enemy_id] = actor_state(enemy, include_health=True)
+            enemies[enemy_id] = {
+                'effects': _story_presentation_effects(enemy),
+                'health': int(enemy.get('health') or 0),
+                'max_health': max(1, int(enemy.get('max_health') or 1)),
+            }
     return {
         'player': {
             'health': int(player.get('health') or 0),
@@ -81,7 +82,7 @@ def _story_presentation_state(state):
         'combat': {
             'elixir': int(combat.get('elixir') or 0),
             'magic': int(combat.get('magic') or 0),
-            **actor_state(combat),
+            'effects': _story_presentation_effects(combat),
         },
         'enemies': enemies,
     }
@@ -411,8 +412,6 @@ def _story_event_target_ids(event, event_type=None):
 
 
 def _story_event_actor_id(event, event_type):
-    if event.get('actor_id') not in (None, ''):
-        return str(event['actor_id'])
     if event_type in (
         'enemy_action',
         'enemy_gain',
@@ -545,9 +544,10 @@ def _finalize_story_events(state, events):
         event.setdefault('event_id', f'story-event-{counter:08d}')
         event.setdefault('sequence', sequence)
         event['kind'] = event_type
-        actor_id = _story_event_actor_id(event, event_type)
-        event.setdefault('actor_id', actor_id)
-        event.setdefault('target_ids', _story_event_target_ids(event, event_type))
+        if 'actor_id' not in event:
+            event['actor_id'] = _story_event_actor_id(event, event_type)
+        if 'target_ids' not in event:
+            event['target_ids'] = _story_event_target_ids(event, event_type)
         hit_count = max(
             0,
             int(event.get('hit_count') or event.get('hits') or 0),
