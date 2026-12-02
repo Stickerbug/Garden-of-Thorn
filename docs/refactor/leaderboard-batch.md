@@ -1,21 +1,22 @@
 # S5｜榜单外观批量读取的隔离试验
 
-## 范围与既有行为
+历史试验将逐行姓名偏好读取合并，减少 SELECT 次数，但四个多行组的 SQLite VM 指令均增加。试验路径和开关已撤回。固定行为对照为 `GTN-audit-source` 的 `0e233ac09f5f1802488981a897b0900b59b7fc7d`。 [后续页优先试验](leaderboard-seek.md)
 
-- 只评估 [db.list_leaderboard](<../../db.py#L8091>) 取出排名行以后所做的外观查询；不迁 schema、索引、写入口、奖励、排序、缓存、传输或自查名次。公开 [/api/leaderboard](<../../app.py#L28719>) 缓存未命中才调用它，且公开 scope 固定为总榜；还按 [管理端命令](<../../app.py#L13693>) 的赛季/总榜数据库路径核对。匹配侧 [list_leaderboard_ids](<../../db.py#L8143>) 仍由同一列表投影出 ID；[自查名次](<../../db.py#L8159>) 保持原入口。
-- 真值为 [frozen db.py](<../../../GTN-audit-source/db.py#L8091>)，HEAD 0e233ac09f5f1802488981a897b0900b59b7fc7d。[审计证据](<../../../GTN-architecture-audit/evidence/network-sql-supplement.json#L67-L81>) 记录 SQLite 3.42.0、10k 合成用户、top50 共 53 SELECT；该探针用 min_games=5，而公开路由默认 20。此试验分别覆盖两者，不把既有探针的 52.2604 ms P50 或主 SQL 的 5.3955 ms P50 当成新试验的分母。
-- 53 SELECT 分解：旧赛季检查 1、原排名 SQL 1、装备批次 1、逐用户姓名样式 50。装备按 slot 排列，允许同一称号在多个槽；目录 active=1 且库存 quantity>0 才显示。名字样式取用户选定的有效、已拥有的称号样式段（无需装备），不从装备或首个段回退；无合法偏好时样式/颜色为 null。选定 paint 的回退色由原列表 payload 决定，不借用其他入口的字段。
-- [旧赛季检查](<../../db.py#L7936>) 在滞后账号上会写入用户与快照，跨旧 GR 纪元会写归档；批量试验不迁移或绕过它，不改变事务/提交位置。测试中的写入仅限临时合成 DB。常态夹具全为当前赛季，以 query_only 检查并比较调用前后整库逻辑摘要；历史夹具比较 SQL（除替换的偏好 SELECT）、BEGIN/COMMIT 与另一个连接可见的提交状态。
+## 查询范围
+
+- 只替换排名行读取后的姓名偏好查询。公开 `/api/leaderboard` 由总榜缓存未命中时进入列表读取，管理端仍可查赛季。原排名、自查、统计、缓存和写路径各自保留。 [当前榜单读取](../../gtn/storage/leaderboard.py)
+- 冻结榜单 top50 的 53 SELECT 为 1 次赛季检查、1 次排名、1 次按槽批读装备和 50 次个人姓名样式。装备允许同称号多槽。仅展示 active 且拥有量为正的称号。样式来自用户选中的有效且已拥有片段，与是否装备独立。无合法选择则为 null，paint 回退色由榜单原投影决定。
+- 赛季检查可写滞后账号、快照和旧 GR 归档。比较常态 `query_only` 与历史合成库的 BEGIN/COMMIT、另一连接提交可见结果以及逻辑摘要。 [夹具](../../tests/compat/leaderboard/fixture.py)
 
 ## 事先约定的门禁
 
-1. [夹具](<../../tests/compat/leaderboard/fixture.py>) 由固定 oracle 套用既有 schema 后建出，移交已 checkpoint 并关闭的独立临时副本。[对照器](<../../tests/compat/leaderboard/check.py>) 冻结 UTC 时钟及所有 ID、数值和绘制输入，隔离进程清理应用环境、不导入 HTTP 宿主、不接触网络或真实数据。按列表顺序比较完整 payload，不归一化字段或数组。手工锚点覆盖层级/点数/连胜/计分局/胜场/账号名 ties，计分局与总局数门槛、封禁/注销、NULL、空库/空结果、赛季/总榜（含旧赛季跨月与旧纪元）、称号排序/重复、无装备偏好、禁用/零库存/未拥有称号、坏样式回退、丢失段与非正 SQLite ID。
-2. 先独立跑旧 A/A，再对照 oracle A/A、候选默认关闭及显式开启。空页、单行及有非正 ID 的页保持旧路径和 SQL；其它多行页只替换逐行偏好查询，其它 SQL、事务边界、完整有序 payload 及提交状态须相同。10k 合成稀疏/满称号库的各批量组须减少 SELECT 且 SQLite VM 指令数不增加（计数独立于计时）；单行原样。
-3. 单调用者，无并发写者；同样的应用连接配置、OS 暖缓存、每轮每分支每组预热 10 次，4 轮轮换分支顺序，每组每分支 128 样本。测完整本地读取 helper（含打开连接、赛季检查、排名、外观和 Python payload），不计入夹具、trace/progress 或一致性断言。记录 P50/P95/P99；128 样本的 P99 仅作参考。时间防退：P50/P95 各不超过关闭组中较慢值 × (1 + max(10%, 2×对应旧 A/A 差值率))；A/A 的差值率为 |A-B|/A。没有超出噪声的时延收益就不声称提速；此门禁不涵盖冷启动、低端真机、真实数据、HTTP/并发写者或生产。
+1. 冻结 A/A 后比较关闭和开启状态。完整有序 payload、事务与持久状态须一致。空页、单行和有非正 ID 的页走原路径。多行页减少 SELECT 且 VM 指令不增加。覆盖排名 ties、门槛、封禁/注销、NULL、装备/样式边界及历史赛季。
+2. P50/P95 各 ≤ max(旧 A、旧 B、未改候选) × (1 + max(10%, 2×|旧 A−旧 B|/旧 A))。A/A 噪声范围内只报告观测值。
+3. 单调用者、无并发写者、暖 OS 缓存。四轮轮换，每轮每组预热 10 次、测 32 次，合计每组每臂 128 个完整读取样本。连接、赛季、排名、外观和 payload 计入，造数、SQL/VM 埋点及断言另计。P99 仅参考。冷缓存、真实历史、低端和 HTTP 并发另验。
 
-## 本机基线（实现前）
+## 历史结果
 
-2026-11-27，Windows `10.0.26300`、Intel Family 6 Model 186（16 逻辑 CPU）、Python 3.12.0 / SQLite 3.42.0；稀疏库 10k 用户无自定义称号数据；满称号库 10k 用户各 3 槽及独立名字偏好。旧 A/A 10 个行为用例相等，性能组失败 0，SQL trace 与 VM 次数在两分支一致。
+2026-11-27，Windows `10.0.26300`、Intel Family 6 Model 186（16 逻辑 CPU）、CPython 3.12.0、SQLite 3.42.0。稀疏 10k 库无称号数据。满称号 10k 库每人 3 槽及独立样式。旧 A/A 的 10 条行为合同及对应 SQL/VM 相同。此前审计的 top50/min=5 同为 53 SELECT，公开默认 min=20。旧审计的时延不作为试验分母。
 
 | 10k 合成组 | SELECT A/B | VM 指令 A/B | A P50/P95/P99 ms | B P50/P95/P99 ms |
 |---|---:|---:|---|---|
@@ -25,9 +26,7 @@
 | 满称号总榜 100，min=20 | 103/103 | 457331/457331 | 30.9784/49.0426/51.3284 | 27.8979/46.4473/53.5160 |
 | 满称号总榜 1，min=20 | 4/4 | 361660/361660 | 19.0316/32.6202/35.4049 | 17.0996/32.1274/38.2877 |
 
-## 四分支试验与结果
-
-试验一度在列表外观读取处复用既有 [public_identity_batch_conn](<../../db.py#L9933>)，需显式开启才用；空/单行和含非正 ID 的页用旧路径（旧单人偏好查询允许非正 ID，现批量助手会跳过）。名字颜色照用列表旧投影。无 schema、索引、读排名或写路径改动。四分支的有序 JSON payload 均相等，默认关闭路径的完整 trace、VM 数和持久状态与 oracle A/A 相同。开启路径的 10 个行为用例中，默认总榜 12→4、默认赛季 13→4、两种往季 18→8 SELECT；空页 2、单行 4、非正 ID 组 14 SELECT 原样。旧赛季提交边界、归档/快照及整库摘要相同。
+试验复用 `public_identity_batch_conn`，含非正 ID 时保留逐人偏好读取。旧 A/B、候选关闭和开启的 10 条行为有序 JSON 相等，归档/快照和提交边界相同。默认总榜 SELECT 12→4、默认赛季 13→4、两种往季 18→8。空页 2、单行 4、非正组 14 保持原样。
 
 | 10k 合成组 | SELECT 关闭→试验 | VM 指令关闭→试验 | 旧 A ms | 旧 B ms | 候选关闭 ms | 试验 ms |
 |---|---:|---:|---|---|---|---|
@@ -37,24 +36,19 @@
 | 满称号总榜 100，min=20 | 103→4 | 457331→525416 | 29.7203/61.8011/70.8593 | 31.8488/51.4332/57.9291 | 29.7528/56.3854/67.5261 | 34.4699/49.8482/56.2201 |
 | 满称号总榜 1，min=20 | 4→4 | 361660→361660 | 19.0511/31.2127/37.8897 | 19.2116/36.0176/39.5369 | 21.0736/38.3172/44.0935 | 20.7319/28.8929/32.1337 |
 
-时延列依次 P50/P95/P99。首次试验行为差异 0、计时防退命中 0；但四个批量组 VM 防退全部失败，满称号总榜 top50 多 8.4% VM 指令、top100 多 14.9%。回退后的内存重放再次得到完全相同的 SELECT/VM 次数与行为，并在满称号赛季榜 top50、满称号总榜 top100 命中 P95 防退；连相同 SQL/VM 的单行组也出现 P50 波动。减少 SQL 语句数没有证明减少实际工作，时延也没有一致改善。**不保留开关或新路径。**
+时延列为 P50/P95/P99。首次四个多行组都触发 VM 防退，满称号总榜 top50 多 8.4%、top100 多 14.9%。内存重放的 SELECT/VM 和行为相同，另触发满称号赛季 top50、总榜 top100 的 P95 防退。旧逐人计划从 `SEARCH p USING INTEGER PRIMARY KEY (rowid=?)` 开始。批次从 `SEARCH c USING INDEX idx_title_catalog_shop (active=?)` 开始，再按 `idx_user_titles_title (title_id=? AND user_id=?)` 查库存、后查 `p`。减少语句数量未消除批次扫描，收益缺少可复现的时延证据。
 
-重放中，逐人查询以 `SEARCH p USING INTEGER PRIMARY KEY (rowid=?)` 起始，再查库存与目录；批次的 `EXPLAIN QUERY PLAN` 从 `SEARCH c USING INDEX idx_title_catalog_shop (active=?)` 开始，再按 `idx_user_titles_title (title_id=? AND user_id=?)` 查库存，最后查 `p`。这与把活跃目录行带进批次查找及 VM 增量一致，不能把它等同于节省 49 次完整查找。
+## 复跑与回退
 
-## 复核与回退
-
-从 GTN-next 根目录用隔离运行时执行：
+从候选根用隔离项目 Python。`--baseline-only` 跑固定 A/A，可加 `--check-only` 跳过计时。单用 `--check-only` 会验证现行 reader 的 SQL/VM 和行为，完整命令另跑计时。 [对照器](../../tests/compat/leaderboard/check.py)
 
 ```bash
-../GTN-architecture-audit/scratch/runtime/Scripts/python.exe -I -B tests/compat/leaderboard/check.py --baseline-only
-../GTN-architecture-audit/scratch/runtime/Scripts/python.exe -I -B tests/compat/leaderboard/check.py --check-only
-../GTN-architecture-audit/scratch/runtime/Scripts/python.exe -I -B tests/compat/leaderboard/check.py
-git diff --exit-code 0e233ac09f5f1802488981a897b0900b59b7fc7d -- db.py
-../GTN-architecture-audit/scratch/runtime/Scripts/python.exe -I -B tests/compat/leaderboard/check.py --replay-rejected-batch
+python -I -B tests/compat/leaderboard/check.py --baseline-only --check-only
+python -I -B tests/compat/leaderboard/check.py --check-only
+python -I -B tests/compat/leaderboard/check.py
+python -I -B tests/compat/leaderboard/check.py --replay-rejected-batch
 ```
 
-- 第一条验证冻结 A/A；第二条做快速行为对照；无参数的第三条做完整三分支对照。回退后跑完三分支，10 个行为用例、5 组（各 128 样本）的有序 payload、SQL 和 VM 次数全部相等，退出 0。相同代码的稀疏 top50 P95 也有 20.7499/26.7054/22.1612 ms，不能把这类波动解释为路径收益。上述常规对照不执行试验。
-- 集成负责人独立重跑冻结提交差分及快速行为对照，均退出 0；候选和旧 A/B 的 10 个用例一致。
-- 最后一条显式调用 [仅测试的内存重放](<../../tests/compat/leaderboard/rejected_trial.py>)，会打印 SELECT/VM/SQL plan/P50/P95/P99，预期因 VM 门禁非零退出；不改 checkout 中的 reader，不是运行时开关。
-- 已逐处撤销 reader 试验并比对冻结提交，无配置、schema、迁移、产物或真实数据库需要回退。此切片不授予上线或改变默认路径的权限；后续若重试，由重构维护者先评审门禁/证据并另行选择方案，未有实证前保持旧 reader。
-- 并发写者与真实/脱敏数据未测。旧稳定赛季无显式读事务时，每条 SELECT 可以看到不同快照；试验把姓名偏好查询合并到一个 statement snapshot，但未给装备与排名加入统一快照。不能把稳定夹具等价外推到覆盖所有并发读写，也不宣称 HTTP、低端、冷缓存或生产有收益。
+回退当时的三臂 10 个行为用例、5 个性能组有序 payload、SQL 和 VM 相同，退出 0。相同稀疏 top50 的 P95 仍为 20.7499/26.7054/22.1612 ms。本轮在 Linux CPython 3.12.14 / SQLite 3.53.1 复跑。冻结 A/A 的 10 个合同通过。现行 `--check-only` 首先在总榜 SQL 和 VM 等值断言失败，VM 为旧 1,654、候选 1,536。另对相同夹具分别比较，10 个有序 payload 全等，8 组提交后状态一致。另两组往季夹具的用户、归档和快照相同，整库逻辑摘要有差异。内存重放是可选的历史原型，预期在原试验对照达到 VM 门时非零。 [历史重放](../../tests/compat/leaderboard/rejected_trial.py)
+
+当前赛季的旧逐人 SELECT 可能分别看到写者提交的两代偏好。合批只把偏好放在同一语句快照，排名和装备仍各自读。该边界的后续 WAL 见证见页优先报告。试验撤回仅涉及原代码，无 schema、配置或数据迁移。完整历史源码定位、原回退命令和证据见 `git show a1be9fbc064eb751a974dd07952c509c33f733d7:docs/refactor/leaderboard-batch.md`。
