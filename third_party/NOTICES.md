@@ -59,6 +59,12 @@
 - 说明：文件头保留原作者的 MIT 声明注释（`matter-js 0.19.0 by @liabru ... License MIT`），
   仅作为静态资源加载，服务器不联网拉取。
 
+## Socket.IO Client
+
+- `static/vendor/socket.io.min.js` 是 Socket.IO Client 4.7.2，采用 MIT 许可证，文件头保留 Guillermo Rauch 的版权声明。<https://github.com/socketio/socket.io>
+- 其中 `engine.io-client` 包含 Steven Levithan 编写的 MIT 许可 `parseuri.js`。
+- 如需源码级浏览器调试，可手动加载同版本的上游 Source Map。<https://cdn.socket.io/4.7.2/socket.io.min.js.map>
+
 ## Pyodide
 
 - 来源：<https://github.com/pyodide/pyodide>（0.26.4）

@@ -139,8 +139,10 @@ RETIRED_DEPLOY_ASSETS = frozenset({
 MODERATION_VENDOR = 'third_party/moderation/sensitive-stop-words'
 MODERATION_CORPORA = frozenset({'广告.txt', '政治类.txt', '涉枪涉爆违法信息关键词.txt', '网址.txt', '色情类.txt'})
 MODERATION_ARCHIVE = f'{MODERATION_VENDOR}/word-lists.zip'
+SOCKET_IO_CLIENT_SOURCE = 'static/vendor/socket.io.min.js'
 RETIRED_UNUSED_ASSETS = frozenset({
     'static/css/game.css',
+    f'{SOCKET_IO_CLIENT_SOURCE}.map',
     f'{MODERATION_VENDOR}/stopword.dic',
     *(f'{MODERATION_VENDOR}/{name}' for name in MODERATION_CORPORA),
 })
@@ -185,6 +187,7 @@ TRACKED = frozenset({
     'static/data/moderation_rules.json',
     'static/js/admin.js', 'static/js/card_exporter.js', 'static/js/community.js', 'static/js/feedback_center.js',
     'static/js/suika_core.js',
+    SOCKET_IO_CLIENT_SOURCE,
     'static_version.txt',
     'templates/adminpage.html',
     'tests/preview_server_smoke.py',
@@ -779,6 +782,11 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     assert all(not (tree / name).exists() for name in removed), 'retired path was resurrected'
     assert all(hashlib.sha256((tree / name).read_bytes()).hexdigest() == hexdigest
                for name, hexdigest in inventory.items()), 'materialization changed blob bytes'
+    vendor_client = (ORACLE / SOCKET_IO_CLIENT_SOURCE).read_bytes()
+    source_map_directive = b'//# sourceMappingURL=socket.io.min.js.map\n'
+    assert vendor_client.endswith(source_map_directive), 'frozen Socket.IO debug directive differs'
+    assert (tree / SOCKET_IO_CLIENT_SOURCE).read_bytes() == vendor_client.removesuffix(source_map_directive), (
+        'unreviewed Socket.IO client changes')
     assert_no_retired_archive(tree)
     for path in ('gtn/content/solo_local_bundle.py', 'gtn/content/worker_bundle.py',
                  'gtn/transport/solo_local_http.py'):
