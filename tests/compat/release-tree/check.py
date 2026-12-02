@@ -127,6 +127,7 @@ RETIRED_SOLO_ENDPOINTS = (
 )
 
 TRACKED = frozenset({
+    '.gitignore',
     'README.md',
     'docs/README.md',
     'docs/卡图尺寸规范.md',
@@ -655,7 +656,8 @@ def checked_names() -> tuple[set[str], set[str], set[str]]:
     modified = utf8z(git(ROOT, 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '--'))
     changes = dict(zip(modified[1::2], modified[::2], strict=True))
     removed = (REMOVED_ROOT | RETIRED_DOCS | RETIRED_ATOM_TOOLS | RETIRED_CONTENT_PATCH_TOOLS | RETIRED_SOLO_ASSETS
-               | RETIRED_RENDER_PROBES | RETIRED_VOID_TOOLS | RETIRED_SCRATCH_PROBES | RETIRED_MODE_ASSETS)
+               | RETIRED_RENDER_PROBES | RETIRED_VOID_TOOLS | RETIRED_SCRATCH_PROBES | RETIRED_MODE_ASSETS
+               | {'.vscode/settings.json'})
     assert changes == ({name: 'M' for name in TRACKED} | {name: 'D' for name in removed}), (
         'unreviewed tracked scope', sorted(changes.items()), sorted(TRACKED), sorted(removed))
     for name in LEGACY_PACKAGE_DIRS:
