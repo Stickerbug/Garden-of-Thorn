@@ -1,15 +1,26 @@
 import unittest
+from contextlib import ExitStack
 
 from cards import CardInstance
+from compat.engine_rules_fixture import load_shipped_rules
 from game_engine import EquipmentInstance, GameEngine
+from game_engine_2v2 import GameEngine2v2
 
 
-def _make_engine(engine_cls):
-    engine = engine_cls()
-    engine.phase = 'action'
-    engine.current_player = 0
-    engine.players[0].elixir = 10
-    return engine
+class ShippedCardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        stack = ExitStack()
+        cls.addClassCleanup(stack.close)
+        cls.rules = load_shipped_rules(stack)
+
+    def make_engine(self, engine_class=GameEngine):
+        engine = engine_class()
+        self.rules.apply(engine)
+        engine.phase = 'action'
+        engine.current_player = 0
+        engine.players[0].elixir = engine.players[0].magic = 20
+        return engine
 
 
 def _equip(engine, pid, def_id='Disc'):
@@ -18,31 +29,52 @@ def _equip(engine, pid, def_id='Disc'):
     return eq
 
 
-class SewageTargetingTests(unittest.TestCase):
+class SewageTargetingTests(ShippedCardTests):
     def test_own_equipment_target_is_destroyed(self):
-        engine = _make_engine(GameEngine)
+        engine = self.make_engine()
         own = _equip(engine, 0)
         sewage = CardInstance('Sewage')
         engine.players[0].hand.append(sewage)
 
-        result = engine.play_card(0, sewage.instance_id, {'target_instance_id': own.card_instance.instance_id})
+        target = engine.play_card(0, sewage.instance_id)
+        self.assertEqual(target['choice_type'], 'choose_target')
+        self.assertTrue(target['choice_params']['include_self'])
+        equipment = engine.resolve_choice(0, {'target_player_id': 0})
+        self.assertEqual(equipment['choice_type'], 'choose_equipment')
+        result = engine.resolve_choice(0, {'target_instance_id': own.card_instance.instance_id})
 
         self.assertTrue(result.get('success'))
         self.assertEqual(len(engine.players[0].equipment), 0)
 
     def test_opponent_equipment_target_still_destroyed(self):
-        engine = _make_engine(GameEngine)
+        engine = self.make_engine()
         enemy = _equip(engine, 1)
         sewage = CardInstance('Sewage')
         engine.players[0].hand.append(sewage)
 
-        result = engine.play_card(0, sewage.instance_id, {'target_instance_id': enemy.card_instance.instance_id})
+        result = engine.play_card(0, sewage.instance_id, {
+            'target_player_id': 1, 'target_instance_id': enemy.card_instance.instance_id,
+        })
 
         self.assertTrue(result.get('success'))
         self.assertEqual(len(engine.players[1].equipment), 0)
 
+    def test_team_mode_allows_targeting_own_equipment(self):
+        engine = self.make_engine(GameEngine2v2)
+        own = _equip(engine, 0)
+        sewage = CardInstance('Sewage')
+        engine.players[0].hand.append(sewage)
+
+        result = engine.play_card(0, sewage.instance_id, target_player_id=0, choice={
+            'target_instance_id': own.card_instance.instance_id,
+        })
+
+        self.assertTrue(result.get('needs_response'))
+        self.assertTrue(engine.resolve_forced_response().get('success'))
+        self.assertEqual(engine.players[0].equipment, [])
+
     def test_empty_field_blocks_play(self):
-        engine = _make_engine(GameEngine)
+        engine = self.make_engine()
         sewage = CardInstance('Sewage')
         engine.players[0].hand.append(sewage)
 
@@ -52,7 +84,7 @@ class SewageTargetingTests(unittest.TestCase):
         self.assertIn('没有可摧毁的装备', reason)
 
     def test_own_equipment_only_still_allows_play(self):
-        engine = _make_engine(GameEngine)
+        engine = self.make_engine()
         _equip(engine, 0)
         sewage = CardInstance('Sewage')
 
@@ -61,55 +93,61 @@ class SewageTargetingTests(unittest.TestCase):
         self.assertTrue(can_play, reason)
 
     def test_auto_choice_only_hits_enemy_side(self):
-        engine = _make_engine(GameEngine)
+        engine = self.make_engine()
+        engine._auto_resolve_choices_for = 0
         _equip(engine, 0)
-        enemy = _equip(engine, 1)
+        protected = _equip(engine, 1)
+        protected.card_instance.instance_flags.add('indestructible')
+        _equip(engine, 1)
         sewage = CardInstance('Sewage')
         engine.players[0].hand.append(sewage)
 
         result = engine.play_card(0, sewage.instance_id)
+        self.assertEqual(result.get('choice_type'), 'choose_equipment')
+        choice = engine._default_choice_for_pending(engine.pending_choice)
+        result = engine.resolve_choice(0, choice)
 
         self.assertTrue(result.get('success'))
         self.assertEqual(len(engine.players[0].equipment), 1)
-        self.assertEqual(engine.players[1].equipment, [])
+        self.assertEqual(engine.players[1].equipment, [protected])
 
     def test_indestructible_only_field_blocks_play(self):
-        engine = _make_engine(GameEngine)
+        engine = self.make_engine()
         enemy = _equip(engine, 1)
         enemy.card_instance.instance_flags.add('indestructible')
         sewage = CardInstance('Sewage')
         engine.players[0].hand.append(sewage)
 
-        result = engine.play_card(0, sewage.instance_id, {'target_instance_id': enemy.card_instance.instance_id})
+        result = engine.play_card(0, sewage.instance_id, {
+            'target_player_id': 1, 'target_instance_id': enemy.card_instance.instance_id,
+        })
 
         self.assertFalse(result.get('success'))
         self.assertIn('没有可摧毁的装备', result.get('error', ''))
 
     def test_indestructible_target_keeps_other_equipment_destroyable(self):
-        engine = _make_engine(GameEngine)
+        engine = self.make_engine()
         enemy = _equip(engine, 1)
         enemy.card_instance.instance_flags.add('indestructible')
-        other = _equip(engine, 1)
+        _equip(engine, 1)
         sewage = CardInstance('Sewage')
         engine.players[0].hand.append(sewage)
 
         can_play, _ = engine.can_play_card(0, sewage)
         self.assertTrue(can_play)
-        result = engine.play_card(0, sewage.instance_id, {'target_instance_id': enemy.card_instance.instance_id})
+        result = engine.play_card(0, sewage.instance_id, {
+            'target_player_id': 1, 'target_instance_id': enemy.card_instance.instance_id,
+        })
 
         self.assertTrue(result.get('success'))
         self.assertEqual(len(engine.players[1].equipment), 2)
 
 
-class TargetedCardPlayGateTests(unittest.TestCase):
+class TargetedCardPlayGateTests(ShippedCardTests):
     """同类问题排查：目标选择牌空目标时的服务端出牌门槛（UI 之外的兜底）。"""
 
     def _engine_with_hand(self, *def_ids):
-        engine = GameEngine()
-        engine.phase = 'action'
-        engine.current_player = 0
-        engine.players[0].elixir = 20
-        engine.players[0].magic = 20
+        engine = self.make_engine()
         hand = [CardInstance(def_id) for def_id in def_ids]
         engine.players[0].hand.extend(hand)
         return engine, hand
@@ -126,7 +164,7 @@ class TargetedCardPlayGateTests(unittest.TestCase):
         self.assertTrue(can_play, reason)
 
     def test_fusion_without_pair_is_rejected(self):
-        engine, hand = self._engine_with_hand('Fusion', 'Basic', 'Thorn')
+        engine, hand = self._engine_with_hand('Fusion', 'Basic', 'Bone')
         can_play, reason = engine.can_play_card(0, hand[0])
         self.assertFalse(can_play)
         self.assertIn('同名攻击牌', reason)

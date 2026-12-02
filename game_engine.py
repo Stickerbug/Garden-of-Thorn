@@ -5959,12 +5959,19 @@ class GameEngine(reality_events.RealityEngineMixin):
             # 目标是"卡的目标"（待选窗口带 target_player_id=对方）。AI 默认答案
             # 之前对 choose_equipment 一律取自己的装备 → 答案指向自己的装备实例，
             # 摧毁步在对方装备区找不到 → "没有可摧毁的装备"。窗口有目标时就
-            # 从目标装备区取第一件。
+            # 从目标装备区取第一件符合效果条件的装备。
             owner_id = target_id if self._valid_player_id(target_id) else player_id
             if not self._valid_player_id(owner_id):
                 return None
-            eq = next((eq for eq in self.players[owner_id].equipment if getattr(eq, 'card_instance', None) is not None), None)
-            return {'target_instance_id': getattr(getattr(eq, 'card_instance', None), 'instance_id', None), **choice} if eq else None
+            destroys_equipment = card is not None and self._would_destroy_equipment(card)
+            for equipment in self.players[owner_id].equipment:
+                candidate = getattr(equipment, 'card_instance', None)
+                if candidate is None:
+                    continue
+                if destroys_equipment and 'indestructible' in self._effective_card_flags(candidate):
+                    continue
+                return {'target_instance_id': candidate.instance_id, **choice}
+            return None
         return choice or None
 
     def _queue_card_choice(self, player_id: int, card: CardInstance, choice: Optional[dict] = None,
