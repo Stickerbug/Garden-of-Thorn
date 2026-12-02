@@ -31,6 +31,13 @@ except Exception:  # pragma: no cover
 from mod_loader import load_mod_from_data
 from mod_validator_v2 import validate_mod_v2
 from gtn.content.font_subsets import community_font_report_for_data
+from gtn.content.mod_archive import (
+    GTNMOD_ASSET_EXTS,
+    card_art_reference,
+    find_card_art_member,
+    find_mod_document,
+    safe_zip_member,
+)
 
 
 MAX_COMMUNITY_MOD_BYTES = 150_000
@@ -200,40 +207,22 @@ def _max_upload_bytes_for_filename(filename: str) -> int:
     return MAX_COMMUNITY_PACKAGE_BYTES if str(filename or '').lower().endswith('.gtnmod') else MAX_COMMUNITY_MOD_BYTES
 
 
-def _safe_zip_member(name: str) -> str:
-    normalized = posixpath.normpath(str(name or '').replace('\\', '/')).lstrip('/')
-    if not normalized or normalized == '.' or normalized.startswith('../') or '/..' in normalized:
-        return ''
-    return normalized
-
-
-def _find_gtnmod_main_file(zf: zipfile.ZipFile) -> str:
-    members = {_safe_zip_member(name).lower(): _safe_zip_member(name) for name in zf.namelist()}
-    for name in ('mod.json', 'gtnmod.json'):
-        if name in members:
-            return members[name]
-    for lowered, original in members.items():
-        if lowered.endswith('.json') and '/' not in lowered:
-            return original
-    return ''
-
-
-def _validate_gtnmod_archive(zf: zipfile.ZipFile) -> None:
+def _validate_gtnmod_archive(zf: zipfile.ZipFile) -> dict[str, str]:
     infos = zf.infolist()
     if len(infos) > MAX_COMMUNITY_PACKAGE_FILES:
         raise ValueError(f'GTNMOD 包文件数量过多，最多允许 {MAX_COMMUNITY_PACKAGE_FILES} 个条目')
-    seen = set()
+    members = {}
     total_size = 0
     total_compressed = 0
-    allowed_extensions = {'.json', '.svg', '.webp', '.png', '.jpg', '.jpeg'}
+    allowed_extensions = {'.json', *GTNMOD_ASSET_EXTS}
     for info in infos:
-        member = _safe_zip_member(info.filename)
+        member = safe_zip_member(info.filename)
         if not member:
             raise ValueError('GTNMOD 包包含不安全路径')
         canonical = member.lower()
-        if canonical in seen:
+        if canonical in members:
             raise ValueError(f'GTNMOD 包包含重复路径: {member}')
-        seen.add(canonical)
+        members[canonical] = member
         if info.flag_bits & 0x1:
             raise ValueError('GTNMOD 包不允许加密条目')
         if info.is_dir():
@@ -254,6 +243,7 @@ def _validate_gtnmod_archive(zf: zipfile.ZipFile) -> None:
             raise ValueError('GTNMOD 解压后总大小超过限制')
     if total_size and (total_size / max(1, total_compressed)) > MAX_COMMUNITY_ZIP_RATIO:
         raise ValueError('GTNMOD 总压缩比过高')
+    return members
 
 
 def _read_zip_member_limited(zf: zipfile.ZipFile, member: str, max_bytes: int) -> bytes:
@@ -265,38 +255,6 @@ def _read_zip_member_limited(zf: zipfile.ZipFile, member: str, max_bytes: int) -
     if len(raw) > max_bytes or len(raw) != info.file_size:
         raise ValueError(f'GTNMOD 条目实际大小异常: {member}')
     return raw
-
-
-def _candidate_asset_names(card: Dict[str, Any]) -> list:
-    raw_ids = []
-    for key in ('legacy_id', 'runtime_id', 'id', 'name_en'):
-        value = str(card.get(key) or '').strip()
-        if value:
-            raw_ids.append(value.split(':', 1)[-1])
-    candidates = []
-    seen = set()
-    for raw_id in raw_ids:
-        forms = {
-            raw_id,
-            raw_id.replace(' ', ''),
-            raw_id.replace('_', ''),
-            raw_id.replace('-', ''),
-            raw_id.lower(),
-            raw_id.lower().replace(' ', ''),
-            raw_id.lower().replace('_', ''),
-            raw_id.lower().replace('-', ''),
-        }
-        for form in forms:
-            if not form:
-                continue
-            for folder in ('assets/cards', 'assets/card-art', 'card-art', 'cards'):
-                for ext in ('.svg', '.webp', '.png', '.jpg', '.jpeg'):
-                    path = f'{folder}/{form}{ext}'
-                    key = path.lower()
-                    if key not in seen:
-                        seen.add(key)
-                        candidates.append(path)
-    return candidates
 
 
 def _asset_data_url(zf: zipfile.ZipFile, member: str) -> str:
@@ -312,40 +270,28 @@ def _is_stale_mod_asset_url(value: str) -> bool:
     return text.startswith('/api/mod-assets/') or text.startswith('/static/assets/mod-card-art/')
 
 
-def _attach_gtnmod_data_urls(data: Dict[str, Any], zf: zipfile.ZipFile) -> Dict[str, Any]:
-    out = copy.deepcopy(data)
-    member_lookup = {_safe_zip_member(name).lower(): _safe_zip_member(name) for name in zf.namelist()}
-
+def _attach_gtnmod_data_urls(
+    data: Dict[str, Any], zf: zipfile.ZipFile, members: dict[str, str],
+) -> None:
     def attach(card: Dict[str, Any]) -> None:
         if not isinstance(card, dict):
             return
-        explicit = str(card.get('image_url') or card.get('image') or '').strip()
-        assets = card.get('assets') if isinstance(card.get('assets'), dict) else {}
-        if not explicit:
-            explicit = str(assets.get('image') or assets.get('card_image') or '').strip()
+        explicit = card_art_reference(card)
         if _is_stale_mod_asset_url(explicit):
             explicit = ''
         if explicit.startswith(('http://', 'https://', '/static/', '/api/', 'data:')):
             card.setdefault('image_url', explicit)
             return
-        candidates = [explicit] if explicit else []
-        candidates.extend(_candidate_asset_names(card))
-        for candidate in candidates:
-            safe = _safe_zip_member(candidate)
-            if not safe:
-                continue
-            member = member_lookup.get(safe.lower())
-            if member:
-                url = _asset_data_url(zf, member)
-                card['image_url'] = url
-                card.setdefault('image', url)
-                return
+        member = find_card_art_member(card, explicit, members)
+        if member:
+            url = _asset_data_url(zf, member)
+            card['image_url'] = url
+            card.setdefault('image', url)
 
-    registries = out.get('registries') if isinstance(out.get('registries'), dict) else {}
+    registries = data.get('registries') if isinstance(data.get('registries'), dict) else {}
     cards = registries.get('cards', []) if isinstance(registries.get('cards'), list) else []
     for card in cards:
         attach(card)
-    return out
 
 
 def _public_url_for_key(key: str) -> str:
@@ -569,15 +515,15 @@ def fetch_json_from_public_url(url: str, max_bytes: int = MAX_COMMUNITY_MOD_BYTE
     if is_gtnmod:
         try:
             with zipfile.ZipFile(io.BytesIO(raw), 'r') as zf:
-                _validate_gtnmod_archive(zf)
-                main_file = _find_gtnmod_main_file(zf)
+                members = _validate_gtnmod_archive(zf)
+                main_file = find_mod_document(members)
                 if not main_file:
                     raise ValueError('GTNMOD 包缺少根目录 mod.json')
                 raw_json = _read_zip_member_limited(zf, main_file, MAX_COMMUNITY_MOD_BYTES)
                 data = json.loads(raw_json.decode('utf-8-sig'))
                 if not isinstance(data, dict):
                     raise ValueError('模组根节点必须是对象')
-                data = _attach_gtnmod_data_urls(data, zf)
+                _attach_gtnmod_data_urls(data, zf, members)
         except zipfile.BadZipFile as exc:
             raise ValueError(f'GTNMOD 压缩包读取失败: {exc}') from exc
         except json.JSONDecodeError as exc:

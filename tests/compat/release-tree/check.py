@@ -599,7 +599,8 @@ NEW_SOURCE = frozenset({
     'gtn/rules/card_declarations.py', 'gtn/rules/declared_card_effects.py', 'gtn/rules/pending_card_effects.py',
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),
-    'gtn/content/__init__.py', 'gtn/content/player_ids.py', 'gtn/content/playerid_blacklist.txt',
+    'gtn/content/__init__.py', 'gtn/content/mod_archive.py', 'gtn/content/player_ids.py',
+    'gtn/content/playerid_blacklist.txt',
     'gtn/infrastructure/__init__.py', 'gtn/infrastructure/blocking_lane.py',
     'gtn/storage/__init__.py', 'gtn/storage/keybindings.py', 'gtn/storage/synthetic_sqlite_pack.py',
     'gtn/transport/__init__.py', 'gtn/transport/community_http.py', 'gtn/transport/http_timing.py',
@@ -926,6 +927,30 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         if name == 'public_feedback.py':
             assert hashlib.sha256(migrated.read_bytes()).hexdigest() == BATCH36_FEEDBACK_LEAF_SHA256, (
                 'batch36 feedback leaf digest changed', name)
+        elif name == 'r2_mods.py':
+            current = migrated.read_bytes()
+            for function in (b'_read_zip_member_limited', b'_asset_data_url'):
+                marker = b'def ' + function + b'('
+                assert current.split(marker, 1)[1].split(b'\n\n\ndef ', 1)[0] == (
+                    source.split(marker, 1)[1].split(b'\n\n\ndef ', 1)[0]
+                ), ('unreviewed ZIP read change', function)
+            prefix = b'from gtn.content.mod_archive import (\n'
+            before_imports, imports = current.split(prefix, 1)
+            _, after_imports = imports.split(b'\n)\n', 1)
+            current = before_imports + after_imports
+            suffix = b'def _public_url_for_key('
+            expected_prefix = source.split(b'def _safe_zip_member(', 1)[0]
+            assert current.split(b'def _validate_gtnmod_archive(', 1)[0] == expected_prefix
+            expected_suffix = source.split(suffix, 1)[1].replace(
+                b'_validate_gtnmod_archive(zf)\n                main_file = _find_gtnmod_main_file(zf)',
+                b'members = _validate_gtnmod_archive(zf)\n                main_file = find_mod_document(members)',
+                1,
+            ).replace(
+                b'data = _attach_gtnmod_data_urls(data, zf)',
+                b'_attach_gtnmod_data_urls(data, zf, members)',
+                1,
+            )
+            assert current.split(suffix, 1)[1] == expected_suffix, 'unreviewed R2 storage bytes'
         elif name == 'replay_core.py':
             labels = source.index(b'_REPLAY_SETUP_ACTION_TYPES =')
             after_labels = source.index(b'\n\n\ndef _json_bytes', labels) + 1

@@ -5,11 +5,18 @@ import base64
 import copy
 import hashlib
 import mimetypes
-import posixpath
 import zipfile
-from itertools import chain
 from typing import TYPE_CHECKING, Dict, Iterator, List, Optional, Any
 from mod_validator_v2 import validate_mod_v2
+from gtn.content.mod_archive import (
+    GTNMOD_ASSET_DIRS,
+    GTNMOD_ASSET_EXTS,
+    archive_member_lookup,
+    card_art_reference,
+    find_card_art_member,
+    find_mod_document,
+    safe_zip_member,
+)
 from gtn.content.mod_i18n import SUPPORTED_LANGUAGES, apply_mod_locales, normalize_locale_code
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 
@@ -93,9 +100,6 @@ def mod_display_order_key(value):
 def sort_mods_for_display(mods):
     return sorted(list(mods or []), key=mod_display_order_key)
 
-GTNMOD_MAIN_FILES = ('mod.json', 'gtnmod.json')
-GTNMOD_ASSET_DIRS = ('assets/cards', 'assets/card-art', 'card-art', 'cards')
-GTNMOD_ASSET_EXTS = ('.svg', '.webp', '.png', '.jpg', '.jpeg')
 STATIC_MOD_ASSET_DIR = os.path.join(_get_base_dir(), 'static', 'assets', 'mod-card-art')
 STATIC_MOD_ASSET_URL = '/static/assets/mod-card-art'
 _MOD_ASSET_REGISTRY: Dict[str, dict] = {}
@@ -112,18 +116,6 @@ def _is_stale_mod_asset_url(value: str) -> bool:
     return str(value or '').strip().startswith('/api/mod-assets/')
 
 
-def _safe_zip_member(name: str) -> str:
-    normalized = posixpath.normpath(str(name or '').replace('\\', '/')).lstrip('/')
-    if not normalized or normalized == '.' or normalized.startswith('../') or '/..' in normalized:
-        return ''
-    return normalized
-
-
-def _gtnmod_member_lookup(zf: zipfile.ZipFile) -> Dict[str, str]:
-    members = (_safe_zip_member(name) for name in zf.namelist())
-    return {member.lower(): member for member in members}
-
-
 def _gtnmod_paths() -> Iterator[str]:
     if os.path.isdir(MODS_DIR):
         with os.scandir(MODS_DIR) as entries:
@@ -135,7 +127,7 @@ def _gtnmod_paths() -> Iterator[str]:
 def _gtnmod_asset_members(zf: zipfile.ZipFile) -> Iterator[str]:
     prefixes = tuple(f'{folder}/' for folder in GTNMOD_ASSET_DIRS)
     for raw_member in zf.namelist():
-        member = _safe_zip_member(raw_member)
+        member = safe_zip_member(raw_member)
         lowered = member.lower()
         if lowered.startswith(prefixes) and lowered.endswith(GTNMOD_ASSET_EXTS):
             yield member
@@ -157,7 +149,7 @@ def _gtnmod_asset_id(package_key: str, member: str) -> str:
 
 
 def _register_gtnmod_asset(filepath: str, zf: zipfile.ZipFile, member: str, package_key: str) -> str:
-    safe_member = _safe_zip_member(member)
+    safe_member = safe_zip_member(member)
     if not safe_member:
         return ''
     asset_id = _gtnmod_asset_id(package_key, safe_member)
@@ -253,16 +245,6 @@ def _find_gtnmod_asset_entry(asset_id: str) -> Optional[dict]:
     return None
 
 
-def _find_gtnmod_main_file(members: Dict[str, str]) -> str:
-    for name in GTNMOD_MAIN_FILES:
-        if name in members:
-            return members[name]
-    for lowered, original in members.items():
-        if lowered.endswith('.json') and '/' not in lowered:
-            return original
-    return ''
-
-
 def _read_gtnmod_locales(zf: zipfile.ZipFile, member_lookup: Dict[str, str]) -> Dict[str, dict]:
     locales: Dict[str, dict] = {}
     for lang in SUPPORTED_LANGUAGES:
@@ -278,35 +260,6 @@ def _read_gtnmod_locales(zf: zipfile.ZipFile, member_lookup: Dict[str, str]) -> 
     return locales
 
 
-def _candidate_asset_names(card: dict) -> Iterator[str]:
-    seen = set()
-    for key in ('legacy_id', 'runtime_id', 'id', 'name_en'):
-        value = str(card.get(key) or '').strip()
-        if not value:
-            continue
-        raw_id = value.split(':', 1)[-1]
-        forms = {
-            raw_id,
-            raw_id.replace(' ', ''),
-            raw_id.replace('_', ''),
-            raw_id.replace('-', ''),
-            raw_id.lower(),
-            raw_id.lower().replace(' ', ''),
-            raw_id.lower().replace('_', ''),
-            raw_id.lower().replace('-', ''),
-        }
-        for form in forms:
-            if not form:
-                continue
-            for folder in GTNMOD_ASSET_DIRS:
-                for ext in GTNMOD_ASSET_EXTS:
-                    path = f'{folder}/{form}{ext}'
-                    lowered = path.lower()
-                    if lowered not in seen:
-                        seen.add(lowered)
-                        yield path
-
-
 def _resolve_gtnmod_asset(filepath: str, zf: zipfile.ZipFile, member_lookup: Dict[str, str],
                           package_key: str, value: str) -> str:
     explicit = str(value or '').strip()
@@ -314,7 +267,7 @@ def _resolve_gtnmod_asset(filepath: str, zf: zipfile.ZipFile, member_lookup: Dic
         return explicit
     if not explicit or _is_stale_mod_asset_url(explicit):
         return ''
-    safe = _safe_zip_member(explicit)
+    safe = safe_zip_member(explicit)
     if not safe:
         return ''
     member = member_lookup.get(safe.lower())
@@ -329,10 +282,8 @@ def _attach_gtnmod_asset_urls(data: dict, filepath: str, zf: zipfile.ZipFile, me
     def attach(card: dict):
         if not isinstance(card, dict):
             return
-        explicit = str(card.get('image_url') or card.get('image') or '').strip()
+        explicit = card_art_reference(card)
         assets = card.get('assets') if isinstance(card.get('assets'), dict) else {}
-        if not explicit:
-            explicit = str(assets.get('image') or assets.get('card_image') or '').strip()
         upgraded_explicit = str(
             card.get('upgraded_image_url')
             or card.get('upgraded_image')
@@ -347,16 +298,12 @@ def _attach_gtnmod_asset_urls(data: dict, filepath: str, zf: zipfile.ZipFile, me
         if explicit and _is_url_or_public_path(explicit):
             card.setdefault('image_url', explicit)
             return
-        explicit_candidates = (explicit,) if explicit and not _is_stale_mod_asset_url(explicit) else ()
-        for candidate in chain(explicit_candidates, _candidate_asset_names(card)):
-            safe = _safe_zip_member(candidate)
-            if not safe:
-                continue
-            member = member_lookup.get(safe.lower())
-            if member:
-                card['image_url'] = _register_gtnmod_asset(filepath, zf, member, package_key)
-                card.setdefault('image', card['image_url'])
-                return
+        if _is_stale_mod_asset_url(explicit):
+            explicit = ''
+        member = find_card_art_member(card, explicit, member_lookup)
+        if member:
+            card['image_url'] = _register_gtnmod_asset(filepath, zf, member, package_key)
+            card.setdefault('image', card['image_url'])
 
     registries = data.get('registries') if isinstance(data.get('registries'), dict) else {}
     for card in registries.get('cards', []) if isinstance(registries.get('cards', []), list) else []:
@@ -853,8 +800,8 @@ def load_mod(filepath: str, *, resolve_assets: bool = True) -> Mod:
     try:
         if filepath.lower().endswith('.gtnmod'):
             with zipfile.ZipFile(filepath, 'r') as zf:
-                member_lookup = _gtnmod_member_lookup(zf)
-                main_file = _find_gtnmod_main_file(member_lookup)
+                member_lookup = archive_member_lookup(zf.namelist())
+                main_file = find_mod_document(member_lookup)
                 if not main_file:
                     mod.errors.append('GTNMOD包缺少根目录 mod.json')
                     return mod
@@ -963,30 +910,6 @@ def get_enabled_mods() -> List[Mod]:
         if mod.filename in disabled:
             mod.enabled = False
     return mods
-
-
-def compute_mods_hash() -> str:
-    enabled = get_enabled_mods()
-    hasher = hashlib.sha256()
-    for mod in sorted(enabled, key=lambda m: m.filename):
-        if not mod.enabled or mod.errors:
-            continue
-        try:
-            with open(mod.filepath, 'rb') as f:
-                hasher.update(f.read())
-        except Exception:
-            hasher.update(mod.filename.encode('utf-8'))
-    return hasher.hexdigest()
-
-
-def get_mods_summary() -> dict:
-    enabled = get_enabled_mods()
-    active = [m for m in enabled if m.enabled and not m.errors]
-    return {
-        'hash': compute_mods_hash(),
-        'mods': [m.info.name if m.info else m.filename for m in active],
-        'count': len(active),
-    }
 
 
 def get_active_mod_variables() -> List[dict]:
