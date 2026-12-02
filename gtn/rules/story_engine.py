@@ -766,15 +766,26 @@ def _find_enemy(combat, enemy_id):
 
 
 def _equipment_effects(combat, script=None):
+    # Callers can update the equipment instance, but effects are only read.
     results = []
     for equipment in combat.get('equipment', []):
-        values = _card_values(equipment)
+        values = _card_values(equipment, read_only=True)
         for effect in values.get('effects') or ():
             if effect.get('type') != 'equipment':
                 continue
             if script is None or effect.get('script') == script:
                 results.append((equipment, effect))
     return results
+
+
+def _equipment_effect_groups(combat: dict, *scripts: str) -> dict[str, list[tuple[dict, dict]]]:
+    """Collect trigger groups whose earlier effects leave equipment in place."""
+    groups = {script: [] for script in scripts}
+    for equipment, effect in _equipment_effects(combat):
+        script = effect.get('script')
+        if isinstance(script, str) and script in groups:
+            groups[script].append((equipment, effect))
+    return groups
 
 
 def _stacked_percentage_reduction(value, percent, count):
@@ -1111,16 +1122,17 @@ def _gain_magic(state, amount, events):
             'after': after,
         })
     if gained and combat is not None:
-        for equipment, effect in list(_equipment_effects(combat, 'magic_gain_shield')):
+        groups = _equipment_effect_groups(
+            combat, 'magic_gain_shield', 'magic_gain_temp_power', 'magic_random_static',
+        )
+        for equipment, effect in groups['magic_gain_shield']:
             _gain_shield(
                 state,
                 gained * max(0, int(effect.get('amount') or 0)),
                 events,
                 source=equipment.get('def_id') or 'magic_gain_shield',
             )
-        for equipment, effect in list(
-            _equipment_effects(combat, 'magic_gain_temp_power')
-        ):
+        for equipment, effect in groups['magic_gain_temp_power']:
             power_gain = gained * max(0, int(effect.get('amount') or 0))
             if power_gain:
                 before = int(combat.get('temporary_power') or 0)
@@ -1134,10 +1146,8 @@ def _gain_magic(state, amount, events):
                     'after': int(combat['temporary_power']),
                     'source': equipment.get('def_id') or 'magic_elemental_force',
                 })
-        random_static = list(
-            _equipment_effects(combat, 'magic_random_static')
-        )
-        if random_static and gained:
+        random_static = groups['magic_random_static']
+        if random_static:
             rng_seed = str(
                 state.get('journey_seed')
                 or state.get('content_version')
@@ -1180,7 +1190,7 @@ def _spend_magic(state, amount, events, source='card'):
         'after': int(combat['magic']),
         'source': source,
     })
-    for equipment, effect in list(_equipment_effects(combat, 'magic_spend_shield')):
+    for equipment, effect in _equipment_effects(combat, 'magic_spend_shield'):
         _gain_shield(
             state,
             spent * max(0, int(effect.get('amount') or 0)),
@@ -1213,7 +1223,7 @@ def _spend_elixir(state, amount, events, source='card'):
         'after': int(combat['elixir']),
         'source': source,
     })
-    for equipment, effect in list(_equipment_effects(combat, 'elixir_spend_magic')):
+    for equipment, effect in _equipment_effects(combat, 'elixir_spend_magic'):
         threshold = max(1, int(effect.get('amount') or 1))
         previous = max(0, int(equipment.get('elixir_spend_progress') or 0))
         triggers, equipment['elixir_spend_progress'] = divmod(previous + spent, threshold)
@@ -1394,7 +1404,7 @@ def _actively_discard_cards(state, cards, seed, events, source='card'):
                 events,
                 source=card['def_id'],
             )
-        for equipment, effect in list(_equipment_effects(combat)):
+        for equipment, effect in _equipment_effects(combat):
             equipment_script = str(effect.get('script') or '')
             if equipment_script == 'pearl':
                 enemies = _living_enemies(combat)
@@ -1514,7 +1524,7 @@ def _record_cards_drawn(state, card_instance_ids, events):
     combat['cards_drawn_this_combat'] = int(
         combat.get('cards_drawn_this_combat') or 0
     ) + count
-    for equipment, effect in list(_equipment_effects(combat, 'draw_power')):
+    for equipment, effect in _equipment_effects(combat, 'draw_power'):
         threshold = max(1, int(effect.get('amount') or 1))
         previous = max(0, int(equipment.get('draw_progress') or 0))
         total = previous + count
@@ -1996,7 +2006,7 @@ def _player_damage(state, amount, hits, events, source, attacker=None, victim_se
             **({'seat': int((state.get('combat') or {}).get('mounted_seat') or 0)} if _seat_count(state) > 1 else {}),
         })
         if attacker and int(attacker.get('health') or 0) > 0:
-            for equipment, effect in list(_equipment_effects(state['combat'], 'static_on_attacked')):
+            for equipment, effect in _equipment_effects(state['combat'], 'static_on_attacked'):
                 _apply_static(
                     state,
                     attacker,
@@ -2394,7 +2404,7 @@ def _trigger_static_equipment(state, enemy, stacks, seed, events):
         'enemy_id': enemy.get('id'),
         'amount': max(0, int(stacks or 0)),
     })
-    for equipment, effect in list(_equipment_effects(combat, 'static_damage')):
+    for equipment, effect in _equipment_effects(combat, 'static_damage'):
         _enemy_raw_damage(
             state,
             enemy,
@@ -2403,16 +2413,16 @@ def _trigger_static_equipment(state, enemy, stacks, seed, events):
             equipment.get('def_id') or 'ruby',
             player_caused=True,
         )
-    for equipment, effect in list(_equipment_effects(combat, 'static_shield')):
+    for equipment, effect in _equipment_effects(combat, 'static_shield'):
         _gain_shield(
             state,
             max(0, int(effect.get('amount') or 0)),
             events,
             source=equipment.get('def_id') or 'mage_ruby',
         )
-    for _, effect in list(_equipment_effects(combat, 'static_magic')):
+    for _, effect in _equipment_effects(combat, 'static_magic'):
         _gain_magic(state, max(0, int(effect.get('amount') or 0)), events)
-    for _, effect in list(_equipment_effects(combat, 'static_draw')):
+    for _, effect in _equipment_effects(combat, 'static_draw'):
         _draw_cards(
             state,
             max(0, int(effect.get('amount') or 0)),
@@ -2483,7 +2493,7 @@ def _enemy_electric_damage(state, enemy, amount, hits, seed, events, source):
                 'hit_count': hit_count,
                 'source': source,
             })
-            for _, effect in list(_equipment_effects(combat, 'electric_hit_static')):
+            for _, effect in _equipment_effects(combat, 'electric_hit_static'):
                 _apply_static(
                     state,
                     enemy,
@@ -2520,7 +2530,7 @@ def _enemy_electric_damage(state, enemy, amount, hits, seed, events, source):
             'source': source,
         })
         _trigger_static_equipment(state, enemy, static, seed, events)
-        for _, effect in list(_equipment_effects(combat, 'electric_hit_static')):
+        for _, effect in _equipment_effects(combat, 'electric_hit_static'):
             _apply_static(
                 state,
                 enemy,
@@ -5902,7 +5912,7 @@ def _play_card(state, payload, seed, events, autoplay_depth=0):
         'source_definition_id': card['def_id'],
     })
     if cost_m > 0:
-        for equipment, effect in list(_equipment_effects(combat, 'electric_on_m_card')):
+        for equipment, effect in _equipment_effects(combat, 'electric_on_m_card'):
             living = _living_enemies(combat)
             if not living:
                 break
@@ -8325,7 +8335,7 @@ def _clear_temporary_card_modifiers(combat):
 
 def _run_turn_start_equipment(state, seed, events):
     combat = state['combat']
-    for equipment, effect in list(_equipment_effects(combat)):
+    for equipment, effect in _equipment_effects(combat):
         script = effect.get('script')
         amount = int(effect.get('amount') or 0)
         if script == 'start_shield':
@@ -8593,7 +8603,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     orbit_state = _orbit(combat)
     orbit_state['rotations_this_turn'] = 0
     combat['orbit_cards_played_this_turn'] = 0
-    for equipment, effect in list(_equipment_effects(combat, 'orbit_start_rotate')):
+    for equipment, effect in _equipment_effects(combat, 'orbit_start_rotate'):
         if state.get('phase') == 'combat':
             _rotate_orbit(
                 state,
@@ -8603,7 +8613,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
                 source=f"equipment:{equipment.get('def_id') or 'orbit_start_rotate'}",
             )
     # 魔法树枝（表15 召唤师）：回合开始时若有，则耗费1M召唤沙尘暴（升级+号令1）。
-    for equipment, effect in list(_equipment_effects(combat, 'summon_each_turn')):
+    for equipment, effect in _equipment_effects(combat, 'summon_each_turn'):
         if state.get('phase') != 'combat':
             break
         cost_m = max(0, int(effect.get('cost_m') or 1))
@@ -8769,7 +8779,7 @@ def _prepare_player_turn_end(state, seed, events, reason=None):
             'before': before_invincible,
             'after': int(combat['invincible']),
         })
-    for equipment, effect in list(_equipment_effects(combat, 'end_electric_all')):
+    for equipment, effect in _equipment_effects(combat, 'end_electric_all'):
         for enemy in list(_living_enemies(combat)):
             _enemy_electric_damage(
                 state,
@@ -8780,14 +8790,15 @@ def _prepare_player_turn_end(state, seed, events, reason=None):
                 events,
                 equipment.get('def_id') or 'mage_iodine',
             )
+    groups = _equipment_effect_groups(combat, 'delayed_magic', 'retain_elixir')
     if int(combat.get('magic') or 0) > 0:
         combat['next_turn_magic_bonus'] = int(combat.get('next_turn_magic_bonus') or 0) + sum(
             max(0, int(effect.get('amount') or 0))
-            for _, effect in _equipment_effects(combat, 'delayed_magic')
+            for _, effect in groups['delayed_magic']
         )
     retain_limits = [
         max(0, int(effect.get('amount') or 0))
-        for _, effect in _equipment_effects(combat, 'retain_elixir')
+        for _, effect in groups['retain_elixir']
     ]
     if retain_limits:
         combat['retained_elixir'] = min(
@@ -8807,7 +8818,7 @@ def _prepare_player_turn_end(state, seed, events, reason=None):
     if state.get('phase') == 'combat' and (combat.get('orbit', {}).get('petals') or []):
         if _has_relic(state, 'orbital_surround'):
             _rotate_orbit(state, 1, seed, events, source='orbital_surround')
-    for equipment, effect in list(_equipment_effects(combat, 'orbit_end_rotate')):
+    for equipment, effect in _equipment_effects(combat, 'orbit_end_rotate'):
         if state.get('phase') == 'combat':
             _rotate_orbit(
                 state,

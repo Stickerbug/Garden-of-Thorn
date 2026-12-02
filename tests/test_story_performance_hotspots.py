@@ -152,6 +152,30 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
 
         self.assertEqual(card['generated']['effects'][0]['amount'], 9)
 
+    def test_magic_gain_reads_equipment_once_and_preserves_trigger_order(self):
+        enemy = {'id': 'enemy-1', 'health': 20}
+        equipment = [
+            {'def_id': 'magic_nether_lightning'},
+            {'def_id': 'magic_elemental_force'},
+            {'def_id': 'mage_chromosome'},
+        ]
+        combat = {'magic': 3, 'enemies': [enemy], 'equipment': equipment}
+        state = {'combat': combat, 'journey_seed': 'story-magic-hooks'}
+        events = []
+
+        with patch.object(engine, '_card_values', wraps=engine._card_values) as values:
+            engine._gain_magic(state, 2, events)
+
+        self.assertEqual(values.call_count, len(equipment))
+        self.assertEqual(
+            [event.get('status', event['type']) for event in events],
+            ['magic', 'shield', 'temporary_power', 'static', 'static'],
+        )
+        self.assertEqual(combat['shield'], 4)
+        self.assertEqual(combat['temporary_power'], 2)
+        self.assertEqual(enemy['static'], 6)
+        self.assertEqual(state['rng_streams'], {'magic_random_static': 2})
+
     def test_playable_check_has_no_unused_hand_projection(self):
         source = Path(engine.__file__).read_text(encoding='utf-8')
         block = source.split('def _is_card_playable(', 1)[1].split('def _selected_cards(', 1)[0]
