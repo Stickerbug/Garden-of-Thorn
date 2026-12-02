@@ -1,5 +1,6 @@
 import copy
 from pathlib import Path
+from random import Random
 
 import pytest
 
@@ -43,6 +44,7 @@ from gtn.rules.story_engine import (
 )
 from gtn.rules.story_mode import (
     STORY_FLOOR_COUNT,
+    _connect_floors,
     build_initial_story_state,
     generate_boss_rush_map,
     generate_story_map,
@@ -884,6 +886,21 @@ def test_story_map_has_sixteen_floors_no_early_elites_and_no_crossing_edges():
                     (left_source['x'] - right_source['x'])
                     * (left_target['x'] - right_target['x'])
                 ) >= 0
+
+
+def test_story_floor_links_preserve_seeded_edge_and_draw_order():
+    rng = Random(3)
+    positions = (0.2, 0.4, 0.6, 0.8)
+    previous = [{'id': f'a{index}', 'x': x} for index, x in enumerate(positions)]
+    following = [{'id': f'b{index}', 'x': x} for index, x in enumerate(positions)]
+
+    edges = _connect_floors(rng, previous, following)
+
+    assert [(edge['from'], edge['to']) for edge in edges] == [
+        ('a0', 'b0'), ('a0', 'b1'), ('a1', 'b1'), ('a1', 'b2'),
+        ('a2', 'b2'), ('a3', 'b2'), ('a3', 'b3'),
+    ]
+    assert rng.random() == 0.83746908209646
 
 
 def test_story_map_avoids_adjacent_shop_rest_and_elite_nodes_across_many_seeds():

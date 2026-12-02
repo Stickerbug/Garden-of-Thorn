@@ -89,87 +89,58 @@ def _node_x(index, width):
     return round((index + 1) / (width + 1), 6)
 
 
-def _random_partition(total, parts, rng, max_size=None):
+def _random_partition(total, parts, rng):
     """Split total ordered items into non-empty contiguous groups."""
     sizes = [1] * parts
+    indexes = range(parts)
     for _ in range(total - parts):
-        candidates = [
-            index for index, size in enumerate(sizes)
-            if max_size is None or size < max_size
-        ]
-        sizes[rng.choice(candidates)] += 1
+        sizes[rng.choice(indexes)] += 1
     return sizes
 
 
-def _would_cross(candidate, edges, previous_order, next_order):
-    source_index = previous_order[candidate[0]]
-    target_index = next_order[candidate[1]]
-    return any(
-        (source_index - previous_order[source_id])
-        * (target_index - next_order[target_id]) < 0
-        for source_id, target_id in edges
-    )
-
-
 def _connect_floors(rng, previous_nodes, next_nodes):
-    previous_order = {node['id']: index for index, node in enumerate(previous_nodes)}
-    next_order = {node['id']: index for index, node in enumerate(next_nodes)}
-    outgoing = {node['id']: set() for node in previous_nodes}
-    edges = set()
+    source_count = len(previous_nodes)
+    target_count = len(next_nodes)
+    outgoing = [[] for _ in previous_nodes]
 
-    # Partition each ordered floor into contiguous groups. This covers every
-    # node while guaranteeing that the base routes cannot cross.
-    if len(next_nodes) >= len(previous_nodes):
-        group_sizes = _random_partition(
-            len(next_nodes),
-            len(previous_nodes),
-            rng,
-        )
-        target_cursor = 0
-        for parent, group_size in zip(previous_nodes, group_sizes):
-            for target in next_nodes[target_cursor:target_cursor + group_size]:
-                edge = (parent['id'], target['id'])
-                edges.add(edge)
-                outgoing[parent['id']].add(target['id'])
-            target_cursor += group_size
+    # Assign contiguous groups in floor order. Each source has a nonempty
+    # group, and its rightmost target is at or left of the next group's first.
+    if target_count >= source_count:
+        cursor = 0
+        for targets, size in zip(outgoing, _random_partition(target_count, source_count, rng)):
+            targets.extend(range(cursor, cursor + size))
+            cursor += size
     else:
-        group_sizes = _random_partition(len(previous_nodes), len(next_nodes), rng)
-        parent_cursor = 0
-        for target, group_size in zip(next_nodes, group_sizes):
-            for parent in previous_nodes[parent_cursor:parent_cursor + group_size]:
-                edge = (parent['id'], target['id'])
-                edges.add(edge)
-                outgoing[parent['id']].add(target['id'])
-            parent_cursor += group_size
+        cursor = 0
+        for target, size in enumerate(_random_partition(source_count, target_count, rng)):
+            for source in range(cursor, cursor + size):
+                outgoing[source].append(target)
+            cursor += size
 
-    # Optional alternate routes may share a node, but may not invert the
-    # left-to-right ordering of any existing connection.
-    for parent in previous_nodes:
-        if len(outgoing[parent['id']]) >= 2 or rng.random() >= 0.42:
-            continue
-        candidates = [
-            target for target in next_nodes
-            if target['id'] not in outgoing[parent['id']]
-            and not _would_cross(
-                (parent['id'], target['id']),
-                edges,
-                previous_order,
-                next_order,
+    # A route can share an endpoint with its neighbors. In a noncrossing
+    # graph, only the nearest groups are needed to bound a new connection.
+    left_limit = 0
+    for source, targets in enumerate(outgoing):
+        if len(targets) == 1 and rng.random() < 0.42:
+            right_limit = (
+                outgoing[source + 1][0]
+                if source + 1 < source_count else target_count - 1
             )
-        ]
-        if not candidates:
-            continue
-        target = min(candidates, key=lambda node: (abs(node['x'] - parent['x']), rng.random()))
-        edge = (parent['id'], target['id'])
-        edges.add(edge)
-        outgoing[parent['id']].add(target['id'])
+            parent_x = previous_nodes[source]['x']
+            target = min(
+                (index for index in range(left_limit, right_limit + 1) if index != targets[0]),
+                key=lambda index: (abs(next_nodes[index]['x'] - parent_x), rng.random()),
+                default=None,
+            )
+            if target is not None:
+                targets.append(target)
+                targets.sort()
+        left_limit = targets[-1]
 
     return [
-        {'from': parent_id, 'to': target_id}
-        for parent_id, target_id in sorted(
-            edges,
-            key=lambda edge: (previous_order[edge[0]], next_order[edge[1]]),
-        )
+        {'from': previous_nodes[source]['id'], 'to': next_nodes[target]['id']}
+        for source, targets in enumerate(outgoing)
+        for target in targets
     ]
 
 
@@ -187,17 +158,15 @@ def _assign_story_room_types(floors, edges, rng, room_weights):
         incoming[target['id']].append(source)
         outgoing[source['id']].append(target)
 
+    early_room_weights = tuple(item for item in room_weights if item[0] != 'elite')
     for floor in floors:
         floor_number = int(floor['floor'])
+        choices = early_room_weights if floor_number <= 6 else room_weights
         previous_type = None
         for node in floor['nodes']:
             if node.get('type'):
                 previous_type = node['type']
                 continue
-            choices = tuple(
-                item for item in room_weights
-                if floor_number > 6 or item[0] != 'elite'
-            )
             blocked = {
                 parent.get('type')
                 for parent in incoming[node['id']]
