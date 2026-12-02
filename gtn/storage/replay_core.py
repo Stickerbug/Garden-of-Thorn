@@ -860,11 +860,14 @@ def _decode_replay_blob(blob, max_compressed_bytes=None, max_decoded_bytes=None)
             if len(decoded) > decoded_limit:
                 raise ValueError('decoded_too_large')
             raw = decoded
+            del decoded
     except zlib.error:
         pass
     if max_decoded_bytes is not None and len(raw) > max(1, int(max_decoded_bytes)):
         raise ValueError('decoded_too_large')
-    return json.loads(raw.decode('utf-8'))
+    text = raw.decode('utf-8')
+    del raw
+    return json.loads(text)
 
 
 _CARD_PLAY_COUNTER_FIELDS = {
