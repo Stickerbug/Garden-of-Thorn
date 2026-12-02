@@ -4,6 +4,14 @@ from typing import Any, Dict, Iterable, Tuple
 
 
 SUPPORTED_LANGUAGES = ("zh", "en", "fr", "ja")
+_LOCALE_ALIASES = {
+    "zh_cn": "zh",
+    "zh_hans": "zh",
+    "en_us": "en",
+    "en_gb": "en",
+    "fr_fr": "fr",
+    "ja_jp": "ja",
+}
 LOCALIZED_RESOURCE_FIELDS = {
     "cards": ("name", "effect_text", "description", "trigger_effect_text", "response_title", "response_content"),
     "opening_events": ("name", "description", "desc"),
@@ -16,26 +24,20 @@ _PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}|\[\[(?:icon|card):[^\]
 
 def normalize_locale_code(value: Any) -> str:
     text = str(value or "").strip().lower().replace("-", "_")
-    aliases = {
-        "zh_cn": "zh",
-        "zh_hans": "zh",
-        "en_us": "en",
-        "en_gb": "en",
-        "fr_fr": "fr",
-        "ja_jp": "ja",
-    }
-    return aliases.get(text, text if text in SUPPORTED_LANGUAGES else "")
+    return _LOCALE_ALIASES.get(text, text if text in SUPPORTED_LANGUAGES else "")
 
 
-def normalize_locales(value: Any) -> Dict[str, dict]:
+def _locale_documents(value: Any) -> Iterable[Tuple[str, dict]]:
     if not isinstance(value, dict):
-        return {}
-    out: Dict[str, dict] = {}
+        return
     for raw_lang, document in value.items():
         lang = normalize_locale_code(raw_lang)
         if lang and isinstance(document, dict):
-            out[lang] = copy.deepcopy(document)
-    return out
+            yield lang, document
+
+
+def normalize_locales(value: Any) -> Dict[str, dict]:
+    return {lang: copy.deepcopy(document) for lang, document in _locale_documents(value)}
 
 
 def _resource_candidates(resource_id: str) -> Iterable[str]:
@@ -105,8 +107,16 @@ def apply_mod_locales(data: dict) -> dict:
     manifest = out.get("manifest") if isinstance(out.get("manifest"), dict) else {}
     default_language = normalize_locale_code(manifest.get("default_language")) or "zh"
     manifest["default_language"] = default_language
+    fallback_orders = {
+        lang: _fallback_language_order(lang, default_language) for lang in SUPPORTED_LANGUAGES
+    }
 
-    manifest_i18n = {}
+    def resolve_fallbacks(values: Dict[str, str]) -> Dict[str, str]:
+        return {
+            lang: next((values[code] for code in codes if values.get(code)), "")
+            for lang, codes in fallback_orders.items()
+        }
+
     for field in ("name", "description"):
         values = {}
         for lang in SUPPORTED_LANGUAGES:
@@ -119,11 +129,7 @@ def apply_mod_locales(data: dict) -> dict:
                 legacy = _legacy_field(manifest, field, lang)
                 if legacy:
                     values[lang] = legacy
-        manifest_i18n[field] = {
-            lang: next((values[c] for c in _fallback_language_order(lang, default_language) if values.get(c)), "")
-            for lang in SUPPORTED_LANGUAGES
-        }
-        manifest[f"{field}_i18n"] = manifest_i18n[field]
+        manifest[f"{field}_i18n"] = resolve_fallbacks(values)
     out["manifest"] = manifest
 
     registries = out.get("registries") if isinstance(out.get("registries"), dict) else {}
@@ -135,6 +141,10 @@ def apply_mod_locales(data: dict) -> dict:
             if not isinstance(resource, dict):
                 continue
             resource_id = str(resource.get("id") or "")
+            localized_entries = {
+                lang: _localized_resource_entry(document, registry, resource_id)
+                for lang, document in locales.items()
+            }
             for field in fields:
                 values = {}
                 existing = resource.get(f"{field}_i18n")
@@ -143,8 +153,7 @@ def apply_mod_locales(data: dict) -> dict:
                         lang = normalize_locale_code(raw_lang)
                         if lang and isinstance(value, str) and value:
                             values[lang] = value
-                for lang, document in locales.items():
-                    entry = _localized_resource_entry(document, registry, resource_id)
+                for lang, entry in localized_entries.items():
                     value = entry.get(field)
                     if value is None and field == "description":
                         value = entry.get("desc", entry.get("flavor"))
@@ -159,16 +168,13 @@ def apply_mod_locales(data: dict) -> dict:
                         legacy = _legacy_field(resource, field, lang)
                         if legacy:
                             values[lang] = legacy
-                resource[f"{field}_i18n"] = {
-                    lang: next((values[c] for c in _fallback_language_order(lang, default_language) if values.get(c)), "")
-                    for lang in SUPPORTED_LANGUAGES
-                }
+                resource[f"{field}_i18n"] = resolve_fallbacks(values)
     out["registries"] = registries
     return out
 
 
 def locale_validation_warnings(data: dict) -> list:
-    locales = normalize_locales((data or {}).get("locales"))
+    locales = dict(_locale_documents((data or {}).get("locales")))
     manifest = (data or {}).get("manifest") if isinstance((data or {}).get("manifest"), dict) else {}
     default_language = normalize_locale_code(manifest.get("default_language")) or "zh"
     warnings = []
@@ -191,19 +197,23 @@ def locale_validation_warnings(data: dict) -> list:
 
 
 def placeholder_mismatches(data: dict) -> list:
-    locales = normalize_locales((data or {}).get("locales"))
+    locales = dict(_locale_documents((data or {}).get("locales")))
     baseline = locales.get("zh") or locales.get("en") or {}
     issues = []
     for registry, fields in LOCALIZED_RESOURCE_FIELDS.items():
         base_section = baseline.get(registry) if isinstance(baseline.get(registry), dict) else {}
+        sections = {lang: document.get(registry) for lang, document in locales.items()}
         for resource_id, base_entry in base_section.items():
             if not isinstance(base_entry, dict):
                 continue
+            entries = {}
+            for lang, section in sections.items():
+                entry = section.get(resource_id) if isinstance(section, dict) else None
+                if isinstance(entry, dict):
+                    entries[lang] = entry
             for field in fields:
                 base_tokens = sorted(_PLACEHOLDER_RE.findall(str(base_entry.get(field) or "")))
-                for lang, document in locales.items():
-                    section = document.get(registry) if isinstance(document.get(registry), dict) else {}
-                    entry = section.get(resource_id) if isinstance(section.get(resource_id), dict) else {}
+                for lang, entry in entries.items():
                     value = entry.get(field)
                     if value is None:
                         continue

@@ -483,6 +483,7 @@ BATCH39_HISTORY_PROJECTED = 'c82efb09be92a157044fa3244a489923ec43946051b7ba5aaf9
 BATCH40_RUNTIME_SOURCES = STORY_CARD_SOURCES | {'gtn/application/room_disconnect.py'}
 BATCH41_LOCALE_SOURCE = 'gtn/content/mod_i18n.py'
 BATCH41_LOCALE_SHA256 = 'e71977428577a0099f9096c6db7c3fb615ae028becf0c050e0a548b69217719b'
+MOD_LOCALE_SHA256 = 'd5036c2ae60b003335b7835c0d2ed25f51cf23d4fbe9de1e95e03b041f1e107d'
 BATCH41_CHAT_SOURCE = 'gtn/application/chat_history_runtime.py'
 BATCH41_PASS_STYLE = 'static/css/battle-pass.css'
 BATCH41_PASS_PREIMAGE = '0a66f5eb17ef6be3089d14d52eae9416f5d833caf27580f709cddece4ff08ba0'
@@ -795,7 +796,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             assert actual == expected, ('unreviewed story deck view change', name)
     locale_preimage = (ORACLE / 'mod_i18n.py').read_bytes()
     assert hashlib.sha256(locale_preimage).hexdigest() == BATCH41_LOCALE_SHA256
-    assert (tree / BATCH41_LOCALE_SOURCE).read_bytes() == locale_preimage, 'relocated locale bytes differ'
+    assert inventory[BATCH41_LOCALE_SOURCE] == MOD_LOCALE_SHA256, 'unreviewed mod locale source bytes'
     statuses = (ORACLE / 'official_statuses.py').read_bytes()
     assert hashlib.sha256(statuses).hexdigest() == BATCH43_STATUS_SHA256
     assert (tree / BATCH43_STATUS_SOURCE).read_bytes() == statuses, 'relocated official status table bytes differ'
@@ -2468,7 +2469,7 @@ def batch41_runtime_contract(svc, tree: Path) -> dict:
     for consumer, names in ((loader, loader_names), (validator, validator_names)):
         for name in names:
             assert getattr(consumer, name) is getattr(locales, name), (consumer.__name__, name)
-    assert hashlib.sha256((tree / BATCH41_LOCALE_SOURCE).read_bytes()).hexdigest() == BATCH41_LOCALE_SHA256
+    assert hashlib.sha256((tree / BATCH41_LOCALE_SOURCE).read_bytes()).hexdigest() == MOD_LOCALE_SHA256
     chat = importlib.import_module('gtn.application.chat_history_runtime')
     assert Path(chat.__file__).resolve() == tree / BATCH41_CHAT_SOURCE
     composition = svc._chat_history

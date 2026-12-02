@@ -632,12 +632,6 @@ class V2Mod(Mod):
         return data
 
 
-def validate_mod(data: dict) -> List[str]:
-    if not isinstance(data, dict) or data.get('format_version') != 2:
-        return ['只接受 GTN Mod Spec v2（format_version 必须为 2）']
-    return validate_mod_v2(data).errors
-
-
 def _v2_event_steps(event_def: Any) -> List[dict]:
     if isinstance(event_def, dict):
         steps = event_def.get('steps', [])
