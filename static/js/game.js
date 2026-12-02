@@ -4769,6 +4769,7 @@ function colorizeCardText(value, options = {}) {
         .replace(/(?:魔法球|Mana\s*Orb)（萌芽、共生）|(?:魔法球|Mana\s*Orb)\(\s*萌芽\s*[+＋、,，]\s*共生\s*\)|\[(?:魔法球|Mana\s*Orb)\]\s*\[\s*萌芽\s*[+＋、,，]\s*共生\s*\]/gi, '[[card:ManaOrb|flag=sprout|flag=symbiosis]]')
         .replace(/(?:轻|Light)（萌芽、共生）|(?:轻|Light)\(\s*萌芽\s*[+＋、,，]\s*共生\s*\)|\[(?:轻|Light)\]\s*\[\s*萌芽\s*[+＋、,，]\s*共生\s*\]/gi, '[[card:Light|flag=sprout|flag=symbiosis]]');
     let localizedRules = null;
+    let statusDefs = null;
     let html = '';
     let i = 0;
     while (i < text.length) {
@@ -4815,10 +4816,10 @@ function colorizeCardText(value, options = {}) {
         const statusMarker = rest.match(/^\[\[status:([^\]\r\n]+)\]\]/i);
         if (statusMarker && statusMarker[1]) {
             const statusKey = statusMarker[1].trim();
-            const termLibrary = getTermIntroLibrary();
-            const statusDef = getAllStatusDefs().get(statusKey) || getAllStatusDefs().get(statusKey.replace(/^.*:/, ''));
+            if (!statusDefs) statusDefs = getAllStatusDefs();
+            const statusDef = statusDefs.get(statusKey) || statusDefs.get(statusKey.replace(/^.*:/, ''));
             const statusItem = statusKey === 'crit' || statusKey === 'equipment_armor'
-                ? termLibrary[statusKey]
+                ? getTermIntroLibrary()[statusKey]
                 : getStatusIntroItem({ ...(statusDef || {}), key: statusKey, customDef: statusDef && statusDef.customDef });
             const label = statusItem ? statusItem.label : (statusDef ? statusDef.label : statusKey);
             const color = statusItem ? statusItem.color : (statusDef ? statusDef.color : '');
@@ -15824,7 +15825,21 @@ function getCombatMeterTermLabel(key) {
     return (key === 'invincible' && UI.status_invincible) || lt(COMBAT_METER_TERM_LABELS[key]);
 }
 
+// Only built-in text is reused. Mod labels and descriptions read the live registry.
+let termIntroLanguage;
+let termIntroLibrary;
+let builtInFlagDescriptions;
+
 function getTermIntroLibrary() {
+    if (termIntroLanguage !== currentLang) {
+        termIntroLibrary = buildTermIntroLibrary();
+        termIntroLanguage = currentLang;
+        builtInFlagDescriptions = null;
+    }
+    return termIntroLibrary;
+}
+
+function buildTermIntroLibrary() {
     const magicDamageDesc = lt({
         zh: '不能被护甲、圆盘、邪眼等减少。注意，不是“消耗魔力造成的伤害”。',
         en: 'Cannot be reduced by armor, Disk, Nazar, or similar effects. It does not mean “damage paid with Magic”.',
@@ -15882,8 +15897,7 @@ function getTermIntroLibrary() {
 
 function addTermIntroItem(items, seen, key, override = null) {
     if (!key || seen.has(key)) return;
-    const library = getTermIntroLibrary();
-    const item = override || library[key];
+    const item = override || getTermIntroLibrary()[key];
     if (!item) return;
     seen.add(key);
     items.push({
@@ -15924,7 +15938,13 @@ function getIntroFlagDescription(flag, custom = null) {
     // 「不灭:威力 / 不灭:裂变」共用唯一的「不灭」词条
     if (normalized === 'unfading_power' || normalized === 'unfading_fission') normalized = 'unfading';
     if (custom) return getRegistryText(custom, 'description', '') || lt({ zh: '自定义标签。具体效果由对应模组或卡牌说明决定。', en: 'Custom tag. Its exact effect is defined by the mod or card text.', fr: 'Tag personnalisé. Son effet exact est défini par le mod ou le texte de la carte.', ja: 'カスタムタグです。具体効果はModまたはカード文で定義されます。' });
-    const desc = {
+    const terms = getTermIntroLibrary();
+    if (!builtInFlagDescriptions) builtInFlagDescriptions = buildIntroFlagDescriptions(terms);
+    return builtInFlagDescriptions[normalized] || UI.tag_desc_default || lt({ zh: '该标签的具体含义由对应卡牌或模组定义。', en: 'This tag’s exact meaning is defined by the card or mod.', fr: 'Le sens exact de ce tag est défini par la carte ou le mod.', ja: 'このタグの具体的な意味はカードまたはModで定義されます。' });
+}
+
+function buildIntroFlagDescriptions(terms) {
+    return {
         precision: lt({ zh: '攻击被闪避时不会完全失效，而是把实际伤害变为原来的一半，向上取整。', en: 'If dodged, the attack is not fully negated; actual damage becomes half, rounded up.', fr: 'Si l’attaque est esquivée, elle n’est pas annulée : les dégâts réels sont divisés par deux, arrondis au supérieur.', ja: '回避されても完全には無効化されず、実ダメージが半分（切り上げ）になります。' }),
         exile: lt({ zh: '结算后进入放逐区，而不是弃牌堆；不会再被抽到。', en: 'After resolving, goes to exile instead of discard and cannot be drawn again.', fr: 'Après résolution, va en exil au lieu de la défausse et ne peut plus être piochée.', ja: '解決後、弃牌堆ではなく放逐へ行き、再び引けません。' }),
         non_stackable: lt({ zh: '可以装备多张；全场同名装备中，只有最早装备的一张生效。其离场后，下一张开始生效。', en: 'Multiple copies may be equipped. Across the entire match, only the earliest equipped copy with the same name is active; the next copy activates when it leaves.', fr: 'Plusieurs exemplaires peuvent être équipés. Dans toute la partie, seul le premier équipement du même nom agit ; le suivant s’active lorsqu’il quitte le jeu.', ja: '複数装備できます。対戦全体で同名のうち最も早く装備された1枚だけが有効で、離れた後は次の1枚が有効になります。' }),
@@ -15944,21 +15964,20 @@ function getIntroFlagDescription(flag, custom = null) {
         heavy: lt({ zh: 'E花费增加X。', en: 'E cost is increased by X.', fr: 'Le coût E est augmenté de X.', ja: 'E コストをX増やします。' }),
         unfading: lt({ zh: '带「不灭:属性」的卡，对该属性暂时位的一切操作改为对留存位，获得的层数打出后保留。', en: 'A card with Unfading:Property applies all operations on that property’s temp slot to its retain slot; gained stacks survive being played.', fr: 'Une carte avec Indélébile:Propriété applique les opérations de l’emplacement temporaire à l’emplacement de rétention ; les charges gagnées survivent à l’utilisation.', ja: '「不滅:属性」を持つカードは一時枠への操作を保持枠に対して行い、獲得した層数は使用後も残ります。' }),
         magic_heavy: lt({ zh: 'M花费增加X。获得的层数写入暂时位（魔力沉重:0+N），打出后清除。', en: 'M cost is increased by X. Gained stacks are written to the temp slot (Magic Heavy:0+N) and clear after being played.', fr: 'Le coût M est augmenté de X. Les charges gagnées sont inscrites dans l’emplacement temporaire (Lourdeur magique:0+N) et disparaissent après utilisation.', ja: 'M コストをX増やします。獲得した層数は一時枠（魔力重化:0+N）に書き込まれ、使用後に消えます。' }),
-        floating: getTermIntroLibrary().floating.desc,
+        floating: terms.floating.desc,
         power: lt({ zh: '第一段伤害增加X。威力:N+M 中加号前为留存位（打出保留），加号后为暂时位（打出清除）。', en: 'The first hit deals X more. In Power:N+M, before the plus sign is the retain slot (kept after being played); after it is the temp slot (cleared after being played).', fr: 'Le premier coup inflige X de plus. Dans Puissance:N+M, avant le signe plus se trouve l’emplacement de rétention (conservé après utilisation) ; après lui, l’emplacement temporaire (effacé après utilisation).', ja: '第1段のダメージがX増えます。威力:N+M のプラス記号の前は保持枠（使用後も残り）、後は一時枠（使用後に消える）。' }),
         team_limited: lt({ zh: '只在一队至少2名玩家的模式出现；单人训练场可选，但没有实际意义。', en: 'Appears only in modes where a team has at least 2 players. In training it can appear but has no practical effect.', fr: 'N’apparaît que dans les modes où une équipe a au moins 2 joueurs. En entraînement, elle peut apparaître mais sans effet pratique.', ja: '1チーム2人以上のモードでのみ出ます。訓練場では出ても実質効果はありません。' }),
         team_unique: lt({ zh: '同一队伍中若多人选择此牌，随机保留一张，多余的会被放逐。', en: 'If multiple teammates choose it, one copy is kept at random and extras are exiled.', fr: 'Si plusieurs coéquipiers la choisissent, une copie est gardée au hasard et les autres sont exilées.', ja: '同じチームで複数人が選ぶと、ランダムに1枚だけ残り、余分は放逐されます。' }),
         stealth: lt({ zh: '不会触发对手的响应窗口。', en: 'Does not open the opponent’s response window.', fr: 'N’ouvre pas la fenêtre de réponse adverse.', ja: '相手の応答ウィンドウを開きません。' }),
         revealed: lt({ zh: '在手中时永久对对手展示。', en: 'While in hand, it is always shown to opponents.', fr: 'Tant qu’elle est en main, elle est toujours visible pour les adversaires.', ja: '手札にある間、相手に常に表示されます。' }),
         sublime: lt({ zh: '无法被除使用外的行为选中。', en: 'Cannot be selected by actions other than playing it.', fr: 'Ne peut pas être choisie par des actions autres que son utilisation.', ja: '使用以外の行動では選択できません。' }),
-        charge: getTermIntroLibrary().charge.desc,
-        ocean_blinded: getTermIntroLibrary().ocean_blinded.desc,
-        wide_strike: getTermIntroLibrary().wide_strike.desc,
-        self_target: getTermIntroLibrary().self_target.desc,
-        fusion_layer: getTermIntroLibrary().fusion_layer.desc,
-        fission_layer: getTermIntroLibrary().fission_layer.desc,
+        charge: terms.charge.desc,
+        ocean_blinded: terms.ocean_blinded.desc,
+        wide_strike: terms.wide_strike.desc,
+        self_target: terms.self_target.desc,
+        fusion_layer: terms.fusion_layer.desc,
+        fission_layer: terms.fission_layer.desc,
     };
-    return desc[normalized] || UI.tag_desc_default || lt({ zh: '该标签的具体含义由对应卡牌或模组定义。', en: 'This tag’s exact meaning is defined by the card or mod.', fr: 'Le sens exact de ce tag est défini par la carte ou le mod.', ja: 'このタグの具体的な意味はカードまたはModで定義されます。' });
 }
 
 function addFlagIntroItem(items, seen, flag) {
