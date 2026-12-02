@@ -159,6 +159,35 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         self.assertEqual(enemy['evil_eye'], 1)
         self.assertEqual(engine._card_damage_prediction(state, card, enemy), prediction)
 
+    def test_multi_target_predictions_share_only_the_attacker_calculation(self):
+        card = {
+            'instance_id': 'status-attack',
+            'def_id': 'titan:fixture',
+            'generated': {
+                'type': 'thorn', 'target': 'enemy', 'cost_e': 1,
+                'effects': ({'type': 'damage_per_status', 'amount': 6, 'base_hits': 1},),
+            },
+            'modifiers': {'damage_bonus': 4},
+        }
+        enemies = [
+            {'id': 'unmarked', 'def_id': 'soldier_ant', 'health': 60},
+            {'id': 'vulnerable', 'def_id': 'soldier_ant', 'health': 60, 'vulnerable': 1, 'shield': 2},
+            {'id': 'defended', 'def_id': 'soldier_ant', 'health': 60, 'evade': 1, 'evil_eye': 2},
+        ]
+        combat = {'turn': 'player', 'elixir': 3, 'power': 4, 'hand': [card], 'enemies': enemies}
+        state = {'player': {'relics': []}, 'combat': combat}
+        expected = {enemy['id']: engine._card_damage_prediction(state, card, enemy) for enemy in enemies}
+
+        with patch.object(engine, '_player_attack_hit_amount', wraps=engine._player_attack_hit_amount) as compute:
+            engine._refresh_combat_projections(state)
+
+        self.assertEqual(compute.call_count, 3)
+        self.assertEqual(combat['damage_predictions'][card['instance_id']]['by_target'], expected)
+        self.assertEqual(expected['unmarked']['hits'], [14])
+        self.assertEqual(expected['vulnerable']['hits'], [19, 15, 15])
+        self.assertEqual(expected['defended']['hits'], [0, 1, 1])
+        self.assertEqual(enemies[-1]['evil_eye'], 2)
+
     def test_projection_parses_each_hand_card_once(self):
         enemy_def_id = next(iter(engine.STORY_ENEMIES))
         state = {

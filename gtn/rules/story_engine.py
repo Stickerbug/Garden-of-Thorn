@@ -2601,13 +2601,12 @@ def _player_power_bonus(state, effect=None):
 
 def _player_attack_hit_amount(
     state,
-    enemy,
     base_amount,
     effect=None,
     attack_multiplier=1,
     power_bonus=0,
 ):
-    """Apply shared player-side and target-side modifiers to one physical hit."""
+    """Apply the attacking side's modifiers to one physical hit."""
     combat = state['combat']
     effect = effect or {}
     # 威力（力量）按 2026-10-13 设计加在每一段：调用方对全部段传入
@@ -2623,26 +2622,48 @@ def _player_attack_hit_amount(
         )
     if int(combat.get('weak') or 0) > 0:
         amount = math.floor(amount * 0.75)
-    if int(enemy.get('vulnerable') or 0) > 0:
-        amount = math.floor(amount * 1.5)
-    return max(0, amount)
+    return amount
 
 
-def _physical_hit_amounts(state, enemy, base_amount, effect, hit_count, attack_multiplier):
-    """Return first and subsequent hit damage before the target spends defenses."""
+def _physical_attacker_hit_amounts(state, base_amount, effect, multiple_hits, attack_multiplier):
     power_bonus = _player_power_bonus(state, effect)
     enchant_bonus = max(0, int(effect.get('enchantment_damage_bonus') or 0))
     first = _player_attack_hit_amount(
-        state, enemy, base_amount, effect,
+        state, base_amount, effect,
         attack_multiplier=attack_multiplier, power_bonus=power_bonus + enchant_bonus,
     )
     rest = first
-    if enchant_bonus and hit_count > 1:
+    if enchant_bonus and multiple_hits:
         rest = _player_attack_hit_amount(
-            state, enemy, base_amount, effect,
+            state, base_amount, effect,
             attack_multiplier=attack_multiplier, power_bonus=power_bonus,
         )
     return first, rest
+
+
+def _physical_hit_amounts(
+    state, enemy, base_amount, effect, hit_count, attack_multiplier, *, attacker_cache=None,
+):
+    """Return first and subsequent hit damage before the target spends defenses."""
+    multiple_hits = hit_count > 1
+    if attacker_cache is None:
+        first, rest = _physical_attacker_hit_amounts(
+            state, base_amount, effect, multiple_hits, attack_multiplier,
+        )
+    else:
+        # The cache belongs to one card preview and its fixed attacker state.
+        key = (id(effect), base_amount, multiple_hits)
+        amounts = attacker_cache.get(key)
+        if amounts is None:
+            amounts = _physical_attacker_hit_amounts(
+                state, base_amount, effect, multiple_hits, attack_multiplier,
+            )
+            attacker_cache[key] = amounts
+        first, rest = amounts
+    if int(enemy.get('vulnerable') or 0) > 0:
+        first = math.floor(first * 1.5)
+        rest = math.floor(rest * 1.5)
+    return max(0, first), max(0, rest)
 
 
 def _enemy_special_damage_amount(enemy, amount, consume=False):
@@ -6425,7 +6446,9 @@ def _card_preview_context(combat, values):
     }
 
 
-def _card_damage_prediction(state, card, enemy, values=None, *, context=None, precise=None):
+def _card_damage_prediction(
+    state, card, enemy, values=None, *, context=None, precise=None, attacker_cache=None,
+):
     if not enemy:
         return None
     values = values or _card_values(card)
@@ -6453,6 +6476,7 @@ def _card_damage_prediction(state, card, enemy, values=None, *, context=None, pr
             continue
         first_value, raw_value = _physical_hit_amounts(
             state, simulated_enemy, base_amount, effect, hits, context['attack_multiplier'],
+            attacker_cache=attacker_cache,
         )
         for hit_index in range(hits):
             hit_value = first_value if hit_index == 0 else raw_value
@@ -6538,9 +6562,11 @@ def _refresh_combat_projections(state):
                 continue
             context = _card_preview_context(combat, values)
             precise = _has_card_value_tag(values, 'precise')
+            attacker_cache = {} if len(targets) > 1 else None
             for enemy in targets:
                 prediction = _card_damage_prediction(
                     state, card, enemy, values=values, context=context, precise=precise,
+                    attacker_cache=attacker_cache,
                 )
                 if prediction:
                     by_target[enemy['id']] = prediction
