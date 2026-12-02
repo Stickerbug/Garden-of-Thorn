@@ -93,6 +93,42 @@ class CardDraftModeFilterTests(unittest.TestCase):
             result = db.list_card_draft_stats(**filters, winner_only=winner_only, offset=1)
             self.assertEqual((result['total'], result['items']), (1, []))
 
+    def test_unmerged_stats_include_each_mode_once_across_rank_tiers(self):
+        mode, other_mode = '1v1:reality', '1v1:reality+fancy'
+        card_id, winner_only_id = 'rank-card', 'rank-winner-only'
+        for recorded_mode, rank, shown, picked in (
+            (mode, 1, 40, 10), (mode, 2, 60, 20), (mode, 5, 300, 90),
+            (other_mode, 1, 9, 3),
+        ):
+            self.assertTrue(db.record_card_draft_counts(recorded_mode, {card_id: (shown, picked)}, rank_tier=rank))
+        for recorded_mode, rank, card, copies in (
+            (mode, 1, card_id, 2), (mode, 3, card_id, 1), (mode, 5, card_id, 4),
+            (other_mode, 1, card_id, 1), (mode, 4, winner_only_id, 2),
+        ):
+            self.assertTrue(db.record_card_draft_win_result(
+                recorded_mode, [[card] * copies], [0], player_rank_tiers=[rank],
+            ))
+
+        filters = dict(mode='reality', card_ids=[card_id, winner_only_id])
+        for scope in ('total', 'week'):
+            with self.subTest(scope=scope):
+                draft = db.list_card_draft_stats(**filters, scope=scope, rank_min=1, rank_max=4)
+                self.assertEqual(draft['total'], 2)
+                by_mode = {row['mode']: row for row in draft['items']}
+                self.assertEqual(set(by_mode), {mode, other_mode})
+                row = by_mode[mode]
+                self.assertEqual((row['shown_count'], row['picked_count'], row['win_games']), (100, 30, 3))
+                self.assertEqual((row['picked_games'], row['card_win_rate'], row['winner_pick_rate']), (2, 10.0, 25.0))
+                winners = db.list_card_draft_stats(**filters, scope=scope, rank_min=1, rank_max=4, winner_only=True)
+                self.assertEqual(winners['total'], 3)
+                win_only = next(row for row in winners['items'] if row['card_id'] == winner_only_id)
+                self.assertEqual((win_only['shown_count'], win_only['win_games']), (0, 2))
+
+        all_ranks = db.list_card_draft_stats(**filters)
+        self.assertEqual(all_ranks['total'], 2)
+        row = next(row for row in all_ranks['items'] if row['mode'] == mode)
+        self.assertEqual((row['shown_count'], row['picked_count'], row['win_games']), (400, 120, 7))
+
     def test_week_and_opening_event_filters_follow_same_rules(self):
         weekly = db.list_card_draft_stats(mode='reality', scope='week')
         self.assertEqual(self.modes(weekly), {'1v1:reality', '1v1:reality+fancy'})

@@ -724,7 +724,6 @@ def list_card_draft_stats(mode='', sort='pick_rate', order='desc', limit=300, of
         else:
             mode_where = f'WHERE {card_clause}'
             mode_params = list(card_id_filter)
-    rank_bounds = None
     if rank_min is not None or rank_max is not None:
         try:
             lo = max(0, int(rank_min if rank_min is not None else rank_max))
@@ -736,8 +735,7 @@ def list_card_draft_stats(mode='', sort='pick_rate', order='desc', limit=300, of
             hi = 0
         if hi < lo:
             lo, hi = hi, lo
-        rank_bounds = (lo, hi)
-        rank_clause = f'rank_tier BETWEEN ? AND ?'
+        rank_clause = 'rank_tier BETWEEN ? AND ?'
         if mode_where:
             mode_where = f'{mode_where} AND {rank_clause}'
             mode_params = mode_params + [lo, hi]
@@ -769,121 +767,74 @@ def list_card_draft_stats(mode='', sort='pick_rate', order='desc', limit=300, of
             ).fetchone()[0] or 0)
         except Exception:
             total_winner_picks = 0
-        if merge:
-            base_query = f'''
-                WITH draft AS (
-                    SELECT
-                        'merged' AS mode,
-                        card_id,
-                        SUM(shown_count) AS shown_count,
-                        SUM(picked_count) AS picked_count,
-                        MAX(updated_at) AS updated_at
-                    FROM {draft_table}
-                    {mode_where}
-                    GROUP BY card_id
-                ),
-                wins AS (
-                    SELECT
-                        'merged' AS mode,
-                        card_id,
-                        SUM(picked_games) AS picked_games,
-                        SUM(win_games) AS win_games,
-                        SUM(draw_games) AS draw_games,
-                        MAX(updated_at) AS win_updated_at
-                    FROM {win_table}
-                    {mode_where}
-                    GROUP BY card_id
-                )
+        # Aggregate each source before joining so different rank tiers do not multiply rows.
+        selected_mode = "'merged' AS mode" if merge else 'mode'
+        group_columns = 'card_id' if merge else 'mode, card_id'
+        mode_join = '' if merge else 'AND draft.mode = wins.mode'
+        driver, joined = ('wins', 'draft') if winner_filter else ('draft', 'wins')
+        winner_where = 'WHERE wins.win_games > 0' if winner_filter else ''
+        base_query = f'''
+            WITH draft AS (
                 SELECT
-                    {'wins.mode' if winner_filter else 'draft.mode'} AS mode,
-                    {'wins.card_id' if winner_filter else 'draft.card_id'} AS card_id,
-                    COALESCE(draft.shown_count, 0) AS shown_count,
-                    COALESCE(draft.picked_count, 0) AS picked_count,
-                    COALESCE(draft.updated_at, '') AS updated_at,
-                    COALESCE(wins.picked_games, 0) AS picked_games,
-                    COALESCE(wins.win_games, 0) AS win_games,
-                    COALESCE(wins.draw_games, 0) AS draw_games,
-                    COALESCE(wins.win_updated_at, '') AS win_updated_at,
-                    CASE WHEN COALESCE(draft.shown_count, 0) > 0 THEN CAST(COALESCE(draft.picked_count, 0) AS REAL) / draft.shown_count * 100 ELSE 0 END AS pick_rate,
-                    CASE WHEN COALESCE(draft.picked_count, 0) > 0 THEN CAST(wins.win_games AS REAL) / draft.picked_count * 100 ELSE 0 END AS card_win_rate,
-                    CASE WHEN COALESCE(wins.win_games, 0) > 0 AND {total_winner_picks} > 0 THEN CAST(wins.win_games AS REAL) / {total_winner_picks} * 100 ELSE 0 END AS winner_pick_rate
-                FROM {'wins LEFT JOIN draft ON draft.card_id = wins.card_id WHERE wins.win_games > 0' if winner_filter else 'draft LEFT JOIN wins ON wins.card_id = draft.card_id'}
-            '''
-            if winner_filter:
-                count_query = f'''
-                    SELECT COUNT(*) FROM (
-                        SELECT card_id FROM {win_table}
-                        {mode_where}
-                        GROUP BY card_id
-                        HAVING SUM(win_games) > 0
-                    )
-                '''
-            else:
-                count_query = f'SELECT COUNT(DISTINCT card_id) FROM {draft_table} {mode_where}'
-            total = conn.execute(count_query, mode_params).fetchone()[0]
-            rows = conn.execute(
-                f'''
-                SELECT * FROM ({base_query})
-                ORDER BY {order_clause}
-                LIMIT ? OFFSET ?
-                ''',
-                mode_params + mode_params + [safe_limit, safe_offset],
-            ).fetchall()
+                    {selected_mode},
+                    card_id,
+                    SUM(shown_count) AS shown_count,
+                    SUM(picked_count) AS picked_count,
+                    MAX(updated_at) AS updated_at
+                FROM {draft_table}
+                {mode_where}
+                GROUP BY {group_columns}
+            ), wins AS (
+                SELECT
+                    {selected_mode},
+                    card_id,
+                    SUM(picked_games) AS picked_games,
+                    SUM(win_games) AS win_games,
+                    SUM(draw_games) AS draw_games,
+                    MAX(updated_at) AS win_updated_at
+                FROM {win_table}
+                {mode_where}
+                GROUP BY {group_columns}
+            )
+            SELECT
+                {driver}.mode AS mode,
+                {driver}.card_id AS card_id,
+                COALESCE(draft.shown_count, 0) AS shown_count,
+                COALESCE(draft.picked_count, 0) AS picked_count,
+                COALESCE(draft.updated_at, '') AS updated_at,
+                COALESCE(wins.picked_games, 0) AS picked_games,
+                COALESCE(wins.win_games, 0) AS win_games,
+                COALESCE(wins.draw_games, 0) AS draw_games,
+                COALESCE(wins.win_updated_at, '') AS win_updated_at,
+                CASE WHEN COALESCE(draft.shown_count, 0) > 0 THEN CAST(COALESCE(draft.picked_count, 0) AS REAL) / draft.shown_count * 100 ELSE 0 END AS pick_rate,
+                CASE WHEN COALESCE(draft.picked_count, 0) > 0 THEN CAST(wins.win_games AS REAL) / draft.picked_count * 100 ELSE 0 END AS card_win_rate,
+                CASE WHEN COALESCE(wins.win_games, 0) > 0 AND {total_winner_picks} > 0 THEN CAST(wins.win_games AS REAL) / {total_winner_picks} * 100 ELSE 0 END AS winner_pick_rate
+            FROM {driver} LEFT JOIN {joined}
+                ON draft.card_id = wins.card_id {mode_join}
+            {winner_where}
+        '''
+        if merge and not winner_filter:
+            count_query = f'SELECT COUNT(DISTINCT card_id) FROM {draft_table} {mode_where}'
         else:
-            draft_mode_where = mode_where.replace('week_start', 'draft.week_start').replace('mode', 'draft.mode').replace('card_id', 'draft.card_id')
-            if winner_filter:
-                wins_mode_where = mode_where.replace('week_start', 'wins.week_start').replace('mode', 'wins.mode').replace('card_id', 'wins.card_id')
-                winner_where = f'{wins_mode_where} AND wins.win_games > 0' if wins_mode_where else 'WHERE wins.win_games > 0'
-                base_query = f'''
-                    SELECT
-                        wins.mode,
-                        wins.card_id,
-                        COALESCE(draft.shown_count, 0) AS shown_count,
-                        COALESCE(draft.picked_count, 0) AS picked_count,
-                        COALESCE(draft.updated_at, '') AS updated_at,
-                        COALESCE(wins.picked_games, 0) AS picked_games,
-                        COALESCE(wins.win_games, 0) AS win_games,
-                        COALESCE(wins.draw_games, 0) AS draw_games,
-                        COALESCE(wins.updated_at, '') AS win_updated_at,
-                        CASE WHEN COALESCE(draft.shown_count, 0) > 0 THEN CAST(COALESCE(draft.picked_count, 0) AS REAL) / draft.shown_count * 100 ELSE 0 END AS pick_rate,
-                        CASE WHEN COALESCE(draft.picked_count, 0) > 0 THEN CAST(wins.win_games AS REAL) / draft.picked_count * 100 ELSE 0 END AS card_win_rate,
-                        CASE WHEN COALESCE(wins.win_games, 0) > 0 AND {total_winner_picks} > 0 THEN CAST(wins.win_games AS REAL) / {total_winner_picks} * 100 ELSE 0 END AS winner_pick_rate
-                    FROM {win_table} AS wins
-                    LEFT JOIN {draft_table} AS draft
-                        ON draft.mode = wins.mode AND draft.card_id = wins.card_id
-                        {'AND draft.week_start = wins.week_start' if scope_key == 'week' else ''}
-                    {winner_where}
-                '''
-            else:
-                base_query = f'''
-                    SELECT
-                        draft.mode,
-                        draft.card_id,
-                        draft.shown_count,
-                        draft.picked_count,
-                        draft.updated_at,
-                        COALESCE(wins.picked_games, 0) AS picked_games,
-                        COALESCE(wins.win_games, 0) AS win_games,
-                        COALESCE(wins.draw_games, 0) AS draw_games,
-                        COALESCE(wins.updated_at, '') AS win_updated_at,
-                        CASE WHEN draft.shown_count > 0 THEN CAST(draft.picked_count AS REAL) / draft.shown_count * 100 ELSE 0 END AS pick_rate,
-                        CASE WHEN COALESCE(draft.picked_count, 0) > 0 THEN CAST(wins.win_games AS REAL) / draft.picked_count * 100 ELSE 0 END AS card_win_rate,
-                        CASE WHEN COALESCE(wins.win_games, 0) > 0 AND {total_winner_picks} > 0 THEN CAST(wins.win_games AS REAL) / {total_winner_picks} * 100 ELSE 0 END AS winner_pick_rate
-                    FROM {draft_table} AS draft
-                    LEFT JOIN {win_table} AS wins
-                        ON wins.mode = draft.mode AND wins.card_id = draft.card_id
-                        {'AND wins.week_start = draft.week_start' if scope_key == 'week' else ''}
-                    {draft_mode_where}
-                '''
-            total = conn.execute(f'SELECT COUNT(*) FROM ({base_query})', mode_params).fetchone()[0]
-            rows = conn.execute(
-                f'''
-                SELECT * FROM ({base_query})
-                ORDER BY {order_clause}
-                LIMIT ? OFFSET ?
-                ''',
-                mode_params + [safe_limit, safe_offset],
-            ).fetchall()
+            count_table = win_table if winner_filter else draft_table
+            having = 'HAVING SUM(win_games) > 0' if winner_filter else ''
+            count_query = f'''
+                SELECT COUNT(*) FROM (
+                    SELECT {group_columns} FROM {count_table}
+                    {mode_where}
+                    GROUP BY {group_columns}
+                    {having}
+                )
+            '''
+        total = conn.execute(count_query, mode_params).fetchone()[0]
+        rows = conn.execute(
+            f'''
+            SELECT * FROM ({base_query})
+            ORDER BY {order_clause}
+            LIMIT ? OFFSET ?
+            ''',
+            mode_params + mode_params + [safe_limit, safe_offset],
+        ).fetchall()
     return {
         'items': [
             {
