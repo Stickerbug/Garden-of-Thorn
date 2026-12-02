@@ -1072,10 +1072,22 @@ def list_average_round_stats(scope='total', mode='', recent_days=7, *, get_db_co
         cutoff_text = cutoff.strftime('%Y-%m-%dT%H:%M:%SZ')
         mode_where += ' AND ended_at >= ?'
         params.append(cutoff_text)
+    # Project the event array before transferring rows to Python. Keep the
+    # original document for duplicate keys and nonstandard encodings so the
+    # Python decoder still decides which value applies to those old records.
     sql = (
         """
-        SELECT mode, rounds, summary_json
-        FROM matches
+        SELECT rounds,
+               CASE WHEN typeof(summary_json) <> 'text' OR NOT json_valid(summary_json)
+                    THEN summary_json
+                    ELSE (
+                        SELECT CASE WHEN COUNT(*) > 1 THEN m.summary_json
+                                    WHEN MAX(entry.type) = 'array' THEN MAX(entry.value) END
+                        FROM json_each(m.summary_json) AS entry
+                        WHERE entry.key = 'opening_event_ids_by_player'
+                    )
+               END AS event_payload
+        FROM matches m
         WHERE json_extract(summary_json, '$.valid_for_stats') = 1
           AND rounds > 0
           AND ended_at IS NOT NULL
@@ -1093,10 +1105,13 @@ def list_average_round_stats(scope='total', mode='', recent_days=7, *, get_db_co
             if rounds <= 0:
                 continue
             try:
-                summary = _safe_json_loads(row['summary_json'], {})
+                event_payload = _safe_json_loads(row['event_payload'], {})
             except Exception:
-                summary = {}
-            event_ids = summary.get('opening_event_ids_by_player')
+                event_payload = {}
+            event_ids = (
+                event_payload.get('opening_event_ids_by_player')
+                if isinstance(event_payload, dict) else event_payload
+            )
             if not isinstance(event_ids, (list, tuple)):
                 continue
             for raw_event_id in event_ids:

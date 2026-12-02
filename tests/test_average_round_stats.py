@@ -57,3 +57,27 @@ def test_average_round_stats_total_and_recent_split(tmp_path, monkeypatch):
     old_only = db.list_average_round_stats(scope='recent', recent_days=1)
     assert old_only['total']['observations'] == 2
     assert old_only['total']['rounds_sum'] == 20
+
+
+def test_average_round_stats_preserves_legacy_event_values(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB_PATH', str(tmp_path / 'legacy-events.sqlite3'))
+    db.init_db()
+    with db.get_db_connection() as conn:
+        conn.executemany(
+            '''INSERT INTO matches (rounds, ended_at, summary_json)
+               VALUES (?, '2026-09-06T10:00:00Z', ?)''',
+            [
+                (6, r'{"valid_for_stats":true,"opening_event_ids_by_pl\u0061yer":["7",7," None ",0,null]}'),
+                (8, '{"valid_for_stats":true,"opening_event_ids_by_player":["old"],'
+                    '"opening_event_ids_by_player":["8"]}'),
+                (9, '{"valid_for_stats":true,"opening_event_ids_by_player":{"event":"ignored"}}'),
+            ],
+        )
+        conn.commit()
+
+    result = db.list_average_round_stats()
+    assert [(item['event_id'], item['observations'], item['rounds_sum']) for item in result['items']] == [
+        ('7', 2, 12), ('8', 1, 8),
+    ]
+    assert result['total']['observations'] == 3
+    assert result['total']['rounds_sum'] == 20
