@@ -22250,9 +22250,8 @@ function getReplayPerspectives(snapshot) {
     return Array.isArray(snapshot && snapshot.perspectives) ? snapshot.perspectives.filter(p => p && typeof p === 'object') : [];
 }
 
-function collectReplayPlayers(snapshot, includeState = true) {
+function collectReplayPlayers(snapshot, includeState = true, perspectives = getReplayPerspectives(snapshot)) {
     const copyState = player => includeState ? cloneReplayJson(player) : null;
-    const perspectives = getReplayPerspectives(snapshot);
     const firstSpectate = perspectives.find(p => Array.isArray(p.spectate_players) && p.spectate_players.length);
     if (firstSpectate) {
         return firstSpectate.spectate_players.map((p, i) => ({
@@ -22278,12 +22277,7 @@ function collectReplayPlayers(snapshot, includeState = true) {
         if (snapshot.teammate) players[1] = { ...(copyState(snapshot.teammate) || {}), player_id: 1, name: snapshot.teammate_name || snapshot.teammate.name || 'P2' };
         if (snapshot.opponent2) players[3] = { ...(copyState(snapshot.opponent2) || {}), player_id: 3, name: (snapshot.opponent_names || [])[1] || snapshot.opponent2.name || 'P4' };
     }
-    const names = Array.isArray(snapshot.player_names) ? snapshot.player_names : [];
-    return players.filter(Boolean).map((p, i) => ({
-        ...p,
-        player_id: normalizePlayerId(p.player_id) ?? i,
-        name: p.name || names[i] || `P${i + 1}`,
-    }));
+    return players.filter(Boolean);
 }
 
 function replayCardInstanceKey(card) {
@@ -22320,7 +22314,13 @@ function normalizeReplayPlayerZones(player) {
         if (keepUnique(card)) normalized.exile.push(card);
         return false;
     });
-    normalized.discard = discard.filter(keepUnique);
+    // Exile gets priority over a matching discard before this compaction.
+    let kept = 0;
+    for (const card of discard) {
+        if (keepUnique(card)) discard[kept++] = card;
+    }
+    discard.length = kept;
+    normalized.discard = discard;
     normalized.deck = cardsIn('deck').filter(keepUnique);
     delete normalized.deck_ordered;
     delete normalized.discard_ordered;
@@ -22340,18 +22340,32 @@ function getReplayTeamLayout(perspective, count) {
     return { teammate: null, enemies: [perspective === 0 ? 1 : 0] };
 }
 
+function cloneReplayViewBase(source, playerCount, mode) {
+    let data = Array.isArray(source.spectate_players) ? { ...source, spectate_players: null } : source;
+    if (playerCount >= 2 && Object.getPrototypeOf(source) === Object.prototype && typeof source.toJSON !== 'function') {
+        const seats = ['you', 'opponent'];
+        if (playerCount >= 4 && (!mode || mode === '2v2')) seats.push('teammate', 'opponent2');
+        for (const key of seats) {
+            if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+            const player = source[key];
+            if (!player || typeof player !== 'object' || typeof player.toJSON === 'function') continue;
+            // Preserve the key position for the rebuilt view without copying its original tree.
+            if (data === source) data = { ...source };
+            data[key] = null;
+        }
+    }
+    return cloneReplayJson(data) || {};
+}
+
 function buildReplaySpectateState(frame, perspective = accountReplayPerspective) {
     const snapshot = getReplaySnapshot(frame);
     const perspectives = getReplayPerspectives(snapshot);
-    const players = collectReplayPlayers(snapshot).map(normalizeReplayPlayerZones);
+    const players = collectReplayPlayers(snapshot, true, perspectives).map(normalizeReplayPlayerZones);
     const count = players.length || perspectives.length || 2;
     let safePerspective = Number.isFinite(Number(perspective)) ? Number(perspective) : 0;
     safePerspective = Math.max(0, Math.min(Math.max(0, count - 1), safePerspective));
     const source = perspectives[safePerspective] || perspectives[0] || snapshot;
-    // Keep the key order while skipping the player snapshots replaced below.
-    const base = cloneReplayJson(
-        Array.isArray(source.spectate_players) ? { ...source, spectate_players: null } : source,
-    ) || {};
+    const base = cloneReplayViewBase(source, players.length, snapshot.mode || source.mode);
     const mode = snapshot.mode || base.mode || (players.length >= 4 ? '2v2' : '1v1');
     const playerNames = players.map((p, i) => p.name || (snapshot.player_names || [])[i] || `P${i + 1}`);
     base.mode = mode;
