@@ -36,6 +36,7 @@ from gtn.rules.story_cards import (
     _card_has_tag,
     _card_is_upgradable,
     _card_tags,
+    _card_upgrade_level,
     _card_values,
     _copy_card_instance,
     _enchantment_damage_effect as _enchantment_damage_effect,
@@ -10613,10 +10614,7 @@ def _upgrade_card(card, instance_id, events, source, *, from_fast_learning=False
     upgrade = STORY_CARDS[card['def_id']].get('upgrade') or {}
     infinite = bool(upgrade.get('infinite') or upgrade.get('infinite_formula'))
     if infinite:
-        card['upgrade_level'] = max(
-            int(card.get('upgrade_level') or 0),
-            1 if card.get('upgraded') else 0,
-        ) + 1
+        card['upgrade_level'] = _card_upgrade_level(card) + 1
     card['upgraded'] = True
     event = {
         'type': 'card_upgraded',

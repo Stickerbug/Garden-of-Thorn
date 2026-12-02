@@ -479,6 +479,16 @@ def _story_event_presentation(event, event_type):
     return result
 
 
+_DECK_LOG_ACTIONS = {
+    'card_gained': 'gain',
+    'card_created': 'create',
+    'card_removed': 'remove',
+    'card_upgraded': 'upgrade',
+    'card_modified': 'modify',
+    'card_exiled': 'exile',
+}
+
+
 def _extract_deck_log(state, events, combat_scoped=False):
     """建议 #332：从事件流提取卡组变更日志（最近20条）。
 
@@ -499,35 +509,23 @@ def _extract_deck_log(state, events, combat_scoped=False):
     for ev in events:
         if not isinstance(ev, dict):
             continue
-        et = str(ev.get('type') or '')
-        if et == 'card_gained':
-            card_id = str(ev.get('card_id') or '')
-            name = STORY_CARDS.get(card_id, {}).get('name', {}).get('zh', card_id)
-            if ev.get('upgraded'):
-                name += '+'
-            log.append({'action': 'gain', 'card': name, 'source': str(ev.get('source') or '')})
-        elif et == 'card_created':
-            card_id = str(ev.get('def_id') or '')
-            name = STORY_CARDS.get(card_id, {}).get('name', {}).get('zh', card_id)
-            log.append({'action': 'create', 'card': name, 'source': str(ev.get('source') or '')})
-        elif et == 'card_removed':
-            card_id = str(ev.get('def_id') or '')
-            name = STORY_CARDS.get(card_id, {}).get('name', {}).get('zh', card_id)
-            log.append({'action': 'remove', 'card': name, 'source': str(ev.get('source') or '')})
-        elif et == 'card_upgraded':
+        action = _DECK_LOG_ACTIONS.get(str(ev.get('type') or ''))
+        if action is None:
+            continue
+        if action == 'upgrade':
             inst_id = ev.get('card_instance_id')
             card = next((c for c in player.get('deck', []) if c.get('instance_id') == inst_id), None)
-            if card:
-                name = STORY_CARDS.get(card.get('def_id', ''), {}).get('name', {}).get('zh', card.get('def_id', '?'))
-                log.append({'action': 'upgrade', 'card': name, 'source': str(ev.get('source') or '')})
-        elif et == 'card_modified':
-            card_id = str(ev.get('def_id') or '')
-            name = STORY_CARDS.get(card_id, {}).get('name', {}).get('zh', card_id)
-            log.append({'action': 'modify', 'card': name, 'source': str(ev.get('source') or '')})
-        elif et == 'card_exiled':
-            card_id = str(ev.get('def_id') or '')
-            name = STORY_CARDS.get(card_id, {}).get('name', {}).get('zh', card_id)
-            log.append({'action': 'exile', 'card': name, 'source': str(ev.get('source') or '')})
+            if not card:
+                continue
+            card_id = card.get('def_id', '')
+            fallback_name = card.get('def_id', '?')
+        else:
+            card_id = str(ev.get('card_id' if action == 'gain' else 'def_id') or '')
+            fallback_name = card_id
+        name = STORY_CARDS.get(card_id, {}).get('name', {}).get('zh', fallback_name)
+        if action == 'gain' and ev.get('upgraded'):
+            name += '+'
+        log.append({'action': action, 'card': name, 'source': str(ev.get('source') or '')})
     if log:
         player['deck_log'] = log[-20:]
     elif 'deck_log' not in player:

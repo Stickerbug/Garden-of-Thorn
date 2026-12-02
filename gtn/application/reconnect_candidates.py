@@ -110,24 +110,17 @@ class ReconnectCandidates:
             if desired_match_key and desired_match_key not in valid_match_keys:
                 continue
             room_ts = self._ports.room_sort_ts(room)
-            for dc_sid, dc_info in list(getattr(room, 'disconnected_players', {}).items()):
-                if not _matches_identity(dc_info, user_id, account_player_id, name_key, self._ports.normalize_username_key):
-                    continue
-                try:
-                    disconnect_ts = float(dc_info.get('disconnect_time') or 0)
-                except Exception:
-                    disconnect_ts = 0.0
-                candidates.append((2, disconnect_ts, room_ts, getattr(room, 'room_id', 0), room, dc_sid))
-            for profile_sid, profile in list(getattr(room, 'player_profiles', {}).items()):
-                if not self._ports.profile_slot_is_reconnectable(room, profile_sid, profile):
-                    continue
-                if not _matches_identity(profile, user_id, account_player_id, name_key, self._ports.normalize_username_key):
-                    continue
-                try:
-                    disconnect_ts = float(profile.get('disconnect_time') or 0)
-                except Exception:
-                    disconnect_ts = 0.0
-                candidates.append((1, disconnect_ts, room_ts, getattr(room, 'room_id', 0), room, profile_sid))
+            for priority, source in ((2, 'disconnected_players'), (1, 'player_profiles')):
+                for sid, record in list(getattr(room, source, {}).items()):
+                    if priority == 1 and not self._ports.profile_slot_is_reconnectable(room, sid, record):
+                        continue
+                    if not _matches_identity(record, user_id, account_player_id, name_key, self._ports.normalize_username_key):
+                        continue
+                    try:
+                        disconnect_ts = float(record.get('disconnect_time') or 0)
+                    except Exception:
+                        disconnect_ts = 0.0
+                    candidates.append((priority, disconnect_ts, room_ts, getattr(room, 'room_id', 0), room, sid))
         if not candidates:
             return None, None
         candidates.sort(key=lambda item: (item[0], item[1], item[2], item[3]), reverse=True)

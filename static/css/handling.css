@@ -59,7 +59,7 @@ html, body {
 
 .hidden { display: none !important; }
 .hd-muted, .muted { color: var(--hd-muted); }
-.mono, .hd-mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace; }
+.mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace; }
 .hd-grow { flex: 1 1 auto; min-width: 120px; }
 .hd-num { width: 74px; }
 
@@ -131,8 +131,6 @@ html, body {
 .hd-button-primary:hover { background: var(--hd-accent-hover); border-color: var(--hd-accent-hover); }
 .hd-button-danger { border-color: var(--hd-danger); background: var(--hd-danger); color: #fff; }
 .hd-button-danger:hover { background: #b31d27; }
-.hd-button-ghost { border-color: transparent; background: transparent; color: var(--hd-text-soft); }
-.hd-button-ghost:hover { background: var(--hd-gray-100); }
 .hd-button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 input[type="text"], input:not([type]), input[type="number"], select, textarea {
@@ -328,8 +326,7 @@ textarea { resize: vertical; }
 .hd-badge-pending { background: var(--hd-warn-soft); color: var(--hd-warn); border-color: rgba(182, 88, 0, 0.25); }
 .hd-badge-accepted { background: var(--hd-ok-soft); color: var(--hd-ok); border-color: rgba(31, 122, 61, 0.25); }
 .hd-badge-rejected { background: var(--hd-gray-100); color: var(--hd-muted); border-color: var(--hd-line-strong); }
-.hd-badge-abusive { background: var(--hd-danger-soft); color: var(--hd-danger); border-color: rgba(209, 36, 47, 0.25); }
-.hd-badge-danger { background: var(--hd-danger-soft); color: var(--hd-danger); border-color: rgba(209, 36, 47, 0.25); }
+.hd-badge-abusive, .hd-badge-danger { background: var(--hd-danger-soft); color: var(--hd-danger); border-color: rgba(209, 36, 47, 0.25); }
 .hd-badge-risk { background: var(--hd-gray-100); color: var(--hd-text-soft); border-color: var(--hd-line-strong); }
 .hd-badge-risk.risk-2 { background: var(--hd-warn-soft); color: var(--hd-warn); border-color: rgba(182, 88, 0, 0.25); }
 .hd-badge-risk.risk-3 { background: var(--hd-danger-soft); color: var(--hd-danger); border-color: rgba(209, 36, 47, 0.25); }
@@ -474,7 +471,6 @@ details.hd-json pre {
   border-radius: 4px;
 }
 .hd-dialog-close:hover { background: var(--hd-gray-100); color: var(--hd-text); }
-.hd-dialog > form, .hd-dialog > .hd-dialog-body { padding: 4px 18px 16px; display: flex; flex-direction: column; gap: 12px; }
 .hd-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .hd-custom-duration { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hd-custom-duration input { width: 76px; min-height: 30px; }
