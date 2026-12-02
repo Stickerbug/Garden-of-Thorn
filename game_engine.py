@@ -4275,72 +4275,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             for key in ('filter', 'pick', 'as', 'save_as', 'pick_by', 'pick_mode', 'pick_tie')
         )
 
-    @classmethod
-    def _zone_card_filter_spec(cls, selector: dict) -> dict:
-        """Fold a ``zone_card`` selector into the shared picker spec table."""
-        spec: dict = {}
-        raw_filter = selector.get('filter')
-        if isinstance(raw_filter, dict):
-            spec.update({key: value for key, value in raw_filter.items() if value is not None})
-        for key in cls.ZONE_CARD_FILTER_KEYS:
-            if key in selector and key not in spec and selector.get(key) is not None:
-                spec[key] = selector[key]
-        # The short spellings the selector documents map onto the long names the
-        # shared table already reads.
-        if 'selectable' in spec and 'require_selectable' not in spec:
-            spec['require_selectable'] = spec.pop('selectable')
-        elif 'selectable' in spec:
-            spec.pop('selectable')
-        if 'exclude_tags' in spec and 'exclude_flags' not in spec:
-            spec['exclude_flags'] = spec.pop('exclude_tags')
-        elif 'exclude_tags' in spec:
-            spec.pop('exclude_tags')
-        for alias in ('require_tags',):
-            if alias in spec and 'require_flags' not in spec:
-                spec['require_flags'] = spec.pop(alias)
-            elif alias in spec:
-                spec.pop(alias)
-        return spec
-
-    def _zone_card_pick_value(self, target_card: CardInstance, prop: str):
-        """Numeric (or textual) sort key for one card, for ``pick.by``."""
-        prop = str(prop or 'cost_e').strip()
-        prop = self.ZONE_CARD_PICK_ALIASES.get(prop.lower(), prop)
-        if prop in ('name', 'name_cn', 'name_en', 'def_id', 'id', 'card_type', 'quality'):
-            if prop in ('name', 'id'):
-                prop = 'name_cn' if prop == 'name' else 'def_id'
-            return str(getattr(target_card, prop, '') or '')
-        if prop.startswith('base_'):
-            # ``base_cost_e`` / ``base_power_value``: the printed card face,
-            # ignoring per-instance overrides.
-            card_def = getattr(target_card, 'card_def', None)
-            value = getattr(card_def, prop[len('base_'):], None)
-            try:
-                return int(value or 0)
-            except (TypeError, ValueError):
-                return 0
-        if prop in ('cost_e', 'cost_m'):
-            # 与共享规格表的 ``max_cost_e``/``min_cost_e`` 同一个口径：
-            # ``CardInstance.cost_e`` 是**实际花费**（含迅捷 / 沉重 / 融合加价 /
-            # 折价 / 暂时修饰），旧 ``grant_temp_swift_highest_e`` 也是按这个
-            # 属性取的最大值。要看牌面基础费用写 ``base_cost_e``。
-            value = getattr(target_card, prop, None)
-            if value is None:
-                return self._get_card_property_numeric_value(target_card, prop)
-            try:
-                return int(value)
-            except (TypeError, ValueError):
-                return self._get_card_property_numeric_value(target_card, prop)
-        value = getattr(target_card, prop, None)
-        if value is None:
-            card_def = getattr(target_card, 'card_def', None)
-            value = getattr(card_def, prop, None)
-        if value is None:
-            return 0
-        try:
-            return int(value)
-        except (TypeError, ValueError):
-            return 0
+    _zone_card_filter_spec = classmethod(card_filters.zone_card_filter_spec)
+    _zone_card_pick_value = card_filters.zone_card_pick_value
 
     def _zone_card_owner_id(self, player_id: int, selector: dict, context=None,
                             prefer_runtime: bool = False) -> int:
@@ -4389,72 +4325,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             return None
         return resolved if self._valid_player_id(resolved) else None
 
-    def _zone_card_candidates(self, player_id: int, selector: dict,
-                              current_card: Optional[CardInstance] = None,
-                              context=None, prefer_runtime: bool = False) -> List[CardInstance]:
-        """Every card of the selector's zone(s) that passes the shared filter."""
-        owner_id = self._zone_card_owner_id(player_id, selector, context, prefer_runtime)
-        if not self._valid_player_id(owner_id):
-            return []
-        spec = self._zone_card_filter_spec(selector)
-        raw_zones = selector.get('zones', selector.get('zone', 'hand'))
-        if not isinstance(raw_zones, (list, tuple, set)):
-            raw_zones = [raw_zones]
-        candidates: List[CardInstance] = []
-        for raw_zone in raw_zones:
-            zone_name = normalize_zone_name(
-                raw_zone or 'hand', allow_equipment=True, op='zone_card', param='zone',
-            )
-            for candidate in self._filter_candidates(
-                {**spec, 'zone': zone_name, 'owner': owner_id},
-                player_id, source_card=current_card, default_owner_id=owner_id,
-            ):
-                if candidate not in candidates:
-                    candidates.append(candidate)
-        return candidates
-
-    def _zone_card_pick(self, candidates: List[CardInstance], selector: dict):
-        """Reduce the candidate pool to one card (``pick.by`` / ``mode`` / ``tie``)."""
-        if not candidates:
-            return None
-        raw_pick = selector.get('pick')
-        by = selector.get('pick_by', 'cost_e')
-        mode = selector.get('pick_mode', 'max')
-        tie = selector.get('pick_tie', 'first')
-        if isinstance(raw_pick, str):
-            text = raw_pick.strip()
-            lowered = text.lower()
-            for prefix in ('max_', 'min_'):
-                if lowered.startswith(prefix):
-                    mode, by = prefix[:-1], text[len(prefix):]
-                    break
-            else:
-                by = text or by
-        elif isinstance(raw_pick, dict):
-            by = raw_pick.get('by', raw_pick.get('property', raw_pick.get('prop',
-                 raw_pick.get('key', raw_pick.get('order_by', by)))))
-            mode = raw_pick.get('mode', raw_pick.get('order', raw_pick.get('direction',
-                   raw_pick.get('dir', mode))))
-            tie = raw_pick.get('tie', raw_pick.get('tiebreak', raw_pick.get('tie_break', tie)))
-        mode = str(mode or 'max').strip().lower()
-        tie = str(tie or ('random' if mode in ('random', 'any') else 'first')).strip().lower()
-        if mode in ('random', 'any', 'shuffle'):
-            return random.choice(candidates)
-        keys = [self._zone_card_pick_value(candidate, by) for candidate in candidates]
-        try:
-            best = min(keys) if mode in ('min', 'lowest', 'least', 'smallest', 'asc') else max(keys)
-        except TypeError:
-            # Mixed value types (a text property next to a numeric one) cannot be
-            # ordered; every card counts as tied and ``tie`` decides.
-            best = keys[0]
-        tied = [candidate for candidate, value in zip(candidates, keys) if value == best]
-        if not tied:
-            tied = list(candidates)
-        if tie in ('last', 'latest', 'newest', 'end'):
-            return tied[-1]
-        if tie in ('random', 'rand', 'any', 'shuffle'):
-            return random.choice(tied)
-        return tied[0]
+    _zone_card_candidates = card_filters.zone_card_candidates
+    _zone_card_pick = card_filters.zone_card_pick
 
     def _resolve_zone_card_selector(self, player_id: int, selector: dict,
                                     current_card: Optional[CardInstance] = None,

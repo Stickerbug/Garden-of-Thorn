@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+import random
 from types import MethodType
 from typing import TYPE_CHECKING, Any
 
 from cards import ERROR_CARD_ID, CardInstance
+from mod_runtime_v2 import normalize_zone_name
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -155,6 +157,16 @@ def card_matches_filter(
             self._active_effect_context = previous
     return True
 
+
+def _can_index_candidates(self: GameEngine, spec: dict) -> bool:
+    match_filter = self._card_matches_filter
+    return (
+        CardInstance.__eq__ is _CARD_EQUALITY and type(spec) is dict
+        and spec.keys().isdisjoint(_LIVE_FILTER_FIELDS)
+        and type(match_filter) is MethodType and match_filter.__func__ is card_matches_filter
+    )
+
+
 def filter_candidates(
     self: GameEngine, filter_spec: Any, player_id: int, source_card: CardInstance | None = None,
     default_owner_id: int | None = None,
@@ -162,14 +174,8 @@ def filter_candidates(
     spec = filter_spec if isinstance(filter_spec, dict) else {}
     owner_id = self._filter_owner_id(spec, player_id, default_owner_id)
     candidates = []
-    match_filter = self._card_matches_filter
-    # Different ordinary instance IDs cannot compare equal. Preserve the exact
-    # equality check for repeated IDs in old state and for custom filters.
-    seen_ids = set() if (
-        CardInstance.__eq__ is _CARD_EQUALITY and type(spec) is dict
-        and spec.keys().isdisjoint(_LIVE_FILTER_FIELDS)
-        and type(match_filter) is MethodType and match_filter.__func__ is card_matches_filter
-    ) else None
+    # Distinct ordinary IDs cannot compare equal. Repeated IDs use card equality.
+    seen_ids = set() if _can_index_candidates(self, spec) else None
     for candidate in self._filter_zone_cards(owner_id, spec.get('zone', 'hand')):
         if seen_ids is not None and (type(candidate) is not CardInstance or type(candidate.instance_id) is not int):
             seen_ids = None
@@ -182,3 +188,141 @@ def filter_candidates(
         if candidate not in candidates:
             candidates.append(candidate)
     return candidates
+
+
+def zone_card_filter_spec(cls: type[GameEngine], selector: dict) -> dict:
+    spec = {}
+    raw_filter = selector.get('filter')
+    if isinstance(raw_filter, dict):
+        spec.update({key: value for key, value in raw_filter.items() if value is not None})
+    for key in cls.ZONE_CARD_FILTER_KEYS:
+        if key in selector and key not in spec and selector.get(key) is not None:
+            spec[key] = selector[key]
+    for alias, key in (
+        ('selectable', 'require_selectable'), ('exclude_tags', 'exclude_flags'), ('require_tags', 'require_flags'),
+    ):
+        if alias in spec:
+            spec.setdefault(key, spec.pop(alias))
+    return spec
+
+
+def zone_card_candidates(
+    self: GameEngine, player_id: int, selector: dict, current_card: CardInstance | None = None,
+    context: dict | None = None, prefer_runtime: bool = False,
+) -> list[CardInstance]:
+    owner_id = self._zone_card_owner_id(player_id, selector, context, prefer_runtime)
+    if not self._valid_player_id(owner_id):
+        return []
+    spec = self._zone_card_filter_spec(selector)
+    zones = selector.get('zones', selector.get('zone', 'hand'))
+    if not isinstance(zones, (list, tuple, set)):
+        zones = (zones,)
+    single_zone = type(zones) in (list, tuple, set) and len(zones) == 1
+    candidates: list[CardInstance] = []
+    seen_ids = None if single_zone else set()
+    for zone in zones:
+        name = normalize_zone_name(zone or 'hand', allow_equipment=True, op='zone_card', param='zone')
+        collect = self._filter_candidates
+        matched = collect(
+            {**spec, 'zone': name, 'owner': owner_id}, player_id,
+            source_card=current_card, default_owner_id=owner_id,
+        )
+        # The stock filter has already deduplicated this stable snapshot.
+        if (
+            (single_zone or seen_ids is not None)
+            and type(collect) is MethodType and collect.__func__ is filter_candidates
+            and _can_index_candidates(self, spec)
+            and all(type(card) is CardInstance and type(card.instance_id) is int for card in matched)
+        ):
+            if single_zone:
+                return matched
+            zone_ids = {card.instance_id for card in matched}
+            if seen_ids.isdisjoint(zone_ids):
+                candidates.extend(matched)
+                seen_ids.update(zone_ids)
+                continue
+            seen_ids.update(zone_ids)
+        else:
+            seen_ids = None
+        for candidate in matched:
+            if candidate not in candidates:
+                candidates.append(candidate)
+    return candidates
+
+
+def zone_card_pick_value(self: GameEngine, target_card: CardInstance, prop: str) -> int | str:
+    """Numeric (or textual) sort key for one card, for ``pick.by``."""
+    prop = str(prop or 'cost_e').strip()
+    prop = self.ZONE_CARD_PICK_ALIASES.get(prop.lower(), prop)
+    if prop in ('name', 'name_cn', 'name_en', 'def_id', 'id', 'card_type', 'quality'):
+        if prop in ('name', 'id'):
+            prop = 'name_cn' if prop == 'name' else 'def_id'
+        return str(getattr(target_card, prop, '') or '')
+    if prop.startswith('base_'):
+        card_def = getattr(target_card, 'card_def', None)
+        value = getattr(card_def, prop[len('base_'):], None)
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
+    if prop in ('cost_e', 'cost_m'):
+        value = getattr(target_card, prop, None)
+        if value is None:
+            return self._get_card_property_numeric_value(target_card, prop)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return self._get_card_property_numeric_value(target_card, prop)
+    value = getattr(target_card, prop, None)
+    if value is None:
+        card_def = getattr(target_card, 'card_def', None)
+        value = getattr(card_def, prop, None)
+    if value is None:
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def zone_card_pick(self: GameEngine, candidates: list[CardInstance], selector: dict) -> CardInstance | None:
+    """Reduce the candidate pool to one card (``pick.by`` / ``mode`` / ``tie``)."""
+    if not candidates:
+        return None
+    raw_pick = selector.get('pick')
+    by = selector.get('pick_by', 'cost_e')
+    mode = selector.get('pick_mode', 'max')
+    tie = selector.get('pick_tie', 'first')
+    if isinstance(raw_pick, str):
+        text = raw_pick.strip()
+        lowered = text.lower()
+        for prefix in ('max_', 'min_'):
+            if lowered.startswith(prefix):
+                mode, by = prefix[:-1], text[len(prefix):]
+                break
+        else:
+            by = text or by
+    elif isinstance(raw_pick, dict):
+        by = raw_pick.get('by', raw_pick.get('property', raw_pick.get('prop',
+             raw_pick.get('key', raw_pick.get('order_by', by)))))
+        mode = raw_pick.get('mode', raw_pick.get('order', raw_pick.get('direction',
+               raw_pick.get('dir', mode))))
+        tie = raw_pick.get('tie', raw_pick.get('tiebreak', raw_pick.get('tie_break', tie)))
+    mode = str(mode or 'max').strip().lower()
+    tie = str(tie or ('random' if mode in ('random', 'any') else 'first')).strip().lower()
+    if mode in ('random', 'any', 'shuffle'):
+        return random.choice(candidates)
+    keys = [self._zone_card_pick_value(candidate, by) for candidate in candidates]
+    try:
+        best = min(keys) if mode in ('min', 'lowest', 'least', 'smallest', 'asc') else max(keys)
+    except TypeError:
+        # Mixed keys use the first key for the tie group.
+        best = keys[0]
+    tied = [candidate for candidate, value in zip(candidates, keys) if value == best]
+    if not tied:
+        tied = list(candidates)
+    if tie in ('last', 'latest', 'newest', 'end'):
+        return tied[-1]
+    if tie in ('random', 'rand', 'any', 'shuffle'):
+        return random.choice(tied)
+    return tied[0]
