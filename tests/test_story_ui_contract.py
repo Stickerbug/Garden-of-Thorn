@@ -995,25 +995,18 @@ def test_story_card_play_unlocks_persistent_hud_after_action_settles():
     )
 
 
-def test_story_character_selector_disable_logic_stays_in_the_coop_control_scope():
-    controls = STORY_JS.split(
-        'function updateStoryCoopControls() {',
-        1,
-    )[1].split(
-        'function renderStoryCoopParty() {',
-        1,
-    )[0]
+def test_story_character_selector_keeps_playability_and_unlock_checks():
     character_details = STORY_JS.split(
         'function renderStoryCharacterOptions() {',
         1,
     )[1].split(
-        'function storyCoopCombatDialogOpen() {',
+        'function storyStatusText(',
         1,
     )[0]
 
-    assert "const characterSelect = $('story-coop-character-select');" in controls
-    assert 'if (characterSelect) characterSelect.disabled = disabled || !canStart;' in controls
-    assert 'if (characterSelect)' not in character_details
+    assert "button.classList.toggle('is-locked', playable && !unlocked);" in character_details
+    assert "start.disabled = selected?.implementation_status !== 'playable'" in character_details
+    assert '|| !selectedUnlocked;' in character_details
 
 
 def test_story_event_animation_respects_server_sequence_metadata():

@@ -20,11 +20,12 @@ def test_cooperative_experiment_template_and_bindings_are_removed():
     ):
         assert f'id="{element_id}"' not in TEMPLATE
     assert '协作故事实验' not in TEMPLATE
-    assert "$('story-coop-entry')?.addEventListener" not in SCRIPT
-    assert "$('story-coop-preview-dialog')?.addEventListener" not in SCRIPT
-    assert "$('story-coop-combat-dialog')?.addEventListener" not in SCRIPT
-    assert "$('story-coop-create')?.addEventListener" not in SCRIPT
-    assert "$('story-coop-start')?.addEventListener" not in SCRIPT
+    assert 'storyCoopPartyBundle' not in SCRIPT
+    assert 'storyCoopCombatSession' not in SCRIPT
+    assert '/api/story/coop/' not in SCRIPT
+    assert '.story-coop-combat-dialog' not in (
+        PROJECT_ROOT / 'static' / 'css' / 'story.css'
+    ).read_text(encoding='utf-8')
 
 
 def test_multiplayer_demo_entry_script_and_api_namespace_remain():
