@@ -31,7 +31,7 @@ if os.getenv('GTN_RUST_RULES') == '1':
 class BroadcastSnapshot:
     """Detached fields shared by authorized recipients of one event."""
 
-    __slots__ = ('event', 'fields', 'binary', 'fragments', 'encoded')
+    __slots__ = ('event', 'fields', 'binary', 'fragments', 'encoded', 'repeated_sequence', 'row_wires')
     can_detach = _native_packet_copy is not None
 
     def __init__(self, fields: dict[str, object], *, event: str):
@@ -40,15 +40,35 @@ class BroadcastSnapshot:
         self.binary: dict[str, bool] = {}
         self.fragments: dict[str, str] = {}
         self.encoded: str | None = None
+        self.repeated_sequence: str | None = None
+        self.row_wires: dict[int, tuple[dict[str, object], str | None]] | None = None
 
     @classmethod
-    def detach(cls, fields: dict[str, object], *, event: str) -> 'BroadcastSnapshot | None':
+    def detach(
+        cls, fields: dict[str, object], *, event: str, repeated_sequence: str | None = None,
+    ) -> 'BroadcastSnapshot | None':
         if _native_packet_copy is None:
             return None
         detached = _native_packet_copy(fields)
         if detached is None:
             return None
-        return cls(detached, event=event)
+        snapshot = cls(detached, event=event)
+        rows = detached.get(repeated_sequence) if repeated_sequence is not None else None
+        if type(rows) is list and all(type(row) is dict for row in rows):
+            snapshot.repeated_sequence = repeated_sequence
+            snapshot.row_wires = {id(row): (row, None) for row in rows}
+        return snapshot
+
+
+def _detached_row_json(row: dict[str, object], wires: dict[int, tuple[dict[str, object], str | None]]) -> str:
+    row_id = id(row)
+    _, wire = wires[row_id]
+    if wire is None:
+        encoded = _native_state_encode(row) if _native_state_encode is not None else None
+        # The existing native writer prefixes its ASCII JSON with the EVENT byte.
+        wire = encoded[1:] if encoded is not None else socket_json.dumps(row, separators=(',', ':'))
+        wires[row_id] = row, wire
+    return wire
 
 
 class BroadcastUpdate(dict[str, object]):
@@ -102,19 +122,31 @@ class SocketPacket(Packet):
 
         packet = [f'{EVENT}[{socket_json.dumps(snapshot.event)},{{']
         pending: dict[str, object] = {}
+        row_wires = snapshot.row_wires if socket_json.dumps is _stock_socket_dumps else None
         for key, value in update.items():
-            if key not in snapshot.fields or snapshot.fields[key] is not value:
+            shared_row = row_wires is not None and type(key) is str and id(value) in row_wires
+            if not shared_row and (key not in snapshot.fields or snapshot.fields[key] is not value):
                 pending[key] = value
                 continue
             if pending:
                 packet.append(socket_json.dumps(pending, separators=(',', ':'))[1:-1])
                 packet.append(',')
                 pending.clear()
-            fragment = snapshot.fragments.get(key)
-            if fragment is None:
-                fragment = socket_json.dumps({key: value}, separators=(',', ':'))[1:-1]
-                snapshot.fragments[key] = fragment
-            packet.append(fragment)
+            if shared_row:
+                packet.extend((socket_json.dumps(key), ':', _detached_row_json(value, row_wires)))
+            elif row_wires is not None and key == snapshot.repeated_sequence:
+                packet.extend((socket_json.dumps(key), ':['))
+                for row in value:
+                    packet.extend((_detached_row_json(row, row_wires), ','))
+                if value:
+                    packet.pop()
+                packet.append(']')
+            else:
+                fragment = snapshot.fragments.get(key)
+                if fragment is None:
+                    fragment = socket_json.dumps({key: value}, separators=(',', ':'))[1:-1]
+                    snapshot.fragments[key] = fragment
+                packet.append(fragment)
             packet.append(',')
         if pending:
             packet.append(socket_json.dumps(pending, separators=(',', ':'))[1:-1])

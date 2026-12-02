@@ -208,3 +208,40 @@ def test_spectator_packet_reuses_only_detached_shared_fields():
 
     assert set(scope.fragments) == {'spectate_players'}
     assert BroadcastSnapshot.detach({'spectate_players': [b'attachment']}, event='state_update') is None
+
+
+@pytest.mark.parametrize('native_rows', [False, True])
+def test_spectator_packet_reuses_detached_seat_rows_across_perspectives(monkeypatch, native_rows):
+    live = [{'name': '玫瑰"\n', 'vars': {1: '整数', '1': '文本'}}, {'name': 'Player 2'}]
+    scope = BroadcastSnapshot.detach(
+        {'spectate_players': live}, event='state_update', repeated_sequence='spectate_players',
+    )
+    if scope is None:
+        pytest.skip('native packet snapshot unavailable')
+    native_encode = socket_packet._native_state_encode
+    if native_rows and native_encode is None:
+        pytest.skip('native room packet encoder unavailable')
+    encoded_rows = []
+
+    def encode_row(row):
+        encoded_rows.append(row)
+        return native_encode(row)
+
+    monkeypatch.setattr(socket_packet, '_native_state_encode', encode_row if native_rows else None)
+    detached = scope.fields['spectate_players']
+    live[0]['name'] = 'Later live state'
+    for seat in (0, 1, 0):
+        fields = {
+            'you': detached[seat],
+            'opponent': detached[1 - seat],
+            'spectate_players': detached,
+            'room_chat_history': {'items': [{'text': f'viewer {seat}'}]},
+        }
+        message = ['state_update', BroadcastUpdate(fields, scope)]
+        assert SocketPacket(EVENT, message).encode() == Packet(EVENT, ['state_update', fields]).encode()
+    assert encoded_rows == (detached if native_rows else [])
+    assert 'spectate_players' not in scope.fragments
+
+    fresh = {**fields, 'you': live[0], 'spectate_players': live}
+    message = ['state_update', BroadcastUpdate(fresh, scope)]
+    assert SocketPacket(EVENT, message).encode() == Packet(EVENT, ['state_update', fresh]).encode()

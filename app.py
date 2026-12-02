@@ -121,6 +121,11 @@ from gtn.application.chat_replay_refs import (
     CHAT_REPLAY_REF_PATTERN, CHAT_REPLAY_REF_RECHECK_MAX, ChatReplayReferences,
 )
 from gtn.application.maintenance_notice import build_maintenance_notice_payload
+from gtn.application.match_appearance import (
+    MatchAppearance,
+    MatchAppearancePorts,
+    public_avatar_kind as _public_avatar_kind,
+)
 from gtn.application.replay_capture import (
     ReplayCapture, ReplayLimits, ReplayProjection, replay_json_safe as _replay_json_safe,
 )
@@ -3875,133 +3880,26 @@ def normalize_skin_look(value=None):
     }
 
 
-def _card_skin_for_profile(profile, *, connect: Callable[[], sqlite3.Connection] | None = None):
-    skin_id = str(profile.get('card_skin') or '').strip()
-    if skin_id:
-        return skin_id
-    uid = profile.get('user_id')
-    if uid:
-        try:
-            with (get_db_connection if connect is None else connect)() as conn:
-                return card_skins.get_equipped_card_skin(conn, uid)
-        except Exception:
-            return ''
-    return ''
-
-
-def player_card_skin_for_sid(sid, room=None):
-    return _card_skin_for_profile(room_player_profile(room, sid))
-
-
-def player_skin_for_sid(sid, room=None):
-    return public_skin_config(room_player_profile(room, sid).get('skin'))
-
-
-def player_skin_look_for_sid(sid, room=None):
-    return normalize_skin_look(room_player_profile(room, sid).get('skin_look'))
-
-
-def _public_avatar_kind(value):
-    return 'phelren' if str(value or '').strip().lower() == 'phelren' else ''
-
-
-def player_avatar_kind_for_sid(sid, room=None):
-    return _public_avatar_kind(room_player_profile(room, sid).get('avatar_kind'))
-
-
-def build_player_skin_payload(room, *, profiles=None):
-    """Project each seat's appearance from the current profiles."""
-    if profiles is None:
-        profiles = [room_player_profile(room, sid) for sid in getattr(room, 'player_sids', []) or []]
-    skin_connection = None
-
-    def connect_for_skin() -> sqlite3.Connection:
-        nonlocal skin_connection
-        if skin_connection is None:
-            skin_connection = get_db_connection()
-        return skin_connection
-
-    try:
-        return {
-            'player_skins': [public_skin_config(profile.get('skin')) for profile in profiles],
-            'player_skin_looks': [normalize_skin_look(profile.get('skin_look')) for profile in profiles],
-            'player_avatar_kinds': [_public_avatar_kind(profile.get('avatar_kind')) for profile in profiles],
-            # Keep each SELECT independent and in seat order while reusing its connection.
-            'player_card_skins': [_card_skin_for_profile(profile, connect=connect_for_skin) for profile in profiles],
-        }
-    finally:
-        if skin_connection is not None:
-            skin_connection.close()
-
-
-def inject_player_skins(state, room, perspective, shared_payload=None):
-    if not isinstance(state, dict) or room is None:
-        return state
-    payload = shared_payload or build_player_skin_payload(room)
-    # 每个状态保留独立列表，避免后续按座位修改时影响其他接收者。
-    player_skins = list(payload['player_skins'])
-    player_skin_looks = list(payload['player_skin_looks'])
-    player_avatar_kinds = list(payload['player_avatar_kinds'])
-    state['player_skins'] = player_skins
-    state['player_skin_looks'] = player_skin_looks
-    state['player_avatar_kinds'] = player_avatar_kinds
-    state['player_card_skins'] = list(payload['player_card_skins'])
-    try:
-        pidx = int(perspective)
-    except (TypeError, ValueError):
-        pidx = -1
-    if 0 <= pidx < len(player_skins):
-        if isinstance(state.get('you'), dict):
-            state['you']['skin'] = player_skins[pidx]
-            state['you']['skin_look'] = player_skin_looks[pidx]
-            state['you']['avatar_kind'] = player_avatar_kinds[pidx]
-    if getattr(room, 'mode', '') == '2v2':
-        engine = getattr(room, 'engine', None)
-        teammate_id = getattr(engine, 'get_teammate', lambda _p: -1)(pidx) if pidx >= 0 else -1
-        enemy_ids = getattr(engine, 'get_all_enemies', lambda _p: [])(pidx) if pidx >= 0 else []
-        if isinstance(state.get('teammate'), dict) and 0 <= teammate_id < len(player_skins):
-            state['teammate']['skin'] = player_skins[teammate_id]
-            state['teammate']['skin_look'] = player_skin_looks[teammate_id]
-            state['teammate']['avatar_kind'] = player_avatar_kinds[teammate_id]
-        if isinstance(state.get('opponent'), dict) and len(enemy_ids) > 0 and 0 <= enemy_ids[0] < len(player_skins):
-            state['opponent']['skin'] = player_skins[enemy_ids[0]]
-            state['opponent']['skin_look'] = player_skin_looks[enemy_ids[0]]
-            state['opponent']['avatar_kind'] = player_avatar_kinds[enemy_ids[0]]
-        if isinstance(state.get('opponent2'), dict) and len(enemy_ids) > 1 and 0 <= enemy_ids[1] < len(player_skins):
-            state['opponent2']['skin'] = player_skins[enemy_ids[1]]
-            state['opponent2']['skin_look'] = player_skin_looks[enemy_ids[1]]
-            state['opponent2']['avatar_kind'] = player_avatar_kinds[enemy_ids[1]]
-    else:
-        opp_pidx = 1 - pidx
-        if isinstance(state.get('opponent'), dict) and 0 <= opp_pidx < len(player_skins):
-            state['opponent']['skin'] = player_skins[opp_pidx]
-            state['opponent']['skin_look'] = player_skin_looks[opp_pidx]
-            state['opponent']['avatar_kind'] = player_avatar_kinds[opp_pidx]
-    return state
-
-
-def inject_solo_skins(state, owner_skin=None, perspective=0, owner_card_skin=''):
-    if not isinstance(state, dict):
-        return state
-    skins = [public_skin_config(owner_skin), dict(DEFAULT_PUBLIC_SKIN)]
-    looks = [dict(DEFAULT_SKIN_LOOK), dict(DEFAULT_SKIN_LOOK)]
-    state['player_skins'] = skins
-    state['player_skin_looks'] = looks
-    # 卡牌皮肤：单人训练场里对手也用自己的皮肤（用户要求：看对面的卡背卡框与自己一致）。
-    own_skin = str(owner_card_skin or '').strip()
-    state['player_card_skins'] = [own_skin, own_skin]
-    try:
-        pidx = int(perspective)
-    except (TypeError, ValueError):
-        pidx = 0
-    if isinstance(state.get('you'), dict) and 0 <= pidx < len(skins):
-        state['you']['skin'] = skins[pidx]
-        state['you']['skin_look'] = looks[pidx]
-    opp = 1 - pidx
-    if isinstance(state.get('opponent'), dict) and 0 <= opp < len(skins):
-        state['opponent']['skin'] = skins[opp]
-        state['opponent']['skin_look'] = looks[opp]
-    return state
+_match_appearance = MatchAppearance(MatchAppearancePorts(
+    profile=lambda room, sid: room_player_profile(room, sid),
+    skin_config=lambda value: public_skin_config(value),
+    skin_look=lambda value: normalize_skin_look(value),
+    avatar_kind=lambda value: _public_avatar_kind(value),
+    connect=lambda: get_db_connection(),
+    equipped_card_skin=lambda conn, uid: card_skins.get_equipped_card_skin(conn, uid),
+    card_skin_for_profile=lambda *args, **kwargs: _card_skin_for_profile(*args, **kwargs),
+    shared_payload=lambda room: build_player_skin_payload(room),
+    default_skin=lambda: DEFAULT_PUBLIC_SKIN,
+    default_look=lambda: DEFAULT_SKIN_LOOK,
+))
+_card_skin_for_profile = _match_appearance.card_skin_for_profile
+player_card_skin_for_sid = _match_appearance.player_card_skin_for_sid
+player_skin_for_sid = _match_appearance.player_skin_for_sid
+player_skin_look_for_sid = _match_appearance.player_skin_look_for_sid
+player_avatar_kind_for_sid = _match_appearance.player_avatar_kind_for_sid
+build_player_skin_payload = _match_appearance.build_player_skin_payload
+inject_player_skins = _match_appearance.inject_player_skins
+inject_solo_skins = _match_appearance.inject_solo_skins
 
 
 def _user_has_active_player_session_locked(user_id, exclude_sid=None):
@@ -10662,6 +10560,7 @@ def broadcast_spectate_state(room, *, action_lock_held=False):
                     # The selected-seat views also read from this detached snapshot.
                     snapshot = BroadcastSnapshot.detach(
                         {'spectate_players': frame['spectate_players']}, event='state_update',
+                        repeated_sequence='spectate_players',
                     )
                     if snapshot is not None:
                         frame.update(snapshot.fields)

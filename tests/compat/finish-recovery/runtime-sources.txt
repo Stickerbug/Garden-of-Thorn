@@ -27,6 +27,7 @@ gtn/application/draft_projection.py
 gtn/application/feedback/__init__.py
 gtn/application/feedback/feedback_attachments.py
 gtn/application/feedback/public_feedback.py
+gtn/application/match_appearance.py
 gtn/application/match_eligibility.py
 gtn/application/match_launch.py
 gtn/application/match_mode.py
