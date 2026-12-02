@@ -34244,7 +34244,8 @@ function triggerCombatImpact(selector, kind = 'damage', delay = 0) {
             playbackRate: impactKind === 'damage' ? (0.96 + Math.random() * 0.12) : 1,
         });
         region.classList.remove('combat-impact', 'combat-impact-poison', 'combat-impact-fire');
-        void region.offsetWidth;
+        // Commit the animation reset without requesting the region's geometry.
+        void getComputedStyle(region).animationName;
         region.classList.add('combat-impact');
         if (impactKind === 'poison') region.classList.add('combat-impact-poison');
         if (impactKind === 'fire') region.classList.add('combat-impact-fire');
@@ -34272,7 +34273,8 @@ function triggerCombatPulse(selector, kind = 'info', delay = 0) {
             playSfxAudio('fire', { throttleMs: 0, volumeScale: 0.62 });
         }
         region.classList.remove('combat-pulse', 'combat-pulse-heal', 'combat-pulse-resource');
-        void region.offsetWidth;
+        // Commit the animation reset without requesting the region's geometry.
+        void getComputedStyle(region).animationName;
         region.classList.add('combat-pulse');
         if (kind === 'heal') region.classList.add('combat-pulse-heal');
         if (kind === 'elixir' || kind === 'magic' || kind === 'armor') region.classList.add('combat-pulse-resource');
