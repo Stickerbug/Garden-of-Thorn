@@ -675,7 +675,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
         if not isinstance(data, dict):
             return ports._json_error('请求体必须是模组 JSON 对象', 400)
         from mod_loader import apply_mod_locales
-        from mod_validator_v2 import validate_mod_v2
+        from gtn.content.mod_validation import validate_mod_v2
 
         def run_validation():
             localized = apply_mod_locales(data)
@@ -706,7 +706,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             return jsonify({'success': False, 'error': 'invalid data'}), 400
         if data.get('format_version') != 2:
             return jsonify({'success': False, 'errors': ['只接受 GTN Mod Spec v2（format_version 必须为 2）'], 'warnings': []}), 400
-        from mod_validator_v2 import validate_mod_v2
+        from gtn.content.mod_validation import validate_mod_v2
         validation = validate_mod_v2(data, source='api_mods_save', allow_reserved_namespaces=True)
         if validation.errors:
             return jsonify({'success': False, 'errors': validation.errors, 'warnings': validation.warnings}), 400

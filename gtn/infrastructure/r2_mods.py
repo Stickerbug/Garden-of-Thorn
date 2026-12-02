@@ -29,7 +29,7 @@ except Exception:  # pragma: no cover
     requests = None
 
 from mod_loader import load_mod_from_data
-from mod_validator_v2 import validate_mod_v2
+from gtn.content.mod_validation import validate_mod_v2
 from gtn.content.font_subsets import community_font_report_for_data
 from gtn.content.mod_archive import (
     GTNMOD_ASSET_EXTS,

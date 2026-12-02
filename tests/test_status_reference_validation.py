@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from mod_validator_v2 import validate_mod_v2
+from gtn.content.mod_validation import validate_mod_v2
 
 
 def _package(status_value: str, *, declare: str = "", namespace: str = "probe") -> dict:

@@ -7,7 +7,6 @@ import hashlib
 import mimetypes
 import zipfile
 from typing import TYPE_CHECKING, Dict, Iterator, List, Optional, Any
-from mod_validator_v2 import validate_owned_mod_v2
 from gtn.content.mod_archive import (
     GTNMOD_ASSET_DIRS,
     GTNMOD_ASSET_EXTS,
@@ -18,6 +17,7 @@ from gtn.content.mod_archive import (
     safe_zip_member,
 )
 from gtn.content.mod_i18n import SUPPORTED_LANGUAGES, apply_mod_locales, normalize_locale_code
+from gtn.content.mod_validation import validate_owned_mod_v2
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 
 if TYPE_CHECKING:

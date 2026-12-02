@@ -143,6 +143,7 @@ TRACKED = frozenset({
     '.gitignore',
     'README.md',
     'docs/README.md',
+    'docs/模组编辑器设计.md',
     'static/audio/README.md',
     'docs/卡图尺寸规范.md',
     'mods/Bio Cards Addition.gtnmod',
@@ -277,12 +278,13 @@ TRACKED = frozenset({
     'tests/test_fated_draw_timeout.py',
     'static/js/story.js', 'static/js/story-clear-settlement.js',
     'tests/test_same_name_penalty_lifecycle.py',
-    'mod_loader.py', 'mod_validator_v2.py', 'tools/build_copyright_source.py',
+    'mod_loader.py', 'tools/build_copyright_source.py',
     'static/css/battle-pass.css', 'static/css/story.css',
     'scripts/build_moderation_rules.py',
     'tests/test_opening_events_and_blood_knife.py',
     'tests/test_bio_new_cards.py', 'tests/test_blazing_fire_turn_start.py',
     'tests/test_custom_status_coloring.py', 'tests/test_declarative_status_fields.py',
+    'tests/test_official_dlc_split.py', 'tests/test_status_reference_validation.py',
     'tests/test_feedback_fixes_batch.py', 'tests/test_feedback_167_dna_queue_payload.py',
     'tests/test_void_dlc_cards.py', 'tests/test_secondary_attack_targeting.py',
     'tests/test_void_transform_and_nuke.py', 'tests/test_garden_new_cards.py',
@@ -537,7 +539,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                 | AI_HOST_LEAVES.keys() | THORN_DEW_STORY_LEAVES.keys() | MOVED_CONTENT_ROOTS | RETIRED_DEMOS
                 | STORY_RULE_ROOTS | {'community_ops.py', 'battle_pass.py', 'story_local.py', 'subset_fonts.py',
                                        'solo_local_bundle.py', 'solo_local_runner.py'} | set(ROOT_LEAF_MOVES)
-                | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py',
+                | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py', 'mod_validator_v2.py',
                    'achievement_i18n.json', 'HANDOFF.md', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
                    'official_statuses.py', 'moderation.py', 'game_engine_urf.py', 'atomic_registry.py',
                    'engine_runtime_support.py', 'package.json'})
@@ -609,7 +611,7 @@ NEW_SOURCE = frozenset({
     'gtn/rules/card_declarations.py', 'gtn/rules/declared_card_effects.py', 'gtn/rules/pending_card_effects.py',
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),
-    'gtn/content/__init__.py', 'gtn/content/mod_archive.py', 'gtn/content/player_ids.py',
+    'gtn/content/__init__.py', 'gtn/content/mod_archive.py', 'gtn/content/mod_validation.py', 'gtn/content/player_ids.py',
     'gtn/content/playerid_blacklist.txt',
     'gtn/infrastructure/__init__.py', 'gtn/infrastructure/blocking_lane.py',
     'gtn/storage/__init__.py', 'gtn/storage/keybindings.py', 'gtn/storage/synthetic_sqlite_pack.py',
@@ -905,8 +907,12 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             (b'from story_coop import (', b'from gtn.rules.story_coop import ('),
             (b'from story_coop_combat import (', b'from gtn.rules.story_coop_combat import ('),
         ),
-        'r2_mods.py': ((b'from font_subsets import community_font_report_for_data',
-                        b'from gtn.content.font_subsets import community_font_report_for_data'),),
+        'r2_mods.py': (
+            (b'from mod_validator_v2 import validate_mod_v2',
+             b'from gtn.content.mod_validation import validate_mod_v2'),
+            (b'from font_subsets import community_font_report_for_data',
+             b'from gtn.content.font_subsets import community_font_report_for_data'),
+        ),
         'story_coop.py': (STORY_MODE_IMPORT_REWRITE,),
         'story_coop_engine.py': tuple(
             (b'\n' + indent + b'from story_engine import ' + tail,
@@ -2469,8 +2475,9 @@ def batch39_story_contract(tree: Path) -> dict:
 def batch41_runtime_contract(svc, tree: Path) -> dict:
     locales = importlib.import_module('gtn.content.mod_i18n')
     loader = importlib.import_module('mod_loader')
-    validator = importlib.import_module('mod_validator_v2')
+    validator = importlib.import_module('gtn.content.mod_validation')
     assert Path(locales.__file__).resolve() == tree / BATCH41_LOCALE_SOURCE
+    assert Path(validator.__file__).resolve() == tree / 'gtn/content/mod_validation.py'
     assert not (tree / 'mod_i18n.py').exists() and 'mod_i18n' not in sys.modules
     loader_names = ('SUPPORTED_LANGUAGES', 'apply_mod_locales', 'normalize_locale_code')
     validator_names = ('locale_validation_warnings', 'normalize_locales', 'placeholder_mismatches')
@@ -2560,7 +2567,7 @@ def batch43_runtime_contract(svc, tree: Path) -> dict:
     statuses = importlib.import_module('gtn.rules.official_statuses')
     assert Path(statuses.__file__).resolve() == tree / BATCH43_STATUS_SOURCE
     assert not (tree / 'official_statuses.py').exists() and 'official_statuses' not in sys.modules
-    for module_name in ('game_engine', 'mod_validator_v2'):
+    for module_name in ('game_engine', 'gtn.content.mod_validation'):
         assert importlib.import_module(module_name).official_statuses is statuses, module_name
     leaf = importlib.import_module('gtn.application.pending_response_projection')
     projection = svc._pending_response_projection

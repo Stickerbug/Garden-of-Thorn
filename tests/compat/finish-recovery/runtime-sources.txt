@@ -64,6 +64,7 @@ gtn/content/common_zh_chars.py
 gtn/content/font_subsets.py
 gtn/content/mod_archive.py
 gtn/content/mod_i18n.py
+gtn/content/mod_validation.py
 gtn/content/story/__init__.py
 gtn/content/story/story_character_content.py
 gtn/content/story/story_content.py

@@ -714,7 +714,7 @@ def test_custom_status_tags_are_queryable():
 
 
 def test_mod_validator_accepts_status_tags():
-    from mod_validator_v2 import validate_mod_v2
+    from gtn.content.mod_validation import validate_mod_v2
 
     payload = {
         'format_version': 2,

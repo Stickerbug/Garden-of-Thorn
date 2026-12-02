@@ -40,8 +40,10 @@ ROOT_MODULES = (
     'game_engine_urf', 'mod_i18n', 'mod_runtime_v2', 'mod_spec_v2',
     'mod_validator_v2', 'official_statuses', 'reality_events', 'runtime_budget', 'runtime_errors',
 )
-ORACLE_ONLY_ROOT_MODULES = ('atomic_registry', 'damage_types', 'game_engine_urf', 'mod_i18n', 'official_statuses',
-                            'reality_events', 'runtime_budget', 'runtime_errors')
+ORACLE_ONLY_ROOT_MODULES = (
+    'atomic_registry', 'damage_types', 'game_engine_urf', 'mod_i18n', 'mod_validator_v2', 'official_statuses',
+    'reality_events', 'runtime_budget', 'runtime_errors',
+)
 CLASSES = (('1v1', 'game_engine', 'GameEngine'), ('2v2', 'game_engine_2v2', 'GameEngine2v2'))
 HANDLER_PARAMS = ('self', 'player_id', 'card', 'params', 'log', 'choice', 'context')
 RETIRED_PRIVATE_ATOM = 'place_as_equip'
@@ -79,7 +81,7 @@ ENGINE_HELPERS = (
 )
 ENGINE_STATE = 'gtn/rules/game_engine_state.py'
 CANDIDATE_ONLY = (
-    'gtn/__init__.py', 'gtn/content/__init__.py', 'gtn/content/mod_i18n.py',
+    'gtn/__init__.py', 'gtn/content/__init__.py', 'gtn/content/mod_i18n.py', 'gtn/content/mod_validation.py',
     'gtn/rules/official_statuses.py',
     'gtn/rules/__init__.py', 'gtn/infrastructure/__init__.py', CATALOG,
     'gtn/rules/attack_damage.py', 'gtn/rules/battle_log.py',
@@ -325,8 +327,9 @@ def worker(tree: Path, *, candidate: bool) -> dict:
         require(not denied and not (set(sys.modules) & {module for _, module, _ in CLASSES}),
                 'the candidate discovery read or imported an engine module')
     permit_binding_imports()
-    validator = importlib.import_module('mod_validator_v2')
+    validator = importlib.import_module('gtn.content.mod_validation' if candidate else 'mod_validator_v2')
     if candidate:
+        require('mod_validator_v2' not in sys.modules, 'validator must not retain a root module')
         locales = sys.modules.get('gtn.content.mod_i18n')
         require(locales is not None and 'mod_i18n' not in sys.modules, 'validator must use the packaged locales')
         require(Path(locales.__file__).resolve() == tree / 'gtn/content/mod_i18n.py', 'locale source escaped tested tree')

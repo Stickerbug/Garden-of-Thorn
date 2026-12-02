@@ -448,13 +448,13 @@ def ui_param_validation_consistency() -> dict:
     背景：``input.value_type`` / ``text_input.normalize`` / ``text_input.moderation`` /
     ``text_input.pattern`` / ``request_ui.on_invalid`` 这几项以前只有运行时校验
     （``mod_runtime_v2`` 里显式 raise）——包能正常导入，要等玩家打开窗口才炸。
-    批次 CQ 把同一套词表提到 ``mod_validator_v2``。
+    批次 CQ 把同一套词表提到校验器。
 
     这条守门用**反例**验证：每个"运行时认不出就会拒绝"的写法，发布期必须拦下；
     同时合法写法必须放行（防止校验过严把好包也拒了）。
     """
 
-    import mod_validator_v2 as validator
+    from gtn.content import mod_validation as validator
 
     def bad_control(**extra) -> dict:
         control = {"id": "c1", "type": "text", "label_cn": "标签"}
@@ -934,7 +934,7 @@ def patch_op_consistency() -> dict:
 def capability_consistency(mods_dir: pathlib.Path) -> dict:
     """Round 91 / 批次 CN：`manifest.capabilities` 的白名单 vs 官方包实际声明。
 
-    背景：capability 目前是**纯声明元数据**（`mod_validator_v2` 只做白名单校验，
+    背景：capability 目前是**纯声明元数据**（`gtn.content.mod_validation` 只做白名单校验，
     引擎/应用没有任何门控读取方）。所以这里只守一条：**官方包声明的能力名必须在白名单里**
     （否则它们会被校验器拒收）；反过来"白名单里有、没人声明"的名字只作提示
     （它们是给第三方包预留的名字，删掉会让已经写了这些名字的包直接导入失败）。

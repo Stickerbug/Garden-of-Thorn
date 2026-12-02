@@ -4,7 +4,7 @@ from pathlib import Path
 
 from mod_loader import OFFICIAL_MOD_DISPLAY_ORDER, load_mod, mod_category
 from mod_loadout_v2 import build_v2_loadout
-from mod_validator_v2 import validate_mod_v2
+from gtn.content.mod_validation import validate_mod_v2
 
 
 ROOT = Path(__file__).resolve().parents[1]
