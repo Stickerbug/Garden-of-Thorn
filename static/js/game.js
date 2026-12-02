@@ -36098,7 +36098,12 @@ function appendBattleLogCardChip(parent, cardText, cardDict = null) {
     return true;
 }
 
+let battleLogCardNames = null;
+
 function getBattleLogCardNameCandidates() {
+    if (battleLogCardNames?.defs === CARD_DEFS && battleLogCardNames.language === currentLang) {
+        return battleLogCardNames.candidates;
+    }
     const candidates = [];
     const seen = new Set();
     const add = (name, defId) => {
@@ -36123,7 +36128,9 @@ function getBattleLogCardNameCandidates() {
         add(defId, defId);
         Object.values(cd.name_i18n || {}).forEach(name => add(name, defId));
     }
-    return candidates.sort((a, b) => b.text.length - a.text.length);
+    candidates.sort((a, b) => b.text.length - a.text.length);
+    battleLogCardNames = { defs: CARD_DEFS, language: currentLang, candidates };
+    return candidates;
 }
 
 function isAsciiWordChar(ch) {
