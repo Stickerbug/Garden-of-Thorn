@@ -5,6 +5,7 @@ import io
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from functools import wraps
 from typing import Protocol, TypedDict
 
 from flask import Flask, jsonify, request, send_file, session
@@ -66,6 +67,26 @@ class ReplayHttpPorts:
 def install_replay_api(app: Flask, *, ports: ReplayHttpPorts) -> None:
     """Register the four replay reads in order without taking ownership of host policy."""
 
+    def require_replay_reference(
+        view: Callable[[str, int, bool], ResponseReturnValue],
+    ) -> Callable[[str], ResponseReturnValue]:
+        @wraps(view)
+        def authorized(replay_ref: str) -> ResponseReturnValue:
+            if not ports.db_available():
+                return ports.db_unavailable_response()
+            if not ports.replay_api_allowed():
+                return jsonify({'success': False, 'error': 'unauthorized'}), 401
+            try:
+                replay_id = ports.normalize_replay_id(replay_ref)
+            except ValueError:
+                return jsonify({'success': False, 'error': '回放 ID 格式无效'}), 400
+            admin_context = ports.replay_admin_context_requested()
+            if not admin_context and not session.get('user_id'):
+                return jsonify({'success': False, 'error': 'unauthorized'}), 401
+            return view(replay_ref, replay_id, admin_context)
+
+        return authorized
+
     @app.route('/api/replays')
     def api_replays() -> ResponseReturnValue:
         if not ports.db_available():
@@ -103,18 +124,8 @@ def install_replay_api(app: Flask, *, ports: ReplayHttpPorts) -> None:
 
 
     @app.route('/api/replays/<replay_ref>')
-    def api_replay_detail(replay_ref: str) -> ResponseReturnValue:
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        if not ports.replay_api_allowed():
-            return jsonify({'success': False, 'error': 'unauthorized'}), 401
-        try:
-            replay_id = ports.normalize_replay_id(replay_ref)
-        except ValueError:
-            return jsonify({'success': False, 'error': '回放 ID 格式无效'}), 400
-        admin_context = ports.replay_admin_context_requested()
-        if not admin_context and not session.get('user_id'):
-            return jsonify({'success': False, 'error': 'unauthorized'}), 401
+    @require_replay_reference
+    def api_replay_detail(replay_ref: str, _replay_id: int, _admin_context: bool) -> ResponseReturnValue:
         item = ports.get_replay(replay_ref)
         if not item:
             return jsonify({'success': False, 'error': '回放不存在'}), 404
@@ -122,18 +133,8 @@ def install_replay_api(app: Flask, *, ports: ReplayHttpPorts) -> None:
 
 
     @app.route('/api/replays/<replay_ref>/download')
-    def api_replay_download(replay_ref: str) -> ResponseReturnValue:
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        if not ports.replay_api_allowed():
-            return jsonify({'success': False, 'error': 'unauthorized'}), 401
-        try:
-            replay_id = ports.normalize_replay_id(replay_ref)
-        except ValueError:
-            return jsonify({'success': False, 'error': '回放 ID 格式无效'}), 400
-        admin_context = ports.replay_admin_context_requested()
-        if not admin_context and not session.get('user_id'):
-            return jsonify({'success': False, 'error': 'unauthorized'}), 401
+    @require_replay_reference
+    def api_replay_download(replay_ref: str, replay_id: int, admin_context: bool) -> ResponseReturnValue:
         item = ports.get_replay(replay_ref)
         if not item:
             return jsonify({'success': False, 'error': '回放不存在'}), 404
@@ -162,18 +163,8 @@ def install_replay_api(app: Flask, *, ports: ReplayHttpPorts) -> None:
 
 
     @app.route('/api/replays/<replay_ref>/timeline')
-    def api_replay_timeline(replay_ref: str) -> ResponseReturnValue:
-        if not ports.db_available():
-            return ports.db_unavailable_response()
-        if not ports.replay_api_allowed():
-            return jsonify({'success': False, 'error': 'unauthorized'}), 401
-        try:
-            replay_id = ports.normalize_replay_id(replay_ref)
-        except ValueError:
-            return jsonify({'success': False, 'error': '回放 ID 格式无效'}), 400
-        admin_context = ports.replay_admin_context_requested()
-        if not admin_context and not session.get('user_id'):
-            return jsonify({'success': False, 'error': 'unauthorized'}), 401
+    @require_replay_reference
+    def api_replay_timeline(replay_ref: str, replay_id: int, _admin_context: bool) -> ResponseReturnValue:
         with ports.open_replay_timeline(replay_id, replay_ref) as read_timeline:
             if read_timeline is None:
                 return jsonify({'success': False, 'error': '回放不存在'}), 404
