@@ -74,7 +74,9 @@ from gtn.rules.damage_types import (
 from gtn.rules import battle_log as _battle_log, damage_log as _damage_log
 from gtn.rules.attack_damage import deal_attack_damage, resume_deferred_attack_hits
 from gtn.rules.card_play import (
-    check_hand_play_permission, check_hand_play_start, choice_is_cancelled,
+    can_play_card as check_card_play_allowed,
+    card_local_id_values, cards_played_this_turn_count, check_hand_play_permission,
+    check_hand_play_start, choice_is_cancelled, extra_elixir_cost,
     commit_card_play, commit_unpaid_choice_play, finish_negated_card_play, generate_automatic_play_choice,
     legacy_play_rule, play_legacy_card_effect, request_card_play_input, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination,
@@ -5989,111 +5991,10 @@ class GameEngine(reality_events.RealityEngineMixin):
             for candidate in self._arctic_ruby_selectable_attacks(player_id, source_card)
         )
 
-    def can_play_card(self, player_id: int, card: CardInstance) -> Tuple[bool, str]:
-        if not self._valid_player_id(player_id):
-            return False, "无效玩家"
-        from gtn.rules.declared_card_effects import refresh_dynamic_costs
-        refresh_dynamic_costs(self)
-        ps = self.players[player_id]
-        if ps.health <= 0:
-            return False, "阵亡玩家无法行动"
-        card_def = card.card_def
-        if card_def.card_type == 'guard' and not self._has_script_entry(card_def, 'play') and not card_def.effects and not self._card_has_v2_event(card_def, 'on_play'):
-            return False, "反制牌只能通过响应机制使用"
-        auto_play_actor = getattr(self, '_allow_out_of_turn_auto_play_for', None)
-        if self.phase != 'action' or (self.current_player != player_id and auto_play_actor != player_id):
-            return False, "不是你的回合"
-        immune = self._is_status_immune(player_id)
-        if self._action_limit_status_value(player_id, 'attack_blocked', 'attack_blocked', '禁攻') > 0 and card_def.card_type == 'thorn' and not immune:
-            return False, "本回合无法使用攻击牌"
-        if self._action_limit_status_value(player_id, 'attack_only', 'attack_only', '仅攻击') > 0 and card_def.card_type != 'thorn' and not immune:
-            return False, "本回合只能使用攻击牌"
-        if self._action_limit_status_value(
-            player_id,
-            'magic_blocked',
-            'magic_blocked',
-            '魔力封锁',
-            'troll_cards:magic_blocked',
-        ) > 0 and card.cost_m > 0 and not immune:
-            return False, "本回合无法使用带有魔力消耗的卡牌"
-        if ps.shovel_active:
-            return False, "链子效果中，无法使用卡牌"
-        # Round 7：这三张卡（amulet / acid / ransom_money）的门槛已写进卡数据的
-        # ``play_requires``，由下面这一行统一校验（文案由卡数据提供）。
-        requirements_ok, requirements_reason = self._satisfies_play_requirements(player_id, card)
-        if not requirements_ok:
-            return False, requirements_reason
-        if not self._card_play_requirements(card):
-            # Round 10: only reached by cards without a ``play_requires``
-            # declaration (shipped packs all declare it).  The built-in fallback
-            # table keeps third party packs that copied the card id working.
-            fallback_reason = self._builtin_play_requirement_failure(player_id, card)
-            if fallback_reason:
-                return False, fallback_reason
-        from gtn.rules.formal_logic_runtime import can_play_formal_card
-        formal_allowed, formal_reason = can_play_formal_card(self, player_id, card)
-        if not formal_allowed:
-            return False, formal_reason
-        extra_e = self._get_extra_e_for_card(player_id, card)
-        total_e = max(0, card.cost_e + extra_e)
-        if total_e > ps.elixir:
-            return False, f"能量不足（需要{total_e}E，当前{ps.elixir}E）"
-        if card.cost_m > ps.magic:
-            return False, f"魔力不足（需要{card.cost_m}M，当前{ps.magic}M）"
-        return True, ""
-
-    def _get_extra_e_for_card(self, player_id: int, card: CardInstance) -> int:
-        ps = self.players[player_id]
-        dup_count = self._cards_played_this_turn_count(ps, card)
-        extra = 0 if 'symbiosis' in card.flags else dup_count
-        if self._card_has_flag(card, 'reduce_extra_e_per_copy'):
-            try:
-                other_bamboo = sum(
-                    1 for c in ps.hand
-                    if c is not card and self._card_has_flag(c, 'reduce_extra_e_per_copy')
-                )
-            except Exception:
-                other_bamboo = 0
-            extra -= other_bamboo
-        # 霜冻的「每 10 层 +1E」现在写在 official_statuses.py 的
-        # ``events.on_cost`` 里；自定义状态也能用同一钩子改卡牌消耗。
-        extra += self._run_declared_cost_modifiers(player_id, card, 'e')
-        return extra
-
-    def _card_local_id_values(self, card_or_def) -> Set[str]:
-        values: Set[str] = set()
-        if card_or_def is None:
-            return values
-        for value in (
-            getattr(card_or_def, 'def_id', ''),
-            getattr(card_or_def, 'id', ''),
-            getattr(card_or_def, 'legacy_id', ''),
-        ):
-            if value:
-                values.add(str(value))
-        card_def = getattr(card_or_def, 'card_def', None)
-        if card_def is not None and card_def is not card_or_def:
-            values.update(self._card_local_id_values(card_def))
-        resource = getattr(card_def or card_or_def, 'v2_resource', {}) or {}
-        if isinstance(resource, dict):
-            for key in ('id', 'legacy_id', 'runtime_id'):
-                value = resource.get(key)
-                if value:
-                    values.add(str(value))
-        return values
-
-    def _cards_played_this_turn_count(self, ps: PlayerState, card: CardInstance) -> int:
-        played = getattr(ps, 'cards_played_this_turn', {}) or {}
-        ids = self._card_local_id_values(card)
-        if not ids:
-            ids = {str(getattr(card, 'def_id', '') or '')}
-        total = 0
-        for key in ids:
-            try:
-                total += int(played.get(key, 0) or 0)
-            except Exception:
-                continue
-        return total
+    can_play_card = check_card_play_allowed
+    _get_extra_e_for_card = extra_elixir_cost
+    _card_local_id_values = card_local_id_values
+    _cards_played_this_turn_count = cards_played_this_turn_count
 
     # The name based ``_card_is`` / ``_equipment_is`` predicates were removed in
     # round 5c: every branch below now goes through the data driven
