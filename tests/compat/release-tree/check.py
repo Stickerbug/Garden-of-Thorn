@@ -1034,6 +1034,17 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (
                 '3dbd804ec2812d620df024e0bcc552c6aad6e170ae037edfe2f0030907b66d70'
             ), 'unreviewed replay timeline projection'
+        elif name == 'account_integrity.py':
+            actual = migrated.read_bytes()
+            start = b'def recover_reputation_daily('
+            end = b'def preview_recover_reputation('
+            assert actual.count(start) == source.count(start) == 1
+            begin, frozen = actual.index(start), source.index(start)
+            stop = actual.index(end, begin)
+            assert hashlib.sha256(actual[begin:stop]).hexdigest() == (
+                '57bff512944c6dae8b983ee3d5c6dd1271d22d0c714887557ad92485d672051d'
+            ), 'unreviewed daily reputation recovery'
+            assert actual[:begin] + source[frozen:source.index(end, frozen)] + actual[stop:] == source
         elif name == 'story_history.py':
             assert hashlib.sha256(source).hexdigest() == BATCH39_HISTORY_PREIMAGE
             projected = migrated.read_bytes()

@@ -300,10 +300,11 @@ def recover_reputation_daily(*, now=None, user_id=None):
             last_text = group['last_recovery_date'] if group else row['reputation_last_recovery_date']
             last = datetime.fromisoformat(last_text or today.isoformat()).date()
             member_ids = _members(conn, gid) if gid else [uid]
+            current = int((group if group is not None else row)['reputation'])
+            placeholders = ','.join('?' for _ in member_ids)
             for offset in range(1, max(0, (today-last).days) + 1):
                 recovery_day = last + timedelta(days=offset)
                 activity_day = recovery_day - timedelta(days=1)
-                placeholders = ','.join('?' for _ in member_ids)
                 entries = conn.execute(
                     f'''SELECT delta,metadata_json FROM reputation_ledger WHERE reputation_date=? AND
                         (user_id IN ({placeholders}) OR link_group_id IN
@@ -312,7 +313,6 @@ def recover_reputation_daily(*, now=None, user_id=None):
                 )
                 deduction = any(int(entry['delta']) < 0 or
                                 int(json.loads(entry['metadata_json']).get('requested_delta',0)) < 0 for entry in entries)
-                current = profile_conn(conn, uid)['value']
                 eligible = current < 40
                 if not deduction and not eligible and current < 100:
                     start = datetime.combine(activity_day, datetime.min.time(), BJ)
@@ -320,10 +320,13 @@ def recover_reputation_daily(*, now=None, user_id=None):
                                            (_iso(start), _iso(start+timedelta(days=1))))
                     eligible = any(set(json.loads(m['participant_ids_json'])) & set(member_ids) for m in matches)
                 if not deduction and eligible and current < 100:
-                    results.append(_change_conn(conn, uid, 5, 'daily_recovery',
+                    change = _change_conn(conn, uid, 5, 'daily_recovery',
                         f'reputation:daily:{entity[0]}:{entity[1]}:{recovery_day.isoformat()}',
                         datetime.combine(recovery_day, datetime.min.time(), BJ),
-                        metadata={'activity_date': activity_day.isoformat()}))
+                        metadata={'activity_date': activity_day.isoformat()})
+                    results.append(change)
+                    if not change['duplicate']:
+                        current = int(change['value_after'])
             if gid:
                 conn.execute('UPDATE account_link_groups SET last_recovery_date=? WHERE id=?', (today.isoformat(), gid))
                 conn.execute("UPDATE users SET reputation_last_recovery_date=? WHERE id IN (SELECT user_id FROM account_link_members WHERE group_id=? AND status='active')", (today.isoformat(), gid))

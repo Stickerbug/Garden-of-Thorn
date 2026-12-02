@@ -141,6 +141,31 @@ def test_recovery_preview_matches_later_execution(accounts):
     assert actual[0]['value_after'] == 35
 
 
+def test_daily_recovery_keeps_current_value_after_duplicate_receipt(accounts):
+    activity_day = NOW.astimezone(integrity.BJ).date()
+    duplicate_on = NOW + timedelta(days=1)
+    duplicate_day = duplicate_on.astimezone(integrity.BJ).date().isoformat()
+    with db.get_db_connection() as conn:
+        conn.execute('UPDATE users SET reputation = 30 WHERE id = 1')
+        conn.execute(
+            '''INSERT INTO reputation_ledger
+               (business_id, user_id, delta, value_before, value_after, reason_code,
+                metadata_json, reputation_date, created_at)
+               VALUES (?, 1, 5, 35, 40, 'daily_recovery', ?, ?, ?)''',
+            (f'reputation:daily:user:1:{duplicate_day}', integrity._json({
+                'activity_date': activity_day.isoformat(), 'actor_user_id': 1, 'requested_delta': 5,
+            }), duplicate_day, integrity._iso(duplicate_on)),
+        )
+
+    now = NOW + timedelta(days=3)
+    changes = integrity.recover_reputation_daily(user_id=1, now=now)
+    assert [(row['duplicate'], row['value_after']) for row in changes] == [
+        (True, 40), (False, 35), (False, 40),
+    ]
+    assert integrity.get_reputation_profile(1)['value'] == 40
+    assert integrity.recover_reputation_daily(user_id=1, now=now) == []
+
+
 def test_daily_recovery_requires_ranked_participation(accounts):
     with db.get_db_connection() as conn:
         conn.execute('''INSERT INTO gr_match_results(season_id,played_at,participant_ids_json,team_a_ids_json,team_b_ids_json,total_deltas_json,season_deltas_json,before_json,after_json)
