@@ -123,6 +123,33 @@ class AllyCounterEngineTests(unittest.TestCase):
                 self.assertEqual(expected, [int(entry['instance_id']) for entry in entries])
                 self.assertEqual(viewer_id == 2, public.get('viewer_can_respond'))
                 self.assertEqual([2], public.get('responder_ids'))
+                if entries:
+                    entries[0]['instance_flags'].append('projection-only')
+                    self.assertNotIn('projection-only', engine.pending_response['counter_cards'][0]['instance_flags'])
+
+    def test_hidden_counter_copy_keeps_legacy_callbacks_and_source_aliases(self):
+        engine, attack, _bubbles = self.engine_with_bubbles(2)
+        self.assertTrue(self.play_attack(engine, attack).get('needs_response'))
+        pending = engine.pending_response
+        calls = []
+
+        class CustomValue:
+            def __deepcopy__(self, memo):
+                calls.append('copied')
+                return 'copied'
+
+        pending['counter_cards'][0]['custom_vars']['opaque'] = CustomValue()
+        shared = [101]
+        pending['card']['custom_vars']['shared'] = shared
+        pending['original_choice']['shared'] = shared
+
+        public = engine._public_pending_response(3)
+
+        self.assertEqual([], public['counter_cards'])
+        self.assertEqual(['copied'], calls)
+        copied_alias = public['card']['custom_vars']['shared']
+        self.assertIs(copied_alias, public['original_choice']['shared'])
+        self.assertIsNot(copied_alias, shared)
 
     def test_response_prediction_resolves_the_other_players_as_passed(self):
         engine, attack, bubbles = self.engine_with_bubbles(2)

@@ -1,4 +1,4 @@
-"""Optional native copies inside isolated gameplay predictions."""
+"""Optional native copies for isolated gameplay predictions and response views."""
 
 from contextvars import ContextVar
 import copy
@@ -27,16 +27,36 @@ def _load_native_copy():
 
 _native_copy = _load_native_copy()
 _native_log_copy = None
+_native_payload_copy = None
 if os.environ.get('GTN_RUST_RULES') == '1':
     import _gtn_rules
 
     _native_log_copy = getattr(_gtn_rules, 'copy_prediction_log', None)
+    # The chat entry ABI also detaches exact plain dictionaries for response views.
+    _native_payload_copy = getattr(_gtn_rules, 'copy_room_chat_entry', None)
 
 _prediction_memo = ContextVar('prediction_card_state_memo', default=None)
 _NATIVE_LOG_MIN_LINES = 128
 _DEFAULT_DEEPCOPY = copy.deepcopy
 _LIST_COPIER = copy._deepcopy_dispatch.get(list)
 _TEXT_COPIER = copy._deepcopy_dispatch.get(str)
+_PAYLOAD_COPIERS = {
+    kind: copy._deepcopy_dispatch.get(kind)
+    for kind in (dict, list, str, int, float, bool, type(None))
+}
+
+
+def copy_response_payload(payload: dict) -> dict:
+    """Detach the complete old response tree before applying recipient redaction."""
+    if (
+        _native_payload_copy is not None and type(payload) is dict
+        and copy.deepcopy is _DEFAULT_DEEPCOPY
+        and all(copy._deepcopy_dispatch.get(kind) is copier for kind, copier in _PAYLOAD_COPIERS.items())
+    ):
+        detached = _native_payload_copy(payload)
+        if detached is not None:
+            return detached
+    return copy.deepcopy(payload)
 
 
 def copy_prediction_engine(engine):

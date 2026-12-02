@@ -23,7 +23,7 @@ from gtn.rules import card_events, official_statuses, player_snapshots
 from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include
-from gtn.rules.card_state_copy import copy_prediction_log
+from gtn.rules.card_state_copy import copy_prediction_log, copy_response_payload
 from gtn.rules import prediction
 from gtn.rules.draft_options import (
     commit_draft_pick, commit_draft_reroll, ensure_first_bloom_draft_includes_sewage, generate_draft_options,
@@ -1693,7 +1693,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 has_explicit_responders = True
                 responder_ids.add(responder_id)
             if has_explicit_responders:
-                public = copy.deepcopy(pending)
+                public = copy_response_payload(pending)
                 own_counter_entries = []
                 for entry in counter_entries:
                     if not isinstance(entry, dict):
@@ -1703,14 +1703,14 @@ class GameEngine(reality_events.RealityEngineMixin):
                     except (TypeError, ValueError):
                         continue
                     if responder_id == for_player:
-                        own_counter_entries.append(copy.deepcopy(entry))
+                        own_counter_entries.append(copy_response_payload(entry))
                 public['counter_cards'] = own_counter_entries
                 public['responder_ids'] = sorted(responder_ids)
                 public['viewer_can_respond'] = for_player in responder_ids
             is_responder = for_player in responder_ids
         if DEFERRED_COUNTER_FLAGS in public:
             if public is pending:
-                public = copy.deepcopy(pending)
+                public = copy_response_payload(pending)
             del public[DEFERRED_COUNTER_FLAGS]
         if not is_responder:
             return public
@@ -1718,7 +1718,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not disguised:
             return public
         if public is pending:
-            public = copy.deepcopy(pending)
+            public = copy_response_payload(pending)
         public['card'] = disguised
         return public
 
