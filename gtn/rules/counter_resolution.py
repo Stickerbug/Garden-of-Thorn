@@ -1,7 +1,8 @@
-"""Equipment threat checks, pending plays and accepted counter effects."""
+"""Equipment threat checks, response windows, and counter settlement."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any, Callable, Protocol
 
@@ -10,6 +11,7 @@ from gtn.rules.card_declarations import card_applies_hand_charge
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+    from game_engine_2v2 import GameEngine2v2
     from .game_engine_state import EquipmentInstance, PlayerState
 
 
@@ -292,3 +294,229 @@ def resolve_accepted_counter(
         engine._check_game_over()
         if advance_turn is not None:
             advance_turn()
+
+
+class _TeamCounterDeaths:
+    """Track only health losses from the counter itself, before a possible reopen."""
+
+    def __init__(self, engine: GameEngine2v2) -> None:
+        self.engine = engine
+        self.alive_before = [player.health > 0 for player in engine.players]
+        self.dead_ids: list[int] = []
+
+    def effect_resolved(self) -> None:
+        self.dead_ids = [
+            candidate
+            for candidate, was_alive in enumerate(self.alive_before)
+            if was_alive and self.engine.players[candidate].health <= 0
+        ]
+
+    def finalize(self) -> None:
+        if not self.dead_ids:
+            return
+        engine = self.engine
+        counter_death_mask = [candidate in self.dead_ids for candidate in range(len(engine.players))]
+        engine._game_over_defer_depth += 1
+        try:
+            engine._finalize_deferred_card_deaths(counter_death_mask)
+        finally:
+            engine._game_over_defer_depth -= 1
+
+
+def _resolve_unopposed_play(self: GameEngine, player_id: int, card: CardInstance, choice: dict | None) -> dict:
+    return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
+
+
+def resolve_forced_response(self: GameEngine) -> dict:
+    """Settle a privacy wait after the host's existing deadline."""
+    pending = self.pending_response
+    if not isinstance(pending, dict) or not pending.get('forced_wait'):
+        return {'success': False, 'error': '没有待结算的强制反制窗口'}
+    self.pending_response = None
+    player_id = int(pending['player_id'])
+    card = restore_pending_play_card(pending)
+    return _resolve_unopposed_play(self, player_id, card, pending.get('original_choice'))
+
+
+def _admit_live_counter(
+    self: GameEngine, responder: PlayerState, responder_id: int, instance_id: int,
+    pending: dict, played_card: CardInstance, *, team_mode: bool,
+) -> tuple[CardInstance | None, str]:
+    counter = responder.find_hand_card(instance_id)
+    if counter is None:
+        return None, '反制牌已不在手牌中'
+    cost_e = int(getattr(counter, 'cost_e', 0) or 0)
+    cost_m = int(getattr(counter, 'cost_m', 0) or 0)
+    if cost_e > responder.elixir or cost_m > responder.magic:
+        return None, '资源不足，无法反制'
+    previous_preview = getattr(self, '_pending_response_preview', None)
+    self._pending_response_preview = pending
+    try:
+        if team_mode:
+            # The team window had already validated this seat for the play.
+            eligible = not self._card_blocks_response(played_card) and self._team_counter_matches_play(
+                counter, played_card, responder_id, responder_is_target=True,
+            )
+        else:
+            eligible = self._counter_card_can_counter_pending(responder_id, counter)
+    finally:
+        self._pending_response_preview = previous_preview
+    if not team_mode and eligible:
+        eligible = counter_trigger_matches(
+            self, played_card, counter.card_def.response_trigger,
+            responder_is_target=responder_id == pending.get('target_player_id'),
+        )
+    if not eligible:
+        return None, '该牌不能反制当前行动'
+    self._spend_resource(responder_id, 'elixir', cost_e, counter)
+    self._spend_resource(responder_id, 'magic', cost_m, counter)
+    removed = responder.remove_hand_card(instance_id)
+    if removed is None:
+        return None, '反制牌已不在手牌中'
+    return removed, ''
+
+
+def _settle_pending_response(
+    self: GameEngine, pending: dict, responder_id: int, card_instance_id: int | None, *, team_mode: bool,
+) -> dict:
+    pending_damage_prediction = (
+        self._simulate_pending_response_damage(responder_id, None)
+        if card_instance_id is not None else None
+    )
+    self.pending_response = None
+    player_id = pending['player_id']
+    card = restore_pending_play_card(pending)
+    choice = pending.get('original_choice')
+    if card_instance_id is None:
+        return _resolve_unopposed_play(self, player_id, card, choice)
+    responder = self.players[responder_id]
+    counter, error = _admit_live_counter(
+        self, responder, responder_id, card_instance_id, pending, card, team_mode=team_mode,
+    )
+    if counter is None:
+        # A stale duel counter settles as a pass. A team seat may still respond.
+        if team_mode:
+            self.pending_response = pending
+            return {'success': False, 'error': error}
+        return _resolve_unopposed_play(self, player_id, card, choice)
+    return resolve_accepted_counter(
+        self,
+        player_id=player_id, responder_id=responder_id, responder=responder,
+        card=card, counter=counter, pending=pending, choice=choice,
+        pending_damage_prediction=pending_damage_prediction,
+        watch_effect=(lambda: _TeamCounterDeaths(self)) if team_mode else None,
+        reopen_window=self._reopen_response_for_others if team_mode else None,
+        advance_turn=self._advance_dead_current_player_if_ready if team_mode else None,
+    )
+
+
+def resolve_duel_response(self: GameEngine, responder_id: int, card_instance_id: int | None) -> dict:
+    pending = self.pending_response
+    if pending is None:
+        return {'success': False, 'error': '没有待响应的操作'}
+    return _settle_pending_response(self, pending, responder_id, card_instance_id, team_mode=False)
+
+
+def _team_counter_responder_id(entry: Any) -> int:
+    if not isinstance(entry, dict):
+        return -1
+    try:
+        return int(entry.get('responder_id', -1))
+    except (TypeError, ValueError):
+        return -1
+
+
+def _team_counter_instance_id(entry: dict) -> int | None:
+    try:
+        return int(entry.get('instance_id'))
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _team_counter_is_payable(self: GameEngine2v2, entry: dict, responder_id: int) -> bool:
+    if not self._is_valid_player_id(responder_id):
+        return False
+    instance_id = _team_counter_instance_id(entry)
+    if instance_id is None:
+        return False
+    counter = self.players[responder_id].find_hand_card(instance_id)
+    return counter is not None and self._can_pay_counter_card(responder_id, counter)
+
+
+def pending_team_response_has_payable_counter(self: GameEngine2v2, pending: dict) -> bool:
+    return any(
+        _team_counter_is_payable(self, entry, _team_counter_responder_id(entry))
+        for entry in pending.get('counter_cards') or ()
+    )
+
+
+def pass_pending_team_response(self: GameEngine2v2, responder_id: int, pending: dict) -> dict | None:
+    remaining = []
+    found = False
+    for entry in pending.get('counter_cards') or ():
+        if _team_counter_responder_id(entry) == responder_id:
+            found = True
+        else:
+            remaining.append(entry)
+    if not found:
+        return {'success': False, 'error': '该玩家不在本次反制范围内'}
+    pending['counter_cards'] = remaining
+    passed = pending.setdefault('passed_responder_ids', [])
+    if responder_id not in passed:
+        passed.append(responder_id)
+    if self._pending_response_has_payable_counter(pending):
+        return {'success': True, 'response_passed': True, 'needs_response': True}
+    return None
+
+
+def resolve_team_response(self: GameEngine2v2, responder_id: int, card_instance_id: int | None) -> dict:
+    pending = self.pending_response
+    if pending is None:
+        return {'success': False, 'error': '没有待响应的操作'}
+    if not self._is_valid_player_id(responder_id):
+        return {'success': False, 'error': '无效玩家'}
+    if self.players[responder_id].health <= 0 and card_instance_id is not None:
+        return {'success': False, 'error': '阵亡玩家无法进行反制'}
+    if card_instance_id is None:
+        result = self._pass_pending_response(responder_id, pending)
+        if result is not None:
+            return result
+    else:
+        eligible = (
+            entry for entry in pending.get('counter_cards') or ()
+            if _team_counter_responder_id(entry) == responder_id
+        )
+        first = next(eligible, None)
+        if first is None:
+            return {'success': False, 'error': '该玩家不在本次反制范围内'}
+        try:
+            selected_id = int(card_instance_id)
+        except (TypeError, ValueError):
+            return {'success': False, 'error': '无效反制牌'}
+        if _team_counter_instance_id(first) != selected_id and not any(
+            _team_counter_instance_id(entry) == selected_id for entry in eligible
+        ):
+            return {'success': False, 'error': '该牌不在本次反制范围内'}
+    return _settle_pending_response(self, pending, responder_id, card_instance_id, team_mode=True)
+
+
+def reopen_team_response_window(self: GameEngine2v2, pending: dict, responder_id: int) -> dict | None:
+    """Continue a spread's response window with other seats that can still pay."""
+    remaining = []
+    for entry in pending.get('counter_cards') or ():
+        owner_id = _team_counter_responder_id(entry)
+        if owner_id not in (-1, int(responder_id)) and _team_counter_is_payable(self, entry, owner_id):
+            remaining.append(entry)
+    if not remaining:
+        return None
+    reopened = dict(pending)
+    reopened['counter_cards'] = remaining
+    reopened['forced_wait'] = False
+    reopened['window_deadline'] = time.time() + self.FORCED_RESPONSE_WINDOW_SECONDS
+    self.pending_response = reopened
+    return {
+        'success': True,
+        'countered': True,
+        'needs_response': True,
+        'card': pending.get('card') or {},
+    }

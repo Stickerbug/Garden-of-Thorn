@@ -10,7 +10,8 @@ from gtn.rules.card_play import (
 from gtn.rules.card_uniqueness import enforce_team_unique_cards
 from gtn.rules.counter_resolution import (
     counter_trigger_matches, equipment_destroy_response_player_ids, record_pending_play_costs,
-    resolve_accepted_counter, restore_pending_play_card,
+    pass_pending_team_response, pending_team_response_has_payable_counter,
+    reopen_team_response_window, resolve_team_response,
 )
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.effect_targets import is_locked_team_target, resolve_team_relative_targets, resolve_team_target
@@ -35,33 +36,6 @@ from cards import (
     INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
     create_deck_from_draft, clamp_card_power,
 )
-
-
-class _TeamCounterDeaths:
-    """Track only health losses from the counter itself, before a possible reopen."""
-
-    def __init__(self, engine: 'GameEngine2v2') -> None:
-        self.engine = engine
-        self.alive_before = [player.health > 0 for player in engine.players]
-        self.dead_ids: list[int] = []
-
-    def effect_resolved(self) -> None:
-        self.dead_ids = [
-            candidate
-            for candidate, was_alive in enumerate(self.alive_before)
-            if was_alive and self.engine.players[candidate].health <= 0
-        ]
-
-    def finalize(self) -> None:
-        if not self.dead_ids:
-            return
-        engine = self.engine
-        counter_death_mask = [candidate in self.dead_ids for candidate in range(len(engine.players))]
-        engine._game_over_defer_depth += 1
-        try:
-            engine._finalize_deferred_card_deaths(counter_death_mask)
-        finally:
-            engine._game_over_defer_depth -= 1
 
 
 class GameEngine2v2(GameEngine):
@@ -353,154 +327,10 @@ class GameEngine2v2(GameEngine):
         finally:
             self._pending_response_preview = previous_preview
 
-    @staticmethod
-    def _pending_counter_responder_id(entry) -> int:
-        if not isinstance(entry, dict):
-            return -1
-        try:
-            return int(entry.get('responder_id', -1))
-        except (TypeError, ValueError):
-            return -1
-
-    def _pending_counter_entries_for_responder(self, pending: dict, responder_id: int) -> List[dict]:
-        return [
-            entry for entry in (pending.get('counter_cards') or [])
-            if self._pending_counter_responder_id(entry) == responder_id
-        ]
-
-    def _pending_response_has_payable_counter(self, pending: dict) -> bool:
-        for entry in pending.get('counter_cards') or []:
-            responder_id = self._pending_counter_responder_id(entry)
-            if not self._is_valid_player_id(responder_id):
-                continue
-            try:
-                instance_id = int(entry.get('instance_id'))
-            except (AttributeError, TypeError, ValueError):
-                continue
-            counter_card = self.players[responder_id].find_hand_card(instance_id)
-            if counter_card is not None and self._can_pay_counter_card(responder_id, counter_card):
-                return True
-        return False
-
-    def _pass_pending_response(self, responder_id: int, pending: dict) -> Optional[dict]:
-        responder_entries = self._pending_counter_entries_for_responder(pending, responder_id)
-        if not responder_entries:
-            return {'success': False, 'error': '该玩家不在本次反制范围内'}
-        pending['counter_cards'] = [
-            entry for entry in (pending.get('counter_cards') or [])
-            if self._pending_counter_responder_id(entry) != responder_id
-        ]
-        passed = pending.setdefault('passed_responder_ids', [])
-        if responder_id not in passed:
-            passed.append(responder_id)
-        if self._pending_response_has_payable_counter(pending):
-            return {
-                'success': True,
-                'response_passed': True,
-                'needs_response': True,
-            }
-        return None
-
-    def handle_response(self, responder_id: int, card_instance_id: Optional[int]) -> dict:
-        if self.pending_response is None:
-            return {'success': False, 'error': '没有待响应的操作'}
-        if not self._is_valid_player_id(responder_id):
-            return {'success': False, 'error': '无效玩家'}
-        if self.players[responder_id].health <= 0 and card_instance_id is not None:
-            return {'success': False, 'error': '阵亡玩家无法进行反制'}
-        pending = self.pending_response
-        responder_entries = self._pending_counter_entries_for_responder(pending, responder_id)
-        if not responder_entries:
-            return {'success': False, 'error': '该玩家不在本次反制范围内'}
-        if card_instance_id is None:
-            pass_result = self._pass_pending_response(responder_id, pending)
-            if pass_result is not None:
-                return pass_result
-        else:
-            try:
-                selected_instance_id = int(card_instance_id)
-            except (TypeError, ValueError):
-                return {'success': False, 'error': '无效反制牌'}
-            eligible_instance_ids = set()
-            for entry in responder_entries:
-                try:
-                    eligible_instance_ids.add(int(entry.get('instance_id')))
-                except (AttributeError, TypeError, ValueError):
-                    continue
-            if selected_instance_id not in eligible_instance_ids:
-                return {'success': False, 'error': '该牌不在本次反制范围内'}
-        pending_damage_prediction = self._simulate_pending_response_damage(responder_id, None) if card_instance_id is not None else {'total': 0, 'parts': []}
-        self.pending_response = None
-        player_id = pending['player_id']
-        card = restore_pending_play_card(pending)
-        choice = pending.get('original_choice')
-        if card_instance_id is not None:
-            responder = self.players[responder_id]
-            counter_card = responder.find_hand_card(card_instance_id)
-            if counter_card is None:
-                self.pending_response = pending
-                return {'success': False, 'error': '反制牌已不在手牌中'}
-            counter_cost_e = int(getattr(counter_card, 'cost_e', 0) or 0)
-            counter_cost_m = int(getattr(counter_card, 'cost_m', 0) or 0)
-            if counter_cost_e > responder.elixir or counter_cost_m > responder.magic:
-                self.pending_response = pending
-                return {'success': False, 'error': '资源不足，无法反制'}
-            previous_response_preview = getattr(self, '_pending_response_preview', None)
-            self._pending_response_preview = pending
-            try:
-                # The window already validated that this seat was targeted
-                # or otherwise eligible to defend its equipment.
-                counter_is_eligible = not self._card_blocks_response(card) and self._team_counter_matches_play(
-                    counter_card, card, responder_id, responder_is_target=True,
-                )
-            finally:
-                self._pending_response_preview = previous_response_preview
-            if not counter_is_eligible:
-                self.pending_response = pending
-                return {'success': False, 'error': '该牌不能反制当前行动'}
-            self._spend_resource(responder_id, 'elixir', counter_cost_e, counter_card)
-            self._spend_resource(responder_id, 'magic', counter_cost_m, counter_card)
-            counter_removed = responder.remove_hand_card(card_instance_id)
-            if counter_removed is None:
-                self.pending_response = pending
-                return {'success': False, 'error': '反制牌已不在手牌中'}
-            return resolve_accepted_counter(
-                self,
-                player_id=player_id, responder_id=responder_id, responder=responder,
-                card=card, counter=counter_removed, pending=pending, choice=choice,
-                pending_damage_prediction=pending_damage_prediction,
-                watch_effect=lambda: _TeamCounterDeaths(self),
-                reopen_window=self._reopen_response_for_others,
-                advance_turn=self._advance_dead_current_player_if_ready,
-            )
-        return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
-
-
-    def _reopen_response_for_others(self, pending: dict, responder_id: int) -> Optional[dict]:
-        """一名反制者行动后，若其他响应者仍有可支付的反制牌，窗口保持打开
-        （修复 2v2 广域打击只能有一人反制的 bug：每个被打击的目标都有
-        各自的一次反制机会，全部行动完才结算被打出的牌）。"""
-        remaining = [
-            entry for entry in (pending.get('counter_cards') or [])
-            if self._pending_counter_responder_id(entry) not in (-1, int(responder_id))
-        ]
-        remaining = [
-            entry for entry in remaining
-            if self._pending_response_has_payable_counter({'counter_cards': [entry]})
-        ]
-        if not remaining:
-            return None
-        reopened = dict(pending)
-        reopened['counter_cards'] = remaining
-        reopened['forced_wait'] = False
-        reopened['window_deadline'] = time.time() + self.FORCED_RESPONSE_WINDOW_SECONDS
-        self.pending_response = reopened
-        return {
-            'success': True,
-            'countered': True,
-            'needs_response': True,
-            'card': pending.get('card') or {},
-        }
+    _pending_response_has_payable_counter = pending_team_response_has_payable_counter
+    _pass_pending_response = pass_pending_team_response
+    handle_response = resolve_team_response
+    _reopen_response_for_others = reopen_team_response_window
 
     def get_enemy_equipment(self, player_id: int) -> List[EquipmentInstance]:
         result = []

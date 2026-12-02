@@ -88,12 +88,11 @@ from gtn.rules.card_play import (
 from gtn.rules.counter_resolution import (
     DEFERRED_COUNTER_FLAGS,
     counter_card_after_resolution,
-    counter_trigger_matches,
     equipment_destroy_response_player_ids,
     equipment_owner_has_imminent_destruction,
     record_pending_play_costs,
-    resolve_accepted_counter,
-    restore_pending_play_card,
+    resolve_duel_response,
+    resolve_forced_response,
 )
 from gtn.rules.pile_placement import place_card_in_pile
 from gtn.rules.match_ending import check_duel_game_over, surrender_duel
@@ -6030,17 +6029,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self.pending_response = pending
         return {'success': True, 'needs_response': True, 'card': card.to_dict()}
 
-    def resolve_forced_response(self) -> dict:
-        """结算 2s 强制等待窗：无人可反制，到点直接执行被卡住的出牌。"""
-        pending = self.pending_response
-        if not isinstance(pending, dict) or not pending.get('forced_wait'):
-            return {'success': False, 'error': '没有待结算的强制反制窗口'}
-        self.pending_response = None
-        player_id = int(pending['player_id'])
-        card = restore_pending_play_card(pending)
-        choice = pending.get('original_choice')
-        result = self._execute_card_effect(player_id, card, choice)
-        return self._after_response_result(player_id, result)
+    resolve_forced_response = resolve_forced_response
 
     def play_card(self, player_id: int, card_instance_id: int, choice: Optional[dict] = None) -> dict:
         ps = self.players[player_id]
@@ -6278,50 +6267,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     return True
         return False
 
-    def handle_response(self, responder_id: int, card_instance_id: Optional[int]) -> dict:
-        if self.pending_response is None:
-            return {'success': False, 'error': '没有待响应的操作'}
-        pending = self.pending_response
-        pending_damage_prediction = self._simulate_pending_response_damage(responder_id, None) if card_instance_id is not None else {'total': 0, 'parts': []}
-        self.pending_response = None
-        player_id = pending['player_id']
-        card = restore_pending_play_card(pending)
-        choice = pending.get('original_choice')
-        if card_instance_id is not None:
-            responder = self.players[responder_id]
-            counter_card = responder.find_hand_card(card_instance_id)
-            if counter_card is None:
-                return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
-            counter_cost_e = int(getattr(counter_card, 'cost_e', 0) or 0)
-            counter_cost_m = int(getattr(counter_card, 'cost_m', 0) or 0)
-            if counter_cost_e > responder.elixir or counter_cost_m > responder.magic:
-                return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
-            previous_response_preview = getattr(self, '_pending_response_preview', None)
-            self._pending_response_preview = pending
-            try:
-                counter_is_eligible = self._counter_card_can_counter_pending(
-                    responder_id,
-                    counter_card,
-                )
-            finally:
-                self._pending_response_preview = previous_response_preview
-            if not counter_is_eligible or not counter_trigger_matches(
-                self, card, counter_card.card_def.response_trigger,
-                responder_is_target=responder_id == pending.get('target_player_id'),
-            ):
-                return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
-            self._spend_resource(responder_id, 'elixir', counter_cost_e, counter_card)
-            self._spend_resource(responder_id, 'magic', counter_cost_m, counter_card)
-            counter_removed = responder.remove_hand_card(card_instance_id)
-            if counter_removed is None:
-                return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
-            return resolve_accepted_counter(
-                self,
-                player_id=player_id, responder_id=responder_id, responder=responder,
-                card=card, counter=counter_removed, pending=pending, choice=choice,
-                pending_damage_prediction=pending_damage_prediction,
-            )
-        return self._after_response_result(player_id, self._execute_card_effect(player_id, card, choice))
+    handle_response = resolve_duel_response
 
     _counter_card_after_resolution = counter_card_after_resolution
 
