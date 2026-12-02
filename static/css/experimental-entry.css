@@ -1,0 +1,767 @@
+/* The beta preview and the experimental shell share the entry layouts. */
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) {
+    --gtn-entry-grain: url('/static/assets/entry/paper-grain.png');
+    --gtn-entry-paper: #e8ddc5;
+    --gtn-entry-slip: #f7eedb;
+    --gtn-entry-ink: #272c29;
+    --gtn-entry-muted: #5d584c;
+    --gtn-entry-rule: #99886f;
+    --gtn-entry-wood: #393a34;
+    --gtn-entry-accent: #92502e;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dark"] {
+    --gtn-entry-paper: #ddd0b6;
+    --gtn-entry-slip: #ebe0ca;
+    --gtn-entry-wood: #2d3231;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
+    gap: 4px;
+    padding: 5px;
+    border: 1px solid var(--gtn-entry-rule);
+    border-radius: 2px;
+    background: var(--gtn-entry-slip) var(--gtn-entry-grain) repeat;
+    box-shadow: 0 2px 0 #3a302844;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
+    width: 42px;
+    height: 42px;
+    padding: 3px;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    background: transparent;
+    box-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons .top-icon-btn:not(.pass-top-btn):is(:hover, :focus-visible, [aria-pressed="true"]) {
+    border-color: var(--gtn-entry-rule);
+    background-color: var(--gtn-entry-paper);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
+    display: grid;
+    grid-template-columns: minmax(330px, .62fr) minmax(0, 1fr);
+    grid-template-rows: minmax(min-content, 1fr);
+    align-items: stretch;
+    justify-content: stretch;
+    overflow: auto;
+    background: var(--gtn-entry-paper) var(--gtn-entry-grain) repeat;
+    color: var(--gtn-entry-ink);
+    color-scheme: light;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden)::after {
+    content: '';
+    grid-area: 1 / 2;
+    min-height: 0;
+    border-inline-start: 6px solid var(--gtn-entry-wood);
+    box-shadow: inset 2px 0 0 #988165, inset 5px 0 10px #32281c75;
+    background: #b9a683 url('/static/assets/entry/garden.webp') 64% center / cover no-repeat;
+    pointer-events: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
+    grid-area: 1 / 1;
+    align-self: start;
+    justify-self: center;
+    display: block;
+    position: relative;
+    width: min(100%, 560px);
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    padding: clamp(100px, 14vh, 156px) clamp(24px, 4vw, 66px) max(26px, env(safe-area-inset-bottom));
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    text-align: start;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login .login-container {
+    padding-top: clamp(32px, 8vh, 100px);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-sub, .subtitle, .login-form, .home-footer, #login-error, .account-warning-banner) {
+    position: static;
+    width: auto;
+    max-width: none;
+    transform: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-main .title-word, .title-sub, .subtitle, .login-divider span, #guest-divider-label, .login-form label, #account-nickname-display) {
+    color: var(--gtn-entry-ink);
+    -webkit-text-fill-color: currentColor;
+    -webkit-text-stroke: 0;
+    text-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-main {
+    display: block;
+    margin: 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(38px, 4.6vw, 74px);
+    font-weight: 700;
+    line-height: .97;
+    letter-spacing: -.055em;
+    text-align: start;
+    overflow-wrap: break-word;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-main .title-word {
+    display: inline;
+    margin: 0;
+    font: inherit;
+    transform: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-sub {
+    margin: .7rem 0 0;
+    font-size: 1.32rem;
+    font-weight: 720;
+    letter-spacing: .13em;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .subtitle {
+    margin: .3rem 0 1.3rem;
+    font-size: .88rem;
+    color: var(--gtn-entry-muted);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 7px 12px;
+    margin: 1rem 0 0;
+    pointer-events: auto;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form > :is(.form-row, .login-divider) {
+    position: static;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    transform: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form > :not(.home-extra-entry) {
+    grid-column: 1 / -1;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-nickname-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 3px;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-nickname-row.hidden {
+    display: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #input-nickname {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    border: 1px solid var(--gtn-entry-rule);
+    border-radius: 2px;
+    background: var(--gtn-entry-slip);
+    color: var(--gtn-entry-ink);
+    box-shadow: inset 0 2px 3px #3b312018;
+    font-size: 16px;
+    padding: 6px 10px;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider :is(span, #guest-divider-label) {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    font-size: .81rem;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider::before,
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider::after {
+    background: var(--gtn-entry-rule);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 45px;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--gtn-entry-rule);
+    border-bottom-width: 2px;
+    border-radius: 2px;
+    background: var(--gtn-entry-slip) var(--gtn-entry-grain) repeat;
+    color: var(--gtn-entry-ink);
+    -webkit-text-stroke: 0;
+    text-shadow: none;
+    box-shadow: inset 0 1px #fff9;
+    font-size: 1rem;
+    line-height: 1.25;
+    letter-spacing: normal;
+    white-space: normal;
+    text-align: start;
+    transform: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form #btn-connect {
+    min-height: 53px;
+    background-color: var(--gtn-entry-wood);
+    border-color: #292c26;
+    color: #fff3d9;
+    box-shadow: inset 0 1px #fff4, 0 2px 0 #2427234d;
+    font-size: 1.12rem;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048):hover:not(:disabled) {
+    border-color: var(--gtn-entry-accent);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form #btn-connect:hover:not(:disabled) {
+    background-color: #4d4d3d;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form .form-row > .btn::before {
+    content: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048)::after {
+    content: '';
+    position: static;
+    width: 6px;
+    height: 6px;
+    margin-inline-start: 12px;
+    flex: none;
+    border: solid currentColor;
+    border-width: 1.5px 1.5px 0 0;
+    border-radius: 0;
+    opacity: .76;
+    background: none;
+    box-shadow: none;
+    transform: rotate(45deg);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form .home-extra-entry {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(.home-extra-entry, .login-utility-row) :is(button, a) {
+    display: inline-flex;
+    align-items: center;
+    gap: .35em;
+    width: auto;
+    min-height: 36px;
+    padding: 5px 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--gtn-entry-muted);
+    -webkit-text-stroke: 0;
+    text-shadow: none;
+    font-size: .84rem;
+    white-space: normal;
+    transform: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(.home-extra-entry, .login-utility-row) :is(button, a):hover {
+    color: var(--gtn-entry-accent);
+    text-decoration: underline;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :focus-visible {
+    outline: 2px solid var(--gtn-entry-accent);
+    outline-offset: 2px;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-floating-cards {
+    visibility: hidden;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget:not(.hidden) {
+    position: static;
+    margin: 1rem 0;
+    width: min(100%, 300px);
+    transform: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-error {
+    color: #8b352b;
+    -webkit-text-fill-color: currentColor;
+    text-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer {
+    margin: 10px 0 0;
+    padding: 0;
+    text-align: start;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer :is(.home-copyright, .home-icp) {
+    color: var(--gtn-entry-muted) !important;
+    -webkit-text-fill-color: currentColor !important;
+    text-shadow: none !important;
+    font-size: .75rem;
+}
+
+@media (max-width: 760px) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(min-content, 1fr);
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden)::after {
+        grid-area: 1 / 1;
+        height: clamp(164px, 31vh, 328px);
+        border-inline-start: 0;
+        border-bottom: 5px solid var(--gtn-entry-wood);
+        background-image: url('/static/assets/entry/garden-small.webp');
+        background-position: 65% 53%;
+        box-shadow: inset 0 -2px #9b866f;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container,
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login .login-container {
+        grid-area: 2 / 1;
+        padding: 20px 23px max(22px, env(safe-area-inset-bottom));
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-main {
+        font-size: clamp(34px, 8vw, 55px);
+    }
+}
+
+@media (min-width: 761px) and (max-height: 510px) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
+        padding-top: 87px;
+    }
+}
+/* Experimental lobby. Keep the original player, match and chat surfaces mounted. */
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby {
+    --lobby-desk: #353e3f;
+    --lobby-paper: var(--gtn-entry-paper);
+    --lobby-slip: var(--gtn-entry-slip);
+    --lobby-ink: var(--gtn-entry-ink);
+    --lobby-muted: #5d5c50;
+    --lobby-rule: #a99a7e;
+    --lobby-rim: #4c5350;
+    --lobby-berry: #753f4d;
+    --lobby-amber: #a96b35;
+    --lobby-space: clamp(12px, 2vw, 24px);
+    --text-primary: var(--lobby-ink);
+    --text-secondary: var(--lobby-muted);
+    --text-muted: var(--lobby-muted);
+    --border-color: var(--lobby-rule);
+    --bg-card: var(--lobby-slip);
+    --input-bg: var(--lobby-slip);
+    color: var(--lobby-ink);
+    color-scheme: light;
+    min-block-size: 0;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dark"] #view-lobby {
+    --lobby-desk: #2d3435;
+    --lobby-rim: #434a47;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby:not(.hidden) {
+    background-color: var(--lobby-desk);
+    background-image: var(--gtn-entry-grain, none);
+    background-position: center top;
+    background-size: 560px auto;
+    background-blend-mode: multiply;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-container {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: min(100%, 1240px);
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    margin: 0 auto;
+    padding: var(--gtn-lobby-toolbar-space, 7.25rem) var(--lobby-space) max(var(--lobby-space), env(safe-area-inset-bottom));
+    gap: var(--lobby-space);
+    overflow: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-color: #a59780 var(--lobby-desk);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 8px var(--lobby-space);
+    padding: 12px var(--lobby-space);
+    background: var(--lobby-paper);
+    border: 1px solid var(--lobby-rule);
+    border-inline-start: 4px solid var(--lobby-amber);
+    box-shadow: 0 2px 0 rgba(25, 29, 27, .34);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header h2 {
+    width: auto;
+    margin: 0;
+    text-align: start;
+    font-size: clamp(22px, 2.7vw, 34px);
+    color: var(--lobby-ink);
+    -webkit-text-fill-color: currentColor;
+    text-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    min-width: 0;
+    padding: 3px;
+    gap: 3px;
+    align-items: stretch;
+    overflow: visible;
+    border: 1px solid var(--lobby-rim);
+    border-radius: 2px;
+    background: var(--lobby-rim);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab {
+    min-width: 0;
+    min-height: 43px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--lobby-slip);
+    color: var(--lobby-ink);
+    font-size: clamp(12px, 1.3vw, 15px);
+    line-height: 1.2;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab:not(.active, .is-disabled):hover {
+    border-color: var(--lobby-amber);
+    background: var(--lobby-paper);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab.active {
+    border-color: var(--lobby-berry);
+    background: var(--lobby-berry);
+    color: #fff4dd;
+    box-shadow: inset 0 -3px 0 var(--lobby-amber);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab.is-disabled {
+    background: var(--lobby-paper);
+    color: var(--lobby-muted);
+    opacity: .7;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header > :is(#ai-1v1-test-entry, #season-countdown, #ranked-availability) {
+    grid-column: 2;
+    justify-content: flex-start;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    color: var(--lobby-muted);
+    -webkit-text-fill-color: currentColor;
+    text-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #ai-1v1-test-entry {
+    flex-wrap: wrap;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-rank-cards, .lobby-team-section) {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    flex-shrink: 0;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-rank-cards, .lobby-team-section:not(:empty)) {
+    padding: 8px 12px;
+    border: 1px solid var(--lobby-rule);
+    border-radius: 2px;
+    background: var(--lobby-paper);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-team-section:empty {
+    display: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .team-info {
+    margin: 0;
+    flex-wrap: wrap;
+    background: var(--lobby-slip);
+    border-color: var(--lobby-rule);
+    border-radius: 2px;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    flex: 0 0 auto;
+    align-items: start;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    margin: 0;
+    gap: var(--lobby-space);
+    overflow: visible;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-left {
+    display: contents;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-left > .lobby-section:first-child {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: stretch;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-left > .lobby-section:nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-right {
+    grid-column: 2;
+    grid-row: 2;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-section {
+    min-width: 0;
+    margin: 0;
+    padding: var(--lobby-space);
+    border: 1px solid var(--lobby-rule);
+    border-radius: 2px;
+    box-shadow: 0 2px 0 rgba(25, 29, 27, .32);
+    background: var(--lobby-paper);
+    color: var(--lobby-ink);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-section h3 {
+    margin: 0 0 9px;
+    padding: 0 0 7px;
+    border-bottom: 1px solid var(--lobby-rule);
+    font-size: clamp(16px, 1.6vw, 20px);
+    line-height: 1.3;
+    color: var(--lobby-ink);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .player-list {
+    max-height: min(58vh, 34rem);
+    overflow-y: auto;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .game-list {
+    max-height: min(35vh, 18rem);
+    overflow-y: auto;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-row, .lobby-team-row, .lobby-game-row) {
+    min-width: 0;
+    gap: 6px 10px;
+    padding: 8px 4px;
+    flex-wrap: wrap;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-player-row:hover {
+    background: var(--lobby-slip);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-team-row, .lobby-game-row) {
+    padding-inline: 8px;
+    border: 1px solid var(--lobby-rule);
+    border-radius: 2px;
+    background: var(--lobby-slip);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-row, .lobby-team-row, .team-info, .lobby-chat-log) .guest-name {
+    color: var(--lobby-ink);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-row, .lobby-team-row) .player-name,
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-game-row > span {
+    flex: 1 1 8rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-player-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-actions, .lobby-team-row, .team-info, .lobby-game-row) .btn {
+    min-height: 36px;
+    padding: 5px 10px;
+    border-width: 1px;
+    border-radius: 2px;
+    font-size: 13px;
+    box-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-actions, .lobby-team-row) .btn-primary {
+    background: var(--lobby-desk);
+    color: #fff4dd;
+    border-color: var(--lobby-rim);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-actions, .lobby-team-row) .btn-primary:hover:not(:disabled) {
+    background: var(--lobby-berry);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-game-row .spectate-btn {
+    background: var(--lobby-paper);
+    color: var(--lobby-ink);
+    border-color: var(--lobby-rule);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-chat-log {
+    flex: none;
+    height: clamp(9rem, 30vh, 18rem);
+    min-height: 0;
+    max-height: none;
+    padding: 8px 10px;
+    overflow-y: auto;
+    scrollbar-color: #9d8e76 var(--lobby-slip);
+    border: 1px solid var(--lobby-rule);
+    border-radius: 2px;
+    background: var(--lobby-slip);
+    color: var(--lobby-ink);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-chat-log .chat-msg {
+    flex: 0 0 auto;
+    font-size: 13px;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-chat-log, .player-list, .game-list):empty::before {
+    color: var(--lobby-muted);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .chat-input-row {
+    align-items: stretch;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .chat-input-row input {
+    min-width: 0;
+    min-height: 44px;
+    border: 1px solid var(--lobby-rule);
+    border-radius: 2px;
+    background: var(--lobby-slip);
+    color: var(--lobby-ink);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .chat-input-row input:focus {
+    border-color: var(--lobby-berry);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #btn-lobby-chat-send {
+    min-height: 44px;
+    padding-inline: 12px;
+    border: 1px solid var(--lobby-rim);
+    border-radius: 2px;
+    background: var(--lobby-desk);
+    color: #fff4dd;
+    box-shadow: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #btn-lobby-chat-send:hover:not(:disabled) {
+    background: var(--lobby-berry);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-footer {
+    position: static;
+    align-self: stretch;
+    justify-content: flex-start;
+    flex-shrink: 0;
+    padding: 0;
+    margin: 0;
+    gap: 8px;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-footer .btn {
+    width: auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 14px;
+    border: 1px solid var(--lobby-rule);
+    border-radius: 2px;
+    box-shadow: none;
+    background: var(--lobby-paper);
+    color: var(--lobby-ink);
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-footer .btn:hover:not(:disabled) {
+    background: var(--lobby-slip);
+}
+
+@media (max-width: 680px) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header > :is(#ai-1v1-test-entry, #season-countdown, #ranked-availability) {
+        grid-column: 1;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-left > .lobby-section:nth-child(n),
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-right {
+        grid-column: 1;
+        grid-row: auto;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-actions, .lobby-team-row, .team-info, .lobby-game-row) .btn {
+        min-height: 44px;
+    }
+}
+
+@media (hover: none) and (pointer: coarse) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .chat-input-row input {
+        font-size: 16px;
+    }
+}
