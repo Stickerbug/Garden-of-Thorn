@@ -31610,7 +31610,7 @@ function normalizeBattleCard(cardDict, ownerState) {
     return card;
 }
 
-function buildBattleViewModel(state) {
+function buildBattleViewModel(state, preparedHand = null) {
     const gs = state || {};
     const you = gs.you || {};
     const opponent = gs.opponent || {};
@@ -31625,8 +31625,9 @@ function buildBattleViewModel(state) {
     const enemy2 = is2v2 ? normalizeBattlePlayer(gs, gs.opponent2 || {}, 'enemy2') : null;
     const playableCards = new Set();
     let selected = null;
-    const hand = (you.hand || []).map(raw => {
-        const card = normalizeBattleCard(raw, you);
+    const hand = (you.hand || []).map((raw, index) => {
+        const prepared = preparedHand?.[index];
+        const card = prepared && prepared.raw === raw ? prepared : normalizeBattleCard(raw, you);
         if (!selected && card.instance_id === selectedPlayCardId) selected = card;
         const resolved = gs === gameState && raw?.def_id ? card : null;
         if (!isReadOnlyBattle && canPlayCard(raw, resolved)) playableCards.add(card.instance_id);
@@ -32420,7 +32421,7 @@ function renderClassicFighter(container, player, side, selection, masks = {}) {
         hpEl.dataset.barKey = 'health';
         hpEl.dataset.barLabel = 'H';
         hpEl.dataset.barArmor = String(Number(player.armor || 0));
-        hpEl.innerHTML = `
+        setRenderedMarkup(hpEl, `
             <img class="classic-hp-icon" src="/static/assets/ui-icons/hit-point.svg" alt="" aria-hidden="true">
             <div class="classic-hp-body">
                 <div class="classic-hp-track"><div class="classic-hp-fill" style="width:${hpPct}%"></div></div>
@@ -32437,7 +32438,7 @@ function renderClassicFighter(container, player, side, selection, masks = {}) {
             <button class="invincible-meter classic-invincible-meter${invincibleVisible ? '' : ' hidden'}" style="left:calc(100% + ${invincibleOffset}px)" type="button" data-term-key="term:invincible" data-term-label="${escapeHtml(invincibleLabel)}" data-term-color="${escapeHtml(COLORS.elixir)}" title="${escapeHtml(invincibleLabel)}">
                 <img class="invincible-meter-icon" src="/static/assets/status-icons/invincible.svg" alt="" aria-hidden="true">
             </button>
-        `;
+        `);
     }
     renderClassicPileCounters(pilesEl, player, side, masks);
     if (statusEl) renderClassicStatusList(statusEl, player);
@@ -32735,7 +32736,7 @@ function ensureClassic2v2FighterNodes() {
     ensure('classic-fighter-ally', 'classic-fighter fighter-ally hidden');
 }
 
-function renderClassicBattle(gs) {
+function renderClassicBattle(gs, preparedHand = null) {
     const root = $('battle-classic');
     const oldContainer = document.querySelector('.game-container');
     if (!root || !oldContainer) return false;
@@ -32748,7 +32749,7 @@ function renderClassicBattle(gs) {
     }
     try {
         updateClassicMobileCanvas();
-        const vm = buildBattleViewModel(gs);
+        const vm = buildBattleViewModel(gs, preparedHand);
         const is2v2 = isClassic2v2State(gs);
         if (is2v2) ensureClassic2v2FighterNodes();
         root.classList.remove('hidden');
@@ -32950,7 +32951,7 @@ function renderGame(data) {
     renderStatusTags('opp-status', opp);
     renderStatusTags('you-status', you);
     renderOppHand(opp);
-    renderPlayerHand(you);
+    const preparedHand = renderPlayerHand(you);
     renderEquipment('opp-equip', opp, false);
     renderEquipment('you-equip', you, true);
 
@@ -33020,7 +33021,7 @@ function renderGame(data) {
         setPileInfoText(youInfo, formatPlayerPileInfo(you, true, false, true));
     }
     scheduleAdjust();
-    renderClassicBattle(gs);
+    renderClassicBattle(gs, preparedHand);
     updateBattlePanelTabs(gs);
     updateMinimalPlayCancelZone();
 }
@@ -33597,16 +33598,19 @@ function renderPlayerHand(playerData) {
         clearSelectedPlayCard();
     }
     const myTurn = isMyTurn();
-    hand.forEach(cardDict => {
-        const cardDef = getCardDef(cardDict.def_id);
-        const canPlay = myTurn && !isActionBusy({ includeAnimation: false }) && canPlayCard(cardDict);
+    const sameOwner = playerData === gameState?.you;
+    const preparedHand = hand.map(cardDict => normalizeBattleCard(cardDict, playerData));
+    preparedHand.forEach(battleCard => {
+        const { raw: cardDict, cardDef } = battleCard;
+        const canPlay = myTurn && !isActionBusy({ includeAnimation: false })
+            && canPlayCard(cardDict, sameOwner ? battleCard : null);
         const card = createCardElement(cardDict, {
             small: !!isSpectating,
             draggable: !isSpectating && canPlay && cardDef && cardDef.card_type !== 'guard',
             onClick: canPlay ? () => selectPlayCardForConfirm(cardDict.instance_id) : null,
             ownerState: playerData,
             prediction: getCardPredictionOptionsForOwner(cardDict, playerData),
-        });
+        }, battleCard);
         if (selectedPlayCardId === cardDict.instance_id) {
             card.classList.add('tap-selected');
         }
@@ -33623,6 +33627,7 @@ function renderPlayerHand(playerData) {
     });
     animateHandLayoutChanges(container, oldRects, hand);
     hasPlayerHandSnapshot = true;
+    return preparedHand;
 }
 
 function canPlayCard(cardDict, resolved = null) {
@@ -34261,6 +34266,8 @@ function setRenderedBarValue(selector, key, value, max, immediate = false) {
         wrapper = orbs ? orbs.closest('.classic-resource-block') : null;
     }
     if (!wrapper) return;
+    // The next snapshot must restore the authoritative markup after a staged value.
+    renderedMarkup.delete(wrapper);
     const fill = wrapper.querySelector('.bar-fill') || wrapper.querySelector('.classic-hp-fill');
     const text = wrapper.querySelector('.bar-text') || wrapper.querySelector('.classic-hp-text');
     const cur = Number.isFinite(Number(value)) ? Number(value) : 0;

@@ -5667,8 +5667,16 @@
             const instanceId = String(element.dataset.instanceId || '');
             const card = activeRun.state.combat.hand.find((item) => String(item.instance_id) === instanceId);
             if (!card) return;
-            const values = cardValues(card);
+            const sameCard = storyCardElementData.get(element) === card;
+            // The same rendered hand card keeps its labels and flags across targets.
+            if (sameCard && !element.classList.contains('card-effect-fit-prediction')) return;
             const currentBottom = element.querySelector(':scope > .card-bottom-zone');
+            if (sameCard && currentBottom) {
+                const displayed = currentBottom.querySelector('.card-prediction-part.damage');
+                const summary = storyCardPrediction(card, targetId)?.summary;
+                if (String(summary || '') === (displayed?.textContent || '')) return;
+            }
+            const values = cardValues(card);
             const bottom = createStoryCardBottom(card, values, targetId, true);
             if (currentBottom?.outerHTML === bottom?.outerHTML) return;
             if (currentBottom && bottom) currentBottom.replaceWith(bottom);
