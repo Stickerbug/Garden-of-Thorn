@@ -99,6 +99,17 @@ class RoomMatchLoadoutRuntime:
             if getattr(mod, 'filename', None)
         ]
 
+    def _copy_v2_loadout_fields(self, source: _Payload) -> _Payload:
+        return {
+            'v2_load_order': list(source.get('v2_load_order', []) or []),
+            'v2_mod_hashes': dict(source.get('v2_mod_hashes', {}) or {}),
+            'v2_ui_components': self._ports.deepcopy()(source.get('v2_ui_components', {}) or {}),
+            'v2_loadout': source.get('v2_loadout'),
+            'v2_tag_defs': self._ports.deepcopy()(source.get('v2_tag_defs', {}) or {}),
+            'v2_status_defs': self._ports.deepcopy()(source.get('v2_status_defs', {}) or {}),
+            'v2_opening_event_defs': self._ports.deepcopy()(source.get('v2_opening_event_defs', {}) or {}),
+        }
+
     def casual_shared_mod_profile(self, player):
         """Return the (official-independent) entertainment/community selection."""
         player = player or {}
@@ -274,13 +285,7 @@ class RoomMatchLoadoutRuntime:
             'mods_hash': loadout['mods_hash'],
             'loadout_hash': loadout['loadout_hash'],
             'v2_loadout_hash': loadout.get('v2_loadout_hash', ''),
-            'v2_load_order': list(loadout.get('v2_load_order', []) or []),
-            'v2_mod_hashes': dict(loadout.get('v2_mod_hashes', {}) or {}),
-            'v2_ui_components': self._ports.deepcopy()(loadout.get('v2_ui_components', {}) or {}),
-            'v2_loadout': loadout.get('v2_loadout'),
-            'v2_tag_defs': self._ports.deepcopy()(loadout.get('v2_tag_defs', {}) or {}),
-            'v2_status_defs': self._ports.deepcopy()(loadout.get('v2_status_defs', {}) or {}),
-            'v2_opening_event_defs': self._ports.deepcopy()(loadout.get('v2_opening_event_defs', {}) or {}),
+            **self._copy_v2_loadout_fields(loadout),
             'mods_list': list(loadout.get('mods_list', []) or []),
             'entertainment_mods': list(loadout.get('entertainment_mods', []) or []),
             'allowed_card_ids': set(allowed),
@@ -316,11 +321,7 @@ class RoomMatchLoadoutRuntime:
         player = player or {}
         return {
             'disabled_mods': list(player.get('disabled_mods', []) or []),
-            'mod_source': player.get('mod_source', 'official') or 'official',
-            'community_mods': list(player.get('community_mods', []) or []),
-            'community_mod_url': player.get('community_mod_url', '') or '',
-            'community_mod_hash': player.get('community_mod_hash', '') or '',
-            'community_mod_name': player.get('community_mod_name', '') or '',
+            **_community_loadout_hint(player),
             'loadout_hash': self._ports.player_loadout_hash()(player),
             'mods_list': list(player.get('mods_list', []) or []),
             'entertainment_mods': list(player.get('entertainment_mods', []) or []),
@@ -339,13 +340,7 @@ class RoomMatchLoadoutRuntime:
             'mods_hash': player.get('mods_hash', '') or '',
             'loadout_hash': self._ports.player_loadout_hash()(player),
             'v2_loadout_hash': player.get('v2_loadout_hash', '') or '',
-            'v2_load_order': list(player.get('v2_load_order', []) or []),
-            'v2_mod_hashes': dict(player.get('v2_mod_hashes', {}) or {}),
-            'v2_ui_components': self._ports.deepcopy()(player.get('v2_ui_components', {}) or {}),
-            'v2_loadout': player.get('v2_loadout'),
-            'v2_tag_defs': self._ports.deepcopy()(player.get('v2_tag_defs', {}) or {}),
-            'v2_status_defs': self._ports.deepcopy()(player.get('v2_status_defs', {}) or {}),
-            'v2_opening_event_defs': self._ports.deepcopy()(player.get('v2_opening_event_defs', {}) or {}),
+            **self._copy_v2_loadout_fields(player),
             'mods_list': list(player.get('mods_list', []) or []),
             'entertainment_mods': list(player.get('entertainment_mods', []) or []),
             'allowed_card_ids': set(allowed),
