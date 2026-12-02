@@ -1113,6 +1113,8 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                  '73bec14a0fdd207e84ed0d5599fba52d8582bf0fd306823987ea992fcee1f7b8'),
                 (b'def save_replay_snapshot(', b'def _db_file_size(path):',
                  'cae9e34fd6b3e066999a13c4cbc91ce7ae30c34576bfd77be49c620596e7cc8d'),
+                (b'_CARD_PLAY_COUNTER_MISSING = object()\n', b'def _project_card_play_counter_frame(',
+                 '82a25ffcef33a714e214e8f17507859f10d0675ba8b1d2528ad1859d19469da7'),
                 (b'def get_replay_admin_detail(', b'def export_replay_json_file(',
                  'c52dd1fbdd3fc753343ec3fa4b6e0a43d9b856770bcb160fe1a5d4babad0e869'),
             )

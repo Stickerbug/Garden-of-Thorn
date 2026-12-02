@@ -884,30 +884,38 @@ _CARD_PLAY_COUNTER_FIELDS = {
     'compact',
 }
 _CARD_PLAY_COUNTER_MISSING = object()
+_CARD_PLAY_COUNTER_CONTAINERS = (dict, list)
 
 
-def _project_card_play_counter_value(value, field_name=''):
-    """Keep only the tiny state projection needed by historical card-play recovery."""
-    if field_name in _CARD_PLAY_COUNTER_FIELDS:
-        return value
+def _project_card_play_counter_items(items):
+    values = map(_project_card_play_counter_value, items)
+    for index, value in enumerate(values):
+        if value is not _CARD_PLAY_COUNTER_MISSING:
+            projected = [None] * index
+            projected.append(value)
+            projected.extend(None if item is _CARD_PLAY_COUNTER_MISSING else item for item in values)
+            return projected
+    return _CARD_PLAY_COUNTER_MISSING
+
+
+def _project_card_play_counter_value(value):
+    """Project counter fields from decoded replay JSON."""
     if isinstance(value, dict):
-        projected = {}
+        projected = None
         for key, child in value.items():
-            child_value = _project_card_play_counter_value(child, str(key))
-            if child_value is not _CARD_PLAY_COUNTER_MISSING:
-                projected[key] = child_value
-        return projected if projected else _CARD_PLAY_COUNTER_MISSING
-    if isinstance(value, list):
-        projected_items = []
-        found = False
-        for child in value:
-            child_value = _project_card_play_counter_value(child)
-            if child_value is _CARD_PLAY_COUNTER_MISSING:
-                projected_items.append(None)
+            if key in _CARD_PLAY_COUNTER_FIELDS:
+                child_value = child
+            elif isinstance(child, _CARD_PLAY_COUNTER_CONTAINERS):
+                child_value = _project_card_play_counter_value(child)
             else:
-                projected_items.append(child_value)
-                found = True
-        return projected_items if found else _CARD_PLAY_COUNTER_MISSING
+                continue
+            if child_value is not _CARD_PLAY_COUNTER_MISSING:
+                if projected is None:
+                    projected = {}
+                projected[key] = child_value
+        return _CARD_PLAY_COUNTER_MISSING if projected is None else projected
+    if isinstance(value, list):
+        return _project_card_play_counter_items(value)
     return _CARD_PLAY_COUNTER_MISSING
 
 
@@ -917,23 +925,15 @@ def _project_card_play_counter_patch(patch, field_name=''):
     if field_name in _CARD_PLAY_COUNTER_FIELDS:
         return patch
     if '$set' in patch:
-        projected = _project_card_play_counter_value(patch.get('$set'), field_name)
+        projected = _project_card_play_counter_value(patch.get('$set'))
         if projected is _CARD_PLAY_COUNTER_MISSING:
             return _CARD_PLAY_COUNTER_MISSING
         return {'$set': projected}
     if '$list' in patch:
         spec = patch.get('$list') if isinstance(patch.get('$list'), dict) else {}
         items = spec.get('items') if isinstance(spec.get('items'), list) else []
-        projected_items = []
-        found = False
-        for item in items:
-            projected = _project_card_play_counter_value(item)
-            if projected is _CARD_PLAY_COUNTER_MISSING:
-                projected_items.append(None)
-            else:
-                projected_items.append(projected)
-                found = True
-        if not found:
+        projected_items = _project_card_play_counter_items(items)
+        if projected_items is _CARD_PLAY_COUNTER_MISSING:
             return _CARD_PLAY_COUNTER_MISSING
         return {'$list': {'start': spec.get('start', 0), 'items': projected_items}}
     if '$items' in patch:
