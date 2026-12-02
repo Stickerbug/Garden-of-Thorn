@@ -557,11 +557,13 @@ html:not(.fonts-loaded-main) .pass-hud {
 </div>
 <div id="account-warning-banner" class="account-warning-banner hidden"></div>
 <div class="login-form">
+<div id="garden-entry-identity">
 <div class="login-divider"><span id="guest-divider-label">游客模式</span></div>
 <div id="login-nickname-row" class="form-row">
 <label for="input-nickname">昵称</label>
 <input type="text" id="input-nickname" maxlength="16" placeholder="输入昵称">
 <div id="account-nickname-display" class="account-nickname-display hidden"></div>
+</div>
 </div>
 <div id="garden-entry-scene">
 <div id="garden-entry-multiplayer" class="form-row">
@@ -579,6 +581,7 @@ html:not(.fonts-loaded-main) .pass-hud {
 </div>
 {% endif %}
 </div>
+<div id="garden-entry-tools">
 <!-- 東方Project风主页：左侧列菜单（原右上角图标全部并入菜单），简约模式下隐藏 -->
 <div class="form-row home-extra-entry" id="home-entry-settings-row">
   <button id="home-entry-settings" class="btn" type="button" data-menu-en="Option">设置</button>
@@ -614,6 +617,7 @@ html:not(.fonts-loaded-main) .pass-hud {
 <div class="form-row login-utility-row">
 <a id="btn-public-feedback-center" class="btn-settings" href="/feedback-center" target="_blank" rel="noopener">反馈中心</a>
 <button id="btn-open-about" class="btn-settings">关于</button>
+</div>
 </div>
 </div>
 <p id="login-error" class="error-text"></p>

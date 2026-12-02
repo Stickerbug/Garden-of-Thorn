@@ -1,5 +1,7 @@
 /* Scene labels remain the game's original buttons in both layouts. */
-#garden-entry-scene {
+#garden-entry-identity,
+#garden-entry-scene,
+#garden-entry-tools {
     display: contents;
 }
 
@@ -19,7 +21,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dar
     --gtn-entry-slip: #f4e5c5;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
     gap: 4px;
     padding: 5px;
     border: 1px solid var(--gtn-entry-rule);
@@ -28,7 +30,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-but
     box-shadow: 0 2px 0 #3a302844;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
     width: 42px;
     height: 42px;
     padding: 3px;
@@ -38,12 +40,12 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-but
     box-shadow: none;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons .top-icon-btn:not(.pass-top-btn):is(:hover, :focus-visible, [aria-pressed="true"]) {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn):is(:hover, :focus-visible, [aria-pressed="true"]) {
     border-color: var(--gtn-entry-rule);
     background-color: var(--gtn-entry-paper);
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-buttons .pass-top-btn {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn {
     position: relative;
     inset: auto;
     width: 84px !important;
@@ -52,27 +54,31 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .top-action-but
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: start;
-    overflow: auto;
-    overscroll-behavior-y: contain;
-    background: #332e23;
+    --entry-viewport-w: 100vw;
+    --entry-viewport-h: 100vh;
+    --entry-edge: max(18px, env(safe-area-inset-left));
+    --entry-title-top: 73px;
+    --entry-title-size: clamp(29px, 4.4vw, 58px);
+    display: block;
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    background: #352e21;
     color: var(--gtn-entry-ink);
     color-scheme: light;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
     display: block;
-    position: relative;
-    width: min(100%, 1480px, max(640px, calc((100vh - 178px) * 1.78)));
-    max-width: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     min-height: 0;
-    height: auto;
     max-height: none;
+    max-width: none;
     margin: 0;
-    padding: clamp(66px, 8vh, 92px) clamp(8px, 2vw, 25px) max(16px, env(safe-area-inset-bottom));
+    padding: 0;
     overflow: visible;
     background: transparent;
     border: 0;
@@ -82,11 +88,11 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login .login-container {
-    padding-top: 15px;
+    --entry-title-top: 25px;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is(.title-main, .title-sub, .subtitle, .login-form, .home-footer, #login-error, .account-warning-banner) {
-    position: static;
+    position: absolute;
     width: auto;
     max-width: none;
     transform: none;
@@ -96,7 +102,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login :is
     color: #fff0cc;
     -webkit-text-fill-color: currentColor;
     -webkit-text-stroke: 0;
-    text-shadow: none;
+    text-shadow: 0 2px 4px #382315, 0 1px 13px #291c15;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .beta-mode-badge:not(.hidden) {
@@ -106,10 +112,13 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .be
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-main {
-    display: inline-block;
+    display: block;
+    left: var(--entry-edge);
+    top: var(--entry-title-top);
+    z-index: 2;
     margin: 0;
     font-family: Georgia, 'Times New Roman', serif;
-    font-size: clamp(29px, 3.2vw, 48px);
+    font-size: var(--entry-title-size);
     font-weight: 700;
     line-height: 1;
     letter-spacing: -.04em;
@@ -124,8 +133,11 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ti
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .title-sub {
-    display: inline-block;
-    margin: .25rem .45rem 0;
+    display: block;
+    left: var(--entry-edge);
+    top: calc(var(--entry-title-top) + var(--entry-title-size) + 5px);
+    z-index: 2;
+    margin: 0;
     font-size: 1.05rem;
     font-weight: 720;
     letter-spacing: .12em;
@@ -136,15 +148,17 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .su
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: center;
-    gap: 6px 14px;
-    margin: 10px 0 0;
-    pointer-events: auto;
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    margin: 0;
+    pointer-events: none;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form > :is(.form-row, .login-divider) {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-identity > :is(.form-row, .login-divider) {
     position: static;
     width: auto;
     min-width: 0;
@@ -156,8 +170,8 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .lo
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-form :is(.login-divider, #login-nickname-row) {
-    grid-column: auto;
     gap: 8px;
+    background: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-divider :is(span, #guest-divider-label),
@@ -191,93 +205,182 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #in
     padding: 4px 8px;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
-    --flower-width: 13.5%;
-    --flower-x: 27.8%;
-    --flower-y: 59.6%;
-    --flower-ground: 71.6%;
+@supports (width: 1cqw) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
+        container-type: size;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
+        --entry-viewport-w: 100cqw;
+        --entry-viewport-h: 100cqh;
+        --entry-title-size: clamp(29px, 4.4cqw, 58px);
+    }
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-identity {
+    position: absolute;
     display: block;
-    position: relative;
-    grid-column: 1 / -1;
-    width: 100%;
+    left: var(--entry-edge);
+    top: calc(var(--entry-title-top) + var(--entry-title-size) + 40px);
+    z-index: 2;
+    width: min(285px, 56%);
+    padding: 5px 10px 10px;
+    background: #30281bc2;
+    pointer-events: auto;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-identity .login-divider {
+    font-size: .76rem;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-tools {
+    position: absolute;
+    left: var(--entry-edge);
+    right: max(18px, env(safe-area-inset-right));
+    bottom: max(28px, env(safe-area-inset-bottom));
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 12px;
+    pointer-events: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-tools .form-row {
+    position: static;
+    width: auto;
     min-width: 0;
-    aspect-ratio: 16 / 9;
-    margin: 4px 0;
-    border: 2px solid #c88954;
-    background: #79634a url('/static/assets/entry/garden-wide.webp') center / 100% 100% no-repeat;
-    box-shadow: 0 3px 0 #241c15;
+    margin: 0;
+    padding: 0;
+    text-shadow: 0 1px 3px #281914;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-tools :is(button, a) {
+    pointer-events: auto;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .account-warning-banner {
+    top: 7px;
+    right: max(18px, env(safe-area-inset-right));
+    z-index: 3;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) ~ .status-bar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 2;
+    background: #30271c9c;
+    border-color: transparent;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) ~ .status-bar #status-text {
+    color: #fff0cc;
+    -webkit-text-fill-color: currentColor;
+    text-shadow: 0 1px 2px #241811;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
+    --scene-ratio: 1.7777778;
+    --scene-align-x: 1;
+    --scene-align-y: .58;
+    --scene-w: max(var(--entry-viewport-w), calc(var(--entry-viewport-h) * var(--scene-ratio)));
+    --scene-h: max(var(--entry-viewport-h), calc(var(--entry-viewport-w) / var(--scene-ratio)));
+    --scene-x: calc((var(--entry-viewport-w) - var(--scene-w)) * var(--scene-align-x));
+    --scene-y: calc((var(--entry-viewport-h) - var(--scene-h)) * var(--scene-align-y));
+    --flower-width: .135;
+    --flower-x: .278;
+    --flower-y: .596;
+    --flower-ground: .716;
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    margin: 0;
+    border: 0;
+    background-color: #79634a;
+    background-image: url('/static/assets/entry/garden-wide.webp');
+    background-position: var(--scene-x) var(--scene-y);
+    background-size: var(--scene-w) var(--scene-h);
+    background-repeat: no-repeat;
+    pointer-events: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::before,
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::after {
     content: '';
     position: absolute;
-    left: var(--flower-x);
+    left: calc(var(--scene-x) + var(--scene-w) * var(--flower-x));
     transform: translate(-50%, -50%);
     pointer-events: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::before {
-    top: var(--flower-ground);
-    left: calc(var(--flower-x) + 2%);
-    width: calc(var(--flower-width) * .86);
-    height: 2.8%;
+    top: calc(var(--scene-y) + var(--scene-h) * var(--flower-ground));
+    left: calc(var(--scene-x) + var(--scene-w) * (var(--flower-x) + .02));
+    width: calc(var(--scene-w) * var(--flower-width) * .86);
+    height: calc(var(--scene-h) * .028);
     border-radius: 50%;
     background: #431f164d;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene::after {
-    top: var(--flower-y);
-    width: var(--flower-width);
+    top: calc(var(--scene-y) + var(--scene-h) * var(--flower-y));
+    width: calc(var(--scene-w) * var(--flower-width));
     aspect-ratio: 1;
     background: url('/static/assets/entry/classic-flower.svg') center / contain no-repeat;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene > .form-row {
+    --left-edge: calc(var(--scene-x) + var(--scene-w) * (var(--label-x) - var(--label-width) / 2));
+    --right-edge: calc(var(--scene-x) + var(--scene-w) * (var(--label-x) + var(--label-width) / 2));
+    --visible-left: clamp(5px, var(--left-edge), calc(100% - 51px));
+    --visible-right: clamp(51px, var(--right-edge), calc(100% - 5px));
     position: absolute;
-    width: var(--label-width);
-    height: var(--label-height);
+    width: max(46px, calc(var(--visible-right) - var(--visible-left)));
+    height: max(44px, calc(var(--scene-h) * var(--label-height)));
     margin: 0;
     padding: 0;
-    left: var(--label-x);
-    top: var(--label-y);
+    left: var(--visible-left);
+    top: clamp(23px, calc(var(--scene-y) + var(--scene-h) * var(--label-y)), calc(100% - 23px));
     right: auto;
     bottom: auto;
-    transform: translate(-50%, -50%);
+    transform: translateY(-50%);
     background: none;
     pointer-events: auto;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-multiplayer {
-    --label-width: 43%;
-    --label-height: 21%;
-    --label-x: 74%;
-    --label-y: 26.4%;
+    --label-width: 0.43;
+    --label-height: 0.21;
+    --label-x: 0.74;
+    --label-y: 0.264;
     --label-angle: -2.8deg;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #story-mode-entry-row {
-    --label-width: 16.3%;
-    --label-height: 19%;
-    --label-x: 77.1%;
-    --label-y: 54.3%;
+    --label-width: 0.163;
+    --label-height: 0.19;
+    --label-x: 0.771;
+    --label-y: 0.543;
     --label-angle: 1.2deg;
     --label-shear: -10deg;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #solo-training-entry-row {
-    --label-width: 14.9%;
-    --label-height: 9.6%;
-    --label-x: 54.4%;
-    --label-y: 81.6%;
+    --label-width: 0.149;
+    --label-height: 0.096;
+    --label-x: 0.544;
+    --label-y: 0.816;
     --label-angle: 3deg;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #minigame-2048-entry-row {
-    --label-width: 9.1%;
-    --label-height: 7.4%;
-    --label-x: 93.6%;
-    --label-y: 66.1%;
+    --label-width: 0.091;
+    --label-height: 0.074;
+    --label-x: 0.936;
+    --label-y: 0.661;
     --label-angle: 1deg;
 }
 
@@ -382,29 +485,39 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ho
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #home-identity-widget:not(.hidden) {
-    position: static;
-    margin: .6rem 0;
-    width: min(100%, 260px);
+    position: absolute;
+    left: var(--entry-edge);
+    bottom: 45px;
+    z-index: 2;
+    margin: 0;
+    width: min(100%, 220px);
     transform: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #login-error {
+    left: var(--entry-edge);
+    top: calc(var(--entry-title-top) + var(--entry-title-size) + 122px);
+    z-index: 2;
     color: #ffd0a8;
     -webkit-text-fill-color: currentColor;
-    text-shadow: none;
+    text-shadow: 0 1px 3px #2e211b;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer {
-    margin: 4px 0 0;
+    bottom: max(19px, env(safe-area-inset-bottom));
+    left: var(--entry-edge);
+    z-index: 2;
+    margin: 0;
     padding: 0;
     text-align: start;
+    color: #ddc699;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer :is(.home-copyright, .home-icp) {
     color: #ddc699 !important;
     -webkit-text-fill-color: currentColor !important;
-    text-shadow: none !important;
-    font-size: .75rem;
+    text-shadow: 0 1px 3px #2e2117 !important;
+    font-size: .72rem;
 }
 
 @media (min-width: 721px), (orientation: landscape) {
@@ -413,61 +526,65 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
     }
 }
 
-@media (max-width: 720px) and (orientation: portrait) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
-        width: 100%;
-    }
-
+@media (max-aspect-ratio: 1 / 1) {
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
-        --flower-width: 19.5%;
-        --flower-x: 30.4%;
-        --flower-y: 42.1%;
-        --flower-ground: 49.4%;
-        aspect-ratio: 3 / 4;
+        --scene-ratio: .75;
+        --scene-align-x: .52;
+        --scene-align-y: .59;
+        --flower-width: .195;
+        --flower-x: .304;
+        --flower-y: .421;
+        --flower-ground: .494;
         background-image: url('/static/assets/entry/garden-portrait.webp');
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-multiplayer {
-        --label-width: 81%;
-        --label-height: 12.5%;
-        --label-x: 50.4%;
-        --label-y: 79.1%;
+        --label-width: 0.81;
+        --label-height: 0.125;
+        --label-x: 0.504;
+        --label-y: 0.791;
         --label-angle: .6deg;
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #story-mode-entry-row {
-        --label-width: 20%;
-        --label-height: 15%;
-        --label-x: 81.1%;
-        --label-y: 27.1%;
+        --label-width: 0.2;
+        --label-height: 0.15;
+        --label-x: 0.758;
+        --label-y: 0.271;
         --label-angle: -1.5deg;
         --label-shear: -8deg;
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #solo-training-entry-row {
-        --label-width: 26%;
-        --label-height: 7%;
-        --label-x: 25.5%;
-        --label-y: 60.4%;
+        --label-width: 0.26;
+        --label-height: 0.07;
+        --label-x: 0.279;
+        --label-y: 0.604;
         --label-angle: -.9deg;
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #minigame-2048-entry-row {
-        --label-width: 29.9%;
-        --label-height: 7%;
-        --label-x: 72.9%;
-        --label-y: 63%;
+        --label-width: 0.299;
+        --label-height: 0.07;
+        --label-x: 0.704;
+        --label-y: 0.63;
         --label-angle: 6deg;
         --label-shear: -8deg;
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
         min-height: 48px;
-        font-size: clamp(14px, 3.5vw, 22px);
+        font-size: clamp(14px, 3.4vw, 23px);
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row > #btn-connect {
         font-size: clamp(20px, 5vw, 38px);
+    }
+}
+
+@media (min-aspect-ratio: 1001 / 1000) and (max-aspect-ratio: 7 / 5) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene {
+        --flower-x: .429;
     }
 }
 
@@ -479,420 +596,5 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
         -webkit-text-fill-color: ButtonText;
         text-shadow: none;
         filter: none;
-    }
-}
-
-/* Experimental lobby. Keep the original player, match and chat surfaces mounted. */
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby {
-    --lobby-desk: #3c3d32;
-    --lobby-paper: var(--gtn-entry-paper);
-    --lobby-slip: var(--gtn-entry-slip);
-    --lobby-ink: var(--gtn-entry-ink);
-    --lobby-muted: #5d5c50;
-    --lobby-rule: #a99a7e;
-    --lobby-rim: #4c5350;
-    --lobby-berry: #863c45;
-    --lobby-amber: #a96b35;
-    --lobby-space: clamp(12px, 2vw, 24px);
-    --text-primary: var(--lobby-ink);
-    --text-secondary: var(--lobby-muted);
-    --text-muted: var(--lobby-muted);
-    --border-color: var(--lobby-rule);
-    --bg-card: var(--lobby-slip);
-    --input-bg: var(--lobby-slip);
-    color: var(--lobby-ink);
-    color-scheme: light;
-    min-block-size: 0;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dark"] #view-lobby {
-    --lobby-desk: #2c2f25;
-    --lobby-rim: #434a47;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby:not(.hidden) {
-    background-color: var(--lobby-desk);
-    background-image: var(--gtn-entry-grain, none);
-    background-position: center top;
-    background-size: 560px auto;
-    background-blend-mode: multiply;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-container {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    width: min(100%, 1240px);
-    max-width: none;
-    height: 100%;
-    min-height: 0;
-    max-height: none;
-    margin: 0 auto;
-    padding: var(--gtn-lobby-toolbar-space, 7.25rem) var(--lobby-space) max(var(--lobby-space), env(safe-area-inset-bottom));
-    gap: var(--lobby-space);
-    overflow: auto;
-    overscroll-behavior-y: contain;
-    scrollbar-color: #a59780 var(--lobby-desk);
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    flex: 0 0 auto;
-    gap: 8px var(--lobby-space);
-    padding: 12px var(--lobby-space);
-    background: var(--lobby-paper);
-    border: 1px solid var(--lobby-rule);
-    border-inline-start: 4px solid var(--lobby-amber);
-    box-shadow: 0 2px 0 rgba(25, 29, 27, .34);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header h2 {
-    width: auto;
-    margin: 0;
-    text-align: start;
-    font-size: clamp(22px, 2.7vw, 34px);
-    color: var(--lobby-ink);
-    -webkit-text-fill-color: currentColor;
-    text-shadow: none;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    width: 100%;
-    min-width: 0;
-    padding: 3px;
-    gap: 3px;
-    align-items: stretch;
-    overflow: visible;
-    border: 1px solid var(--lobby-rim);
-    border-radius: 2px;
-    background: var(--lobby-rim);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab {
-    min-width: 0;
-    min-height: 43px;
-    padding: 6px 8px;
-    border: 1px solid transparent;
-    border-radius: 0;
-    box-shadow: none;
-    background: var(--lobby-slip);
-    color: var(--lobby-ink);
-    font-size: clamp(12px, 1.3vw, 15px);
-    line-height: 1.2;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab-label {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab:not(.active, .is-disabled):hover {
-    border-color: var(--lobby-amber);
-    background: var(--lobby-paper);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab.active {
-    border-color: var(--lobby-berry);
-    background: var(--lobby-berry);
-    color: #fff4dd;
-    box-shadow: inset 0 -3px 0 var(--lobby-amber);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs .mode-tab.is-disabled {
-    background: var(--lobby-paper);
-    color: var(--lobby-muted);
-    opacity: .7;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header > :is(#ai-1v1-test-entry, #season-countdown, #ranked-availability) {
-    grid-column: 2;
-    justify-content: flex-start;
-    width: auto;
-    min-width: 0;
-    margin: 0;
-    color: var(--lobby-muted);
-    -webkit-text-fill-color: currentColor;
-    text-shadow: none;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #ai-1v1-test-entry {
-    flex-wrap: wrap;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-rank-cards, .lobby-team-section) {
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    flex-shrink: 0;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-rank-cards, .lobby-team-section:not(:empty)) {
-    padding: 8px 12px;
-    border: 1px solid var(--lobby-rule);
-    border-radius: 2px;
-    background: var(--lobby-paper);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-team-section:empty {
-    display: none;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .team-info {
-    margin: 0;
-    flex-wrap: wrap;
-    background: var(--lobby-slip);
-    border-color: var(--lobby-rule);
-    border-radius: 2px;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    flex: 0 0 auto;
-    align-items: start;
-    min-width: 0;
-    max-width: none;
-    width: 100%;
-    margin: 0;
-    gap: var(--lobby-space);
-    overflow: visible;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-left {
-    display: contents;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-left > .lobby-section:first-child {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    align-self: stretch;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-left > .lobby-section:nth-child(2) {
-    grid-column: 2;
-    grid-row: 1;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-right {
-    grid-column: 2;
-    grid-row: 2;
-    height: auto;
-    margin: 0;
-    overflow: visible;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-section {
-    min-width: 0;
-    margin: 0;
-    padding: var(--lobby-space);
-    border: 1px solid var(--lobby-rule);
-    border-radius: 2px;
-    box-shadow: 0 2px 0 rgba(25, 29, 27, .32);
-    background: var(--lobby-paper);
-    color: var(--lobby-ink);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-section h3 {
-    margin: 0 0 9px;
-    padding: 0 0 7px;
-    border-bottom: 1px solid var(--lobby-rule);
-    font-size: clamp(16px, 1.6vw, 20px);
-    line-height: 1.3;
-    color: var(--lobby-ink);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .player-list {
-    max-height: min(58vh, 34rem);
-    overflow-y: auto;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .game-list {
-    max-height: min(35vh, 18rem);
-    overflow-y: auto;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-row, .lobby-team-row, .lobby-game-row) {
-    min-width: 0;
-    gap: 6px 10px;
-    padding: 8px 4px;
-    flex-wrap: wrap;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-player-row:hover {
-    background: var(--lobby-slip);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-team-row, .lobby-game-row) {
-    padding-inline: 8px;
-    border: 1px solid var(--lobby-rule);
-    border-radius: 2px;
-    background: var(--lobby-slip);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-row, .lobby-team-row, .team-info, .lobby-chat-log) .guest-name {
-    color: var(--lobby-ink);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-row, .lobby-team-row) .player-name,
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-game-row > span {
-    flex: 1 1 8rem;
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-player-actions {
-    max-width: 100%;
-    flex-wrap: wrap;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-actions, .lobby-team-row, .team-info, .lobby-game-row) .btn {
-    min-height: 36px;
-    padding: 5px 10px;
-    border-width: 1px;
-    border-radius: 2px;
-    font-size: 13px;
-    box-shadow: none;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-actions, .lobby-team-row) .btn-primary {
-    background: var(--lobby-desk);
-    color: #fff4dd;
-    border-color: var(--lobby-rim);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-actions, .lobby-team-row) .btn-primary:hover:not(:disabled) {
-    background: var(--lobby-berry);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-game-row .spectate-btn {
-    background: var(--lobby-paper);
-    color: var(--lobby-ink);
-    border-color: var(--lobby-rule);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-chat-log {
-    flex: none;
-    height: clamp(9rem, 30vh, 18rem);
-    min-height: 0;
-    max-height: none;
-    padding: 8px 10px;
-    overflow-y: auto;
-    scrollbar-color: #9d8e76 var(--lobby-slip);
-    border: 1px solid var(--lobby-rule);
-    border-radius: 2px;
-    background: var(--lobby-slip);
-    color: var(--lobby-ink);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-chat-log .chat-msg {
-    flex: 0 0 auto;
-    font-size: 13px;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-chat-log, .player-list, .game-list):empty::before {
-    color: var(--lobby-muted);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .chat-input-row {
-    align-items: stretch;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .chat-input-row input {
-    min-width: 0;
-    min-height: 44px;
-    border: 1px solid var(--lobby-rule);
-    border-radius: 2px;
-    background: var(--lobby-slip);
-    color: var(--lobby-ink);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .chat-input-row input:focus {
-    border-color: var(--lobby-berry);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #btn-lobby-chat-send {
-    min-height: 44px;
-    padding-inline: 12px;
-    border: 1px solid var(--lobby-rim);
-    border-radius: 2px;
-    background: var(--lobby-desk);
-    color: #fff4dd;
-    box-shadow: none;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #btn-lobby-chat-send:hover:not(:disabled) {
-    background: var(--lobby-berry);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-footer {
-    position: static;
-    align-self: stretch;
-    justify-content: flex-start;
-    flex-shrink: 0;
-    padding: 0;
-    margin: 0;
-    gap: 8px;
-    border: 0;
-    box-shadow: none;
-    background: transparent;
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-footer .btn {
-    width: auto;
-    min-width: 0;
-    min-height: 44px;
-    padding: 6px 14px;
-    border: 1px solid var(--lobby-rule);
-    border-radius: 2px;
-    box-shadow: none;
-    background: var(--lobby-paper);
-    color: var(--lobby-ink);
-}
-
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-footer .btn:hover:not(:disabled) {
-    background: var(--lobby-slip);
-}
-
-@media (max-width: 680px) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-header > :is(#ai-1v1-test-entry, #season-countdown, #ranked-availability) {
-        grid-column: 1;
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby #lobby-mode-tabs {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-body {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: none;
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-left > .lobby-section:nth-child(n),
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .lobby-right {
-        grid-column: 1;
-        grid-row: auto;
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby :is(.lobby-player-actions, .lobby-team-row, .team-info, .lobby-game-row) .btn {
-        min-height: 44px;
-    }
-}
-
-@media (hover: none) and (pointer: coarse) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-lobby .chat-input-row input {
-        font-size: 16px;
     }
 }
