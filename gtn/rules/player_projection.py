@@ -279,27 +279,35 @@ def _own_player_view(engine: GameEngine, player_id: int, goggles_targets: Abstra
     return view
 
 
-def project_duel_state(engine: GameEngine, for_player: int, *, include_private_views: bool = True) -> dict:
+def _need_opponent_overview(engine: GameEngine, include_seat_views: bool) -> bool:
+    # The first opponent view loads the room's status declarations. Keep that
+    # initialization even when the spectator overlay replaces the seat views.
+    return include_seat_views or not isinstance(getattr(engine, '_effective_status_index', None), dict)
+
+
+def project_duel_state(engine: GameEngine, for_player: int, *, include_seat_views: bool = True) -> dict:
     _prepare_player_views(engine)
     opponent_id = 1 - for_player
     opponent = engine.players[opponent_id]
     goggles_targets, antennae_targets = _equipment_reveal_targets(engine, for_player)
-    opponent_view = _opponent_overview(engine, opponent_id)
-    pending = engine.pending_choice
-    if pending and pending.get('player_id') == for_player:
-        _add_opponent_choice_zones(engine, opponent_view, for_player, opponent_id, pending)
-    if engine._antennae_reveal[for_player] or opponent_id in antennae_targets:
-        opponent_view['revealed_hand'] = engine._visible_card_dicts(opponent.hand, for_player, opponent_id)
-    if hasattr(engine, '_revealed_tag_cards') and engine._revealed_tag_cards.get(for_player):
-        opponent_view['revealed_tag_cards'] = engine._revealed_tag_cards[for_player]
-    revealed = _revealed_tag_cards(engine, opponent_id, include_owner=True)
-    if revealed:
-        opponent_view['revealed_tag_cards'] = revealed
+    opponent_view = None
+    if _need_opponent_overview(engine, include_seat_views):
+        opponent_view = _opponent_overview(engine, opponent_id)
+        pending = engine.pending_choice
+        if pending and pending.get('player_id') == for_player:
+            _add_opponent_choice_zones(engine, opponent_view, for_player, opponent_id, pending)
+        if engine._antennae_reveal[for_player] or opponent_id in antennae_targets:
+            opponent_view['revealed_hand'] = engine._visible_card_dicts(opponent.hand, for_player, opponent_id)
+        if hasattr(engine, '_revealed_tag_cards') and engine._revealed_tag_cards.get(for_player):
+            opponent_view['revealed_tag_cards'] = engine._revealed_tag_cards[for_player]
+        revealed = _revealed_tag_cards(engine, opponent_id, include_owner=True)
+        if revealed:
+            opponent_view['revealed_tag_cards'] = revealed
 
     engine._mark_log_visible()
-    if opponent_id in goggles_targets:
+    if opponent_view is not None and opponent_id in goggles_targets:
         _add_ordered_deck_and_discard(opponent_view, opponent)
-    own_view = _own_player_view(engine, for_player, goggles_targets) if include_private_views else None
+    own_view = _own_player_view(engine, for_player, goggles_targets) if include_seat_views else None
     engine._ensure_garden_initial_deck_storage()
     return {
         'phase': engine.phase,
@@ -346,7 +354,7 @@ def public_ally_request(engine: GameEngine2v2, for_player: int) -> dict | None:
     return masked
 
 
-def project_team_state(engine: GameEngine2v2, for_player: int, *, include_private_views: bool = True) -> dict:
+def project_team_state(engine: GameEngine2v2, for_player: int, *, include_seat_views: bool = True) -> dict:
     _prepare_player_views(engine)
     teammate_id = engine.get_teammate(for_player)
     enemy_ids = engine.get_all_enemies(for_player)
@@ -366,7 +374,7 @@ def project_team_state(engine: GameEngine2v2, for_player: int, *, include_privat
             teammate_reveal_target = reveal_targets[teammate_id]
 
     opp_data_list = []
-    for eid in enemy_ids:
+    for eid in enemy_ids if _need_opponent_overview(engine, include_seat_views) else ():
         opponent = engine.players[eid]
         ed = _opponent_overview(engine, eid)
         if (
@@ -384,7 +392,7 @@ def project_team_state(engine: GameEngine2v2, for_player: int, *, include_privat
         opp_data_list.append(ed)
 
     teammate_data = None
-    if include_private_views and teammate_id >= 0:
+    if include_seat_views and teammate_id >= 0:
         teammate = engine.players[teammate_id]
         teammate_data = teammate.to_dict(include_private=True)
         project_effective_mask_statuses(engine, teammate_id, teammate_data)
@@ -437,7 +445,7 @@ def project_team_state(engine: GameEngine2v2, for_player: int, *, include_privat
             _add_ordered_deck_and_discard(teammate_data, teammate)
 
     engine._mark_log_visible()
-    you_data = _own_player_view(engine, for_player, goggles_targets) if include_private_views else None
+    you_data = _own_player_view(engine, for_player, goggles_targets) if include_seat_views else None
     engine._ensure_garden_initial_deck_storage()
     return {
         'phase': engine.phase,
