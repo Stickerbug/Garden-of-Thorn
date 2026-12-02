@@ -52,15 +52,27 @@ def _rank_season_match_stats_for_conn(
     """按已计分赛季记录汇总玩家数据，避免为结算回顾重扫全部对局。"""
     uid = int(user_id)
     stats: _SeasonStats = {'games': 0, 'wins': 0, 'losses': 0, 'draws': 0, 'modes': {}}
+    # Discard unrelated integer-only arrays before bringing rows into Python.
+    # Other encodings still go through the legacy participant parser below.
     rows = conn.execute(
         '''
         SELECT mode, participant_ids_json, team_a_ids_json, team_b_ids_json,
                winner_side, is_draw
         FROM gr_match_results
         WHERE season_id = ?
+          AND CASE
+              WHEN typeof(participant_ids_json) <> 'text' OR NOT json_valid(participant_ids_json) THEN 1
+              WHEN json_type(participant_ids_json) <> 'array' THEN 1
+              ELSE EXISTS (
+                  SELECT 1 FROM json_each(participant_ids_json) AS participant
+                  WHERE participant.type <> 'integer'
+                     OR typeof(participant.atom) <> 'integer'
+                     OR participant.atom = ?
+              )
+          END
         ORDER BY id ASC
         ''',
-        (str(ranked_season_id or ''),),
+        (str(ranked_season_id or ''), uid),
     ).fetchall()
     for row in rows:
         participants = {

@@ -114,6 +114,22 @@ class SeasonSettlementDataTests(unittest.TestCase):
         self.assertEqual(result['rewards']['advanced']['dew'], 5000)
         self.assertEqual(result['rewards']['advanced']['title'], 'S3赛季参与者')
 
+    def test_season_stats_keep_legacy_participant_encodings(self):
+        expected = db.get_rank_season_settlement(self.uid)['stats']
+        legacy_uid = str(self.uid).translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩'))
+        with db.get_db_connection() as conn:
+            conn.executemany(
+                'UPDATE gr_match_results SET participant_ids_json = ? WHERE match_id = ?',
+                (
+                    (json.dumps([legacy_uid, self.other_uid]), 101),
+                    (json.dumps([self.other_uid, self.uid]).encode(), 102),
+                    (json.dumps({str(self.uid): None, str(self.other_uid): None}), 103),
+                    ('[malformed', 104),
+                ),
+            )
+            conn.commit()
+        self.assertEqual(db.get_rank_season_settlement(self.uid)['stats'], expected)
+
     def test_partial_participation_shows_remaining_games(self):
         before = dict(self.before, season_ranked_games=40)
         with db.get_db_connection() as conn:
