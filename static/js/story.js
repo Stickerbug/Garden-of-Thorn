@@ -4398,8 +4398,7 @@
 
     function renderLegend() {
         const legend = $('story-map-legend');
-        if (!legend) return;
-        legend.replaceChildren();
+        if (!legend || legend.hasChildNodes()) return;
         ['combat', 'elite', 'event', 'rest', 'shop', 'chest', 'boss'].forEach((type) => {
             const item = document.createElement('span');
             item.className = 'story-map-legend-item';
@@ -10229,7 +10228,6 @@
             mySeat: STORY_COOP_DEMO ? storyCoopDemoSeat() : undefined,
         });
         showView('story-run');
-        renderStoryPersistentHud(activeRun);
     }
 
     function openStoryCombatMap() {
@@ -10241,10 +10239,11 @@
         }
         if (state.phase === 'map') {
             renderMapView(state);
-            return;
+        } else {
+            storyMapPreviewOpen = true;
+            renderMapView(state, { combatPreview: true });
         }
-        storyMapPreviewOpen = true;
-        renderMapView(state, { combatPreview: true });
+        renderStoryPersistentHud(activeRun);
     }
 
     function returnToStoryCombat() {
