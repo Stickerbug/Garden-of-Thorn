@@ -249,9 +249,10 @@
     async function runArcFlight(el, p0, p1, p2, cfg) {
         const frames = Math.max(24, Math.min(64, Math.round(cfg.duration / 16.7)));
         const easing = cfg.easing || linear;
+        const animate = !root.GTNMotion || root.GTNMotion.shouldAnimate('trajectory');
         const keyframes = [];
         const trailStep = cfg.trailStep ?? Math.max(16, cfg.duration / 10);
-        const trailSpawns = cfg.trail && cfg.trailColor
+        const trailSpawns = animate && cfg.trail && cfg.trailColor
             && (!root.GTNMotion || root.GTNMotion.shouldAnimate('trail')) ? [] : null;
         const baseTransform = cfg.baseTransform || '';
         const scaleDelta = cfg.scaleTo - cfg.scaleFrom;
@@ -259,7 +260,8 @@
         let prevY = p0.y;
         let trailAccum = Infinity;
         const stepMs = cfg.duration / frames;
-        for (let i = 0; i <= frames; i += 1) {
+        // 隐藏或减少动态效果时，只计算原轨迹的最终位姿。
+        for (let i = animate ? 0 : frames; i <= frames; i += 1) {
             const rawT = i / frames;
             const t = easing(rawT);
             const u = 1 - t;
@@ -295,8 +297,8 @@
                 }
             }
         }
-        if (root.GTNMotion && !root.GTNMotion.shouldAnimate('trajectory')) {
-            el.style.transform = keyframes[keyframes.length - 1].transform;
+        if (!animate) {
+            el.style.transform = keyframes[0].transform;
             return;
         }
         el.style.willChange = 'transform';
