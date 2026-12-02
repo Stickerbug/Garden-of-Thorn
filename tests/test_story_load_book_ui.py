@@ -19,9 +19,20 @@ def test_foresight_reward_cards_auto_fit_instead_of_breaking_the_third_column():
     assert 'repeat(auto-fit, minmax(150px, 1fr))' in STORY_CSS
 
 
-def test_story_book_descriptions_reuse_the_card_rich_text_renderer():
-    assert "appendStoryRichText(copy, localize(definition?.description) || '');" in STORY_JS
-    assert "appendStoryRichText(description, localize(definition?.description) || '故事模式附魔书');" in STORY_JS
+def test_story_book_inventory_and_codex_share_the_rich_text_renderer():
+    tile = STORY_JS.split('function createStoryEnchantmentBookTile(', 1)[1].split(
+        'function storyEnchantmentBookLimit(', 1,
+    )[0]
+    inventory = STORY_JS.split('function renderStoryEnchantmentBooks(', 1)[1].split(
+        'function requestStoryEnchantmentBookDiscard(', 1,
+    )[0]
+    codex = STORY_JS.split('function renderStoryCodexEnchantmentBooks(', 1)[1].split(
+        'function storyCodexTermDefinition(', 1,
+    )[0]
+
+    assert 'appendStoryRichText(description, localize(definition.description));' in tile
+    assert 'createStoryEnchantmentBookTile(book)' in inventory
+    assert 'createStoryEnchantmentBookTile({ book_id: record.id }, { actions: false })' in codex
 
 
 def test_story_book_references_reuse_card_term_row_style():
