@@ -135,29 +135,11 @@ python app.py
 - 卡牌、标签、状态和装备可打开术语说明；图鉴可用于查看当前卡池和抽取概率。
 - 观战和回放只展示当前规则允许观察到的信息。
 
-## 蓝绿更新与排空
+## 发布与排空
 
-服务已经支持蓝绿部署和排空模式：新实例接收新玩家与新对局，旧实例保留已有对局及其断线重连，待房间清空后再停止。完整操作流程见 [`scripts/BLUE_GREEN_DEPLOY.md`](scripts/BLUE_GREEN_DEPLOY.md)。
+正式服采用单实例更新。维护者在切换服务前先广播并等待满 5 分钟。步骤和验证方法见[部署与更新流程](docs/部署-更新流程.md)。
 
-常用准备命令：
-
-```bash
-scripts/blue_green_prepare.sh /opt/gtn-release /opt/gtn-next 5002 release
-```
-
-实例可通过以下环境变量标识：
-
-```bash
-GTN_INSTANCE=release
-GTN_INSTANCE_ID=release-5002-version
-GTN_VERSION=version
-GTN_GIT_SHA=current-commit
-GTN_STATIC_VERSION=current-commit
-GTN_BIND_HOST=127.0.0.1
-GTN_PORT=5002
-```
-
-管理终端中的排空命令：
+维护时可在管理终端查询、开启或关闭排空：
 
 ```text
 drain status
