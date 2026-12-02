@@ -542,6 +542,7 @@ from gtn.transport.site_shell_http import (
     install_maintenance_notice_api,
     install_shell_assets_api,
     install_site_shell_pages_api,
+    install_static_gzip,
     install_version_api,
 )
 from gtn.transport.social_http import SocialDmPorts, SocialPorts, install_social_api, install_social_dm_api
@@ -11083,6 +11084,7 @@ _shell_assets_ports = ShellAssetsHttpPorts(
     host_static_dir=lambda: os.path.dirname(os.path.abspath(__file__)),
 )
 install_shell_assets_api(app, ports=_shell_assets_ports)
+install_static_gzip(app, run_off_event_loop=lambda *args, **kwargs: run_off_event_loop(*args, **kwargs))
 
 
 # Keep host dependencies late-bound so request-time configuration and patches are honored.

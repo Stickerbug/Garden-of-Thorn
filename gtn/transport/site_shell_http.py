@@ -5,9 +5,12 @@ through a late-bound port at its original use site."""
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import io
 import os
 import re
+import threading
 import time
 
 from collections.abc import Callable
@@ -430,6 +433,82 @@ def install_shell_assets_api(app: Flask, *, ports: ShellAssetsHttpPorts) -> None
         )
         response.headers['Cache-Control'] = 'public, max-age=604800'
         return response
+
+
+_GZIP_STATIC_FILES = ('js/game.js', 'css/style.css', 'vendor/socket.io.min.js')
+_MAX_GZIP_STATIC_SOURCE = 8 * 1024 * 1024
+_StaticFileVersion = tuple[int, int, int, int, int]
+
+
+def _static_file_version(info: os.stat_result) -> _StaticFileVersion:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _gzip_static_file(path: str, version: _StaticFileVersion) -> tuple[bytes, str] | None:
+    with open(path, 'rb') as handle:
+        if _static_file_version(os.fstat(handle.fileno())) != version:
+            return None
+        source = handle.read(_MAX_GZIP_STATIC_SOURCE + 1)
+        if len(source) != version[2] or _static_file_version(os.fstat(handle.fileno())) != version:
+            return None
+    packed = gzip.compress(source, compresslevel=6, mtime=0)
+    if len(packed) >= len(source):
+        return None
+    return packed, hashlib.sha256(packed).hexdigest()
+
+
+def install_static_gzip(app: Flask, *, run_off_event_loop: Callable[..., Any]) -> None:
+    """Serve bounded, versioned gzip variants of the largest public shell files."""
+    cache: dict[str, tuple[_StaticFileVersion, tuple[bytes, str] | None]] = {}
+    locks = {filename: threading.Lock() for filename in _GZIP_STATIC_FILES}
+
+    def static_asset(filename: str) -> ResponseReturnValue:
+        encodings = request.accept_encodings
+        gzip_quality = encodings['gzip']
+        packed = None
+        if (
+            gzip_quality > 0 and gzip_quality >= encodings['identity']
+            and 'Range' not in request.headers and 'If-Range' not in request.headers
+        ):
+            path = os.path.join(app.static_folder, filename)
+            try:
+                with locks[filename]:
+                    info = os.stat(path)
+                    if 1024 <= info.st_size <= _MAX_GZIP_STATIC_SOURCE:
+                        version = _static_file_version(info)
+                        previous = cache.get(filename)
+                        if previous is not None and previous[0] == version:
+                            packed = previous[1]
+                        else:
+                            rebuilt = run_off_event_loop(_gzip_static_file, path, version)
+                            if _static_file_version(os.stat(path)) == version:
+                                cache[filename] = version, rebuilt
+                                packed = rebuilt
+            except Exception:
+                # A failed or replaced gzip source still uses Flask's static handler.
+                packed = None
+
+        if packed is None:
+            response = app.send_static_file(filename)
+        else:
+            body, etag = packed
+            response = send_file(
+                io.BytesIO(body),
+                download_name=os.path.basename(filename),
+                conditional=True,
+                last_modified=info.st_mtime,
+                max_age=app.get_send_file_max_age(filename),
+                etag=etag,
+            )
+            response.headers['Content-Encoding'] = 'gzip'
+        response.vary.add('Accept-Encoding')
+        return response
+
+    for filename in _GZIP_STATIC_FILES:
+        app.add_url_rule(
+            f'{app.static_url_path}/{filename}', endpoint='public_static_gzip',
+            view_func=static_asset, defaults={'filename': filename},
+        )
 
 
 def install_legacy_admin_pages_api(app: Flask, *, ports: LegacyAdminPagesHttpPorts) -> None:
