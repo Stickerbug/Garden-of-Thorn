@@ -11,6 +11,7 @@ from gtn.rules.player_projection import project_duel_state, project_team_state
 
 SpectatorState = dict[str, object]
 Perspective = str | bytes | bytearray | SupportsInt | SupportsIndex | None
+SpectatorPlayerPresentation = tuple[str, object, dict[str, float], str, Mapping[str, object]]
 
 _PLAYER_STATE_PROJECTORS = {
     GameEngine: ('1v1', 2, GameEngine.get_public_state, project_duel_state),
@@ -65,6 +66,7 @@ class SpectatorFramePorts:
 def build_spectator_frame(
     room: SpectatorRoom, *, ports: SpectatorFramePorts, include_chat: bool = True,
     replace_seat_views: bool = False,
+    player_presentation: Callable[[SpectatorRoom, str, str], SpectatorPlayerPresentation] | None = None,
 ) -> SpectatorState:
     """Capture state and metadata after the host has authorized spectating."""
     engine = room.engine
@@ -82,6 +84,10 @@ def build_spectator_frame(
     if base is None:
         base = get_public_state(0)
     full_players = []
+    if len(room.player_sids) != len(engine.players):
+        player_presentation = None
+    skin_looks = []
+    avatar_kinds = []
     for i, ps in enumerate(engine.players):
         if i >= len(room.player_sids):
             break
@@ -89,16 +95,30 @@ def build_spectator_frame(
         pdata = ps.to_dict(include_private=True)
         engine._redact_error_cards_from_payload(pdata)
         pdata['player_id'] = i
-        pdata['name'] = ports.player_nickname(room, psid, f'P{i + 1}')
-        pdata['skin'] = ports.player_skin(psid, room)
-        pdata['skin_look'] = ports.player_skin_look(psid, room)
-        pdata['avatar_kind'] = ports.player_avatar_kind(psid, room)
-        pdata['is_admin_player'] = ports.player_is_admin(psid, room)
-        pdata.update(ports.player_special_fields(psid, room))
+        if player_presentation is None:
+            pdata['name'] = ports.player_nickname(room, psid, f'P{i + 1}')
+            pdata['skin'] = ports.player_skin(psid, room)
+            pdata['skin_look'] = ports.player_skin_look(psid, room)
+            pdata['avatar_kind'] = ports.player_avatar_kind(psid, room)
+            pdata['is_admin_player'] = ports.player_is_admin(psid, room)
+            pdata.update(ports.player_special_fields(psid, room))
+        else:
+            name, skin, skin_look, avatar_kind, special = player_presentation(room, psid, f'P{i + 1}')
+            pdata['name'] = name
+            pdata['skin'] = skin
+            pdata['skin_look'] = skin_look
+            pdata['avatar_kind'] = avatar_kind
+            pdata['is_admin_player'] = bool(special.get('is_admin_player'))
+            pdata.update(special)
+            skin_looks.append(dict(skin_look))
+            avatar_kinds.append(avatar_kind)
         full_players.append(pdata)
     base['spectate_players'] = full_players
-    base['player_skin_looks'] = [ports.player_skin_look(psid, room) for psid in room.player_sids]
-    base['player_avatar_kinds'] = [ports.player_avatar_kind(psid, room) for psid in room.player_sids]
+    if player_presentation is None:
+        skin_looks = [ports.player_skin_look(psid, room) for psid in room.player_sids]
+        avatar_kinds = [ports.player_avatar_kind(psid, room) for psid in room.player_sids]
+    base['player_skin_looks'] = skin_looks
+    base['player_avatar_kinds'] = avatar_kinds
     base['player_names'] = [p.get('name', f'P{i + 1}') for i, p in enumerate(full_players)]
     for i, pdata in enumerate(full_players):
         base[f'player{i + 1}_name'] = pdata.get('name', f'P{i + 1}')

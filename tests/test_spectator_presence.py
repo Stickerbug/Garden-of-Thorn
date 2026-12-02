@@ -8,6 +8,31 @@ from cards import ERROR_CARD_ID, CardInstance
 
 
 class SpectatorPresenceTests(unittest.TestCase):
+    def test_spectator_frame_keeps_seat_appearance_and_custom_look_provider(self):
+        sids = ['spec-look-1', 'spec-look-2']
+        room = app.GameRoom(778164, sids[:], None, mode='1v1')
+        room.store_player_profile(sids[0], 0, {
+            'nickname': 'Look fixture', 'skin_look': {'x': 1, 'y': -2},
+            'avatar_kind': 'phelren', 'is_admin_player': True,
+        })
+        previous = app._build_spectate_frame(room)
+        grouped = app._build_spectate_frame_for_send(room)
+        self.assertEqual(grouped['spectate_players'], previous['spectate_players'])
+        self.assertEqual(grouped['player_skin_looks'], previous['player_skin_looks'])
+        self.assertEqual(grouped['player_avatar_kinds'], previous['player_avatar_kinds'])
+        self.assertIsNot(grouped['player_skin_looks'][0], grouped['spectate_players'][0]['skin_look'])
+
+        with patch.object(app, 'player_skin_look_for_sid', return_value={'x': 0, 'y': 1}) as look:
+            custom = app._build_spectate_frame_for_send(room)
+        self.assertEqual(look.call_count, 4)
+        self.assertEqual(custom['spectate_players'][0]['skin_look'], {'x': 0, 'y': 1})
+        self.assertEqual(custom['player_skin_looks'], [{'x': 0, 'y': 1}] * 2)
+
+        room.player_sids.append('extra-profile')
+        incomplete = app._build_spectate_frame_for_send(room)
+        self.assertEqual(len(incomplete['spectate_players']), 2)
+        self.assertEqual(len(incomplete['player_skin_looks']), 3)
+
     def test_replay_capture_skips_chat_projection_used_by_live_spectators(self):
         for mode, count in (('1v1', 2), ('2v2', 4)):
             with self.subTest(mode=mode):

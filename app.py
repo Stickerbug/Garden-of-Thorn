@@ -123,7 +123,7 @@ from gtn.application.replay_capture import (
 )
 from gtn.application.draft_projection import PregameProjection, PregameProjectionPorts, draft_progress_payload
 from gtn.application.spectator_projection import (
-    SpectatorFramePorts, build_spectator_frame, project_spectator_state,
+    SpectatorFramePorts, SpectatorPlayerPresentation, build_spectator_frame, project_spectator_state,
 )
 from gtn.transport.latency_pong import build_latency_pong
 from gtn.transport.log_delivery import slice_state_log_for_recipient as _slice_state_log_for_recipient
@@ -10893,12 +10893,53 @@ def _build_spectate_frame(room):
 
 
 _DEFAULT_SPECTATE_FRAME = _build_spectate_frame
+_DEFAULT_SPECTATOR_FRAME_PORTS = _SPECTATOR_FRAME_PORTS
+_DEFAULT_SPECTATOR_PROFILE_GETTER = GameRoom.get_player_profile
+_DEFAULT_SPECTATOR_PLAYER_INDEX = GameRoom.player_index
+
+
+def _spectator_profile_hooks() -> tuple:
+    return (
+        room_player_profile, make_room_player_profile, room_player_nickname,
+        player_skin_for_sid, player_skin_look_for_sid, player_avatar_kind_for_sid,
+        player_is_admin, player_special_fields, special_public_fields,
+        public_skin_config, normalize_skin_look, _public_avatar_kind,
+        room_match_type, room_match_mode,
+    )
+
+
+_DEFAULT_SPECTATOR_PROFILE_HOOKS = _spectator_profile_hooks()
+
+
+def _spectator_player_presentation(room: GameRoom, sid: str, fallback: str) -> SpectatorPlayerPresentation:
+    profile = room_player_profile(room, sid)
+    return (
+        profile.get('nickname') or fallback,
+        public_skin_config(profile.get('skin')),
+        normalize_skin_look(profile.get('skin_look')),
+        _public_avatar_kind(profile.get('avatar_kind')),
+        special_public_fields(profile),
+    )
 
 
 def _build_spectate_frame_for_send(room: GameRoom) -> dict:
     if _build_spectate_frame is not _DEFAULT_SPECTATE_FRAME:
         return _build_spectate_frame(room)
-    return build_spectator_frame(room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_seat_views=True)
+    presentation = None
+    if (
+        type(room) is GameRoom and room._ports is _ROOM_PORTS and type(players) is dict
+        and getattr(room.get_player_profile, '__func__', None) is _DEFAULT_SPECTATOR_PROFILE_GETTER
+        and getattr(room.player_index, '__func__', None) is _DEFAULT_SPECTATOR_PLAYER_INDEX
+        and _SPECTATOR_FRAME_PORTS is _DEFAULT_SPECTATOR_FRAME_PORTS
+        and all(current is default for current, default in zip(
+            _spectator_profile_hooks(), _DEFAULT_SPECTATOR_PROFILE_HOOKS,
+        ))
+    ):
+        presentation = _spectator_player_presentation
+    return build_spectator_frame(
+        room, ports=_SPECTATOR_FRAME_PORTS, include_chat=False, replace_seat_views=True,
+        player_presentation=presentation,
+    )
 
 
 def _project_spectate_frame(room, frame, perspective):
