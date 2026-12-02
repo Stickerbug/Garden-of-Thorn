@@ -23,8 +23,9 @@ from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
 from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
-    builtin_play_requirement_failure, card_has_flag, card_has_mark, card_mark_flag,
-    card_play_requirements, chromosome_selectable_discard_exists, declared_card_value, fission_selectable_attacks_exist,
+    builtin_play_requirement_failure, card_has_flag, card_has_mark, card_is_sublime, card_mark_flag,
+    card_play_requirements, card_selectable_by_action, chromosome_selectable_discard_exists,
+    declared_card_value, fission_selectable_attacks_exist,
     fusion_same_name_pair_exists, mimic_copyable_target_exists, satisfies_play_requirements,
     sewage_destroyable_target_exists,
 )
@@ -256,8 +257,6 @@ STATUS_FIELD_ALIASES = {
     'nazar': 'nazar', '邪眼': 'nazar',
 }
 
-
-_SUBLIME_FLAGS = frozenset(('sublime', 'vanilla:sublime', 'tag_sublime', 'tag_vanilla:sublime'))
 
 _PLAYER_CALLBACK_BINDINGS = (
     ('_enter_hand_callback', '_handle_card_enter_hand'),
@@ -2301,22 +2300,8 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _visible_card_dicts = visible_card_dicts
 
-    def _card_is_sublime(self, card: Optional[CardInstance]) -> bool:
-        if card is None:
-            return False
-        try:
-            flags = getattr(card, 'flags', None)
-            if type(card) is CardInstance and type(flags) is set:
-                # CardInstance.flags has already normalized aliases and removed disabled flags.
-                return not flags.isdisjoint(_SUBLIME_FLAGS)
-            flags = normalize_card_flags(flags or ())
-        except Exception:
-            flags = normalize_card_flags(getattr(getattr(card, 'card_def', None), 'flags', None) or ())
-        return not flags.isdisjoint(_SUBLIME_FLAGS)
-
-    def _card_selectable_by_action(self, card: Optional[CardInstance]) -> bool:
-        """Cards with Sublime can be played, but cannot be selected by other effects."""
-        return card is not None and not self._card_is_sublime(card)
+    _card_is_sublime = card_is_sublime
+    _card_selectable_by_action = card_selectable_by_action
 
     def _card_visible_to_player(self, card: Optional[CardInstance], viewer_id: int, owner_id: Optional[int] = None) -> bool:
         if card is None:

@@ -6,7 +6,8 @@ import random
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, _new_instance_id, clamp_card_layer
+from cards import CARD_DEFS, ERROR_CARD_ID, CardDef, CardInstance, _new_instance_id, clamp_card_layer
+from gtn.rules.card_declarations import card_is_sublime, card_selectable_by_action, definition_is_sublime
 from gtn.rules.card_flags import card_flags_include_any
 from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 
@@ -17,6 +18,11 @@ if TYPE_CHECKING:
 
 _TEAM_EXCLUDED_FLAGS = frozenset({'sublime'})
 _NON_TEAM_EXCLUDED_FLAGS = frozenset({'sublime', 'team_limited'})
+_FRESH_CARD_INIT = CardInstance.__init__
+_FRESH_CARD_POST_INIT = CardInstance.__post_init__
+_FRESH_CARD_DEFINITION = CardInstance.card_def
+_FRESH_CARD_FLAGS = CardInstance.flags
+_FRESH_CARD_INSTANCE_ID = _new_instance_id
 
 
 def choose_weighted_card_id(
@@ -48,6 +54,13 @@ def dna_replacement_candidates(engine: GameEngine, card: CardInstance | None) ->
     if current_elixir > 4:
         return []
     replacement_cost = current_elixir + 1
+    can_read_definitions = (
+        CardInstance.__init__ is _FRESH_CARD_INIT
+        and CardInstance.__post_init__ is _FRESH_CARD_POST_INIT
+        and CardInstance.card_def is _FRESH_CARD_DEFINITION
+        and CardInstance.flags is _FRESH_CARD_FLAGS
+        and _new_instance_id is _FRESH_CARD_INSTANCE_ID
+    )
     candidates = []
     for def_id, definition in CARD_DEFS.items():
         if not engine._card_allowed(def_id) or def_id == ERROR_CARD_ID:
@@ -58,8 +71,22 @@ def dna_replacement_candidates(engine: GameEngine, card: CardInstance | None) ->
             # Keep later visible IDs in the same sequence.
             _new_instance_id()
             continue
-        # Keep the selectability check before converting non-integer legacy costs.
-        if not engine._card_selectable_by_action(CardInstance(def_id)):
+        if (
+            can_read_definitions and type(cost) is int and type(def_id) is str and def_id
+            and type(definition) is CardDef
+            and type(definition.fission_level) is int and type(definition.fusion_level) is int
+            and type(definition.charge_value) is int
+            and type(definition.flags) is set and all(type(flag) is str for flag in definition.flags)
+            and getattr(engine._card_selectable_by_action, '__func__', None) is card_selectable_by_action
+            and getattr(engine._card_is_sublime, '__func__', None) is card_is_sublime
+        ):
+            # Matching definitions used to occupy a temporary ID too.
+            _new_instance_id()
+            selectable = not definition_is_sublime(definition)
+        else:
+            # Keep the selectability check before converting non-integer legacy costs.
+            selectable = engine._card_selectable_by_action(CardInstance(def_id))
+        if not selectable:
             continue
         if int(cost or 0) != replacement_cost:
             continue

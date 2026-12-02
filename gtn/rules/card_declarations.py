@@ -6,7 +6,7 @@ from types import MethodType
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
 from cards import CardInstance
-from gtn.rules.card_flags import card_flags_include, effective_card_flags, normalize_card_flags
+from gtn.rules.card_flags import card_flags_include, card_flags_include_any, effective_card_flags, normalize_card_flags
 from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
     card_event_declarations as _data_declarations,
@@ -21,6 +21,7 @@ VOID_CARD_ID = "void:void"
 PLAY_SUMMARY_EVENT = "on_play_summary"
 EQUIPMENT_PROJECTION_EVENT = "on_equipment_projection"
 HAND_CHARGE_FLAG = "applies_hand_charge"
+SUBLIME_FLAGS = frozenset(('sublime', 'vanilla:sublime', 'tag_sublime', 'tag_vanilla:sublime'))
 # Legacy identifiers used when the stored card lacks its current data declaration.
 BUILTIN_LEGACY_MARKS: Dict[str, Tuple[str, ...]] = {
     "blocks_cheap_attacks": ("Plank", "jungle:plank"),
@@ -243,6 +244,30 @@ def card_applies_hand_charge(card: Optional[CardInstance]) -> bool:
     hard coded list of charge-adding ops.
     """
     return card_has_flag(card, HAND_CHARGE_FLAG)
+
+
+def definition_is_sublime(definition: Any) -> bool:
+    """Read the flags a fresh card instance would inherit."""
+    return card_flags_include_any(definition.flags, SUBLIME_FLAGS)
+
+
+def card_is_sublime(engine: GameEngine, card: CardInstance | None) -> bool:
+    if card is None:
+        return False
+    try:
+        flags = getattr(card, 'flags', None)
+        if type(card) is CardInstance and type(flags) is set:
+            # The instance has already normalized aliases and removed disabled flags.
+            return not flags.isdisjoint(SUBLIME_FLAGS)
+        flags = normalize_card_flags(flags or ())
+    except Exception:
+        flags = normalize_card_flags(getattr(getattr(card, 'card_def', None), 'flags', None) or ())
+    return not flags.isdisjoint(SUBLIME_FLAGS)
+
+
+def card_selectable_by_action(engine: GameEngine, card: CardInstance | None) -> bool:
+    """Sublime cards can be played, but other effects cannot select them."""
+    return card is not None and not engine._card_is_sublime(card)
 
 
 def card_has_flag(card: Optional[CardInstance], flag: str) -> bool:
