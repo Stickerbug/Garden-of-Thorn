@@ -2598,26 +2598,6 @@ button.story-settings-row:hover:not(:disabled) { border-color: var(--story-green
 .story-card.curse .card-type-label { color: var(--curse); background: var(--curse-bg); }
 .story-card.infect .card-type-label { color: var(--infect); background: var(--infect-bg); }
 
-.story-card-tags {
-  min-height: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 2px;
-  margin: 0 7%;
-}
-.story-card-tags:empty { display: none; }
-.story-card-tags span {
-  padding: 1px 4px;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  color: #4f5968;
-  background: rgba(255, 255, 255, .88);
-  font-size: clamp(6px, 2.6cqi, 9px);
-  font-weight: 700;
-  line-height: 1.1;
-}
-
 .story-card .card-effect {
   min-height: 0;
   overflow-x: hidden;
@@ -2632,25 +2612,6 @@ button.story-settings-row:hover:not(:disabled) { border-color: var(--story-green
   white-space: pre-line;
   word-break: break-word;
   overflow-wrap: anywhere;
-}
-.story-card-damage-prediction {
-  min-height: 12cqi;
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2cqi;
-  padding: 1.4cqi 3cqi 3.4cqi;
-  color: var(--thorn);
-  font-family: var(--font-main);
-  font-size: 6.8cqi;
-  line-height: 1;
-  white-space: nowrap;
-}
-.story-card-damage-prediction strong {
-  font-family: var(--font-card);
-  font-size: 8.6cqi;
-  font-weight: 700;
 }
 /* 价格标签（2026-10-16 终版）：显示在卡牌标签行内（所有 tag 下方），
    与其他 card-flag 同视觉。 */
@@ -5077,23 +5038,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 #story-term-dialog .story-status-terms-modal {
   width: min(760px, 100%);
   margin: 0 auto;
-}
-
-#story-term-dialog .story-relic-terms-modal {
-  width: min(620px, 100%);
-  margin: 0 auto;
-}
-
-.story-relic-terms-modal > h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-family: var(--font-card);
-  font-size: 26px;
-  line-height: 1.2;
-}
-
-.story-relic-terms-modal > .story-card-terms-list {
-  margin-top: 16px;
 }
 
 .story-status-terms-layout {
