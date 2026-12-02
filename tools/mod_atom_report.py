@@ -55,7 +55,7 @@ if str(TOOLS_DIR) not in sys.path:
 
 import mod_runtime_v2  # noqa: E402
 import mod_spec_v2  # noqa: E402
-from gtn.rules import official_statuses  # noqa: E402
+from gtn.rules import card_events, official_statuses  # noqa: E402
 import step_op_catalog  # noqa: E402
 
 # 运行时执行 / 校验器检查的嵌套步骤容器。
@@ -325,7 +325,11 @@ HOOK_DISPATCH_CALLS = (
     "_run_card_event_package_hook",   # 卡级事件镜像（批次 BE）
     "_fire_window_open_hook",         # 选择/响应窗口建立前（批次 BF）
 )
-HOOK_SOURCE_FILES = ("game_engine.py", "game_engine_2v2.py", "mod_runtime_v2.py")
+HOOK_SOURCE_FILES = (
+    "game_engine.py", "game_engine_2v2.py", "mod_runtime_v2.py",
+    "gtn/rules/card_events.py", "gtn/rules/match_opening.py",
+    "gtn/rules/turn_start.py", "gtn/rules/turn_end.py",
+)
 
 
 def _dispatched_event_hook_names() -> set:
@@ -344,7 +348,7 @@ def _dispatched_event_hook_names() -> set:
         的名字，且循环体里真的有派发调用。
     """
 
-    found = set()
+    found = set(card_events.PACKAGE_HOOK_NAMES.values())
     for filename in HOOK_SOURCE_FILES:
         path = ROOT / filename
         if not path.is_file():
@@ -379,38 +383,6 @@ def _dispatched_event_hook_names() -> set:
     return found
 
 
-def _event_hook_synonym_groups() -> list:
-    """``game_engine._v2_hooks_for`` 里的同义钩子组（组内任意名字注册都生效）。"""
-
-    path = ROOT / "game_engine.py"
-    if not path.is_file():
-        return []
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-    except SyntaxError:
-        return []
-    groups = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.FunctionDef) or node.name != "_v2_hooks_for":
-            continue
-        for statement in node.body:
-            if not isinstance(statement, ast.Assign):
-                continue
-            targets = [getattr(target, "id", None) for target in statement.targets]
-            if "groups" not in targets or not isinstance(statement.value, (ast.Tuple, ast.List)):
-                continue
-            for element in statement.value.elts:
-                if not isinstance(element, (ast.Tuple, ast.List)):
-                    continue
-                group = tuple(
-                    item.value for item in element.elts
-                    if isinstance(item, ast.Constant) and isinstance(item.value, str)
-                )
-                if group:
-                    groups.append(group)
-    return groups
-
-
 def event_hook_consistency() -> dict:
     """``VALID_EVENT_HOOKS``（包级 event_hooks 白名单）里的每个名字，必须真的在
     引擎源码里按**包级钩子**被派发——否则写出来是静默无效果（Round 56 / 批次 AT
@@ -420,7 +392,7 @@ def event_hook_consistency() -> dict:
     hooks = sorted(getattr(mod_spec_v2, "VALID_EVENT_HOOKS", set()) or set())
     dispatched = _dispatched_event_hook_names()
     triggerable = set(dispatched)
-    for group in _event_hook_synonym_groups():
+    for group in card_events.EVENT_HOOK_SYNONYM_GROUPS:
         if any(name in dispatched for name in group):
             triggerable.update(group)
     missing = [name for name in hooks if name not in triggerable]
@@ -430,7 +402,7 @@ def event_hook_consistency() -> dict:
     return {
         "declared": len(hooks),
         "dispatched": len(dispatched),
-        "synonym_groups": [list(group) for group in _event_hook_synonym_groups()],
+        "synonym_groups": [list(group) for group in card_events.EVENT_HOOK_SYNONYM_GROUPS],
         "missing": missing,
         "problems": problems,
     }

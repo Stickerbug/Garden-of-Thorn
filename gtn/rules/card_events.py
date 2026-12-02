@@ -1,4 +1,4 @@
-"""Dispatch battle card listeners and V2 damage hooks."""
+"""Dispatch battle card listeners and package hooks, including damage and draws."""
 
 from __future__ import annotations
 
@@ -11,6 +11,9 @@ from gtn.rules.damage_types import (
     DAMAGE_TAG_BATTERY, DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL,
     damage_type_tag, infer_damage_type,
 )
+from gtn.rules.game_engine_state import apply_card_power_value
+from mod_runtime_v2 import run_v2_event
+from mod_spec_v2 import VALID_EVENT_HOOKS
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -18,12 +21,207 @@ if TYPE_CHECKING:
 
 
 _MISSING = object()
-_PACKAGE_HOOK_NAMES = {
+PACKAGE_HOOK_NAMES = {
     'resource_spent': 'on_resource_spent',
     'player_stat_changed': 'on_player_stat_changed',
     'equipment_triggered': 'on_equipment_trigger',
     'equipment_destroyed': 'on_equipment_destroy',
 }
+
+EVENT_HOOK_SYNONYM_GROUPS = (
+    ('after_play_card', 'on_card_play'),
+    ('after_damage', 'on_damage', 'on_damage_taken', 'on_damage_dealt'),
+    ('on_status_added', 'status_added'),
+    ('turn_start', 'on_turn_start'),
+    ('turn_end', 'on_turn_end'),
+    ('on_game_start', 'on_match_start'),
+)
+
+_V2_HOOK_ALIASES = {
+    **{name: frozenset((name,)) for name in VALID_EVENT_HOOKS},
+    **{name: group for group in map(frozenset, EVENT_HOOK_SYNONYM_GROUPS) for name in group},
+}
+
+
+def _hook_order(hook: dict) -> tuple[int, str]:
+    priority = hook.get('priority', 0)
+    return (int(priority) if isinstance(priority, int) else 0, str(hook.get('_mod_id', '')))
+
+
+def v2_hooks_for(engine: GameEngine, hook_name: str) -> list[dict]:
+    """Select live registrations with their existing stable priority order."""
+    registered = getattr(engine, 'v2_event_hooks', None)
+    if not registered:
+        return []
+    wanted = _V2_HOOK_ALIASES.get(hook_name)
+    if wanted is None:
+        wanted = {hook_name}
+    hooks = [hook for hook in registered if isinstance(hook, dict) and hook.get('hook') in wanted]
+    hooks.sort(key=_hook_order)
+    return hooks
+
+
+def v2_hook_filter_matches(self: GameEngine, hook: dict, context: dict) -> bool:
+    flt = hook.get('filter')
+    if not isinstance(flt, dict) or not flt:
+        return True
+    action = context.get('current_action') if isinstance(context.get('current_action'), dict) else {}
+    card = context.get('card')
+    for key, expected in flt.items():
+        if key == 'damage_tag':
+            expected_tag = str(expected)
+            damage_tags = action.get('damage_tags')
+            if not isinstance(damage_tags, list):
+                damage_tags = [action.get('damage_tag')]
+            if expected_tag not in [str(tag) for tag in damage_tags if tag is not None]:
+                return False
+        elif key in ('damage_kind', 'kind'):
+            if str(action.get('damage_kind') or '') != str(expected):
+                return False
+        elif key == 'card_type':
+            if not card or str(getattr(card, 'card_type', '')) != str(expected):
+                return False
+        elif key in ('card_tag', 'tag'):
+            if str(expected) not in self._effective_card_flags(card):
+                return False
+        elif key == 'card_id':
+            if not card or str(getattr(card, 'def_id', '')) != str(expected):
+                return False
+        elif key in ('source', 'source_player'):
+            if str(context.get('source_player')) != str(expected):
+                return False
+        elif key in ('target', 'target_player'):
+            if str(context.get('target_player')) != str(expected):
+                return False
+    return True
+
+
+def v2_card_hook_context(
+    self: GameEngine, hook_name: str, player_id: int, card: CardInstance, choice: dict | None = None,
+) -> dict:
+    target_id = -1
+    target_explicit = False
+    if isinstance(choice, dict):
+        for key in ('target_player', 'target_player_id', 'target_id'):
+            if key in choice:
+                try:
+                    target_id = int(choice.get(key))
+                    target_explicit = True
+                    break
+                except Exception:
+                    target_id = -1
+    if not (0 <= target_id < len(self.players)):
+        target_id = 1 - player_id if len(self.players) == 2 else -1
+    if not (0 <= target_id < len(self.players)):
+        target_id = -1
+    return {
+        'source_player': player_id,
+        'target_player': target_id,
+        'target_player_explicit': target_explicit,
+        'card': card,
+        'room': getattr(self, 'room', None),
+        'loadout': getattr(self, 'v2_loadout', None),
+        'vars': {
+            'card_id': getattr(card, 'def_id', ''),
+            'card_type': getattr(card, 'card_type', ''),
+            'choice': choice or {},
+        },
+        'last_damage': 0,
+        'current_event': hook_name,
+        'current_action': {
+            'card_id': getattr(card, 'def_id', ''),
+            'card_type': getattr(card, 'card_type', ''),
+            'choice': choice or {},
+        },
+    }
+
+
+def run_v2_play_hook(
+    self: GameEngine, hook_name: str, player_id: int, card: CardInstance, choice: dict | None = None,
+):
+    if not getattr(self, 'v2_event_hooks', None):
+        return None
+    context = self._v2_card_hook_context(hook_name, player_id, card, choice)
+    return self._run_v2_event_hooks(hook_name, context, None)
+
+
+def run_v2_event_hooks(self: GameEngine, hook_name: str, context: dict | None = None, event_value=None):
+    hooks = self._v2_hooks_for(hook_name)
+    if not hooks:
+        return event_value
+    ctx = dict(context or {})
+    ctx.setdefault('source_player', 0)
+    ctx.setdefault('target_player', None)
+    ctx.setdefault('card', None)
+    ctx.setdefault('room', getattr(self, 'room', None))
+    ctx.setdefault('loadout', getattr(self, 'v2_loadout', None))
+    ctx.setdefault('vars', {})
+    ctx.setdefault('last_damage', 0)
+    ctx.setdefault('current_event', hook_name)
+    ctx.setdefault('current_action', {})
+    if event_value is not None:
+        ctx['event_value'] = event_value
+        ctx.setdefault('vars', {})['event_value'] = event_value
+    for hook in hooks:
+        if not self._v2_hook_filter_matches(hook, ctx):
+            continue
+        steps = hook.get('steps', [])
+        if not isinstance(steps, list):
+            continue
+        ctx['current_hook'] = hook
+        result = run_v2_event(self, ctx, {'steps': steps})
+        if isinstance(result, dict) and result.get('needs_v2_ui'):
+            self._log_mod_runtime_error(
+                'v2_event_hook',
+                RuntimeError('event_hooks cannot request UI; use card/status/opening_event events instead'),
+                ctx.get('source_player'),
+                ctx.get('card'),
+            )
+            break
+        if getattr(self, 'game_over', False):
+            break
+    return ctx.get('event_value', event_value)
+
+
+def draw_cards_with_v2_hooks(
+    self: GameEngine, player_id: int, count: int, reason: str = '',
+) -> list[CardInstance]:
+    """Run the draw batch hooks around the ordinary per-card draw callbacks."""
+    if not (0 <= player_id < len(self.players)):
+        return []
+    context = {
+        'source_player': player_id,
+        'target_player': player_id,
+        'vars': {'count': count, 'reason': reason},
+        'current_action': {'count': count, 'reason': reason},
+    }
+    next_count = self._run_v2_event_hooks('before_draw', context, count)
+    try:
+        next_count = max(0, int(next_count))
+    except Exception:
+        next_count = max(0, int(count or 0))
+    if getattr(self, 'pending_v2_ui', None):
+        return []
+    drawn = self.players[player_id].draw_cards(next_count)
+    context['vars']['drawn'] = len(drawn)
+    context['current_action']['drawn'] = len(drawn)
+    self._run_v2_event_hooks('after_draw', context, len(drawn))
+    return drawn
+
+
+def handle_draw_callback(self: GameEngine, player_id: int, card: CardInstance | None) -> None:
+    """Run hand growth, the per-card draw hook and electric web damage in order."""
+    if not (0 <= player_id < len(getattr(self, 'players', []))):
+        return
+    for hand_card in list(getattr(self.players[player_id], 'hand', []) or []):
+        if self._card_has_flag(hand_card, 'grows_on_draw'):
+            apply_card_power_value(hand_card, max(0, int(getattr(hand_card, 'power_value', 0) or 0)) + 1)
+    self._run_v2_event_hooks('after_draw', {
+        'source_player': player_id,
+        'target_player': player_id,
+        'vars': {'player_id': player_id, 'drawn_card': card.def_id if card else ''},
+    })
+    self._apply_electric_web_draw_damage(player_id, 1)
 
 
 def _listener_roster(engine: GameEngine) -> list[tuple[int, CardInstance]]:
@@ -135,7 +333,7 @@ def dispatch_card_event(
         from gtn.rules.formal_logic_runtime import on_equipment_triggered
         on_equipment_triggered(engine, card_user_id, event_card)
 
-    hook_name = _PACKAGE_HOOK_NAMES.get(event_name)
+    hook_name = PACKAGE_HOOK_NAMES.get(event_name)
     if hook_name is not None:
         engine._run_card_event_package_hook(hook_name, event_card, source_id, target_id, extra_context)
 
@@ -284,8 +482,7 @@ def run_v2_damage_modifiers(
         return max(0, int(amount or 0))
     context.setdefault('vars', {})
     context.setdefault('current_action', {})
-    hook_names = ('modify_damage',) if resume_at_modify_damage else ('before_damage', 'modify_damage')
-    for hook_name in hook_names:
+    for hook_name in (('modify_damage',) if resume_at_modify_damage else ('before_damage', 'modify_damage')):
         context['current_event'] = hook_name
         context['vars']['amount'] = amount
         context['vars']['event_value'] = amount
