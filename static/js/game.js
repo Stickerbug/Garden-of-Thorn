@@ -34180,43 +34180,56 @@ function getCombatFloatTimeline(events) {
     };
 }
 
-function showCombatFloat(selector, text, kind, index = 0, options = {}) {
-    if (!text || !selector) return;
+function showCombatFloatBatch(selector, events, duration) {
+    if (!selector) return;
     const region = document.querySelector(selector);
-    const anchor = getCombatFloatAnchor(region, kind);
-    if (!region || !anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const el = document.createElement('div');
-    el.className = `combat-float combat-${kind || 'info'}`;
-    el.textContent = text;
-    const lane = Math.max(0, Math.floor(Number(index) || 0));
-    const row = lane % 5;
-    const band = Math.floor(lane / 5);
-    const side = lane % 2 === 0 ? -1 : 1;
-    const laneX = side * Math.min(42, 6 + band * 12);
-    const laneY = row * 12;
-    const duration = Math.max(320, Number(options.duration) || COMBAT_FLOAT_BASE_DURATION_MS);
-    const x = rect.left + rect.width - 8 + laneX;
-    const y = rect.top + rect.height * 0.5 + laneY;
-    el.style.left = `${Math.min(window.innerWidth - 10, Math.max(10, x))}px`;
-    el.style.top = `${Math.min(window.innerHeight - 10, Math.max(10, y))}px`;
-    const floatX = side * Math.min(18, 6 + band * 4);
-    el.style.setProperty('--float-x', `${floatX}px`);
-    el.style.setProperty('--float-x-enter', `${floatX * 0.36}px`);
-    el.style.setProperty('--float-duration', `${duration}ms`);
-    el.dataset.floatId = String(++combatFloatSeq);
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), duration + 180);
+    if (!region) return;
+    const maxX = window.innerWidth - 10;
+    const maxY = window.innerHeight - 10;
+    const rectangles = new Map();
+    const fragment = document.createDocumentFragment();
+    for (const event of events) {
+        const anchor = getCombatFloatAnchor(region, event.kind);
+        let rect = rectangles.get(anchor);
+        if (!rect) {
+            rect = anchor.getBoundingClientRect();
+            rectangles.set(anchor, rect);
+        }
+        if (!rect.width || !rect.height) continue;
+        const el = document.createElement('div');
+        el.className = `combat-float combat-${event.kind || 'info'}`;
+        el.textContent = event.text;
+        const lane = Math.max(0, Math.floor(Number(event.stackIndex) || 0));
+        const row = lane % 5;
+        const band = Math.floor(lane / 5);
+        const side = lane % 2 === 0 ? -1 : 1;
+        const laneX = side * Math.min(42, 6 + band * 12);
+        const laneY = row * 12;
+        const x = rect.left + rect.width - 8 + laneX;
+        const y = rect.top + rect.height * 0.5 + laneY;
+        el.style.left = `${Math.min(maxX, Math.max(10, x))}px`;
+        el.style.top = `${Math.min(maxY, Math.max(10, y))}px`;
+        const floatX = side * Math.min(18, 6 + band * 4);
+        el.style.setProperty('--float-x', `${floatX}px`);
+        el.style.setProperty('--float-x-enter', `${floatX * 0.36}px`);
+        el.style.setProperty('--float-duration', `${duration}ms`);
+        el.dataset.floatId = String(++combatFloatSeq);
+        fragment.appendChild(el);
+        setTimeout(() => el.remove(), duration + 180);
+    }
+    document.body.appendChild(fragment);
 }
 
 function showCombatFloatSequence(selector, events, interval = 200) {
     const timeline = getCombatFloatTimeline(events, interval);
-    timeline.events.forEach(event => {
-        setTimeout(() => {
-            showCombatFloat(selector, event.text, event.kind, event.stackIndex, { duration: timeline.duration });
-        }, Math.max(0, event.delay));
-    });
+    const byDelay = new Map();
+    for (const event of timeline.events) {
+        if (!byDelay.has(event.delay)) byDelay.set(event.delay, []);
+        byDelay.get(event.delay).push(event);
+    }
+    for (const [delay, simultaneousEvents] of byDelay) {
+        setTimeout(() => showCombatFloatBatch(selector, simultaneousEvents, timeline.duration), delay);
+    }
     return timeline.events;
 }
 
