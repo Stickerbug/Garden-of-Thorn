@@ -2376,7 +2376,8 @@ def _trigger_static_equipment(state, enemy, stacks, seed, events):
         'enemy_id': enemy.get('id'),
         'amount': max(0, int(stacks or 0)),
     })
-    for equipment, effect in _equipment_effects(combat, 'static_damage'):
+    groups = _equipment_effect_groups(combat, 'static_damage', 'static_shield', 'static_magic', 'static_draw')
+    for equipment, effect in groups['static_damage']:
         _enemy_raw_damage(
             state,
             enemy,
@@ -2385,16 +2386,16 @@ def _trigger_static_equipment(state, enemy, stacks, seed, events):
             equipment.get('def_id') or 'ruby',
             player_caused=True,
         )
-    for equipment, effect in _equipment_effects(combat, 'static_shield'):
+    for equipment, effect in groups['static_shield']:
         _gain_shield(
             state,
             max(0, int(effect.get('amount') or 0)),
             events,
             source=equipment.get('def_id') or 'mage_ruby',
         )
-    for _, effect in _equipment_effects(combat, 'static_magic'):
+    for _, effect in groups['static_magic']:
         _gain_magic(state, max(0, int(effect.get('amount') or 0)), events)
-    for _, effect in _equipment_effects(combat, 'static_draw'):
+    for _, effect in groups['static_draw']:
         _draw_cards(
             state,
             max(0, int(effect.get('amount') or 0)),
@@ -2477,7 +2478,8 @@ def _enemy_electric_damage(state, enemy, amount, hits, seed, events, source):
         })
         if static > 0:
             _trigger_static_equipment(state, enemy, static, seed, events)
-        for _, effect in _equipment_effects(combat, 'electric_hit_static'):
+        groups = _equipment_effect_groups(combat, 'electric_hit_static', 'electric_hit_trigger_static')
+        for _, effect in groups['electric_hit_static']:
             _apply_static(
                 state,
                 enemy,
@@ -2485,7 +2487,7 @@ def _enemy_electric_damage(state, enemy, amount, hits, seed, events, source):
                 events,
                 source='fractal_lightning',
             )
-        if _equipment_effects(combat, 'electric_hit_trigger_static'):
+        if groups['electric_hit_trigger_static']:
             _trigger_enemy_static_once(
                 state,
                 enemy,
@@ -3596,30 +3598,36 @@ def _orbit_resolve_petal(state, petal, seed, events, depth=0):
                 })
 
 
+def _orbit_equipment_shield_and_damage(state, shields, attacks, seed, events, namespace, *, named_source=None):
+    combat = state['combat']
+    for _, effect in shields:
+        _gain_shield(state, max(0, int(effect.get('amount') or 0)), events)
+    for _, effect in attacks:
+        living = _living_enemies(combat)
+        if living:
+            target = _rng(state, seed, namespace).choice(living)
+            source = namespace if named_source is None else effect.get('_source_name') or named_source
+            _enemy_physical_damage(state, target, max(0, int(effect.get('amount') or 0)), 1, events, source)
+
+
 def _orbit_on_rotate_hooks(state, seed, events, depth=0):
     """每次旋转结算后触发的装备效果（闪避护符/魔法闪避护符/布加迪/量子）。"""
     combat = state['combat']
     if state.get('phase') != 'combat':
         return
-    for _, effect in _equipment_effects(combat, 'orbit_on_rotate_shield'):
-        _gain_shield(state, max(0, int(effect.get('amount') or 0)), events)
-    for _, effect in _equipment_effects(combat, 'orbit_on_rotate_damage'):
-        living = _living_enemies(combat)
-        if living:
-            enemy = _rng(state, seed, 'orbit_rotate_damage').choice(living)
-            _enemy_physical_damage(
-                state,
-                enemy,
-                max(0, int(effect.get('amount') or 0)),
-                1,
-                events,
-                effect.get('_source_name') or 'orbit_on_rotate_damage',
-            )
-    for _, effect in _equipment_effects(combat, 'orbit_rotate_draw'):
+    groups = _equipment_effect_groups(
+        combat, 'orbit_on_rotate_shield', 'orbit_on_rotate_damage', 'orbit_rotate_draw',
+    )
+    _orbit_equipment_shield_and_damage(
+        state, groups['orbit_on_rotate_shield'], groups['orbit_on_rotate_damage'],
+        seed, events, 'orbit_rotate_damage', named_source='orbit_on_rotate_damage',
+    )
+    for _, effect in groups['orbit_rotate_draw']:
         every = max(1, int(effect.get('every') or 3))
         orbit = _orbit(combat)
         if int(orbit.get('rotations_this_combat') or 0) % every == 0:
             _draw_cards(state, 1, seed, events, 0)
+    # Draws can autoplay new equipment before the extra-rotation check.
     if depth < 16:
         for _, effect in _equipment_effects(combat, 'orbit_rotate_extra'):
             every = max(1, int(effect.get('every') or 4))
@@ -3715,21 +3723,14 @@ def _apply_enemy_poison_hook(state, enemy, seed, events):
     combat = state['combat']
     if state.get('phase') != 'combat' or not isinstance(enemy, dict):
         return
-    for _, effect in _equipment_effects(combat, 'orbit_poison_shield'):
-        _gain_shield(state, max(0, int(effect.get('amount') or 0)), events)
-    for _, effect in _equipment_effects(combat, 'orbit_poison_damage'):
-        living = _living_enemies(combat)
-        if living:
-            target = _rng(state, seed, 'orbit_poison_damage').choice(living)
-            _enemy_physical_damage(
-                state,
-                target,
-                max(0, int(effect.get('amount') or 0)),
-                1,
-                events,
-                'orbit_poison_damage',
-            )
-    for _, effect in _equipment_effects(combat, 'orbit_poison_draw'):
+    groups = _equipment_effect_groups(
+        combat, 'orbit_poison_shield', 'orbit_poison_damage', 'orbit_poison_draw',
+    )
+    _orbit_equipment_shield_and_damage(
+        state, groups['orbit_poison_shield'], groups['orbit_poison_damage'],
+        seed, events, 'orbit_poison_damage',
+    )
+    for _, effect in groups['orbit_poison_draw']:
         every = max(1, int(effect.get('every') or 2))
         combat['orbit_poison_applies'] = int(combat.get('orbit_poison_applies') or 0) + 1
         if combat['orbit_poison_applies'] % every == 0:
@@ -3739,10 +3740,11 @@ def _apply_enemy_poison_hook(state, enemy, seed, events):
 def _orbit_poison_amount_bonus(combat, amount):
     """毒气/魔法毒气：对敌方施加中毒时按装备修正层数。"""
     bonus = 0
-    for _, effect in _equipment_effects(combat, 'orbit_poison_bonus'):
+    groups = _equipment_effect_groups(combat, 'orbit_poison_bonus', 'orbit_poison_multiplier')
+    for _, effect in groups['orbit_poison_bonus']:
         bonus += int(effect.get('amount') or 0)
     multiplier = 1.0
-    for _, effect in _equipment_effects(combat, 'orbit_poison_multiplier'):
+    for _, effect in groups['orbit_poison_multiplier']:
         multiplier *= float(effect.get('multiplier') or 1.0)
     return max(0, int(math.floor((amount + bonus) * multiplier)))
 
