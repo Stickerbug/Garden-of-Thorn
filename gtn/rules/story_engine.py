@@ -953,10 +953,28 @@ def _gain_modified_deck_card(state, source_card, events, source):
     return card
 
 
-def _forge_story_cards(state, first, second, events, source):
-    first_values = _card_values(first)
-    second_values = _card_values(second)
-    if str(first_values.get('type') or '') != str(second_values.get('type') or ''):
+def _forgeable_card_type(card: dict, values: dict) -> str | None:
+    card_type = str(values.get('type') or '')
+    if (
+        card_type in ('curse', 'infect')
+        or values.get('rarity') == 'unique'
+        or 'generated' in card
+        or _has_card_value_tag(values, 'eternal')
+    ):
+        return None
+    return card_type
+
+
+def _forge_story_cards(state, first, second, events, source, *, validate_selection=False):
+    first_values = _card_values(first, read_only=True)
+    second_values = _card_values(second, read_only=True)
+    if validate_selection and (
+        _forgeable_card_type(first, first_values) is None
+        or _forgeable_card_type(second, second_values) is None
+    ):
+        _fail('INVALID_FORGE_SELECTION', '泰坦锻造不能选择诅咒、永恒或唯一卡')
+    merged_type = str(first_values.get('type') or '')
+    if merged_type != str(second_values.get('type') or ''):
         _fail('INVALID_FORGE_TYPE', '泰坦锻造只能聚合同种类型的牌')
     zh_a = _localized(first_values.get('name'), 'zh')
     zh_b = _localized(second_values.get('name'), 'zh')
@@ -965,7 +983,6 @@ def _forge_story_cards(state, first, second, events, source):
     first_tags = tuple(str(tag) for tag in first_values.get('tags') or ())
     second_tags = tuple(str(tag) for tag in second_values.get('tags') or ())
     effects = list(first_values.get('effects') or ()) + list(second_values.get('effects') or ())
-    merged_type = str(first_values.get('type') or '')
     # 反馈 #127：锻造牌必须保留指向（thorn/guard 打敌人，其余指向自己），
     # 否则 _card_targets 会退回 [combat]，伤害类效果不结算。
     merged_target = str(
@@ -973,15 +990,12 @@ def _forge_story_cards(state, first, second, events, source):
         or second_values.get('target')
         or ('enemy' if merged_type in ('thorn', 'guard') else 'self')
     )
-    first_image = str(
-        first_values.get('upgraded_image_url')
-        or first_values.get('image_url')
-        or STORY_CARD_IMAGE_URLS.get(first.get('def_id') or '', '')
-    )
-    second_image = str(
-        second_values.get('upgraded_image_url')
-        or second_values.get('image_url')
-        or STORY_CARD_IMAGE_URLS.get(second.get('def_id') or '', '')
+    first_image, second_image = (
+        str(
+            values.get('upgraded_image_url') or values.get('image_url')
+            or STORY_CARD_IMAGE_URLS.get(card.get('def_id') or '', '')
+        )
+        for card, values in ((first, first_values), (second, second_values))
     )
     language_keys = []
     for source_values in (first_values, second_values):
@@ -10757,18 +10771,7 @@ def _resolve_deck_operation(state, payload, seed, events):
     elif kind == 'titan_forge':
         if len(selected) != 2:
             _fail('INVALID_FORGE_SELECTION', '泰坦锻造需要选择2张牌')
-        forge_values = [_card_values(card) for card in selected]
-        if any(
-            str(values.get('type') or '') in ('curse', 'infect')
-            or values.get('rarity') == 'unique'
-            or 'generated' in card
-            or _card_has_tag(card, 'eternal')
-            for card, values in zip(selected, forge_values)
-        ):
-            _fail('INVALID_FORGE_SELECTION', '泰坦锻造不能选择诅咒、永恒或唯一卡')
-        if len({str(values.get('type') or '') for values in forge_values}) != 1:
-            _fail('INVALID_FORGE_TYPE', '泰坦锻造只能聚合同种类型的牌')
-        _forge_story_cards(state, selected[0], selected[1], events, source)
+        _forge_story_cards(state, selected[0], selected[1], events, source, validate_selection=True)
     else:
         _fail('INVALID_DECK_OPERATION', '未知牌组操作')
 
@@ -11430,14 +11433,8 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
         counts = {}
         candidates = []
         for card in player.get('deck', []):
-            values = _card_values(card)
-            card_type = str(values.get('type') or '')
-            if (
-                card_type in ('curse', 'infect')
-                or values.get('rarity') == 'unique'
-                or 'generated' in card
-                or _card_has_tag(card, 'eternal')
-            ):
+            card_type = _forgeable_card_type(card, _card_values(card, read_only=True))
+            if card_type is None:
                 continue
             counts[card_type] = counts.get(card_type, 0) + 1
             candidates.append(card)
