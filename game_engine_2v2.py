@@ -513,15 +513,6 @@ class GameEngine2v2(GameEngine):
         choice['_ally_approved'] = True
         return self.play_card(player_id, req['card_instance_id'], target_player_id=target_player_id, choice=choice)
 
-    def _deal_direct_damage(self, player_id: int, amount: int, source: str = '', source_id: int = None,
-                            damage_type: Optional[str] = None, damage_tag: Optional[str] = None,
-                            silent: bool = False):
-        if not self._is_valid_player_id(player_id):
-            return 0
-        return super()._deal_direct_damage(
-            player_id, amount, source, source_id, damage_type=damage_type, damage_tag=damage_tag, silent=silent,
-        )
-
     def _finish_direct_damage(self, player_id: int) -> None:
         self._check_yggdrasil(player_id)
         if self.players[player_id].health <= 0 and self._game_over_defer_depth <= 0:
@@ -667,21 +658,12 @@ class GameEngine2v2(GameEngine):
             return False
         return True
 
-    def deal_attack_damage(self, target_id: int, amount: int, hits: int = 1,
-                           is_battery: bool = False, is_precision: bool = False,
-                           attacker_id: int = -1, source_card=None,
-                           ignore_untargetable: bool = False,
-                           crit_bonus_multiplier: float = 1.0,
-                           crit_bonus_damage: int = 0) -> int:
-        if not self._is_valid_player_id(target_id):
-            if source_card is not None:
-                self._clamp_card_layers(source_card)
-            return 0
-        return super().deal_attack_damage(
-            target_id, amount, hits, is_battery=is_battery, is_precision=is_precision,
-            attacker_id=attacker_id, source_card=source_card, ignore_untargetable=ignore_untargetable,
-            crit_bonus_multiplier=crit_bonus_multiplier, crit_bonus_damage=crit_bonus_damage,
-        )
+    def _normalize_damage_target(self, target_id: int, source_card: Optional[CardInstance] = None) -> Optional[int]:
+        if self._is_valid_player_id(target_id):
+            return target_id
+        if source_card is not None:
+            self._clamp_card_layers(source_card)
+        return None
 
     def _default_attack_source(self, target_id: int) -> int:
         return self._last_attacker.get(target_id, -1)

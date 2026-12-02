@@ -1,4 +1,4 @@
-"""Settle direct damage before the mode checks for deaths and victory."""
+"""Resolve direct damage and apply shared PvP health loss."""
 
 from __future__ import annotations
 
@@ -18,6 +18,22 @@ from gtn.rules.damage_types import (
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+    from gtn.rules.game_engine_state import PlayerState
+
+
+def apply_health_loss(engine: GameEngine, player: PlayerState, player_id: int, amount: int) -> int:
+    """Subtract health, apply the blood shield and notify health-loss listeners."""
+    old_health = player.health
+    player.health -= amount
+    engine._apply_shield_clamp_to_health(player, player_id, old_health)
+    previous = int(old_health or 0)
+    remaining = int(player.health or 0)
+    health_lost = previous - (remaining if remaining > 0 else 0)
+    if health_lost < 0:
+        health_lost = 0
+    engine._bio_stem_cell_after_health_loss(player_id, health_lost)
+    engine._note_achievement_health(player_id)
+    return health_lost
 
 
 def deal_direct_damage(
@@ -116,11 +132,7 @@ def settle_direct_damage(
         engine._record_achievement_damage_output(source_id, actual)
         return 0
     old_health = ps.health
-    ps.health -= actual
-    engine._apply_shield_clamp_to_health(ps, player_id, old_health)
-    health_lost = max(0, int(old_health or 0) - max(0, int(ps.health or 0)))
-    engine._bio_stem_cell_after_health_loss(player_id, health_lost)
-    engine._note_achievement_health(player_id)
+    health_lost = apply_health_loss(engine, ps, player_id, actual)
     engine._record_damage(
         player_id, actual, source_id,
         damage_type=resolved_damage_type, damage_tag=resolved_damage_tag,

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from cards import clamp_card_power, clamp_damage_hits
 from gtn.rules.damage_types import DAMAGE_TAG_BATTERY, DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL
+from gtn.rules.direct_damage import apply_health_loss
 
 if TYPE_CHECKING:
     from cards import CardInstance
@@ -329,12 +330,7 @@ def settle_attack_hit(
         if try_declared_damage_absorb(engine, target_id, dmg, "attack"):
             engine._record_achievement_damage_output(attacker_id, dmg)
             return None
-    old_health = ps.health
-    ps.health -= dmg
-    engine._apply_shield_clamp_to_health(ps, target_id, old_health)
-    health_lost = max(0, int(old_health or 0) - max(0, int(ps.health or 0)))
-    engine._bio_stem_cell_after_health_loss(target_id, health_lost)
-    engine._note_achievement_health(target_id)
+    apply_health_loss(engine, ps, target_id, dmg)
     if dmg > 0:
         engine._last_positive_damage_hits[target_id] += 1
     engine._record_damage(

@@ -65,9 +65,22 @@ def source_check() -> dict:
     for filename, class_name in ENTRIES:
         module = ast.parse((NEXT / filename).read_text(encoding='utf-8'))
         cls, = (n for n in module.body if isinstance(n, ast.ClassDef) and n.name == class_name)
-        method, = (n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'deal_attack_damage')
-        target = 'deal_attack_damage' if class_name == 'GameEngine' else 'super().deal_attack_damage'
-        call, = (n for n in ast.walk(method) if isinstance(n, ast.Call) and ast.unparse(n.func) == target)
+        methods = {node.name: node for node in cls.body if isinstance(node, ast.FunctionDef)}
+        if class_name == 'GameEngine2v2':
+            assert [ast.unparse(base) for base in cls.bases] == ['GameEngine']
+            assert 'deal_attack_damage' not in methods
+            policy = methods['_normalize_damage_target']
+            guard, = (n for n in ast.walk(policy) if isinstance(n, ast.Call)
+                      and ast.unparse(n.func) == 'self._is_valid_player_id')
+            verified[filename] = {'entry_line': verified['game_engine.py']['entry_line'],
+                                  'target_policy_line': guard.lineno}
+            continue
+        method = methods['deal_attack_damage']
+        target, = (n for n in ast.walk(method) if isinstance(n, ast.Call)
+                   and ast.unparse(n.func) == 'self._normalize_damage_target')
+        call, = (n for n in ast.walk(method) if isinstance(n, ast.Call)
+                 and ast.unparse(n.func) == 'deal_attack_damage')
+        assert target.lineno < call.lineno
         verified[filename] = {'entry_line': call.lineno}
     return {'frozen_formula_sha256': helper_digest, 'entrypoints': verified,
             'scaling_line': scaling.lineno, 'settlement_line': settlement.lineno}

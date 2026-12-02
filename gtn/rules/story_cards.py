@@ -18,14 +18,19 @@ _STORY_SHIELD_EFFECT_TYPES = frozenset({
 })
 
 
+def _next_card_serial(player):
+    serial = int(player.get('next_card_serial') or 1)
+    player['next_card_serial'] = serial + 1
+    return serial
+
+
 def _copy_card_instance(state, card):
     """按原卡复制新实例（反馈 #368 根因：锻造卡 def_id 是 titan:XXXX 且依赖
     generated 字段，走 _new_card 会报「未知故事卡牌」把对局卡死——generated
     卡直接深拷贝原卡并换新 instance_id；普通卡维持旧行为按 def_id 重建）。"""
     if isinstance((card or {}).get('generated'), dict):
         copied = copy.deepcopy(card)
-        serial = int(state['player'].get('next_card_serial') or 1)
-        state['player']['next_card_serial'] = serial + 1
+        serial = _next_card_serial(state['player'])
         copied['instance_id'] = f'sc-{serial:05d}'
         copied.pop('track_persistent', None)
         copied.pop('track_captured', None)
@@ -40,9 +45,7 @@ def _copy_card_instance(state, card):
 def _new_card(state, def_id, upgraded=False, modifiers=None):
     if def_id not in STORY_CARDS:
         _fail('UNKNOWN_CARD', '未知故事卡牌')
-    player = state['player']
-    serial = int(player.get('next_card_serial') or 1)
-    player['next_card_serial'] = serial + 1
+    serial = _next_card_serial(state['player'])
     card = {
         'instance_id': f'sc-{serial:05d}',
         'def_id': def_id,
@@ -68,6 +71,34 @@ def _new_card(state, def_id, upgraded=False, modifiers=None):
             state,
             'return_to_origin',
         )
+    return card
+
+
+def _new_generated_card(player, generated):
+    serial = _next_card_serial(player)
+    return {
+        'instance_id': f'sc-{serial:05d}',
+        'def_id': f'titan:{serial:05d}',
+        'upgraded': False,
+        'generated': copy.deepcopy(generated),
+    }
+
+
+def _new_deck_card_copy(player, source_card):
+    """Duplicate the owned card with a new ID and its persistent modifiers."""
+    if isinstance(source_card.get('generated'), dict):
+        card = _new_generated_card(player, source_card['generated'])
+    else:
+        serial = _next_card_serial(player)
+        card = {
+            'instance_id': f'sc-{serial:05d}',
+            'def_id': str(source_card.get('def_id') or ''),
+            'upgraded': bool(source_card.get('upgraded')),
+        }
+        if isinstance(source_card.get('upgrade_level'), int):
+            card['upgrade_level'] = source_card['upgrade_level']
+    if isinstance(source_card.get('modifiers'), dict) and source_card['modifiers']:
+        card['modifiers'] = copy.deepcopy(source_card['modifiers'])
     return card
 
 

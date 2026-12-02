@@ -44,6 +44,8 @@ from gtn.rules.story_cards import (
     _has_relic,
     _is_story_primary_card,
     _new_card,
+    _new_deck_card_copy,
+    _new_generated_card,
     _relic_amount,
     _relic_count,
     _relic_multiplier,
@@ -905,14 +907,7 @@ def _gain_deck_card(state, card_id, events, upgraded=False, source='reward'):
 
 def _gain_generated_deck_card(state, generated, events, source='titan'):
     player = state['player']
-    serial = int(player.get('next_card_serial') or 1)
-    player['next_card_serial'] = serial + 1
-    card = {
-        'instance_id': f'sc-{serial:05d}',
-        'def_id': f'titan:{serial:05d}',
-        'upgraded': False,
-        'generated': copy.deepcopy(generated),
-    }
+    card = _new_generated_card(player, generated)
     player.setdefault('deck', []).append(card)
     events.append({
         'type': 'card_gained',
@@ -925,31 +920,8 @@ def _gain_generated_deck_card(state, generated, events, source='titan'):
 
 
 def _gain_modified_deck_card(state, source_card, events, source):
-    """Gain a copy of an owned card, preserving tags/modifiers on the instance.
-
-    Card-machine style copying must duplicate the exact state of the selected
-    card (favorite/infect/extra tags etc.), not the raw template.
-    """
     player = state['player']
-    serial = int(player.get('next_card_serial') or 1)
-    player['next_card_serial'] = serial + 1
-    if isinstance(source_card.get('generated'), dict):
-        card = {
-            'instance_id': f'sc-{serial:05d}',
-            'def_id': f'titan:{serial:05d}',
-            'upgraded': False,
-            'generated': copy.deepcopy(source_card['generated']),
-        }
-    else:
-        card = {
-            'instance_id': f'sc-{serial:05d}',
-            'def_id': str(source_card.get('def_id') or ''),
-            'upgraded': bool(source_card.get('upgraded')),
-        }
-        if isinstance(source_card.get('upgrade_level'), int):
-            card['upgrade_level'] = source_card['upgrade_level']
-    if isinstance(source_card.get('modifiers'), dict) and source_card['modifiers']:
-        card['modifiers'] = copy.deepcopy(source_card['modifiers'])
+    card = _new_deck_card_copy(player, source_card)
     player.setdefault('deck', []).append(card)
     events.append({
         'type': 'card_gained',
@@ -9989,13 +9961,7 @@ def _choose_blessing(state, payload, seed, events):
             if _has_relic(state, 'grab_every_card'):
                 _fail('CARD_REMOVAL_DISABLED', '见牌就抓使你无法删除牌')
             _ensure_card_removable(card)
-            player['deck'].remove(card)
-            events.append({
-                'type': 'card_removed',
-                'card_instance_id': card['instance_id'],
-                'def_id': card['def_id'],
-                'source': 'blessing',
-            })
+            _remove_deck_card(player, card, events, 'blessing')
         else:
             if _card_has_tag(card, 'eternal'):
                 _fail('ETERNAL_CARD_LOCKED', '永恒牌无法变化')
@@ -10951,8 +10917,29 @@ def _apply_new_bargaining_stack_to_shop(room):
             ))
 
 
+def _upgrade_card(card, instance_id, events, source, *, from_fast_learning=False):
+    upgrade = STORY_CARDS[card['def_id']].get('upgrade') or {}
+    infinite = bool(upgrade.get('infinite') or upgrade.get('infinite_formula'))
+    if infinite:
+        card['upgrade_level'] = max(
+            int(card.get('upgrade_level') or 0),
+            1 if card.get('upgraded') else 0,
+        ) + 1
+    card['upgraded'] = True
+    event = {
+        'type': 'card_upgraded',
+        'card_instance_id': instance_id,
+        'source': 'fast_learning' if from_fast_learning else source,
+    }
+    if from_fast_learning:
+        event['trigger_source'] = source
+    if infinite:
+        event['upgrade_level'] = int(card['upgrade_level'])
+    events.append(event)
+
+
 def _upgrade_cards(state, cards, seed, events, namespace, apply_fast_learning=True):
-    upgraded = []
+    upgraded = 0
     seen = set()
     for card in cards:
         instance_id = str(card.get('instance_id') or '')
@@ -10963,23 +10950,8 @@ def _upgrade_cards(state, cards, seed, events, namespace, apply_fast_learning=Tr
         ):
             continue
         seen.add(instance_id)
-        upgrade = STORY_CARDS[card['def_id']].get('upgrade') or {}
-        _infinite = bool(upgrade.get('infinite') or upgrade.get('infinite_formula'))
-        if _infinite:
-            card['upgrade_level'] = max(
-                int(card.get('upgrade_level') or 0),
-                1 if card.get('upgraded') else 0,
-            ) + 1
-        card['upgraded'] = True
-        upgraded.append(card)
-        event = {
-            'type': 'card_upgraded',
-            'card_instance_id': instance_id,
-            'source': namespace,
-        }
-        if _infinite:
-            event['upgrade_level'] = int(card['upgrade_level'])
-        events.append(event)
+        _upgrade_card(card, instance_id, events, namespace)
+        upgraded += 1
 
     if apply_fast_learning and upgraded and _has_relic(state, 'fast_learning'):
         candidates = [
@@ -10988,26 +10960,10 @@ def _upgrade_cards(state, cards, seed, events, namespace, apply_fast_learning=Tr
             and card['instance_id'] not in seen
         ]
         _rng(state, seed, f'fast_learning:{namespace}').shuffle(candidates)
-        extra_count = len(upgraded) * _relic_count(state, 'fast_learning')
+        extra_count = upgraded * _relic_count(state, 'fast_learning')
         for card in candidates[:extra_count]:
-            upgrade = STORY_CARDS[card['def_id']].get('upgrade') or {}
-            _infinite = bool(upgrade.get('infinite') or upgrade.get('infinite_formula'))
-            if _infinite:
-                card['upgrade_level'] = max(
-                    int(card.get('upgrade_level') or 0),
-                    1 if card.get('upgraded') else 0,
-                ) + 1
-            card['upgraded'] = True
-            event = {
-                'type': 'card_upgraded',
-                'card_instance_id': card['instance_id'],
-                'source': 'fast_learning',
-                'trigger_source': namespace,
-            }
-            if _infinite:
-                event['upgrade_level'] = int(card['upgrade_level'])
-            events.append(event)
-    return len(upgraded)
+            _upgrade_card(card, card['instance_id'], events, namespace, from_fast_learning=True)
+    return upgraded
 
 
 def _upgrade_random_cards(state, count, seed, events, namespace):
@@ -11072,13 +11028,7 @@ def _resolve_deck_operation(state, payload, seed, events):
             _fail('CARD_REMOVAL_DISABLED', '见牌就抓使你无法删除牌')
         for card in selected:
             _ensure_card_removable(card)
-            player['deck'].remove(card)
-            events.append({
-                'type': 'card_removed',
-                'card_instance_id': card['instance_id'],
-                'def_id': card['def_id'],
-                'source': source,
-            })
+            _remove_deck_card(player, card, events, source)
     elif kind == 'enchant_amulet':
         for card in selected:
             previous_def = str(card.get('def_id') or '')
@@ -11522,12 +11472,7 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
         _ensure_card_removable(card)
         player['deck'].remove(card)
         _remove_enchantment_book(state, book_instance_id, events, reason=event_id)
-        events.append({
-            'type': 'card_removed',
-            'card_instance_id': card['instance_id'],
-            'def_id': card['def_id'],
-            'source': event_id,
-        })
+        events.append(_deck_card_removed_event(card, event_id))
         return
     if event_id == 'crusher_machine' and option_id == 'decompose_self':
         # 2026-10-24：删除的3张牌由玩家自选（事件文本无「随机」），
@@ -11564,13 +11509,7 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
             _fail('INVALID_CRUSHER_STAGE', '裂解机已停止运转')
         card = _deck_card(player, payload)
         _ensure_card_removable(card)
-        player['deck'].remove(card)
-        events.append({
-            'type': 'card_removed',
-            'card_instance_id': card['instance_id'],
-            'def_id': card['def_id'],
-            'source': event_id,
-        })
+        _remove_deck_card(player, card, events, event_id)
         remaining -= 1
         if remaining > 0 and any(
             not _card_has_tag(item, 'eternal') for item in player.get('deck', [])
@@ -11723,13 +11662,7 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
             _remove_enchantment_book(state, rng.choice(books)['instance_id'], events, reason=event_id)
         card = _deck_card(player, payload)
         _ensure_card_removable(card)
-        player['deck'].remove(card)
-        events.append({
-            'type': 'card_removed',
-            'card_instance_id': card['instance_id'],
-            'def_id': card['def_id'],
-            'source': event_id,
-        })
+        _remove_deck_card(player, card, events, event_id)
     elif hint == 'midas_touch':
         room = state.get('room') or {}
         touches = max(0, int(room.get('midas_touches') or 0))
@@ -11782,12 +11715,7 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
             _ensure_card_removable(card)
             player['deck'].remove(card)
             _event_player_health_loss(state, 16, events, event_id)
-            events.append({
-                'type': 'card_removed',
-                'card_instance_id': card['instance_id'],
-                'def_id': card['def_id'],
-                'source': event_id,
-            })
+            events.append(_deck_card_removed_event(card, event_id))
             _record_event_progress(room, option_id, {
                 'zh': '铁砧爆炸：选择的花瓣被销毁，你受到16D。',
                 'en': 'The anvil exploded: the chosen petal was destroyed and you took 16 D.',
@@ -11877,13 +11805,7 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
         if payload.get('card_instance_id'):
             card = _deck_card(player, payload)
             _ensure_card_removable(card)
-            player['deck'].remove(card)
-            events.append({
-                'type': 'card_removed',
-                'card_instance_id': card['instance_id'],
-                'def_id': card['def_id'],
-                'source': event_id,
-            })
+            _remove_deck_card(player, card, events, event_id)
         else:
             _remove_random_deck_cards(state, 1, events, source=event_id, rng=rng)
         _event_player_health_loss(state, 8, events, event_id)
@@ -12003,6 +11925,20 @@ def _transform_card_same_type(state, card, seed, events, source):
     })
 
 
+def _deck_card_removed_event(card, source):
+    return {
+        'type': 'card_removed',
+        'card_instance_id': card['instance_id'],
+        'def_id': card['def_id'],
+        'source': source,
+    }
+
+
+def _remove_deck_card(player, card, events, source):
+    player['deck'].remove(card)
+    events.append(_deck_card_removed_event(card, source))
+
+
 def _remove_random_deck_cards(state, count, events, source, rng=None):
     player = state['player']
     removable = [card for card in player.get('deck', []) if not _card_has_tag(card, 'eternal')]
@@ -12013,13 +11949,7 @@ def _remove_random_deck_cards(state, count, events, source, rng=None):
         else removable[:count]
     )
     for card in chosen:
-        player['deck'].remove(card)
-        events.append({
-            'type': 'card_removed',
-            'card_instance_id': card['instance_id'],
-            'def_id': card['def_id'],
-            'source': source,
-        })
+        _remove_deck_card(player, card, events, source)
 
 
 def _resolve_room(state, payload, seed, events):
@@ -12067,13 +11997,7 @@ def _resolve_room(state, payload, seed, events):
         )
         if seed_card is None or _has_relic(state, 'dandelion_blessing'):
             _fail('DANDELION_SEED_UNAVAILABLE', '当前没有可种植的蒲公英种子')
-        player['deck'].remove(seed_card)
-        events.append({
-            'type': 'card_removed',
-            'card_instance_id': seed_card['instance_id'],
-            'def_id': seed_card['def_id'],
-            'source': 'plant_dandelion',
-        })
+        _remove_deck_card(player, seed_card, events, 'plant_dandelion')
         _gain_relic(state, 'dandelion_blessing', seed, events)
     elif room['type'] == 'chest':
         claims = _chest_claims(room)
@@ -12227,13 +12151,7 @@ def _resolve_room(state, payload, seed, events):
             card = _deck_card(player, payload)
             _ensure_card_removable(card)
             _pay_gold(player, 50)
-            player['deck'].remove(card)
-            events.append({
-                'type': 'card_removed',
-                'card_instance_id': card['instance_id'],
-                'def_id': card['def_id'],
-                'source': 'auction_liquid',
-            })
+            _remove_deck_card(player, card, events, 'auction_liquid')
         elif option == 'auction_steal':
             player['health'] = int(player.get('health') or 0) - 14
             player['gold'] = int(player.get('gold') or 0) + 109

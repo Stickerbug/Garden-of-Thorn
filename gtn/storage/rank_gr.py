@@ -12,7 +12,7 @@ import math
 import re
 import sqlite3
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -148,6 +148,35 @@ def preview_rank_match_result(mode, player_ids, viewer_user_id=None, *, _rank: A
     }
 
 
+def _count_gr_repeat_matches(
+    rows: Iterable[Row], mode: str, participant_key: object, participants_key: _HostFn,
+) -> int:
+    count = 0
+    for row in rows:
+        try:
+            team_a = [int(value) for value in json.loads(row['team_a_ids_json'] or '[]')]
+            team_b = [int(value) for value in json.loads(row['team_b_ids_json'] or '[]')]
+        except Exception:
+            continue
+        if participants_key(mode, team_a, team_b) == participant_key:
+            count += 1
+    return count
+
+
+def _gr_newcomer_protection(
+    conn: Connection, ids: Sequence[int], team_a: Sequence[int], team_b: Sequence[int],
+) -> tuple[dict[int, bool], list[int]]:
+    from gtn.application.pvp_economy import protected_loss_conn, profile_conn as newcomer_profile_conn
+
+    protected = {uid: protected_loss_conn(conn, uid) for uid in ids}
+    newcomers = {uid: newcomer_profile_conn(conn, uid)['is_newcomer'] for uid in ids}
+    non_newcomer_protected = [
+        uid for uid in ids if not newcomers[uid]
+        and any(newcomers[other] for other in (team_b if uid in team_a else team_a))
+    ]
+    return protected, non_newcomer_protected
+
+
 def preview_gr_match_result(mode, player_ids, viewer_user_id=None, *, GR_2V2_FACTOR: float, GR_INITIAL: int, _gr_expected: _HostFn, _gr_k_factor: _HostFn, _gr_participants_key: _HostFn, _gr_repeat_factor: _HostFn, current_gr_season: _HostFn, ensure_current_gr_season_for_conn: _HostFn, get_db_connection: _Connect, utc_iso: _HostFn):
     """Preview season GR deltas for a possible 1v1/2v2 match without writes."""
     mode = str(mode or '').lower()
@@ -183,13 +212,7 @@ def preview_gr_match_result(mode, player_ids, viewer_user_id=None, *, GR_2V2_FAC
         by_id = {int(row['id']): row for row in rows}
         if len(by_id) != len(ids):
             return {'applied': False, 'reason': 'unknown_user'}
-        from gtn.application.pvp_economy import protected_loss_conn, profile_conn as newcomer_profile_conn
-        protected = {uid:protected_loss_conn(conn,uid) for uid in ids}
-        newcomer_status = {uid:newcomer_profile_conn(conn,uid)['is_newcomer'] for uid in ids}
-        non_newcomer_protected = [
-            uid for uid in ids
-            if not newcomer_status[uid] and any(newcomer_status[other] for other in (team_b if uid in team_a else team_a))
-        ]
+        protected, non_newcomer_protected = _gr_newcomer_protection(conn, ids, team_a, team_b)
         repeat_rows = conn.execute(
             '''
             SELECT team_a_ids_json, team_b_ids_json
@@ -198,15 +221,7 @@ def preview_gr_match_result(mode, player_ids, viewer_user_id=None, *, GR_2V2_FAC
             ''',
             (utc_iso(day_start), utc_iso(day_end), mode, season['id']),
         ).fetchall()
-    repeat_count = 0
-    for row in repeat_rows:
-        try:
-            a = [int(v) for v in json.loads(row['team_a_ids_json'] or '[]')]
-            b = [int(v) for v in json.loads(row['team_b_ids_json'] or '[]')]
-        except Exception:
-            continue
-        if _gr_participants_key(mode, a, b) == participant_key:
-            repeat_count += 1
+    repeat_count = _count_gr_repeat_matches(repeat_rows, mode, participant_key, _gr_participants_key)
     repeat_factor = _gr_repeat_factor(repeat_count)
     mode_factor = GR_2V2_FACTOR if mode == '2v2' else 1.0
     team_a_season = sum(float(by_id[uid]['season_gr'] or GR_INITIAL) for uid in team_a) / len(team_a)
@@ -300,6 +315,47 @@ def _read_gr_match_history(conn: Connection) -> Iterator[Iterator[Row]]:
         raise
     finally:
         conn.execute('RELEASE gr_rebuild_history')
+
+
+def _replay_gr_ratings(
+    ratings: dict[int, dict[str, int | float]], all_ids: Sequence[int], team_a: Sequence[int], team_b: Sequence[int],
+    *, is_draw: bool, winner_side: int | None, mode_factor: float, repeat_factor: float,
+    expected_for: _HostFn, k_factor_for: _HostFn, is_protected: Callable[[int], bool],
+    protected_floor: int | float,
+) -> dict[str, Any]:
+    """Update replayed ratings and build their before/after receipt."""
+    team_a_season = sum(ratings[uid]['season_gr'] for uid in team_a) / len(team_a)
+    team_b_season = sum(ratings[uid]['season_gr'] for uid in team_b) / len(team_b)
+    team_a_total = sum(ratings[uid]['total_gr'] for uid in team_a) / len(team_a)
+    team_b_total = sum(ratings[uid]['total_gr'] for uid in team_b) / len(team_b)
+    before = {}
+    after = {}
+    season_deltas = {}
+    total_deltas = {}
+    for uid in all_ids:
+        values = ratings[uid]
+        on_a = uid in team_a
+        season_expected = expected_for(team_a_season if on_a else team_b_season, team_b_season if on_a else team_a_season)
+        total_expected = expected_for(team_a_total if on_a else team_b_total, team_b_total if on_a else team_a_total)
+        score = 0.5 if is_draw else (1.0 if (winner_side == 0 and on_a) or (winner_side == 1 and not on_a) else 0.0)
+        k = k_factor_for(values['total_ranked_games'])
+        season_delta = k * mode_factor * repeat_factor * (score - season_expected)
+        total_delta = k * mode_factor * repeat_factor * (score - total_expected)
+        if score == 0 and is_protected(uid):
+            # Keep each replay source's existing integer or float zero in its receipts.
+            season_delta = max(protected_floor, season_delta)
+            total_delta = max(protected_floor, total_delta)
+        key = str(uid)
+        before[key] = {'season_gr': round(values['season_gr'], 1), 'total_gr': round(values['total_gr'], 1)}
+        values['season_gr'] = max(0.0, values['season_gr'] + season_delta)
+        values['total_gr'] = max(0.0, values['total_gr'] + total_delta)
+        values['season_ranked_games'] += 1
+        values['total_ranked_games'] += 1
+        values['highest_gr'] = max(values['highest_gr'], values['season_gr'], values['total_gr'])
+        after[key] = {'season_gr': round(values['season_gr'], 1), 'total_gr': round(values['total_gr'], 1)}
+        season_deltas[key] = round(season_delta, 1)
+        total_deltas[key] = round(total_delta, 1)
+    return {'season_deltas': season_deltas, 'total_deltas': total_deltas, 'before': before, 'after': after}
 
 
 def _simulate_gr_from_matches(
@@ -412,52 +468,21 @@ def _simulate_gr_from_matches(
             repeat_counts[repeat_key] = repeat_count + 1
             repeat_factor = _gr_repeat_factor(repeat_count)
             mode_factor = GR_2V2_FACTOR if mode == '2v2' else 1.0
-            team_a_season = sum(ratings[uid]['season_gr'] for uid in team_a) / len(team_a)
-            team_b_season = sum(ratings[uid]['season_gr'] for uid in team_b) / len(team_b)
-            team_a_total = sum(ratings[uid]['total_gr'] for uid in team_a) / len(team_a)
-            team_b_total = sum(ratings[uid]['total_gr'] for uid in team_b) / len(team_b)
-            before = {}
-            after = {}
-            season_deltas = {}
-            total_deltas = {}
-            for uid in all_ids:
-                on_a = uid in team_a
-                season_expected = _gr_expected(team_a_season if on_a else team_b_season, team_b_season if on_a else team_a_season)
-                total_expected = _gr_expected(team_a_total if on_a else team_b_total, team_b_total if on_a else team_a_total)
-                score = 0.5 if is_draw else (1.0 if (winner_side == 0 and on_a) or (winner_side == 1 and not on_a) else 0.0)
-                k = _gr_k_factor(ratings[uid]['total_ranked_games'])
-                season_delta = k * mode_factor * repeat_factor * (score - season_expected)
-                total_delta = k * mode_factor * repeat_factor * (score - total_expected)
-                # Historical rebuilds reuse the original protection decision, not
-                # today's account age or account-link state.
-                if score == 0 and uid in (summary.get('gr_result') or {}).get('newcomer_protected_user_ids', []):
-                    season_delta = max(0,season_delta)
-                    total_delta = max(0,total_delta)
-                before[str(uid)] = {
-                    'season_gr': round(ratings[uid]['season_gr'], 1),
-                    'total_gr': round(ratings[uid]['total_gr'], 1),
-                }
-                ratings[uid]['season_gr'] = max(0.0, ratings[uid]['season_gr'] + season_delta)
-                ratings[uid]['total_gr'] = max(0.0, ratings[uid]['total_gr'] + total_delta)
-                ratings[uid]['season_ranked_games'] += 1
-                ratings[uid]['total_ranked_games'] += 1
-                ratings[uid]['highest_gr'] = max(ratings[uid]['highest_gr'], ratings[uid]['season_gr'], ratings[uid]['total_gr'])
-                after[str(uid)] = {
-                    'season_gr': round(ratings[uid]['season_gr'], 1),
-                    'total_gr': round(ratings[uid]['total_gr'], 1),
-                }
-                season_deltas[str(uid)] = round(season_delta, 1)
-                total_deltas[str(uid)] = round(total_delta, 1)
+            # A rebuild keeps the protection recorded with the original match.
+            changes = _replay_gr_ratings(
+                ratings, all_ids, team_a, team_b, is_draw=is_draw, winner_side=winner_side,
+                mode_factor=mode_factor, repeat_factor=repeat_factor,
+                expected_for=_gr_expected, k_factor_for=_gr_k_factor,
+                is_protected=lambda uid: uid in (summary.get('gr_result') or {}).get('newcomer_protected_user_ids', []),
+                protected_floor=0,
+            )
             counted += 1
             result_payload = {
                 'applied': True,
                 'season_id': season['id'],
                 'repeat_count': repeat_count,
                 'repeat_factor': repeat_factor,
-                'season_deltas': season_deltas,
-                'total_deltas': total_deltas,
-                'before': before,
-                'after': after,
+                **changes,
             }
             if 'newcomer_protected_user_ids' in (summary.get('gr_result') or {}):
                 result_payload['newcomer_protected_user_ids'] = list(summary['gr_result']['newcomer_protected_user_ids'])
@@ -501,6 +526,21 @@ def _simulate_gr_from_matches(
     }
 
 
+def _store_replayed_gr_user(
+    conn: Connection, user_id: int, values: dict[str, int | float], season_id: str,
+) -> None:
+    conn.execute(
+        '''
+        UPDATE users
+        SET season_gr = ?, total_gr = ?, highest_gr = ?,
+            season_ranked_games = ?, total_ranked_games = ?, gr_season_id = ?
+        WHERE id = ?
+        ''',
+        (values['season_gr'], values['total_gr'], values['highest_gr'],
+         values['season_ranked_games'], values['total_ranked_games'], season_id, user_id),
+    )
+
+
 def rebuild_gr_from_matches(dry_run=True, *, GR_INITIAL: int, _simulate_gr_from_matches: _HostFn, get_db_connection: _Connect, utc_now: _HostFn):
     with get_db_connection() as conn:
         if dry_run:
@@ -530,27 +570,7 @@ def rebuild_gr_from_matches(dry_run=True, *, GR_INITIAL: int, _simulate_gr_from_
         conn.execute('DELETE FROM gr_match_settlements')
         conn.execute('DELETE FROM gr_daily_snapshots')
         for uid, values in result['ratings'].items():
-            conn.execute(
-                '''
-                UPDATE users
-                SET season_gr = ?,
-                    total_gr = ?,
-                    highest_gr = ?,
-                    season_ranked_games = ?,
-                    total_ranked_games = ?,
-                    gr_season_id = ?
-                WHERE id = ?
-                ''',
-                (
-                    values['season_gr'],
-                    values['total_gr'],
-                    values['highest_gr'],
-                    values['season_ranked_games'],
-                    values['total_ranked_games'],
-                    season['id'],
-                    uid,
-                ),
-            )
+            _store_replayed_gr_user(conn, uid, values, season['id'])
         while pending_results:
             item = marshal.loads(pending_results.popleft())
             payload = item['result_payload']
@@ -723,62 +743,18 @@ def _legacy_gr_archive_restore_plan_for_conn(conn, *, GR_2V2_FACTOR: float, GR_R
         repeat_count = int(row['repeat_count'] or 0)
         repeat_factor = float(row['repeat_factor'] or 1.0)
         mode_factor = GR_2V2_FACTOR if mode == '2v2' else 1.0
-        team_a_season = sum(ratings[uid]['season_gr'] for uid in team_a) / len(team_a)
-        team_b_season = sum(ratings[uid]['season_gr'] for uid in team_b) / len(team_b)
-        team_a_total = sum(ratings[uid]['total_gr'] for uid in team_a) / len(team_a)
-        team_b_total = sum(ratings[uid]['total_gr'] for uid in team_b) / len(team_b)
-        before = {}
-        after = {}
-        season_deltas = {}
-        total_deltas = {}
-        for uid in all_ids:
-            values = ratings[uid]
-            on_a = uid in team_a
-            score = 0.5 if is_draw else (
-                1.0 if (winner_side == 0 and on_a) or (winner_side == 1 and not on_a) else 0.0
-            )
-            season_expected = _gr_expected(
-                team_a_season if on_a else team_b_season,
-                team_b_season if on_a else team_a_season,
-            )
-            total_expected = _gr_expected(
-                team_a_total if on_a else team_b_total,
-                team_b_total if on_a else team_a_total,
-            )
-            k = _gr_k_factor(values['total_ranked_games'])
-            season_delta = k * mode_factor * repeat_factor * (score - season_expected)
-            total_delta = k * mode_factor * repeat_factor * (score - total_expected)
-            if score == 0 and uid in protected_set:
-                season_delta = max(0.0, season_delta)
-                total_delta = max(0.0, total_delta)
-            before[str(uid)] = {
-                'season_gr': round(values['season_gr'], 1),
-                'total_gr': round(values['total_gr'], 1),
-            }
-            values['season_gr'] = max(0.0, values['season_gr'] + season_delta)
-            values['total_gr'] = max(0.0, values['total_gr'] + total_delta)
-            values['season_ranked_games'] += 1
-            values['total_ranked_games'] += 1
-            values['highest_gr'] = max(
-                values['highest_gr'],
-                values['season_gr'],
-                values['total_gr'],
-            )
-            after[str(uid)] = {
-                'season_gr': round(values['season_gr'], 1),
-                'total_gr': round(values['total_gr'], 1),
-            }
-            season_deltas[str(uid)] = round(season_delta, 1)
-            total_deltas[str(uid)] = round(total_delta, 1)
+        changes = _replay_gr_ratings(
+            ratings, all_ids, team_a, team_b, is_draw=is_draw, winner_side=winner_side,
+            mode_factor=mode_factor, repeat_factor=repeat_factor,
+            expected_for=_gr_expected, k_factor_for=_gr_k_factor,
+            is_protected=protected_set.__contains__, protected_floor=0.0,
+        )
         payload = {
             'applied': True,
             'season_id': season_id,
             'repeat_count': repeat_count,
             'repeat_factor': repeat_factor,
-            'season_deltas': season_deltas,
-            'total_deltas': total_deltas,
-            'before': before,
-            'after': after,
+            **changes,
             'newcomer_protected_user_ids': protected_users,
         }
         match_updates.append({
@@ -824,23 +800,7 @@ def restore_legacy_gr_archives(dry_run=True, *, _legacy_gr_archive_restore_plan_
             summary, ratings, match_updates = _legacy_gr_archive_restore_plan_for_conn(conn)
             season_id = summary['season_id']
             for uid, values in ratings.items():
-                conn.execute(
-                    '''
-                    UPDATE users
-                    SET season_gr = ?, total_gr = ?, highest_gr = ?,
-                        season_ranked_games = ?, total_ranked_games = ?, gr_season_id = ?
-                    WHERE id = ?
-                    ''',
-                    (
-                        values['season_gr'],
-                        values['total_gr'],
-                        values['highest_gr'],
-                        values['season_ranked_games'],
-                        values['total_ranked_games'],
-                        season_id,
-                        uid,
-                    ),
-                )
+                _store_replayed_gr_user(conn, uid, values, season_id)
             for item in match_updates:
                 payload = item['payload']
                 conn.execute(
@@ -1514,15 +1474,7 @@ def apply_gr_match_result(match_id, summary, *, GR_2V2_FACTOR: float, GR_INITIAL
             ''',
             (utc_iso(day_start), utc_iso(day_end), mode, season['id']),
         ).fetchall()
-        repeat_count = 0
-        for row in repeat_rows:
-            try:
-                a = [int(v) for v in json.loads(row['team_a_ids_json'] or '[]')]
-                b = [int(v) for v in json.loads(row['team_b_ids_json'] or '[]')]
-            except Exception:
-                continue
-            if _gr_participants_key(mode, a, b) == participant_key:
-                repeat_count += 1
+        repeat_count = _count_gr_repeat_matches(repeat_rows, mode, participant_key, _gr_participants_key)
         repeat_factor = _gr_repeat_factor(repeat_count)
         mode_factor = GR_2V2_FACTOR if mode == '2v2' else 1.0
         team_a_season = sum(float(by_id[uid]['season_gr'] or GR_INITIAL) for uid in team_a) / len(team_a)
@@ -1533,14 +1485,7 @@ def apply_gr_match_result(match_id, summary, *, GR_2V2_FACTOR: float, GR_INITIAL
         after = {}
         season_deltas = {}
         total_deltas = {}
-        from gtn.application.pvp_economy import protected_loss_conn, profile_conn as newcomer_profile_conn
-        protected = {uid:protected_loss_conn(conn,uid) for uid in all_ids}
-        newcomer_status = {uid:newcomer_profile_conn(conn,uid)['is_newcomer'] for uid in all_ids}
-        non_newcomer_protected = [
-            uid for uid in all_ids
-            if not newcomer_status[uid]
-            and any(newcomer_status[other] for other in (team_b if uid in team_a else team_a))
-        ]
+        protected, non_newcomer_protected = _gr_newcomer_protection(conn, all_ids, team_a, team_b)
         protected_users = []
         # 段位（设计 2026-10-02）：与 GR 同事务同对局；全局特殊修正读取一次。
         rank_global_special = get_rank_global_special(conn)

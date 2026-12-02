@@ -100,7 +100,7 @@ from gtn.rules.runtime_inputs import (
     choice_card_instance_ids, find_live_card_by_instance_id, find_live_card_location,
     iter_live_cards_by_instance_id,
 )
-from gtn.rules.direct_damage import deal_direct_damage
+from gtn.rules.direct_damage import apply_health_loss, deal_direct_damage
 from gtn.rules.effect_targets import (
     CHOSEN_EVENT_TARGET, event_target_references, is_duel_reference_target, recorded_play_targets,
     resolve_bound_target, resolve_duel_relative_targets, resolve_duel_target, resolve_group_targets,
@@ -3604,15 +3604,19 @@ class GameEngine(reality_events.RealityEngineMixin):
             return True
         return False
 
+    def _normalize_damage_target(self, target_id: int, source_card: Optional[CardInstance] = None) -> Optional[int]:
+        if isinstance(target_id, int):
+            return target_id
+        try:
+            return int(target_id)
+        except Exception:
+            return None
+
     def _deal_direct_damage(self, player_id: int, amount: int, source: str = '', source_id: int = None,
                             damage_type: Optional[str] = None, damage_tag: Optional[str] = None,
                             silent: bool = False):
-        if not isinstance(player_id, int):
-            try:
-                player_id = int(player_id)
-            except Exception:
-                return 0
-        if not (0 <= player_id < len(self.players)):
+        player_id = self._normalize_damage_target(player_id)
+        if player_id is None or not 0 <= player_id < len(self.players):
             return 0
         return deal_direct_damage(
             self, player_id, amount, source, source_id,
@@ -11263,11 +11267,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                            ignore_untargetable: bool = False,
                            crit_bonus_multiplier: float = 1.0,
                            crit_bonus_damage: int = 0) -> int:
-        if not isinstance(target_id, int):
-            try:
-                target_id = int(target_id)
-            except Exception:
-                return 0
+        target_id = self._normalize_damage_target(target_id, source_card)
+        if target_id is None:
+            return 0
         return deal_attack_damage(
             self, target_id, amount, hits, is_battery=is_battery, is_precision=is_precision,
             attacker_id=attacker_id, source_card=source_card, ignore_untargetable=ignore_untargetable,
@@ -13741,12 +13743,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     self._record_achievement_damage_output(source_id, amount)
                     self.log_msg(f"{self.pn(tid)}无敌，免疫{source}伤害")
                     continue
-                old_health = ps.health
-                ps.health -= amount
-                self._apply_shield_clamp_to_health(ps, tid, old_health)
-                health_lost = max(0, int(old_health or 0) - max(0, int(ps.health or 0)))
-                self._bio_stem_cell_after_health_loss(tid, health_lost)
-                self._note_achievement_health(tid)
+                apply_health_loss(self, ps, tid, amount)
                 self._record_damage(tid, amount, source_id)
                 # 反馈 #178：``health_op(mode:"lose")`` 是「失去生命」——不受护甲/减伤影响，
                 # 战报也不该写成「受到…伤害」，否则玩家会以为它是一段无视护甲的伤害。

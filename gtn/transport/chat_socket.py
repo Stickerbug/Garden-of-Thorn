@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,7 @@ class ChatSocketPorts:
 
 
 _PORTS: ChatSocketPorts | None = None
+_SEND_RATE_LIMITS = (('fast', 1, 2, 'low'), ('burst', 5, 10, 'medium'))
 
 
 __all__ = [
@@ -102,6 +103,63 @@ __all__ = [
     "on_story_chat_join",
     "on_story_chat_send",
 ]
+
+
+def _admit_chat_text(
+    sid: str, profile: dict[str, Any], data: dict[str, Any],
+    *, source: Literal['chat', 'story_chat', 'coop_chat'], user_id: int | None = None,
+) -> tuple[str, dict[str, Any], bool, str] | None:
+    """Check the shared mute and text gates with each channel's audit policy."""
+    multiplayer = source == 'chat'
+    mute_key = _PORTS.chat_mute_key(sid, profile)
+    if _PORTS.is_muted(mute_key):
+        _PORTS.emit('server_error', _PORTS.muted_error_payload(_PORTS.mute_remaining_seconds(mute_key)))
+        if multiplayer:
+            _PORTS.security_record('chat_muted_attempt', 'muted player tried to chat', sid=sid, severity='low')
+        return None
+
+    if _PORTS.db_available():
+        account = profile.get('user_id') if multiplayer else user_id
+        if account:
+            try:
+                muted, mute_info = _PORTS.is_user_muted_db(account)
+            except Exception as exc:
+                if source != 'coop_chat':
+                    channel = 'story chat' if source == 'story_chat' else 'chat'
+                    _PORTS.admin_event('error', f'failed to check {channel} mute: {exc}')
+                muted, mute_info = False, {}
+            if muted:
+                try:
+                    until_dt = datetime.fromisoformat(str(mute_info.get('muted_until') or '').replace('Z', '+00:00'))
+                    remaining = max(0, int((until_dt - datetime.now(timezone.utc)).total_seconds()))
+                except Exception:
+                    remaining = 0
+                _PORTS.emit('server_error', _PORTS.muted_error_payload(remaining))
+                if multiplayer:
+                    _PORTS.security_record('chat_muted_attempt', 'db-muted player tried to chat', sid=sid, severity='low', extra=mute_info)
+                return None
+
+    exempt = _PORTS.is_chat_limit_exempt(profile)
+    if not exempt:
+        for gate, limit, window, severity in _SEND_RATE_LIMITS:
+            if _PORTS.rate_limiter(f'chat-{gate}:{mute_key}', limit=limit, window=window):
+                continue
+            if multiplayer:
+                _PORTS.security_record(
+                    f'chat_{gate}_rate', f'chat sent faster than {limit} per {window} seconds',
+                    sid=sid, severity=severity,
+                )
+            _PORTS.emit('server_error', {'message': '聊天发送过快'})
+            return None
+    try:
+        text, chat_risk = _PORTS.validate_chat_text_for_sender(data.get('text', ''), exempt=exempt)
+    except ValueError as exc:
+        if multiplayer:
+            _PORTS.security_illegal(sid, 'chat', str(exc), severity='low')
+        else:
+            _PORTS.emit('server_error', {'message': str(exc)})
+        return None
+    return (text, chat_risk, exempt, mute_key) if text else None
 
 
 def on_story_chat_join(data=None):
@@ -193,39 +251,10 @@ def on_coop_chat_send(data=None):
     profile = _PORTS.story_chat_sender_profile(user)
     user_id = profile.get('user_id')
     nickname = profile.get('nickname', '?')
-    mute_key = _PORTS.chat_mute_key(sid, profile)
-    if _PORTS.is_muted(mute_key):
-        _PORTS.emit('server_error', _PORTS.muted_error_payload(_PORTS.mute_remaining_seconds(mute_key)))
+    admitted = _admit_chat_text(sid, profile, data, source='coop_chat', user_id=user_id)
+    if admitted is None:
         return
-    if _PORTS.db_available() and user_id:
-        try:
-            muted, mute_info = _PORTS.is_user_muted_db(user_id)
-        except Exception:
-            muted, mute_info = False, {}
-        if muted:
-            remaining = 0
-            try:
-                until_dt = datetime.fromisoformat(str(mute_info.get('muted_until') or '').replace('Z', '+00:00'))
-                remaining = max(0, int((until_dt - datetime.now(timezone.utc)).total_seconds()))
-            except Exception:
-                remaining = 0
-            _PORTS.emit('server_error', _PORTS.muted_error_payload(remaining))
-            return
-    exempt = _PORTS.is_chat_limit_exempt(profile)
-    if not exempt:
-        if not _PORTS.rate_limiter(f'chat-fast:{mute_key}', limit=1, window=2):
-            _PORTS.emit('server_error', {'message': '聊天发送过快'})
-            return
-        if not _PORTS.rate_limiter(f'chat-burst:{mute_key}', limit=5, window=10):
-            _PORTS.emit('server_error', {'message': '聊天发送过快'})
-            return
-    try:
-        text, chat_risk = _PORTS.validate_chat_text_for_sender(data.get('text', ''), exempt=exempt)
-    except ValueError as exc:
-        _PORTS.emit('server_error', {'message': str(exc)})
-        return
-    if not text:
-        return
+    text, chat_risk, _, _ = admitted
     risk = chat_risk.get('risk') or {}
     risk_level = int(chat_risk.get('risk_level') or 0)
     if risk_level >= 4:
@@ -300,41 +329,10 @@ def on_story_chat_send(data=None):
     profile = _PORTS.story_chat_sender_profile(user)
     user_id = profile.get('user_id')
     nickname = profile.get('nickname', '?')
-    mute_key = _PORTS.chat_mute_key(sid, profile)
-    if _PORTS.is_muted(mute_key):
-        _PORTS.emit('server_error', _PORTS.muted_error_payload(_PORTS.mute_remaining_seconds(mute_key)))
+    admitted = _admit_chat_text(sid, profile, data, source='story_chat', user_id=user_id)
+    if admitted is None:
         return
-    if _PORTS.db_available() and user_id:
-        try:
-            muted, mute_info = _PORTS.is_user_muted_db(user_id)
-        except Exception as exc:
-            _PORTS.admin_event('error', f'failed to check story chat mute: {exc}')
-            muted, mute_info = False, {}
-        if muted:
-            remaining = 0
-            try:
-                until_dt = datetime.fromisoformat(str(mute_info.get('muted_until') or '').replace('Z', '+00:00'))
-                remaining = max(0, int((until_dt - datetime.now(timezone.utc)).total_seconds()))
-            except Exception:
-                remaining = 0
-            _PORTS.emit('server_error', _PORTS.muted_error_payload(remaining))
-            return
-
-    exempt = _PORTS.is_chat_limit_exempt(profile)
-    if not exempt:
-        if not _PORTS.rate_limiter(f'chat-fast:{mute_key}', limit=1, window=2):
-            _PORTS.emit('server_error', {'message': '聊天发送过快'})
-            return
-        if not _PORTS.rate_limiter(f'chat-burst:{mute_key}', limit=5, window=10):
-            _PORTS.emit('server_error', {'message': '聊天发送过快'})
-            return
-    try:
-        text, chat_risk = _PORTS.validate_chat_text_for_sender(data.get('text', ''), exempt=exempt)
-    except ValueError as exc:
-        _PORTS.emit('server_error', {'message': str(exc)})
-        return
-    if not text:
-        return
+    text, chat_risk, exempt, mute_key = admitted
 
     risk = chat_risk.get('risk') or {}
     risk_level = int(chat_risk.get('risk_level') or 0)
@@ -541,45 +539,10 @@ def on_chat(data):
     finally:
         _PORTS.lock().release()
 
-    mute_key = _PORTS.chat_mute_key(sid, player_snapshot)
-    if _PORTS.is_muted(mute_key):
-        _PORTS.emit('server_error', _PORTS.muted_error_payload(_PORTS.mute_remaining_seconds(mute_key)))
-        _PORTS.security_record('chat_muted_attempt', 'muted player tried to chat', sid=sid, severity='low')
+    admitted = _admit_chat_text(sid, player_snapshot, data, source='chat')
+    if admitted is None:
         return
-    if _PORTS.db_available() and player_snapshot.get('user_id'):
-        try:
-            muted, mute_info = _PORTS.is_user_muted_db(player_snapshot.get('user_id'))
-        except Exception as exc:
-            _PORTS.admin_event('error', f'failed to check chat mute: {exc}')
-            muted, mute_info = False, {}
-        if muted:
-            remaining = 0
-            try:
-                until_dt = datetime.fromisoformat(str(mute_info.get('muted_until') or '').replace('Z', '+00:00'))
-                remaining = max(0, int((until_dt - datetime.now(timezone.utc)).total_seconds()))
-            except Exception:
-                remaining = 0
-            _PORTS.emit('server_error', _PORTS.muted_error_payload(remaining))
-            _PORTS.security_record('chat_muted_attempt', 'db-muted player tried to chat', sid=sid, severity='low', extra=mute_info)
-            return
-
-    exempt = _PORTS.is_chat_limit_exempt(player_snapshot)
-    if not exempt:
-        if not _PORTS.rate_limiter(f'chat-fast:{mute_key}', limit=1, window=2):
-            _PORTS.security_record('chat_fast_rate', 'chat sent faster than 1 per 2 seconds', sid=sid, severity='low')
-            _PORTS.emit('server_error', {'message': '聊天发送过快'})
-            return
-        if not _PORTS.rate_limiter(f'chat-burst:{mute_key}', limit=5, window=10):
-            _PORTS.security_record('chat_burst_rate', 'chat sent faster than 5 per 10 seconds', sid=sid, severity='medium')
-            _PORTS.emit('server_error', {'message': '聊天发送过快'})
-            return
-    try:
-        text, chat_risk = _PORTS.validate_chat_text_for_sender(data.get('text', ''), exempt=exempt)
-    except ValueError as exc:
-        _PORTS.security_illegal(sid, 'chat', str(exc), severity='low')
-        return
-    if not text:
-        return
+    text, chat_risk, exempt, mute_key = admitted
 
     risk = chat_risk.get('risk') or {}
     risk_level = int(chat_risk.get('risk_level') or 0)
