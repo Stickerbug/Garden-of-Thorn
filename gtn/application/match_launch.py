@@ -21,6 +21,22 @@ _REALITY_BAN_DEADLINE = (-1, 'reality_ban')
 _REALITY_BAN_SECONDS = 30
 
 
+def _collect_mod_draw_choices(raw: Any, candidates: set[str], excluded: Container[str] = ()) -> list[str]:
+    choices = []
+    for item in (raw if isinstance(raw, (list, tuple)) else ()):
+        name = str(item or '').strip()
+        if name and name in candidates and name not in choices and name not in excluded:
+            choices.append(name)
+    return choices
+
+
+def _mod_draw_choice_counts(choices: Mapping[int, Iterable[str] | None]) -> dict[str, int]:
+    return {
+        str(index): len(values) if type(values) is list else len(list(values or []))
+        for index, values in choices.items()
+    }
+
+
 class _SeatEmitter(Protocol):
     def __call__(self, event: str, payload: dict[str, Any], *, room: str) -> None: ...
 
@@ -461,20 +477,8 @@ class ModDrawRuntime:
     def _normalize_mod_draw_selection(self, room, raw_bans, raw_protections, pidx):
         """归一化禁用/保留选择：候选内去重、限上限；同一模组同席不可既禁又留（保留优先）。"""
         candidates = set(getattr(room, 'mod_draw_candidates', []) or [])
-        protections = []
-        for item in (raw_protections if isinstance(raw_protections, (list, tuple)) else ()):
-            name = str(item or '').strip()
-            if not name or name not in candidates or name in protections:
-                continue
-            protections.append(name)
-        protections = protections[:self.ports.protection_limit(room)]
-        banned = []
-        for item in (raw_bans if isinstance(raw_bans, (list, tuple)) else ()):
-            name = str(item or '').strip()
-            if not name or name not in candidates or name in banned or name in protections:
-                continue
-            banned.append(name)
-        banned = banned[:self.ports.ban_limit(room)]
+        protections = _collect_mod_draw_choices(raw_protections, candidates)[:self.ports.protection_limit(room)]
+        banned = _collect_mod_draw_choices(raw_bans, candidates, protections)[:self.ports.ban_limit(room)]
         return banned, protections
 
     @staticmethod
@@ -537,17 +541,11 @@ class ModDrawRuntime:
                 # 其他玩家只给数量（ban_counts），最终启用清单由服务器结算
                 str(pidx): list(bans.get(pidx, []) or []),
             },
-            'ban_counts': {
-                str(index): len(list(values or []))
-                for index, values in bans.items()
-            },
+            'ban_counts': _mod_draw_choice_counts(bans),
             'protections': {
                 str(pidx): list(protections.get(pidx, []) or []),
             },
-            'protection_counts': {
-                str(index): len(list(values or []))
-                for index, values in protections.items()
-            },
+            'protection_counts': _mod_draw_choice_counts(protections),
             'submitted': {
                 str(index): bool(value)
                 for index, value in submitted.items()
