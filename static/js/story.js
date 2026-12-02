@@ -3721,7 +3721,6 @@
                 : $('story-discard-pile');
         if (!target) return;
         const sourceRect = source?.getBoundingClientRect() || $('story-hand')?.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
         if (!sourceRect) return;
         const ghost = source?.cloneNode(true) || document.createElement('span');
         ghost.classList.add('story-pile-motion');
@@ -3730,20 +3729,24 @@
         ghost.style.top = `${sourceRect.top}px`;
         ghost.style.width = `${Math.max(34, sourceRect.width)}px`;
         ghost.style.height = `${Math.max(48, sourceRect.height)}px`;
-        ghost.style.setProperty('--story-pile-x', `${targetRect.left + targetRect.width / 2 - sourceRect.left - sourceRect.width / 2}px`);
-        ghost.style.setProperty('--story-pile-y', `${targetRect.top + targetRect.height / 2 - sourceRect.top - sourceRect.height / 2}px`);
+        const motion = window.STS2;
+        if (!motion) {
+            const targetRect = target.getBoundingClientRect();
+            ghost.style.setProperty('--story-pile-x', `${targetRect.left + targetRect.width / 2 - sourceRect.left - sourceRect.width / 2}px`);
+            ghost.style.setProperty('--story-pile-y', `${targetRect.top + targetRect.height / 2 - sourceRect.top - sourceRect.height / 2}px`);
+        }
         document.body.append(ghost);
-        if (window.STS2) {
+        if (motion) {
             // StS2 风格：弧线飞行 + 卡牌剪影残影（颜色取自卡种框色）
             ghost.style.animation = 'none';
-            await STS2.flyElement(ghost, {
+            await motion.flyElement(ghost, {
                 to: target,
                 duration: storyMotionDuration(400),
                 arcHeight: destination === 'draw' ? 150 : 120,
                 scaleTo: 0.55,
                 rotate: 16,
                 ease: 'inout',
-                trailColor: source ? STS2.sampleFrameColor(source) : 'rgba(125, 128, 158, 0.5)',
+                trailColor: source ? motion.sampleFrameColor(source) : 'rgba(125, 128, 158, 0.5)',
             }).catch(() => {});
         } else {
             await waitForStoryAnimation(ghost, 'is-moving', 300);
@@ -3793,13 +3796,10 @@
         if (!target) return;
         const sourceRect = source?.getBoundingClientRect()
             || $('story-player-target')?.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
         if (!sourceRect) return;
         const dimensions = storyCardFlightDimensions(sourceRect);
         const sourceCenterX = sourceRect.left + sourceRect.width / 2;
         const sourceCenterY = sourceRect.top + sourceRect.height / 2;
-        const targetCenterX = targetRect.left + targetRect.width / 2;
-        const targetCenterY = targetRect.top + targetRect.height / 2;
         const ghost = useSourceVisual && source
             ? source.cloneNode(true)
             : document.createElement('span');
@@ -3811,19 +3811,23 @@
         ghost.style.width = `${dimensions.width}px`;
         ghost.style.height = `${dimensions.height}px`;
         ghost.style.setProperty('--story-card-flight-aspect', String(dimensions.aspect));
-        ghost.style.setProperty(
-            '--story-card-flight-x',
-            `${targetCenterX - sourceCenterX}px`,
-        );
-        ghost.style.setProperty(
-            '--story-card-flight-y',
-            `${targetCenterY - sourceCenterY}px`,
-        );
+        const motion = window.STS2;
+        if (!motion) {
+            const targetRect = target.getBoundingClientRect();
+            ghost.style.setProperty(
+                '--story-card-flight-x',
+                `${targetRect.left + targetRect.width / 2 - sourceCenterX}px`,
+            );
+            ghost.style.setProperty(
+                '--story-card-flight-y',
+                `${targetRect.top + targetRect.height / 2 - sourceCenterY}px`,
+            );
+        }
         document.body.append(ghost);
-        if (window.STS2 && mode === 'play') {
+        if (motion && mode === 'play') {
             // 出牌：弧线飞向目标 + 卡牌剪影残影（StS2 风格）
             ghost.style.animation = 'none';
-            await STS2.flyElement(ghost, {
+            await motion.flyElement(ghost, {
                 to: target,
                 duration: storyMotionDuration(430),
                 arcHeight: 150,
@@ -3832,13 +3836,13 @@
                 rotate: 12,
                 ease: 'out',
                 trailColor: useSourceVisual && source
-                    ? STS2.sampleFrameColor(source)
+                    ? motion.sampleFrameColor(source)
                     : 'rgba(125, 128, 158, 0.5)',
             }).catch(() => {});
-        } else if (window.STS2) {
+        } else if (motion) {
             // 入手/回堆：低调度弧线，只有轻微残影
             ghost.style.animation = 'none';
-            await STS2.flyElement(ghost, {
+            await motion.flyElement(ghost, {
                 to: target,
                 duration: storyMotionDuration(400),
                 arcHeight: 100,
@@ -3884,21 +3888,24 @@
         const target = $('story-hand');
         if (!source || !target) return;
         const sourceRect = source.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
         const ghost = document.createElement('span');
         ghost.className = 'story-pile-motion story-pile-motion-back';
         ghost.style.left = `${sourceRect.left + sourceRect.width / 2 - 22}px`;
         ghost.style.top = `${sourceRect.top + sourceRect.height / 2 - 31}px`;
         ghost.style.width = '44px';
         ghost.style.height = '62px';
-        ghost.style.setProperty('--story-pile-x', `${targetRect.left + targetRect.width / 2 - sourceRect.left - sourceRect.width / 2}px`);
-        ghost.style.setProperty('--story-pile-y', `${targetRect.top + targetRect.height * .58 - sourceRect.top - sourceRect.height / 2}px`);
+        const motion = window.STS2;
+        if (!motion) {
+            const targetRect = target.getBoundingClientRect();
+            ghost.style.setProperty('--story-pile-x', `${targetRect.left + targetRect.width / 2 - sourceRect.left - sourceRect.width / 2}px`);
+            ghost.style.setProperty('--story-pile-y', `${targetRect.top + targetRect.height * .58 - sourceRect.top - sourceRect.height / 2}px`);
+        }
         if (Number(event?.count) > 1) ghost.dataset.count = String(event.count);
         document.body.append(ghost);
-        if (window.STS2) {
+        if (motion) {
             // 抽牌入手：弧线滑入 + 轻残影（StS2 实测 350ms）
             ghost.style.animation = 'none';
-            await STS2.flyElement(ghost, {
+            await motion.flyElement(ghost, {
                 to: target,
                 duration: storyMotionDuration(350),
                 arcHeight: 90,
