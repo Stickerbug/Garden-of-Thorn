@@ -11616,7 +11616,7 @@ install_rank_api(
         db_available=lambda: DB_AVAILABLE,
         db_unavailable_response=lambda: db_unavailable_response(),
         current_account_user=lambda: _current_account_user(),
-        get_rank_season_settlement=lambda user_id: db_module.get_rank_season_settlement(user_id),
+        get_rank_season_settlement=lambda user_id, **kwargs: db_module.get_rank_season_settlement(user_id, **kwargs),
         claim_rank_season_settlement_animation=lambda user_id, month_key: (
             db_module.claim_rank_season_settlement_animation(user_id, month_key)
         ),

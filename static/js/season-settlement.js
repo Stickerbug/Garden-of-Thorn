@@ -370,7 +370,7 @@
     if (inFlight || window.__GTN_DISABLE_SEASON_SETTLEMENT__) return false;
     inFlight = true;
     try {
-      const response = await fetch('/api/rank/season-settlement', { credentials: 'same-origin', cache: 'no-store' });
+      const response = await fetch('/api/rank/season-settlement?view=animation', { credentials: 'same-origin', cache: 'no-store' });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.success || !payload.settlement) return false;
       const data = Object.assign({ user_id: String(payload.user_id || '') }, payload.settlement);

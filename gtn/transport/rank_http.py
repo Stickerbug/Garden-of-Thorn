@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import wraps
-from typing import TypedDict
+from typing import Protocol, TypedDict
 
 from flask import Flask, jsonify, request
 from flask.typing import ResponseReturnValue
@@ -20,12 +20,16 @@ class _RankAccount(TypedDict):
     id: _UserId
 
 
+class _RankSettlementLookup(Protocol):
+    def __call__(self, user_id: _UserId, /, *, animation_view: bool = False) -> _RankPayload | None: ...
+
+
 @dataclass(frozen=True)
 class RankHttpPorts:
     db_available: Callable[[], bool]
     db_unavailable_response: Callable[[], ResponseReturnValue]
     current_account_user: Callable[[], _RankAccount | None]
-    get_rank_season_settlement: Callable[[_UserId], _RankPayload | None]
+    get_rank_season_settlement: _RankSettlementLookup
     claim_rank_season_settlement_animation: Callable[[_UserId, str], bool]
     rank_cards_payload: Callable[[_UserId], _RankPayload]
     purchase_rank_card: _RankCardOperation
@@ -65,10 +69,15 @@ def install_rank_api(app: Flask, *, ports: RankHttpPorts) -> None:
     @require_account
     def api_rank_season_settlement(user: _RankAccount) -> ResponseReturnValue:
         """当前账号最近一次赛季结算的三页动画数据，只读。"""
+        user_id = int(user['id'])
+        if request.args.get('view') == 'animation':
+            settlement = ports.get_rank_season_settlement(user['id'], animation_view=True)
+        else:
+            settlement = ports.get_rank_season_settlement(user['id'])
         return jsonify({
             'success': True,
-            'user_id': int(user['id']),
-            'settlement': ports.get_rank_season_settlement(user['id']),
+            'user_id': user_id,
+            'settlement': settlement,
         })
 
 

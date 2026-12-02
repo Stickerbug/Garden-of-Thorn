@@ -115,7 +115,8 @@ def _rank_season_match_stats_for_conn(
 
 
 def get_rank_season_settlement(
-    user_id: int | str, month_key: str | None = None, *, get_db_connection: _Connect,
+    user_id: int | str, month_key: str | None = None, *, animation_view: bool = False,
+    get_db_connection: _Connect,
     safe_json_loads: _JsonLoader, rank_rules: Callable[[], _SeasonRules],
     fullmatch: Callable[[str, str], Match[str] | None], ranked_era: Callable[[], str],
     rank_season_match_stats_for_conn: Callable[[Connection, int, str], _SeasonStats],
@@ -152,6 +153,9 @@ def get_rank_season_settlement(
         if not isinstance(before, dict) or not isinstance(after, dict) or not before or not after:
             return None
         settled_month = str(row['month_key'] or '')
+        animation_seen_at = str(row['animation_seen_at'] or '')
+        if animation_view and animation_seen_at:
+            return {'month_key': settled_month, 'animation_seen_at': animation_seen_at}
         season_label = str(
             before.get('season_name') or rank_rules().season_name_for_month(settled_month)
         ).strip() or rank_rules().CURRENT_SEASON_NAME
@@ -180,7 +184,7 @@ def get_rank_season_settlement(
         'month_key': settled_month,
         'season_name': season_label,
         'created_at': str(row['created_at'] or ''),
-        'animation_seen_at': str(row['animation_seen_at'] or ''),
+        'animation_seen_at': animation_seen_at,
         'stats': stats,
         'before': before,
         'after': after,

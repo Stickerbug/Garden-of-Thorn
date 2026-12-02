@@ -4902,10 +4902,11 @@ def _rank_season_match_stats_for_conn(conn, user_id, ranked_season_id):
     )
 
 
-def get_rank_season_settlement(user_id, month_key=None):
+def get_rank_season_settlement(user_id, month_key=None, *, animation_view: bool = False):
     """返回一次赛季结算的三页回顾数据；不写段位、库存或已读状态。"""
     return _rank_settlement.get_rank_season_settlement(
         user_id, month_key,
+        animation_view=animation_view,
         get_db_connection=lambda: get_db_connection(),
         safe_json_loads=lambda value, fallback: _safe_json_loads(value, fallback),
         rank_rules=lambda: _rank,
