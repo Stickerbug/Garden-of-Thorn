@@ -4624,24 +4624,8 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _equipment_uses_non_stack_rule(self, eq: Optional[EquipmentInstance]) -> bool:
         return card_has_flag(getattr(eq, 'card_instance', None), 'non_stackable')
 
-    def _equipment_sealed_layers(self, eq: Optional[EquipmentInstance]) -> int:
-        if eq is None:
-            return 0
-        try:
-            return max(0, int((getattr(eq, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0))
-        except (TypeError, ValueError):
-            return 0
-
-    def _equipment_runtime_active(self, eq: Optional[EquipmentInstance]) -> bool:
-        if eq is None or self._equipment_sealed_layers(eq) > 0:
-            return False
-        custom = getattr(eq, 'custom_vars', {}) or {}
-        try:
-            skipped_boundary = int(custom.get('_sewers_sealed_skip_boundary', -1) or -1)
-            current_boundary = int(getattr(self, '_turn_boundary_id', -2) or -2)
-        except (TypeError, ValueError):
-            return True
-        return skipped_boundary != current_boundary
+    _equipment_sealed_layers = equipment_removal.equipment_sealed_layers
+    _equipment_runtime_active = equipment_removal.equipment_runtime_active
 
     def _ensure_non_stack_equipment_order(self, eq: Optional[EquipmentInstance]) -> int:
         if eq is None:
@@ -4686,115 +4670,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                     return False
         return True
 
-    def _suspend_sealed_equipment_passives(self, owner_id: int, eq: EquipmentInstance) -> None:
-        if eq is None or not self._valid_player_id(owner_id):
-            return
-        custom = getattr(eq, 'custom_vars', {}) or {}
-        if custom.get('_sewers_sealed_suspended'):
-            return
-        custom['_sewers_sealed_suspended'] = 1
-        eq.custom_vars = custom
-        target_id = self._equipment_effect_target_id(eq, owner_id)
-        target = self.players[target_id]
-
-        if self._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
-            self._remove_jurassic_magic_soil_bonus(eq)
-        from gtn.rules.declared_card_effects import apply_equipment_projection
-        apply_equipment_projection(self, owner_id, eq, 'suspend')
-        if self._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment'):
-            if not self._has_other_pill_targeting(target_id, exclude_eq=eq):
-                self._clear_status_immune_aliases(target_id)
-        root_layers = max(0, int(custom.get('jungle_root_layers', 0) or 0))
-        if root_layers > 0:
-            current = self._custom_status_value(target_id, 'jungle:root_status', 'jungle:root', 'root_status')
-            self._set_custom_status_alias_group(
-                target_id,
-                'jungle:root_status',
-                ('jungle:root_status', 'jungle:root', 'root_status'),
-                max(0, current - root_layers),
-            )
-        self._apply_prop_snapshot_restore_on_leave(target_id, eq)
-
-        self._refresh_equipment_derived_player_flags(owner_id)
-        self._refresh_hand_limit_bonuses()
-
-    def _resume_sealed_equipment_passives(self, owner_id: int, eq: EquipmentInstance) -> None:
-        if eq is None or not self._valid_player_id(owner_id):
-            return
-        custom = getattr(eq, 'custom_vars', {}) or {}
-        if not custom.pop('_sewers_sealed_suspended', None):
-            return
-        eq.custom_vars = custom
-        target_id = self._equipment_effect_target_id(eq, owner_id)
-        target = self.players[target_id]
-
-        if self._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
-            self._apply_jurassic_magic_soil_bonus(eq, target_id)
-        from gtn.rules.declared_card_effects import apply_equipment_projection
-        apply_equipment_projection(self, owner_id, eq, 'resume')
-        if self._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment'):
-            target.custom_statuses = getattr(target, 'custom_statuses', {}) or {}
-            target.custom_statuses['status_immune'] = max(
-                1,
-                int(target.custom_statuses.get('status_immune', 0) or 0),
-            )
-        root_layers = max(0, int(custom.get('jungle_root_layers', 0) or 0))
-        if root_layers > 0:
-            current = self._custom_status_value(target_id, 'jungle:root_status', 'jungle:root', 'root_status')
-            self._set_custom_status_alias_group(
-                target_id,
-                'jungle:root_status',
-                ('jungle:root_status', 'jungle:root', 'root_status'),
-                current + root_layers,
-            )
-
-        self._refresh_equipment_derived_player_flags(owner_id)
-        self._refresh_hand_limit_bonuses()
-
-    def _apply_sealed_to_equipment(self, owner_id: int, eq: EquipmentInstance, amount: int = 1) -> int:
-        if eq is None or not self._valid_player_id(owner_id):
-            return 0
-        amount = max(0, int(amount or 0))
-        current = self._equipment_sealed_layers(eq)
-        if amount <= 0:
-            return current
-        if current <= 0:
-            self._suspend_sealed_equipment_passives(owner_id, eq)
-        value = current + amount
-        eq.custom_vars['sewers_sealed'] = value
-        return value
-
-    def _decay_sealed_equipment_for_owner_turn(self, owner_id: int) -> None:
-        if not self._valid_player_id(owner_id):
-            return
-        boundary = int(getattr(self, '_turn_boundary_id', -1) or -1)
-        for eq in list(getattr(self.players[owner_id], 'equipment', []) or []):
-            layers = self._equipment_sealed_layers(eq)
-            if layers <= 0:
-                continue
-            eq.custom_vars['_sewers_sealed_skip_boundary'] = boundary
-            layers -= 1
-            if layers > 0:
-                eq.custom_vars['sewers_sealed'] = layers
-            else:
-                eq.custom_vars.pop('sewers_sealed', None)
-
-    def _finish_sealed_equipment_turn_start(self, owner_id: int) -> None:
-        if not self._valid_player_id(owner_id):
-            return
-        boundary = int(getattr(self, '_turn_boundary_id', -1) or -1)
-        for eq in list(getattr(self.players[owner_id], 'equipment', []) or []):
-            custom = getattr(eq, 'custom_vars', {}) or {}
-            try:
-                skipped = int(custom.get('_sewers_sealed_skip_boundary', -2) or -2)
-            except (TypeError, ValueError):
-                skipped = -2
-            if skipped != boundary:
-                continue
-            custom.pop('_sewers_sealed_skip_boundary', None)
-            eq.custom_vars = custom
-            if self._equipment_sealed_layers(eq) <= 0:
-                self._resume_sealed_equipment_passives(owner_id, eq)
+    _suspend_sealed_equipment_passives = equipment_removal.suspend_sealed_equipment_passives
+    _resume_sealed_equipment_passives = equipment_removal.resume_sealed_equipment_passives
+    _apply_sealed_to_equipment = equipment_removal.apply_sealed_to_equipment
+    _decay_sealed_equipment_for_owner_turn = equipment_removal.decay_sealed_equipment_for_owner_turn
+    _finish_sealed_equipment_turn_start = equipment_removal.finish_sealed_equipment_turn_start
 
     def _mimic_special_cost_for_card(self, target: Optional[CardInstance]) -> int:
         if target is None:

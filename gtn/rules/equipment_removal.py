@@ -1,4 +1,4 @@
-"""Leave an equipment zone and settle its derived effects."""
+"""Suspend or remove equipment and settle its derived effects."""
 
 from __future__ import annotations
 
@@ -7,6 +7,131 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from game_engine import GameEngine
     from gtn.rules.game_engine_state import EquipmentInstance, PlayerState
+
+
+_ROOT_STATUS_ALIASES = ('jungle:root_status', 'jungle:root', 'root_status')
+
+
+def equipment_sealed_layers(engine: GameEngine, eq: EquipmentInstance | None) -> int:
+    if eq is None:
+        return 0
+    try:
+        return max(0, int((getattr(eq, 'custom_vars', {}) or {}).get('sewers_sealed', 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def equipment_runtime_active(engine: GameEngine, eq: EquipmentInstance | None) -> bool:
+    if eq is None or engine._equipment_sealed_layers(eq) > 0:
+        return False
+    custom = getattr(eq, 'custom_vars', {}) or {}
+    try:
+        skipped_boundary = int(custom.get('_sewers_sealed_skip_boundary', -1) or -1)
+        current_boundary = int(getattr(engine, '_turn_boundary_id', -2) or -2)
+    except (TypeError, ValueError):
+        return True
+    return skipped_boundary != current_boundary
+
+
+def _change_equipment_root_layers(engine: GameEngine, target_id: int, delta: int) -> None:
+    current = engine._custom_status_value(target_id, *_ROOT_STATUS_ALIASES)
+    updated = max(0, current + delta) if delta < 0 else current + delta
+    engine._set_custom_status_alias_group(target_id, _ROOT_STATUS_ALIASES[0], _ROOT_STATUS_ALIASES, updated)
+
+
+def _set_sealed_equipment_passives(
+    engine: GameEngine, owner_id: int, eq: EquipmentInstance, *, suspend: bool,
+) -> None:
+    if eq is None or not engine._valid_player_id(owner_id):
+        return
+    custom = getattr(eq, 'custom_vars', {}) or {}
+    if suspend:
+        if custom.get('_sewers_sealed_suspended'):
+            return
+        custom['_sewers_sealed_suspended'] = 1
+    elif not custom.pop('_sewers_sealed_suspended', None):
+        return
+    eq.custom_vars = custom
+    target_id = engine._equipment_effect_target_id(eq, owner_id)
+    target = engine.players[target_id]
+
+    if engine._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
+        if suspend:
+            engine._remove_jurassic_magic_soil_bonus(eq)
+        else:
+            engine._apply_jurassic_magic_soil_bonus(eq, target_id)
+    from gtn.rules.declared_card_effects import apply_equipment_projection
+    apply_equipment_projection(engine, owner_id, eq, 'suspend' if suspend else 'resume')
+    if engine._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment'):
+        if suspend:
+            if not engine._has_other_pill_targeting(target_id, exclude_eq=eq):
+                engine._clear_status_immune_aliases(target_id)
+        else:
+            target.custom_statuses = getattr(target, 'custom_statuses', {}) or {}
+            target.custom_statuses['status_immune'] = max(1, int(target.custom_statuses.get('status_immune', 0) or 0))
+
+    root_layers = max(0, int(custom.get('jungle_root_layers', 0) or 0))
+    if root_layers > 0:
+        _change_equipment_root_layers(engine, target_id, -root_layers if suspend else root_layers)
+    if suspend:
+        engine._apply_prop_snapshot_restore_on_leave(target_id, eq)
+    engine._refresh_equipment_derived_player_flags(owner_id)
+    engine._refresh_hand_limit_bonuses()
+
+
+def suspend_sealed_equipment_passives(engine: GameEngine, owner_id: int, eq: EquipmentInstance) -> None:
+    _set_sealed_equipment_passives(engine, owner_id, eq, suspend=True)
+
+
+def resume_sealed_equipment_passives(engine: GameEngine, owner_id: int, eq: EquipmentInstance) -> None:
+    _set_sealed_equipment_passives(engine, owner_id, eq, suspend=False)
+
+
+def apply_sealed_to_equipment(engine: GameEngine, owner_id: int, eq: EquipmentInstance, amount: int = 1) -> int:
+    if eq is None or not engine._valid_player_id(owner_id):
+        return 0
+    amount = max(0, int(amount or 0))
+    current = engine._equipment_sealed_layers(eq)
+    if amount <= 0:
+        return current
+    if current <= 0:
+        engine._suspend_sealed_equipment_passives(owner_id, eq)
+    value = current + amount
+    eq.custom_vars['sewers_sealed'] = value
+    return value
+
+
+def decay_sealed_equipment_for_owner_turn(engine: GameEngine, owner_id: int) -> None:
+    if not engine._valid_player_id(owner_id):
+        return
+    boundary = int(getattr(engine, '_turn_boundary_id', -1) or -1)
+    for eq in list(getattr(engine.players[owner_id], 'equipment', []) or []):
+        layers = engine._equipment_sealed_layers(eq)
+        if layers <= 0:
+            continue
+        eq.custom_vars['_sewers_sealed_skip_boundary'] = boundary
+        if layers > 1:
+            eq.custom_vars['sewers_sealed'] = layers - 1
+        else:
+            eq.custom_vars.pop('sewers_sealed', None)
+
+
+def finish_sealed_equipment_turn_start(engine: GameEngine, owner_id: int) -> None:
+    if not engine._valid_player_id(owner_id):
+        return
+    boundary = int(getattr(engine, '_turn_boundary_id', -1) or -1)
+    for eq in list(getattr(engine.players[owner_id], 'equipment', []) or []):
+        custom = getattr(eq, 'custom_vars', {}) or {}
+        try:
+            skipped = int(custom.get('_sewers_sealed_skip_boundary', -2) or -2)
+        except (TypeError, ValueError):
+            skipped = -2
+        if skipped != boundary:
+            continue
+        custom.pop('_sewers_sealed_skip_boundary', None)
+        eq.custom_vars = custom
+        if engine._equipment_sealed_layers(eq) <= 0:
+            engine._resume_sealed_equipment_passives(owner_id, eq)
 
 
 def _has_other_equipment_targeting(
@@ -110,13 +235,7 @@ def cleanup_equipment_derived_effects(
     except Exception:
         root_layers = 0
     if root_layers > 0 and not was_sealed_suspended:
-        current = engine._custom_status_value(effect_target_id, 'jungle:root_status', 'jungle:root', 'root_status')
-        engine._set_custom_status_alias_group(
-            effect_target_id,
-            'jungle:root_status',
-            ('jungle:root_status', 'jungle:root', 'root_status'),
-            max(0, current - root_layers),
-        )
+        _change_equipment_root_layers(engine, effect_target_id, -root_layers)
     if root_layers > 0:
         eq.custom_vars['jungle_root_layers'] = 0
     eq.custom_vars.pop('_sewers_sealed_suspended', None)
