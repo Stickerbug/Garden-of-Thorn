@@ -8422,17 +8422,16 @@
         return (state?.combat?.enemies || []).filter((enemy) => Number(enemy.health) > 0);
     }
 
-    function selectableStoryEnemies(card, state = activeRun?.state) {
-        const values = cardValues(card);
+    function selectableStoryEnemies(state = activeRun?.state) {
         let enemies = livingStoryEnemies(state);
         const bulbs = enemies.filter((enemy) => Number(enemy.bulb) > 0);
         if (bulbs.length) enemies = bulbs;
         return enemies;
     }
 
-    function storyEnemyIsSelectable(card, enemyId, state = activeRun?.state) {
+    function storyEnemyIsSelectable(enemyId, state = activeRun?.state) {
         const expected = String(enemyId || '');
-        return selectableStoryEnemies(card, state).some(
+        return selectableStoryEnemies(state).some(
             (enemy) => String(enemy.id || '') === expected,
         );
     }
@@ -8440,7 +8439,7 @@
     function storyPredictionTargetId(state = activeRun?.state) {
         const selected = selectedCombatCard(state);
         const living = selected && cardTargetKind(selected) === 'enemy'
-            ? selectableStoryEnemies(selected, state)
+            ? selectableStoryEnemies(state)
             : livingStoryEnemies(state);
         if (living.length === 1) return String(living[0].id || '');
         if (living.some((enemy) => String(enemy.id) === String(hoveredPredictionTargetId))) {
@@ -8580,7 +8579,7 @@
         const tags = new Set((Array.isArray(values.tags) ? values.tags : [])
             .map((tag) => String(tag || '').trim().toLowerCase()));
         if (tags.has('wide')) return 'untargeted';
-        return cardTargetKind(card) === 'self' ? 'self' : '';
+        return values.target === 'enemy' ? '' : 'self';
     }
 
     function destroyStoryCursorCard() {
@@ -8744,12 +8743,15 @@
         if (distance < 6) return `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
         const points = [];
         const bend = Math.max(-90, Math.min(90, dx * .12));
+        const lift = Math.min(42, distance * .16);
+        const easingScale = Math.log(12);
         for (let index = 0; index <= 30; index += 1) {
             const progress = index / 30;
-            const eased = Math.log1p(progress * 11) / Math.log(12);
-            const bow = Math.sin(Math.PI * progress) * bend;
+            const eased = Math.log1p(progress * 11) / easingScale;
+            const arc = Math.sin(Math.PI * progress);
+            const bow = arc * bend;
             const x = x1 + dx * progress + bow * .18;
-            const y = y1 + dy * eased - Math.sin(Math.PI * progress) * Math.min(42, distance * .16);
+            const y = y1 + dy * eased - arc * lift;
             points.push(`${index ? 'L' : 'M'} ${x.toFixed(1)} ${y.toFixed(1)}`);
         }
         return points.join(' ');
@@ -8763,7 +8765,7 @@
             element.classList.remove('is-aim-hover');
         });
         const validEnemy = targetKind !== 'enemy'
-            || storyEnemyIsSelectable(card, hovered?.dataset.targetId, activeRun?.state);
+            || storyEnemyIsSelectable(hovered?.dataset.targetId, activeRun?.state);
         if (hovered?.dataset.targetKind === targetKind && validEnemy) {
             hovered.classList.add('is-aim-hover');
         }
@@ -8791,9 +8793,12 @@
         const startX = sourceRect.left + sourceRect.width / 2;
         const startY = sourceRect.top + sourceRect.height / 2;
         const curve = storyAimPathData(startX, startY, storyAimPointer.x, storyAimPointer.y);
-        layer.setAttribute('viewBox', `0 0 ${window.innerWidth} ${window.innerHeight}`);
-        layer.setAttribute('width', String(window.innerWidth));
-        layer.setAttribute('height', String(window.innerHeight));
+        const width = String(window.innerWidth);
+        const height = String(window.innerHeight);
+        const viewBox = `0 0 ${width} ${height}`;
+        if (layer.getAttribute('viewBox') !== viewBox) layer.setAttribute('viewBox', viewBox);
+        if (layer.getAttribute('width') !== width) layer.setAttribute('width', width);
+        if (layer.getAttribute('height') !== height) layer.setAttribute('height', height);
         path.setAttribute('d', curve);
         outline.setAttribute('d', curve);
         if (tip) {
@@ -9265,7 +9270,7 @@
         if (
             targetKind === 'enemy'
             && !storyCursorCardMode(card)
-            && !storyEnemyIsSelectable(card, targetId, state)
+            && !storyEnemyIsSelectable(targetId, state)
         ) return;
         cardPlayInFlight = true;
         updateStoryManualSaveControls();
@@ -9291,7 +9296,7 @@
         if (
             targetKind === 'enemy'
             && !storyCursorCardMode(card)
-            && !storyEnemyIsSelectable(card, targetId, activeRun.state)
+            && !storyEnemyIsSelectable(targetId, activeRun.state)
         ) return;
         if (openCardSelection(card, targetKind, targetId)) return;
         performSelectedCombatCard(targetKind, targetId);
@@ -14538,7 +14543,7 @@
         const selectedTargetKind = selected && !storyCursorCardMode(selected) ? cardTargetKind(selected) : '';
         const selectableTargetIds = new Set(
             selectedTargetKind === 'enemy'
-                ? selectableStoryEnemies(selected, state).map((enemy) => String(enemy.id || ''))
+                ? selectableStoryEnemies(state).map((enemy) => String(enemy.id || ''))
                 : [],
         );
         setText('story-round', `R${combat.round || 1}`);
@@ -16594,7 +16599,7 @@
             if (card && cardTargetKind(card) === targetKind) {
                 if (
                     targetKind === 'enemy'
-                    && !storyEnemyIsSelectable(card, actor.dataset.targetId, activeRun?.state)
+                    && !storyEnemyIsSelectable(actor.dataset.targetId, activeRun?.state)
                 ) return false;
                 playSelectedCombatCard(targetKind, actor.dataset.targetId || '');
                 return true;
@@ -16825,7 +16830,7 @@
                 if (targetKind === 'self') {
                     addStoryShortcutAction(context, 'target_self', [$('story-player-target')]);
                 } else {
-                    const enemies = selectableStoryEnemies(card);
+                    const enemies = selectableStoryEnemies();
                     const enemyElements = [...document.querySelectorAll(
                         '.story-actor-enemy.is-play-target[data-target-id]',
                     )].filter(storyElementVisible);
@@ -16916,7 +16921,7 @@
         case 'target_enemy_2': {
             const card = selectedCombatCard(activeRun?.state);
             const enemies = card
-                ? selectableStoryEnemies(card)
+                ? selectableStoryEnemies()
                 : livingStoryEnemies();
             const index = actionId === 'target_enemy_2' ? 1 : 0;
             const enemy = enemies[index];

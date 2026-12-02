@@ -1405,7 +1405,7 @@ def test_story_untargeted_cards_bypass_only_the_explicit_enemy_target_guard():
         branch = STORY_JS.split(f'function {function_name}(', 1)[1].split('\n    }', 1)[0]
         guard = branch.split("targetKind === 'enemy'", 1)[1].split(') return;', 1)[0]
         assert '!storyCursorCardMode(card)' in guard
-        assert '!storyEnemyIsSelectable(card, targetId' in guard
+        assert '!storyEnemyIsSelectable(targetId' in guard
 
 
 def test_story_enter_confirms_instead_of_toggling_the_focused_choice():
