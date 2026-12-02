@@ -669,7 +669,10 @@ def _enemy_has_trait(enemy, trait):
 
 
 def _living_enemies_with_trait(combat, trait):
-    return [enemy for enemy in _living_enemies(combat) if _enemy_has_trait(enemy, trait)]
+    return [
+        enemy for enemy in combat.get('enemies', [])
+        if int(enemy.get('health') or 0) > 0 and _enemy_has_trait(enemy, trait)
+    ]
 
 
 def _enemy_base_health(state, definition, spec=None):
@@ -2141,6 +2144,13 @@ def _record_enemy_health_damage(enemy, dealt):
         enemy['fossil_awaken_pending'] = True
 
 
+def _is_enemy_cover(enemy):
+    return (
+        bool(enemy.get('cover_enemy'))
+        and STORY_ENEMIES.get(enemy.get('def_id'), {}).get('script') == 'brick_pile'
+    )
+
+
 def _clear_rat_hidden(rat, source, events):
     """清掉机械鼠的隐藏层数；只在确实清掉时播报一次（反馈 #111）。"""
     before = int(rat.get('hidden') or 0)
@@ -2170,20 +2180,14 @@ def _reveal_rat_from_cover(state, cover, events):
         _clear_rat_hidden(rat, cover.get('id'), events)
 
 
-def _reveal_rats_without_living_cover(state, events):
+def _reveal_rats_without_living_cover(living, events):
     """兜底：记录里的掩体已经不在场上时，机械鼠不该继续隐藏（反馈 #111）。
 
     掩体被毒伤等非「被打」路径带走时不会经过 _enemy_raw_damage 的显形判定，
     这里按鼠身上记录的 hidden_cover_id 复核，且只在隐藏层数真的还在时才播报。
     """
-    combat = state.get('combat') or {}
-    living_cover_ids = {
-        enemy.get('id')
-        for enemy in _living_enemies(combat)
-        if STORY_ENEMIES.get(enemy.get('def_id'), {}).get('script') == 'brick_pile'
-        and bool(enemy.get('cover_enemy'))
-    }
-    for rat in _living_enemies(combat):
+    living_cover_ids = {enemy.get('id') for enemy in living if _is_enemy_cover(enemy)}
+    for rat in living:
         if (
             STORY_ENEMIES.get(rat.get('def_id'), {}).get('script') != 'mechanical_rat'
             or int(rat.get('hidden') or 0) <= 0
@@ -2293,11 +2297,7 @@ def _settle_enemy_hit(
         events, enemy['id'], source, dealt, before, after, blocked + magic_blocked,
         hit_index=hit_index, hit_count=hit_count,
     )
-    if (
-        incoming_health_damage > 0
-        and STORY_ENEMIES.get(enemy.get('def_id'), {}).get('script') == 'brick_pile'
-        and bool(enemy.get('cover_enemy'))
-    ):
+    if incoming_health_damage > 0 and _is_enemy_cover(enemy):
         # 反馈 #111：掩体挨打就暴露躲藏的机械鼠，一击致死也要生效。
         _reveal_rat_from_cover(state, enemy, events)
     return dealt, amount, after
@@ -5166,7 +5166,7 @@ def _apply_enchantment_post_card_use(
         and _card_values(card).get('type') == 'thorn'
         and _enchantment_killed_enemy_ids(combat, context)
     ):
-        remaining = list(_living_enemies(combat))
+        remaining = _living_enemies(combat)
         if remaining:
             target = _rng(
                 state,
@@ -5254,7 +5254,7 @@ def _apply_enchantment_post_card_use(
     if killed_ids and modifiers.get('enchantment_repeat_on_kill'):
         values = _card_values(card)
         selection = _repeated_card_selection_spec(combat, card, values)
-        remaining = list(_living_enemies(combat))
+        remaining = _living_enemies(combat)
         repeat_index = max(1, int(context.get('enchantment_puncture_repeats') or 0) + 1)
         repeat_limit = len(combat.get('enemies') or ())
         while remaining and repeat_index <= repeat_limit and not (
@@ -5284,7 +5284,7 @@ def _apply_enchantment_post_card_use(
                 killed_ids.add(str(target.get('id') or ''))
                 if modifiers.get('enchantment_double_reward_on_kill'):
                     combat['double_card_reward'] = True
-                remaining = list(_living_enemies(combat))
+                remaining = _living_enemies(combat)
                 repeat_index += 1
                 continue
             break
@@ -5951,7 +5951,7 @@ def _enemy_adjusted_attack_amount(state, enemy, effect, amount, *, events=None):
     return amount + before * max(0, int(effect.get('multiplier') or 0))
 
 
-def _enemy_intent(state, enemy):
+def _enemy_intent(state, enemy, *, living=None):
     definition = STORY_ENEMIES[enemy['def_id']]
     if int(enemy.get('stun') or 0) > 0:
         # 眩晕是一种行动（图鉴口径）：被眩晕的敌人下一次行动显示为眩晕，
@@ -5963,10 +5963,7 @@ def _enemy_intent(state, enemy):
             'summary': '',
         }
     # 多席位：意图附带本轮受害席（与敌方结算同一把纯哈希锁）。
-    if (
-        definition.get('script') == 'brick_pile'
-        and bool(enemy.get('cover_enemy'))
-    ):
+    if _is_enemy_cover(enemy):
         return {
             'move_index': -1,
             'name': {'zh': '掩护', 'en': 'Cover'},
@@ -6013,7 +6010,7 @@ def _enemy_intent(state, enemy):
             }],
             'summary': label['zh'],
         }
-    move = _next_enemy_move(state, enemy)
+    move = _next_enemy_move(state, enemy, living=living)
     move_index = definition['moves'].index(move)
     parts = []
     entries = []
@@ -6434,9 +6431,8 @@ def _refresh_combat_projections(state):
             priority_gate=projection_priority, target_resolver=projection_targets,
         )
     ]
-    for enemy in combat.get('enemies', []):
-        if int(enemy.get('health') or 0) > 0:
-            enemy['intent'] = _enemy_intent(state, enemy)
+    for enemy in living:
+        enemy['intent'] = _enemy_intent(state, enemy, living=living)
 
 
 def _encounter_specs(state, room_type, seed, category_override=None, exclude_boss_def_ids=None):
@@ -6881,17 +6877,25 @@ def _apply_combat_start_seat_effects(state, seed, events):
     combat['draw_phase_complete'] = True
 
 
-def _next_enemy_move(state, enemy):
+_ANT_COLONY_IDS = frozenset({'soldier_ant', 'young_ant', 'worker_ant', 'ant_queen'})
+_ENEMY_ALLY_SENSITIVE_MOVES = frozenset({
+    'worker_ant', 'termite_worker', 'desert_centipede', 'jungle_fly', 'uranium_barrel',
+    'ant_queen', 'bush', 'stickbug', 'mechanical_wasp', 'mechanical_missile',
+})
+
+
+def _next_enemy_move(state, enemy, *, living=None):
     definition = STORY_ENEMIES[enemy['def_id']]
     moves = definition['moves']
-    if definition.get('script') == 'mechanical_rat':
+    script = definition.get('script')
+    if script == 'mechanical_rat':
         return moves[0 if int(enemy.get('hidden') or 0) > 0 else 1]
     forced_move_index = enemy.get('forced_move_index')
     if forced_move_index is not None:
         return moves[int(forced_move_index) % len(moves)]
-    if definition.get('script') == 'shiny_ladybug' and enemy.get('yggdrasil_enraged'):
+    if script == 'shiny_ladybug' and enemy.get('yggdrasil_enraged'):
         return moves[2]
-    if definition.get('script') == 'worm' and enemy.get('worm_digest_pending'):
+    if script == 'worm' and enemy.get('worm_digest_pending'):
         return moves[3]
     order = (
         definition.get('lunatic_move_order')
@@ -6903,17 +6907,15 @@ def _next_enemy_move(state, enemy):
         move_index = int(order[step % len(order)]) % len(moves)
     else:
         move_index = int(enemy.get('move_index') or 0) % len(moves)
-    if definition.get('script') == 'worker_ant' and len(_living_enemies(state['combat'])) <= 1:
-        move_index = 2
-    elif definition.get('script') == 'worker_ant':
-        move_index %= 2
-    if definition.get('script') == 'garden_rock' and move_index > 0:
+    if living is None and script in _ENEMY_ALLY_SENSITIVE_MOVES:
+        living = _living_enemies(state['combat'])
+    if script in ('worker_ant', 'termite_worker'):
+        move_index = 2 if len(living) <= 1 else move_index % 2
+    elif script == 'garden_rock' and move_index > 0:
         move_index = 1
-    if definition.get('script') == 'ant_queen':
-        ant_ids = {'soldier_ant', 'young_ant', 'worker_ant', 'ant_queen'}
+    elif script == 'ant_queen':
         ant_count = sum(
-            1 for item in _living_enemies(state['combat'])
-            if item['def_id'] in ant_ids
+            1 for item in living if item['def_id'] in _ANT_COLONY_IDS
         )
         if (
             int(enemy['health']) < math.ceil(int(enemy['max_health']) * 0.4)
@@ -6922,14 +6924,14 @@ def _next_enemy_move(state, enemy):
             move_index = 3
         elif move_index == 2 and (enemy.get('nourished') or ant_count >= 4):
             move_index = 0
-    elif definition.get('script') == 'hive' and move_index == 2 and int(enemy.get('frenzy') or 0) >= 2:
+    elif script == 'hive' and move_index == 2 and int(enemy.get('frenzy') or 0) >= 2:
         move_index = 0
-    elif definition.get('script') == 'fossil':
+    elif script == 'fossil':
         move_index = 1 if (
             enemy.get('fossil_awaken_pending')
             or int(enemy.get('fossil_slumbers') or 0) >= 3
         ) else 0
-    elif definition.get('script') == 'starfish':
+    elif script == 'starfish':
         threshold = math.ceil(int(enemy.get('max_health') or 1) * 0.30)
         if (
             int(enemy.get('health') or 0) <= threshold
@@ -6937,25 +6939,23 @@ def _next_enemy_move(state, enemy):
             and int(enemy.get('starfish_last_move') or -1) != 2
         ):
             move_index = 2
-    elif definition.get('script') == 'desert_centipede' and len(_living_enemies(state['combat'])) <= 1:
+    elif script == 'desert_centipede' and len(living) <= 1:
         move_index = 3
-    elif definition.get('script') == 'termite_worker':
-        move_index = 2 if len(_living_enemies(state['combat'])) <= 1 else move_index % 2
-    elif definition.get('script') == 'jungle_fly':
-        move_index = 0 if len(_living_enemies(state['combat'])) > 1 else 1
-    elif definition.get('script') == 'pumpkin':
+    elif script == 'jungle_fly':
+        move_index = 0 if len(living) > 1 else 1
+    elif script == 'pumpkin':
         move_index = 0 if int(enemy.get('shield') or 0) > 0 else 1
-    elif definition.get('script') == 'spider_cave':
+    elif script == 'spider_cave':
         move_index = (
             0
             if int(enemy.get('shield') or 0) > 0
             and int(enemy.get('spider_web_uses') or 0) < 3
             else 1
         )
-    elif definition.get('script') == 'bush':
+    elif script == 'bush':
         spawned = sum(
             item.get('def_id') in {'jungle_firefly', 'jungle_fly', 'leafbug'}
-            for item in _living_enemies(state['combat'])
+            for item in living
         )
         planned_summons = {0: 1, 1: 2, 2: 0}.get(move_index, 0)
         # 表格14 R60：1-2-3 循环，召唤物上限 3。上限判定用"超过 3 才改招"：
@@ -6965,25 +6965,25 @@ def _next_enemy_move(state, enemy):
         # 2→吸引(共 3 只)、3→养分 的循环才按设计走。
         if move_index in (0, 1) and spawned + planned_summons > 3:
             move_index = 2
-    elif definition.get('script') == 'stickbug':
+    elif script == 'stickbug':
         living_sticks = sum(
             item.get('def_id') == 'stick'
-            for item in _living_enemies(state['combat'])
+            for item in living
         )
         if not enemy.get('sticks_launched') or (
             int(enemy.get('move_index') or 0) == 2 and living_sticks < 2
         ):
             move_index = 0
-    elif definition.get('script') == 'evil_centipede':
+    elif script == 'evil_centipede':
         lost_segments = max(
             0,
             int(enemy.get('segment_origin') or 0) - int(enemy.get('segments') or 0),
         )
         move_index = min(2, lost_segments)
-    elif definition.get('script') == 'uranium_barrel':
-        has_ally = len(_living_enemies(state['combat'])) > 1
+    elif script == 'uranium_barrel':
+        has_ally = len(living) > 1
         move_index = 1 if has_ally and int(enemy.get('last_move_index') or -1) != 1 else 0
-    elif definition.get('script') == 'reconstructor_enemy':
+    elif script == 'reconstructor_enemy':
         if int(enemy.get('fragment') or 0) >= 5:
             move_index = 4
         elif (
@@ -6993,23 +6993,20 @@ def _next_enemy_move(state, enemy):
             move_index = 3
         else:
             move_index = min(2, int(enemy.get('move_index') or 0))
-    elif definition.get('script') == 'mechanical_wasp':
-        missiles = [
-            item for item in _living_enemies(state['combat'])
-            if item.get('def_id') == 'mechanical_missile'
-        ]
+    elif script == 'mechanical_wasp':
+        missile = next((item for item in living if item.get('def_id') == 'mechanical_missile'), None)
         if not enemy.get('missile_summoned'):
             move_index = 0
-        elif not missiles:
+        elif missile is None:
             move_index = 3
-        elif int(missiles[0].get('health') or 0) * 2 > int(missiles[0].get('max_health') or 1):
+        elif int(missile.get('health') or 0) * 2 > int(missile.get('max_health') or 1):
             move_index = 1
         else:
             move_index = 2
-    elif definition.get('script') == 'mechanical_missile':
+    elif script == 'mechanical_missile':
         move_index = 0 if any(
             item.get('def_id') == 'mechanical_wasp'
-            for item in _living_enemies(state['combat'])
+            for item in living
         ) else 1
     return moves[move_index]
 
@@ -7046,10 +7043,7 @@ def _advance_enemy_move(state, enemy, move_index, seed):
     if script == 'garden_rock':
         enemy['move_index'] = 1
         return
-    if script == 'worker_ant':
-        enemy['move_index'] = 2 if len(_living_enemies(state['combat'])) <= 1 else (move_index + 1) % 2
-        return
-    if script == 'termite_worker':
+    if script in ('worker_ant', 'termite_worker'):
         enemy['move_index'] = 2 if len(_living_enemies(state['combat'])) <= 1 else (move_index + 1) % 2
         return
     if script == 'mechanical_crab':
@@ -7387,8 +7381,7 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
                 **summon_initial,
             )
     elif effect_type == 'summon_to_ant_count':
-        ant_ids = {'soldier_ant', 'young_ant', 'worker_ant', 'ant_queen'}
-        count = sum(1 for item in _living_enemies(combat) if item['def_id'] in ant_ids)
+        count = sum(1 for item in _living_enemies(combat) if item['def_id'] in _ANT_COLONY_IDS)
         for _ in range(max(0, amount - count)):
             _summon_enemy(
                 state,
@@ -7805,10 +7798,7 @@ def _finish_enemy_turn_effects(state, enemy, seed, events):
         })
     if STORY_ENEMIES.get(enemy.get('def_id'), {}).get('script') == 'mechanical_rat':
         covers = [
-            item for item in _living_enemies(state['combat'])
-            if STORY_ENEMIES.get(item.get('def_id'), {}).get('script')
-            == 'brick_pile'
-            and bool(item.get('cover_enemy'))
+            item for item in _living_enemies(state['combat']) if _is_enemy_cover(item)
         ]
         if covers:
             cover = _rng(state, seed, f'mechanical_rat_cover:{enemy["id"]}').choice(covers)
@@ -7941,10 +7931,7 @@ def _enemy_turn(state, seed, events):
             if _check_combat_end(state, seed, events):
                 return
             continue
-        if (
-            definition.get('script') == 'brick_pile'
-            and bool(enemy.get('cover_enemy'))
-        ):
+        if _is_enemy_cover(enemy):
             _finish_enemy_turn_effects(state, enemy, seed, events)
             continue
         if definition.get('script') == 'mechanical_flower':
@@ -8488,7 +8475,7 @@ def _prepare_player_turn_end(state, seed, events, reason=None):
             'after': int(combat['invincible']),
         })
     for equipment, effect in _equipment_effects(combat, 'end_electric_all'):
-        for enemy in list(_living_enemies(combat)):
+        for enemy in _living_enemies(combat):
             _enemy_electric_damage(
                 state,
                 enemy,
@@ -9119,7 +9106,7 @@ def _resolve_termite_mound_death(state, mound, seed, events):
         item.get('def_id') == 'termite_mound'
         for item in _living_enemies(combat)
     )
-    for termite in list(_living_enemies(combat)):
+    for termite in _living_enemies(combat):
         if not str(termite.get('def_id') or '').startswith('termite_'):
             continue
         if int(termite.get('stun') or 0) > 0:
@@ -9323,18 +9310,11 @@ def _check_combat_end(state, seed, events):
         return False
     _resolve_enemy_death_hooks(state, seed, events)
     # 反馈 #111：掩体已经倒下（例如被毒伤带走）时，兜底清掉机械鼠的隐藏。
-    _reveal_rats_without_living_cover(state, events)
+    living = _living_enemies(combat)
+    _reveal_rats_without_living_cover(living, events)
     if _resolve_player_death(state, events):
         return True
-    threats = [
-        enemy for enemy in _living_enemies(combat)
-        if not (
-            STORY_ENEMIES.get(enemy.get('def_id'), {}).get('script')
-            == 'brick_pile'
-            and bool(enemy.get('cover_enemy'))
-        )
-    ]
-    if not threats:
+    if not any(not _is_enemy_cover(enemy) for enemy in living):
         _finish_combat(state, seed, events)
         return True
     return False
