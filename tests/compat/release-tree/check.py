@@ -1116,7 +1116,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                 (b'        if safe_user_id > 0:\n', b'    if mod_source:\n',
                  'ac81d48ff7178ae5ec92af6d96f7479b11730a8b0fee88fb278fd348b02b6494'),
                 (b'def _encode_replay_for_storage(', b'def _sha256_bytes(',
-                 '73bec14a0fdd207e84ed0d5599fba52d8582bf0fd306823987ea992fcee1f7b8'),
+                 '6cadcb70ab0abe0c05805f3e067c80cc4e8c2c43b63922729cd9b5cfb9d6cfd5'),
                 (b'def format_replay_id(', b'def _card_defs_snapshot(',
                  'd2c5646cb0d6fd647fef9df02ab538745ec47f0f35c7439695453c94dc74a6a9'),
                 (b'def save_replay_snapshot(', b'def _db_file_size(path):',
@@ -1165,7 +1165,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             ), 'unreviewed replay page reader'
             timeline = tree / 'gtn/storage/replay_timeline.py'
             assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (
-                '86459b2d2ab9830e91cf8cf7bfad779dc951d33bfc33a418ad9600a1ed33d909'
+                '97c711c5ab7b2de2f257084117aa22508f88b6ae6fc8c015f51cff33e905c690'
             ), 'unreviewed replay timeline projection'
         elif name == 'account_integrity.py':
             actual = migrated.read_bytes()

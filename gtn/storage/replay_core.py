@@ -141,12 +141,15 @@ def _encode_replay_for_storage(replay) -> tuple[bytes, bytes]:
     raw, compressed = encoded(replay)
     if len(compressed) <= MAX_REPLAY_COMPRESSED_BYTES:
         return raw, compressed
+    # Release the rejected buffers before building the next encoding.
+    del raw, compressed
 
     uses_deltas = any(
         isinstance(frame, dict)
         and isinstance(frame.get('state'), dict)
         and frame['state'].get('delta') is True
-        for frame in keyframes + actions
+        for stream in (keyframes, actions)
+        for frame in stream
     )
     if uses_deltas:
         # Delta frames form one ordered stream. Removing or compacting any frame
@@ -177,6 +180,7 @@ def _encode_replay_for_storage(replay) -> tuple[bytes, bytes]:
     # If the action list itself is huge, retain the beginning and ending around
     # the decisive section. The match summary remains intact in matches.
     if len(compacted_actions) > MAX_REPLAY_STORED_ACTIONS:
+        del raw, compressed
         head_count = max(120, MAX_REPLAY_STORED_ACTIONS // 3)
         tail_count = max(120, MAX_REPLAY_STORED_ACTIONS - head_count)
         replay['actions'] = compacted_actions[:head_count] + compacted_actions[-tail_count:]
@@ -184,9 +188,13 @@ def _encode_replay_for_storage(replay) -> tuple[bytes, bytes]:
         raw, compressed = encoded(replay)
     if len(compressed) <= MAX_REPLAY_COMPRESSED_BYTES:
         return raw, compressed
+    del raw, compressed
 
     replay['keyframes'] = [_copy_replay_frame(frame, keep_state=True, compact_state=True) for frame in keyframes[:20]]
-    replay['actions'] = [_copy_replay_frame(action, keep_state=False) for action in replay.get('actions', [])]
+    # The first compaction pass already owns these action records.
+    for action in replay['actions']:
+        if isinstance(action, dict):
+            action.pop('state', None)
     return encoded(replay)
 
 

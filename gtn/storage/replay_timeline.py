@@ -3,6 +3,7 @@
 from bisect import bisect_left
 from collections import deque
 from dataclasses import dataclass
+from operator import itemgetter
 import os
 from typing import Any
 
@@ -48,20 +49,19 @@ def _replay_state_from_item(item):
 
 
 def _find_replay_game_start_state(keyframes, actions):
-    candidates = []
-    for frame in keyframes:
-        if isinstance(frame, dict):
-            label = str(frame.get('label') or '')
-            phase = str(frame.get('phase') or '')
+    first = None
+    earliest = 0
+    for records, is_frame in ((keyframes, True), (actions, False)):
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            label = str(record.get('label') or '') if is_frame else record.get('type')
+            phase = str(record.get('phase') or '')
             if label == 'game_start' or phase in ('playing', 'action', 'game_over'):
-                candidates.append(frame)
-    for action in actions:
-        if isinstance(action, dict):
-            phase = str(action.get('phase') or '')
-            if action.get('type') == 'game_start' or phase in ('playing', 'action', 'game_over'):
-                candidates.append(action)
-    if candidates:
-        first = min(candidates, key=lambda item: safe_int(item.get('t'), 0))
+                time_ms = safe_int(record.get('t'), 0)
+                if first is None or time_ms < earliest:
+                    first, earliest = record, time_ms
+    if first is not None:
         return _replay_state_from_item(first)
     for action in actions:
         if isinstance(action, dict) and str(action.get('type') or '') not in _REPLAY_SETUP_ACTION_TYPES:
@@ -315,14 +315,7 @@ def build_index(replay: dict[str, Any]) -> list[dict[str, Any]]:
     """Build a lightweight sorted frame index without copying full states."""
     keyframes = replay.get('keyframes') if isinstance(replay.get('keyframes'), list) else []
     actions = replay.get('actions') if isinstance(replay.get('actions'), list) else []
-    refs = [{
-        'kind': 'setup',
-        'source_index': -1,
-        't': 0,
-        'order': 0,
-        'sort_phase': 0,
-    }]
-    order = 1
+    refs = []
     has_sequence = False
     for kind, records, is_setup_noise in (
         ('frame', keyframes, _is_replay_setup_noise_frame),
@@ -341,17 +334,15 @@ def build_index(replay: dict[str, Any]) -> list[dict[str, Any]]:
                 'source_index': source_index,
                 't': time_ms,
                 'seq': sequence,
-                'order': order,
+                'order': len(refs) + 1,
                 'sort_phase': 1,
             })
-            order += 1
     if has_sequence:
-        refs.sort(key=lambda item: (
-            item.get('sort_phase', 1),
-            item.get('seq') if item.get('seq') is not None else 10 ** 12 + item.get('order', 0),
-        ))
+        refs.sort(key=lambda item: item['seq'] if item['seq'] is not None else 10 ** 12 + item['order'])
     else:
-        refs.sort(key=lambda item: (item.get('sort_phase', 1), item.get('t', 0), item.get('order', 0)))
+        # The stable sort retains frame and action insertion order for ties.
+        refs.sort(key=itemgetter('t'))
+    refs.insert(0, {'kind': 'setup', 'source_index': -1, 't': 0, 'order': 0, 'sort_phase': 0})
     return refs
 
 
