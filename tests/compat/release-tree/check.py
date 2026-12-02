@@ -1078,6 +1078,19 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         if name == 'public_feedback.py':
             assert hashlib.sha256(migrated.read_bytes()).hexdigest() == BATCH36_FEEDBACK_LEAF_SHA256, (
                 'batch36 feedback leaf digest changed', name)
+        elif name == 'pvp_economy.py':
+            current = migrated.read_bytes()
+            start, stop = b'def _counts(', b'def _settlement_input('
+            first, last = source.index(start), source.index(stop)
+            updated_first, updated_last = current.index(start), current.index(stop)
+            assert hashlib.sha256(source[first:last]).hexdigest() == (
+                '5edab77aa916ced305328a97bd05abc23e0e7f5e76296fe72345a6f24a61d261'
+            ), 'frozen PvP repeat-count bytes differ'
+            updated = current[updated_first:updated_last]
+            assert hashlib.sha256(updated).hexdigest() == (
+                '64d213f8450b8dca742cbbc04deee00f2cbdb4ffd26fa7505271f7b2d1b7f54b'
+            ), 'unreviewed PvP repeat-count bytes'
+            assert current == source[:first] + updated + source[last:], 'relocated PvP economy bytes differ'
         elif name == 'r2_mods.py':
             current = migrated.read_bytes()
             for function in (b'_read_zip_member_limited', b'_asset_data_url'):

@@ -67,12 +67,22 @@ def _counts(conn,uid,opponents,start,end):
     group=integrity._group(conn,uid)
     members=integrity._members(conn,group['id']) if group else [uid]
     placeholders=','.join('?' for _ in members)
+    # Group membership stays fixed for the settlement transaction.
+    peers = {}
+
+    def peer(other):
+        if type(other) is not int:
+            return _canonical_peer(conn, other)
+        if other not in peers:
+            peers[other] = _canonical_peer(conn, other)
+        return peers[other]
+
     rows=conn.execute(f'''SELECT opponent_ids_json FROM pvp_reward_participants
         WHERE user_id IN ({placeholders}) AND played_at>=? AND played_at<?''',(*members,start,end)).fetchall()
-    peer_keys={_canonical_peer(conn,other) for other in opponents}
+    peer_keys={peer(other) for other in opponents}
     repeats={key:0 for key in peer_keys}
     for row in rows:
-        seen={_canonical_peer(conn,other) for other in json.loads(row['opponent_ids_json'])}
+        seen={peer(other) for other in json.loads(row['opponent_ids_json'])}
         for key in seen & peer_keys:
             repeats[key]+=1
     legacy=conn.execute(f'''SELECT user_id,source_id FROM user_currency_transactions
@@ -89,7 +99,7 @@ def _counts(conn,uid,opponents,start,end):
         teams=summary.get('teams') or ([[0,1],[2,3]] if len(ids)==4 else [[0],[1]])
         own=next((side for side,t in enumerate(teams) if ids.index(receipt['user_id']) in t),None)
         if own is None: continue
-        seen={_canonical_peer(conn,ids[index]) for index in teams[1-own] if 0<=index<len(ids)}
+        seen={peer(ids[index]) for index in teams[1-own] if 0<=index<len(ids)}
         for key in seen & peer_keys: repeats[key]+=1
     return len(rows)+len(legacy),max(repeats.values(),default=0)
 
