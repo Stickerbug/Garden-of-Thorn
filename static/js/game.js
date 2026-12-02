@@ -7036,11 +7036,11 @@ function readClassicViewportSize() {
 }
 
 function getClassicViewportSize(options = {}) {
-    const raw = readClassicViewportSize();
     const inputFocused = battleMobileInputFocus || isBattleTextInputFocused();
     if (inputFocused && battleMobileStableViewport && !options.force) {
         return battleMobileStableViewport;
     }
+    const raw = readClassicViewportSize();
     battleMobileStableViewport = raw;
     return raw;
 }
@@ -14037,8 +14037,10 @@ function tileNameHtml(displayName) {
 let cardEffectFitResizeTimer = 0;
 window.addEventListener('resize', () => {
     clearTimeout(cardEffectFitResizeTimer);
-    cardEffectFitResizeTimer = window.setTimeout(scheduleVisibleCardEffectFits, 80);
-    window.setTimeout(refreshSpectateControlsPlacement, 80);
+    cardEffectFitResizeTimer = window.setTimeout(() => {
+        scheduleVisibleCardEffectFits();
+        refreshSpectateControlsPlacement();
+    }, 80);
 }, { passive: true });
 
 function createCardElement(cardDict, options = {}, battleCard = null) {
@@ -43147,21 +43149,39 @@ if (window.__GTN_CARD_EXPORTER_RENDERER__) {
         scheduleLobbyEntryHandoff();
     }
 
+    let battleViewportFrame = 0;
+    let aspectLayoutPending = false;
+    let handLayoutPending = false;
+    // A browser can send window and visual viewport events before the same paint.
+    const scheduleBattleViewportLayout = () => {
+        if (battleViewportFrame) return;
+        battleViewportFrame = requestAnimationFrame(() => {
+            battleViewportFrame = 0;
+            const updateAspect = aspectLayoutPending;
+            const updateHand = handLayoutPending;
+            aspectLayoutPending = false;
+            handLayoutPending = false;
+            if (updateAspect) updateAspectRatioLayout();
+            updateClassicMobileCanvas();
+            if (updateHand) {
+                updateMinimalHandLayout();
+                if (tutorialMode) setTimeout(updateTutorialOverlay, 80);
+            }
+        });
+    };
     const handleBattleViewportResize = () => {
-        updateAspectRatioLayout();
-        updateClassicMobileCanvas();
+        aspectLayoutPending = true;
+        scheduleBattleViewportLayout();
     };
     window.addEventListener('resize', () => {
-        const gc = document.querySelector('.game-container');
-        if (gc) gc.style.removeProperty('--card-w');
+        if (!handLayoutPending) document.querySelector('.game-container')?.style.removeProperty('--card-w');
+        handLayoutPending = true;
         scheduleAdjust();
         handleBattleViewportResize();
-        updateMinimalHandLayout();
-        if (tutorialMode) setTimeout(updateTutorialOverlay, 80);
     });
     if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', handleBattleViewportResize);
-        window.visualViewport.addEventListener('scroll', updateClassicMobileCanvas);
+        window.visualViewport.addEventListener('scroll', scheduleBattleViewportLayout);
     }
     window.addEventListener('orientationchange', () => setTimeout(() => {
         // A rotation needs fresh dimensions even if the soft keyboard is open.

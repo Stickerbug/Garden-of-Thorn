@@ -27,7 +27,9 @@ class AspectRatioLockContractTests(unittest.TestCase):
         self.assertIn('id="settings-lock-aspect-ratio"', INDEX_HTML)
         self.assertIn('id="settings-label-lock-aspect-ratio"', INDEX_HTML)
         self.assertIn('锁定长宽比（16:9）', INDEX_HTML)
-        self.assertIn("setText('#settings-label-lock-aspect-ratio', t.lockAspectRatio)", INDEX_HTML)
+        static_text = GAME_SOURCE.split('function updateStaticText()', 1)[1].split('\nfunction ', 1)[0]
+        self.assertIn("const settingsAspectRatioLockLabel = $('settings-label-lock-aspect-ratio');", static_text)
+        self.assertIn('settingsAspectRatioLockLabel.textContent = UI.settings_lock_aspect_ratio', static_text)
         for language in ('en', 'zh', 'fr', 'ja'):
             marker = f'Object.assign(I18N.{language}, {{ settings_landscape_mode:'
             section = GAME_SOURCE[GAME_SOURCE.index(marker):]
