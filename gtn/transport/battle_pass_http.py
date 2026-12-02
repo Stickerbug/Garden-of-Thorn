@@ -4,7 +4,8 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Container
 from dataclasses import dataclass
-from typing import Protocol, TypedDict
+from functools import wraps
+from typing import Protocol, TypeVar, TypedDict
 
 from flask import Flask, jsonify, request
 from flask.typing import ResponseReturnValue
@@ -12,6 +13,7 @@ from flask.typing import ResponseReturnValue
 
 _Payload = dict[str, object]
 _ServiceResult = tuple[_Payload | None, str | None]
+_ChangeResult = TypeVar('_ChangeResult')
 
 
 class _Account(TypedDict):
@@ -45,93 +47,97 @@ class BattlePassHttpPorts:
 def install_battle_pass_api(app: Flask, *, ports: BattlePassHttpPorts) -> None:
     """Register the five views using the host and service's live bindings."""
 
+    def require_account(
+        view: Callable[[_Account], ResponseReturnValue],
+    ) -> Callable[[], ResponseReturnValue]:
+        @wraps(view)
+        def authenticated_view() -> ResponseReturnValue:
+            if not ports.db_available():
+                return jsonify({'success': False, 'error': ports.db_init_error()}), 503
+            user = ports.current_account_user()
+            if not user:
+                return jsonify({'success': False, 'error': '请先登录账号'}), 401
+            return view(user)
+
+        return authenticated_view
+
+    def failure_response(action: str, message: str, exc: Exception) -> ResponseReturnValue:
+        database_busy = isinstance(exc, sqlite3.OperationalError)
+        ports.admin_event('error', f'battle pass {action} failed: {exc}')
+        if database_busy:
+            return jsonify({'success': False, 'error': '后台暂时不可用，请稍后再试'}), 503
+        return jsonify({'success': False, 'error': message}), 500
+
+    def write_pass(
+        uid: int,
+        change: Callable[[sqlite3.Connection], tuple[_ChangeResult, str | None]],
+        response_payload: Callable[[_ChangeResult, _Payload], _Payload],
+        *,
+        action: str,
+        failure_message: str,
+    ) -> ResponseReturnValue:
+        try:
+            with ports.get_db_connection() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                result, error = change(conn)
+                if error:
+                    conn.rollback()
+                    return jsonify({'success': False, 'error': error})
+                conn.commit()
+                payload = ports.battle_pass().state_payload(conn, uid)
+            return jsonify(response_payload(result, payload))
+        except Exception as exc:
+            return failure_response(action, failure_message, exc)
+
+    def refresh_account(uid: int, user: _Account) -> _Account:
+        fresh = ports.get_user_by_id(uid) or user
+        ports.set_account_session(fresh)
+        return fresh
+
     @app.route('/api/battle-pass')
-    def api_battle_pass_state() -> ResponseReturnValue:
-        if not ports.db_available():
-            return jsonify({'success': False, 'error': ports.db_init_error()}), 503
-        user = ports.current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
+    @require_account
+    def api_battle_pass_state(user: _Account) -> ResponseReturnValue:
         try:
             with ports.get_db_connection() as conn:
                 payload = ports.battle_pass().state_payload(conn, int(user.get('id')))
             return jsonify({'success': True, **payload})
-        except sqlite3.OperationalError as exc:
-            ports.admin_event('error', f'battle pass state failed: {exc}')
-            return jsonify({'success': False, 'error': '后台暂时不可用，请稍后再试'}), 503
         except Exception as exc:
-            ports.admin_event('error', f'battle pass state failed: {exc}')
-            return jsonify({'success': False, 'error': '通行证加载失败'}), 500
-
+            return failure_response('state', '通行证加载失败', exc)
 
     @app.route('/api/battle-pass/purchase', methods=['POST'])
-    def api_battle_pass_purchase() -> ResponseReturnValue:
-        if not ports.db_available():
-            return jsonify({'success': False, 'error': ports.db_init_error()}), 503
-        user = ports.current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
+    @require_account
+    def api_battle_pass_purchase(user: _Account) -> ResponseReturnValue:
         uid = int(user.get('id'))
-        try:
-            with ports.get_db_connection() as conn:
-                conn.execute('BEGIN IMMEDIATE')
-                _, error = ports.battle_pass().purchase_golden(conn, uid)
-                if error:
-                    conn.rollback()
-                    return jsonify({'success': False, 'error': error})
-                conn.commit()
-                payload = ports.battle_pass().state_payload(conn, uid)
-            fresh = ports.get_user_by_id(uid) or user
-            ports.set_account_session(fresh)
-            return jsonify({'success': True, **payload, 'user': ports.auth_user_payload(fresh)})
-        except sqlite3.OperationalError as exc:
-            ports.admin_event('error', f'battle pass purchase failed: {exc}')
-            return jsonify({'success': False, 'error': '后台暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            ports.admin_event('error', f'battle pass purchase failed: {exc}')
-            return jsonify({'success': False, 'error': '解锁失败'}), 500
 
+        def respond(_purchase: _Payload | None, payload: _Payload) -> _Payload:
+            fresh = refresh_account(uid, user)
+            return {'success': True, **payload, 'user': ports.auth_user_payload(fresh)}
+
+        return write_pass(
+            uid, lambda conn: ports.battle_pass().purchase_golden(conn, uid), respond,
+            action='purchase', failure_message='解锁失败',
+        )
 
     @app.route('/api/battle-pass/buy-xp', methods=['POST'])
-    def api_battle_pass_buy_xp() -> ResponseReturnValue:
-        if not ports.db_available():
-            return jsonify({'success': False, 'error': ports.db_init_error()}), 503
-        user = ports.current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
+    @require_account
+    def api_battle_pass_buy_xp(user: _Account) -> ResponseReturnValue:
         uid = int(user.get('id'))
-        try:
-            with ports.get_db_connection() as conn:
-                conn.execute('BEGIN IMMEDIATE')
-                purchase, error = ports.battle_pass().buy_xp(conn, uid)
-                if error:
-                    conn.rollback()
-                    return jsonify({'success': False, 'error': error})
-                conn.commit()
-                payload = ports.battle_pass().state_payload(conn, uid)
-            fresh = ports.get_user_by_id(uid) or user
-            ports.set_account_session(fresh)
-            return jsonify({
-                'success': True,
-                **payload,
-                'purchase': purchase,
-                'user': ports.auth_user_payload(fresh),
-            })
-        except sqlite3.OperationalError as exc:
-            ports.admin_event('error', f'battle pass buy xp failed: {exc}')
-            return jsonify({'success': False, 'error': '后台暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            ports.admin_event('error', f'battle pass buy xp failed: {exc}')
-            return jsonify({'success': False, 'error': '兑换失败'}), 500
 
+        def respond(purchase: _Payload | None, payload: _Payload) -> _Payload:
+            fresh = refresh_account(uid, user)
+            return {
+                'success': True, **payload, 'purchase': purchase,
+                'user': ports.auth_user_payload(fresh),
+            }
+
+        return write_pass(
+            uid, lambda conn: ports.battle_pass().buy_xp(conn, uid), respond,
+            action='buy xp', failure_message='兑换失败',
+        )
 
     @app.route('/api/battle-pass/claim', methods=['POST'])
-    def api_battle_pass_claim() -> ResponseReturnValue:
-        if not ports.db_available():
-            return jsonify({'success': False, 'error': ports.db_init_error()}), 503
-        user = ports.current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
+    @require_account
+    def api_battle_pass_claim(user: _Account) -> ResponseReturnValue:
         uid = int(user.get('id'))
         body = request.get_json(silent=True) or {}
         track = str(body.get('track') or '').strip()
@@ -139,53 +145,34 @@ def install_battle_pass_api(app: Flask, *, ports: BattlePassHttpPorts) -> None:
             level = int(body.get('level'))
         except (TypeError, ValueError):
             return jsonify({'success': False, 'error': '等级无效'}), 400
-        try:
-            with ports.get_db_connection() as conn:
-                conn.execute('BEGIN IMMEDIATE')
-                result, error = ports.battle_pass().claim(conn, uid, track, level)
-                if error:
-                    conn.rollback()
-                    return jsonify({'success': False, 'error': error})
-                conn.commit()
-                payload = ports.battle_pass().state_payload(conn, uid)
-            return jsonify({'success': True, 'claimed': result, **payload})
-        except sqlite3.OperationalError as exc:
-            ports.admin_event('error', f'battle pass claim failed: {exc}')
-            return jsonify({'success': False, 'error': '后台暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            ports.admin_event('error', f'battle pass claim failed: {exc}')
-            return jsonify({'success': False, 'error': '领取失败'}), 500
-
+        return write_pass(
+            uid, lambda conn: ports.battle_pass().claim(conn, uid, track, level),
+            lambda result, payload: {'success': True, 'claimed': result, **payload},
+            action='claim', failure_message='领取失败',
+        )
 
     @app.route('/api/battle-pass/claim-all', methods=['POST'])
-    def api_battle_pass_claim_all() -> ResponseReturnValue:
-        if not ports.db_available():
-            return jsonify({'success': False, 'error': ports.db_init_error()}), 503
-        user = ports.current_account_user()
-        if not user:
-            return jsonify({'success': False, 'error': '请先登录账号'}), 401
+    @require_account
+    def api_battle_pass_claim_all(user: _Account) -> ResponseReturnValue:
         uid = int(user.get('id'))
         body = request.get_json(silent=True) or {}
         track = str(body.get('track') or '').strip()
         if track not in ports.battle_pass().TRACKS:
             return jsonify({'success': False, 'error': '未知轨道'}), 400
-        try:
+
+        def claim_available(conn: sqlite3.Connection) -> tuple[list[int], None]:
             claimed_levels = []
-            with ports.get_db_connection() as conn:
-                conn.execute('BEGIN IMMEDIATE')
-                pending = ports.battle_pass().claimable_levels(conn, uid).get(track, [])
-                for level in pending:
-                    _, error = ports.battle_pass().claim(conn, uid, track, level)
-                    if error:
-                        break
-                    claimed_levels.append(level)
-                # A service rejection stops the batch but retains the claimed prefix.
-                conn.commit()
-                payload = ports.battle_pass().state_payload(conn, uid)
-            return jsonify({'success': True, 'claimed_levels': claimed_levels, **payload})
-        except sqlite3.OperationalError as exc:
-            ports.admin_event('error', f'battle pass claim-all failed: {exc}')
-            return jsonify({'success': False, 'error': '后台暂时不可用，请稍后再试'}), 503
-        except Exception as exc:
-            ports.admin_event('error', f'battle pass claim-all failed: {exc}')
-            return jsonify({'success': False, 'error': '领取失败'}), 500
+            pending = ports.battle_pass().claimable_levels(conn, uid).get(track, [])
+            for level in pending:
+                _, error = ports.battle_pass().claim(conn, uid, track, level)
+                if error:
+                    break
+                claimed_levels.append(level)
+            # A service rejection stops the batch but retains the claimed prefix.
+            return claimed_levels, None
+
+        return write_pass(
+            uid, claim_available,
+            lambda levels, payload: {'success': True, 'claimed_levels': levels, **payload},
+            action='claim-all', failure_message='领取失败',
+        )

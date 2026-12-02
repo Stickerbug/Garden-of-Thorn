@@ -14146,25 +14146,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         """Restore every card property remembered under ``store_name``."""
         if not self._valid_player_id(target_id) or not store_name:
             return
-        ps = self.players[target_id]
-        snapshots = ps.custom_vars.pop(store_name, {})
-        if not isinstance(snapshots, dict):
-            return
-        for instance_id, original in snapshots.items():
-            restored_card = self._find_card_by_instance_id(instance_id)
-            if restored_card is None:
-                continue
-            owner_id, _, _ = self._find_card_location(restored_card)
-            if owner_id != target_id:
-                continue
-            if isinstance(original, dict):
-                setattr(
-                    restored_card,
-                    str(original.get('property', 'cost_e_override')),
-                    original.get('value'),
-                )
-            else:
-                restored_card.cost_e_override = original
+        player_snapshots.restore_card_props_from_store(self, target_id, store_name)
 
     def _prop_snapshot_restore_info(self, eq) -> Optional[dict]:
         custom = getattr(getattr(eq, 'card_instance', None), 'custom_vars', None)
@@ -14217,20 +14199,12 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _garden_snapshot_current_cards(self, player_id: int, zones=None) -> List[dict]:
         if not self._valid_player_id(player_id):
             return []
-        ps = self.players[player_id]
         wanted = [str(zone) for zone in zones] if isinstance(zones, (list, tuple, set)) else None
         if wanted is None:
             wanted = ['hand', 'deck', 'discard', 'exile', 'equipment']
         cards = []
         for zone in wanted:
-            if zone == 'equipment':
-                cards.extend(
-                    eq.card_instance
-                    for eq in list(getattr(ps, 'equipment', []) or [])
-                    if getattr(eq, 'card_instance', None) is not None
-                )
-            else:
-                cards.extend(list(getattr(ps, zone, []) or []))
+            cards.extend(self._card_zone_cards(player_id, zone))
         return [
             copy.deepcopy(card.to_dict())
             for card in cards
@@ -14928,25 +14902,13 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         store_name = str(params.get('store', params.get('store_as', 'card_prop_snapshot')) or 'card_prop_snapshot')
         prop = str(params.get('property', params.get('prop', '')) or '')
-        ps = self.players[owner_id]
-        snapshots = ps.custom_vars.pop(store_name, {})
-        if not isinstance(snapshots, dict):
-            snapshots = {}
-        for instance_id, original in snapshots.items():
-            restored_card = self._find_card_by_instance_id(instance_id)
-            if restored_card is None:
-                continue
-            located_owner, _, _ = self._find_card_location(restored_card)
-            if located_owner is not None and located_owner != owner_id:
-                continue
-            if isinstance(original, dict):
-                target_prop = str(original.get('property', prop or 'cost_e_override'))
-                setattr(restored_card, target_prop, original.get('value'))
-            else:
-                setattr(restored_card, prop or 'cost_e_override', original)
+        owner = self.players[owner_id]
+        player_snapshots.restore_card_props_from_store(
+            self, owner_id, store_name, default_property=prop or 'cost_e_override', require_owner=False,
+        )
         marker = params.get('clear')
         if marker:
-            ps.custom_vars.pop(str(marker), None)
+            owner.custom_vars.pop(str(marker), None)
         if log is not False and log:
             self.log_msg(self._format_step_log(log, target=self.pn(owner_id), source=self.pn(player_id)))
 

@@ -163,6 +163,20 @@ def begin_user_online_session(deps: UserAccountDependencies, user_id):
         return True
 
 
+def _commit_password_change(
+    deps: UserAccountDependencies, conn: sqlite3.Connection, uid: int, new_password: object,
+) -> tuple[Any, None]:
+    changed_at = deps.utc_now()
+    conn.execute(
+        'UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?',
+        (deps.generate_password_hash(str(new_password)), changed_at, uid),
+    )
+    conn.execute('DELETE FROM remember_tokens WHERE user_id = ?', (uid,))
+    conn.commit()
+    row = conn.execute('SELECT * FROM users WHERE id = ?', (uid,)).fetchone()
+    return deps.row_to_user(row), None
+
+
 def change_user_password(deps: UserAccountDependencies, user_id, old_password, new_password):
     try:
         uid = int(user_id)
@@ -177,15 +191,25 @@ def change_user_password(deps: UserAccountDependencies, user_id, old_password, n
             return None, '请先登录账号'
         if not deps.check_password_hash(row['password_hash'], str(old_password or '')):
             return None, '原密码错误'
-        changed_at = deps.utc_now()
-        conn.execute(
-            'UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?',
-            (deps.generate_password_hash(str(new_password)), changed_at, uid),
-        )
-        conn.execute('DELETE FROM remember_tokens WHERE user_id = ?', (uid,))
-        conn.commit()
-        row = conn.execute('SELECT * FROM users WHERE id = ?', (uid,)).fetchone()
-        return deps.row_to_user(row), None
+        return _commit_password_change(deps, conn, uid, new_password)
+
+
+def _commit_username_change(
+    deps: UserAccountDependencies, conn: sqlite3.Connection, uid: int, name: str, now: str,
+) -> tuple[Any, str | None]:
+    existing = deps.find_user_row_by_username_key(conn, name)
+    if existing is not None and int(existing['id']) != int(uid):
+        return None, '用户名已存在'
+    conn.execute(
+        'UPDATE users SET username = ?, username_lower = ?, last_username_change_at = ? WHERE id = ?',
+        (name, deps.normalize_username_key(name), now, uid),
+    )
+    conn.commit()
+    row = conn.execute('SELECT * FROM users WHERE id = ?', (uid,)).fetchone()
+    deps.ensure_builtin_role_for_row(conn, row)
+    conn.commit()
+    row = conn.execute('SELECT * FROM users WHERE id = ?', (uid,)).fetchone()
+    return deps.row_to_user(row), None
 
 
 def change_username(deps: UserAccountDependencies, user_id, new_username):
@@ -213,19 +237,7 @@ def change_username(deps: UserAccountDependencies, user_id, new_username):
                 remaining = timedelta(days=14) - (now_dt - last_dt)
                 if remaining.total_seconds() > 0:
                     return None, f'用户名每14天只能更改一次，还需等待{deps.format_duration_zh(int(remaining.total_seconds()))}'
-        existing = deps.find_user_row_by_username_key(conn, name)
-        if existing is not None and int(existing['id']) != uid:
-            return None, '用户名已存在'
-        conn.execute(
-            'UPDATE users SET username = ?, username_lower = ?, last_username_change_at = ? WHERE id = ?',
-            (name, deps.normalize_username_key(name), now, uid),
-        )
-        conn.commit()
-        row = conn.execute('SELECT * FROM users WHERE id = ?', (uid,)).fetchone()
-        deps.ensure_builtin_role_for_row(conn, row)
-        conn.commit()
-        row = conn.execute('SELECT * FROM users WHERE id = ?', (uid,)).fetchone()
-        return deps.row_to_user(row), None
+        return _commit_username_change(deps, conn, uid, name, now)
 
 
 def soft_delete_user(deps: UserAccountDependencies, user_id, password):
@@ -316,19 +328,7 @@ def admin_change_username(deps: UserAccountDependencies, identifier, new_usernam
         row = conn.execute('SELECT * FROM users WHERE id = ?', (user['id'],)).fetchone()
         if row is None or ('deleted_at' in row.keys() and row['deleted_at']):
             return None, '账号不存在'
-        existing = deps.find_user_row_by_username_key(conn, name)
-        if existing is not None and int(existing['id']) != int(user['id']):
-            return None, '用户名已存在'
-        conn.execute(
-            'UPDATE users SET username = ?, username_lower = ?, last_username_change_at = ? WHERE id = ?',
-            (name, deps.normalize_username_key(name), now, user['id']),
-        )
-        conn.commit()
-        row = conn.execute('SELECT * FROM users WHERE id = ?', (user['id'],)).fetchone()
-        deps.ensure_builtin_role_for_row(conn, row)
-        conn.commit()
-        row = conn.execute('SELECT * FROM users WHERE id = ?', (user['id'],)).fetchone()
-        return deps.row_to_user(row), None
+        return _commit_username_change(deps, conn, user['id'], name, now)
 
 
 def admin_change_user_password(deps: UserAccountDependencies, identifier, new_password):
@@ -339,15 +339,20 @@ def admin_change_user_password(deps: UserAccountDependencies, identifier, new_pa
     if not ok:
         return None, error
     with deps.get_db_connection() as conn:
-        changed_at = deps.utc_now()
-        conn.execute(
-            'UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?',
-            (deps.generate_password_hash(str(new_password)), changed_at, user['id']),
-        )
-        conn.execute('DELETE FROM remember_tokens WHERE user_id = ?', (user['id'],))
-        conn.commit()
-        row = conn.execute('SELECT * FROM users WHERE id = ?', (user['id'],)).fetchone()
-        return deps.row_to_user(row), None
+        return _commit_password_change(deps, conn, user['id'], new_password)
+
+
+def _ban_expires_at(deps: UserAccountDependencies, duration_seconds: object) -> str | None:
+    if duration_seconds is None:
+        return None
+    try:
+        duration = int(duration_seconds)
+    except (TypeError, ValueError):
+        return None
+    if duration <= 0:
+        return None
+    duration = min(duration, 60 * 60 * 24 * 1000)
+    return deps.utc_iso(deps.utc_now_dt() + timedelta(seconds=duration))
 
 
 def admin_set_user_ban(deps: UserAccountDependencies, identifier, banned=True, reason='', duration_seconds=None):
@@ -356,15 +361,7 @@ def admin_set_user_ban(deps: UserAccountDependencies, identifier, banned=True, r
         return None, '账号不存在'
     reason_text = str(reason or '').strip()[:200]
     banned_at = deps.utc_now() if banned else None
-    ban_until = None
-    if banned and duration_seconds is not None:
-        try:
-            duration = int(duration_seconds)
-        except (TypeError, ValueError):
-            duration = 0
-        if duration > 0:
-            duration = min(duration, 60 * 60 * 24 * 1000)
-            ban_until = deps.utc_iso(deps.utc_now_dt() + timedelta(seconds=duration))
+    ban_until = _ban_expires_at(deps, duration_seconds) if banned else None
     with deps.get_db_connection() as conn:
         conn.execute(
             '''
@@ -415,15 +412,7 @@ def update_active_user_ban(deps: UserAccountDependencies, identifier, reason='',
     if not bool(user.get('banned')):
         return None, '该账号当前未被封禁'
     reason_text = str(reason or '').strip()[:200]
-    ban_until = None
-    if duration_seconds is not None:
-        try:
-            duration = int(duration_seconds)
-        except (TypeError, ValueError):
-            duration = 0
-        if duration > 0:
-            duration = min(duration, 60 * 60 * 24 * 1000)
-            ban_until = deps.utc_iso(deps.utc_now_dt() + timedelta(seconds=duration))
+    ban_until = _ban_expires_at(deps, duration_seconds)
     with deps.get_db_connection() as conn:
         conn.execute(
             'UPDATE users SET ban_reason = ?, ban_until = ? WHERE id = ? AND banned = 1',

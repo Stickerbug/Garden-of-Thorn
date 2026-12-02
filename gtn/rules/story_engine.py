@@ -5906,6 +5906,60 @@ def _play_card(state, payload, seed, events, autoplay_depth=0):
     )
 
 
+_ENEMY_ADJUSTED_ATTACKS = frozenset({
+    'damage_from_shield', 'damage_from_player_status',
+    'consume_status_damage', 'consume_magic_damage',
+})
+_ENEMY_ATTACK_EFFECTS = _ENEMY_ADJUSTED_ATTACKS | {'damage'}
+_ENEMY_DELAYED_STATUS_TYPES = {
+    'gain_charged': 'charged',
+    'gain_charging': 'charging',
+    'gain_frenzy': 'frenzy',
+    'gain_hidden': 'hidden',
+    'gain_sturdy': 'sturdy',
+}
+
+
+def _enemy_adjusted_attack_amount(state, enemy, effect, amount, *, events=None):
+    """Compute a one-hit attack, consuming resources only during resolution."""
+    effect_type = effect['type']
+    if effect_type == 'damage_from_shield':
+        divisor = max(1, int(effect.get('divisor') or 1))
+        return amount + math.floor(int(enemy.get('shield') or 0) / divisor)
+    if effect_type == 'damage_from_player_status':
+        status = str(effect.get('status') or '')
+        return amount + max(0, int(state['combat'].get(status) or 0))
+    if effect_type == 'consume_status_damage':
+        status = str(effect.get('status') or '')
+        before = max(0, int(enemy.get(status) or 0))
+        divisor_key = 'lunatic_divisor' if _difficulty(state) == 'lunatic' else 'divisor'
+        divisor = max(1, int(effect.get(divisor_key) or effect.get('divisor') or 1))
+        if events is not None:
+            enemy[status] = 0
+            if before:
+                events.append({
+                    'type': 'status_cleared',
+                    'target_id': enemy['id'],
+                    'status': status,
+                    'before': before,
+                    'source': enemy['def_id'],
+                })
+        return math.floor(before / divisor)
+    before = max(0, int(enemy.get('magic') or 0))
+    if events is not None:
+        enemy['magic'] = 0
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': enemy['id'],
+            'effect_kind': 'magic',
+            'amount': -before,
+            'before': before,
+            'after': 0,
+            'source': enemy['def_id'],
+        })
+    return amount + before * max(0, int(effect.get('multiplier') or 0))
+
+
 def _enemy_intent(state, enemy):
     definition = STORY_ENEMIES[enemy['def_id']]
     if int(enemy.get('stun') or 0) > 0:
@@ -5988,57 +6042,22 @@ def _enemy_intent(state, enemy):
                 'summary': summary,
             })
             parts.append(summary)
-        elif effect_type == 'damage_from_shield':
-            divisor = max(1, int(effect.get('divisor') or 1))
-            value = _enemy_physical_hit_amount(
-                state,
-                enemy,
-                amount + math.floor(int(enemy.get('shield') or 0) / divisor),
-            )
-            entries.append({'kind': 'attack', 'amount': value, 'hits': 1, 'target': 'player'})
-            parts.append(f'{value}D')
-        elif effect_type == 'damage_from_player_status':
-            value = _enemy_physical_hit_amount(
-                state,
-                enemy,
-                amount + max(0, int(state['combat'].get(str(effect.get('status') or '')) or 0)),
-            )
-            entries.append({'kind': 'attack', 'amount': value, 'hits': 1, 'target': 'player'})
-            parts.append(f'{value}D')
-        elif effect_type == 'consume_status_damage':
-            divisor_key = 'lunatic_divisor' if _difficulty(state) == 'lunatic' else 'divisor'
-            divisor = max(1, int(effect.get(divisor_key) or effect.get('divisor') or 1))
-            value = _enemy_physical_hit_amount(
-                state,
-                enemy,
-                math.floor(max(0, int(enemy.get(str(effect.get('status') or '')) or 0)) / divisor),
-            )
-            status = str(effect.get('status') or '')
-            entries.append({
-                'kind': 'attack',
-                'amount': value,
-                'hits': 1,
-                'target': 'player',
-                'details': {
+        elif effect_type in _ENEMY_ADJUSTED_ATTACKS:
+            base = _enemy_adjusted_attack_amount(state, enemy, effect, amount)
+            value = _enemy_physical_hit_amount(state, enemy, base)
+            entry = {'kind': 'attack', 'amount': value, 'hits': 1, 'target': 'player'}
+            summary = f'{value}D'
+            if effect_type == 'consume_status_damage':
+                status = str(effect.get('status') or '')
+                entry['details'] = {
                     'zh': f'清除自身{_story_term_name(status)}',
                     'en': f'Clear own {_story_term_name(status, "en")}',
-                },
-            })
-            parts.append(f'{value}D')
-        elif effect_type == 'consume_magic_damage':
-            value = _enemy_physical_hit_amount(
-                state,
-                enemy,
-                amount + max(0, int(enemy.get('magic') or 0)) * max(0, int(effect.get('multiplier') or 0)),
-            )
-            entries.append({
-                'kind': 'attack',
-                'amount': value,
-                'hits': 1,
-                'target': 'player',
-                'details': {'zh': '消耗全部M', 'en': 'Spend all M'},
-            })
-            parts.append(f'{value}D并消耗全部M')
+                }
+            elif effect_type == 'consume_magic_damage':
+                entry['details'] = {'zh': '消耗全部M', 'en': 'Spend all M'}
+                summary += '并消耗全部M'
+            entries.append(entry)
+            parts.append(summary)
         elif effect_type == 'self_damage':
             entries.append({
                 'kind': 'self_damage',
@@ -6177,17 +6196,8 @@ def _enemy_intent(state, enemy):
         elif effect_type == 'consume_allies':
             entries.append({'kind': 'consume', 'target': 'all_enemies'})
             parts.append('吞噬生物')
-        elif effect_type in {
-            'gain_charged', 'gain_charging', 'gain_frenzy', 'gain_hidden',
-            'gain_sturdy',
-        }:
-            status = {
-                'gain_charged': 'charged',
-                'gain_charging': 'charging',
-                'gain_frenzy': 'frenzy',
-                'gain_hidden': 'hidden',
-                'gain_sturdy': 'sturdy',
-            }[effect_type]
+        elif effect_type in _ENEMY_DELAYED_STATUS_TYPES:
+            status = _ENEMY_DELAYED_STATUS_TYPES[effect_type]
             entries.append({'kind': 'status', 'status': status, 'amount': amount, 'target': 'self'})
             parts.append(f'获得{amount}层{_story_term_name(status)}')
         elif effect_type == 'clear_status':
@@ -7217,17 +7227,8 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
                 'before': before,
                 'source': enemy['def_id'],
             })
-    elif effect_type in {
-        'gain_charged', 'gain_charging', 'gain_frenzy', 'gain_hidden',
-        'gain_sturdy',
-    }:
-        status = {
-            'gain_charged': 'charged',
-            'gain_charging': 'charging',
-            'gain_frenzy': 'frenzy',
-            'gain_hidden': 'hidden',
-            'gain_sturdy': 'sturdy',
-        }[effect_type]
+    elif effect_type in _ENEMY_DELAYED_STATUS_TYPES:
+        status = _ENEMY_DELAYED_STATUS_TYPES[effect_type]
         combat.setdefault('delayed_enemy_statuses', []).append({
             'target_id': enemy['id'],
             'status': status,
@@ -7318,47 +7319,9 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
             })
     elif effect_type == 'self_heal':
         _heal_enemy(enemy, amount, events, max_health=int(enemy['max_health']))
-    elif effect_type == 'damage_from_shield':
-        divisor = max(1, int(effect.get('divisor') or 1))
-        _player_damage(
-            state,
-            amount + math.floor(int(enemy.get('shield') or 0) / divisor),
-            1,
-            events,
-            _localized(move['name']),
-            enemy,
-        )
-    elif effect_type == 'damage_from_player_status':
-        _player_damage(
-            state,
-            amount + max(0, int(combat.get(str(effect.get('status') or '')) or 0)),
-            1,
-            events,
-            _localized(move['name']),
-            enemy,
-        )
-    elif effect_type == 'consume_status_damage':
-        status = str(effect.get('status') or '')
-        before = max(0, int(enemy.get(status) or 0))
-        divisor_key = 'lunatic_divisor' if _difficulty(state) == 'lunatic' else 'divisor'
-        divisor = max(1, int(effect.get(divisor_key) or effect.get('divisor') or 1))
-        enemy[status] = 0
-        if before:
-            events.append({
-                'type': 'status_cleared',
-                'target_id': enemy['id'],
-                'status': status,
-                'before': before,
-                'source': enemy['def_id'],
-            })
-        _player_damage(
-            state,
-            math.floor(before / divisor),
-            1,
-            events,
-            _localized(move['name']),
-            enemy,
-        )
+    elif effect_type in _ENEMY_ADJUSTED_ATTACKS:
+        base = _enemy_adjusted_attack_amount(state, enemy, effect, amount, events=events)
+        _player_damage(state, base, 1, events, _localized(move['name']), enemy)
     elif effect_type == 'consume_status':
         status = str(effect.get('status') or '')
         before = max(0, int(enemy.get(status) or 0))
@@ -7383,26 +7346,6 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
             'after': int(enemy['magic']),
             'source': enemy['def_id'],
         })
-    elif effect_type == 'consume_magic_damage':
-        before_magic = max(0, int(enemy.get('magic') or 0))
-        enemy['magic'] = 0
-        events.append({
-            'type': 'enemy_gain',
-            'enemy_id': enemy['id'],
-            'effect_kind': 'magic',
-            'amount': -before_magic,
-            'before': before_magic,
-            'after': 0,
-            'source': enemy['def_id'],
-        })
-        _player_damage(
-            state,
-            amount + before_magic * max(0, int(effect.get('multiplier') or 0)),
-            1,
-            events,
-            _localized(move['name']),
-            enemy,
-        )
     elif effect_type == 'disable_magic_shield':
         enemy['magic_shield_disabled'] = max(
             int(enemy.get('magic_shield_disabled') or 0),
@@ -7598,49 +7541,31 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
         })
 
 
-def _enemy_move_target_ids(combat, enemy, move):
+_ENEMY_PLAYER_TARGET_EFFECTS = _ENEMY_ATTACK_EFFECTS | {
+    'player_status', 'add_draw_card', 'delayed_hand_charge',
+    'delayed_player_status', 'stun_if_player_shield', 'consume_pearls_damage',
+    'all_cards_charge', 'halve_player_status',
+}
+_ENEMY_SELF_TARGET_EFFECTS = frozenset(_ENEMY_DELAYED_STATUS_TYPES) | {
+    'self_damage', 'gain_power', 'gain_shield', 'gain_status', 'self_heal',
+    'consume_allies', 'clear_status', 'heal_to_full', 'lose_max_health_percent',
+    'self_kill', 'summon_wreckage', 'gain_magic', 'consume_magic_damage',
+    'disable_magic_shield', 'consume_status',
+}
+_ENEMY_ALLY_TARGET_EFFECTS = frozenset({
+    'allies_power', 'allies_shield', 'allies_heal', 'lowest_ally_shield',
+    'adjacent_shield', 'allies_status', 'named_allies_power',
+    'heal_named_ally_percent',
+})
+
+
+def _enemy_move_target_ids(combat, enemy, effect_types):
     targets = []
-    effect_types = {
-        str(effect.get('type') or '')
-        for effect in move.get('effects') or ()
-    }
-    if effect_types.intersection({
-        'damage', 'player_status', 'add_draw_card', 'delayed_hand_charge',
-        'delayed_player_status', 'stun_if_player_shield',
-        'consume_pearls_damage', 'damage_from_shield',
-        'damage_from_player_status', 'consume_status_damage',
-        'consume_magic_damage', 'all_cards_charge', 'halve_player_status',
-    }):
+    if not effect_types.isdisjoint(_ENEMY_PLAYER_TARGET_EFFECTS):
         targets.append('player')
-    if effect_types.intersection({
-        'self_damage',
-        'gain_power',
-        'gain_shield',
-        'gain_status',
-        'self_heal',
-        'consume_allies',
-        'clear_status',
-        'gain_charged',
-        'gain_charging',
-        'gain_frenzy',
-        'gain_hidden',
-        'gain_sturdy',
-        'heal_to_full',
-        'lose_max_health_percent',
-        'self_kill',
-        'summon_wreckage',
-        'gain_magic', 'consume_magic_damage', 'disable_magic_shield',
-        'consume_status',
-    }):
+    if not effect_types.isdisjoint(_ENEMY_SELF_TARGET_EFFECTS):
         targets.append(str(enemy['id']))
-    if effect_types.intersection({
-        'allies_power',
-        'allies_shield',
-        'allies_heal',
-        'lowest_ally_shield',
-        'adjacent_shield',
-        'allies_status', 'named_allies_power', 'heal_named_ally_percent',
-    }):
+    if not effect_types.isdisjoint(_ENEMY_ALLY_TARGET_EFFECTS):
         targets.extend(str(ally['id']) for ally in _living_enemies(combat))
     return list(dict.fromkeys(targets))
 
@@ -8066,19 +7991,14 @@ def _enemy_turn(state, seed, events):
             continue
         move = _next_enemy_move(state, enemy)
         move_index = definition['moves'].index(move)
-        has_attack = any(
-            effect.get('type') in {
-                'damage', 'damage_from_shield', 'damage_from_player_status',
-                'consume_status_damage', 'consume_magic_damage',
-            }
-            for effect in move.get('effects') or ()
-        )
+        effect_types = {str(effect.get('type') or '') for effect in move.get('effects') or ()}
+        has_attack = not effect_types.isdisjoint(_ENEMY_ATTACK_EFFECTS)
         events.append({
             'type': 'enemy_action',
             'enemy_id': enemy['id'],
             'move_index': move_index,
             'actor_id': enemy['id'],
-            'target_ids': _enemy_move_target_ids(combat, enemy, move),
+            'target_ids': _enemy_move_target_ids(combat, enemy, effect_types),
             'source_definition_id': enemy['def_id'],
             'presentation': {
                 'motion': 'attack' if has_attack else 'gain',

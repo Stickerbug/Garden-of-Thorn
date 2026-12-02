@@ -1,10 +1,11 @@
-"""Record and restore the resources and statuses used by in-match rollback effects."""
+"""Record and restore state used by in-match rollback effects."""
 
 from __future__ import annotations
 
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from game_engine import GameEngine
     from gtn.rules.game_engine_state import PlayerState
 
 
@@ -59,3 +60,27 @@ def restore_turn_start(player: PlayerState, extra_elixir_loss: int, *, use_previ
 def restore_match_start(player: PlayerState, extra_elixir_loss: int) -> None:
     snapshot = dict(getattr(player, 'match_start_snapshot', {}) or {})
     _restore_resources(player, snapshot, extra_elixir_loss)
+
+
+def restore_card_props_from_store(
+    engine: GameEngine, owner_id: int, store_name: str, *,
+    default_property: str = 'cost_e_override', require_owner: bool = True,
+) -> None:
+    """Consume saved card properties and restore live, eligible instances in order."""
+    snapshots = engine.players[owner_id].custom_vars.pop(store_name, {})
+    if not isinstance(snapshots, dict):
+        return
+    for instance_id, original in snapshots.items():
+        card = engine._find_card_by_instance_id(instance_id)
+        if card is None:
+            continue
+        located_owner, _, _ = engine._find_card_location(card)
+        if located_owner != owner_id and (require_owner or located_owner is not None):
+            continue
+        if isinstance(original, dict):
+            property_name = str(original.get('property', default_property))
+            value = original.get('value')
+        else:
+            property_name = default_property
+            value = original
+        setattr(card, property_name, value)
