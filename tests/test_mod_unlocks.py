@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 import app as gtn
@@ -120,6 +122,56 @@ def test_ranked_room_draw_intersects_unlocks_and_applies_bans(monkeypatch):
         gtn.rooms.pop(room.room_id, None)
         for sid in sids:
             gtn.players.pop(sid, None)
+
+
+def test_ranked_draw_reads_one_candidate_catalog_per_current_seat(monkeypatch):
+    sids = ['draw-seat-0', 'draw-seat-1', 'draw-seat-2', 'draw-seat-3']
+    room_id = 90201
+    for sid in sids:
+        monkeypatch.setitem(gtn.players, sid, {'room_id': room_id, 'nickname': sid})
+    room = gtn.GameRoom(room_id, sids, None, mode='2v2', match_mode='ranked_2v2')
+    room.mod_draw_active = True
+    room.mod_draw_candidates = ['first.gtnmod', 'missing.gtnmod', 'last.gtnmod']
+    room.mod_draw_bans = {0: ['first.gtnmod'], 1: ['last.gtnmod']}
+    emitted = []
+    reads = []
+
+    def load_catalog():
+        revision = 'After first send' if emitted else 'Before first send'
+        reads.append(revision)
+        return [
+            SimpleNamespace(filename='last.gtnmod', info=SimpleNamespace(name='Last')),
+            SimpleNamespace(filename='first.gtnmod', info=SimpleNamespace(name=revision)),
+        ]
+
+    def emit(event, payload, *, room):
+        assert event == 'mod_draw_state'
+        emitted.append((room, payload))
+        gtn.players[sids[-1]]['room_id'] = room_id + 1
+
+    monkeypatch.setattr(gtn, 'load_all_mods', load_catalog)
+    monkeypatch.setattr(gtn.socketio, 'emit', emit)
+    gtn.send_mod_draw_state(room)
+
+    assert [sid for sid, _ in emitted] == sids[:-1]
+    assert reads == ['Before first send', 'After first send', 'After first send']
+    for seat, (_, payload) in enumerate(emitted):
+        assert [row['filename'] for row in payload['candidates']] == room.mod_draw_candidates
+        assert [row['name'] for row in payload['candidates']] == [
+            reads[seat], 'missing.gtnmod', 'Last',
+        ]
+        assert payload['bans'] == {str(seat): room.mod_draw_bans.get(seat, [])}
+
+    def custom_candidate(filename):
+        return {'filename': filename, 'name': 'Custom'}
+
+    monkeypatch.setattr(gtn, 'mod_draw_mod_payload', custom_candidate)
+    emitted.clear()
+    gtn.send_mod_draw_state(room, targets=[0])
+    assert len(reads) == 3
+    assert emitted[0][1]['candidates'] == [
+        custom_candidate(name) for name in room.mod_draw_candidates
+    ]
 
 
 def test_casual_room_skips_draw_and_uses_own_selection(monkeypatch):

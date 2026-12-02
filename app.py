@@ -5889,7 +5889,11 @@ _mod_draw_runtime = _match_launch.ModDrawRuntime(_match_launch.ModDrawPorts(
     room_mod_payload=lambda room: room_mod_payload(room),
     ban_limit=lambda room: mod_draw_ban_limit(room),
     protection_limit=lambda room: mod_draw_protect_limit(room),
-    mod_payload=lambda filename: mod_draw_mod_payload(filename),
+    mod_payloads=lambda filenames: (
+        _mod_draw_runtime.mod_draw_mod_payloads(filenames)
+        if mod_draw_mod_payload is _DEFAULT_MOD_DRAW_MOD_PAYLOAD
+        else [mod_draw_mod_payload(filename) for filename in filenames]
+    ),
     has_blocking_disconnect=lambda room: _room_has_blocking_disconnect(room),
     is_current_session=lambda room, sid: room_player_session_is_current(room, sid),
     state_payload=lambda room, pidx: mod_draw_state_payload(room, pidx),
@@ -5906,6 +5910,7 @@ mod_draw_ban_limit = _mod_draw_runtime.mod_draw_ban_limit
 mod_draw_protect_limit = _mod_draw_runtime.mod_draw_protect_limit
 _normalize_mod_draw_selection = _mod_draw_runtime._normalize_mod_draw_selection
 mod_draw_mod_payload = _mod_draw_runtime.mod_draw_mod_payload
+_DEFAULT_MOD_DRAW_MOD_PAYLOAD = mod_draw_mod_payload
 mod_draw_state_payload = _mod_draw_runtime.mod_draw_state_payload
 send_mod_draw_state = _mod_draw_runtime.send_mod_draw_state
 

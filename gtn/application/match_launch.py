@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from collections.abc import Callable, Container, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from sqlite3 import Connection
@@ -425,7 +425,7 @@ class ModDrawPorts:
     room_mod_payload: Callable[[GameRoom], dict[str, Any]]
     ban_limit: Callable[[GameRoom], int]
     protection_limit: Callable[[GameRoom], int]
-    mod_payload: Callable[[str], dict[str, str]]
+    mod_payloads: Callable[[Iterable[str]], list[dict[str, str]]]
     has_blocking_disconnect: Callable[[GameRoom], bool]
     is_current_session: Callable[[GameRoom, str], bool]
     state_payload: Callable[[GameRoom, int], dict[str, Any]]
@@ -470,12 +470,13 @@ class ModDrawRuntime:
         banned = banned[:self.ports.ban_limit(room)]
         return banned, protections
 
-    def mod_draw_mod_payload(self, filename):
+    @staticmethod
+    def _format_mod_candidate(filename: str, catalog: Iterable[Any]) -> dict[str, str]:
         name = filename
         name_cn = filename
         name_en = filename
         info = None
-        for mod in self.ports.load_all_mods():
+        for mod in catalog:
             if str(getattr(mod, 'filename', '') or '') != filename:
                 continue
             info = getattr(mod, 'info', None)
@@ -490,6 +491,20 @@ class ModDrawRuntime:
             'name_cn': name_cn,
             'name_en': name_en,
         }
+
+    def mod_draw_mod_payload(self, filename):
+        return self._format_mod_candidate(filename, self.ports.load_all_mods())
+
+    def mod_draw_mod_payloads(self, filenames: Iterable[str]) -> list[dict[str, str]]:
+        # Keep this snapshot within one seat's payload. A later seat can see a
+        # changed catalog after the preceding packet has been sent.
+        catalog = None
+        payloads = []
+        for filename in filenames:
+            if catalog is None:
+                catalog = self.ports.load_all_mods()
+            payloads.append(self._format_mod_candidate(filename, catalog))
+        return payloads
 
     def mod_draw_state_payload(self, room, pidx, *, skipped=False, only_vanilla=False, now=None):
         now = float(now if now is not None else self.ports.wall_now())
@@ -509,10 +524,7 @@ class ModDrawRuntime:
             **self.ports.match_payload(room),
             'your_id': pidx,
             'player_names': list(getattr(room.engine, 'player_names', []) or []),
-            'candidates': [
-                self.ports.mod_payload(filename)
-                for filename in (getattr(room, 'mod_draw_candidates', []) or [])
-            ],
+            'candidates': self.ports.mod_payloads(getattr(room, 'mod_draw_candidates', []) or []),
             'bans': {
                 # 只下发自己的禁用清单——不再向对局双方泄露彼此的选择；
                 # 其他玩家只给数量（ban_counts），最终启用清单由服务器结算
