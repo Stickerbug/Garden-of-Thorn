@@ -5060,32 +5060,26 @@ def _resolve_card_effects_once(
             combat['orbit_cards_played_this_turn'] = int(combat.get('orbit_cards_played_this_turn') or 0) + 1
 
 
-def _enchantment_killed_enemy_ids(combat, context):
-    before_health = context.get('enchantment_enemy_health_before') or {}
-    return [
-        enemy_id for enemy_id, before in before_health.items()
-        if int(before or 0) > 0
-        and any(
-            str(enemy.get('id') or '') == str(enemy_id)
-            and int(enemy.get('health') or 0) <= 0
-            for enemy in combat.get('enemies', [])
-        )
-    ]
+def _enchantment_killed_enemy(combat, context):
+    before = context.get('enchantment_enemy_health_before') or {}
+    return bool(before) and any(
+        int(before.get(str(enemy.get('id') or '')) or 0) > 0 and int(enemy.get('health') or 0) <= 0
+        for enemy in combat.get('enemies', [])
+    )
 
 
 def _enchantment_schedule_retrieve(combat, card):
     options = []
+    required = 0
     for pile_name in ('draw_pile', 'discard_pile'):
-        for item in combat.get(pile_name, []):
+        pile = combat.get(pile_name, [])
+        required += bool(pile)
+        for item in pile:
             option = copy.deepcopy(item)
             option['source_pile'] = pile_name
             options.append(option)
-    required_piles = {
-        str(option.get('source_pile') or '') for option in options
-    }
-    if not required_piles:
+    if not required:
         return False
-    required = len(required_piles)
     combat['pending_card_choice'] = {
         'kind': 'enchantment_retrieve',
         'operation_id': f'{card.get("instance_id")}:enchantment:rapids',
@@ -5101,14 +5095,22 @@ def _enchantment_schedule_retrieve(combat, card):
     return True
 
 
+_ENCHANTMENT_TARGET_STATUSES = (
+    ('enchantment_weak_once', 'repel', ('weak',)),
+    ('enchantment_impact_once', 'impact', ('weak', 'vulnerable')),
+    ('enchantment_vulnerable_once', 'wind_blast', ('vulnerable',)),
+)
+_ENCHANTMENT_TARGET_KEYS = frozenset(key for key, _, _ in _ENCHANTMENT_TARGET_STATUSES)
+
+
 def _apply_enchantment_post_card_use(
         state, card, target_ids, seed, events, context):
     """Resolve enchantments that trigger once after the complete card use."""
     combat = state['combat']
     if (
         _has_relic(state, 'brutal')
-        and _card_values(card).get('type') == 'thorn'
-        and _enchantment_killed_enemy_ids(combat, context)
+        and _card_values(card, read_only=True).get('type') == 'thorn'
+        and _enchantment_killed_enemy(combat, context)
     ):
         remaining = _living_enemies(combat)
         if remaining:
@@ -5139,18 +5141,19 @@ def _apply_enchantment_post_card_use(
     modifiers = card.get('modifiers')
     if not isinstance(modifiers, dict):
         return False
-    target_id_set = {str(item) for item in target_ids or ()}
-    targets = [
-        enemy for enemy in combat.get('enemies', [])
-        if str(enemy.get('id') or '') in target_id_set
-    ]
-    if 'player' in target_id_set:
-        targets.append(combat)
-    source = card.get('def_id') or 'enchantment'
-
     electric = max(0, int(modifiers.get('enchantment_electric_damage') or 0))
+    targets = ()
+    if electric or not _ENCHANTMENT_TARGET_KEYS.isdisjoint(modifiers):
+        target_id_set = {str(item) for item in target_ids or ()}
+        targets = [
+            enemy for enemy in combat.get('enemies', [])
+            if str(enemy.get('id') or '') in target_id_set
+        ]
+        if 'player' in target_id_set:
+            targets.append(combat)
+    source = card.get('def_id') or 'enchantment'
     if electric:
-        for target in list(targets):
+        for target in targets:
             if int(target.get('health') or 0) > 0:
                 _enemy_electric_damage(
                     state,
@@ -5162,17 +5165,18 @@ def _apply_enchantment_post_card_use(
                     source,
                 )
 
-    event_start = max(0, int(context.get('enchantment_event_start') or 0))
     fire_amount = max(0, int(modifiers.get('enchantment_fire_on_hit_once') or 0))
     if fire_amount:
-        hit_event = next((
-            event for event in events[event_start:]
-            if event.get('type') == 'enemy_damage'
-            and int(event.get('amount') or 0) > 0
-            and str(event.get('source_card_instance_id') or '')
-            == str(card.get('instance_id') or '')
-        ), None)
-        if hit_event:
+        event_start = max(0, int(context.get('enchantment_event_start') or 0))
+        source_card_id = str(card.get('instance_id') or '')
+        for index in range(event_start, len(events)):
+            hit_event = events[index]
+            if (
+                hit_event.get('type') != 'enemy_damage'
+                or int(hit_event.get('amount') or 0) <= 0
+                or str(hit_event.get('source_card_instance_id') or '') != source_card_id
+            ):
+                continue
             hit_target = next((
                 enemy for enemy in combat.get('enemies', [])
                 if str(enemy.get('id') or '') == str(hit_event.get('enemy_id') or '')
@@ -5188,14 +5192,17 @@ def _apply_enchantment_post_card_use(
                     source='flame_bonus',
                 )
             modifiers.pop('enchantment_fire_on_hit_once', None)
+            break
 
-    killed_ids = set(_enchantment_killed_enemy_ids(combat, context))
-    if killed_ids and modifiers.get('enchantment_double_reward_on_kill'):
+    killed = (
+        modifiers.get('enchantment_double_reward_on_kill') or modifiers.get('enchantment_repeat_on_kill')
+    ) and _enchantment_killed_enemy(combat, context)
+    if killed and modifiers.get('enchantment_double_reward_on_kill'):
         combat['double_card_reward'] = True
 
     # Puncture repeats only cards that do not need a fresh auxiliary card
     # selection. The target is rerolled after every lethal repeat.
-    if killed_ids and modifiers.get('enchantment_repeat_on_kill'):
+    if killed and modifiers.get('enchantment_repeat_on_kill'):
         values = _card_values(card)
         selection = _repeated_card_selection_spec(combat, card, values)
         remaining = _living_enemies(combat)
@@ -5225,7 +5232,6 @@ def _apply_enchantment_post_card_use(
             if electric and int(target.get('health') or 0) > 0:
                 _enemy_electric_damage(state, target, electric, 1, seed, events, source)
             if before > 0 and int(target.get('health') or 0) <= 0:
-                killed_ids.add(str(target.get('id') or ''))
                 if modifiers.get('enchantment_double_reward_on_kill'):
                     combat['double_card_reward'] = True
                 remaining = _living_enemies(combat)
@@ -5233,21 +5239,14 @@ def _apply_enchantment_post_card_use(
                 continue
             break
 
-    living_targets = [
-        target for target in targets
-        if target is combat or int(target.get('health') or 0) > 0
-    ]
-    for target in living_targets:
-        weak = max(0, int(modifiers.get('enchantment_weak_once') or 0))
-        if weak:
-            _apply_status(state, target, 'weak', weak, events, source='repel')
-        impact = max(0, int(modifiers.get('enchantment_impact_once') or 0))
-        if impact:
-            _apply_status(state, target, 'weak', impact, events, source='impact')
-            _apply_status(state, target, 'vulnerable', impact, events, source='impact')
-        vulnerable = max(0, int(modifiers.get('enchantment_vulnerable_once') or 0))
-        if vulnerable:
-            _apply_status(state, target, 'vulnerable', vulnerable, events, source='wind_blast')
+    for target in targets:
+        if target is not combat and int(target.get('health') or 0) <= 0:
+            continue
+        for key, status_source, statuses in _ENCHANTMENT_TARGET_STATUSES:
+            amount = max(0, int(modifiers.get(key) or 0))
+            if amount:
+                for status in statuses:
+                    _apply_status(state, target, status, amount, events, source=status_source)
 
     if modifiers.get('enchantment_disc_once'):
         # 摔落缓冲：下一次使用时获得一层圆盘，
