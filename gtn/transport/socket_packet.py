@@ -9,6 +9,7 @@ from socketio.packet import EVENT, Packet
 
 _NATIVE_STATE_EVENTS = frozenset((
     'state_update',
+    'solo_state',
     'draft_state',
     'pregame_status_update',
     'event_select',

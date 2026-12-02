@@ -92,7 +92,7 @@ def test_native_room_packet_falls_back_for_unsupported_trees():
         assert SocketPacket(EVENT, payload).encode() == Packet(EVENT, payload).encode()
 
 
-@pytest.mark.parametrize('event', ['state_update', 'draft_state'])
+@pytest.mark.parametrize('event', ['state_update', 'draft_state', 'solo_state'])
 def test_room_packet_keeps_binary_ack_namespace_and_encoder_fallbacks(monkeypatch, event):
     def unexpected(_):
         pytest.fail('unexpected native encoding for a custom packet')
@@ -129,7 +129,8 @@ def test_native_codec_reuses_stock_root_gameplay_event_encoding(monkeypatch):
 
     monkeypatch.setattr(socket_packet, '_native_state_encode', record)
     for event in (
-        'draft_state', 'pregame_status_update', 'event_select', 'event_reveal', 'event_sub_choice',
+        'solo_state', 'draft_state', 'pregame_status_update',
+        'event_select', 'event_reveal', 'event_sub_choice',
     ):
         payload = [event, {'picks': [1, '杯玫瑰'], 'others_status': {0: 'ready', 1: 'drafting'}}]
         assert SocketPacket(EVENT, payload).encode() == Packet(EVENT, payload).encode()
