@@ -7,6 +7,7 @@ from gtn.rules.card_play import (
     check_hand_play_permission, check_hand_play_start, commit_card_play,
     generate_automatic_play_choice, request_card_play_input,
 )
+from gtn.rules.card_uniqueness import enforce_team_unique_cards
 from gtn.rules.counter_resolution import (
     counter_trigger_matches, equipment_destroy_response_player_ids, record_pending_play_costs,
     resolve_accepted_counter, restore_pending_play_card,
@@ -242,26 +243,7 @@ class GameEngine2v2(GameEngine):
         start_opening_turn(self)
         return True
 
-    def _enforce_team_unique_cards(self):
-        for team in self.teams:
-            grouped = {}
-            for pid in team:
-                ps = self.players[pid]
-                for zone in (ps.hand, ps.deck, ps.discard):
-                    for card in list(zone):
-                        if self._has_uniqueness_flag(card, team=True):
-                            grouped.setdefault(card.def_id, []).append((pid, zone, card))
-            for _def_id, entries in grouped.items():
-                if len(entries) <= 1:
-                    continue
-                keep = random.choice(entries)
-                for pid, zone, card in entries:
-                    if (pid, zone, card) == keep:
-                        continue
-                    if card in zone:
-                        zone.remove(card)
-                        self.players[pid].exile.append(card)
-                        self.log_msg(f"{self.pn(pid)}的{card.name_cn}因队伍独一被放逐")
+    _enforce_team_unique_cards = enforce_team_unique_cards
 
     def _build_turn_order(self, first_player: int) -> List[int]:
         first_team = self.team_of(first_player)

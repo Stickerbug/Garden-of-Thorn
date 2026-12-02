@@ -19,10 +19,10 @@ from cards import (
     YGGDRASIL_HEAL,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from gtn.rules import card_events, official_statuses, player_snapshots, timed_effects
+from gtn.rules import card_events, card_uniqueness, official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.card_events import dispatch_card_event
-from gtn.rules.card_flags import card_flags_include
+from gtn.rules.card_flags import card_flags_include, effective_card_flags
 from gtn.rules.card_state_copy import copy_prediction_log, copy_response_payload
 from gtn.rules import prediction
 from gtn.rules.draft_options import (
@@ -6234,212 +6234,16 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         ps.custom_vars['achievement_creative_mode_mana_pool'] = 1
 
-    def _iter_player_owned_cards(self, player_id: int):
-        if not (0 <= player_id < len(self.players)):
-            return
-        ps = self.players[player_id]
-        for zone in (ps.hand, ps.deck, ps.discard, ps.exile):
-            for owned in list(zone or []):
-                if isinstance(owned, CardInstance):
-                    yield owned
-        for equipment in list(ps.equipment or []):
-            owned = getattr(equipment, 'card_instance', None)
-            if isinstance(owned, CardInstance):
-                yield owned
-
-    def _player_owns_card_def(
-        self,
-        player_id: int,
-        def_id: str,
-        *,
-        excluding_instance_id: Optional[int] = None,
-        excluding_card: Optional[CardInstance] = None,
-    ) -> bool:
-        for owned in self._iter_player_owned_cards(player_id) or ():
-            if excluding_card is not None:
-                if owned is excluding_card:
-                    continue
-            elif excluding_instance_id is not None and int(getattr(owned, 'instance_id', -1)) == int(excluding_instance_id):
-                continue
-            if getattr(owned, 'def_id', None) == def_id:
-                return True
-        return False
-
-    def _can_normally_acquire_card(self, player_id: int, card: Optional[CardInstance]) -> bool:
-        if card is None or not self._has_uniqueness_flag(card):
-            return True
-        return not self._player_owns_card_def(
-            player_id,
-            card.def_id,
-            excluding_card=card,
-        )
-
-    def _forced_unique_copy_needs_penalty(
-        self,
-        player_id: int,
-        copied_card: Optional[CardInstance],
-        *,
-        source_owned: bool = False,
-    ) -> bool:
-        if copied_card is None or not self._has_uniqueness_flag(copied_card):
-            return False
-        return bool(
-            source_owned
-            or self._player_owns_card_def(
-                player_id,
-                copied_card.def_id,
-                excluding_card=copied_card,
-            )
-        )
-
-    def _exile_unique_duplicate_grant_void(
-        self,
-        player_id: int,
-        card: CardInstance,
-        message: Optional[str] = None,
-        *,
-        remove_owned: bool = True,
-    ) -> bool:
-        """2026-10-19 设计：获得唯一牌时若已拥有同名牌——新获得的副本放逐，
-        一张虚空加入手中（取代旧规则"保留副本+虚空进牌组/直接没收"）。"""
-        if not (0 <= player_id < len(self.players)) or card is None:
-            return False
-        if remove_owned:
-            self._remove_owned_card_instance(player_id, card)
-        self._put_card_in_exile(player_id, card, trigger=False)
-        from gtn.rules.card_declarations import VOID_CARD_ID
-        void_def_id = self._void_resolve_card_def_id(VOID_CARD_ID)
-        if not void_def_id or void_def_id not in CARD_DEFS:
-            self.log_msg(f"{self.pn(player_id)}已拥有唯一牌{card.name_cn}，新获得的副本被放逐")
-            return True
-        self.players[player_id].add_to_hand(CardInstance(void_def_id))
-        self.log_msg(message or (
-            f"{self.pn(player_id)}已拥有唯一牌{card.name_cn}，"
-            "新获得的副本被放逐，将1张虚空加入手中"
-        ))
-        return True
-
-    def _apply_forced_unique_copy_penalty(
-        self,
-        player_id: int,
-        copied_card: Optional[CardInstance],
-        *,
-        source_owned: bool = False,
-        message: Optional[str] = None,
-    ) -> bool:
-        if not self._forced_unique_copy_needs_penalty(
-            player_id,
-            copied_card,
-            source_owned=source_owned,
-        ):
-            return False
-        # 2026-10-19 设计：不再保留额外副本——副本放逐 + 虚空加入手中。
-        return self._exile_unique_duplicate_grant_void(player_id, copied_card, message=message)
-
-    def _add_forced_copy_to_hand(
-        self,
-        player_id: int,
-        copied_card: CardInstance,
-        *,
-        source_owned: bool = False,
-        trigger_enter_hand: bool = True,
-    ) -> bool:
-        needs_penalty = self._forced_unique_copy_needs_penalty(
-            player_id,
-            copied_card,
-            source_owned=source_owned,
-        )
-        self.players[player_id].add_to_hand(
-            copied_card,
-            trigger_enter_hand=trigger_enter_hand,
-        )
-        if needs_penalty:
-            self._apply_forced_unique_copy_penalty(
-                player_id,
-                copied_card,
-                source_owned=True,
-            )
-        return needs_penalty
-
-    def _remove_owned_card_instance(self, player_id: int, card: CardInstance) -> bool:
-        if not (0 <= player_id < len(self.players)):
-            return False
-        ps = self.players[player_id]
-        # 快照复制可能沿用 instance_id。目标对象仍在区域内时必须先按身份移除，
-        # 否则会把同编号的原始卡删掉、把真正的重复副本留下来。
-        for zone in (ps.hand, ps.deck, ps.discard, ps.exile):
-            for index, owned in enumerate(list(zone or [])):
-                if owned is card:
-                    del zone[index]
-                    return True
-        for index, equipment in enumerate(list(ps.equipment or [])):
-            if getattr(equipment, 'card_instance', None) is card:
-                self._cleanup_equipment_derived_effects(player_id, equipment, run_destroy_event=False)
-                del ps.equipment[index]
-                self._refresh_equipment_derived_player_flags(player_id)
-                self._refresh_hand_limit_bonuses()
-                return True
-        # 选择窗口等流程可能只持有反序列化后的引用，此时再按实例编号定位。
-        for zone in (ps.hand, ps.deck, ps.discard, ps.exile):
-            for index, owned in enumerate(list(zone or [])):
-                if getattr(owned, 'instance_id', None) == getattr(card, 'instance_id', None):
-                    del zone[index]
-                    return True
-        for index, equipment in enumerate(list(ps.equipment or [])):
-            owned = getattr(equipment, 'card_instance', None)
-            if owned is not None and getattr(owned, 'instance_id', None) == getattr(card, 'instance_id', None):
-                self._cleanup_equipment_derived_effects(player_id, equipment, run_destroy_event=False)
-                del ps.equipment[index]
-                self._refresh_equipment_derived_player_flags(player_id)
-                self._refresh_hand_limit_bonuses()
-                return True
-        return False
-
-    def _enforce_unique_cards_for_player(self, player_id: int, preferred_card: Optional[CardInstance] = None):
-        """同名唯一牌在可用区域最多保留一张，多余副本放逐并补偿虚空。
-
-        放逐区是重复副本的处理终点，不参与全局扫描，避免每次结算都重复补偿。
-        """
-        if not (0 <= player_id < len(self.players)):
-            return False
-        if preferred_card is None:
-            ps = self.players[player_id]
-            active_cards = [
-                owned
-                for zone in (ps.hand, ps.deck, ps.discard)
-                for owned in list(zone or [])
-                if isinstance(owned, CardInstance)
-            ]
-            active_cards.extend(
-                equipment.card_instance
-                for equipment in list(ps.equipment or [])
-                if isinstance(getattr(equipment, 'card_instance', None), CardInstance)
-            )
-            seen_def_ids = set()
-            for owned in active_cards:
-                if not self._has_uniqueness_flag(owned):
-                    continue
-                if owned.def_id in seen_def_ids:
-                    self._enforce_unique_cards_for_player(player_id, preferred_card=owned)
-                else:
-                    seen_def_ids.add(owned.def_id)
-            return True
-        if not self._has_uniqueness_flag(preferred_card):
-            return True
-        if not self._player_owns_card_def(
-            player_id,
-            preferred_card.def_id,
-            excluding_card=preferred_card,
-        ):
-            return True
-        removed = self._remove_owned_card_instance(player_id, preferred_card)
-        if removed:
-            self._exile_unique_duplicate_grant_void(player_id, preferred_card, remove_owned=False)
-        return not removed
-
-    def _enforce_unique_cards_for_all(self):
-        for pid in range(len(self.players)):
-            self._enforce_unique_cards_for_player(pid)
+    _iter_player_owned_cards = card_uniqueness.iter_player_owned_cards
+    _player_owns_card_def = card_uniqueness.player_owns_card_def
+    _can_normally_acquire_card = card_uniqueness.can_normally_acquire_card
+    _forced_unique_copy_needs_penalty = card_uniqueness.forced_unique_copy_needs_penalty
+    _exile_unique_duplicate_grant_void = card_uniqueness.exile_unique_duplicate_grant_void
+    _apply_forced_unique_copy_penalty = card_uniqueness.apply_forced_unique_copy_penalty
+    _add_forced_copy_to_hand = card_uniqueness.add_forced_copy_to_hand
+    _remove_owned_card_instance = card_uniqueness.remove_owned_card_instance
+    _enforce_unique_cards_for_player = card_uniqueness.enforce_unique_cards_for_player
+    _enforce_unique_cards_for_all = card_uniqueness.enforce_unique_cards_for_all
 
     def _refund_pending_choice_cost(self, player_id: int, card: CardInstance):
         ps = self.players[player_id]
@@ -12991,50 +12795,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         self.log_msg(f"{self.pn(player_id)}触发{card.name_cn}{self._card_log_marker(card)}")
 
-    def _effective_card_flags(self, target_card: Optional[CardInstance]) -> Set[str]:
-        if target_card is None:
-            return set()
-        flags = normalize_card_flags(getattr(target_card.card_def, 'flags', None) or ())
-        added_flags = getattr(target_card, 'instance_flags', None)
-        if added_flags:
-            flags.update(normalize_card_flags(added_flags))
-        setup_modifiers = getattr(target_card, 'setup_modifiers', None)
-        if setup_modifiers:
-            setup_modifiers = set(setup_modifiers)
-            if 'desert_citron_precision_play' in setup_modifiers:
-                flags.add('precision')
-            if 'desert_citron_stealth_play' in setup_modifiers:
-                flags.add('stealth')
-        disabled_flags = getattr(target_card, 'disabled_flags', None)
-        if disabled_flags:
-            flags.difference_update(normalize_card_flags(disabled_flags))
-        if getattr(self, '_ordered_all_exile', False):
-            flags.add('exile')
-        return flags
-
-    _default_effective_card_flags = _effective_card_flags
-
-    def _has_uniqueness_flag(self, card: CardInstance | None, *, team: bool = False) -> bool:
-        flag = 'team_unique' if team else 'unique'
-        effective_flags = self._effective_card_flags
-        if (type(card) is CardInstance and type(effective_flags) is MethodType
-                and effective_flags.__func__ is GameEngine._default_effective_card_flags):
-            definition = card.card_def
-            if type(definition) is CardDef:
-                flags = getattr(definition, 'flags', None)
-                added = getattr(card, 'instance_flags', None)
-                modifiers = getattr(card, 'setup_modifiers', None)
-                disabled = getattr(card, 'disabled_flags', None)
-                if (type(flags) is set and type(added) is set and not added
-                        and type(modifiers) is set and not modifiers
-                        and type(disabled) is set and not disabled):
-                    # Engine overlays can add precision, stealth and exile.
-                    if not flags:
-                        return False
-                    # Legacy values keep their full normalization, even after a match.
-                    if all(type(value) is str for value in flags):
-                        return card_flags_include(flags, flag)
-        return flag in effective_flags(card)
+    _effective_card_flags = effective_card_flags
+    _has_uniqueness_flag = card_uniqueness.has_uniqueness_flag
 
     @staticmethod
     def _actual_card_elixir_cost(card: Optional[CardInstance]) -> int:

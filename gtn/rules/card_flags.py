@@ -1,7 +1,13 @@
 """Canonical card flags and membership for stored declarations."""
 
+from __future__ import annotations
+
 from collections.abc import Iterable, Set
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from cards import CardInstance
+    from game_engine import GameEngine
 
 CARD_FLAG_ALIASES = {
     'tag_troll_cards:exile': 'exile',
@@ -134,3 +140,26 @@ def card_flags_include_any(flags: Any, canonical_flags: Set[str]) -> bool:
         if normalize_card_flag(raw) in canonical_flags:
             return True
     return False
+
+
+def effective_card_flags(self: GameEngine, target_card: CardInstance | None) -> set[str]:
+    """Layer instance flags and turn effects over the card definition."""
+    if target_card is None:
+        return set()
+    flags = normalize_card_flags(getattr(target_card.card_def, 'flags', None) or ())
+    added_flags = getattr(target_card, 'instance_flags', None)
+    if added_flags:
+        flags.update(normalize_card_flags(added_flags))
+    setup_modifiers = getattr(target_card, 'setup_modifiers', None)
+    if setup_modifiers:
+        setup_modifiers = set(setup_modifiers)
+        if 'desert_citron_precision_play' in setup_modifiers:
+            flags.add('precision')
+        if 'desert_citron_stealth_play' in setup_modifiers:
+            flags.add('stealth')
+    disabled_flags = getattr(target_card, 'disabled_flags', None)
+    if disabled_flags:
+        flags.difference_update(normalize_card_flags(disabled_flags))
+    if getattr(self, '_ordered_all_exile', False):
+        flags.add('exile')
+    return flags
