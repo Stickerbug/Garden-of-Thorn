@@ -78,6 +78,12 @@ ENGINE_HELPERS = (
     'gtn/rules/prediction_outcome.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/player_projection.py',
     'gtn/rules/card_uniqueness.py', 'gtn/rules/prediction.py', 'gtn/rules/timed_effects.py', 'gtn/rules/turn_end.py',
     'gtn/rules/card_declarations.py', 'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
+    'gtn/rules/equipment_removal.py', 'gtn/rules/match_ending.py',
+)
+# Engine binding imports cards.py, which now reads the bundled Vanilla package.
+# These inputs are blocked during candidate discovery.
+CARD_PACKAGE_INPUTS = (
+    'mod_loader.py', 'gtn/content/mod_archive.py', 'mods/Vanilla Cards.gtnmod',
 )
 ENGINE_STATE = 'gtn/rules/game_engine_state.py'
 CANDIDATE_ONLY = (
@@ -93,6 +99,7 @@ CANDIDATE_ONLY = (
     'gtn/rules/match_opening.py',
     'gtn/rules/reality_events.py', 'gtn/rules/stat_events.py', 'gtn/rules/turn_start.py',
     'gtn/infrastructure/runtime_budget.py', 'gtn/infrastructure/runtime_errors.py', ENGINE_STATE, *ENGINE_HELPERS,
+    *CARD_PACKAGE_INPUTS,
 )
 RUNTIME_FILES = (CATALOG, 'mod_spec_v2.py')
 ALLOWED_ENV = {'PATH', 'SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'PATHEXT', 'COMSPEC'}
@@ -169,7 +176,9 @@ def guard_worker(tree: Path, *, candidate: bool) -> tuple[list[str], Callable[[]
     require(not cache.exists(), 'the isolated test requires an absent bytecode-cache path')
     sys.pycache_prefix = str(cache)
     source_files = set(input_paths(tree, candidate=candidate).values())
-    class_files = {tree / name for name in (*CLASS_FILES, ENGINE_STATE, *ENGINE_HELPERS)}
+    binding_files = {
+        tree / name for name in (*CLASS_FILES, 'cards.py', ENGINE_STATE, *ENGINE_HELPERS, *CARD_PACKAGE_INPUTS)
+    }
     base = Path(sys.base_prefix).resolve()
     lib = Path(sysconfig.get_path('stdlib')).resolve()
     stdlib = (base / 'Lib', base / 'DLLs', lib)
@@ -196,8 +205,8 @@ def guard_worker(tree: Path, *, candidate: bool) -> tuple[list[str], Callable[[]
             if isinstance(path, int):
                 return
             resolved = Path(os.fsdecode(path)).resolve()
-            if hold_engine_reads and resolved in class_files:
-                fail('discovery attempted to read an engine module')
+            if hold_engine_reads and resolved in binding_files:
+                fail(f'discovery attempted to read a binding input: {resolved.relative_to(tree)}')
             if resolved in source_files or resolved == Path(__file__).resolve() or resolved in stdzips:
                 return
             if resolved.is_relative_to(cache):
@@ -205,6 +214,8 @@ def guard_worker(tree: Path, *, candidate: bool) -> tuple[list[str], Callable[[]
             if (any(resolved.is_relative_to(root) for root in stdlib)
                     and not {'site-packages', 'dist-packages'}.intersection(resolved.parts)):
                 return
+            if resolved.is_relative_to(tree):
+                fail(f'non-fixture read: {resolved.relative_to(tree)}')
             fail('non-fixture read')
 
     def permit_binding_imports() -> None:
@@ -366,6 +377,8 @@ def worker(tree: Path, *, candidate: bool) -> dict:
                                      'gtn.rules.story_engine', 'gtn.rules.story_mode'}),
             'unexpected hosted component loaded')
     for rel, path in input_paths(tree, candidate=candidate).items():
+        if path.suffix != '.py':
+            continue
         name = rel.removesuffix('.py').replace('/__init__', '').replace('/', '.')
         if name in sys.modules:
             require(Path(sys.modules[name].__file__).resolve() == path, f'{name}: imported from outside proven tree')
