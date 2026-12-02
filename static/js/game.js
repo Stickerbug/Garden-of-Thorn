@@ -14657,11 +14657,30 @@ function getUnknownCardDisplayDef(cardDict, defId) {
     };
 }
 
-function createClassicCardTile(cardDict, options = {}) {
+function classicCardBackUrlForOwner(ownerKey) {
+    const id = Number(ownerKey);
+    return Number.isFinite(id) ? cardSkinBackUrl(playerCardSkinAt(id)) : '';
+}
+
+function createClassicCardBackTile(backUrl, label = UI.card || 'Card') {
     const tile = document.createElement('span');
-    tile.className = 'classic-card-tile';
+    tile.className = 'classic-card-tile classic-card-tile-back';
+    tile.setAttribute('aria-label', label);
+    tile.innerHTML = backUrl
+        ? `<span class="classic-card-tile-inner"><img class="classic-card-tile-back-skin" src="${escapeHtml(backUrl)}" alt="" draggable="false"></span>`
+        : `<span class="classic-card-tile-inner"><span class="classic-card-tile-back-face"></span></span>`;
+    return tile;
+}
+
+function createClassicCardTile(cardDict, options = {}) {
     const defId = (cardDict && cardDict.def_id) || '';
     const cardDef = getCardDef(defId) || getUnknownCardDisplayDef(cardDict, defId);
+    if (!cardDict?.__blind_for_teammate && (!cardDef || options.faceDown)) {
+        const ownerKey = cardDict && (cardDict.owner_id ?? cardDict.player_id);
+        return createClassicCardBackTile(classicCardBackUrlForOwner(ownerKey));
+    }
+    const tile = document.createElement('span');
+    tile.className = 'classic-card-tile';
     if (cardDict && cardDict.__blind_for_teammate) {
         const blindLevel = Math.max(1, Math.floor(Number(cardDict.__blind_level || 1)));
         const hideType = blindLevel >= 2;
@@ -14684,20 +14703,6 @@ function createClassicCardTile(cardDict, options = {}) {
                 <span class="classic-card-tile-art"></span>
             </span>
         `;
-        return tile;
-    }
-    if (!cardDef || options.faceDown) {
-        tile.classList.add('classic-card-tile-back');
-        tile.setAttribute('aria-label', UI.card || 'Card');
-        // GS-272：经典UI对方手牌瓦片也解析装备皮肤卡背（此前固定 CSS
-        // 通用背，经典UI看不到对方皮肤；简约UI走 createCardElement 正常）
-        const ownerKey = cardDict && (cardDict.owner_id ?? cardDict.player_id);
-        const backUrl = Number.isFinite(Number(ownerKey))
-            ? cardSkinBackUrl(playerCardSkinAt(Number(ownerKey)))
-            : '';
-        tile.innerHTML = backUrl
-            ? `<span class="classic-card-tile-inner"><img class="classic-card-tile-back-skin" src="${escapeHtml(backUrl)}" alt="" draggable="false"></span>`
-            : `<span class="classic-card-tile-inner"><span class="classic-card-tile-back-face"></span></span>`;
         return tile;
     }
     if (cardDef.__unknown_card_def) tile.classList.add('classic-card-tile-unknown');
@@ -14747,7 +14752,7 @@ function createClassicCardTile(cardDict, options = {}) {
     return tile;
 }
 
-function getClassicVisibleHandEntries(player, side) {
+function getClassicVisibleHandEntries(player) {
     const data = (player && player.raw) || {};
     const visible = [];
     const revealedHand = data.revealed_hand || data.hand;
@@ -14763,16 +14768,31 @@ function getClassicVisibleHandEntries(player, side) {
         return { visible, hiddenCount: Math.max(0, count - sorted.length) };
     }
     const count = Number(data.hand_count != null ? data.hand_count : (Array.isArray(data.hand) ? data.hand.length : 0));
-    if (side !== 'self' && getOwnBlindLevel() >= 3 && count > 0) {
+    if (count > 0 && getOwnBlindLevel() >= 3) {
         return { visible: [], hiddenCount: 1, unknownMarker: true };
     }
     return { visible: [], hiddenCount: Math.max(0, count) };
 }
 
-function createClassicHandTilesRow(player, side) {
-    if (!player || side === 'self') return null;
-    const { visible, hiddenCount, unknownMarker } = getClassicVisibleHandEntries(player, side);
-    if (!visible.length && !hiddenCount) return null;
+const classicConcealedHandRows = new WeakMap();
+
+function syncClassicHandTiles(slot, player, side) {
+    const { visible = [], hiddenCount = 0, unknownMarker } = player && side !== 'self'
+        ? getClassicVisibleHandEntries(player)
+        : {};
+    if (!visible.length && !hiddenCount) {
+        if (slot.firstChild) slot.replaceChildren();
+        slot.classList.toggle('is-empty', true);
+        return;
+    }
+    const showBacks = !unknownMarker && hiddenCount > 0;
+    const backUrl = showBacks ? classicCardBackUrlForOwner(player.raw && player.raw.player_id) : '';
+    const backLabel = showBacks ? (UI.card || 'Card') : '';
+    // Revealed cards can depend on the latest battle state for their costs and previews.
+    const previous = visible.length ? null : classicConcealedHandRows.get(slot.firstElementChild);
+    if (previous && previous.hiddenCount === hiddenCount && previous.unknownMarker === unknownMarker
+        && previous.backUrl === backUrl && previous.backLabel === backLabel) return;
+
     const row = document.createElement('div');
     row.className = 'classic-card-tile-row';
     if (unknownMarker) {
@@ -14781,12 +14801,7 @@ function createClassicHandTilesRow(player, side) {
         mark.textContent = '?';
         row.appendChild(mark);
     } else {
-        // 隐藏手牌瓦片带上归属座位，faceDown 分支才能解析对方皮肤卡背
-        const tileOwnerId = Number(player.raw && player.raw.player_id);
-        appendHandCardBacks(row, hiddenCount, () => createClassicCardTile(
-            Number.isFinite(tileOwnerId) ? { owner_id: tileOwnerId } : {},
-            { faceDown: true },
-        ));
+        appendHandCardBacks(row, hiddenCount, () => createClassicCardBackTile(backUrl, backLabel));
     }
     visible.forEach(({ card, hideFlags }) => {
         if (card && card.__blind_for_teammate) {
@@ -14806,7 +14821,9 @@ function createClassicHandTilesRow(player, side) {
         child.style.setProperty('--tile-y', `${Math.abs(offset) * 2}px`);
         child.style.setProperty('--tile-z', String(50 + index));
     });
-    return row;
+    if (!visible.length) classicConcealedHandRows.set(row, { hiddenCount, unknownMarker, backUrl, backLabel });
+    slot.replaceChildren(row);
+    slot.classList.toggle('is-empty', false);
 }
 
 function cardChoiceOption(cardDict, extra = {}) {
@@ -31967,11 +31984,10 @@ function updateClassicEquipmentTriggerClasses(chip, meta) {
     chip.classList.toggle('is-triggerable', !!meta.canTrigger);
     chip.classList.toggle('is-trigger-unavailable', !!meta.lacksResource);
     chip.classList.toggle('is-trigger-selected', !!meta.triggerSelected);
-    // 可触发性会随回合与资源变化（装备满一回合、资源变化、队友回合等），
-    // 因此无障碍属性必须每次渲染都刷新，而不是只在首次绑定点击时设置一次。
+    // 可触发性会随回合与资源变化，同步键盘焦点和无障碍角色。
     if (meta.canTrigger) {
-        chip.setAttribute('role', 'button');
-        chip.tabIndex = 0;
+        if (chip.getAttribute('role') !== 'button') chip.setAttribute('role', 'button');
+        if (chip.getAttribute('tabindex') !== '0') chip.tabIndex = 0;
     } else {
         chip.removeAttribute('role');
         chip.removeAttribute('tabindex');
@@ -31979,15 +31995,17 @@ function updateClassicEquipmentTriggerClasses(chip, meta) {
 }
 
 function syncClassicEquipmentChipStyle(chip, meta, orbiter) {
-    chip.dataset.instanceId = meta.id;
-    chip.title = meta.triggerHint;
-    chip.style.setProperty('--chip-color', meta.typeColor);
-    chip.style.setProperty('--equip-angle', `${meta.angle}deg`);
-    if (!chip.style.getPropertyValue('--equip-spin-delay')) {
-        chip.style.setProperty('--equip-spin-delay', `${meta.spinDelay}s`);
+    if (chip.dataset.instanceId !== meta.id) chip.dataset.instanceId = meta.id;
+    if (chip.title !== meta.triggerHint) chip.title = meta.triggerHint;
+    const style = chip.style;
+    const angle = `${meta.angle}deg`;
+    if (style.getPropertyValue('--chip-color') !== meta.typeColor) style.setProperty('--chip-color', meta.typeColor);
+    if (style.getPropertyValue('--equip-angle') !== angle) style.setProperty('--equip-angle', angle);
+    if (!style.getPropertyValue('--equip-spin-delay')) {
+        style.setProperty('--equip-spin-delay', `${meta.spinDelay}s`);
     }
-    if (!chip.style.getPropertyValue('--equip-orbit-delay')) {
-        chip.style.setProperty(
+    if (!style.getPropertyValue('--equip-orbit-delay')) {
+        style.setProperty(
             '--equip-orbit-delay',
             `${GTNEquipmentMotion.counterDelaySeconds(orbiter, CLASSIC_EQUIP_ORBIT_PERIOD_S).toFixed(3)}s`,
         );
@@ -32522,10 +32540,7 @@ function renderClassicFighter(container, player, side, selection, masks = {}) {
     }
     renderClassicPileCounters(pilesEl, player, side, masks);
     if (statusEl) renderClassicStatusList(statusEl, player);
-    if (tileSlot) tileSlot.replaceChildren();
-    const tileRow = createClassicHandTilesRow(player, side);
-    if (tileSlot && tileRow) tileSlot.appendChild(tileRow);
-    if (tileSlot) tileSlot.classList.toggle('is-empty', !tileRow);
+    if (tileSlot) syncClassicHandTiles(tileSlot, player, side);
     attachClassicEquipmentPreviews(container, player);
     attachClassicStatusIntros(container);
 }

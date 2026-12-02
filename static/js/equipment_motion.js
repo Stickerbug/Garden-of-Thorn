@@ -298,10 +298,13 @@
     }
 
     function observeOrbitVisuals(orbitElement, context) {
-        if (!orbitElement || !context || typeof MutationObserver !== 'function') return;
+        if (typeof MutationObserver !== 'function') {
+            context.cacheDirty = true;
+            return;
+        }
         if (context.visualObserver) {
-            // The start call has already refreshed the visual cache.
-            context.visualObserver.takeRecords();
+            // A render can reach the orbit again before the observer callback runs.
+            if (context.visualObserver.takeRecords().length) context.cacheDirty = true;
             return;
         }
         context.visualObserver = new MutationObserver(() => {
@@ -310,11 +313,11 @@
         context.visualObserver.observe(orbitElement, { childList: true, subtree: true });
     }
 
-    function writeOrbitTransforms(orbitElement, context, force = false) {
+    function writeOrbitTransforms(orbitElement, context) {
         if (!orbitElement || !context) return;
         if (context.cacheDirty) refreshOrbitVisualCache(orbitElement, context);
         const angleText = context.angle.toFixed(4);
-        const angleChanged = force || context.lastWrittenAngle !== angleText;
+        const angleChanged = context.lastWrittenAngle !== angleText;
         if (angleChanged) {
             orbitElement.style.transform = `rotate(${angleText}deg)`;
             context.lastWrittenAngle = angleText;
@@ -436,22 +439,23 @@
                 visualObserver: null,
             };
             orbitContexts.set(orbitElement, context);
+            orbitElement.classList.add('gtn-orbit-js');
         }
         if (config.pauseRoot && config.pauseRoot !== context.pauseRoot) {
             detachOrbitPointerHandlers(context);
             context.pauseRoot = config.pauseRoot;
-            attachOrbitPointerHandlers(context);
-        } else if (!context.pauseRoot && config.pauseRoot) {
-            context.pauseRoot = config.pauseRoot;
-            attachOrbitPointerHandlers(context);
         }
-        if (config.chipSelector) context.chipSelector = config.chipSelector;
-        if (config.visualSelector) context.visualSelector = config.visualSelector;
-        refreshOrbitVisualCache(orbitElement, context);
+        if (config.chipSelector && config.chipSelector !== context.chipSelector) {
+            context.chipSelector = config.chipSelector;
+            context.cacheDirty = true;
+        }
+        if (config.visualSelector && config.visualSelector !== context.visualSelector) {
+            context.visualSelector = config.visualSelector;
+            context.cacheDirty = true;
+        }
         observeOrbitVisuals(orbitElement, context);
-        orbitElement.classList.add('gtn-orbit-js');
         attachOrbitPointerHandlers(context);
-        writeOrbitTransforms(orbitElement, context, true);
+        writeOrbitTransforms(orbitElement, context);
         ensureOrbitFrame();
         return context;
     }
