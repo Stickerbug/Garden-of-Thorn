@@ -386,19 +386,6 @@
 
 .mg-board > .mg-cell.mg-tile-merged { z-index: 3; }
 
-/* 合并时"滑进去"的那两块（原版会额外渲染 mergedFrom 的两块方块）。
-   注意：它带着 .mg-cell 类，选择器必须比 .mg-cell 更具体，
-   否则 position 被覆盖成 relative，就会以网格项的身份挤进 4×4 网格、把格子压扁。 */
-.mg-board > .mg-ghost,
-.mg-ghost {
-  position: absolute;
-  /* 滑动过程中压在普通格子**上面**：否则它会被别的方块挡住，看起来像"穿透"。
-     动画结束后 JS 会把 z-index 降回 0，让合并后的新块盖住它（与原版一致）。 */
-  z-index: 2;
-  pointer-events: none;
-  transition: transform 100ms ease-in-out;
-}
-
 .mg-tile-face {
   display: flex;
   flex-direction: column;
