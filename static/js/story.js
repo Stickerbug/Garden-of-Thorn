@@ -8710,10 +8710,9 @@
         return references;
     }
 
-    function storyCodexSearchMatches(id, definition, extra = '') {
-        const query = storyCodexSearch.trim().toLocaleLowerCase();
+    function storyCodexSearchMatches(id, definition, query = storyCodexSearch.trim().toLocaleLowerCase()) {
         if (!query) return true;
-        const values = [id, extra];
+        const values = [id];
         ['name', 'description', 'flavor'].forEach((field) => {
             const value = definition?.[field];
             if (value && typeof value === 'object') values.push(...Object.values(value));
@@ -8724,27 +8723,35 @@
 
     function storyCodexCardRecords() {
         const records = new Map();
-        storyDiscoveries.forEach((item) => {
-            if (item.content_type !== 'card' || !storyContent?.cards?.[item.content_id]) return;
-            if (!records.has(item.content_id)) {
-                records.set(item.content_id, {
-                    id: item.content_id,
-                    definition: storyContent.cards[item.content_id],
-                    variants: new Set(),
-                });
-            }
-            records.get(item.content_id).variants.add(item.variant === 'upgraded' ? 'upgraded' : 'base');
-        });
         const typeOrder = Object.keys(storyContent?.card_types || {});
-        return [...records.values()].sort((left, right) => {
-            const leftRarity = STORY_RARITY_ORDER.indexOf(String(left.definition.rarity || 'common'));
-            const rightRarity = STORY_RARITY_ORDER.indexOf(String(right.definition.rarity || 'common'));
-            const rarityCompare = (leftRarity < 0 ? 999 : leftRarity) - (rightRarity < 0 ? 999 : rightRarity);
-            if (rarityCompare) return rarityCompare;
-            const typeCompare = typeOrder.indexOf(left.definition.type) - typeOrder.indexOf(right.definition.type);
-            if (typeCompare) return typeCompare;
-            return localize(left.definition.name).localeCompare(localize(right.definition.name), lang);
+        storyDiscoveries.forEach((item) => {
+            if (item.content_type !== 'card') return;
+            const definition = storyContent?.cards?.[item.content_id];
+            if (!definition) return;
+            let record = records.get(item.content_id);
+            if (!record) {
+                const rarity = String(definition.rarity || 'common');
+                const rarityIndex = STORY_RARITY_ORDER.indexOf(rarity);
+                record = {
+                    id: item.content_id,
+                    definition,
+                    rarity,
+                    type: String(definition.type || ''),
+                    owner: storyCodexOwnerKey(definition),
+                    rarityIndex: rarityIndex < 0 ? 999 : rarityIndex,
+                    typeIndex: typeOrder.indexOf(definition.type),
+                    name: localize(definition.name),
+                    variants: new Set(),
+                };
+                records.set(item.content_id, record);
+            }
+            record.variants.add(item.variant === 'upgraded' ? 'upgraded' : 'base');
         });
+        return [...records.values()].sort((left, right) => (
+            left.rarityIndex - right.rarityIndex
+            || left.typeIndex - right.typeIndex
+            || left.name.localeCompare(right.name, lang)
+        ));
     }
 
     function storyCodexFilterActions(onAll, onClear) {
@@ -8866,10 +8873,7 @@
         const typeCounts = new Map();
         const ownerCounts = new Map();
         const OWNER_ORDER = ['primary', 'mage', 'neutral'];
-        records.forEach((record) => {
-            const rarity = String(record.definition.rarity || 'common');
-            const type = String(record.definition.type || '');
-            const owner = storyCodexOwnerKey(record.definition);
+        records.forEach(({ rarity, type, owner }) => {
             rarityCounts.set(rarity, (rarityCounts.get(rarity) || 0) + 1);
             typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
             ownerCounts.set(owner, (ownerCounts.get(owner) || 0) + 1);
@@ -8921,11 +8925,12 @@
             },
         });
 
-        const visible = records.filter((record) => (
-            storyCodexRarities.has(String(record.definition.rarity || 'common'))
-            && storyCodexTypes.has(String(record.definition.type || ''))
-            && storyCodexOwners.has(storyCodexOwnerKey(record.definition))
-            && storyCodexSearchMatches(record.id, record.definition)
+        const query = storyCodexSearch.trim().toLocaleLowerCase();
+        const visible = records.filter(({ id, definition, rarity, type, owner }) => (
+            storyCodexRarities.has(rarity)
+            && storyCodexTypes.has(type)
+            && storyCodexOwners.has(owner)
+            && storyCodexSearchMatches(id, definition, query)
         ));
         resultCount.textContent = t.codexResults(visible.length);
         visible.forEach((record) => {
@@ -8948,11 +8953,10 @@
                 },
             });
             cardElement.classList.toggle('is-related-target', storyCodexSelectedId === record.id);
-            const ownerKey = storyCodexOwnerKey(record.definition);
-            const ownerName = storyCodexOwnerLabel(ownerKey);
+            const ownerName = storyCodexOwnerLabel(record.owner);
             const ownerBadge = document.createElement('span');
             ownerBadge.className = 'story-codex-owner-badge';
-            ownerBadge.dataset.owner = ownerKey;
+            ownerBadge.dataset.owner = record.owner;
             ownerBadge.textContent = ownerName;
             ownerBadge.title = `${t.codexOwner}：${ownerName}`;
             cardElement.appendChild(ownerBadge);

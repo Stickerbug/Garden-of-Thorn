@@ -9283,13 +9283,22 @@ async function showCardGallery(selectedId = null, mode = 'cards') {
     showView('view-card-gallery');
     const list = $('gallery-card-list');
     const detail = $('gallery-detail');
-    if (list && detail && (!GALLERY_CARD_DEFS || !Object.keys(GALLERY_CARD_DEFS).length)) {
+    const hasCatalogue = GALLERY_CARD_DEFS && Object.keys(GALLERY_CARD_DEFS).length;
+    let renderedGallery;
+    if (list && detail && !hasCatalogue) {
         list.className = 'gallery-card-list';
         detail.className = 'gallery-detail';
         list.innerHTML = '';
         detail.innerHTML = `<p class="gallery-no-items">${escapeHtml(UI.game_loading || '加载中...')}</p>`;
     } else {
         renderCardGallery();
+        if (hasCatalogue && list && detail && galleryMode === 'cards') {
+            renderedGallery = {
+                catalogue: GALLERY_CARD_DEFS,
+                mods: settingsMods,
+                selection: gallerySelectedModKeys,
+            };
+        }
     }
     try {
         await ensureGalleryDataLoaded();
@@ -9301,6 +9310,9 @@ async function showCardGallery(selectedId = null, mode = 'cards') {
     if (!gallerySelectedId || !isGalleryVisibleCardDef(defs[gallerySelectedId])) {
         gallerySelectedId = Object.keys(defs).filter(id => isGalleryVisibleCardDef(defs[id])).sort((a, b) => compareGalleryCards(a, b, defs))[0] || null;
     }
+    if (renderedGallery && galleryMode === 'cards'
+        && renderedGallery.catalogue === GALLERY_CARD_DEFS && renderedGallery.mods === settingsMods
+        && renderedGallery.selection === gallerySelectedModKeys) return;
     requestAnimationFrame(() => {
         if (getVisibleViewId() === 'view-card-gallery') renderCardGallery();
     });
@@ -9798,8 +9810,7 @@ function localizedModDescriptionFromFields(obj, fallback = '') {
     return enText || zhText || fallback || '';
 }
 
-function getGalleryCardSortMembership(cd) {
-    const memberships = getGalleryCardModMemberships(cd);
+function getGalleryCardSortMembership(cd, memberships = getGalleryCardModMemberships(cd)) {
     if (!memberships.length) return null;
     const selected = gallerySelectedModKeys instanceof Set
         ? memberships.filter(item => gallerySelectedModKeys.has(item.key))
@@ -9822,8 +9833,10 @@ function compareGalleryCards(a, b, defs = getGalleryCardDefs()) {
     if (!ca && !cb) return String(a || '').localeCompare(String(b || ''), 'en');
     if (!ca) return 1;
     if (!cb) return -1;
-    const membershipA = getGalleryCardSortMembership(ca);
-    const membershipB = getGalleryCardSortMembership(cb);
+    return compareGalleryCardOrder(ca, cb, getGalleryCardSortMembership(ca), getGalleryCardSortMembership(cb));
+}
+
+function compareGalleryCardOrder(ca, cb, membershipA, membershipB) {
     const va = membershipA ? (membershipA.isVanilla ? 0 : 1) : (ca.source_mod_is_vanilla ? 0 : 1);
     const vb = membershipB ? (membershipB.isVanilla ? 0 : 1) : (cb.source_mod_is_vanilla ? 0 : 1);
     if (va !== vb) return va - vb;
@@ -9910,13 +9923,20 @@ function getGalleryCardModMemberships(cd) {
     }];
 }
 
-function getGalleryModOptions() {
-    const map = new Map();
-    Object.values(getGalleryCardDefs()).filter(isGalleryVisibleCardDef).forEach(cd => {
-        getGalleryCardModMemberships(cd).forEach(membership => {
+function getGalleryFilterOptions() {
+    const defs = getGalleryCardDefs();
+    const cards = [];
+    const modCounts = new Map();
+    const typeCounts = new Map();
+    for (const [id, card] of Object.entries(defs)) {
+        if (!isGalleryVisibleCardDef(card)) continue;
+        const memberships = getGalleryCardModMemberships(card);
+        cards.push({ id, card, memberships });
+        typeCounts.set(card.card_type, (typeCounts.get(card.card_type) || 0) + 1);
+        for (const membership of memberships) {
             const key = membership.key;
-            if (!map.has(key)) {
-                map.set(key, {
+            if (!modCounts.has(key)) {
+                modCounts.set(key, {
                     ...membership,
                     count: 0,
                     category: membership.isCommunity
@@ -9924,22 +9944,20 @@ function getGalleryModOptions() {
                         : getGalleryModCategoryForFilename(membership.filename || key),
                 });
             }
-            map.get(key).count += 1;
-        });
-    });
-    return sortModsForDisplay([...map.values()]);
-}
-
-function getGalleryTypeOptions() {
-    return ['thorn', 'bloom', 'guard', 'root'].map(type => ({
+            modCounts.get(key).count += 1;
+        }
+    }
+    const modOptions = sortModsForDisplay([...modCounts.values()]);
+    const typeOptions = ['thorn', 'bloom', 'guard', 'root'].map(type => ({
         key: type,
         label: getCardTypeLabel(type) || type,
         color: CARD_TYPE_COLORS[type] || COLORS.text_primary,
-        count: Object.values(getGalleryCardDefs()).filter(cd => isGalleryVisibleCardDef(cd) && cd.card_type === type).length,
+        count: typeCounts.get(type) || 0,
     }));
+    return { defs, cards, modOptions, typeOptions };
 }
 
-function getDefaultGallerySelectedModKeys(modOptions = getGalleryModOptions()) {
+function getDefaultGallerySelectedModKeys(modOptions) {
     // 反馈 #380：默认全选约 400 张卡，进入图鉴严重卡顿——改为默认只选原版；
     // 想看全部在左侧勾选（全选按钮保留）。
     const vanilla = (modOptions || []).filter(item => item && (item.isVanilla || item.key === 'vanilla'));
@@ -9950,14 +9968,16 @@ function getDefaultGallerySelectedModKeys(modOptions = getGalleryModOptions()) {
 }
 
 function ensureGalleryCardFilterState() {
-    const modKeys = getGalleryModOptions().map(item => item.key);
-    const typeKeys = getGalleryTypeOptions().map(item => item.key);
-    const shouldInitMods = !(gallerySelectedModKeys instanceof Set);
-    const shouldInitTypes = !(gallerySelectedTypeKeys instanceof Set);
-    if (shouldInitMods) gallerySelectedModKeys = getDefaultGallerySelectedModKeys();
-    if (shouldInitTypes) gallerySelectedTypeKeys = new Set(typeKeys);
-    gallerySelectedModKeys = new Set([...gallerySelectedModKeys].filter(key => modKeys.includes(key)));
-    gallerySelectedTypeKeys = new Set([...gallerySelectedTypeKeys].filter(key => typeKeys.includes(key)));
+    const options = getGalleryFilterOptions();
+    const modKeys = new Set(options.modOptions.map(item => item.key));
+    const typeKeys = new Set(options.typeOptions.map(item => item.key));
+    if (!(gallerySelectedModKeys instanceof Set)) {
+        gallerySelectedModKeys = getDefaultGallerySelectedModKeys(options.modOptions);
+    }
+    if (!(gallerySelectedTypeKeys instanceof Set)) gallerySelectedTypeKeys = typeKeys;
+    gallerySelectedModKeys = new Set([...gallerySelectedModKeys].filter(key => modKeys.has(key)));
+    gallerySelectedTypeKeys = new Set([...gallerySelectedTypeKeys].filter(key => typeKeys.has(key)));
+    return options;
 }
 
 function getAllGalleryFlags(cards) {
@@ -10012,12 +10032,10 @@ function renderCardGallery() {
         renderAttrGallery(list, detail, q);
         return;
     }
-    ensureGalleryCardFilterState();
+    const { defs, cards, modOptions, typeOptions } = ensureGalleryCardFilterState();
     const previousListScrollTop = list.scrollTop || 0;
     list.className = 'gallery-card-list gallery-filter-list gallery-mod-filter-list';
     detail.className = 'gallery-detail gallery-card-grid-detail';
-    const modOptions = getGalleryModOptions();
-    const typeOptions = getGalleryTypeOptions();
     const officialMods = modOptions.filter(item => item.category !== 'entertainment');
     const entertainmentMods = modOptions.filter(item => item.category === 'entertainment');
     const tabMods = galleryModTab === 'entertainment' ? entertainmentMods : officialMods;
@@ -10099,17 +10117,15 @@ function renderCardGallery() {
             list.scrollTop = Math.min(previousListScrollTop, Math.max(0, list.scrollHeight - list.clientHeight));
         });
     });
-    const defs = getGalleryCardDefs();
-    const ids = Object.keys(defs)
-        .filter(id => isGalleryVisibleCardDef(defs[id]))
-        .filter(id => {
-            const cd = defs[id];
-            if (!cd) return false;
-            if (!getGalleryCardModMemberships(cd).some(item => gallerySelectedModKeys.has(item.key))) return false;
-            if (!gallerySelectedTypeKeys.has(cd.card_type)) return false;
-            return !q || cardSearchText(id, defs).includes(q);
-        })
-        .sort((a, b) => compareGalleryCards(a, b, defs));
+    const matches = [];
+    for (const { id, card, memberships } of cards) {
+        if (!memberships.some(item => gallerySelectedModKeys.has(item.key))) continue;
+        if (!gallerySelectedTypeKeys.has(card.card_type)) continue;
+        if (q && !cardSearchText(id, defs).includes(q)) continue;
+        matches.push({ id, card, membership: getGalleryCardSortMembership(card, memberships) });
+    }
+    matches.sort((a, b) => compareGalleryCardOrder(a.card, b.card, a.membership, b.membership));
+    const ids = matches.map(item => item.id);
     detail.innerHTML = `
         <div class="gallery-card-grid-shell">
             <div class="gallery-card-grid-main">
