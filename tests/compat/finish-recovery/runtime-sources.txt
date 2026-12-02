@@ -50,6 +50,7 @@ gtn/application/seat_refill.py
 gtn/application/solo_history.py
 gtn/application/spectator_projection.py
 gtn/application/story/__init__.py
+gtn/application/story/presence.py
 gtn/application/story/solo_runs.py
 gtn/application/story/story_admin.py
 gtn/application/story/story_discovery.py

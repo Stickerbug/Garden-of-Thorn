@@ -225,6 +225,7 @@ from gtn.content.title_styles import (
     title_style_json,
 )
 from gtn.content.story.story_content import STORY_CHARACTERS, story_content_payload
+from gtn.application.story.presence import StoryPresence, StoryPresenceSettings
 from gtn.application.story.solo_runs import SoloRunPorts, SoloStoryRuns
 from gtn.application.story.story_discovery import collect_story_discoveries
 from gtn.rules.story_engine import StoryActionError, apply_story_action
@@ -6361,179 +6362,24 @@ def get_ongoing_games(beta_mode=None):
     return games
 
 
-def _prune_story_presences_locked(now=None):
-    current = float(now if now is not None else time.time())
-    cutoff = current - STORY_PRESENCE_TIMEOUT_SECONDS
-    stale_keys = [
-        key
-        for key, presence in _STORY_PRESENCES.items()
-        if float(presence.get('last_seen') or 0) < cutoff
-    ]
-    for key in stale_keys:
-        _STORY_PRESENCES.pop(key, None)
-
-
-def _next_story_afk_check_at(now):
-    return float(now) + random.uniform(
-        max(60, AFK_AUTO_MIN_SECONDS),
-        max(max(60, AFK_AUTO_MIN_SECONDS), AFK_AUTO_MAX_SECONDS),
-    )
-
-
-def _touch_story_presence(user, client_id, ip, activity=False):
-    user_id = int(user.get('id'))
-    client_token = str(client_id or '').strip()
-    now = time.time()
-    key = (user_id, client_token)
-    with _STORY_PRESENCE_LOCK:
-        _prune_story_presences_locked(now)
-        is_new = key not in _STORY_PRESENCES
-        previous = _STORY_PRESENCES.get(key) or {}
-        pending_check = previous.get('afk_check')
-        if not isinstance(pending_check, dict):
-            pending_check = None
-        timed_out_at = float(previous.get('afk_timed_out_at') or 0)
-        reset_activity = is_new or (bool(activity) and not pending_check and not timed_out_at)
-        last_activity_at = (
-            now
-            if reset_activity
-            else float(previous.get('afk_last_activity_at') or previous.get('entered_at') or now)
-        )
-        next_check_at = (
-            _next_story_afk_check_at(now)
-            if reset_activity
-            else float(previous.get('afk_next_check_at') or _next_story_afk_check_at(now))
-        )
-        _STORY_PRESENCES[key] = {
-            'user_id': user_id,
-            'nickname': str(user.get('display_name') or user.get('username') or '?'),
-            'account_player_id': str(user.get('player_id') or ''),
-            'client_id': client_token,
-            'ip': str(ip or '').strip(),
-            'entered_at': float(previous.get('entered_at') or now),
-            'last_seen': now,
-            'beta_mode': bool(is_beta_instance()),
-            'afk_last_activity_at': last_activity_at,
-            'afk_next_check_at': next_check_at,
-            'afk_check': pending_check,
-            'afk_timed_out_at': timed_out_at,
-        }
-        same_user = sorted(
-            (
-                (presence_key, presence)
-                for presence_key, presence in _STORY_PRESENCES.items()
-                if int(presence.get('user_id') or 0) == user_id
-            ),
-            key=lambda item: float(item[1].get('last_seen') or 0),
-            reverse=True,
-        )
-        for presence_key, _ in same_user[STORY_PRESENCE_CLIENT_LIMIT:]:
-            _STORY_PRESENCES.pop(presence_key, None)
-    return is_new
-
-
-def _mark_story_afk_activity(user_id, client_id, now=None):
-    key = (int(user_id), str(client_id or '').strip())
-    current = float(now if now is not None else time.time())
-    with _STORY_PRESENCE_LOCK:
-        presence = _STORY_PRESENCES.get(key)
-        if not presence or presence.get('afk_check') or presence.get('afk_timed_out_at'):
-            return False
-        presence['last_seen'] = current
-        presence['afk_last_activity_at'] = current
-        presence['afk_next_check_at'] = _next_story_afk_check_at(current)
-    return True
-
-
-def _story_afk_state(user_id, client_id, now=None):
-    key = (int(user_id), str(client_id or '').strip())
-    current = float(now if now is not None else time.time())
-    with _STORY_PRESENCE_LOCK:
-        presence = _STORY_PRESENCES.get(key)
-        if not presence:
-            return {}
-        if presence.get('afk_timed_out_at'):
-            return {'timed_out': True}
-        pending = presence.get('afk_check')
-        if isinstance(pending, dict):
-            if current >= float(pending.get('expires_at') or 0):
-                presence['afk_check'] = None
-                presence['afk_timed_out_at'] = current
-                return {'timed_out': True}
-            return {'check': dict(pending)}
-        next_check_at = float(presence.get('afk_next_check_at') or 0)
-        if not next_check_at:
-            presence['afk_next_check_at'] = _next_story_afk_check_at(current)
-            return {
-                'next_check_in_seconds': max(
-                    0.0,
-                    float(presence['afk_next_check_at']) - current,
-                ),
-            }
-        if current < next_check_at:
-            return {'next_check_in_seconds': max(0.0, next_check_at - current)}
-        timeout_seconds = max(1, int(AFK_CHECK_TIMEOUT_SECONDS))
-        pending = {
-            'id': secrets.token_urlsafe(12),
-            'created_at': current,
-            'expires_at': current + timeout_seconds,
-            'timeout_seconds': timeout_seconds,
-            'min_ms': int(AFK_CHECK_HOLD_MIN_MS),
-            'max_ms': int(AFK_CHECK_HOLD_MAX_MS),
-            'reason': 'auto_story_idle',
-        }
-        presence['afk_check'] = pending
-        return {'check': dict(pending)}
-
-
-def _answer_story_afk_check(user_id, client_id, request_id, hold_ms, now=None):
-    key = (int(user_id), str(client_id or '').strip())
-    current = float(now if now is not None else time.time())
-    with _STORY_PRESENCE_LOCK:
-        presence = _STORY_PRESENCES.get(key)
-        if not presence or presence.get('afk_timed_out_at'):
-            return {'result': 'timed_out', 'timed_out': True}
-        pending = presence.get('afk_check')
-        if not isinstance(pending, dict) or pending.get('id') != str(request_id or ''):
-            return {'result': 'invalid', 'retry': False}
-        if current >= float(pending.get('expires_at') or 0):
-            presence['afk_check'] = None
-            presence['afk_timed_out_at'] = current
-            return {'result': 'timed_out', 'timed_out': True}
-        minimum = int(pending.get('min_ms') or AFK_CHECK_HOLD_MIN_MS)
-        maximum = int(pending.get('max_ms') or AFK_CHECK_HOLD_MAX_MS)
-        if int(hold_ms) < minimum:
-            return {'result': 'too_short', 'retry': True}
-        if int(hold_ms) > maximum:
-            return {'result': 'too_long', 'retry': True}
-        presence['afk_check'] = None
-        presence['last_seen'] = current
-        presence['afk_last_activity_at'] = current
-        presence['afk_next_check_at'] = _next_story_afk_check_at(current)
-        return {'result': 'passed', 'passed': True}
-
-
-def _active_story_presences(beta_mode=None):
-    if beta_mode is None:
-        beta_mode = is_beta_instance()
-    now = time.time()
-    with _STORY_PRESENCE_LOCK:
-        _prune_story_presences_locked(now)
-        rows = [
-            dict(presence)
-            for presence in _STORY_PRESENCES.values()
-            if bool(presence.get('beta_mode', False)) == bool(beta_mode)
-            and not presence.get('afk_timed_out_at')
-        ]
-    latest_by_user = {}
-    for presence in rows:
-        user_id = int(presence.get('user_id') or 0)
-        previous = latest_by_user.get(user_id)
-        if previous is None or float(presence.get('last_seen') or 0) > float(previous.get('last_seen') or 0):
-            latest_by_user[user_id] = presence
-    return list(latest_by_user.values())
-
-
+_story_presence = StoryPresence(
+    _STORY_PRESENCES, _STORY_PRESENCE_LOCK,
+    StoryPresenceSettings(
+        presence_timeout_seconds=STORY_PRESENCE_TIMEOUT_SECONDS,
+        client_limit=STORY_PRESENCE_CLIENT_LIMIT,
+        afk_auto_min_seconds=AFK_AUTO_MIN_SECONDS,
+        afk_auto_max_seconds=AFK_AUTO_MAX_SECONDS,
+        afk_check_timeout_seconds=AFK_CHECK_TIMEOUT_SECONDS,
+        afk_hold_min_ms=AFK_CHECK_HOLD_MIN_MS,
+        afk_hold_max_ms=AFK_CHECK_HOLD_MAX_MS,
+    ),
+    is_beta_instance=lambda: is_beta_instance(),
+)
+_touch_story_presence = _story_presence.touch
+_mark_story_afk_activity = _story_presence.mark_activity
+_story_afk_state = _story_presence.afk_state
+_answer_story_afk_check = _story_presence.answer_afk_check
+_active_story_presences = _story_presence.active
 
 
 def build_admin_players(beta_mode=None):

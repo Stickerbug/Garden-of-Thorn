@@ -420,7 +420,8 @@ SOLO_STORY_APPLICATION = 'gtn.application.story.solo_runs'
 STORY_BOUNDARY_SOURCES = frozenset({
     *(SERVER_SOURCE_PATHS[name] for name in MOVED_CONTENT_ROOTS | STORY_RULE_ROOTS),
     CONTENT_PACKAGE_MARKER, 'gtn/storage/story_progress.py', 'gtn/storage/story_runs.py',
-    'gtn/transport/story_http.py', SOLO_STORY_APPLICATION.replace('.', '/') + '.py',
+    'gtn/transport/story_http.py', 'gtn/application/story/presence.py',
+    SOLO_STORY_APPLICATION.replace('.', '/') + '.py',
 })
 ACCOUNT_PROGRESSION_MODULES = (
     'gtn.transport.account_progression_http', 'gtn.application.reward_status',
