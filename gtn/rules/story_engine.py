@@ -2444,54 +2444,29 @@ def _enemy_electric_damage(state, enemy, amount, hits, seed, events, source):
                 max(0, int(effect.get('amount') or 0))
                 for _, effect in _equipment_effects(combat, 'static_boost')
             )
-            applied = math.floor(current * (100 + boost) / 100)
-            _apply_static(state, enemy, applied, events, source='electric_damage')
-            events.append({
-                'type': 'electric_damage',
-                'enemy_id': enemy['id'],
-                'amount': 0,
-                'static_applied': applied,
-                'hit_index': hit_index,
-                'hit_count': hit_count,
-                'source': source,
-            })
-            for _, effect in _equipment_effects(combat, 'electric_hit_static'):
-                _apply_static(
-                    state,
-                    enemy,
-                    max(0, int(effect.get('amount') or 0)),
-                    events,
-                    source='fractal_lightning',
-                )
-            if _equipment_effects(combat, 'electric_hit_trigger_static'):
-                _trigger_enemy_static_once(
-                    state,
-                    enemy,
-                    seed,
-                    events,
-                    source='usain_bolt',
-                )
-            continue
-        enemy['static'] = 0
-        dealt = _enemy_raw_damage(
-            state,
-            enemy,
-            current + static,
-            events,
-            source,
-            player_caused=True,
-        )
-        total += dealt
+            static_change = 'static_applied'
+            stacks = math.floor(current * (100 + boost) / 100)
+            _apply_static(state, enemy, stacks, events, source='electric_damage')
+            dealt = 0
+        else:
+            static_change = 'static_consumed'
+            stacks = static
+            enemy['static'] = 0
+            dealt = _enemy_raw_damage(
+                state, enemy, current + static, events, source, player_caused=True,
+            )
+            total += dealt
         events.append({
             'type': 'electric_damage',
             'enemy_id': enemy['id'],
             'amount': dealt,
-            'static_consumed': static,
+            static_change: stacks,
             'hit_index': hit_index,
             'hit_count': hit_count,
             'source': source,
         })
-        _trigger_static_equipment(state, enemy, static, seed, events)
+        if static > 0:
+            _trigger_static_equipment(state, enemy, static, seed, events)
         for _, effect in _equipment_effects(combat, 'electric_hit_static'):
             _apply_static(
                 state,
@@ -3711,19 +3686,15 @@ def _orbit_count(combat):
     return len(_orbit(combat).get('petals') or [])
 
 
-def _settle_enemy_poison(state, enemy, events):
-    """结算目标中毒一次：结算伤害→滞留时减半→剧毒追加（与回合结算同口径）。"""
+def _settle_enemy_poison(state, enemy, events, *, convert_toxic=False):
+    """Resolve poison damage, stack decay and toxic poison in that order."""
     poison = max(0, int(enemy.get('poison') or 0))
-    if poison <= 0:
+    if not poison:
         return 0
-    _enemy_raw_damage(
-        state,
-        enemy,
-        poison,
-        events,
-        'poison',
-        player_caused=True,
-    )
+    if convert_toxic and 'toxic_conversion' in STORY_ENEMIES[enemy['def_id']].get('traits', ()):
+        _heal_enemy(enemy, poison, events, source='toxic_conversion')
+    else:
+        _enemy_raw_damage(state, enemy, poison, events, 'poison', player_caused=True)
     if int(enemy.get('stagnation') or 0) <= 0:
         enemy['poison'] = math.floor(poison / 2)
     enemy['poison'] = int(enemy.get('poison') or 0) + max(0, int(enemy.get('toxic_poison') or 0))
@@ -6646,6 +6617,20 @@ def _machine_learning_turn_start(state, seed, events):
         )
 
 
+def _apply_turn_relic_statuses(state, combat, events, *, opening=False):
+    for relic, status, amount in (
+        ('dizzy_relic', 'blind', 1),
+        ('uranium', 'poison', 4),
+        ('pollen_relic', 'broken', 1),
+    ):
+        if not _has_relic(state, relic):
+            continue
+        _apply_status(state, combat, status, amount * _relic_count(state, relic), events, source=relic)
+        if opening and relic == 'uranium':
+            _player_raw_damage(state, int(combat['poison']), events, 'poison')
+            combat['poison'] = math.floor(int(combat['poison']) / 2)
+
+
 def _start_combat(state, node, seed, events, encounter_override=None):
     specs = encounter_override or _encounter_specs(state, node['type'], seed)
     enemies = []
@@ -6842,35 +6827,7 @@ def _apply_combat_start_seat_effects(state, seed, events):
                 'relic_id': 'many_cards',
                 'amount': groups,
             })
-    if _has_relic(state, 'dizzy_relic'):
-        _apply_status(
-            state,
-            combat,
-            'blind',
-            _relic_count(state, 'dizzy_relic'),
-            events,
-            source='dizzy_relic',
-        )
-    if _has_relic(state, 'uranium'):
-        _apply_status(
-            state,
-            combat,
-            'poison',
-            4 * _relic_count(state, 'uranium'),
-            events,
-            source='uranium',
-        )
-        _player_raw_damage(state, int(combat['poison']), events, 'poison')
-        combat['poison'] = math.floor(int(combat['poison']) / 2)
-    if _has_relic(state, 'pollen_relic'):
-        _apply_status(
-            state,
-            combat,
-            'broken',
-            _relic_count(state, 'pollen_relic'),
-            events,
-            source='pollen_relic',
-        )
+    _apply_turn_relic_statuses(state, combat, events, opening=True)
     if _has_relic(state, 'easy_peace'):
         _heal_player(
             state,
@@ -8003,26 +7960,7 @@ def _enemy_turn(state, seed, events):
     for enemy in combat['enemies']:
         if int(enemy.get('health') or 0) <= 0:
             continue
-        poison = max(0, int(enemy.get('poison') or 0))
-        if not poison:
-            continue
-        if 'toxic_conversion' in STORY_ENEMIES[enemy['def_id']].get('traits', ()):
-            _heal_enemy(enemy, poison, events, source='toxic_conversion')
-        else:
-            _enemy_raw_damage(
-                state,
-                enemy,
-                poison,
-                events,
-                'poison',
-                player_caused=True,
-            )
-        if int(enemy.get('stagnation') or 0) <= 0:
-            enemy['poison'] = math.floor(poison / 2)
-        enemy['poison'] = int(enemy.get('poison') or 0) + max(
-            0,
-            int(enemy.get('toxic_poison') or 0),
-        )
+        _settle_enemy_poison(state, enemy, events, convert_toxic=True)
     if state.get('phase') != 'combat':
         _check_combat_end(state, seed, events)
         return
@@ -8350,33 +8288,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
             continue
         combat[status] = max(0, int(combat.get(status) or 0) - 1)
     if not extra:
-        if _has_relic(state, 'dizzy_relic'):
-            _apply_status(
-                state,
-                combat,
-                'blind',
-                _relic_count(state, 'dizzy_relic'),
-                events,
-                source='dizzy_relic',
-            )
-        if _has_relic(state, 'uranium'):
-            _apply_status(
-                state,
-                combat,
-                'poison',
-                4 * _relic_count(state, 'uranium'),
-                events,
-                source='uranium',
-            )
-        if _has_relic(state, 'pollen_relic'):
-            _apply_status(
-                state,
-                combat,
-                'broken',
-                _relic_count(state, 'pollen_relic'),
-                events,
-                source='pollen_relic',
-            )
+        _apply_turn_relic_statuses(state, combat, events)
         if _has_relic(state, 'cognitive_bias'):
             combat['cognitive_bias_loss'] = (
                 int(combat.get('cognitive_bias_loss') or 0)

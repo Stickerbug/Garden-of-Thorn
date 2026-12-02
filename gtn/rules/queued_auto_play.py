@@ -207,7 +207,7 @@ def _bio_after_card_used(self: GameEngine, player_id: int, card: CardInstance, t
         and paid_e > 0
         and 'bio_magic_cancer_copy' not in (getattr(card, 'setup_modifiers', set()) or set())
     ):
-        cancers = list(self._bio_active_equipment_targeting_flag(player_id, 'magic_cancer_echo'))
+        cancers = list(self._active_equipment_targeting_flag(player_id, 'magic_cancer_echo'))
         for _ in cancers:
             cost_m = paid_e * 2
             if ps.magic < cost_m:
@@ -220,7 +220,7 @@ def _bio_after_card_used(self: GameEngine, player_id: int, card: CardInstance, t
             self.log_msg(f"{self.pn(player_id)}的魔法癌细胞消耗{cost_m}M，额外打出{card.name_cn}")
 
     if card_type == 'thorn' and not bool(ps.custom_vars.get('bio_opal_used_this_turn')):
-        opals = list(self._bio_active_equipment_targeting_flag(player_id, 'opal_auto_play_deck_thorn'))
+        opals = list(self._active_equipment_targeting_flag(player_id, 'opal_auto_play_deck_thorn'))
         if opals:
             ps.custom_vars['bio_opal_used_this_turn'] = True
             top_index = next((i for i, c in enumerate(ps.deck) if getattr(c, 'card_type', '') == 'thorn'), -1)

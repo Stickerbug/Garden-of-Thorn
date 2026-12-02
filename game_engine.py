@@ -5,6 +5,7 @@ import base64
 import re
 import copy
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from types import MethodType
 from typing import Any, List, Dict, Optional, Tuple, Set
@@ -8032,18 +8033,11 @@ class GameEngine(reality_events.RealityEngineMixin):
             if any(self._equipment_has_mark(eq, mark) for mark in marks):
                 yield owner_id, eq
 
-    def _active_equipment_targeting_flag(self, target_id: int, *flags: str):
-        """Active equipment targeting ``target_id`` that declares any of *flags*."""
+    def _active_equipment_targeting_flag(self, target_id: int, flag: str) -> Iterator[tuple[int, EquipmentInstance]]:
+        """Yield active equipment with the flag affecting the selected seat."""
         for owner_id, eq in self._iter_equipment_targeting_player(target_id):
-            card = getattr(eq, 'card_instance', None)
-            if any(self._card_has_flag(card, flag) for flag in flags):
+            if self._card_has_flag(getattr(eq, 'card_instance', None), flag):
                 yield owner_id, eq
-
-    def _bio_active_equipment_targeting_flag(self, target_id: int, *flags: str):
-        yield from self._active_equipment_targeting_flag(target_id, *flags)
-
-    def _jurassic_active_equipment_targeting_flag(self, target_id: int, *flags: str):
-        yield from self._active_equipment_targeting_flag(target_id, *flags)
 
     def _declared_card_value(self, card_or_def, key, default=None):
         """Read a raw top-level key from the card's data resource (mod.json)."""
@@ -8198,7 +8192,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return False
         ps = self.players[player_id]
         queue = []
-        dna_equipment = list(self._bio_active_equipment_targeting_flag(player_id, 'dna_turn_transform'))
+        dna_equipment = list(self._active_equipment_targeting_flag(player_id, 'dna_turn_transform'))
         if not dna_equipment:
             # Round 10 built-in fallback: definitions/records that only carry the
             # historical ``mark:bio:dna`` still transform a card each turn.
@@ -8316,11 +8310,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._add_custom_status_value(target_id, 'jungle:shield', amount)
         self.log_msg(f"{self.pn(target_id)}的起诉书将{amount}点伤害转化为{amount}层护盾")
         return True
-
-    def _jurassic_active_equipment_targeting(self, target_id: int, *marks: str):
-        for owner_id, eq in self._iter_equipment_targeting_player(target_id):
-            if any(self._equipment_has_mark(eq, mark) for mark in marks):
-                yield owner_id, eq
 
     def _jurassic_redirect_healing(self, player_id: int, amount: int) -> int:
         amount = max(0, int(amount or 0))
@@ -14214,25 +14203,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         self._restore_prop_snapshot_store(owner_target, store_name)
 
-    def _garden_equipment_targeting(self, player_id: int, *marks: str):
-        if not self._valid_player_id(player_id):
-            return []
-        return [
-            (owner_id, eq)
-            for owner_id, eq in self._iter_equipment_targeting_player(player_id)
-            if any(self._equipment_has_mark(eq, mark) for mark in marks)
-        ]
-
-    def _garden_equipment_flag_targeting(self, player_id: int, *flags: str):
-        """Active equipment targeting ``player_id`` that declares any of *flags*."""
-        if not self._valid_player_id(player_id):
-            return []
-        return [
-            (owner_id, eq)
-            for owner_id, eq in self._iter_equipment_targeting_player(player_id)
-            if any(self._card_has_flag(getattr(eq, 'card_instance', None), flag) for flag in flags)
-        ]
-
     def _garden_players_are_enemies(self, first_id: int, second_id: int) -> bool:
         if not self._valid_player_id(first_id) or not self._valid_player_id(second_id):
             return False
@@ -14981,14 +14951,16 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.log_msg(self._format_step_log(log, target=self.pn(owner_id), source=self.pn(player_id)))
 
     def _garden_has_sunflower_targeting(self, player_id: int) -> bool:
-        return bool(self._garden_equipment_flag_targeting(player_id, 'shield_decay_immune'))
+        return self._valid_player_id(player_id) and bool(list(
+            self._active_equipment_targeting_flag(player_id, 'shield_decay_immune'),
+        ))
 
     _refresh_garden_magic_disc_bonuses = equipment_placement.refresh_garden_magic_disc_bonuses
 
     def _garden_magic_cutter_after_hit(self, attacker_id: int, target_id: int, damage: int):
         if damage <= 0 or not self._garden_players_are_enemies(attacker_id, target_id):
             return
-        copies = len(self._garden_equipment_flag_targeting(attacker_id, 'shield_on_attack_hit'))
+        copies = sum(1 for _ in self._active_equipment_targeting_flag(attacker_id, 'shield_on_attack_hit'))
         if copies <= 0:
             return
         amount = copies * 2
@@ -15038,7 +15010,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ps = self.players[player_id]
         if str(ps.custom_vars.get('garden_cat_ears_return_marker', '')) == marker:
             return
-        if not self._garden_equipment_flag_targeting(player_id, 'return_first_play_each_turn'):
+        if not list(self._active_equipment_targeting_flag(player_id, 'return_first_play_each_turn')):
             return
         owner_id, zone_name, located = self._find_card_location(card)
         if owner_id != player_id or zone_name not in ('deck', 'discard') or located is None:

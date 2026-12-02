@@ -601,6 +601,64 @@ def create_community_announcement(
         return _announcement_payload(row)
 
 
+_COMMUNITY_PUBLICATION_TABLES = {
+    'announcement': 'community_announcements',
+    'poll': 'community_polls',
+    'chain': 'community_chains',
+}
+
+
+def _publish_community_item(
+    conn: sqlite3.Connection, kind: str, row: sqlite3.Row, action: str,
+    actor_user_id: int | None, now_iso: str, *, starts_at: object, ends_at: object,
+) -> dict[str, str | None]:
+    if action == 'schedule' and not str(starts_at or '').strip():
+        conn.rollback()
+        raise CommunityOpsError('INVALID_SCHEDULE', '定时发布必须填写开始时间')
+    start = _parse_timestamp(
+        starts_at,
+        label='开始时间',
+        required=action == 'schedule',
+        default=_parse_timestamp(row['starts_at'], label='开始时间'),
+    )
+    end = _parse_timestamp(
+        ends_at if ends_at not in (None, '') else row['ends_at'],
+        label='结束时间',
+        required=kind == 'poll',
+    )
+    if end is not None and end <= start:
+        conn.rollback()
+        raise CommunityOpsError('INVALID_SCHEDULE', '结束时间必须晚于开始时间')
+    start_iso = _iso(start)
+    end_iso = _iso(end) if end else None
+    table = _COMMUNITY_PUBLICATION_TABLES[kind]
+    clear_closed = '' if kind == 'announcement' else 'closed_at = NULL, '
+    conn.execute(
+        f'''UPDATE {table}
+            SET state = 'published', starts_at = ?, ends_at = ?, updated_by = ?,
+                updated_at = ?, published_at = COALESCE(published_at, ?),
+                {clear_closed}retracted_at = NULL
+            WHERE id = ?''',
+        (start_iso, end_iso, actor_user_id, now_iso, now_iso, row['id']),
+    )
+    return {'state': 'published', 'starts_at': start_iso, 'ends_at': end_iso}
+
+
+def _end_community_item(
+    conn: sqlite3.Connection, kind: str, row: sqlite3.Row, action: str,
+    actor_user_id: int | None, now_iso: str,
+) -> tuple[bool, str]:
+    table = _COMMUNITY_PUBLICATION_TABLES[kind]
+    state = 'closed' if action == 'close' else 'retracted'
+    conn.execute(
+        f'''UPDATE {table}
+            SET state = '{state}', updated_by = ?, updated_at = ?, {state}_at = ?
+            WHERE id = ?''',
+        (actor_user_id, now_iso, now_iso, row['id']),
+    )
+    return str(row['state']) != state, state
+
+
 def mutate_community_announcement(actor, announcement_id, action, *, starts_at=None, ends_at=None):
     announcement_id = _positive_id(announcement_id, label='公告编号')
     action = str(action or '').strip().lower()
@@ -625,44 +683,14 @@ def mutate_community_announcement(actor, announcement_id, action, *, starts_at=N
             if current_state == 'retracted':
                 conn.rollback()
                 raise CommunityOpsError('INVALID_STATE', '已撤回公告不能重新发布', 409)
-            if action == 'schedule' and not str(starts_at or '').strip():
-                conn.rollback()
-                raise CommunityOpsError('INVALID_SCHEDULE', '定时发布必须填写开始时间')
-            start = _parse_timestamp(
-                starts_at,
-                label='开始时间',
-                required=action == 'schedule',
-                default=_parse_timestamp(row['starts_at'], label='开始时间'),
-            )
-            end = _parse_timestamp(
-                ends_at if ends_at not in (None, '') else row['ends_at'],
-                label='结束时间',
-                required=False,
-            )
-            if end is not None and end <= start:
-                conn.rollback()
-                raise CommunityOpsError('INVALID_SCHEDULE', '结束时间必须晚于开始时间')
-            conn.execute(
-                '''
-                UPDATE community_announcements
-                SET state = 'published', starts_at = ?, ends_at = ?, updated_by = ?,
-                    updated_at = ?, published_at = COALESCE(published_at, ?), retracted_at = NULL
-                WHERE id = ?
-                ''',
-                (_iso(start), _iso(end) if end else None, actor_user_id, now_iso, now_iso, announcement_id),
-            )
-            detail.update({'state': 'published', 'starts_at': _iso(start), 'ends_at': _iso(end) if end else None})
+            detail.update(_publish_community_item(
+                conn, 'announcement', row, action, actor_user_id, now_iso,
+                starts_at=starts_at, ends_at=ends_at,
+            ))
         elif action == 'retract':
-            changed = current_state != 'retracted'
-            conn.execute(
-                '''
-                UPDATE community_announcements
-                SET state = 'retracted', updated_by = ?, updated_at = ?, retracted_at = ?
-                WHERE id = ?
-                ''',
-                (actor_user_id, now_iso, now_iso, announcement_id),
+            changed, detail['state'] = _end_community_item(
+                conn, 'announcement', row, action, actor_user_id, now_iso,
             )
-            detail['state'] = 'retracted'
         else:
             pinned = action == 'pin'
             changed = bool(row['pinned']) != pinned
@@ -829,58 +857,17 @@ def mutate_community_poll(actor, poll_id, action, *, starts_at=None, ends_at=Non
             if current_state in {'closed', 'retracted'}:
                 conn.rollback()
                 raise CommunityOpsError('INVALID_STATE', '已结束或撤回的投票不能重新发布', 409)
-            if action == 'schedule' and not str(starts_at or '').strip():
-                conn.rollback()
-                raise CommunityOpsError('INVALID_SCHEDULE', '定时发布必须填写开始时间')
-            start = _parse_timestamp(
-                starts_at,
-                label='开始时间',
-                required=action == 'schedule',
-                default=_parse_timestamp(row['starts_at'], label='开始时间'),
-            )
-            end = _parse_timestamp(
-                ends_at if ends_at not in (None, '') else row['ends_at'],
-                label='结束时间',
-            )
-            if end <= start:
-                conn.rollback()
-                raise CommunityOpsError('INVALID_SCHEDULE', '结束时间必须晚于开始时间')
-            conn.execute(
-                '''
-                UPDATE community_polls
-                SET state = 'published', starts_at = ?, ends_at = ?, updated_by = ?,
-                    updated_at = ?, published_at = COALESCE(published_at, ?),
-                    closed_at = NULL, retracted_at = NULL
-                WHERE id = ?
-                ''',
-                (_iso(start), _iso(end), actor_user_id, now_iso, now_iso, poll_id),
-            )
-            detail.update({'state': 'published', 'starts_at': _iso(start), 'ends_at': _iso(end)})
-        elif action == 'close':
-            if current_state == 'retracted':
+            detail.update(_publish_community_item(
+                conn, 'poll', row, action, actor_user_id, now_iso,
+                starts_at=starts_at, ends_at=ends_at,
+            ))
+        else:
+            if action == 'close' and current_state == 'retracted':
                 conn.rollback()
                 raise CommunityOpsError('INVALID_STATE', '已撤回投票不能关闭', 409)
-            changed = current_state != 'closed'
-            conn.execute(
-                '''
-                UPDATE community_polls
-                SET state = 'closed', updated_by = ?, updated_at = ?, closed_at = ?
-                WHERE id = ?
-                ''',
-                (actor_user_id, now_iso, now_iso, poll_id),
+            changed, detail['state'] = _end_community_item(
+                conn, 'poll', row, action, actor_user_id, now_iso,
             )
-            detail['state'] = 'closed'
-        else:
-            changed = current_state != 'retracted'
-            conn.execute(
-                '''
-                UPDATE community_polls
-                SET state = 'retracted', updated_by = ?, updated_at = ?, retracted_at = ?
-                WHERE id = ?
-                ''',
-                (actor_user_id, now_iso, now_iso, poll_id),
-            )
-            detail['state'] = 'retracted'
         if changed:
             _insert_audit(
                 conn,
@@ -1031,63 +1018,17 @@ def mutate_community_chain(actor, chain_id, action, *, starts_at=None, ends_at=N
             if current_state in {'closed', 'retracted'}:
                 conn.rollback()
                 raise CommunityOpsError('INVALID_STATE', '已结束或撤回的接龙不能重新发布', 409)
-            if action == 'schedule' and not str(starts_at or '').strip():
-                conn.rollback()
-                raise CommunityOpsError('INVALID_SCHEDULE', '定时发布必须填写开始时间')
-            start = _parse_timestamp(
-                starts_at,
-                label='开始时间',
-                required=action == 'schedule',
-                default=_parse_timestamp(row['starts_at'], label='开始时间'),
-            )
-            end = _parse_timestamp(
-                ends_at if ends_at not in (None, '') else row['ends_at'],
-                label='结束时间',
-                required=False,
-            )
-            if end is not None and end <= start:
-                conn.rollback()
-                raise CommunityOpsError('INVALID_SCHEDULE', '结束时间必须晚于开始时间')
-            conn.execute(
-                '''
-                UPDATE community_chains
-                SET state = 'published', starts_at = ?, ends_at = ?, updated_by = ?,
-                    updated_at = ?, published_at = COALESCE(published_at, ?),
-                    closed_at = NULL, retracted_at = NULL
-                WHERE id = ?
-                ''',
-                (_iso(start), _iso(end) if end else None, actor_user_id, now_iso, now_iso, chain_id),
-            )
-            detail.update({
-                'state': 'published',
-                'starts_at': _iso(start),
-                'ends_at': _iso(end) if end else None,
-            })
-        elif action == 'close':
-            if current_state == 'retracted':
+            detail.update(_publish_community_item(
+                conn, 'chain', row, action, actor_user_id, now_iso,
+                starts_at=starts_at, ends_at=ends_at,
+            ))
+        else:
+            if action == 'close' and current_state == 'retracted':
                 conn.rollback()
                 raise CommunityOpsError('INVALID_STATE', '已撤回接龙不能关闭', 409)
-            changed = current_state != 'closed'
-            conn.execute(
-                '''
-                UPDATE community_chains
-                SET state = 'closed', updated_by = ?, updated_at = ?, closed_at = ?
-                WHERE id = ?
-                ''',
-                (actor_user_id, now_iso, now_iso, chain_id),
+            changed, detail['state'] = _end_community_item(
+                conn, 'chain', row, action, actor_user_id, now_iso,
             )
-            detail['state'] = 'closed'
-        else:
-            changed = current_state != 'retracted'
-            conn.execute(
-                '''
-                UPDATE community_chains
-                SET state = 'retracted', updated_by = ?, updated_at = ?, retracted_at = ?
-                WHERE id = ?
-                ''',
-                (actor_user_id, now_iso, now_iso, chain_id),
-            )
-            detail['state'] = 'retracted'
         if changed:
             _insert_audit(
                 conn,
