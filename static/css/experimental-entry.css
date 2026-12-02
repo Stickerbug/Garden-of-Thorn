@@ -17,6 +17,17 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) {
     --entry-nav-size: clamp(54px, 4.5vw, 68px);
     --entry-pass-width: clamp(138px, 12.6vw, 204px);
     --entry-pro-pass-width: clamp(178px, 16.8vw, 268px);
+    --entry-rail-fastener: url('/static/assets/entry/toolbar-fastener.svg');
+    --entry-rail-surface:
+        var(--entry-rail-fastener) left 1px top 1px / 7px no-repeat,
+        var(--entry-rail-fastener) right 1px top 1px / 7px no-repeat,
+        var(--entry-rail-fastener) left 1px bottom 1px / 7px no-repeat,
+        var(--entry-rail-fastener) right 1px bottom 1px / 7px no-repeat,
+        #a76032;
+    --entry-rail-bevel: inset 0 2px #d08b4a, inset 0 -3px #7e4528,
+        0 3px #613721, 0 5px #3c24184d;
+    --entry-tile-shadow: inset 0 1px #fff2c7, inset 0 -2px #cbb38a,
+        0 2px #6b4228;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"])[data-theme="dark"] {
@@ -35,10 +46,10 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-
     overflow-x: auto;
     padding: 6px;
     overscroll-behavior-inline: contain;
-    border: 1px solid var(--gtn-entry-rule);
-    border-radius: 2px;
-    background: var(--gtn-entry-slip) var(--gtn-entry-grain) repeat;
-    box-shadow: 0 2px 0 #3a302844;
+    border: 1px solid #60351f;
+    border-radius: 3px;
+    background: var(--entry-rail-surface);
+    box-shadow: var(--entry-rail-bevel);
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
@@ -49,11 +60,11 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-
     width: var(--entry-nav-size);
     height: var(--entry-nav-size);
     padding: 2px;
-    border: 1px solid transparent;
-    border-radius: 2px;
-    background: transparent;
-    color: var(--gtn-entry-ink);
-    box-shadow: none;
+    border: 1px solid #634525;
+    border-radius: 3px;
+    background: #f0d8a8;
+    color: #35281b;
+    box-shadow: var(--entry-tile-shadow);
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn)::before {
@@ -68,14 +79,25 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-
     max-width: 100%;
     margin: 0;
     clip: auto;
+    font-family: var(--font-card);
     font-size: clamp(14px, 1.15vw, 17px);
     line-height: 1;
     text-overflow: ellipsis;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn):is(:hover, :focus-visible, [aria-pressed="true"]) {
-    border-color: var(--gtn-entry-rule);
-    background-color: var(--gtn-entry-paper);
+    border-color: #634525;
+    background-color: #ffebbe;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn):is(:active, [aria-pressed="true"]) {
+    transform: translateY(1px);
+    box-shadow: inset 0 1px #d3b887, inset 0 -1px #cbb38a;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:focus-visible {
+    outline: 2px solid #ffdf86;
+    outline-offset: 1px;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn {
@@ -85,6 +107,43 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-
     width: var(--entry-pass-width) !important;
     height: auto !important;
     min-height: 0;
+    background: #f5deb1 !important;
+    border-radius: 3px !important;
+    box-shadow: 0 0 0 1px #684623, 0 2px 0 1px #654027 !important;
+}
+
+/* The ticket keeps the original padding and artwork so its live progress overlays line up. */
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn::after {
+    content: '';
+    position: absolute;
+    top: -2px;
+    left: 50%;
+    width: 16px;
+    height: 6px;
+    transform: translateX(-50%);
+    background: #d9a050;
+    border: 1px solid #785220;
+    border-radius: 1px;
+    box-shadow: inset 0 1px #f2c679, 0 1px #78522077;
+    pointer-events: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn:has(.pass-hud[hidden]) .top-icon-label {
+    position: absolute;
+    left: 53%;
+    top: 28%;
+    width: 43%;
+    height: auto;
+    margin: 0;
+    clip: auto;
+    color: #493a25;
+    text-shadow: 0 1px #fff6d2;
+    font-family: var(--font-card);
+    font-size: clamp(12px, 1vw, 15px);
+    line-height: 1.1;
+    text-align: center;
+    text-overflow: ellipsis;
+    pointer-events: none;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
@@ -421,7 +480,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
     pointer-events: none;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene[data-entry-layout="projected"] > .form-row {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene > .form-row[data-entry-face] {
     position: absolute;
     width: var(--entry-label-width);
     height: var(--entry-label-height);
@@ -462,7 +521,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
     text-shadow: 0 2px #452617;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene[data-entry-layout="projected"] .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row[data-entry-face] > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048) {
     min-height: 0;
     padding: 0;
     border: 0;
@@ -482,7 +541,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #ga
     text-underline-offset: .18em;
 }
 
-html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene[data-entry-layout="projected"] .form-row > .btn:is(:hover, :focus-visible):not(:disabled) {
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row[data-entry-face] > .btn:is(:hover, :focus-visible):not(:disabled) {
     background-color: #fff7de30;
 }
 
@@ -612,6 +671,11 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
     padding: 0;
     text-align: start;
     color: #ddc699;
+    pointer-events: none;
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer .home-icp {
+    pointer-events: auto;
 }
 
 html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .home-footer :is(.home-copyright, .home-icp) {
@@ -622,21 +686,9 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
 }
 
 @media (max-height: 620px) and (orientation: landscape), (min-aspect-ratio: 20 / 9) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #app:has(#view-login:not(.hidden)) > .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
-        left: max(12px, env(safe-area-inset-left));
-        right: auto;
-        max-width: 49%;
-    }
-
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login:not(.hidden) {
         --entry-title-top: max(131px, calc(env(safe-area-inset-top) + 120px));
         --entry-title-size: clamp(35px, 4.7vw, 66px);
-    }
-
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login #garden-entry-tools {
-        left: auto;
-        width: 36%;
-        gap: 2px 4px;
     }
 
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
@@ -698,11 +750,68 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
 }
 
 @media (min-width: 600px) and (max-height: 650px) and (orientation: landscape) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .login-container {
+        --entry-compact-table-avatar: 1;
+    }
+
     html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene:not([data-entry-layout="projected"]) {
         grid-template-columns: repeat(2, minmax(0, 236px));
         justify-content: end;
         padding-left: max(49%, env(safe-area-inset-left));
     }
+}
+
+@media (orientation: landscape) {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]):not(.home-touhou-active) #view-login #garden-entry-tools {
+        right: auto;
+        bottom: max(55px, env(safe-area-inset-bottom));
+        justify-content: flex-start;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login #garden-entry-tools {
+        --entry-tools-dock: top;
+        left: var(--entry-edge);
+        right: auto;
+        top: max(12px, env(safe-area-inset-top));
+        bottom: auto;
+        width: min(47vw, 635px);
+        justify-content: flex-start;
+        gap: 2px 4px;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login #garden-entry-tools::before {
+        content: '';
+        position: absolute;
+        inset: -4px -6px;
+        z-index: -1;
+        border: 1px solid #60351f;
+        border-radius: 3px;
+        background: var(--entry-rail-surface);
+        box-shadow: var(--entry-rail-bevel);
+        pointer-events: none;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login #garden-entry-tools .home-extra-entry :is(button, a) {
+        border-radius: 2px;
+        background: #f0d8a8;
+        color: #35281b;
+        box-shadow: var(--entry-tile-shadow);
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]).home-touhou-active #view-login #garden-entry-tools .home-extra-entry :is(button, a):is(:hover, :focus-visible) {
+        background: #ffebbe;
+    }
+
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) .gtn-tips[data-view="view-login"] {
+        max-width: min(310px, 29vw);
+        bottom: calc(max(107px, env(safe-area-inset-bottom) + 102px) + var(--gtn-chat-lift, 0px));
+    }
+}
+
+html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene[data-entry-layout="mixed"] {
+    grid-template-columns: minmax(0, min(34%, 240px));
+    justify-content: start;
+    padding-left: max(16px, env(safe-area-inset-left));
 }
 
 @media (max-height: 430px) {
@@ -716,7 +825,7 @@ html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login .ho
 }
 
 @media (pointer: coarse) {
-    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene:not([data-entry-layout="projected"]) .form-row > .btn {
+    html:is([data-ui-shell="experimental"], [data-beta-mode="true"]) #view-login #garden-entry-scene .form-row:not([data-entry-face]) > .btn {
         min-height: 64px;
     }
 }

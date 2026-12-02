@@ -7411,8 +7411,6 @@ function updateStaticText() {
             if (option) option.textContent = label;
         });
     }
-    const btnSettings = $('btn-open-settings');
-    if (btnSettings) btnSettings.textContent = UI.settings_btn;
     const galleryTitle = $('gallery-title');
     if (galleryTitle) galleryTitle.textContent = UI.gallery_title;
     const galleryTabCards = $('gallery-tab-cards');
@@ -7459,6 +7457,7 @@ function updateStaticText() {
     if (btnSoloTraining) btnSoloTraining.textContent = UI.solo_training;
     setIconButtonLabel('btn-open-settings', UI.settings_btn || UI.settings || '设置');
     setIconButtonLabel('btn-account-top', UI.account);
+    updatePassEntryLabel($('btn-pass-top')?.classList.contains('pass-top-btn-pro'));
     setIconButtonLabel('btn-friends-top', UI.friends);
     setIconButtonLabel('btn-skin-top', UI.skin);
     setIconButtonLabel('btn-changelog-top', UI.about_changelog || '更新日志');
@@ -19652,22 +19651,28 @@ async function loadAchievementCenter(force = false) {
 let passEntryGoldenSyncedId = null;
 let passEntryGolden = null;
 
-function applyPassEntryIcon(golden) {
-    passEntryGolden = !!golden;
+function updatePassEntryLabel(golden) {
+    const name = lt({ zh: '通行证', en: 'Pass', fr: 'Pass', ja: 'パス' });
+    const label = golden ? `${name} Pro` : name;
     const top = $('btn-pass-top');
     if (top) {
-        top.classList.toggle('pass-top-btn-pro', passEntryGolden);
-        top.setAttribute('aria-label', passEntryGolden ? '通行证 Pro' : '通行证');
-        top.title = passEntryGolden ? '通行证 Pro' : '通行证';
+        setIconButtonLabel('btn-pass-top', label);
+        top.title = label;
     }
+    const homeLabel = $('home-entry-pass-label');
+    if (homeLabel) homeLabel.textContent = label;
+}
+
+function applyPassEntryIcon(golden) {
+    passEntryGolden = !!golden;
+    $('btn-pass-top')?.classList.toggle('pass-top-btn-pro', passEntryGolden);
+    updatePassEntryLabel(passEntryGolden);
     const homeIcon = $('home-entry-pass-icon');
     if (homeIcon) {
         homeIcon.src = passEntryGolden
             ? '/static/assets/ui-icons/season-pass-pro.svg'
             : '/static/assets/ui-icons/season-pass.svg';
     }
-    const homeLabel = $('home-entry-pass-label');
-    if (homeLabel) homeLabel.textContent = passEntryGolden ? '通行证 Pro' : '通行证';
 
     // 2026-11-18：黄金之路的图标在第二条虚线右侧发金光，奖励也显示在那块
     const glow = $('pass-hud-glow');
