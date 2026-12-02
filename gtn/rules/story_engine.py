@@ -198,8 +198,10 @@ class _StoryEventList(list):
 
     def capture_pending(self):
         current = _story_presentation_state(self._state)
-        if _story_presentation_diff(self._presentation_state, current):
-            self.append({'type': 'state_sync'})
+        patch = _story_presentation_diff(self._presentation_state, current)
+        if patch:
+            super().append({'type': 'state_sync', 'presentation_patch': patch})
+            self._presentation_state = current
 
 
 def _mysterious_person_damage(state):
@@ -12912,11 +12914,24 @@ def build_story_admin_jump_state(
 
 
 def apply_story_action(source_state, action_type, payload, seed):
+    action_type = str(action_type or '').strip().lower()
+    if isinstance(source_state, dict):
+        source_state = source_state.copy()
+        # This action records its own event journal.
+        if 'last_events' in source_state:
+            source_state['last_events'] = []
+        # These combat actions never read the old recovery checkpoint. On
+        # success it is replaced with the current state or cleared.
+        if (
+            action_type in ('opening_redraw', 'resolve_card_choice', 'play_card', 'end_turn')
+            and source_state.get('phase') == 'combat'
+            and 'recovery_checkpoint' in source_state
+        ):
+            source_state['recovery_checkpoint'] = None
     state = copy.deepcopy(source_state or {})
     _normalize_legacy_story_state(state)
     payload = payload if isinstance(payload, dict) else {}
     events = _StoryEventList(state)
-    action_type = str(action_type or '').strip().lower()
     # 开发人员模式按“旅程”开启：只有开始新旅程时勾选了开发模式的存档
     # 才能执行 dev_* 操作；普通旅程即使账号有权限也不接受。
     if action_type.startswith('dev_') and not state.get('dev_mode'):

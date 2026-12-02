@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from gtn.rules import story_engine as engine
+from gtn.rules.story_mode import build_initial_story_state
 
 
 class StoryPerformanceHotspotTests(unittest.TestCase):
@@ -31,9 +32,34 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         copied_input = deepcopy_mock.call_args_list[0].args[0]
         self.assertNotIn('recovery_checkpoint', copied_input)
         self.assertNotIn('floor_entry_checkpoint', copied_input)
+        self.assertEqual(copied_input['last_events'], [])
         self.assertEqual(snapshot, expected)
         self.assertIs(snapshot['player'], snapshot['players'][0])
         self.assertIsNot(snapshot['map'], state['map'])
+
+    def test_end_turn_replaces_old_recovery_and_keeps_the_floor_checkpoint(self):
+        seed = 'story-copy-end-turn'
+        state = build_initial_story_state(seed)
+        engine._start_combat(
+            state, {'type': 'combat'}, seed, [], encounter_override=[{'def_id': 'soldier_ant'}],
+        )
+        state['combat']['opening_redraw_pending'] = False
+        engine._capture_floor_entry_checkpoint(state)
+        engine._capture_recovery_checkpoint(state, 'combat_entry')
+        state['last_events'] = [{'type': 'previous-event'}]
+        before = copy.deepcopy(state)
+
+        with patch.object(engine.copy, 'deepcopy', wraps=copy.deepcopy) as deepcopy_mock:
+            updated, events = engine.apply_story_action(state, 'end_turn', {}, seed)
+
+        copied_input = deepcopy_mock.call_args_list[0].args[0]
+        self.assertIsNone(copied_input['recovery_checkpoint'])
+        self.assertEqual(copied_input['last_events'], [])
+        self.assertEqual(state, before)
+        self.assertEqual(updated['last_events'], events)
+        self.assertEqual(updated['recovery_checkpoint']['kind'], 'combat_progress')
+        self.assertEqual(updated['floor_entry_checkpoint'], before['floor_entry_checkpoint'])
+        self.assertIsNot(updated['floor_entry_checkpoint'], state['floor_entry_checkpoint'])
 
     def test_damage_prediction_only_calculates_distinct_physical_hit_values(self):
         state = {

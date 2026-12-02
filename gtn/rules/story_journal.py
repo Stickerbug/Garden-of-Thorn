@@ -30,6 +30,8 @@ _PRESENTATION_EFFECT_KEYS = (
     'injured_summon', 'invincible', 'pressure',
 )
 
+_ZERO_PRESENTATION_EFFECTS = dict.fromkeys(_PRESENTATION_EFFECT_KEYS, 0)
+
 
 def _story_presentation_state(state):
     """Return the compact combat state that must track each visual event."""
@@ -39,12 +41,11 @@ def _story_presentation_state(state):
     player = state.get('player') or {}
 
     def actor_state(actor, include_health=False):
-        result = {
-            'effects': {
-                key: int(actor.get(key) or 0)
-                for key in _PRESENTATION_EFFECT_KEYS
-            },
-        }
+        effects = _ZERO_PRESENTATION_EFFECTS.copy()
+        for key, value in actor.items():
+            if value and key in effects:
+                effects[key] = int(value)
+        result = {'effects': effects}
         if include_health:
             result['health'] = int(actor.get('health') or 0)
             result['max_health'] = max(1, int(actor.get('max_health') or 1))
@@ -95,15 +96,14 @@ def _story_presentation_diff(before, after):
 
 
 def _checkpoint_snapshot(state):
-    # 旧检查点在快照中本来就会被丢弃；先排除再深拷贝，避免每个动作
-    # 都递归复制两份完整的旧旅程快照。浅层选取不会破坏剩余字段间的别名。
-    snapshot = copy.deepcopy({
-        key: value
+    # Exclude earlier checkpoints and events before copying the owned snapshot.
+    snapshot = {
+        key: [] if key == 'last_events' else value
         for key, value in state.items()
         if key not in ('recovery_checkpoint', 'floor_entry_checkpoint')
-    })
-    snapshot['last_events'] = []
-    return snapshot
+    }
+    snapshot.setdefault('last_events', [])
+    return copy.deepcopy(snapshot)
 
 
 def _capture_recovery_checkpoint(state, kind):
