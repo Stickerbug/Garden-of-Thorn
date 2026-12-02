@@ -1,8 +1,8 @@
 import random
 import math
 import time  # Response-window callers can patch the shared clock through this module.
-from typing import List, Dict, Optional, Tuple, Set
-from game_engine import GameEngine, PlayerState, EquipmentInstance
+from typing import List, Optional, Tuple, Set
+from game_engine import GameEngine, EquipmentInstance
 from gtn.rules.card_play import (
     check_hand_play_permission, check_hand_play_start, commit_card_play,
     generate_automatic_play_choice, request_card_play_input,
@@ -16,7 +16,7 @@ from gtn.rules.counter_resolution import (
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.effect_targets import is_locked_team_target, resolve_team_relative_targets, resolve_team_target
 from gtn.rules.equipment_triggers import activate_equipment_trigger
-from gtn.rules.game_engine_state import InitialDeckSnapshot
+from gtn.rules.game_engine_state import initialize_pvp_state
 from gtn.rules.match_ending import check_team_game_over, surrender_team
 from gtn.rules.player_projection import project_team_state, public_ally_request, reveal_enemy_hand
 from gtn.rules.match_opening import (
@@ -31,7 +31,7 @@ from gtn.rules.turn_start import (
     settle_turn_start_before_status_damage, settle_turn_start_draw, settle_turn_start_resources_and_equipment,
 )
 from cards import (
-    CardDef, CardInstance, CARD_DEFS, DRAFT_REROLLS,
+    CardDef, CardInstance, CARD_DEFS,
     BASE_MAX_HEALTH,
     BASE_MAX_ELIXIR, BASE_MAX_MAGIC, INITIAL_HEALTH, INITIAL_ELIXIR,
     INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
@@ -52,81 +52,7 @@ class GameEngine2v2(GameEngine):
     KEEP_SELECTED_TARGET_DURING_RESOLUTION = True
 
     def __init__(self):
-        self.num_players = 4
-        # 操纵现实（2026-10-24）：与 1v1 同款全局事件状态。
-        self.reality_events: set = set()
-        self.reality_vars: dict = {}
-        self.teams: List[List[int]] = [[0, 1], [2, 3]]
-        self.players = [PlayerState(i) for i in range(4)]
-        self.current_player: int = 0
-        self.first_player: int = 0
-        self.turn_order: List[int] = [0, 2, 1, 3]
-        self.turn_index: int = 0
-        self.round_num: int = 0
-        self.phase: str = 'waiting'
-        self._game_start_applied: bool = False
-        self.log: List[str] = []
-        self.draft_pool: List[CardInstance] = []
-        self.allowed_card_ids: Optional[Set[str]] = None
-        self.available_builtin_setup_card_ids: Set[str] = set(self.BUILTIN_SETUP_CARD_IDS)
-        self.draft_options: List[List[CardInstance]] = [[], [], [], []]
-        self.draft_picks: List[List[str]] = [[], [], [], []]
-        self.draft_rerolls: List[int] = [DRAFT_REROLLS] * 4
-        self.draft_round: int = 0
-        self.draft_type_order: List[str] = []
-        self.pending_response: Optional[dict] = None
-        self.pending_choice: Optional[dict] = None
-        self.pending_v2_ui: Optional[dict] = None
-        self.v2_ui_components: Dict[str, dict] = {}
-        self.v2_loadout = None
-        self.v2_tag_defs: Dict[str, dict] = {}
-        self.v2_status_defs: Dict[str, dict] = {}
-        self.v2_opening_event_defs: Dict[str, dict] = {}
-        self.v2_event_hooks: List[dict] = []
-        self.halve_next_attack: bool = False
-        self.game_over: bool = False
-        self.winner: int = -1
-        self.winning_team: int = -1
-        self._game_over_defer_depth: int = 0
-        self._turn_boundary_serial: int = 0
-        self._turn_boundary_id: int = 0
-        self._turn_boundary_active: bool = False
-        self._turn_boundary_processed_sources: set = set()
-        self._turn_start_auto_settlement_player: Optional[int] = None
-        self._timed_effect_serial: int = 0
-        self.negated_card: bool = False
-        self._yggdrasil_check: bool = True
-        self._antennae_reveal: List[Optional[list]] = [None] * 4
-        self._antennae_reveal_targets: List[Optional[int]] = [None] * 4
-        self._garden_initial_decks: List[InitialDeckSnapshot] = [[], [], [], []]
-        self._garden_initial_deck_reveal: List[Optional[dict]] = [None, None, None, None]
-        self._garden_initial_deck_reveal_serial: int = 0
-        self.opening_event_options: List[List[dict]] = [[], [], [], []]
-        self.opening_event_picks: List[Optional[int]] = [None] * 4
-        self.opening_event_sub_choices: List[Optional[dict]] = [None] * 4
-        self.opening_event_magic_options: List[List[List[str]]] = [[[], [], []] for _ in range(4)]
-        # 新开局规则（调度）：与 1v1 相同，全员提交后 _finish_game_start 继续。
-        self.mulligan_enabled: bool = True
-        self.mulligan_picks: List[Optional[List[int]]] = [None] * 4
-        # 2v2 血盾（设计 9.29 / 调整 2026-10-12）：按玩家各自持有——开局
-        # 3/4×最大生命，每个自己回合开始统一减一档（3/4→2/4→1/4→0）；
-        # 血量不会被伤害打到自己的护盾值以下（PlayerState.blood_shield）。
-        # Per-player ready state: True when draft done AND sub-choice done (if any)
-        self.player_ready: List[bool] = [False] * 4
-        self.player_draft_started: List[bool] = [False] * 4
-        self.player_names: List[str] = ['玩家1', '玩家2', '玩家3', '玩家4']
-        self.debug_selector_log: bool = False
-        self._last_damage_value: List[int] = [0] * 4
-        self._last_positive_damage_hits: List[int] = [0] * 4
-        self._incoming_damage_hint: List[int] = [0] * 4
-        self._last_attacker: Dict[int, int] = {}
-        self.custom_vars: Dict[str, int] = {}
-        self.team_custom_vars: Dict[str, Dict[str, int]] = {}
-        self._last_created_card_instance_id: Optional[int] = None
-        self._pending_foresight: Optional[dict] = None
-        self.timed_effects: List[dict] = []
-        self._init_mod_variables()
-        self._bind_player_callbacks()
+        initialize_pvp_state(self, 4, team_mode=True)
 
     def team_of(self, player_id: int) -> int:
         for ti, team in enumerate(self.teams):

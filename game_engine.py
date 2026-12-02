@@ -142,6 +142,7 @@ from gtn.rules.game_engine_state import (
     clear_spikeball_play_flags,
     compact_initial_deck_snapshot,
     fresh_card_copy_from_dict,
+    initialize_pvp_state,
     qualifies_backwater_achievement,
     reset_card_after_play,
     reset_card_for_discard,
@@ -379,104 +380,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         if remaining < 0:
             raise ActionWorkBudgetExceeded('isolated action work budget exceeded')
 
-    # Round 47 / 批次 AK：这张表只剩"宏"（写出来即改写成规范 op 的别名），
-    # 唯一来源是 ``mod_spec_v2.ATOMIC_OP_MACROS``（``damage`` → ``deal_damage``、
-    # ``defer_death_checks`` → ``defer_game_over``）。历史沿革留在上面的注释里：
-    # 每批收敛删掉的旧名都进了 ``mod_spec_v2.REMOVED_ATOMIC_OPS`` /
-    # ``RENAMED_ATOMIC_OPS``，写出来拿到"已移除/已改名 + 替代写法"的显式报错，
-    # 而**自己指自己的空别名不算宏**，Round 47 一并清掉
-    # （``copy_card`` / ``remove_specific_card`` / ``multiply_next_damage``；
-    # ``self._EFFECT_ALIASES.get(x, x)`` 对它们是恒等，删除不改变行为）。
+    # Mod Spec defines the macros. Retired names report their migration errors below.
     _EFFECT_ALIASES = dict(ATOMIC_OP_MACROS)
-    # 历史沿革逐条留档（下面这些名字都已经不是本表条目）：
-        # Round 30 / 批次 Y：``damage_multi`` → ``deal_damage_multi`` 这条别名随
-        # 「多段伤害 = ``deal_damage(hits=N)``」收敛一起删除；旧名写出来会先被
-        # ``_retired_atom_runtime_error`` 拦下，拿到 mod_spec_v2.REMOVED_ATOMIC_OPS
-        # 的"已移除 + 替代写法"（替代写法里带 ``hits``）。
-        # Round 24（C 类收敛）：状态三兄弟 poison/burn/toxic 与增益/属性族
-        # add_armor/gain_dodge/dodge_permanent/remove_armor/set_armor/dodge_this、
-        # 清状态族 clear_buffs/clear_debuffs/clear_all_effects、每回合修正族
-        # mod_e_regen/mod_m_regen/mod_draw、资源族 cost_e/cost_m、全局倍率族
-        # global_*_mult 一并合并（见 mod_spec_v2.REMOVED_ATOMIC_OPS 的替代写法），
-        # 这里不再登记旧名——写出来会拿到"已移除 + 请改用"的显式报错。
-        # Round 29 / 批次 X：``choose_from_exile`` / ``destroy_*_equip`` /
-        # ``move_to_*`` / ``player_prop_*`` / ``record_*`` / ``reset_counter``
-        # 这批名字已合并进规范 op，从本表删掉（写出来拿到
-        # mod_spec_v2.REMOVED_ATOMIC_OPS 的"已移除 + 替代写法"）。
-        # Round 33 / 批次 AB：``reveal_hand`` / ``steal_card`` 两个别名随
-        # ``reveal`` 伞与 ``move_card(mode:"steal")`` 一起删除——旧名写出来会
-        # 拿到 mod_spec_v2.REMOVED_ATOMIC_OPS 的"已移除 + 替代写法"。
-        # Round 27: ``discard`` / ``random_discard_from_hand`` 的实现与别名一起
-        # 删除（拆成"取值表达式 + 通用步骤"，见
-        # mod_spec_v2.REMOVED_ATOMIC_OPS 的替代写法）。
-        # Round 20: ``random_move_card_to_hand`` / ``move_random_card_to_hand``
-        # 是 Round 1 草稿名，实现与别名一并删除（老数据会得到显式
-        # "已移除 + 替代写法" 报错，见 mod_spec_v2.REMOVED_ATOMIC_OPS）。
-        # Round 35：``seal_equipment`` 并进 ``equipment_op(mode:"seal")``，这条
-        # 旧别名（``seal_equipment_layers``）随之进 mod_spec_v2.RENAMED_ATOMIC_OPS，
-        # 写出来拿到"已改名 + 伞写法"的显式报错。
-        # Round 22（别名收敛）：auto_play_queue_add / queue_auto_play_card /
-        # kitty_auto_play / bounce_attack / ocean_for_each_selectable_target /
-        # for_each_selectable_target 这批旧名从两张别名表一起删除，改由
-        # mod_spec_v2.RENAMED_ATOMIC_OPS 显式报错。
-        # Round 33 / 批次 AB：``shuffle_discard_into_deck`` / ``give_card_to_hand`` /
-        # ``give_card_to_deck`` 已分别并入 ``shuffle(zone:"discard")`` 与
-        # ``move_card(mode:"give", target_zone:...)``，从本表删除（旧名写出来拿到
-        # REMOVED_ATOMIC_OPS 的替代写法）。
-        # Round 29 / 批次 X + Round 35：``destroy_*_equip`` / ``destroy_equipment``
-        # 已合并进 ``equipment_op(mode:"destroy", pick=...)``。
-        # Round 42 / 批次 AF：``counter_equip_protect`` 整个删除（装备保护层数
-        # 由 ``player_prop_change(mode:"add", property:"equipment_protection")``
-        # 写），所以 ``equip_protection`` 这条别名也一并注销——写出来会先被
-        # ``_retired_atom_runtime_error`` 拦下，拿到 ``REMOVED_ATOMIC_OPS`` 的
-        # 替代写法。
-        # Round 35：``remove_equip_protection`` / ``place_as_equip`` /
-        # ``add_tag`` / ``add_tag_to_zone`` / ``auto_play_card`` /
-        # ``auto_play_zone_top`` / ``status_add_named`` / ``status_remove_named`` /
-        # ``clear_statuses`` / ``settle_status`` 都并进伞原子（见
-        # mod_spec_v2.REMOVED_ATOMIC_OPS），因此这些"自己指自己"的别名一并删除：
-        # 写出来会先被 ``_retired_atom_runtime_error`` 拦下，拿到替代写法。
-        # Round 38 / 批次 AD-3：``block_own_actions``（别名 ``block_action``）/
-        # ``block_card_type`` / ``force_card_type`` / ``nullify_current_card``
-        # 四条行为过滤原子并进 ``action_filter(mode:"block_own"|"block_type"|
-        # "force_type"|"negate")``，这些别名条目一并删除——旧名写出来会先被
-        # ``_retired_atom_runtime_error`` 拦下，拿到替代写法。
-        # Round 38 / 批次 AD-3：``skip_turn`` / ``extra_turn`` / ``force_end_turn``
-        # 三条回合控制原子并进 ``turn_control(mode:"skip"|"extra"|"end")``，
-        # 这三条"自己指自己"的别名一并删除——旧名写出来会先被
-        # ``_retired_atom_runtime_error`` 拦下，拿到替代写法。
-        # Round 42 / 批次 AF：``mark_self_damage_source`` / ``fission`` / ``fusion`` /
-        # ``transform_card`` / ``modify_damage`` 已删除（见 mod_spec_v2.REMOVED_ATOMIC_OPS），
-        # 顺带把历史上留下的三条同类残项（``reduce_next_cost`` / ``increase_next_cost`` /
-        # ``swap_health``，都是更早批次已删的 op）一并清掉——它们"自己指自己"、
-        # 目标早就没有实现，写出来会先被 ``_retired_atom_runtime_error`` 拦下。
-        # Round 29 / 批次 X：``player_prop_*`` / ``card_var_*`` / ``var_*`` /
-        # ``record_*`` / ``reset_counter`` / ``move_to_*`` / ``choose_from_*``
-        # 这批名字已合并进规范 op，从本表删掉——写出来会先被
-        # ``_retired_atom_runtime_error`` 拦下，拿到 mod_spec_v2.REMOVED_ATOMIC_OPS
-        # 的"已移除 + 替代写法"。
-        # Round 33 / 批次 AB：``exile_this`` / ``swap_hands`` 已并入
-        # ``move_card(zone:"exile")`` / ``move_card(mode:"swap_hands")``。
-        # Round 30 / 批次 Y：``add_status`` / ``remove_status`` / ``set_status``
-        # 三条旧写法（Round 15 起曾是"默认播报层数"的真原子）随零用量清理一起
-        # 删除——规范写法 ``status_add_named`` / ``status_remove_named``
-        # 用 ``log`` 参数即可拿到同一句战报。旧名写出来会先被
-        # ``_retired_atom_runtime_error`` 拦下，拿到替代写法。
-        # Round 31 / 批次 Z：``clear_status`` / ``set_status_named`` /
-        # ``resolve_status_once`` / ``set_untargetable`` / ``untargetable_layers`` /
-        # ``set_invincible`` / ``reveal_deck_top`` / ``reveal_tag_hand`` /
-        # ``put_card_to_deck`` / ``give_card_to_discard`` / ``remove_tag`` /
-        # ``remove_tag_from_zone`` / ``clear_tags`` / ``toggle_tag_in_zone`` /
-        # ``for_each_target`` / ``resource_spend`` / ``destroy_self_equipment`` /
-        # ``destroy_current_equipment`` / ``destroy_all_destroyable_equipment`` /
-        # ``destroy_equipment_choice_or_first`` / ``card_prop_set`` /
-        # ``card_prop_add`` / ``card_prop_mul``（以及 Round 29 的六个兼容垫片名）
-        # 从本表一并删掉：它们没有等价别名，写出来拿到 REMOVED_ATOMIC_OPS 里
-        # 的"已移除 + 完整替代写法"。
-        # 注意 ``invincible`` / ``untargetable`` 两个**属性名**仍在
-        # ``player_prop_change`` 的 property 词表与剧情效果类型里使用，但作为
-        # *效果类型* 的旧写法（无 ``status`` 参数）不再有等价实现，因此也不在
-        # 本表：卡数据写它们会拿到"已移除 + player_status_layers"的报错。
 
     def _retired_atom_runtime_error(self, effect_type):
         """旧名在**引擎路径**上的显式报错（不是旧名时返回 ``None``）。
@@ -1943,79 +1848,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     ATTACK_HIT_WORK_COST = 4
 
     def __init__(self):
-        self.players = [PlayerState(0), PlayerState(1)]
-        self.current_player: int = 0
-        self.first_player: int = 0
-        self.round_num: int = 0
-        # 操纵现实（2026-10-24）：全局事件集合与引擎级变量。
-        self.reality_events: Set[int] = set()
-        self.reality_vars: Dict[str, float] = {}
-        self._reality_draft_copies: List[List[str]] = [[], []]
-        self.phase: str = 'waiting'
-        self._game_start_applied: bool = False
-        # AI 入口自选血量（50-1000，仅 AI 一侧）：{player_id: hp}，
-        # start_game 初始化血量时覆盖默认 100。空 dict = 全部默认。
-        self.player_health_overrides: Dict[int, int] = {}
-        self.log: List[str] = []
-        # GB-387/392：日志重写代数（纯追加不变；压缩/并入 +1），增量下发依据。
-        self._log_rewrite_generation: int = 0
-        self.draft_pool: List[CardInstance] = []
-        self.allowed_card_ids: Optional[Set[str]] = None
-        self.available_builtin_setup_card_ids: Set[str] = set(self.BUILTIN_SETUP_CARD_IDS)
-        self.draft_options: List[List[CardInstance]] = [[], []]
-        self.draft_picks: List[List[str]] = [[], []]
-        self.draft_rerolls: List[int] = [DRAFT_REROLLS, DRAFT_REROLLS]
-        self.draft_round: int = 0
-        self.draft_type_order: List[str] = []
-        self.pending_response: Optional[dict] = None
-        self.pending_choice: Optional[dict] = None
-        self._pending_foresight: Optional[dict] = None
-        self.pending_v2_ui: Optional[dict] = None
-        self.v2_ui_components: Dict[str, dict] = {}
-        self.v2_loadout = None
-        self.v2_tag_defs: Dict[str, dict] = {}
-        self.v2_status_defs: Dict[str, dict] = {}
-        self.v2_opening_event_defs: Dict[str, dict] = {}
-        self.v2_event_hooks: List[dict] = []
-        self.halve_next_attack: bool = False
-        self.game_over: bool = False
-        self.winner: int = -1
-        self._game_over_defer_depth: int = 0
-        self._turn_boundary_serial: int = 0
-        self._turn_boundary_id: int = 0
-        self._turn_boundary_active: bool = False
-        self._turn_boundary_processed_sources: set = set()
-        self._turn_start_auto_settlement_player: Optional[int] = None
-        self._timed_effect_serial: int = 0
-        self.negated_card: bool = False
-        self._yggdrasil_check: bool = True
-        self._antennae_reveal: List[Optional[list]] = [None, None]
-        self._garden_initial_decks: List[InitialDeckSnapshot] = [[], []]
-        self._garden_initial_deck_reveal: List[Optional[dict]] = [None, None]
-        self._garden_initial_deck_reveal_serial: int = 0
-
-        self.opening_event_options: List[List[dict]] = [[], []]
-        self.opening_event_picks: List[Optional[int]] = [None, None]
-        self.opening_event_sub_choices: List[Optional[dict]] = [None, None]
-        self.opening_event_magic_options: List[List[List[str]]] = [[[], [], []], [[], [], []]]
-        # Per-player ready state: True when draft done AND sub-choice done (if any)
-        self.player_ready: List[bool] = [False, False]
-        self.player_draft_started: List[bool] = [False, False]
-        # 新开局规则（调度）：初始手牌后可把任意手牌塞入抽牌堆、洗牌、
-        # 抽取等量；mulligan_picks[player] 为 None 表示尚未提交。
-        self.mulligan_enabled: bool = True
-        self.mulligan_picks: List[Optional[List[int]]] = [None, None]
-        self.player_names: List[str] = ['玩家1', '玩家2']
-        self.debug_selector_log: bool = False
-        self._last_damage_value: List[int] = [0, 0]
-        self._last_positive_damage_hits: List[int] = [0, 0]
-        self._incoming_damage_hint: List[int] = [0, 0]
-        self.custom_vars: Dict[str, int] = {}
-        self.team_custom_vars: Dict[str, Dict[str, int]] = {}
-        self._last_created_card_instance_id: Optional[int] = None
-        self.timed_effects: List[dict] = []
-        self._init_mod_variables()
-        self._bind_player_callbacks()
+        initialize_pvp_state(self, 2)
 
     def pn(self, pid: int) -> str:
         return self.player_names[pid] if 0 <= pid < len(self.player_names) else f'玩家{pid+1}'

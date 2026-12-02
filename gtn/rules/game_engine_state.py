@@ -1,22 +1,16 @@
-"""从 game_engine 迁出的引擎状态对象与打牌归位纯辅助。
-
-迁移范围（类/函数体逐字保留）：PlayerState、EquipmentInstance、
-ModLoopBreak、ModLoopContinue，以及 reset_card_after_play、
-clear_spikeball_play_flags、apply_card_power_value、apply_card_fission_level、
-card_flag_active、fresh_card_copy_from_dict、reset_card_for_discard、
-qualifies_backwater_achievement。game_engine 再从本模块导入并原样再导出。
-"""
+"""PvP match defaults, player and equipment state, and card snapshot helpers."""
 import json
 import math
 import random
 from collections.abc import Iterable
 from types import MethodType
-from typing import Dict, List, Optional
+from typing import TYPE_CHECKING, Dict, List, Optional
 
 from cards import (
     BASE_MAX_ELIXIR,
     BASE_MAX_HEALTH,
     BASE_MAX_MAGIC,
+    DRAFT_REROLLS,
     ERROR_CARD_ID,
     HAND_LIMIT,
     INITIAL_ELIXIR,
@@ -32,9 +26,106 @@ from gtn.rules.card_declarations import card_has_flag, card_reset_properties
 from gtn.rules.card_flags import card_flags_include
 from mod_runtime_v2 import LoopBreak, LoopContinue
 
+if TYPE_CHECKING:
+    from game_engine import GameEngine
+
 
 InitialDeckSnapshot = list[dict[str, object]] | bytes
 _CARD_TO_DICT = CardInstance.to_dict
+
+
+def initialize_pvp_state(engine: 'GameEngine', seat_count: int, *, team_mode: bool = False) -> None:
+    """Set fresh match state in the established checkpoint field order."""
+    seats = range(seat_count)
+    if team_mode:
+        engine.num_players = seat_count
+        engine.reality_events = set()
+        engine.reality_vars = {}
+        engine.teams = [[0, 1], [2, 3]]
+    engine.players = [PlayerState(seat) for seat in seats]
+    engine.current_player = 0
+    engine.first_player = 0
+    if team_mode:
+        engine.turn_order = [0, 2, 1, 3]
+        engine.turn_index = 0
+    engine.round_num = 0
+    if not team_mode:
+        engine.reality_events = set()
+        engine.reality_vars = {}
+        engine._reality_draft_copies = [[] for _ in seats]
+    engine.phase = 'waiting'
+    engine._game_start_applied = False
+    if not team_mode:
+        engine.player_health_overrides = {}
+    engine.log = []
+    if not team_mode:
+        engine._log_rewrite_generation = 0
+    engine.draft_pool = []
+    engine.allowed_card_ids = None
+    engine.available_builtin_setup_card_ids = set(engine.BUILTIN_SETUP_CARD_IDS)
+    engine.draft_options = [[] for _ in seats]
+    engine.draft_picks = [[] for _ in seats]
+    engine.draft_rerolls = [DRAFT_REROLLS] * seat_count
+    engine.draft_round = 0
+    engine.draft_type_order = []
+    engine.pending_response = None
+    engine.pending_choice = None
+    if not team_mode:
+        engine._pending_foresight = None
+    engine.pending_v2_ui = None
+    engine.v2_ui_components = {}
+    engine.v2_loadout = None
+    engine.v2_tag_defs = {}
+    engine.v2_status_defs = {}
+    engine.v2_opening_event_defs = {}
+    engine.v2_event_hooks = []
+    engine.halve_next_attack = False
+    engine.game_over = False
+    engine.winner = -1
+    if team_mode:
+        engine.winning_team = -1
+    engine._game_over_defer_depth = 0
+    engine._turn_boundary_serial = 0
+    engine._turn_boundary_id = 0
+    engine._turn_boundary_active = False
+    engine._turn_boundary_processed_sources = set()
+    engine._turn_start_auto_settlement_player = None
+    engine._timed_effect_serial = 0
+    engine.negated_card = False
+    engine._yggdrasil_check = True
+    engine._antennae_reveal = [None] * seat_count
+    if team_mode:
+        engine._antennae_reveal_targets = [None] * seat_count
+    engine._garden_initial_decks = [[] for _ in seats]
+    engine._garden_initial_deck_reveal = [None] * seat_count
+    engine._garden_initial_deck_reveal_serial = 0
+    engine.opening_event_options = [[] for _ in seats]
+    engine.opening_event_picks = [None] * seat_count
+    engine.opening_event_sub_choices = [None] * seat_count
+    engine.opening_event_magic_options = [[[], [], []] for _ in seats]
+    if not team_mode:
+        engine.player_ready = [False] * seat_count
+        engine.player_draft_started = [False] * seat_count
+    engine.mulligan_enabled = True
+    engine.mulligan_picks = [None] * seat_count
+    if team_mode:
+        engine.player_ready = [False] * seat_count
+        engine.player_draft_started = [False] * seat_count
+    engine.player_names = [f'玩家{seat + 1}' for seat in seats]
+    engine.debug_selector_log = False
+    engine._last_damage_value = [0] * seat_count
+    engine._last_positive_damage_hits = [0] * seat_count
+    engine._incoming_damage_hint = [0] * seat_count
+    if team_mode:
+        engine._last_attacker = {}
+    engine.custom_vars = {}
+    engine.team_custom_vars = {}
+    engine._last_created_card_instance_id = None
+    if team_mode:
+        engine._pending_foresight = None
+    engine.timed_effects = []
+    engine._init_mod_variables()
+    engine._bind_player_callbacks()
 
 
 def card_dict_with_owner(card: CardInstance, owner_id: int) -> dict:
