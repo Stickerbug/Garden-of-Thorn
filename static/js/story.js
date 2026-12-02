@@ -12949,7 +12949,7 @@
     }
 
     function prepareStoryMusicForState(state) {
-        if (!storyMusicEnabled() || storyMusicVolume() <= 0 || navigator.connection?.saveData) return;
+        if (!storyMusicUnlocked || !storyMusicEnabled() || storyMusicVolume() <= 0 || navigator.connection?.saveData) return;
         const key = storyMusicKeyFor(state);
         if (STORY_MUSIC_SOURCES[key]) storyMusicEntry(key);
     }
@@ -12965,13 +12965,14 @@
             stopStoryMusic(state ? {} : { reset: true });
             return;
         }
+        // Keep the initial view's requests ahead of audio that cannot play yet.
+        if (!storyMusicUnlocked) return;
         const key = storyMusicKeyFor(state);
         if (!STORY_MUSIC_SOURCES[key]) {
             stopStoryMusic();
             return;
         }
-        if (storyMusicUnlocked) playStoryMusicForKey(key, volume);
-        else if (!navigator.connection?.saveData) storyMusicEntry(key);
+        playStoryMusicForKey(key, volume);
     }
 
     function unlockStoryMusic(event) {
