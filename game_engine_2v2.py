@@ -13,7 +13,7 @@ from gtn.rules.counter_resolution import (
     resolve_accepted_counter, restore_pending_play_card,
 )
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
-from gtn.rules.effect_targets import is_locked_team_target
+from gtn.rules.effect_targets import is_locked_team_target, resolve_team_relative_targets, resolve_team_target
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.game_engine_state import InitialDeckSnapshot
 from gtn.rules.match_ending import check_team_game_over, surrender_team
@@ -1168,100 +1168,5 @@ class GameEngine2v2(GameEngine):
             return player_id
         return self._normalize_player_id(requested_target)
 
-    def _resolve_mode_target(self, player_id, target_str):
-        context = getattr(self, '_active_effect_context', {}) or {}
-        if isinstance(target_str, int):
-            return target_str if self._is_valid_effect_target(player_id, target_str) else -1
-        if target_str in ('choice_target', 'selected_target', 'chosen_target'):
-            target_id = self._selected_choice_target(player_id)
-            return target_id if self._is_valid_effect_target(player_id, target_id) else -1
-        if target_str == 'target':
-            selected = self._selected_choice_target(-1)
-            if self._is_valid_effect_target(player_id, selected):
-                return selected
-            target_id = self._normalize_player_id(context.get('target_id', player_id))
-            return target_id if self._is_valid_effect_target(player_id, target_id) else -1
-        if target_str == 'event_target':
-            target_id = self._normalize_player_id(context.get('target_id', player_id))
-            return target_id if self._is_valid_effect_target(player_id, target_id) else -1
-        if target_str in ('event_source', 'source', 'last_actor', 'damage_source'):
-            source_id = self._normalize_player_id(context.get('source_id', player_id))
-            return source_id if self._is_valid_player_id(source_id) and self.players[source_id].health > 0 else -1
-        if getattr(self, '_active_choice', None):
-            selected = self._active_choice.get('target_player')
-            if self._is_valid_effect_target(player_id, selected):
-                if target_str in ('friendly', 'enemy'):
-                    return selected
-        if target_str is None or target_str == '' or target_str == 'self':
-            return player_id if self._is_valid_effect_target(player_id, player_id) else -1
-        if target_str == 'enemy':
-            enemies = self.get_enemies(player_id)
-            for enemy_id in enemies:
-                if self._is_valid_enemy_target(player_id, enemy_id):
-                    return enemy_id
-            return -1
-        if target_str == 'both':
-            return -1
-        if target_str == 'random':
-            enemies = self.get_enemies(player_id)
-            enemies = [enemy_id for enemy_id in enemies if self._is_valid_enemy_target(player_id, enemy_id)]
-            from gtn.rules.declared_card_effects import forced_random_target
-            return forced_random_target(self, player_id, enemies)
-        if target_str == 'teammate':
-            teammate_id = self.get_teammate(player_id)
-            return teammate_id if self._is_valid_effect_target(player_id, teammate_id) else -1
-        return player_id if self._is_valid_effect_target(player_id, player_id) else -1
-
-    def _resolve_mode_targets(self, player_id, target_str):
-        # Round 15 / batch 3: ``target`` keeps the wide-strike snapshot the
-        # runtime branch puts in the context (the single-player base class had
-        # this branch, the 2v2 override used to drop it, so a migrated status /
-        # damage step only touched one of the three enemies).
-        if target_str in ('choice_target', 'selected_target', 'chosen_target', 'target'):
-            context = getattr(self, '_active_effect_context', None)
-            wide_targets = context.get('wide_strike_targets') if isinstance(context, dict) else None
-            if isinstance(wide_targets, list):
-                return [
-                    int(tid) for tid in wide_targets
-                    if isinstance(tid, int) and self._is_valid_effect_target(player_id, tid)
-                ]
-        if isinstance(target_str, int):
-            return [target_str] if self._is_valid_effect_target(player_id, target_str) else []
-        if target_str in ('choice_target', 'selected_target', 'chosen_target', 'event_target', 'target', 'event_source', 'source', 'last_actor', 'damage_source'):
-            tid = self._resolve_target(player_id, target_str)
-            return [] if tid < 0 else [tid]
-        if getattr(self, '_active_choice', None) and target_str in ('friendly', 'enemy'):
-            selected = self._active_choice.get('target_player')
-            if self._is_valid_effect_target(player_id, selected):
-                return [selected]
-        if target_str in ('both', 'random_side'):
-            return [i for i, p in enumerate(self.players) if p.health > 0]
-        if target_str in ('friendly', 'self', None, ''):
-            return [player_id] if self._is_valid_effect_target(player_id, player_id) else []
-        if target_str == 'teammate':
-            mate = self.get_teammate(player_id)
-            return [mate] if self._is_valid_effect_target(player_id, mate) else []
-        if target_str == 'enemy':
-            return [i for i in self.get_enemies(player_id) if self._is_valid_enemy_target(player_id, i)]
-        if target_str == 'all_enemies':
-            return [i for i in self.get_all_enemies(player_id) if self._is_valid_enemy_target(player_id, i)]
-        if target_str == 'random_friendly':
-            team = self.teams[self.team_of(player_id)]
-            alive = [p for p in team if self.players[p].health > 0]
-            from gtn.rules.declared_card_effects import forced_random_target
-            target_id = forced_random_target(self, player_id, alive)
-            return [target_id] if target_id >= 0 else []
-        if target_str == 'random_enemy':
-            enemies = [i for i in self.get_enemies(player_id) if self._is_valid_enemy_target(player_id, i)]
-            from gtn.rules.declared_card_effects import forced_random_target
-            target_id = forced_random_target(self, player_id, enemies)
-            return [target_id] if target_id >= 0 else []
-        if target_str == 'random_player':
-            alive = [i for i, p in enumerate(self.players) if p.health > 0]
-            from gtn.rules.declared_card_effects import forced_random_target
-            target_id = forced_random_target(self, player_id, alive)
-            return [target_id] if target_id >= 0 else []
-        tid = self._resolve_target(player_id, target_str)
-        if tid == -1:
-            return []
-        return [tid] if self._is_valid_effect_target(player_id, tid) else []
+    _resolve_mode_target = resolve_team_target
+    _resolve_relative_targets = resolve_team_relative_targets

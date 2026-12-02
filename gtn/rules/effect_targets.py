@@ -13,6 +13,11 @@ if TYPE_CHECKING:
 IMPLICIT_EVENT_TARGET = 1
 CHOSEN_EVENT_TARGET = 2
 _ALL_EVENT_TARGET_TYPES = IMPLICIT_EVENT_TARGET | CHOSEN_EVENT_TARGET
+_CHOICE_TARGET_ALIASES = ('choice_target', 'selected_target', 'chosen_target')
+_SOURCE_TARGET_ALIASES = ('event_source', 'source', 'last_actor', 'damage_source')
+_WIDE_TARGET_ALIASES = (*_CHOICE_TARGET_ALIASES, 'target')
+_CONTEXT_TARGET_ALIASES = (*_WIDE_TARGET_ALIASES, 'event_target', *_SOURCE_TARGET_ALIASES)
+_RANDOM_SELECTABLE_ALIASES = ('random_selectable', 'random_selectable_player')
 
 
 def event_target_references(value: Any, *, stop_after_first: bool = False) -> int:
@@ -26,7 +31,7 @@ def _scan_target_references(
     if depth > 20:
         return 0
     if isinstance(value, str):
-        if value in ('choice_target', 'chosen_target', 'selected_target'):
+        if value in _CHOICE_TARGET_ALIASES:
             return CHOSEN_EVENT_TARGET
         if include_implicit and value in ('target', 'event_target'):
             return IMPLICIT_EVENT_TARGET
@@ -57,7 +62,11 @@ def resolve_bound_target(
     ref = engine._selector_ref(selector)
     if ref in engine.BOUNCE_SELECTOR_REFS:
         return engine._resolve_bounce_sequence(player_id, selector)
-    if engine._is_random_selectable_selector(selector):
+    # This selector historically accepts ref/op/type in a mapping, while
+    # `selector` alone is accepted for other bound operations such as bounce.
+    if ref in _RANDOM_SELECTABLE_ALIASES and (
+        isinstance(selector, str) or selector.get('ref') or selector.get('op') or selector.get('type')
+    ):
         return engine._random_selectable_target(player_id, selector if isinstance(selector, dict) else {})
     if ref in engine.LOWEST_HEALTH_ENEMY_SELECTORS:
         return engine._jurassic_lowest_selectable_enemy(player_id)
@@ -170,3 +179,184 @@ def resolve_group_targets(engine: GameEngine, player_id: int, selector: str) -> 
             if engine._same_timer_side(player_id, target_id)
         ]
     return None
+
+
+def _wide_strike_effect_card(self: GameEngine) -> CardInstance | None:
+    context = getattr(self, '_active_effect_context', None)
+    if isinstance(context, dict):
+        card = context.get('card') or context.get('event_card')
+        if card is not None:
+            return card
+    return self._v2_active_damage_card()
+
+
+def is_duel_reference_target(self: GameEngine, player_id: int, target_id: int) -> bool:
+    """An explicit duel seat stays addressable even if it cannot be selected."""
+    return 0 <= target_id < len(self.players)
+
+
+def resolve_mode_targets(self: GameEngine, player_id: int, target_str: Any) -> list[int]:
+    """Expand mode selectors after the shared bound and group selectors."""
+    if isinstance(target_str, int):
+        return [target_str] if self._is_valid_effect_target(player_id, target_str) else []
+    if target_str in _WIDE_TARGET_ALIASES:
+        context = getattr(self, '_active_effect_context', None)
+        wide_targets = context.get('wide_strike_targets') if isinstance(context, dict) else None
+        if isinstance(wide_targets, list):
+            valid_target = self._is_valid_effect_target
+            return [int(tid) for tid in wide_targets if isinstance(tid, int) and valid_target(player_id, tid)]
+    if target_str in _CONTEXT_TARGET_ALIASES:
+        # Bound selectors were already handled before entering mode resolution.
+        tid = self._resolve_mode_target(player_id, target_str)
+        return [] if tid < 0 else [tid]
+    return self._resolve_relative_targets(player_id, target_str)
+
+
+def resolve_duel_target(self: GameEngine, player_id: int, target_str: Any) -> int:
+    if isinstance(target_str, int):
+        return target_str if 0 <= target_str < len(self.players) else -1
+    context = getattr(self, '_active_effect_context', {}) or {}
+    if target_str in _WIDE_TARGET_ALIASES:
+        target_id = self._selected_choice_target(-1)
+        if target_str == 'target':
+            valid_choice = self._target_can_be_selected(player_id, target_id, allow_self=True)
+        else:
+            valid_choice = 0 <= target_id < len(self.players)
+        if valid_choice:
+            return target_id
+        try:
+            context_target = int(context.get('target_id', -1))
+        except Exception:
+            context_target = -1
+        return context_target if 0 <= context_target < len(self.players) else -1
+    if target_str == 'event_target':
+        return int(context.get('target_id', player_id))
+    if target_str in _SOURCE_TARGET_ALIASES:
+        return int(context.get('source_id', player_id))
+    if not target_str or target_str == 'self':
+        return player_id
+    if target_str == 'enemy':
+        enemy_id = 1 - player_id
+        return enemy_id if self._target_can_be_selected(player_id, enemy_id, allow_self=False) else -1
+    if target_str == 'both':
+        return -1
+    if target_str == 'random':
+        from gtn.rules.declared_card_effects import forced_random_target
+        return forced_random_target(self, player_id, [player_id, 1 - player_id])
+    if target_str == 'wide_strike_targets':
+        active_card = _wide_strike_effect_card(self)
+        for target_id in self._wide_strike_target_ids(player_id, active_card):
+            if self._valid_player_id(target_id):
+                return target_id
+        return player_id
+    # Round 72 / 批次 BM：不认识的选择器照旧返回自己（单目标调用方遍地都是，
+    # 返回 -1 会引出越界访问），但会报一条模组运行错误提示写法有问题。
+    self._is_unknown_target_selector(target_str)
+    return player_id
+
+
+def resolve_duel_relative_targets(self: GameEngine, player_id: int, target_str: Any) -> list[int]:
+    if target_str in ('both', 'random_side'):
+        return [0, 1]
+    if target_str == 'wide_strike_targets':
+        active_card = _wide_strike_effect_card(self)
+        return [
+            tid for tid in self._wide_strike_target_ids(player_id, active_card)
+            if self._valid_player_id(tid)
+        ]
+    if target_str in ('friendly', 'self', None, '', 'teammate', 'random_friendly'):
+        return [player_id]
+    if target_str in ('enemy', 'all_enemies', 'random_enemy'):
+        enemy_id = 1 - player_id
+        return [enemy_id] if self._target_can_be_selected(player_id, enemy_id, allow_self=False) else []
+    if target_str == 'random_player':
+        from gtn.rules.declared_card_effects import forced_random_target
+        target_id = forced_random_target(self, player_id, [0, 1])
+        return [target_id] if target_id >= 0 else []
+    # Unrecognized plural selectors hit nobody and still report their error.
+    if self._is_unknown_target_selector(target_str):
+        return []
+    rid = self._resolve_target(player_id, target_str)
+    return [] if rid == -1 else [rid]
+
+
+def resolve_team_target(self: GameEngine2v2, player_id: int, target_str: Any) -> int:
+    if isinstance(target_str, int):
+        return target_str if self._is_valid_effect_target(player_id, target_str) else -1
+    context = getattr(self, '_active_effect_context', {}) or {}
+    if target_str in _CHOICE_TARGET_ALIASES:
+        target_id = self._selected_choice_target(player_id)
+        return target_id if self._is_valid_effect_target(player_id, target_id) else -1
+    if target_str == 'target':
+        selected = self._selected_choice_target(-1)
+        if self._is_valid_effect_target(player_id, selected):
+            return selected
+        target_id = self._normalize_player_id(context.get('target_id', player_id))
+        return target_id if self._is_valid_effect_target(player_id, target_id) else -1
+    if target_str == 'event_target':
+        target_id = self._normalize_player_id(context.get('target_id', player_id))
+        return target_id if self._is_valid_effect_target(player_id, target_id) else -1
+    if target_str in _SOURCE_TARGET_ALIASES:
+        source_id = self._normalize_player_id(context.get('source_id', player_id))
+        return source_id if self._is_valid_player_id(source_id) and self.players[source_id].health > 0 else -1
+    if target_str in ('friendly', 'enemy') and getattr(self, '_active_choice', None):
+        selected = self._active_choice.get('target_player')
+        if self._is_valid_effect_target(player_id, selected):
+            return selected
+    if target_str is None or target_str == '' or target_str == 'self':
+        return player_id if self._is_valid_effect_target(player_id, player_id) else -1
+    if target_str == 'enemy':
+        enemies = self.get_enemies(player_id)
+        for enemy_id in enemies:
+            if self._is_valid_enemy_target(player_id, enemy_id):
+                return enemy_id
+        return -1
+    if target_str == 'both':
+        return -1
+    if target_str == 'random':
+        enemies = self.get_enemies(player_id)
+        enemies = [enemy_id for enemy_id in enemies if self._is_valid_enemy_target(player_id, enemy_id)]
+        from gtn.rules.declared_card_effects import forced_random_target
+        return forced_random_target(self, player_id, enemies)
+    if target_str == 'teammate':
+        teammate_id = self.get_teammate(player_id)
+        return teammate_id if self._is_valid_effect_target(player_id, teammate_id) else -1
+    return player_id if self._is_valid_effect_target(player_id, player_id) else -1
+
+
+def resolve_team_relative_targets(self: GameEngine2v2, player_id: int, target_str: Any) -> list[int]:
+    if target_str in ('friendly', 'enemy') and getattr(self, '_active_choice', None):
+        selected = self._active_choice.get('target_player')
+        if self._is_valid_effect_target(player_id, selected):
+            return [selected]
+    if target_str in ('both', 'random_side'):
+        return [i for i, p in enumerate(self.players) if p.health > 0]
+    if target_str in ('friendly', 'self', None, ''):
+        return [player_id] if self._is_valid_effect_target(player_id, player_id) else []
+    if target_str == 'teammate':
+        mate = self.get_teammate(player_id)
+        return [mate] if self._is_valid_effect_target(player_id, mate) else []
+    if target_str == 'enemy':
+        return [i for i in self.get_enemies(player_id) if self._is_valid_enemy_target(player_id, i)]
+    if target_str == 'all_enemies':
+        return [i for i in self.get_all_enemies(player_id) if self._is_valid_enemy_target(player_id, i)]
+    if target_str == 'random_friendly':
+        team = self.teams[self.team_of(player_id)]
+        alive = [p for p in team if self.players[p].health > 0]
+        from gtn.rules.declared_card_effects import forced_random_target
+        target_id = forced_random_target(self, player_id, alive)
+        return [target_id] if target_id >= 0 else []
+    if target_str == 'random_enemy':
+        enemies = [i for i in self.get_enemies(player_id) if self._is_valid_enemy_target(player_id, i)]
+        from gtn.rules.declared_card_effects import forced_random_target
+        target_id = forced_random_target(self, player_id, enemies)
+        return [target_id] if target_id >= 0 else []
+    if target_str == 'random_player':
+        alive = [i for i, p in enumerate(self.players) if p.health > 0]
+        from gtn.rules.declared_card_effects import forced_random_target
+        target_id = forced_random_target(self, player_id, alive)
+        return [target_id] if target_id >= 0 else []
+    tid = self._resolve_target(player_id, target_str)
+    if tid == -1:
+        return []
+    return [tid] if self._is_valid_effect_target(player_id, tid) else []
