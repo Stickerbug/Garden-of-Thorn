@@ -6443,19 +6443,21 @@
             group.count += 1;
             groups.set(key, group);
         });
-        return [...groups.values()].sort((left, right) => {
-            const leftValues = cardValues(left.card);
-            const rightValues = cardValues(right.card);
-            const leftRarity = STORY_RARITY_ORDER.indexOf(String(leftValues?.rarity || 'common'));
-            const rightRarity = STORY_RARITY_ORDER.indexOf(String(rightValues?.rarity || 'common'));
-            const rarityCompare = (leftRarity < 0 ? 999 : leftRarity)
-                - (rightRarity < 0 ? 999 : rightRarity);
-            if (rarityCompare) return rarityCompare;
-            const typeOrder = Object.keys(storyContent?.card_types || {});
-            const typeCompare = typeOrder.indexOf(leftValues?.type) - typeOrder.indexOf(rightValues?.type);
-            if (typeCompare) return typeCompare;
-            return localize(leftValues?.name).localeCompare(localize(rightValues?.name), lang);
-        });
+        const groupedCards = [...groups.values()];
+        if (groupedCards.length < 2) return groupedCards;
+        const typeOrder = Object.keys(storyContent?.card_types || {});
+        for (const group of groupedCards) {
+            const values = cardValues(group.card);
+            const rarityIndex = STORY_RARITY_ORDER.indexOf(String(values?.rarity || 'common'));
+            group.rarityIndex = rarityIndex < 0 ? 999 : rarityIndex;
+            group.typeIndex = typeOrder.indexOf(values?.type);
+            group.name = localize(values?.name);
+        }
+        return groupedCards.sort((left, right) => (
+            left.rarityIndex - right.rarityIndex
+            || left.typeIndex - right.typeIndex
+            || left.name.localeCompare(right.name, lang)
+        ));
     }
 
     function createStoryPileTile(card, count = 1, options = {}) {
