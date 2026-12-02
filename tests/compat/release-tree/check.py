@@ -37,7 +37,11 @@ ATOM_TOOL_NAMES = (
     'dump_mod_card.py', 'find_dead_atoms.py', 'find_op_calls.py', 'list_atoms.py', 'show_atom.py',
     'smoke_all_cards.py',
 )
-RETIRED_ATOM_TOOLS = frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
+RETIRED_ATOM_INSPECTORS = frozenset({'find_dead_atoms.py', 'list_atoms.py'})
+RETIRED_ATOM_TOOLS = (
+    frozenset('.codex-tmp/' + name for name in ATOM_TOOL_NAMES)
+    | frozenset('tools/atom_tools/' + name for name in RETIRED_ATOM_INSPECTORS)
+)
 RETIRED_CONTENT_PATCH_TOOLS = frozenset({
     'tools/allcards14_i18n.py',
     'tools/allcards14_i18n_missing.py',
@@ -202,7 +206,7 @@ TRACKED = frozenset({
     'tools/op_long_tail_report.py',
     'mods/Arctic Cards Addition.gtnmod',
     'tests/test_feedback_78_autoplay_queue.py', 'tests/test_feedback_78_queue_invariants.py',
-    *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES),
+    *('tools/atom_tools/' + name for name in ATOM_TOOL_NAMES if name not in RETIRED_ATOM_INSPECTORS),
     'docs/引擎原子与数据步骤清单.md', 'tools/atom_parameter_table.py',
     'docs/状态总表.md', 'docs/自定义状态能力与官方状态原子化.md',
     'tools/sync_achievement_locales.py',
