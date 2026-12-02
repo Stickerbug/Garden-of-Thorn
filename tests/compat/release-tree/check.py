@@ -545,7 +545,7 @@ REMOVED_ROOT = (MINIGAME_ROOT | MATCH_LEAVES.keys() | COSMETIC_LEAVES.keys() | R
                 | {'formal_logic.py', 'formal_logic_runtime.py', 'mod_i18n.py', 'card_i18n.py', 'mod_validator_v2.py',
                    'achievement_i18n.json', 'HANDOFF.md', 'HANDOFF-2026-11-08.md', 'playerid_blacklist.txt',
                    'official_statuses.py', 'moderation.py', 'game_engine_urf.py', 'atomic_registry.py',
-                   'engine_runtime_support.py', 'package.json'})
+                   'engine_runtime_support.py', 'package.json', 'Procfile'})
 RETIRED_MODE_ASSETS = frozenset({
     'static/assets/ui-icons/sell-equipment.svg',
     'tests/test_infinite_fire_mod_exclusions.py',

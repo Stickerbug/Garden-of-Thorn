@@ -15,7 +15,6 @@ import random
 import threading
 import copy
 import shutil
-import shlex
 import hashlib
 import hmac
 import ipaddress
@@ -71,6 +70,7 @@ from gtn.application.admin_community import AdminCommunityPorts, execute_admin_c
 from gtn.application.admin_console_aux import (
     AdminConsoleAuxPorts,
     _rank_console_command,
+    admin_console_completion_items,
     admin_completions,
     install_admin_console_aux,
 )
@@ -7115,6 +7115,7 @@ install_admin_console_aux(
         db_module=lambda: db_module,
         find_user_for_admin=lambda *args, **kwargs: find_user_for_admin(*args, **kwargs),
         format_replay_id=lambda *args, **kwargs: format_replay_id(*args, **kwargs),
+        get_db_connection=lambda: get_db_connection(),
         list_achievement_definitions=lambda *args, **kwargs: list_achievement_definitions(*args, **kwargs),
         list_active_moderation_records=lambda *args, **kwargs: list_active_moderation_records(*args, **kwargs),
         list_admin_users=lambda *args, **kwargs: list_admin_users(*args, **kwargs),
@@ -7549,84 +7550,6 @@ _ADMIN_COMMAND_RUNTIME_PORTS = AdminCommandRuntimePorts(
     vacuum_db=lambda: vacuum_db,
 )
 _install_admin_command_runtime(_ADMIN_COMMAND_RUNTIME_PORTS)
-
-
-# 批34：admin_completions 已迁至 gtn/application/admin_console_aux.py（由 install_admin_console_aux 注入端口）。
-
-
-def _deleted_account_tokens(values):
-    """返回补全值里属于已注销账号的令牌集合（一次查询，供下拉详情标记）。"""
-    if not DB_AVAILABLE or not values:
-        return set()
-    tokens = {str(value or '') for value in values if str(value or '').strip()}
-    if not tokens:
-        return set()
-    try:
-        with get_db_connection() as conn:
-            rows = conn.execute(
-                'SELECT id, player_id, username FROM users WHERE deleted_at IS NOT NULL LIMIT 500',
-            ).fetchall()
-    except Exception:
-        return set()
-    deleted = set()
-    for row in rows or []:
-        for raw in (str(row['id']), str(row['player_id'] or ''), str(row['username'] or '')):
-            if raw and raw in tokens:
-                deleted.add(raw)
-    return deleted
-
-
-def admin_console_completion_items(line):
-    values = admin_completions(line)
-    deleted_tokens = _deleted_account_tokens(values)
-    raw = str(line or '')
-    if raw.lstrip().startswith('/'):
-        leading = len(raw) - len(raw.lstrip())
-        raw = raw[:leading] + raw.lstrip()[1:].lstrip()
-    try:
-        parts = shlex.split(raw)
-    except ValueError:
-        parts = raw.split()
-    trailing_space = raw.endswith(' ')
-    position = len(parts) if trailing_space else max(0, len(parts) - 1)
-    node = {'children': {
-        name: meta for name, meta in ADMIN_COMMAND_TREE.items()
-        if not meta.get('hidden')
-    }}
-    # help 路径：定位到 help 的展示子树（help <命令> <子命令>…）
-    is_help = bool(parts) and str(parts[0]).lower() == 'help'
-    walk_parts = parts[1:position] if is_help else parts[:position]
-    for token in walk_parts:
-        child = (node.get('children', {}) or {}).get(str(token).lower())
-        if child and not child.get('hidden'):
-            node = child
-    items = []
-    for value in values:
-        text_value = str(value or '')
-        meta = (node.get('children', {}) or {}).get(text_value.lower())
-        if meta and not meta.get('hidden'):
-            detail = meta.get('summary', '')
-            kind = 'command'
-        elif re.fullmatch(r'\d+', text_value):
-            detail = '数值或序号'
-            kind = 'number'
-        elif text_value.startswith('R-'):
-            detail = '回放'
-            kind = 'replay'
-        elif text_value.startswith('#'):
-            detail = '序号'
-            kind = 'index'
-        elif '=' in text_value:
-            detail = '可选参数'
-            kind = 'option'
-        elif db_module.PLAYER_ID_RE.fullmatch(text_value.upper()):
-            detail = '已注销账号' if text_value in deleted_tokens else '玩家ID'
-            kind = 'player'
-        else:
-            detail = '已注销账号' if text_value in deleted_tokens else ''
-            kind = 'value'
-        items.append({'value': text_value, 'detail': detail, 'kind': kind})
-    return items
 
 
 def remove_player_by_admin(sid):

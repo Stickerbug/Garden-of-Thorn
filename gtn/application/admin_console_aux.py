@@ -33,6 +33,7 @@ class AdminConsoleAuxPorts:
     db_module: Callable[[], Any]
     find_user_for_admin: Callable[..., Any]
     format_replay_id: Callable[..., Any]
+    get_db_connection: Callable[[], Any]
     list_achievement_definitions: Callable[..., Any]
     list_active_moderation_records: Callable[..., Any]
     list_admin_users: Callable[..., Any]
@@ -55,6 +56,7 @@ _PORTS: AdminConsoleAuxPorts | None = None
 __all__ = [
     "AdminConsoleAuxPorts",
     "_rank_console_command",
+    "admin_console_completion_items",
     "admin_completions",
     "install_admin_console_aux",
 ]
@@ -393,7 +395,7 @@ def _rank_console_command(cmd, parts, raw):
     return {'success': False, 'output': '未知段位命令'}
 
 
-def admin_completions(line):
+def _parse_completion_line(line: str | None) -> tuple[list[str], int, str]:
     raw = line or ''
     if raw.lstrip().startswith('/'):
         leading = len(raw) - len(raw.lstrip())
@@ -405,6 +407,14 @@ def admin_completions(line):
     trailing_space = raw.endswith(' ')
     token = '' if trailing_space else (parts[-1] if parts else '')
     position = len(parts) if trailing_space else max(0, len(parts) - 1)
+    return parts, position, token
+
+
+def admin_completions(line: str | None) -> list[str]:
+    return _completion_values(*_parse_completion_line(line))
+
+
+def _completion_values(parts: list[str], position: int, token: str) -> list[str]:
     def filtered(values, limit=40):
         needle = token.lower()
         seen = set()
@@ -422,24 +432,12 @@ def admin_completions(line):
     def visible_children(node):
         return [name for name, meta in (node.get('children', {}) or {}).items() if not meta.get('hidden')]
 
-    def account_values():
+    def account_values(*, deleted_only: bool = False):
         if not _PORTS.db_available():
             return []
+        filters = {'deleted': True} if deleted_only else {}
         try:
-            rows = _PORTS.list_admin_users(query=token, sort='username', order='asc', limit=30).get('users', [])
-        except Exception:
-            return []
-        values = []
-        for user in rows:
-            values.extend((user.get('player_id'), user.get('id'), user.get('username')))
-        return values
-
-    def deleted_account_values():
-        """只补全已注销账号（account restore 专用），别的账号命令仍补全全部。"""
-        if not _PORTS.db_available():
-            return []
-        try:
-            rows = _PORTS.list_admin_users(query=token, sort='username', order='asc', limit=30, deleted=True).get('users', [])
+            rows = _PORTS.list_admin_users(query=token, sort='username', order='asc', limit=30, **filters).get('users', [])
         except Exception:
             return []
         values = []
@@ -683,7 +681,7 @@ def admin_completions(line):
 
     if cmd == 'account':
         if sub == 'restore' and position == 2:
-            return filtered(deleted_account_values())
+            return filtered(account_values(deleted_only=True))
         if sub == 'list' and position == 2:
             return filtered(account_values())
         if sub == 'achievement':
@@ -730,8 +728,10 @@ def admin_completions(line):
             if position == 2:
                 return filtered(['info', 'ledger', 'add', 'set', 'recover'])
             if position == 3:
-                values = ['all', *account_values()]
-                return filtered(values) if parts[2].lower() == 'recover' else filtered(account_values())
+                values = account_values()
+                if parts[2].lower() == 'recover':
+                    values.insert(0, 'all')
+                return filtered(values)
             if position == 4 and len(parts) > 2 and parts[2].lower() == 'recover':
                 return filtered(['preview', 'confirm'])
         if sub == 'dew':
@@ -1067,6 +1067,72 @@ def admin_completions(line):
             if position == 3 and len(parts) > 2 and parts[2].lower() == 'rebuild':
                 return filtered(['preview', 'confirm'])
     return []
+
+
+def _deleted_account_tokens(values: list[str]) -> set[str]:
+    """返回补全值里属于已注销账号的令牌集合（一次查询，供下拉详情标记）。"""
+    if not _PORTS.db_available() or not values:
+        return set()
+    tokens = {str(value or '') for value in values if str(value or '').strip()}
+    if not tokens:
+        return set()
+    try:
+        with _PORTS.get_db_connection() as conn:
+            rows = conn.execute(
+                'SELECT id, player_id, username FROM users WHERE deleted_at IS NOT NULL LIMIT 500',
+            ).fetchall()
+    except Exception:
+        return set()
+    deleted = set()
+    for row in rows or []:
+        for raw in (str(row['id']), str(row['player_id'] or ''), str(row['username'] or '')):
+            if raw and raw in tokens:
+                deleted.add(raw)
+    return deleted
+
+
+def admin_console_completion_items(line: str | None) -> list[dict[str, str]]:
+    parts, position, token = _parse_completion_line(line)
+    values = _completion_values(parts, position, token)
+    deleted_tokens = _deleted_account_tokens(values)
+    node = {'children': {
+        name: meta for name, meta in _PORTS.admin_command_tree().items()
+        if not meta.get('hidden')
+    }}
+    # help 路径：定位到 help 的展示子树（help <命令> <子命令>…）
+    is_help = bool(parts) and str(parts[0]).lower() == 'help'
+    walk_parts = parts[1:position] if is_help else parts[:position]
+    for token in walk_parts:
+        child = (node.get('children', {}) or {}).get(str(token).lower())
+        if child and not child.get('hidden'):
+            node = child
+    items = []
+    for value in values:
+        text_value = str(value or '')
+        meta = (node.get('children', {}) or {}).get(text_value.lower())
+        if meta and not meta.get('hidden'):
+            detail = meta.get('summary', '')
+            kind = 'command'
+        elif re.fullmatch(r'\d+', text_value):
+            detail = '数值或序号'
+            kind = 'number'
+        elif text_value.startswith('R-'):
+            detail = '回放'
+            kind = 'replay'
+        elif text_value.startswith('#'):
+            detail = '序号'
+            kind = 'index'
+        elif '=' in text_value:
+            detail = '可选参数'
+            kind = 'option'
+        elif _PORTS.db_module().PLAYER_ID_RE.fullmatch(text_value.upper()):
+            detail = '已注销账号' if text_value in deleted_tokens else '玩家ID'
+            kind = 'player'
+        else:
+            detail = '已注销账号' if text_value in deleted_tokens else ''
+            kind = 'value'
+        items.append({'value': text_value, 'detail': detail, 'kind': kind})
+    return items
 
 
 def install_admin_console_aux(
