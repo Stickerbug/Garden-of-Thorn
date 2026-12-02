@@ -22,6 +22,16 @@ _PlayersOrSids = Iterable[_Payload | str] | None
 _CasualLoadout = tuple[_Payload, _Payload, list[str]]
 
 
+def _community_loadout_hint(profile: _Payload) -> _Payload:
+    return {
+        'mod_source': profile.get('mod_source', 'official') or 'official',
+        'community_mods': list(profile.get('community_mods', []) or []),
+        'community_mod_url': profile.get('community_mod_url', '') or '',
+        'community_mod_hash': profile.get('community_mod_hash', '') or '',
+        'community_mod_name': profile.get('community_mod_name', '') or '',
+    }
+
+
 class _SharedSignature(Protocol):
     def __call__(self, profile_or_player: _Payload | None, include_entertainment: bool = True) -> tuple[
         tuple[str, ...], tuple[str, ...],
@@ -73,11 +83,21 @@ class RoomMatchLoadoutPorts:
     capture_room_match_loadout: Callable[[], Callable[[GameRoom, _Payload], _Payload]]
     apply_runtime_content_filter: Callable[[], Callable[[set[str], str], set[str]]]
     room_match_mode: Callable[[], Callable[[GameRoom], str]]
+    vanilla_mod_filename: Callable[[], str]
+    runtime_card_pool_issue: Callable[[], Callable[[set[str], str], str]]
+    apply_v2_loadout_to_engine: Callable[[], Callable[[Any, _Payload, str], None]]
 
 
 class RoomMatchLoadoutRuntime:
     def __init__(self, ports: RoomMatchLoadoutPorts) -> None:
         self._ports = ports
+
+    def _catalog_filenames(self) -> list[str]:
+        return [
+            str(getattr(mod, 'filename', '') or '')
+            for mod in self._ports.load_all_mods()()
+            if getattr(mod, 'filename', None)
+        ]
 
     def casual_shared_mod_profile(self, player):
         """Return the (official-independent) entertainment/community selection."""
@@ -176,13 +196,7 @@ class RoomMatchLoadoutRuntime:
         )
         payload = dict(community_payload or {})
         if not payload:
-            payload = {
-                'mod_source': player.get('mod_source', 'official') or 'official',
-                'community_mods': list(player.get('community_mods', []) or []),
-                'community_mod_url': player.get('community_mod_url', '') or '',
-                'community_mod_hash': player.get('community_mod_hash', '') or '',
-                'community_mod_name': player.get('community_mod_name', '') or '',
-            }
+            payload = _community_loadout_hint(player)
         payload['_runtime_mode'] = engine_mode
         payload['_match_mode'] = canonical_match_mode
         state = self._ports.player_mod_unlock_state()(player)
@@ -192,15 +206,12 @@ class RoomMatchLoadoutRuntime:
             state = dict(state)
             state['unlocked_official'] = list(self._ports.official_mod_filenames()())
             state['entertainment_unlocked'] = True
-        all_filenames = [
-            str(getattr(mod, 'filename', '') or '')
-            for mod in self._ports.load_all_mods()()
-            if getattr(mod, 'filename', None)
-        ]
+        all_filenames = self._catalog_filenames()
         all_filename_set = set(all_filenames)
+        requested_disabled_set = set(requested_disabled)
         requested_enabled = {
             name for name in all_filenames
-            if name and name not in set(requested_disabled)
+            if name and name not in requested_disabled_set
         }
         enabled_entertainment = (
             requested_enabled.intersection(self._ports.entertainment_mod_filenames()())
@@ -230,6 +241,59 @@ class RoomMatchLoadoutRuntime:
             match_mode=canonical_match_mode,
         )
         return community_fields, loadout, requested_disabled
+
+
+    def _apply_casual_room_loadout_locked(
+        self, room: GameRoom, shared_profile: _Payload, official_enabled: Iterable[str],
+    ) -> _Payload:
+        payload = _community_loadout_hint(shared_profile)
+        payload['_runtime_mode'] = room.mode
+        payload['_match_mode'] = room.match_mode
+        community_fields, community_mod = self._ports.resolve_community_loadout()(payload)
+        all_filenames = self._catalog_filenames()
+        keep_enabled = {self._ports.vanilla_mod_filename()}
+        keep_enabled.update(name for name in official_enabled if name)
+        keep_enabled.update(str(name) for name in (shared_profile.get('entertainment_mods') or []) if name)
+        disabled = sorted(name for name in all_filenames if name and name not in keep_enabled)
+        loadout = self._ports.build_mod_loadout()(
+            disabled,
+            community_mod=community_mod,
+            community_hash=community_fields.get('community_mod_hash', ''),
+            runtime_mode=room.mode,
+            match_mode=room.match_mode,
+        )
+        allowed = set(loadout['allowed_card_ids'])
+        pool_issue = self._ports.runtime_card_pool_issue()(allowed, room.mode)
+        if pool_issue:
+            raise ValueError(pool_issue)
+        room.engine.allowed_card_ids = allowed
+        room.match_allowed_card_ids = frozenset(allowed)
+        profile = {
+            'disabled_mods': list(loadout['disabled_mods']),
+            'preferred_disabled_mods': list(loadout['disabled_mods']),
+            'mods_hash': loadout['mods_hash'],
+            'loadout_hash': loadout['loadout_hash'],
+            'v2_loadout_hash': loadout.get('v2_loadout_hash', ''),
+            'v2_load_order': list(loadout.get('v2_load_order', []) or []),
+            'v2_mod_hashes': dict(loadout.get('v2_mod_hashes', {}) or {}),
+            'v2_ui_components': self._ports.deepcopy()(loadout.get('v2_ui_components', {}) or {}),
+            'v2_loadout': loadout.get('v2_loadout'),
+            'v2_tag_defs': self._ports.deepcopy()(loadout.get('v2_tag_defs', {}) or {}),
+            'v2_status_defs': self._ports.deepcopy()(loadout.get('v2_status_defs', {}) or {}),
+            'v2_opening_event_defs': self._ports.deepcopy()(loadout.get('v2_opening_event_defs', {}) or {}),
+            'mods_list': list(loadout.get('mods_list', []) or []),
+            'entertainment_mods': list(loadout.get('entertainment_mods', []) or []),
+            'allowed_card_ids': set(allowed),
+            'mod_source': community_fields.get('mod_source', 'official') or 'official',
+            'community_mod_url': community_fields.get('community_mod_url', '') or '',
+            'community_mod_hash': community_fields.get('community_mod_hash', '') or '',
+            'community_mod_name': community_fields.get('community_mod_name', '') or '',
+            'community_mods': self._ports.deepcopy()(community_fields.get('community_mods', []) or []),
+        }
+        self._ports.capture_room_match_loadout()(room, profile)
+        self._ports.apply_v2_loadout_to_engine()(room.engine, profile, room.mode)
+        room.casual_final_official_mods = list(official_enabled)
+        return loadout
 
 
     def apply_casual_mode_loadout_to_player(self, player, disabled_mods=None, community_payload=None, match_mode=None):

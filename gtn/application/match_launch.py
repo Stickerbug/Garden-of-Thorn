@@ -29,6 +29,10 @@ class _AbortToLobby(Protocol):
     def __call__(self, room: GameRoom, message: str, *, reason: str = ...) -> None: ...
 
 
+class _PhaseEmitter(Protocol):
+    def __call__(self, room: GameRoom, sid: str, phase: str, **extra: Any) -> None: ...
+
+
 @dataclass(frozen=True)
 class EventSelectPorts:
     record_replay_keyframe: Callable[[GameRoom, str], None]
@@ -73,7 +77,7 @@ class MatchLaunchPorts:
     sample_candidates: Callable[[list[str], int], list[str]]
     wall_now: Callable[[], float]
     draw_timeout_seconds: Callable[[], float]
-    emit_game_phase: Callable[[GameRoom, str, str], None]
+    emit_game_phase: _PhaseEmitter
     send_mod_draw_state: Callable[[GameRoom], None]
     broadcast_lobby: Callable[[], None]
 
@@ -437,6 +441,9 @@ class ModDrawPorts:
     normalize_selection: Callable[..., tuple[list[str], list[str]]]
     send_state: Callable[[GameRoom], None]
     complete_draw: Callable[[GameRoom], bool]
+    launch_ports: Callable[[], MatchLaunchPorts]
+    iso_now: Callable[[], str]
+    report_error: Callable[[str], None]
 
 
 @dataclass(frozen=True)
@@ -569,6 +576,54 @@ class ModDrawRuntime:
             if not self.ports.is_current_session(room, sid):
                 continue
             self.ports.seat_emit('mod_draw_state', self.ports.state_payload(room, pidx), room=sid)
+
+    def complete_mod_draw(self, room: GameRoom) -> bool:
+        if not getattr(room, 'mod_draw_active', False):
+            return False
+        candidates = list(getattr(room, 'mod_draw_candidates', []) or [])
+        banned = set()
+        for values in (getattr(room, 'mod_draw_bans', {}) or {}).values():
+            banned.update(str(name) for name in (values or []) if name)
+        # A protection from any seat overrides a ban.
+        protected = set()
+        for values in (getattr(room, 'mod_draw_protections', {}) or {}).values():
+            protected.update(str(name) for name in (values or []) if name)
+        banned -= protected
+        official_enabled = [name for name in candidates if name not in banned]
+        launch = self.ports.launch_ports()
+        shared_profile = launch.resolve_shared_profile(room)
+        try:
+            launch.apply_loadout(room, shared_profile, official_enabled)
+        except Exception as exc:
+            self.ports.report_error(f'mod draw loadout failed room={getattr(room, "room_id", "?")}: {exc}')
+            launch.abort_to_lobby()(room, f'本局模组组合无法生成：{exc}')
+            return False
+        room.mod_draw_active = False
+        room.mod_draw_candidates = []
+        room.mod_draw_bans = {}
+        room.mod_draw_protections = {}
+        room.mod_draw_submitted = {}
+        room.mod_draw_last_tick = 0.0
+        if hasattr(room, 'pregame_deadlines'):
+            room.pregame_deadlines.pop((-1, 'mod_draw'), None)
+        selection = {
+            'official_mods': list(official_enabled),
+            'banned_mods': sorted(banned),
+            'protected_mods': sorted(protected),
+        }
+        room.mod_draw_last_result = {
+            **{field: mods.copy() for field, mods in selection.items()},
+            'completed_at': self.ports.iso_now(),
+        }
+        for sid in room.player_sids:
+            launch.emit_game_phase(room, sid, 'mod_draw_complete', **{
+                field: mods.copy() for field, mods in selection.items()
+            })
+        if launch.match_mode(room) == 'casual_1v1' and getattr(room, 'reality_mode', False):
+            launch.begin_reality_ban(room)
+            return True
+        launch.begin_event_select(room)
+        return True
 
     def apply_choice(self, sid, data, *, submit):
         # Updates require a bans list before room lookup. Submission may keep the current choice.

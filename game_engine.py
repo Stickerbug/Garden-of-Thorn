@@ -19,7 +19,7 @@ from cards import (
     YGGDRASIL_HEAL,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from gtn.rules import card_events, card_uniqueness, official_statuses, player_snapshots, timed_effects
+from gtn.rules import card_events, card_filters, card_uniqueness, official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
     builtin_play_requirement_failure, card_has_flag, card_has_mark, card_mark_flag,
     card_play_requirements, chromosome_selectable_discard_exists, fission_selectable_attacks_exist,
@@ -90,10 +90,10 @@ from gtn.rules.counter_resolution import (
     counter_card_after_resolution,
     equipment_destroy_response_player_ids,
     equipment_owner_has_imminent_destruction,
-    record_pending_play_costs,
     resolve_duel_response,
     resolve_forced_response,
 )
+from gtn.rules.response_windows import open_duel_response
 from gtn.rules.pile_placement import place_card_in_pile
 from gtn.rules.match_ending import check_duel_game_over, surrender_duel
 from gtn.rules import card_movement, equipment_placement, equipment_removal, match_opening, queued_auto_play
@@ -4447,177 +4447,10 @@ class GameEngine(reality_events.RealityEngineMixin):
             source_card=source_card,
         )
 
-    # ------------------------------------------------------------------
-    # Generic card filters (``request(type:"card")`` / ``play_requires``)
-    #
-    # A filter is plain data:
-    #   {"zone": "hand", "owner": "self", "card_type": "thorn",
-    #    "require_selectable": true, "exclude_flags": ["unique", "exile"],
-    #    "exclude_self": true, "affordable": true, "pay_ratio": 0.5,
-    #    "reserve_source_cost": true, "max_base_cost_e": 3}
-    # The same spec drives the picker candidates, the server-side validation
-    # of the submitted choice and the card level ``play_requires`` gate, so a
-    # card can never be "selectable in the UI but rejected by the server".
-    # ------------------------------------------------------------------
-    def _filter_owner_id(self, filter_spec, player_id: int, default_owner_id: Optional[int] = None) -> int:
-        spec = filter_spec if isinstance(filter_spec, dict) else {}
-        owner_selector = spec.get('owner')
-        if owner_selector is None:
-            return default_owner_id if self._valid_player_id(default_owner_id) else player_id
-        owner_id = self._resolve_target(player_id, owner_selector)
-        if not self._valid_player_id(owner_id):
-            return default_owner_id if self._valid_player_id(default_owner_id) else player_id
-        return owner_id
-
-    def _filter_zone_cards(self, owner_id: int, zone: str) -> List[CardInstance]:
-        if not self._valid_player_id(owner_id):
-            return []
-        zone_name = str(zone or 'hand').strip().lower()
-        if zone_name == 'deck':
-            return list(self.players[owner_id].deck)
-        if zone_name == 'discard':
-            return list(self.players[owner_id].discard)
-        if zone_name == 'exile':
-            return list(self.players[owner_id].exile)
-        if zone_name in ('equipment', 'equip'):
-            cards = []
-            for equipment in list(self.players[owner_id].equipment):
-                card_instance = getattr(equipment, 'card_instance', None)
-                if isinstance(card_instance, CardInstance):
-                    cards.append(card_instance)
-            return cards
-        return list(self.players[owner_id].hand)
-
-    def _card_matches_filter(self, card: Optional[CardInstance], filter_spec, player_id: int,
-                             source_card: Optional[CardInstance] = None) -> bool:
-        if not isinstance(card, CardInstance):
-            return False
-        spec = filter_spec if isinstance(filter_spec, dict) else {}
-        card_types = spec.get('card_type', spec.get('card_types'))
-        if card_types:
-            allowed = card_types if isinstance(card_types, (list, tuple, set)) else [card_types]
-            allowed_types = {
-                str(item).strip().lower() for item in allowed if str(item or '').strip()
-            }
-            if allowed_types and str(getattr(card, 'card_type', '') or '').lower() not in allowed_types:
-                return False
-        if spec.get('require_selectable', True) and not self._card_selectable_by_action(card):
-            return False
-        flags = self._effective_card_flags(card)
-        for flag in spec.get('exclude_flags') or []:
-            if str(flag) in flags:
-                return False
-        for flag in spec.get('require_flags') or spec.get('include_flags') or []:
-            if str(flag) not in flags:
-                return False
-        if spec.get('exclude_self'):
-            reference = self._resolve_card_ref(
-                player_id, spec.get('source_card', {'ref': 'current_card'}), source_card
-            )
-            if reference is not None and getattr(reference, 'instance_id', None) == getattr(card, 'instance_id', None):
-                return False
-        if spec.get('max_base_cost_e') is not None:
-            try:
-                limit = int(spec.get('max_base_cost_e'))
-            except Exception:
-                limit = None
-            if limit is not None and int(getattr(card.card_def, 'cost_e', 0) or 0) > limit:
-                return False
-        # Round 40 / 批次 AE-4：``max_cost_e``/``min_cost_e`` 比的是**实际花费口径**
-        # （``CardInstance.cost_e``：含迅捷/沉重/融合/折价），与旧
-        # ``discard_hand_by_paid_e`` 的 ``cost_e <= threshold`` 逐字一致；
-        # ``max_base_cost_e``（上面那条）仍旧只比牌面基础费用。
-        # 花费上限既可以写常量，也可以写取值表达式（引擎路径的定时器体不会
-        # 预求值嵌套表达式，所以这里统一用 ``_eval_int`` 求）。
-        if spec.get('max_cost_e', spec.get('max_e')) is not None:
-            limit = self._eval_int(player_id, spec.get('max_cost_e', spec.get('max_e')), source_card, 0)
-            if int(getattr(card, 'cost_e', 0) or 0) > limit:
-                return False
-        if spec.get('min_cost_e', spec.get('min_e')) is not None:
-            floor = self._eval_int(player_id, spec.get('min_cost_e', spec.get('min_e')), source_card, 0)
-            if int(getattr(card, 'cost_e', 0) or 0) < floor:
-                return False
-        if spec.get('exclude_error', spec.get('exclude_error_cards')):
-            if str(getattr(card, 'def_id', '') or '') == ERROR_CARD_ID:
-                return False
-        if spec.get('affordable'):
-            try:
-                ratio = float(spec.get('pay_ratio', 1.0) or 1.0)
-            except Exception:
-                ratio = 1.0
-            ratio = min(1.0, max(0.0, ratio))
-            owner_id = self._filter_owner_id(spec, player_id)
-            if not self._valid_player_id(owner_id):
-                return False
-            available_e = max(0, int(self.players[owner_id].elixir))
-            available_m = max(0, int(self.players[owner_id].magic))
-            if spec.get('reserve_source_cost'):
-                reference = self._resolve_card_ref(
-                    player_id, spec.get('source_card', {'ref': 'current_card'}), source_card
-                )
-                if reference is not None and reference in self.players[owner_id].hand:
-                    available_e = max(
-                        0,
-                        available_e - max(
-                            0,
-                            int(reference.cost_e) + self._get_extra_e_for_card(owner_id, reference),
-                        ),
-                    )
-                    available_m = max(0, available_m - max(0, int(reference.cost_m)))
-            cost_e = max(0, int(card.cost_e) + self._get_extra_e_for_card(owner_id, card))
-            cost_m = max(0, int(card.cost_m))
-            if math.ceil(cost_e * ratio) > available_e:
-                return False
-            if math.ceil(cost_m * ratio) > available_m:
-                return False
-        # Round 55 / 批次 AS：按"定义 id / 中文名 / 逐卡条件"筛选。
-        # ``def_id``/``id``（单个或列表）与 ``def_ids``/``ids`` 等价；
-        # ``name``/``name_contains`` 按中文名子串匹配；``condition`` 走条件
-        # 语言求值一次（``card`` 绑定当前这张牌，可用 ``card_prop`` 读它的属性）。
-        wanted_ids = spec.get('def_ids', spec.get('ids'))
-        if wanted_ids is None:
-            wanted_ids = spec.get('def_id', spec.get('id'))
-        if wanted_ids is not None:
-            if isinstance(wanted_ids, (list, tuple, set)):
-                allowed_ids = {str(item) for item in wanted_ids if str(item or '')}
-            else:
-                allowed_ids = {str(wanted_ids)}
-            if allowed_ids and str(getattr(card, 'def_id', '') or '') not in allowed_ids:
-                return False
-        name_filter = spec.get('name_contains', spec.get('name'))
-        if name_filter:
-            if str(name_filter) not in str(getattr(card, 'name_cn', '') or ''):
-                return False
-        card_condition = spec.get('condition')
-        if isinstance(card_condition, dict) and card_condition:
-            live_context = getattr(self, '_active_effect_context', None)
-            child = dict(live_context) if isinstance(live_context, dict) else {}
-            child['card'] = card
-            binding = dict(child.get('vars') or {})
-            binding['card'] = card
-            binding['item'] = card
-            child['vars'] = binding
-            previous = getattr(self, '_active_effect_context', None)
-            self._active_effect_context = child
-            try:
-                if not self._eval_condition(player_id, card_condition, card):
-                    return False
-            finally:
-                self._active_effect_context = previous
-        return True
-
-    def _filter_candidates(self, filter_spec, player_id: int,
-                           source_card: Optional[CardInstance] = None,
-                           default_owner_id: Optional[int] = None) -> List[CardInstance]:
-        spec = filter_spec if isinstance(filter_spec, dict) else {}
-        owner_id = self._filter_owner_id(spec, player_id, default_owner_id)
-        candidates = []
-        for candidate in self._filter_zone_cards(owner_id, spec.get('zone', 'hand')):
-            if not self._card_matches_filter(candidate, spec, player_id, source_card):
-                continue
-            if candidate not in candidates:
-                candidates.append(candidate)
-        return candidates
+    _filter_owner_id = card_filters.filter_owner_id
+    _filter_zone_cards = card_filters.filter_zone_cards
+    _card_matches_filter = card_filters.card_matches_filter
+    _filter_candidates = card_filters.filter_candidates
 
     # ------------------------------------------------------------------
     # Round 46 / batch AJ: the generic ``zone_card`` selector
@@ -5945,90 +5778,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             )
         return result
 
-    def _check_card_response_after_choice(self, player_id: int, card: CardInstance, choice: Optional[dict]) -> Optional[dict]:
-        prev_choice = getattr(self, '_active_choice', None)
-        prev_preview = getattr(self, '_pending_response_preview', None)
-        if isinstance(choice, dict):
-            self._active_choice = choice
-        # GS-292：无目标选择的出牌（如装备地雷）此前被默认记成"以对手为
-        # 目标"，targeted/hand_charge 反制（黄瓜："自己被作为牌目标"）凭空
-        # 拿到响应窗。只有 thorn 攻击卡的隐式目标仍是对手，其余记 -1（无人
-        # 被作为目标）。
-        implicit_target = 1 - player_id if card.card_type == 'thorn' else -1
-        response_target_id = self._choice_target_from_choice(choice, implicit_target)
-        if not (0 <= response_target_id < len(self.players)):
-            response_target_id = implicit_target
-        # 2026-10-12 氮气修复：无选择目标但效果写死作用于对手的牌，
-        # 反制窗口的目标记为对手（targeted 反制据此获得响应资格）。
-        if not (0 <= response_target_id < len(self.players)):
-            from gtn.rules.card_declarations import card_declares_opponent_affect
-            if card.card_type != 'thorn' and card_declares_opponent_affect(card, player_id):
-                response_target_id = 1 - player_id
-        secondary_targets = self._secondary_attack_target_ids(card, choice)
-        if response_target_id == player_id and 1 - player_id in secondary_targets:
-            response_target_id = 1 - player_id
-        self._pending_response_preview = {
-            'card': card.to_dict(),
-            'player_id': player_id,
-            'target_player_id': response_target_id,
-            'original_choice': choice,
-            'is_precision': 'precision' in self._effective_card_flags(card),
-        }
-        try:
-            needs_response = self._check_response_needed(player_id, card)
-            if not needs_response:
-                needs_response = self._check_precision_response_needed(player_id, card)
-        finally:
-            self._active_choice = prev_choice
-            self._pending_response_preview = prev_preview
-        if not needs_response:
-            # 反制窗口节奏（真实对局，response_pacing 由房间层开启）：装备牌
-            # （root）与隐匿直接结算；其余牌开 2s 纯等待窗——不管对手有没有
-            # 反制都停 2s，不泄露时序信息，到点由 app 层结算。
-            # GS-282：对手 0E 且 0M 时付不出任何反制牌（资源是公开信息，
-            # 跳过不泄露时序），纯等待窗直接免除；仅 0E 仍等（可能有纯 M
-            # 消耗的反制牌）。
-            opponent = self.players[1 - player_id]
-            opp_no_resources = (
-                int(getattr(opponent, 'elixir', 0) or 0) <= 0
-                and int(getattr(opponent, 'magic', 0) or 0) <= 0
-            )
-            if (
-                getattr(self, 'response_pacing', False)
-                and getattr(card, 'card_type', '') != 'root'
-                and not self._card_blocks_response(card)
-                and not opp_no_resources
-            ):
-                pending = {
-                    'card': card.to_dict(),
-                    'player_id': player_id,
-                    'target_player_id': response_target_id,
-                    'original_choice': choice,
-                    'is_precision': 'precision' in self._effective_card_flags(card),
-                }
-                record_pending_play_costs(self, card, pending)
-                pending['forced_wait'] = True
-                pending['forced_deadline'] = time.time() + self.FORCED_WAIT_SECONDS
-                self.pending_response = pending
-                return {'success': True, 'needs_response': True, 'card': card.to_dict()}
-            return None
-        self._fire_window_open_hook(
-            'on_response_window', player_id, response_target_id, card,
-            window='response', def_id=getattr(card, 'def_id', ''),
-        )
-        pending = {
-            'card': card.to_dict(),
-            'player_id': player_id,
-            'target_player_id': response_target_id,
-            'original_choice': choice,
-            'is_precision': 'precision' in self._effective_card_flags(card),
-        }
-        record_pending_play_costs(self, card, pending)
-        if getattr(self, 'response_pacing', False):
-            pending['forced_wait'] = False
-            pending['window_deadline'] = time.time() + self.FORCED_RESPONSE_WINDOW_SECONDS
-        self.pending_response = pending
-        return {'success': True, 'needs_response': True, 'card': card.to_dict()}
+    _check_card_response_after_choice = open_duel_response
 
     resolve_forced_response = resolve_forced_response
 
@@ -6113,91 +5863,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         ps.custom_vars.pop('void_current_previous_def_id', None)
         self._enforce_unique_cards_for_all()
         return result
-
-    def _check_response_needed(self, player_id: int, card: CardInstance) -> bool:
-        flags = self._effective_card_flags(card)
-        if 'precision' in flags:
-            return False
-        if self._card_blocks_response(card):
-            return False
-        # GS-292：与 _check_card_response_after_choice 同口径——无目标选择的
-        # 出牌不再默认视为以对手为目标（装备类 root 的 targeted 反制窗来源）。
-        implicit_target = 1 - player_id if card.card_type == 'thorn' else -1
-        target_id = self._choice_target_from_choice(getattr(self, '_active_choice', None), implicit_target)
-        secondary_targets = self._secondary_attack_target_ids(card, getattr(self, '_active_choice', None))
-        targets_opponent = target_id == 1 - player_id or 1 - player_id in secondary_targets
-        if not targets_opponent and card.card_type != 'thorn':
-            from gtn.rules.card_declarations import card_declares_opponent_affect
-            targets_opponent = card_declares_opponent_affect(card, player_id)
-        from gtn.rules.card_declarations import card_applies_hand_charge
-        if targets_opponent and card_applies_hand_charge(card):
-            if any(
-                self._can_pay_counter_card(1 - player_id, c)
-                and c.card_def.response_trigger == 'hand_charge'
-                and self._counter_card_can_counter_pending(1 - player_id, c)
-                for c in self.players[1 - player_id].hand
-            ):
-                return True
-        if card.card_type == 'thorn' and 'wide_strike' not in flags and target_id == player_id and not targets_opponent:
-            return False
-        opp = self.players[1 - player_id]
-        if targets_opponent:
-            for c in opp.hand:
-                if (
-                    self._can_pay_counter_card(1 - player_id, c)
-                    and c.card_def.response_trigger == 'targeted'
-                    and self._counter_card_can_counter_pending(1 - player_id, c)
-                ):
-                    return True
-        if any(
-            self._can_pay_counter_card(1 - player_id, c)
-            and c.card_def.response_trigger == 'any'
-            and self._counter_card_can_counter_pending(1 - player_id, c)
-            for c in opp.hand
-        ):
-            return True
-        if card.card_type == 'thorn':
-            for c in opp.hand:
-                if self._can_pay_counter_card(1 - player_id, c) and c.card_def.response_trigger == 'thorn' and self._counter_card_can_counter_pending(1 - player_id, c):
-                    return True
-        if card.card_type == 'bloom':
-            for c in opp.hand:
-                if self._can_pay_counter_card(1 - player_id, c) and c.card_def.response_trigger == 'bloom' and self._counter_card_can_counter_pending(1 - player_id, c):
-                    return True
-        if card.card_type == 'root':
-            for c in opp.hand:
-                if self._can_pay_counter_card(1 - player_id, c) and c.card_def.response_trigger == 'root' and self._counter_card_can_counter_pending(1 - player_id, c):
-                    return True
-        if card.card_type == 'guard':
-            for c in opp.hand:
-                if self._can_pay_counter_card(1 - player_id, c) and c.card_def.response_trigger == 'guard' and self._counter_card_can_counter_pending(1 - player_id, c):
-                    return True
-        if self._would_destroy_equipment(card):
-            for c in opp.hand:
-                if self._can_pay_counter_card(1 - player_id, c) and c.card_def.response_trigger == 'equipment_destroy' and self._counter_card_can_counter_pending(1 - player_id, c):
-                    return True
-        if self._would_heal(card):
-            for c in opp.hand:
-                if self._can_pay_counter_card(1 - player_id, c) and c.card_def.response_trigger == 'heal' and self._counter_card_can_counter_pending(1 - player_id, c):
-                    return True
-        return False
-
-    def _check_precision_response_needed(self, player_id: int, card: CardInstance) -> bool:
-        flags = self._effective_card_flags(card)
-        if 'precision' not in flags:
-            return False
-        if self._card_blocks_response(card):
-            return False
-        target_id = self._choice_target_from_choice(getattr(self, '_active_choice', None), 1 - player_id)
-        secondary_targets = self._secondary_attack_target_ids(card, getattr(self, '_active_choice', None))
-        if target_id != 1 - player_id and 1 - player_id not in secondary_targets:
-            return False
-        opp = self.players[1 - player_id]
-        for c in opp.hand:
-            # 设计 9.22：精准牌也能被 targeted 反制（氮气修复）。
-            if self._can_pay_counter_card(1 - player_id, c) and c.card_def.response_trigger in ('thorn', 'targeted'):
-                return True
-        return False
 
     def _can_pay_counter_card(self, player_id: int, card: CardInstance) -> bool:
         if not (0 <= player_id < len(self.players)) or card is None:

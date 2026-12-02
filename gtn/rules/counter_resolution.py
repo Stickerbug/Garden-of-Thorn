@@ -433,14 +433,20 @@ def _team_counter_instance_id(entry: dict) -> int | None:
         return None
 
 
-def _team_counter_is_payable(self: GameEngine2v2, entry: dict, responder_id: int) -> bool:
+def team_counter_hand_card_is_payable(self: GameEngine2v2, responder_id: int, instance_id: Any) -> bool:
+    """Read the first live instance with the counter ID in this seat's hand."""
     if not self._is_valid_player_id(responder_id):
         return False
-    instance_id = _team_counter_instance_id(entry)
-    if instance_id is None:
+    try:
+        instance_id = int(instance_id)
+    except (TypeError, ValueError):
         return False
     counter = self.players[responder_id].find_hand_card(instance_id)
     return counter is not None and self._can_pay_counter_card(responder_id, counter)
+
+
+def _team_counter_is_payable(self: GameEngine2v2, entry: Any, responder_id: int) -> bool:
+    return isinstance(entry, dict) and team_counter_hand_card_is_payable(self, responder_id, entry.get('instance_id'))
 
 
 def pending_team_response_has_payable_counter(self: GameEngine2v2, pending: dict) -> bool:

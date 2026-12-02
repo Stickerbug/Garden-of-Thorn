@@ -1,6 +1,6 @@
 import random
 import math
-import time
+import time  # Response-window callers can patch the shared clock through this module.
 from typing import List, Dict, Optional, Tuple, Set
 from game_engine import GameEngine, PlayerState, EquipmentInstance
 from gtn.rules.card_play import (
@@ -9,7 +9,7 @@ from gtn.rules.card_play import (
 )
 from gtn.rules.card_uniqueness import enforce_team_unique_cards
 from gtn.rules.counter_resolution import (
-    counter_trigger_matches, equipment_destroy_response_player_ids, record_pending_play_costs,
+    counter_trigger_matches, equipment_destroy_response_player_ids,
     pass_pending_team_response, pending_team_response_has_payable_counter,
     reopen_team_response_window, resolve_team_response,
 )
@@ -23,6 +23,7 @@ from gtn.rules.match_opening import (
     begin_match_setup, deal_opening_hands, enter_mulligan_or_start, initialize_match_players,
     roll_opening_pressure_player, start_opening_turn,
 )
+from gtn.rules.response_windows import build_team_response_window, open_team_response, team_response_target_ids
 from gtn.rules.turn_end import settle_turn_end
 from gtn.rules.turn_start import (
     CORAL_SKIP_MESSAGE, TurnStartDrawResult, consume_coral_turn_skip, prepare_turn_start,
@@ -556,128 +557,9 @@ class GameEngine2v2(GameEngine):
         self._advance_dead_current_player_if_ready()
         return result
 
-    def _check_card_response_after_choice(self, player_id: int, card: CardInstance, choice: Optional[dict]) -> Optional[dict]:
-        pending = self._build_pending_response_for_card(player_id, card, choice)
-        if pending is None:
-            return None
-        self.pending_response = pending
-        return {'success': True, 'needs_response': True, 'card': card.to_dict()}
-
-    def _response_target_ids_for_card(self, player_id: int, card: CardInstance, choice: Optional[dict] = None) -> List[int]:
-        if card is None:
-            return []
-        flags = self._effective_card_flags(card)
-        if 'wide_strike' in flags:
-            return self._wide_strike_target_ids(player_id, card, effective_flags=flags)
-        if getattr(card, 'card_type', '') == 'thorn':
-            explicit_target_id = self._choice_target_from_choice(choice, -1)
-            if explicit_target_id == player_id and 'self_target' in flags:
-                target_id = player_id
-            else:
-                target_id = self._selected_attack_target(player_id, choice)
-        else:
-            target_id = self._selected_effect_target(player_id, choice)
-        targets = [target_id] if self._is_valid_player_id(target_id) else []
-        for secondary_target_id in self._secondary_attack_target_ids(card, choice):
-            if self._is_valid_player_id(secondary_target_id) and secondary_target_id not in targets:
-                targets.append(secondary_target_id)
-        return targets
-
-    def _build_pending_response_for_card(self, player_id: int, card: CardInstance, choice: Optional[dict] = None) -> Optional[dict]:
-        flags = self._effective_card_flags(card)
-        if self._card_blocks_response(card):
-            return None
-        target_ids = self._response_target_ids_for_card(player_id, card, choice)
-        # 广域打击的目标列表按座位序排列，第一个可能是行动者的队友；
-        # 反制面板与伤害预演都以 pending 的 target_player_id 为主目标，
-        # 因此优先取玩家实际选择的目标，其次取第一个敌方目标。
-        chosen_target_id = self._choice_target_from_choice(choice, -1)
-        if chosen_target_id in target_ids:
-            target_id = chosen_target_id
-        elif target_ids:
-            enemy_target_ids = [tid for tid in target_ids if self.is_enemy(player_id, tid)]
-            target_id = (enemy_target_ids or target_ids)[0]
-        else:
-            target_id = self._selected_effect_target(player_id, choice)
-        prev_preview = getattr(self, '_pending_response_preview', None)
-        self._pending_response_preview = {
-            'player_id': player_id,
-            'target_player_id': target_id,
-            'card': card.to_dict(),
-            'original_choice': choice,
-            'is_precision': 'precision' in flags,
-        }
-        equipment_destroy_responders = self._equipment_destroy_response_player_ids(player_id, card, choice)
-        counter_cards = []
-        # 反制权限：攻击牌（thorn）只有被攻击的目标玩家可以反制；
-        # 其他卡牌只有行动方的敌方可反制（队友不能反制自己队伍的出牌，
-        # 反制文案均为“敌方使用……时”）。装备即将被摧毁的玩家（无论
-        # 敌我）保持可响应，用于守护自己的装备。
-        if getattr(card, 'card_type', '') == 'thorn':
-            responder_ids = [
-                tid for tid in (target_ids or [target_id])
-                if self._is_valid_player_id(tid)
-                and tid != player_id
-                and self.players[tid].health > 0
-            ]
-        else:
-            responder_ids = [
-                responder_id for responder_id in range(len(self.players))
-                if responder_id != player_id
-                and self.players[responder_id].health > 0
-                and self.is_enemy(player_id, responder_id)
-            ]
-        for responder_id in equipment_destroy_responders:
-            if (
-                self._is_valid_player_id(responder_id)
-                and responder_id != player_id
-                and self.players[responder_id].health > 0
-                and responder_id not in responder_ids
-            ):
-                responder_ids.append(responder_id)
-
-        try:
-            response_targets = target_ids or [target_id]
-            precision = 'precision' in flags
-            for responder_id in responder_ids:
-                if not self._is_valid_player_id(responder_id) or self.players[responder_id].health <= 0:
-                    continue
-                responder_is_target = (
-                    responder_id in response_targets or responder_id in equipment_destroy_responders
-                )
-                for candidate in self.players[responder_id].hand:
-                    if precision and getattr(candidate.card_def, 'response_trigger', '') not in ('thorn', 'targeted'):
-                        continue
-                    if self._team_counter_matches_play(
-                        candidate, card, responder_id, responder_is_target=responder_is_target,
-                    ):
-                        entry = candidate.to_dict()
-                        entry['responder_id'] = responder_id
-                        counter_cards.append(entry)
-        finally:
-            self._pending_response_preview = prev_preview
-        forced_wait = not self._pending_response_has_payable_counter({'counter_cards': counter_cards})
-        # 装备牌（root）无人可反制时直接结算、不开强制等待窗口。
-        if forced_wait and getattr(card, 'card_type', '') == 'root':
-            return None
-        pending = {
-            'player_id': player_id,
-            'target_player_id': target_id,
-            'card': card.to_dict(),
-            'original_choice': choice,
-            'counter_cards': [] if forced_wait else counter_cards,
-            'is_precision': precision,
-        }
-        record_pending_play_costs(self, card, pending)
-        pending['forced_wait'] = forced_wait
-        if forced_wait:
-            # 同样等待 2s，避免从等待时间判断其他玩家的手牌。
-            pending['forced_deadline'] = time.time() + self.FORCED_WAIT_SECONDS
-        else:
-            pending['responder_ids'] = list(responder_ids)
-            pending['passed_responder_ids'] = []
-            pending['window_deadline'] = time.time() + self.FORCED_RESPONSE_WINDOW_SECONDS
-        return pending
+    _check_card_response_after_choice = open_team_response
+    _response_target_ids_for_card = team_response_target_ids
+    _build_pending_response_for_card = build_team_response_window
 
     def _equipment_destroy_response_player_ids(self, player_id: int, card: Optional[CardInstance], choice: Optional[dict] = None) -> List[int]:
         return equipment_destroy_response_player_ids(self, player_id, card, choice, team_mode=True)

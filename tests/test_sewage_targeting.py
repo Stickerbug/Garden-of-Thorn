@@ -208,6 +208,18 @@ class TargetedCardPlayGateTests(ShippedCardTests):
         can_play, reason = engine.can_play_card(0, hand[0])
         self.assertTrue(can_play, reason)
 
+    def test_filter_keeps_distinct_cards_from_legacy_id_collisions(self):
+        engine, hand = self._engine_with_hand('Chromosome')
+        original = CardInstance('Rose')
+        same = CardInstance('Rose', instance_id=original.instance_id)
+        changed = CardInstance('Rose', instance_id=original.instance_id, bonus_damage=2)
+        separate = CardInstance('Rose')
+        engine.players[0].discard.extend((original, same, changed, original, separate))
+
+        candidates = engine._filter_candidates({'zone': 'discard'}, 0, source_card=hand[0])
+
+        self.assertEqual([id(item) for item in candidates], [id(original), id(changed), id(separate)])
+
     def test_magicsewage_without_equipment_is_rejected(self):
         engine, hand = self._engine_with_hand('MagicSewage')
         can_play, reason = engine.can_play_card(0, hand[0])

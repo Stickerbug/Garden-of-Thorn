@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 from copy import deepcopy
+import hashlib
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -82,10 +84,34 @@ def _check_coop_origins(root: Path, selected: tuple[str, ...], *, required: bool
             raise RuntimeError(f'{name} 从错误 checkout 或非选定布局加载: {origin}')
 
 
-def _worker(root: Path, scenario: str, output: Path) -> None:
+def _coop_history(trace: Trace, live_module: str, history: Path) -> dict[str, Any]:
+    live = import_module(live_module)
+    fixtures = json.loads(history.read_text(encoding='utf-8'))
+    valid = 0
+    for item in fixtures:
+        state = item['state']
+        saved = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+        try:
+            accepted = live.validate_coop_live_state(state)
+        except ValueError as exc:
+            outcome = {'code': getattr(exc, 'code', type(exc).__name__), 'message': str(exc)}
+            accepted = False
+        else:
+            outcome = {'accepted': accepted}
+        assert accepted is item['valid'], (item['step'], outcome)
+        assert saved == json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+        trace.add(item['step'], phase=state.get('phase'), outcome=outcome,
+                  state_digest=hashlib.sha256(saved.encode('utf-8')).hexdigest())
+        valid += int(accepted)
+    return {'valid_archives': valid, 'rejected_archives': len(fixtures) - valid}
+
+
+def _worker(root: Path, scenario: str, output: Path, history: Path | None = None) -> None:
     scratch = Path.cwd().resolve()
     if output.parent.resolve() != scratch or Path(os.environ['GTN_DB_PATH']).parent.resolve() != scratch:
         raise RuntimeError('夹具输出及 SQLite 必须与临时工作目录同处')
+    if history is not None and (scenario != 'coop-engine' or history.parent.resolve() != scratch):
+        raise RuntimeError('协作存档夹具必须位于临时工作目录')
 
     def local_file(raw: Any) -> None:
         if isinstance(raw, int) or raw == ':memory:':
@@ -118,7 +144,9 @@ def _worker(root: Path, scenario: str, output: Path) -> None:
     rule_layout = select_story_rule_layout(root) if scenario != 'mod-v2' else None
     if rule_layout is not None:
         check_story_rule_origins(rule_layout)
-    if scenario == 'mod-v2':
+    if history is not None:
+        run = lambda trace: _coop_history(trace, coop_layout[0], history)
+    elif scenario == 'mod-v2':
         from probe_mod_v2 import mod_v2 as run
     else:
         from probe_story import coop_engine, coop_public, story_solo
@@ -148,12 +176,19 @@ def _worker(root: Path, scenario: str, output: Path) -> None:
                                  ensure_ascii=False, allow_nan=False), encoding='utf-8')
 
 
-def _execute(root: Path, scenario: str, scratch: Path) -> dict[str, Any]:
+def _execute(
+    root: Path, scenario: str, scratch: Path, *, history: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     scratch.mkdir()
     scratch = scratch.resolve()
     output = scratch / 'trace.json'
+    command = [sys.executable, '-B', '-s', str(HERE), '--_worker', scenario, str(root), str(output)]
+    if history is not None:
+        fixture = scratch / 'saved-states.json'
+        fixture.write_text(json.dumps(history, ensure_ascii=False, sort_keys=True), encoding='utf-8')
+        command.append(str(fixture))
     result = subprocess.run(
-        [sys.executable, '-B', '-s', str(HERE), '--_worker', scenario, str(root), str(output)],
+        command,
         cwd=scratch, env=child_environment(scratch), capture_output=True, text=True,
         encoding='utf-8', errors='replace', timeout=120, check=False,
     )
@@ -161,6 +196,20 @@ def _execute(root: Path, scenario: str, scratch: Path) -> dict[str, Any]:
         raise RuntimeError(f'{root.name}/{scenario} 子进程失败（exit={result.returncode}）\n'
                            f'{result.stdout}\n{result.stderr}')
     return json.loads(output.read_text(encoding='utf-8'))
+
+
+def _coop_history_cases(frozen: dict[str, Any]) -> list[dict[str, Any]]:
+    fixtures = [
+        {'step': step['step'], 'state': step['state'], 'valid': True}
+        for step in frozen['steps']
+    ]
+    assert {'journey_setup', 'room', 'map', 'combat', 'reward'} <= {
+        item['state']['phase'] for item in fixtures
+    }
+    for field, value in (('content_version', 'unknown-coop-format'), ('schema_version', 0), ('players', {})):
+        state = {**fixtures[0]['state'], field: value}
+        fixtures.append({'step': f'invalid-{field}', 'state': state, 'valid': False})
+    return fixtures
 
 
 def first_difference(old: Any, new: Any, path: str = '$') -> str | None:
@@ -242,8 +291,8 @@ def main() -> int:
     if sys.flags.optimize:
         raise RuntimeError('探针需要启用断言；不要使用 Python -O 或 -OO')
     if len(sys.argv) > 1 and sys.argv[1] == '--_worker':
-        scenario, root, output = sys.argv[2:]
-        _worker(Path(root), scenario, Path(output))
+        scenario, root, output, *history = sys.argv[2:]
+        _worker(Path(root), scenario, Path(output), *(Path(path) for path in history))
         return 0
     candidate = HERE.parents[3]
     parser = argparse.ArgumentParser(description=__doc__)
@@ -260,7 +309,10 @@ def main() -> int:
         for scenario in dict.fromkeys(args.scenario or SCENARIOS):
             try:
                 frozen = _execute(reference, scenario, Path(tmp, f'{scenario}-oracle'))
-                current = _execute(candidate, scenario, Path(tmp, f'{scenario}-next'))
+                history = _coop_history_cases(frozen) if scenario == 'coop-engine' else None
+                if history is not None:
+                    frozen = _execute(reference, scenario, Path(tmp, f'{scenario}-archive'), history=history)
+                current = _execute(candidate, scenario, Path(tmp, f'{scenario}-next'), history=history)
                 if delta := compare(expected_candidate_trace(frozen, scenario), current):
                     raise RuntimeError(delta)
             except (RuntimeError, subprocess.TimeoutExpired) as exc:

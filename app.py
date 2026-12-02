@@ -5670,6 +5670,9 @@ _room_match_loadout_runtime = RoomMatchLoadoutRuntime(RoomMatchLoadoutPorts(
     capture_room_match_loadout=lambda: capture_room_match_loadout,
     apply_runtime_content_filter=lambda: apply_runtime_content_filter,
     room_match_mode=lambda: room_match_mode,
+    vanilla_mod_filename=lambda: VANILLA_MOD_FILENAME,
+    runtime_card_pool_issue=lambda: runtime_card_pool_issue,
+    apply_v2_loadout_to_engine=lambda: apply_v2_loadout_to_engine,
 ))
 
 casual_shared_mod_profile = _room_match_loadout_runtime.casual_shared_mod_profile
@@ -5777,6 +5780,7 @@ def player_loadout_hash(player):
 
 player_mod_match_payload = _room_match_loadout_runtime.player_mod_match_payload
 capture_room_match_loadout = _room_match_loadout_runtime.capture_room_match_loadout
+_apply_casual_room_loadout_locked = _room_match_loadout_runtime._apply_casual_room_loadout_locked
 resolve_room_rematch_loadout = _room_match_loadout_runtime.resolve_room_rematch_loadout
 casual_room_shared_profile_for_room = _room_match_loadout_runtime.casual_room_shared_profile_for_room
 
@@ -5808,6 +5812,9 @@ _mod_draw_runtime = _match_launch.ModDrawRuntime(_match_launch.ModDrawPorts(
     normalize_selection=lambda *args: _normalize_mod_draw_selection(*args),
     send_state=lambda room: send_mod_draw_state(room),
     complete_draw=lambda room: _complete_mod_draw_locked(room),
+    launch_ports=lambda: _MATCH_LAUNCH_PORTS,
+    iso_now=lambda: iso_now(),
+    report_error=lambda message: admin_event('error', message),
 ))
 mod_draw_ban_limit = _mod_draw_runtime.mod_draw_ban_limit
 mod_draw_protect_limit = _mod_draw_runtime.mod_draw_protect_limit
@@ -5816,6 +5823,7 @@ mod_draw_mod_payload = _mod_draw_runtime.mod_draw_mod_payload
 _DEFAULT_MOD_DRAW_MOD_PAYLOAD = mod_draw_mod_payload
 mod_draw_state_payload = _mod_draw_runtime.mod_draw_state_payload
 send_mod_draw_state = _mod_draw_runtime.send_mod_draw_state
+_complete_mod_draw_locked = _mod_draw_runtime.complete_mod_draw
 
 
 _REALITY_BAN_PORTS = _match_launch.RealityBanPorts(
@@ -5883,115 +5891,6 @@ def _abort_casual_room_to_lobby_locked(room, message, reason='mod_loadout_unavai
     broadcast_lobby()
 
 
-def _apply_casual_room_loadout_locked(room, shared_profile, official_enabled):
-    payload = {
-        'mod_source': shared_profile.get('mod_source', 'official') or 'official',
-        'community_mods': list(shared_profile.get('community_mods', []) or []),
-        'community_mod_url': shared_profile.get('community_mod_url', '') or '',
-        'community_mod_hash': shared_profile.get('community_mod_hash', '') or '',
-        'community_mod_name': shared_profile.get('community_mod_name', '') or '',
-        '_runtime_mode': room.mode,
-        '_match_mode': room.match_mode,
-    }
-    community_fields, community_mod = resolve_community_loadout(payload)
-    all_filenames = [
-        str(getattr(mod, 'filename', '') or '')
-        for mod in load_all_mods()
-        if getattr(mod, 'filename', None)
-    ]
-    keep_enabled = {VANILLA_MOD_FILENAME}
-    keep_enabled.update(name for name in official_enabled if name)
-    keep_enabled.update(str(name) for name in (shared_profile.get('entertainment_mods') or []) if name)
-    disabled = sorted(name for name in all_filenames if name and name not in keep_enabled)
-    loadout = build_mod_loadout(
-        disabled,
-        community_mod=community_mod,
-        community_hash=community_fields.get('community_mod_hash', ''),
-        runtime_mode=room.mode,
-        match_mode=room.match_mode,
-    )
-    allowed = set(loadout['allowed_card_ids'])
-    pool_issue = runtime_card_pool_issue(allowed, room.mode)
-    if pool_issue:
-        raise ValueError(pool_issue)
-    room.engine.allowed_card_ids = allowed
-    room.match_allowed_card_ids = frozenset(allowed)
-    profile = {
-        'disabled_mods': list(loadout['disabled_mods']),
-        'preferred_disabled_mods': list(loadout['disabled_mods']),
-        'mods_hash': loadout['mods_hash'],
-        'loadout_hash': loadout['loadout_hash'],
-        'v2_loadout_hash': loadout.get('v2_loadout_hash', ''),
-        'v2_load_order': list(loadout.get('v2_load_order', []) or []),
-        'v2_mod_hashes': dict(loadout.get('v2_mod_hashes', {}) or {}),
-        'v2_ui_components': copy.deepcopy(loadout.get('v2_ui_components', {}) or {}),
-        'v2_loadout': loadout.get('v2_loadout'),
-        'v2_tag_defs': copy.deepcopy(loadout.get('v2_tag_defs', {}) or {}),
-        'v2_status_defs': copy.deepcopy(loadout.get('v2_status_defs', {}) or {}),
-        'v2_opening_event_defs': copy.deepcopy(loadout.get('v2_opening_event_defs', {}) or {}),
-        'mods_list': list(loadout.get('mods_list', []) or []),
-        'entertainment_mods': list(loadout.get('entertainment_mods', []) or []),
-        'allowed_card_ids': set(allowed),
-        'mod_source': community_fields.get('mod_source', 'official') or 'official',
-        'community_mod_url': community_fields.get('community_mod_url', '') or '',
-        'community_mod_hash': community_fields.get('community_mod_hash', '') or '',
-        'community_mod_name': community_fields.get('community_mod_name', '') or '',
-        'community_mods': copy.deepcopy(community_fields.get('community_mods', []) or []),
-    }
-    capture_room_match_loadout(room, profile)
-    apply_v2_loadout_to_engine(room.engine, profile, room.mode)
-    room.casual_final_official_mods = list(official_enabled)
-    return loadout
-
-
-def _complete_mod_draw_locked(room):
-    if not getattr(room, 'mod_draw_active', False):
-        return False
-    candidates = list(getattr(room, 'mod_draw_candidates', []) or [])
-    banned = set()
-    for values in (getattr(room, 'mod_draw_bans', {}) or {}).values():
-        banned.update(str(name) for name in (values or []) if name)
-    # 2026-10-18：任一玩家保留的模组不可被禁用（保留优先于禁用）
-    protected = set()
-    for values in (getattr(room, 'mod_draw_protections', {}) or {}).values():
-        protected.update(str(name) for name in (values or []) if name)
-    banned -= protected
-    official_enabled = [name for name in candidates if name not in banned]
-    shared_profile = casual_room_shared_profile_for_room(room)
-    try:
-        _apply_casual_room_loadout_locked(room, shared_profile, official_enabled)
-    except Exception as exc:
-        admin_event('error', f'mod draw loadout failed room={getattr(room, "room_id", "?")}: {exc}')
-        _abort_casual_room_to_lobby_locked(room, f'本局模组组合无法生成：{exc}')
-        return False
-    room.mod_draw_active = False
-    room.mod_draw_candidates = []
-    room.mod_draw_bans = {}
-    room.mod_draw_protections = {}
-    room.mod_draw_submitted = {}
-    room.mod_draw_last_tick = 0.0
-    if hasattr(room, 'pregame_deadlines'):
-        room.pregame_deadlines.pop((-1, 'mod_draw'), None)
-    room.mod_draw_last_result = {
-        'official_mods': list(official_enabled),
-        'banned_mods': sorted(banned),
-        'protected_mods': sorted(protected),
-        'completed_at': iso_now(),
-    }
-    for pidx, sid in enumerate(room.player_sids):
-        emit_room_game_phase(room, sid, 'mod_draw_complete', **{
-            'official_mods': list(official_enabled),
-            'banned_mods': sorted(banned),
-            'protected_mods': sorted(protected),
-        })
-    # 操纵现实：模组抽取完成后先进入全局事件 ban 阶段（未开启则直接配装）。
-    if room_match_mode(room) == 'casual_1v1' and getattr(room, 'reality_mode', False):
-        _begin_reality_ban_locked(room)
-        return True
-    _casual_room_begin_event_select(room)
-    return True
-
-
 def _refresh_launch_mod_unlock(psid: str) -> dict[str, object]:
     player = players.get(psid, {})
     return refresh_player_mod_unlock_state(player, force=True)
@@ -6018,7 +5917,7 @@ _MATCH_LAUNCH_PORTS = _match_launch.MatchLaunchPorts(
     sample_candidates=lambda candidates, count: random.sample(candidates, count),
     wall_now=lambda: time.time(),
     draw_timeout_seconds=lambda: MOD_DRAW_TIMEOUT_SECONDS,
-    emit_game_phase=lambda room, sid, phase: emit_room_game_phase(room, sid, phase),
+    emit_game_phase=lambda room, sid, phase, **extra: emit_room_game_phase(room, sid, phase, **extra),
     send_mod_draw_state=lambda room: send_mod_draw_state(room),
     broadcast_lobby=lambda: broadcast_lobby(),
 )

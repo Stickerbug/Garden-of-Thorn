@@ -79,6 +79,7 @@ ENGINE_HELPERS = (
     'gtn/rules/card_uniqueness.py', 'gtn/rules/prediction.py', 'gtn/rules/timed_effects.py', 'gtn/rules/turn_end.py',
     'gtn/rules/card_declarations.py', 'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
     'gtn/rules/equipment_removal.py', 'gtn/rules/match_ending.py', 'gtn/rules/status_events.py',
+    'gtn/rules/response_windows.py',
 )
 # Engine binding imports cards.py, which now reads the bundled Vanilla package.
 # These inputs are blocked during candidate discovery.
@@ -93,7 +94,7 @@ CANDIDATE_ONLY = (
     'gtn/rules/attack_damage.py', 'gtn/rules/battle_log.py',
     'gtn/rules/card_events.py', 'gtn/rules/card_flags.py', 'gtn/rules/card_play.py',
     'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py', 'gtn/rules/damage_types.py', 'gtn/rules/direct_damage.py',
-    'gtn/rules/card_movement.py', 'gtn/rules/card_transform.py',
+    'gtn/rules/card_filters.py', 'gtn/rules/card_movement.py', 'gtn/rules/card_transform.py',
     'gtn/rules/effect_targets.py', 'gtn/rules/equipment_placement.py',
     'gtn/rules/equipment_triggers.py',
     'gtn/rules/match_opening.py',

@@ -375,11 +375,6 @@ html.fonts-loaded-main {
   background: var(--bg-card);
 }
 
-[data-theme="dark"] .bar-text {
-  color: #111;
-  text-shadow: 0 0 3px rgba(255, 255, 255, 0.45);
-}
-
 * {
   margin: 0;
   padding: 0;
@@ -2506,13 +2501,6 @@ a.title-shop-afdian-go:hover {
   padding: 10px 12px;
 }
 
-.thorn-dew-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 /* 荆露页头部「赞助」按钮（与商店头部同款紫） */
 .thorn-dew-afdian-btn {
   flex: 0 0 auto;
@@ -2528,22 +2516,11 @@ a.title-shop-afdian-go:hover {
 
 .thorn-dew-title {
   font-size: 13px;
-  color: var(--text-secondary);
   font-weight: 800;
 }
 
 .thorn-dew-balance {
-  margin-top: 2px;
   font-size: 28px;
-  line-height: 1;
-  color: #3e8f65;
-  font-weight: 900;
-}
-
-.thorn-dew-sub {
-  margin-top: 3px;
-  color: var(--text-muted);
-  font-size: 11px;
 }
 
 .dew-convert-card {
@@ -2647,29 +2624,18 @@ a.title-shop-afdian-go:hover {
 .thorn-dew-tx-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   max-height: 170px;
   margin-top: 10px;
   overflow: auto;
 }
 
 .thorn-dew-tx {
-  display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
   gap: 8px;
-  align-items: center;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.thorn-dew-tx .gain {
-  color: #3e8f65;
-  font-weight: 900;
 }
 
 .thorn-dew-tx .spend {
   color: #b94d5a;
-  font-weight: 900;
 }
 
 .daily-task-grid {
@@ -3555,28 +3521,15 @@ a.title-shop-afdian-go:hover {
   padding: 4px;
 }
 
-.dm-message {
-  display: flex;
-}
-
-.dm-message.self {
-  justify-content: flex-end;
-}
-
 .dm-message.other {
   justify-content: flex-start;
 }
 
 .dm-bubble {
   max-width: 82%;
-  padding: 7px 9px;
   border-radius: 10px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  border: 1px solid var(--border-light);
   font-size: 12px;
   line-height: 1.45;
-  overflow-wrap: anywhere;
 }
 
 .dm-message.self .dm-bubble {
@@ -7117,7 +7070,6 @@ a.title-shop-afdian-go:hover {
 }
 
 .lobby-chat-log {
-  flex: 1;
   overflow-y: auto;
   padding: 8px;
   font-size: 12px;
@@ -7615,11 +7567,8 @@ a.title-shop-afdian-go:hover {
 }
 
 .opp-hand-row {
-  display: flex;
-  align-items: center;
   align-content: flex-start;
   align-self: flex-start;
-  gap: 4px;
   flex-wrap: wrap;
 }
 
@@ -7669,7 +7618,6 @@ a.title-shop-afdian-go:hover {
 .controls-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
   padding: 6px 12px;
   background: color-mix(in srgb, var(--bg-card) 54%, transparent);
   border-top: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent);
@@ -8042,8 +7990,6 @@ a.title-shop-afdian-go:hover {
 }
 
 .status-tag {
-  display: inline-flex;
-  align-items: center;
   padding: 2px 8px;
   font-size: 11px;
   font-weight: 600;
@@ -8189,12 +8135,8 @@ a.title-shop-afdian-go:hover {
 .card {
   --card-border-width: var(--gtn-card-border-width);
   --card-frame-color: var(--border-color);
-  --card-english-font: 5.75cqi;
-  --card-english-margin-top: -1.55cqi;
-  --card-english-padding-x: 1.45cqi;
   position: relative;
   background: var(--bg-card);
-  border-radius: var(--gtn-card-radius);
   border: 0;
   cursor: default;
   transition: border-color var(--transition-fast), transform 160ms ease, box-shadow 160ms ease;
@@ -8205,7 +8147,6 @@ a.title-shop-afdian-go:hover {
   width: var(--card-w, clamp(60px, min(calc((100vw - 60px) / 7.5), calc((100vh - 280px) * 63 / 88)), 140px));
   aspect-ratio: 63/88;
   flex-shrink: 0;
-  container-type: inline-size;
 }
 
 .card::after {
@@ -11847,8 +11788,6 @@ html.blind-level-4 .card-prediction-part.magic {
 }
 
 .btn-counter-disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
   background: rgba(128, 128, 128, 0.15);
   color: #999;
   border-color: rgba(128, 128, 128, 0.3);
@@ -12780,12 +12719,6 @@ html.blind-level-4 .card-prediction-part.magic {
   font-weight: 600;
 }
 
-.status-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
 .turn-indicator {
   display: inline-flex;
   align-items: center;
@@ -13651,10 +13584,6 @@ html.blind-level-4 .card-prediction-part.magic {
 
 #spectate-controls {
   display: none;
-}
-
-#spectate-controls:not(.hidden) {
-  display: flex;
 }
 
 .spectate-controls.hidden {
@@ -15103,8 +15032,6 @@ html[data-home-ui="touhou"] #btn-connect:hover,
 html[data-home-ui="touhou"] #btn-story-mode:hover,
 html[data-home-ui="touhou"] #btn-solo-training:hover,
 html[data-home-ui="touhou"] #btn-minigame-2048:hover {
-  background: transparent;
-  color: #e8352c;
   -webkit-text-stroke-color: #8a1d16;
 }
 /* 中文语言下英文前缀（矢量图双语样式），其他语言按钮文本本身即英文 */
@@ -15637,7 +15564,6 @@ html[data-theme="dark"].home-touhou-active .home-id-top {
 }
 
 .controls-bar {
-  gap: 8px;
   min-height: 48px;
 }
 
@@ -17020,10 +16946,6 @@ button:not(:disabled):active,
   --card-name-font-scale: 8.5cqi;
 }
 
-[lang="zh"] .card {
-  --card-name-font-scale: 10.5cqi;
-}
-
 .card.card-small,
 .teammate-hand-row .card,
 .game-container.mode-spectate .card,
@@ -17132,8 +17054,6 @@ button:not(:disabled):active,
 
 .card {
   --card-english-font: 5.75cqi;
-  --card-english-margin-top: -1.55cqi;
-  --card-english-padding-x: 1.45cqi;
 }
 
 .card .card-english-name {
@@ -17407,7 +17327,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
 
 .classic-top-title {
   display: flex;
-  align-items: center;
   gap: 12px;
   min-width: 0;
   font-weight: 800;
@@ -17496,8 +17415,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
 .classic-resource-label-icon {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
 }
 
 .classic-resource-label-icon img {
@@ -17525,7 +17442,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
 .classic-orb {
   width: 13px;
   height: 13px;
-  border-radius: 50%;
   border: 1px solid rgba(255,255,255,0.22);
   background: rgba(255,255,255,0.08);
   box-shadow: inset 0 0 5px rgba(0,0,0,0.36);
@@ -17850,11 +17766,7 @@ html[data-ui-style="minimal"] .btn-end-turn {
 }
 
 .classic-fighter {
-  display: grid;
-  justify-items: center;
   gap: 8px;
-  min-width: 0;
-  position: relative;
   z-index: 2;
   cursor: default;
   transition: transform 180ms ease, filter 180ms ease;
@@ -18204,7 +18116,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
 
 .skin-eye {
   position: absolute;
-  z-index: 1;
   top: 32%;
   width: 10%;
   height: 20%;
@@ -18318,7 +18229,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
 
 .skin-mouth {
   position: absolute;
-  z-index: 1;
   left: 50%;
   top: 63%;
   width: 38%;
@@ -18354,7 +18264,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
 
 .classic-hp-wrap {
   width: min(240px, 92%);
-  display: grid;
   gap: 4px;
 }
 
@@ -18597,11 +18506,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
 .classic-hand-card:hover:not(.is-selected) .classic-fan-card-inner.card {
   transform: translateY(-42px) rotate(var(--fan-rot-inverse, 0deg)) scale(1.18);
   filter: drop-shadow(0 18px 28px rgba(0,0,0,0.38));
-}
-
-.battle-classic.has-selected-card .classic-hand-card:hover:not(.is-selected) .classic-fan-card-inner.card {
-  transform: rotate(var(--fan-rot-inverse, 0deg)) scale(1);
-  filter: none;
 }
 
 .classic-hand-card:hover .classic-fan-card-inner.card,

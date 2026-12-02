@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from contextlib import closing, redirect_stdout
 from datetime import datetime
 import hashlib
@@ -109,6 +110,7 @@ RETIRED_SCRATCH_PROBES = frozenset('.codex-tmp/' + name for name in (
     'show_void_cards.py',
 ))
 RETIRED_DOCS = frozenset({
+    'docs/MULTIPLAYER_STORY_MODE.md',
     'THIRD_PARTY_NOTICES.md',
     'docs/COOP_ENGINE_REWRITE_PLAN.md', 'docs/aegis/plans/2026-11-13-story-local-engine.md',
     'docs/aegis/plans/2026-11-19-tips-system.md',
@@ -269,7 +271,7 @@ TRACKED = frozenset({
     'tests/test_story_check_monitor.py', 'tests/test_api_documentation.py',
     'tests/test_story_admin_console.py', 'tests/test_story_discovery.py', 'tests/test_story_progress.py',
     'tests/test_coop_deck_ops.py', 'tests/test_coop_orchestration.py', 'tests/test_match_participants_index.py',
-    'docs/MULTIPLAYER_STORY_MODE.md', 'scripts/migrate_replay_blobs.py',
+    'scripts/migrate_replay_blobs.py',
     'tests/test_replay_external_storage.py', 'tests/test_replay_card_play_recovery.py',
     'tests/test_leaderboard_single_board.py', 'tests/test_user_keybindings.py', 'tests/test_network_security.py',
     'tests/test_mod_settings_state.py',
@@ -604,7 +606,7 @@ NEW_SOURCE = frozenset({
     'gtn/application/match_mode.py', 'gtn/application/replay_capture.py', 'gtn/application/room.py',
     'gtn/rules/__init__.py', 'gtn/rules/atomic_catalog.py', 'gtn/rules/attack_damage.py',
     'gtn/rules/battle_log.py', 'gtn/rules/card_events.py', 'gtn/rules/card_flags.py', 'gtn/rules/card_play.py',
-    'gtn/rules/card_movement.py', 'gtn/rules/card_transform.py', 'gtn/rules/card_uniqueness.py',
+    'gtn/rules/card_filters.py', 'gtn/rules/card_movement.py', 'gtn/rules/card_transform.py', 'gtn/rules/card_uniqueness.py',
     'gtn/rules/counter_resolution.py', 'gtn/rules/damage_log.py',
     'gtn/rules/pile_placement.py', 'gtn/rules/queued_auto_play.py', 'gtn/rules/turn_start.py',
     'gtn/rust_rules/Cargo.toml', 'gtn/rust_rules/Cargo.lock', 'gtn/rust_rules/src/lib.rs',
@@ -614,6 +616,7 @@ NEW_SOURCE = frozenset({
     'gtn/rules/equipment_triggers.py',
     'gtn/rules/match_opening.py', 'gtn/rules/stat_events.py', 'gtn/rules/timed_effects.py', 'gtn/rules/turn_end.py',
     'gtn/rules/card_declarations.py', 'gtn/rules/declared_card_effects.py', 'gtn/rules/pending_card_effects.py',
+    'gtn/rules/response_windows.py',
     *(name.replace('.', '/') + '.py' for name in MATCH_LEAVES.values()),
     'gtn/minigames/__init__.py', *('gtn/minigames/' + name for name in MINIGAME_ROOT),
     'gtn/content/__init__.py', 'gtn/content/mod_archive.py', 'gtn/content/mod_validation.py', 'gtn/content/player_ids.py',
@@ -1056,6 +1059,22 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
                 '57bff512944c6dae8b983ee3d5c6dd1271d22d0c714887557ad92485d672051d'
             ), 'unreviewed daily reputation recovery'
             assert actual[:begin] + source[frozen:source.index(end, frozen)] + actual[stop:] == source
+        elif name == 'story_coop_live.py':
+            declarations = (ast.FunctionDef, ast.ClassDef, ast.Assign)
+            historical = {
+                ast.dump(node) for node in ast.parse(source).body if isinstance(node, declarations)
+            }
+            current = ast.parse(migrated.read_bytes()).body
+            retained = {ast.dump(node) for node in current if isinstance(node, declarations)}
+            names = {node.name for node in current if isinstance(node, ast.FunctionDef)}
+            assert retained < historical, 'unreviewed retired co-op validation changes'
+            assert {
+                'validate_coop_live_state', '_validate_coop_live_state_legacy',
+                '_validate_coop_live_state_current', 'prepare_coop_stage1_setup',
+            } <= names, 'historical cooperative validation is missing'
+            assert names.isdisjoint({
+                'apply_coop_journey_command', 'resolve_intro_coop_action', 'project_coop_state_for_viewer',
+            }), 'retired cooperative executor or projection remains'
         elif name == 'story_history.py':
             assert hashlib.sha256(source).hexdigest() == BATCH39_HISTORY_PREIMAGE
             projected = migrated.read_bytes()
@@ -2659,11 +2678,13 @@ def batch44_runtime_contract(svc, db, tree: Path) -> dict:
         'resolve_community_loadout', 'build_mod_loadout', 'build_casual_mode_loadout',
         'apply_mod_loadout_to_player', 'deepcopy', 'validated_match_allowed_card_ids',
         'capture_room_match_loadout', 'apply_runtime_content_filter', 'room_match_mode',
+        'vanilla_mod_filename', 'runtime_card_pool_issue', 'apply_v2_loadout_to_engine',
     )
     aliased_bindings = {
         'mod_draw_match_modes': svc.MOD_DRAW_MATCH_MODES,
         'official_mod_filenames': svc.mod_unlocks.official_mod_filenames,
         'deepcopy': svc.copy.deepcopy,
+        'vanilla_mod_filename': svc.VANILLA_MOD_FILENAME,
     }
     for name in fields:
         getter = getattr(runtime._ports, name)
@@ -2672,7 +2693,7 @@ def batch44_runtime_contract(svc, db, tree: Path) -> dict:
     methods = ('casual_shared_mod_profile', 'casual_shared_mod_signature', 'same_casual_shared_mod_preference',
                'same_match_mod_preference', 'build_casual_mode_loadout', 'apply_casual_mode_loadout_to_player',
                'player_mod_match_payload', 'capture_room_match_loadout', 'resolve_room_rematch_loadout',
-               'casual_room_shared_profile_for_room')
+               'casual_room_shared_profile_for_room', '_apply_casual_room_loadout_locked')
     for name in methods:
         method = getattr(svc, name)
         assert method.__self__ is runtime and method.__func__ is getattr(type(runtime), name), name
