@@ -401,6 +401,41 @@ def load_story_manual_save(
     return payload_from_row(updated), 'loaded'
 
 
+def _finish_story_action(
+    conn: Connection, run: Row, run_id: str, user_id: int, state: _StoryState, *,
+    now: str, result: Literal['victory', 'defeat'], award: bool,
+) -> None:
+    victory = result == 'victory'
+    if award:
+        # Payout failures also abort the enclosing action and its completion record.
+        savepoint = 'story_clear_settlement' if victory else 'story_defeat_settlement'
+        conn.execute(f'SAVEPOINT {savepoint}')
+        try:
+            from gtn.application.story.story_score import settle_story_clear_conn
+
+            options = {} if victory else {'victory': False}
+            settle_story_clear_conn(conn, user_id=user_id, run_id=run_id, state=state, **options)
+        except Exception as exc:
+            label = 'reward' if victory else 'defeat'
+            print(f'[story] {label} settle failed: {type(exc).__name__}: {exc}', flush=True)
+            conn.execute(f'ROLLBACK TO {savepoint}')
+            conn.execute(f'RELEASE {savepoint}')
+            conn.rollback()
+            raise
+        else:
+            conn.execute(f'RELEASE {savepoint}')
+    try:
+        from gtn.storage.story_history import record_run_summary_conn
+
+        record_run_summary_conn(
+            conn, run_id, user_id, state,
+            started_at=run['created_at'], ended_at=now, result=result,
+        )
+    except Exception as exc:
+        prefix = '' if victory else 'defeat '
+        print(f'[story] {prefix}history summary failed: {type(exc).__name__}: {exc}', flush=True)
+
+
 def commit_story_run_action(
     user_id: int | str,
     run_id: str | None,
@@ -521,36 +556,9 @@ def commit_story_run_action(
                 journey_mode=(next_state or {}).get('journey_mode') or 'standard',
                 completed_at=now,
             )
-            # 通关奖励（设计 2026-09-26）：按旅程分数发荆露；银行存款清零。
-            # 用 SAVEPOINT 保证「荆露/金露/流水/台账」原子落库：任何一步失败
-            # 都回滚本次结算并向上抛出，让整个通关动作一起回滚，避免只发钱
-            # 不记账（或只记一部分）的半笔入账。
-            conn.execute('SAVEPOINT story_clear_settlement')
-            try:
-                from gtn.application.story.story_score import settle_story_clear_conn
-                settle_story_clear_conn(
-                    conn,
-                    user_id=user_id,
-                    run_id=run_id,
-                    state=next_state or {},
-                )
-            except Exception as exc:
-                print(f'[story] reward settle failed: {type(exc).__name__}: {exc}', flush=True)
-                conn.execute('ROLLBACK TO story_clear_settlement')
-                conn.execute('RELEASE story_clear_settlement')
-                conn.rollback()
-                raise
-            else:
-                conn.execute('RELEASE story_clear_settlement')
-            # 旅程历史（2026-10-09）：通关摘要落库，与上面同事务。
-            try:
-                from gtn.storage.story_history import record_run_summary_conn
-                record_run_summary_conn(
-                    conn, run_id, user_id, next_state or {},
-                    started_at=row['created_at'], ended_at=now, result='victory',
-                )
-            except Exception as exc:
-                print(f'[story] history summary failed: {type(exc).__name__}: {exc}', flush=True)
+            _finish_story_action(
+                conn, row, run_id, user_id, state, now=now, result='victory', award=True,
+            )
         # 阵亡结算（2026-11-23）：未通关的一局同样结算——「完成阶段」只计已经
         # 打完 boss 的幕数（story_score.completed_stage_count 的 stage-1 口径），
         # 荆露/金露/通行证经验照发，但不清空银行存款。
@@ -563,33 +571,10 @@ def commit_story_run_action(
             and str((next_state or {}).get('phase') or '') == 'game_over'
             and (next_state or {}).get('completed') is not True
         ):
-            if str(action_type or '') != 'surrender':
-                conn.execute('SAVEPOINT story_defeat_settlement')
-                try:
-                    from gtn.application.story.story_score import settle_story_clear_conn
-                    settle_story_clear_conn(
-                        conn,
-                        user_id=user_id,
-                        run_id=run_id,
-                        state=next_state or {},
-                        victory=False,
-                    )
-                except Exception as exc:
-                    print(f'[story] defeat settle failed: {type(exc).__name__}: {exc}', flush=True)
-                    conn.execute('ROLLBACK TO story_defeat_settlement')
-                    conn.execute('RELEASE story_defeat_settlement')
-                    conn.rollback()
-                    raise
-                else:
-                    conn.execute('RELEASE story_defeat_settlement')
-            try:
-                from gtn.storage.story_history import record_run_summary_conn
-                record_run_summary_conn(
-                    conn, run_id, user_id, next_state or {},
-                    started_at=row['created_at'], ended_at=now, result='defeat',
-                )
-            except Exception as exc:
-                print(f'[story] defeat history summary failed: {type(exc).__name__}: {exc}', flush=True)
+            _finish_story_action(
+                conn, row, run_id, user_id, state,
+                now=now, result='defeat', award=action_type != 'surrender',
+            )
         conn.commit()
         updated = conn.execute(
             'SELECT * FROM story_runs WHERE id = ?', (run_id,),

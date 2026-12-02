@@ -1380,7 +1380,7 @@ def _actively_discard_cards(state, cards, seed, events, source='card'):
             'reason': 'active',
             'source': source,
         })
-        script = _card_values(card).get('script')
+        script = _card_values(card, read_only=True).get('script')
         if script in ('azalea', 'azalea_plus'):
             _gain_shield(
                 state,
@@ -1451,6 +1451,21 @@ def _put_in_hand(state, card, events):
     return True
 
 
+def _autoplay_ready_card(state, card, seed, events, autoplay_depth):
+    target = min(
+        (enemy for enemy in state['combat'].get('enemies', []) if int(enemy.get('health') or 0) > 0),
+        key=lambda enemy: (int(enemy['health']), enemy['id']),
+        default=None,
+    )
+    _play_card(
+        state,
+        {'card_instance_id': card['instance_id'], 'target_id': target and target['id'], 'automatic': True},
+        seed,
+        events,
+        autoplay_depth=autoplay_depth + 1,
+    )
+
+
 def _on_card_drawn(state, card, seed, events, autoplay_depth):
     combat = state['combat']
     if combat.get('sewage_active'):
@@ -1461,10 +1476,10 @@ def _on_card_drawn(state, card, seed, events, autoplay_depth):
             seed,
             f'quantized:{card["instance_id"]}',
         ).randint(0, 3)
-        base_cost = _card_def(card).get('cost_e')
+        base_cost = _card_def(card, read_only=True).get('cost_e')
         if isinstance(base_cost, int):
             card['modifiers']['cost_e_delta'] = int(card['modifiers']['quantized_cost_e']) - base_cost
-    values = _card_values(card)
+    values = _card_values(card, read_only=True)
     if combat.get('turn') == 'player':
         for source_enemy in _living_enemies_with_trait(combat, 'electric_web'):
             _apply_status(
@@ -1488,16 +1503,12 @@ def _on_card_drawn(state, card, seed, events, autoplay_depth):
                 hand_card.get('modifiers', {}).get('charge') or 0
             ) + 1
         events.append({'type': 'hand_charged', 'amount': 1, 'source': 'static_electricity'})
-    if 'ready' in _card_tags(values) and autoplay_depth < 24:
-        if _is_card_playable(state, card, automatic=True):
-            target = min(_living_enemies(state['combat']), key=lambda item: (int(item['health']), item['id']), default=None)
-            _play_card(
-                state,
-                {'card_instance_id': card['instance_id'], 'target_id': target and target['id'], 'automatic': True},
-                seed,
-                events,
-                autoplay_depth=autoplay_depth + 1,
-            )
+    if (
+        autoplay_depth < 24
+        and _has_card_value_tag(values, 'ready')
+        and _is_card_playable(state, card, automatic=True, values=values)
+    ):
+        _autoplay_ready_card(state, card, seed, events, autoplay_depth)
 
 
 def _record_cards_drawn(state, card_instance_ids, events):
@@ -1543,6 +1554,13 @@ def _card_numeric_cost(value):
         return None
 
 
+def _is_positive_card_cost(raw):
+    cost = _card_numeric_cost(raw)
+    if cost is None:
+        return isinstance(raw, str) and raw.strip().upper() == 'X'
+    return cost > 0
+
+
 def _draw_filter_matches(card, filter_name):
     if not filter_name:
         return True
@@ -1550,21 +1568,12 @@ def _draw_filter_matches(card, filter_name):
         # X 费用不属于「0 费」，不能参与 zero_e 抽牌。
         return _card_numeric_cost(_card_values(card, read_only=True).get('cost_e')) == 0
     if filter_name == 'positive_m':
-        raw_m = _card_values(card, read_only=True).get('cost_m')
-        cost = _card_numeric_cost(raw_m)
-        if cost is None:
-            return isinstance(raw_m, str) and raw_m.strip().upper() == 'X'
-        return cost > 0
+        return _is_positive_card_cost(_card_values(card, read_only=True).get('cost_m'))
     return False
 
 
 def _card_has_positive_e_cost(card) -> bool:
-    """「正 E 费」判定：``'X'``（核弹）消耗全部 E，视为正费用；非法值按 0 计。"""
-    raw = _card_values(card, read_only=True).get('cost_e')
-    cost = _card_numeric_cost(raw)
-    if cost is None:
-        return isinstance(raw, str) and raw.strip().upper() == 'X'
-    return cost > 0
+    return _is_positive_card_cost(_card_values(card, read_only=True).get('cost_e'))
 
 
 def _apply_machine_learning_void(state, card, events, source):
@@ -1607,17 +1616,20 @@ def _draw_cards(state, count, seed, events, autoplay_depth=0, card_filter=None):
             combat['discard_pile'] = []
             _rng(state, seed, 'reshuffle').shuffle(combat['draw_pile'])
             events.append({'type': 'reshuffle'})
-        draw_index = next(
-            (
-                index
-                for index in range(len(combat['draw_pile']) - 1, -1, -1)
-                if _draw_filter_matches(combat['draw_pile'][index], card_filter)
-            ),
-            None,
-        )
-        if draw_index is None:
-            break
-        card = combat['draw_pile'].pop(draw_index)
+        draw_pile = combat['draw_pile']
+        if card_filter:
+            draw_index = next(
+                (
+                    index for index in range(len(draw_pile) - 1, -1, -1)
+                    if _draw_filter_matches(draw_pile[index], card_filter)
+                ),
+                None,
+            )
+            if draw_index is None:
+                break
+            card = draw_pile.pop(draw_index)
+        else:
+            card = draw_pile.pop()
         _apply_active_turn_card_modifiers(state, card)
         combat['hand'].append(card)
         drawn.append(card['instance_id'])
@@ -1657,40 +1669,24 @@ def _play_ready_cards_in_hand(state, seed, events, autoplay_depth=0):
         return
     skipped = set()
     while state.get('phase') == 'combat':
-        card = next(
-            (
-                item for item in list(combat.get('hand', []))
-                if item['instance_id'] not in skipped
-                and _card_has_tag(item, 'ready')
-                and _is_card_playable(state, item, automatic=True)
-            ),
-            None,
-        )
-        if card is None:
+        for card in combat.get('hand', []):
+            if card['instance_id'] in skipped:
+                continue
+            values = _card_values(card, read_only=True)
+            if not _has_card_value_tag(values, 'ready') or not _is_card_playable(
+                state, card, automatic=True, values=values,
+            ):
+                continue
+            if any(
+                effect.get('type') in ('choose_exile', 'copy_hand_card', 'discard_to_draw_top')
+                for effect in values.get('effects') or ()
+            ):
+                skipped.add(card['instance_id'])
+                continue
+            _autoplay_ready_card(state, card, seed, events, autoplay_depth)
+            break
+        else:
             return
-        values = _card_values(card)
-        if any(
-            effect.get('type') in ('choose_exile', 'copy_hand_card', 'discard_to_draw_top')
-            for effect in values.get('effects') or ()
-        ):
-            skipped.add(card['instance_id'])
-            continue
-        target = min(
-            _living_enemies(combat),
-            key=lambda item: (int(item['health']), item['id']),
-            default=None,
-        )
-        _play_card(
-            state,
-            {
-                'card_instance_id': card['instance_id'],
-                'target_id': target and target['id'],
-                'automatic': True,
-            },
-            seed,
-            events,
-            autoplay_depth=autoplay_depth + 1,
-        )
 
 
 def _damage_summary(values):
@@ -7967,8 +7963,7 @@ def _discard_hand_at_turn_end(state, seed, events):
     combat = state['combat']
     retained = []
     for card in list(combat['hand']):
-        values = _card_values(card)
-        tags = _card_tags(values)
+        values = _card_values(card, read_only=True)
         modifiers = card.get('modifiers') or {}
         script = values.get('script')
         if script == 'startled':
@@ -7985,11 +7980,11 @@ def _discard_hand_at_turn_end(state, seed, events):
         elif script == 'factory_waste':
             _player_raw_damage(state, 8, events, 'factory_waste')
         if modifiers.get('force_void') or (
-            'void' in tags and not modifiers.get('remove_exile')
+            _has_card_value_tag(values, 'void') and not modifiers.get('remove_exile')
         ):
             combat['exile_pile'].append(card)
             _notify_exiled(state, card, events, seed)
-        elif 'retain' in tags or modifiers.get('retain'):
+        elif _has_card_value_tag(values, 'retain') or modifiers.get('retain'):
             retained.append(card)
         else:
             combat['discard_pile'].append(card)

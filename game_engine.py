@@ -6447,22 +6447,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         ))
 
     def _atomic_resource_op(self, player_id, card, params, log, choice, context):
-        def _fire_resource_changed(resource_name, target_id, actual_delta):
-            # Round 64 / 批次 BB：``on_resource_changed``——E/M 真的变了才触发
-            # （``vars`` 带 resource/delta/target，``event_value`` = 带符号变化量）。
-            if not actual_delta or not getattr(self, 'v2_event_hooks', None):
-                return
-            self._run_v2_event_hooks(
-                'on_resource_changed',
-                {
-                    'source_player': player_id,
-                    'target_player': target_id,
-                    'vars': {'resource': resource_name, 'delta': int(actual_delta),
-                             'amount': abs(int(actual_delta)), 'target': target_id},
-                    'current_action': {'resource': resource_name, 'delta': int(actual_delta)},
-                },
-                abs(int(actual_delta)),
-            )
         """Round 32 / 批次 AA：资源族五合一。
 
         覆盖 ``gain_e`` / ``gain_m``（引擎原子 + 运行时原生分支）/ ``spend_resource``
@@ -6526,6 +6510,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         wants_all = bool(params.get('all'))
         coffee = bool(params.get('reset_coffee'))
         heavy = max(0, self._eval_int(player_id, params.get('card_heavy', 0), card, 0))
+        if coffee:
+            heavy = max(1, heavy)
         positive_only = bool(params.get('log_positive_only'))
         silent = self._step_silent(params, log)
 
@@ -6535,9 +6521,9 @@ class GameEngine(reality_events.RealityEngineMixin):
             ps = self.players[target_id]
             if spend_mode or wants_all:
                 # 旧 ``spend_resource``：实际花掉的数值进 ``spent``，不写 log 就安静。
-                amount = int(getattr(ps, resource, 0) or 0) if wants_all else abs(int(delta))
+                amount = int(getattr(ps, resource, 0) or 0) if wants_all else abs(delta)
                 spent = self._spend_resource(target_id, resource, amount, card)
-                _fire_resource_changed(resource, target_id, -int(spent))
+                stat_events.notify_resource_changed(self, player_id, target_id, resource, -int(spent))
                 if isinstance(context, dict):
                     context.setdefault('vars', {})['spent'] = spent
                     context['spent'] = spent
@@ -6547,48 +6533,41 @@ class GameEngine(reality_events.RealityEngineMixin):
                         amount=spent, count=spent,
                     ))
                 continue
+            before = int(getattr(ps, resource, 0) or 0)
             if delta < 0:
-                # 旧运行时 ``gain_e``/``gain_m`` 分支的负数语义：直接扣、在 0 处截断，
-                # 不派发 ``resource_spent``（与旧实现逐字一致）。
-                before = int(getattr(ps, resource, 0) or 0)
-                setattr(ps, resource, max(0, before + int(delta)))
-                spent = before - int(getattr(ps, resource, 0) or 0)
-                _fire_resource_changed(resource, target_id, -int(spent))
-                if silent or (positive_only and spent <= 0):
+                # A negative gain historically applies directly and bypasses resource_spent.
+                setattr(ps, resource, max(0, before + delta))
+            elif resource == 'magic':
+                ps.gain_magic(delta)
+            else:
+                ps.gain_elixir(delta)
+            gained = int(getattr(ps, resource, 0) or 0) - before
+            stat_events.notify_resource_changed(self, player_id, target_id, resource, gained)
+            if delta < 0:
+                if silent or (positive_only and gained >= 0):
                     continue
                 self.log_msg(
                     self._format_step_log(
                         log, target=self.pn(target_id), source=self.pn(player_id),
-                        amount=int(delta), count=int(delta), gained=-spent,
-                    ) or f"{self.pn(target_id)}获得{int(delta)}{label}"
+                        amount=delta, count=delta, gained=gained,
+                    ) or f"{self.pn(target_id)}获得{delta}{label}"
                 )
                 continue
-            before = int(getattr(ps, resource, 0) or 0)
-            if resource == 'magic':
-                ps.gain_magic(int(delta))
-            else:
-                ps.gain_elixir(int(delta))
-            gained = int(getattr(ps, resource, 0) or 0) - before
-            _fire_resource_changed(resource, target_id, int(gained))
             if coffee:
                 ps.coffee_first_use = False
                 ps.custom_vars['咖啡首次使用'] = 0
-                if card is not None:
-                    card.heavy_value = max(0, int(getattr(card, 'heavy_value', 0) or 0)) + max(1, heavy)
-                    card.instance_flags.add('heavy')
-                    card.disabled_flags.discard('heavy')
-            elif card is not None and heavy:
+            if card is not None and heavy:
                 card.heavy_value = max(0, int(getattr(card, 'heavy_value', 0) or 0)) + heavy
                 card.instance_flags.add('heavy')
                 card.disabled_flags.discard('heavy')
             if silent or (positive_only and gained <= 0):
                 continue
-            default_log = f"{self.pn(target_id)}获得{abs(int(delta))}{label}"
+            default_log = f"{self.pn(target_id)}获得{delta}{label}"
             if coffee:
-                default_log = f"{self.pn(target_id)}获得{abs(int(delta))}{label}；本牌获得{max(1, heavy)}层沉重"
+                default_log += f"；本牌获得{heavy}层沉重"
             self.log_msg(self._format_step_log(
                 log, target=self.pn(target_id), source=self.pn(player_id),
-                amount=abs(int(delta)), count=abs(int(delta)), gained=gained,
+                amount=delta, count=delta, gained=gained,
             ) or default_log)
 
     # Round 42 / 批次 AF：``mark_self_damage_source`` 已删除——它写的

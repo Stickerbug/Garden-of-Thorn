@@ -200,6 +200,24 @@ def dispatch_player_stat_changes(
         engine._stat_change_event_depth = depth
 
 
+def notify_resource_changed(
+    engine: GameEngine, source_id: int, target_id: int, resource: str, delta: int,
+) -> None:
+    if not delta or not getattr(engine, 'v2_event_hooks', None):
+        return
+    magnitude = abs(delta)
+    engine._run_v2_event_hooks(
+        'on_resource_changed',
+        {
+            'source_player': source_id,
+            'target_player': target_id,
+            'vars': {'resource': resource, 'delta': delta, 'amount': magnitude, 'target': target_id},
+            'current_action': {'resource': resource, 'delta': delta},
+        },
+        magnitude,
+    )
+
+
 def spend_resource(
     engine: GameEngine, player_id: int, resource: str, amount: int, source_card: CardInstance | None = None,
 ) -> int:
