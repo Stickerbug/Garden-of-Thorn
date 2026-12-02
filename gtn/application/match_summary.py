@@ -54,28 +54,25 @@ def build_match_record(
     started_at = _iso_timestamp(started_ts)
     ended_at = ports.iso_now()
     duration_seconds = int(ports.wall_time() - started_ts)
-    first_meta = participants.profiles[0] if participants.profiles else {}
     room_match_profile = getattr(room, 'match_mod_profile', {}) or {}
     if room_match_profile:
-        first_meta = {
-            **first_meta,
-            'disabled_mods': list(room_match_profile.get('disabled_mods', []) or []),
-            'mods_hash': room_match_profile.get('mods_hash', '') or '',
-            'loadout_hash': room_match_profile.get('loadout_hash', '') or '',
-            'mods_list': list(room_match_profile.get('mods_list', []) or []),
-            'entertainment_mods': list(room_match_profile.get('entertainment_mods', []) or []),
-            'mod_source': room_match_profile.get('mod_source', 'official') or 'official',
-            'community_mod_url': room_match_profile.get('community_mod_url', '') or '',
-            'community_mod_hash': room_match_profile.get('community_mod_hash', '') or '',
-            'community_mod_name': room_match_profile.get('community_mod_name', '') or '',
-            'community_mods': list(room_match_profile.get('community_mods', []) or []),
-        }
-    mod_source = first_meta.get('mod_source', 'official')
-    mod_hash = first_meta.get('loadout_hash') or first_meta.get('community_mod_hash') or first_meta.get('mods_hash') or ''
-    community_mod_url = first_meta.get('community_mod_url', '')
-    community_mod_name = first_meta.get('community_mod_name', '')
-    community_mods = first_meta.get('community_mods', []) if isinstance(first_meta.get('community_mods', []), list) else []
-    entertainment_mods = list(first_meta.get('entertainment_mods', []) or [])
+        mods_hash = room_match_profile.get('mods_hash', '') or ''
+        loadout_hash = room_match_profile.get('loadout_hash', '') or ''
+        entertainment_mods = list(room_match_profile.get('entertainment_mods', []) or [])
+        mod_source = room_match_profile.get('mod_source', 'official') or 'official'
+        community_mod_url = room_match_profile.get('community_mod_url', '') or ''
+        community_mod_hash = room_match_profile.get('community_mod_hash', '') or ''
+        community_mod_name = room_match_profile.get('community_mod_name', '') or ''
+        community_mods = list(room_match_profile.get('community_mods', []) or [])
+        mod_hash = loadout_hash or community_mod_hash or mods_hash or ''
+    else:
+        first_meta = participants.profiles[0] if participants.profiles else {}
+        mod_source = first_meta.get('mod_source', 'official')
+        mod_hash = first_meta.get('loadout_hash') or first_meta.get('community_mod_hash') or first_meta.get('mods_hash') or ''
+        community_mod_url = first_meta.get('community_mod_url', '')
+        community_mod_name = first_meta.get('community_mod_name', '')
+        community_mods = first_meta.get('community_mods', []) if isinstance(first_meta.get('community_mods', []), list) else []
+        entertainment_mods = list(first_meta.get('entertainment_mods', []) or [])
     valid_for_ranking, ranking_invalid_reason = ports.ranking_eligibility(room, result)
     valid_for_stats = ports.stats_eligibility(room, result)
     history_entry = {
