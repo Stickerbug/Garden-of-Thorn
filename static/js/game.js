@@ -11461,21 +11461,14 @@ function classicCanTriggerEquipmentFromElement(elementId, cardDef, cardInst = nu
     return targets.some(target => normalizePlayerId(target.id) === targetId);
 }
 
-function updateClassicAimHoverTarget() {
+function updateClassicAimHoverTarget(selected, selectedEquipment) {
     let hoverId = '';
-    const selected = getSelectedClassicCard(false);
-    const selectedEquipment = getSelectedClassicTriggerEquipment();
-    if (!selectedEquipment && classicCursorCardMode(selected)) {
-        document.querySelectorAll('.classic-fighter.is-aim-hover').forEach(item => item.classList.remove('is-aim-hover'));
-        classicAimHoverTarget = '';
-        return;
-    }
     const el = document.elementFromPoint(classicAimPointer.x, classicAimPointer.y);
     const fighter = el && el.closest ? el.closest('#classic-fighter-self, #classic-fighter-enemy, #classic-fighter-enemy-2, #classic-fighter-ally') : null;
     if (fighter) {
         if (selectedEquipment) {
             if (classicCanTriggerEquipmentFromElement(fighter.id, selectedEquipment.cardDef, selectedEquipment.cardInst)) hoverId = fighter.id;
-        } else if (classicCanPlayFromElement(fighter.id)) {
+        } else if (classicCanPlayFromElement(fighter.id, selected)) {
             hoverId = fighter.id;
         }
     }
@@ -11503,9 +11496,14 @@ function updateClassicAimCurve() {
         svg.classList.add('hidden');
         return;
     }
-    svg.setAttribute('viewBox', `0 0 ${window.innerWidth} ${window.innerHeight}`);
-    svg.setAttribute('width', String(window.innerWidth));
-    svg.setAttribute('height', String(window.innerHeight));
+    // The arrow is pointer-transparent. Hit-test it before any SVG writes can flush layout.
+    updateClassicAimHoverTarget(selected, selectedEquipment);
+    const width = String(window.innerWidth);
+    const height = String(window.innerHeight);
+    const viewBox = `0 0 ${width} ${height}`;
+    if (svg.getAttribute('viewBox') !== viewBox) svg.setAttribute('viewBox', viewBox);
+    if (svg.getAttribute('width') !== width) svg.setAttribute('width', width);
+    if (svg.getAttribute('height') !== height) svg.setAttribute('height', height);
     const d = classicAimPathData(center.x, center.y, classicAimPointer.x, classicAimPointer.y);
     const outline = svg.querySelector('.classic-aim-outline');
     const path = svg.querySelector('.classic-aim-path');
@@ -11516,8 +11514,7 @@ function updateClassicAimCurve() {
         tip.setAttribute('cx', classicAimPointer.x.toFixed(1));
         tip.setAttribute('cy', classicAimPointer.y.toFixed(1));
     }
-    svg.classList.remove('hidden');
-    updateClassicAimHoverTarget();
+    if (svg.classList.contains('hidden')) svg.classList.remove('hidden');
 }
 
 function scheduleClassicAimCurveUpdate() {
@@ -11749,11 +11746,8 @@ async function classicTriggerSelectedEquipmentAtElement(elementId) {
     return ok;
 }
 
-function classicCanPlayFromElement(elementId) {
-    const hand = (gameState && gameState.you && gameState.you.hand) || [];
-    const cardDict = hand.find(c => c.instance_id === selectedPlayCardId);
-    const cardDef = cardDict ? getCardDef(cardDict.def_id) : null;
-    const card = cardDef ? battleCardForTargeting(cardDict) : null;
+function classicCanPlayFromElement(elementId, selected = getSelectedClassicCard(false)) {
+    const card = selected?.cardDef ? selected : null;
     const selfOnly = isClassicSelfOnlyCard(card);
     const role = getClassicPlayRole(card);
     if (elementId === 'classic-play-lane') return !selfOnly && role === 'stage';
