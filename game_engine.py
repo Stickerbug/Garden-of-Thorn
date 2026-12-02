@@ -99,7 +99,7 @@ from gtn.rules.runtime_inputs import (
 from gtn.rules.direct_damage import deal_direct_damage
 from gtn.rules.effect_targets import (
     CHOSEN_EVENT_TARGET, event_target_references,
-    recorded_play_targets, resolve_bound_target, resolve_group_targets,
+    recorded_play_targets, resolve_bound_target, resolve_group_targets, wide_strike_target_ids,
 )
 from gtn.rules.card_transform import (
     choose_weighted_card_id, dna_replacement_candidates, transform_equipment, transform_zone_card,
@@ -114,7 +114,7 @@ from gtn.rules.player_projection import (
 )
 from gtn.rules import stat_events, turn_start
 from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
-from gtn.rules.turn_end import run_hand_owner_turn_end_events, settle_turn_end
+from gtn.rules.turn_end import run_hand_owner_turn_end_events, run_owner_turn_end_equipment, settle_turn_end
 from gtn.rules.turn_start import (
     TurnStartDrawResult, consume_coral_turn_skip, drain_turn_start_event_sources, finish_duel_turn_start,
     prepare_turn_start, prepare_turn_start_draw, queue_turn_start_action_inputs,
@@ -289,6 +289,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 2s 内到达的响应由 app 层压到整 2s 再结算（2s 内完成也 2s 时结束）。
     FORCED_RESPONSE_WINDOW_SECONDS = 5.0
     FORCED_WAIT_SECONDS = 2.0
+    KEEP_SELECTED_TARGET_DURING_RESOLUTION = False
     OPENING_EVENTS = match_opening.OPENING_EVENTS
     OPENING_EVENT_ORDER = match_opening.OPENING_EVENT_ORDER
     LEGACY_OPENING_EVENTS = match_opening.LEGACY_OPENING_EVENTS
@@ -1525,7 +1526,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         """Player targets this play selected, in resolution order."""
         flags = self._effective_card_flags(card)
         if 'wide_strike' in flags:
-            return list(self._wide_strike_target_ids(player_id, card))
+            return self._wide_strike_target_ids(player_id, card, effective_flags=flags)
         if not self._card_requires_player_target(card):
             return []
         target_id = self._choice_target_from_choice(choice, -1)
@@ -10691,70 +10692,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         else:
             self._end_round()
 
-    def _void_exile_card(self, owner_id: int, card: CardInstance):
-        if not (0 <= owner_id < len(self.players)) or card is None:
-            return
-        ps = self.players[owner_id]
-        already_exiled = card in ps.exile
-        self._put_card_in_exile(owner_id, card, trigger=False)
-        self.log_msg(f"{self.pn(owner_id)}的{card.name_cn}因虚无被放逐")
-        if not already_exiled:
-            self._handle_card_exiled(owner_id, card)
-        context = {
-            'event': 'void_exile',
-            'current_event': 'void_exile',
-            'source_id': owner_id,
-            'target_id': owner_id,
-            'void_exiled_card': card,
-        }
-        if self._has_card_event(getattr(card, 'card_def', None), 'on_void_exile'):
-            self._run_card_event(owner_id, card, 'on_void_exile', None, context)
-        # Singularity listens globally for cards exiled by Void.
-        for eq_owner_id, owner in enumerate(getattr(self, 'players', []) or []):
-            for eq in list(getattr(owner, 'equipment', []) or []):
-                if not self._card_has_flag(getattr(eq, 'card_instance', None), 'punish_void_exile'):
-                    continue
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                target_id = int(getattr(eq, 'effect_target', eq_owner_id))
-                if not self._valid_player_id(target_id):
-                    continue
-                self._deal_direct_damage(
-                    target_id,
-                    2,
-                    '奇点',
-                    eq_owner_id,
-                    damage_type=DAMAGE_TYPE_MAGIC,
-                    damage_tag=DAMAGE_TAG_BATTERY,
-                )
-
-    def _run_owner_turn_end_equipment(self, player_id: int):
-        if not (0 <= player_id < len(self.players)):
-            return
-        for owner_id, eq in self._iter_equipment_targeting_player(player_id):
-            if not self._has_card_event(eq.card_def, 'owner_turn_end'):
-                continue
-            target_id = getattr(eq, 'effect_target', owner_id)
-            if not isinstance(target_id, int) or not (0 <= target_id < len(self.players)):
-                target_id = player_id
-            self._run_card_event(owner_id, eq.card_instance, 'owner_turn_end', None, {
-                'event': 'owner_turn_end',
-                'source_id': owner_id,
-                'target_id': target_id,
-                'current_equipment': eq,
-                'selected_equipment_instance_id': getattr(eq.card_instance, 'instance_id', None),
-                'selected_equipment_owner_id': owner_id,
-            })
-
-    def _decay_equipment_armor_end_turn(self, player_id: int):
-        if not (0 <= player_id < len(self.players)):
-            return
-        for eq in list(self.players[player_id].equipment):
-            armor = int(getattr(eq, 'armor', 0) or 0)
-            if armor > 0:
-                eq.armor = max(0, armor - 1)
-            if self.game_over or getattr(self, 'pending_v2_ui', None):
-                return
+    _run_owner_turn_end_equipment = run_owner_turn_end_equipment
 
     def _end_round(self):
         self.round_num += 1
@@ -13234,9 +13172,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                     # 整段出牌在战报里凭空消失。
                     self._log_card_play(player_id, card)
                     dmg = self._modified_attack_damage(card_damage, card)
-                    is_precision = 'precision' in self._effective_card_flags(card)
-                    if 'wide_strike' in self._effective_card_flags(card):
-                        target_ids = self._wide_strike_target_ids(player_id, card)
+                    flags = self._effective_card_flags(card)
+                    is_precision = 'precision' in flags
+                    if 'wide_strike' in flags:
+                        target_ids = self._wide_strike_target_ids(player_id, card, effective_flags=flags)
                     elif hasattr(self, '_selected_attack_target'):
                         target_id = self._selected_attack_target(player_id, choice)
                         target_ids = [target_id]
@@ -14048,28 +13987,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 result.append(target_id)
         return result
 
-    def _wide_strike_target_ids(self, player_id: int, card: Optional[CardInstance]) -> List[int]:
-        snapshot = getattr(self, '_card_resolution_target_snapshot', None)
-        if (
-            isinstance(snapshot, dict)
-            and int(getattr(self, '_card_resolution_depth', 0) or 0) > 0
-            and snapshot.get('player_id') == player_id
-            and snapshot.get('card_instance_id') == getattr(card, 'instance_id', None)
-            and isinstance(snapshot.get('wide_targets'), list)
-        ):
-            return [
-                int(target_id) for target_id in snapshot['wide_targets']
-                if isinstance(target_id, int) and 0 <= target_id < len(self.players)
-            ]
-        flags = self._effective_card_flags(card)
-        allow_self = 'self_target' in flags
-        targets: List[int] = []
-        for tid in range(len(getattr(self, 'players', []) or [])):
-            if tid == player_id and not allow_self:
-                continue
-            if self._target_can_be_selected(player_id, tid, allow_self=allow_self):
-                targets.append(tid)
-        return targets
+    _wide_strike_target_ids = wide_strike_target_ids
 
     def _event_relation_matches(self, listener_owner: int, actor_id: int, relation: str) -> bool:
         relation = str(relation or 'any')
@@ -14570,7 +14488,10 @@ class GameEngine(reality_events.RealityEngineMixin):
             )
             if not same_card:
                 flags = self._effective_card_flags(card)
-                wide_targets = self._wide_strike_target_ids(player_id, card) if 'wide_strike' in flags else None
+                wide_targets = (
+                    self._wide_strike_target_ids(player_id, card, effective_flags=flags)
+                    if 'wide_strike' in flags else None
+                )
                 self._card_resolution_target_snapshot = {
                     'player_id': player_id,
                     'card_instance_id': getattr(card, 'instance_id', None),

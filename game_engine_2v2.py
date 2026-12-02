@@ -12,6 +12,7 @@ from gtn.rules.counter_resolution import (
     resolve_accepted_counter, restore_pending_play_card,
 )
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
+from gtn.rules.effect_targets import is_locked_team_target
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.game_engine_state import InitialDeckSnapshot
 from gtn.rules.match_ending import check_team_game_over, surrender_team
@@ -72,6 +73,7 @@ class GameEngine2v2(GameEngine):
     # 无人可反制的纯等待窗：固定 2s 后直接结算，不出响应面板。
     FORCED_WAIT_SECONDS = 2.0
     ATTACK_HIT_WORK_COST = 0
+    KEEP_SELECTED_TARGET_DURING_RESOLUTION = True
 
     def __init__(self):
         self.num_players = 4
@@ -539,15 +541,7 @@ class GameEngine2v2(GameEngine):
         except (TypeError, ValueError):
             return default
 
-    def _is_locked_card_resolution_target(self, player_id: int, target_id) -> bool:
-        snapshot = getattr(self, '_card_resolution_target_snapshot', None)
-        return bool(
-            isinstance(snapshot, dict)
-            and int(getattr(self, '_card_resolution_depth', 0) or 0) > 0
-            and snapshot.get('player_id') == player_id
-            and snapshot.get('selected_target') == target_id
-            and self._is_valid_player_id(target_id)
-        )
+    _is_locked_card_resolution_target = is_locked_team_target
 
     def _is_valid_enemy_target(self, player_id: int, target_id) -> bool:
         if self._is_locked_card_resolution_target(player_id, target_id):
@@ -762,7 +756,7 @@ class GameEngine2v2(GameEngine):
             return []
         flags = self._effective_card_flags(card)
         if 'wide_strike' in flags:
-            return self._wide_strike_target_ids(player_id, card)
+            return self._wide_strike_target_ids(player_id, card, effective_flags=flags)
         if getattr(card, 'card_type', '') == 'thorn':
             explicit_target_id = self._choice_target_from_choice(choice, -1)
             if explicit_target_id == player_id and 'self_target' in flags:
@@ -775,35 +769,6 @@ class GameEngine2v2(GameEngine):
         for secondary_target_id in self._secondary_attack_target_ids(card, choice):
             if self._is_valid_player_id(secondary_target_id) and secondary_target_id not in targets:
                 targets.append(secondary_target_id)
-        return targets
-
-    def _wide_strike_target_ids(self, player_id: int, card: Optional[CardInstance]) -> List[int]:
-        snapshot = getattr(self, '_card_resolution_target_snapshot', None)
-        if (
-            isinstance(snapshot, dict)
-            and int(getattr(self, '_card_resolution_depth', 0) or 0) > 0
-            and snapshot.get('player_id') == player_id
-            and snapshot.get('card_instance_id') == getattr(card, 'instance_id', None)
-            and isinstance(snapshot.get('wide_targets'), list)
-        ):
-            return [
-                int(target_id) for target_id in snapshot['wide_targets']
-                if isinstance(target_id, int) and 0 <= target_id < len(self.players)
-            ]
-        flags = self._effective_card_flags(card)
-        allow_self = 'self_target' in flags
-        targets: List[int] = []
-        for target_id in range(len(self.players)):
-            if target_id == player_id and not allow_self:
-                continue
-            # Wide strikes must obey the same "can this player be selected"
-            # gate as the 1v1 engine (health, untargetable status, and the
-            # bio:job_application lock), so both engines pick the same set.
-            if (
-                self._is_locked_card_resolution_target(player_id, target_id)
-                or self._target_can_be_selected(player_id, target_id, allow_self=allow_self)
-            ):
-                targets.append(target_id)
         return targets
 
     def _build_pending_response_for_card(self, player_id: int, card: CardInstance, choice: Optional[dict] = None) -> Optional[dict]:

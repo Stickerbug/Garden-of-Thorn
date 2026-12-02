@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from cards import CardInstance
     from game_engine import GameEngine
+    from game_engine_2v2 import GameEngine2v2
 
 
 IMPLICIT_EVENT_TARGET = 1
@@ -94,6 +96,52 @@ def recorded_play_targets(engine: GameEngine, context: Any) -> list[int]:
         if engine._valid_player_id(target_id) and target_id not in targets:
             targets.append(target_id)
     return targets
+
+
+def _resolution_targets_for_actor(engine: GameEngine, player_id: int) -> dict | None:
+    snapshot = getattr(engine, '_card_resolution_target_snapshot', None)
+    if (
+        isinstance(snapshot, dict)
+        and int(getattr(engine, '_card_resolution_depth', 0) or 0) > 0
+        and snapshot.get('player_id') == player_id
+    ):
+        return snapshot
+    return None
+
+
+def is_locked_team_target(engine: GameEngine2v2, player_id: int, target_id: int) -> bool:
+    snapshot = _resolution_targets_for_actor(engine, player_id)
+    return bool(
+        snapshot is not None and snapshot.get('selected_target') == target_id
+        and engine._is_valid_player_id(target_id)
+    )
+
+
+def wide_strike_target_ids(
+    engine: GameEngine, player_id: int, card: CardInstance | None, *, effective_flags: set[str] | None = None,
+) -> list[int]:
+    """Read a committed spread or select its seats in their original order."""
+    num_players = len(getattr(engine, 'players', ()) or ())
+    snapshot = _resolution_targets_for_actor(engine, player_id)
+    locked_target = None
+    if snapshot is not None:
+        targets = snapshot.get('wide_targets')
+        if isinstance(targets, list) and snapshot.get('card_instance_id') == getattr(card, 'instance_id', None):
+            return [int(target_id) for target_id in targets if isinstance(target_id, int) and 0 <= target_id < num_players]
+        if engine.KEEP_SELECTED_TARGET_DURING_RESOLUTION:
+            locked_target = snapshot.get('selected_target')
+
+    if effective_flags is None:
+        effective_flags = engine._effective_card_flags(card)
+    allow_self = 'self_target' in effective_flags
+    return [
+        target_id for target_id in range(num_players)
+        if (target_id != player_id or allow_self)
+        and (
+            (target_id == locked_target and engine._is_valid_player_id(target_id))
+            or engine._target_can_be_selected(player_id, target_id, allow_self=allow_self)
+        )
+    ]
 
 
 def resolve_group_targets(engine: GameEngine, player_id: int, selector: str) -> list[int] | None:

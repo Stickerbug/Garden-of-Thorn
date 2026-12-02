@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
+from gtn.rules.damage_types import DAMAGE_TAG_BATTERY, DAMAGE_TYPE_MAGIC
 
 if TYPE_CHECKING:
     from cards import CardInstance
@@ -16,13 +17,77 @@ _TURN_END_EXILE_FLAGS = frozenset(('ethereal', 'void', 'nothingness'))
 
 def _has_turn_end_exile_flag(card: CardInstance) -> bool:
     flags = card.flags
-    if not flags:
-        return False
-    return bool(_TURN_END_EXILE_FLAGS & set(flags))
+    return bool(flags) and not _TURN_END_EXILE_FLAGS.isdisjoint(flags)
 
 
 def run_hand_owner_turn_end_events(engine: GameEngine, player_id: int) -> None:
     dispatch_zone_owner_events(engine, player_id, (('hand', 'hand_owner_turn_end'),))
+
+
+def _void_exile_card(self: GameEngine, owner_id: int, card: CardInstance) -> None:
+    if not (0 <= owner_id < len(self.players)) or card is None:
+        return
+    ps = self.players[owner_id]
+    already_exiled = card in ps.exile
+    self._put_card_in_exile(owner_id, card, trigger=False)
+    self.log_msg(f"{self.pn(owner_id)}的{card.name_cn}因虚无被放逐")
+    if not already_exiled:
+        self._handle_card_exiled(owner_id, card)
+    context = {
+        'event': 'void_exile',
+        'current_event': 'void_exile',
+        'source_id': owner_id,
+        'target_id': owner_id,
+        'void_exiled_card': card,
+    }
+    if self._has_card_event(getattr(card, 'card_def', None), 'on_void_exile'):
+        self._run_card_event(owner_id, card, 'on_void_exile', None, context)
+    # Singularity listens globally for cards exiled by Void.
+    for eq_owner_id, owner in enumerate(getattr(self, 'players', []) or []):
+        for eq in list(getattr(owner, 'equipment', []) or []):
+            if not self._card_has_flag(getattr(eq, 'card_instance', None), 'punish_void_exile'):
+                continue
+            if not self._non_stack_equipment_is_active(eq):
+                continue
+            target_id = int(getattr(eq, 'effect_target', eq_owner_id))
+            if not self._valid_player_id(target_id):
+                continue
+            self._deal_direct_damage(
+                target_id,
+                2,
+                '奇点',
+                eq_owner_id,
+                damage_type=DAMAGE_TYPE_MAGIC,
+                damage_tag=DAMAGE_TAG_BATTERY,
+            )
+
+def run_owner_turn_end_equipment(self: GameEngine, player_id: int) -> None:
+    if not (0 <= player_id < len(self.players)):
+        return
+    for owner_id, eq in self._iter_equipment_targeting_player(player_id):
+        if not self._has_card_event(eq.card_def, 'owner_turn_end'):
+            continue
+        target_id = getattr(eq, 'effect_target', owner_id)
+        if not isinstance(target_id, int) or not (0 <= target_id < len(self.players)):
+            target_id = player_id
+        self._run_card_event(owner_id, eq.card_instance, 'owner_turn_end', None, {
+            'event': 'owner_turn_end',
+            'source_id': owner_id,
+            'target_id': target_id,
+            'current_equipment': eq,
+            'selected_equipment_instance_id': getattr(eq.card_instance, 'instance_id', None),
+            'selected_equipment_owner_id': owner_id,
+        })
+
+def _decay_equipment_armor_end_turn(self: GameEngine, player_id: int) -> None:
+    if not (0 <= player_id < len(self.players)):
+        return
+    for eq in list(self.players[player_id].equipment):
+        armor = int(getattr(eq, 'armor', 0) or 0)
+        if armor > 0:
+            eq.armor = max(0, armor - 1)
+        if self.game_over or getattr(self, 'pending_v2_ui', None):
+            return
 
 
 def _run_turn_end_event_pass(engine: GameEngine, player_id: int) -> None:
@@ -70,7 +135,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     from gtn.rules.declared_card_effects import cleanup_turn_end
 
     cleanup_turn_end(engine, player_id)
-    engine._decay_equipment_armor_end_turn(player_id)
+    _decay_equipment_armor_end_turn(engine, player_id)
     # Status immunity suppresses the effect, while Fracture still expires.
     if player.fracture > 0:
         player.fracture = 0
@@ -104,7 +169,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     void_cards = [card for card in player.hand if _has_turn_end_exile_flag(card)]
     for card in void_cards:
         player.hand.remove(card)
-        engine._void_exile_card(player_id, card)
+        _void_exile_card(engine, player_id, card)
     engine._decay_action_limit_status(player_id, 'attack_blocked', 'attack_blocked', '禁攻')
     engine._decay_action_limit_status(player_id, 'attack_only', 'attack_only', '仅攻击')
     engine._decay_action_limit_status(
