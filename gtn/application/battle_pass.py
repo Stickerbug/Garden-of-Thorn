@@ -25,6 +25,8 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from gtn.storage.schema import STORY_XP_HISTORY_INDEX_SQL
+
 PASS_SEASON_ID = 'S1'
 PASS_MAX_LEVEL = 100
 # 2026-12-01：赛季改为三个月一次，升级难度同步 ×3（每级 300 经验）。
@@ -413,6 +415,7 @@ _SCHEMA = (
     # The implicit rowid orders each user's positive entries by XP cursor.
     '''CREATE INDEX IF NOT EXISTS idx_battle_pass_xp_user_positive
         ON battle_pass_xp_ledger(user_id) WHERE xp > 0''',
+    STORY_XP_HISTORY_INDEX_SQL,
     '''CREATE TABLE IF NOT EXISTS battle_pass_claims (
         user_id INTEGER NOT NULL,
         season_id TEXT NOT NULL,

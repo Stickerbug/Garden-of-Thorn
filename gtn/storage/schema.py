@@ -17,7 +17,12 @@ import sqlite3
 from datetime import datetime, tzinfo
 from typing import Callable, ContextManager
 
-__all__ = ('init_db_schema',)
+__all__ = ('STORY_XP_HISTORY_INDEX_SQL', 'init_db_schema')
+
+STORY_XP_HISTORY_INDEX_SQL = (
+    'CREATE INDEX IF NOT EXISTS idx_battle_pass_story_source_key '
+    "ON battle_pass_xp_ledger(source_key) WHERE source = 'story'"
+)
 
 
 def init_db_schema(
@@ -2381,4 +2386,9 @@ def init_db_schema(
             story_rules_version,
         )
         migrate_paid_thorn_dew_to_golden_conn(conn)
+        # Battle Pass still creates its ledger lazily on new databases.
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'battle_pass_xp_ledger'"
+        ).fetchone() is not None:
+            conn.execute(STORY_XP_HISTORY_INDEX_SQL)
         conn.commit()

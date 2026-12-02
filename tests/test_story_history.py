@@ -13,6 +13,7 @@ import unittest
 from contextlib import closing
 
 import db
+from gtn.application import battle_pass
 from gtn.rules import story_engine
 from gtn.rules.story_mode import generate_boss_rush_map, generate_story_map
 from gtn.storage import story_history
@@ -94,6 +95,39 @@ class StageArchiveTests(unittest.TestCase):
 
 
 class StoryHistoryServiceTests(_TempDbCase):
+    def test_xp_history_index_adopts_existing_ledger_and_preserves_first_story_row(self):
+        run_id = 'legacy-xp-run'
+        source_key = f'story:{run_id}'
+        index_page = "SELECT rootpage FROM sqlite_master WHERE name = 'idx_battle_pass_story_source_key'"
+        with closing(db.get_db_connection()) as conn, conn:
+            self.assertEqual(story_history._story_xp_multiplier(conn, run_id), 1.0)
+            self.assertIsNone(conn.execute(index_page).fetchone())
+            battle_pass.ensure_pass_schema(conn)
+            self.assertIsNotNone(conn.execute(index_page).fetchone())
+            conn.execute('DROP INDEX idx_battle_pass_story_source_key')
+            conn.executemany(
+                '''INSERT INTO battle_pass_xp_ledger
+                   (user_id, season_id, source, source_key, xp, multiplier, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, '2026-11-11T00:00:00Z')''',
+                [
+                    (self.uid_a, 'old', 'match', source_key, 50, 9.0),
+                    (self.uid_b, 'old', 'story', source_key, 0, 4.5),
+                    (self.uid_a, 'new', 'story', source_key, 50, 3.0),
+                ],
+            )
+            self.assertEqual(story_history._story_xp_multiplier(conn, run_id), 4.5)
+
+        db.init_db()
+        with closing(db.get_db_connection()) as conn:
+            adopted = conn.execute(index_page).fetchone()[0]
+            self.assertEqual(story_history._story_xp_multiplier(conn, run_id), 4.5)
+            self.assertEqual(story_history._story_xp_multiplier(conn, 'absent'), 1.0)
+
+        db.init_db()
+        with closing(db.get_db_connection()) as conn:
+            self.assertEqual(conn.execute(index_page).fetchone()[0], adopted)
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM battle_pass_xp_ledger').fetchone()[0], 3)
+
     def test_record_and_list_with_filters(self):
         with db.get_db_connection() as conn:
             story_history.record_run_summary_conn(

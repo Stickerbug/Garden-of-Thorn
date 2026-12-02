@@ -168,7 +168,7 @@ def _story_xp_multiplier(conn, run_id) -> float:
         if has_table is None:
             return 1.0
         row = conn.execute(
-            "SELECT multiplier FROM battle_pass_xp_ledger WHERE source = 'story' AND source_key = ?",
+            "SELECT multiplier FROM battle_pass_xp_ledger WHERE source = 'story' AND source_key = ? ORDER BY id LIMIT 1",
             (f'story:{run_id}',),
         ).fetchone()
     except Exception:

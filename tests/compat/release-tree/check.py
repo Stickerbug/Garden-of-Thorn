@@ -383,6 +383,7 @@ LEADERBOARD_KEYBINDINGS_SOURCES = frozenset({
 })
 ADMIN_JOBS_PASS_SOURCES = frozenset({'gtn/application/admin_jobs.py', 'gtn/application/battle_pass.py'})
 BATCH42_BATTLE_PASS_VIEW_SHA256 = '47a31aa83ff3ef2f9645642a5a974b70a51cd0eace66b4c5018f51ecf38347ff'
+BATTLE_PASS_EXTENDED_SEASON_SHA256 = '25a35a04da2e2a8e42a4739341d367f2a8a12f9e248cf6a79294a20f0e723da1'
 AI_HOST_LEAVES = {'ai_local_bridge.py': 'gtn.infrastructure.ai_local_bridge',
                   'ai_training_capture.py': 'gtn.application.ai_training_capture'}
 AI_HOST_PREIMAGES = {
@@ -752,8 +753,18 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     for path in ('gtn/content/solo_local_bundle.py', 'gtn/content/worker_bundle.py',
                  'gtn/transport/solo_local_http.py'):
         assert not (tree / path).exists(), ('retired local training source', path)
-    # Batch42 reuses only the existing reward/claimability projection within one view.
-    assert inventory['gtn/application/battle_pass.py'] == BATCH42_BATTLE_PASS_VIEW_SHA256, (
+    # Pin the accepted extended S1 source and the exact subsequent ledger index additions.
+    pass_source = (tree / 'gtn/application/battle_pass.py').read_bytes()
+    for addition in (
+        b'from gtn.storage.schema import STORY_XP_HISTORY_INDEX_SQL\n\n',
+        b"    # The implicit rowid orders each user's positive entries by XP cursor.\n"
+        b"    '''CREATE INDEX IF NOT EXISTS idx_battle_pass_xp_user_positive\n"
+        b"        ON battle_pass_xp_ledger(user_id) WHERE xp > 0''',\n",
+        b'    STORY_XP_HISTORY_INDEX_SQL,\n',
+    ):
+        assert pass_source.count(addition) == 1, 'unreviewed battle-pass ledger index'
+        pass_source = pass_source.replace(addition, b'', 1)
+    assert hashlib.sha256(pass_source).hexdigest() == BATTLE_PASS_EXTENDED_SEASON_SHA256, (
         'unreviewed battle-pass bytes')
     old_anchor, new_anchor = b'Path(__file__).resolve().parent)', b'Path(__file__).resolve().parents[2])'
     for root, module in sorted(AI_HOST_LEAVES.items()):
@@ -1048,6 +1059,10 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         elif name == 'story_history.py':
             assert hashlib.sha256(source).hexdigest() == BATCH39_HISTORY_PREIMAGE
             projected = migrated.read_bytes()
+            old_xp_lookup = b"SELECT multiplier FROM battle_pass_xp_ledger WHERE source = 'story' AND source_key = ?"
+            indexed_xp_lookup = old_xp_lookup + b' ORDER BY id LIMIT 1'
+            assert projected.count(indexed_xp_lookup) == 1, 'unreviewed story XP lookup'
+            projected = projected.replace(indexed_xp_lookup, old_xp_lookup, 1)
             old_labels = (
                 b"        maps.append({\n"
                 b"            'stage': int(archived.get('stage') or 1),\n"
