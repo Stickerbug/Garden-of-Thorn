@@ -19,6 +19,7 @@ from typing import Any
 
 from flask import (
     Flask,
+    Response,
     jsonify,
     redirect,
     render_template,
@@ -394,8 +395,12 @@ def install_beta_access_api(app: Flask, *, ports: BetaAccessHttpPorts) -> None:
         return response
 
 
-def install_shell_assets_api(app: Flask, *, ports: ShellAssetsHttpPorts) -> None:
+def install_shell_assets_api(
+    app: Flask, *, ports: ShellAssetsHttpPorts, run_off_event_loop: Callable[..., Any],
+) -> None:
     """Register the favicon, font and mod asset views in their original order."""
+
+    gzip_font_response = _public_static_gzip(_GZIP_FONT_FILES, run_off_event_loop)
 
     @app.route('/favicon.ico')
     def favicon():
@@ -408,9 +413,19 @@ def install_shell_assets_api(app: Flask, *, ports: ShellAssetsHttpPorts) -> None
     def serve_font(filename):
         fonts_dir = os.path.join(ports.host_static_dir(), 'static', 'fonts')
         mimetype = 'font/woff2' if filename.endswith('.woff2') else None
-        response = send_from_directory(fonts_dir, filename, mimetype=mimetype)
+        response = None
+        compressible = filename in _GZIP_FONT_FILES
+        if compressible:
+            response = gzip_font_response(
+                filename, os.path.join(fonts_dir, filename),
+                mimetype=mimetype, max_age=lambda _: 604800,
+            )
+        if response is None:
+            response = send_from_directory(fonts_dir, filename, mimetype=mimetype)
         if filename.endswith('.woff2') or filename.endswith('.ttf'):
             response.headers['Cache-Control'] = 'public, max-age=604800'
+        if compressible:
+            response.vary.add('Accept-Encoding')
         return response
 
     @app.route('/static/assets/mod-card-art/<filename>')
@@ -465,6 +480,12 @@ _GZIP_STATIC_FILES = (
     'assets/card-skins/front/区.svg',
     'assets/backgrounds/theme-tower-curse-dark-harbor.svg',
 )
+# The shipped subsets already use .woff2 URLs but currently contain raw SFNT data.
+_GZIP_FONT_FILES = (
+    'Kreadon-Home.subset.woff2',
+    'Kreadon-Demi.subset.woff2',
+    'Kreadon-Regular.subset.woff2',
+)
 _MAX_GZIP_STATIC_SOURCE = 8 * 1024 * 1024
 _StaticFileVersion = tuple[int, int, int, int, int]
 
@@ -486,12 +507,14 @@ def _gzip_static_file(path: str, version: _StaticFileVersion) -> tuple[bytes, st
     return packed, hashlib.sha256(packed).hexdigest()
 
 
-def install_static_gzip(app: Flask, *, run_off_event_loop: Callable[..., Any]) -> None:
-    """Serve bounded, versioned gzip variants of selected public assets."""
+def _public_static_gzip(filenames: tuple[str, ...], run_off_event_loop: Callable[..., Any]):
     cache: dict[str, tuple[_StaticFileVersion, tuple[bytes, str] | None]] = {}
-    locks = {filename: threading.Lock() for filename in _GZIP_STATIC_FILES}
+    locks = {filename: threading.Lock() for filename in filenames}
 
-    def static_asset(filename: str) -> ResponseReturnValue:
+    def gzip_response(
+        filename: str, path: str, *,
+        max_age: Callable[[str | None], int | None], mimetype: str | None = None,
+    ) -> Response | None:
         encodings = request.accept_encodings
         gzip_quality = encodings['gzip']
         packed = None
@@ -499,7 +522,6 @@ def install_static_gzip(app: Flask, *, run_off_event_loop: Callable[..., Any]) -
             gzip_quality > 0 and gzip_quality >= encodings['identity']
             and 'Range' not in request.headers and 'If-Range' not in request.headers
         ):
-            path = os.path.join(app.static_folder, filename)
             try:
                 with locks[filename]:
                     info = os.stat(path)
@@ -514,22 +536,39 @@ def install_static_gzip(app: Flask, *, run_off_event_loop: Callable[..., Any]) -
                                 cache[filename] = version, rebuilt
                                 packed = rebuilt
             except Exception:
-                # A failed or replaced gzip source still uses Flask's static handler.
+                # The caller can serve the identity file if compression fails.
                 packed = None
 
         if packed is None:
+            return None
+        body, etag = packed
+        response = send_file(
+            io.BytesIO(body),
+            download_name=os.path.basename(filename),
+            mimetype=mimetype,
+            conditional=True,
+            last_modified=info.st_mtime,
+            max_age=max_age,
+            etag=etag,
+        )
+        response.headers['Content-Encoding'] = 'gzip'
+        return response
+
+    return gzip_response
+
+
+def install_static_gzip(app: Flask, *, run_off_event_loop: Callable[..., Any]) -> None:
+    """Serve bounded, versioned gzip variants of selected public assets."""
+
+    gzip_static_response = _public_static_gzip(_GZIP_STATIC_FILES, run_off_event_loop)
+
+    def static_asset(filename: str) -> ResponseReturnValue:
+        response = gzip_static_response(
+            filename, os.path.join(app.static_folder, filename),
+            max_age=lambda _: app.get_send_file_max_age(filename),
+        )
+        if response is None:
             response = app.send_static_file(filename)
-        else:
-            body, etag = packed
-            response = send_file(
-                io.BytesIO(body),
-                download_name=os.path.basename(filename),
-                conditional=True,
-                last_modified=info.st_mtime,
-                max_age=app.get_send_file_max_age(filename),
-                etag=etag,
-            )
-            response.headers['Content-Encoding'] = 'gzip'
         response.vary.add('Accept-Encoding')
         return response
 

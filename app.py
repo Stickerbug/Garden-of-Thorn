@@ -11133,7 +11133,10 @@ _shell_assets_ports = ShellAssetsHttpPorts(
     get_mod_asset=lambda *args, **kwargs: get_mod_asset(*args, **kwargs),
     host_static_dir=lambda: os.path.dirname(os.path.abspath(__file__)),
 )
-install_shell_assets_api(app, ports=_shell_assets_ports)
+install_shell_assets_api(
+    app, ports=_shell_assets_ports,
+    run_off_event_loop=lambda *args, **kwargs: run_off_event_loop(*args, **kwargs),
+)
 install_static_gzip(app, run_off_event_loop=lambda *args, **kwargs: run_off_event_loop(*args, **kwargs))
 
 
