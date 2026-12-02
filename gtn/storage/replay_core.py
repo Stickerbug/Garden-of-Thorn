@@ -1501,7 +1501,8 @@ def _timeline_cache_get(row, candidate, *, indexed):
             )
         return _timeline_cache_store(replay_id, replay_sha, replay, timeline=_build_timeline_from_replay(replay))
     if not indexed and 'timeline' not in cached:
-        cached['timeline'] = _build_timeline_from_replay(cached['replay'])
+        index = cached['timeline_index']
+        cached['timeline'] = _materialize_timeline_slice(cached['replay'], index, 0, len(index))
     return cached
 
 

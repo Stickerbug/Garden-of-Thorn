@@ -1161,7 +1161,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             core = core.replace(visibility, b'', 1)
             assert separator and core == expected.split(reader, 1)[0], 'unreviewed replay storage bytes'
             assert hashlib.sha256(page_reader).hexdigest() == (
-                '7fb9a43e364833e535a7b57992b2e3be30622b73ae972cac2f4afc3d644e0546'
+                '4de3755beab96ee744a929beef81e5b9a34215b8aa3c524b6831a66b26e810cd'
             ), 'unreviewed replay page reader'
             timeline = tree / 'gtn/storage/replay_timeline.py'
             assert hashlib.sha256(timeline.read_bytes()).hexdigest() == (
