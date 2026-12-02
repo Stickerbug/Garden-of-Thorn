@@ -444,6 +444,10 @@ _GZIP_STATIC_FILES = (
     'css/experimental-ui.css',
     'js/keybindings.js',
     'js/shared-chat-actions.js',
+    # First-battle artwork also used by replay playback.
+    'assets/card-skins/back/初始.svg',
+    'assets/card-skins/front/区.svg',
+    'assets/backgrounds/theme-tower-curse-dark-harbor.svg',
 )
 _MAX_GZIP_STATIC_SOURCE = 8 * 1024 * 1024
 _StaticFileVersion = tuple[int, int, int, int, int]
@@ -467,7 +471,7 @@ def _gzip_static_file(path: str, version: _StaticFileVersion) -> tuple[bytes, st
 
 
 def install_static_gzip(app: Flask, *, run_off_event_loop: Callable[..., Any]) -> None:
-    """Serve bounded, versioned gzip variants of the largest public shell files."""
+    """Serve bounded, versioned gzip variants of selected public assets."""
     cache: dict[str, tuple[_StaticFileVersion, tuple[bytes, str] | None]] = {}
     locks = {filename: threading.Lock() for filename in _GZIP_STATIC_FILES}
 
