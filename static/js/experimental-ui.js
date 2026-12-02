@@ -1,6 +1,6 @@
 /* 实验性 UI 开关（实验版界面外壳）
  * - 只负责「开关状态 + 外壳属性」，具体样式在 static/css/experimental-ui.css。
- * - 独立保存到 gtn_ui_shell，不影响既有 gtn_ui_style / gtn_home_ui 的语义；
+ * - 独立保存到 gtn_ui_shell，不影响对局界面风格 gtn_ui_style；
  *   关掉开关即回到原版界面，不清空牌组、旅程或帐号偏好。
  * - 仅管理员 / staff / tester 可在设置里看到并勾选；无权限时强制回落原版。 */
 (function () {
@@ -116,20 +116,8 @@
         setEnabled(!!event.target.checked);
     }
 
-    function bind() {
-        var input = document.getElementById(INPUT_ID);
-        if (input && !input.dataset.gtnExperimentalBound) {
-            input.dataset.gtnExperimentalBound = '1';
-            input.addEventListener('change', onToggle);
-        }
-        if (!document.documentElement.dataset.gtnExperimentalDelegated) {
-            document.documentElement.dataset.gtnExperimentalDelegated = '1';
-            document.addEventListener('change', onToggle, true);
-        }
-    }
-
     apply();
-
+    document.addEventListener('change', onToggle, true);
 
     /* 公告面板：补一个显眼的「关闭」按钮，并保证它压在游戏各种遮罩之上 */
     var annCloseBound = false;
@@ -166,12 +154,6 @@
         }, true);
     }
     watchAnnClose();
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', bind);
-    } else {
-        bind();
-    }
 
     window.GtnExperimentalUi = {
         KEY: SHELL_KEY,

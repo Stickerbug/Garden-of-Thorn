@@ -417,7 +417,7 @@
       const app = document.getElementById('app');
       if (app) observer.observe(app, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
       const html = document.documentElement;
-      observer.observe(html, { attributes: true, attributeFilter: ['data-theme', 'data-ui-style', 'data-home-ui'] });
+      observer.observe(html, { attributes: true, attributeFilter: ['data-theme', 'data-ui-style'] });
     } catch (_) {}
     window.addEventListener('resize', () => schedule(260), { passive: true });
     document.addEventListener('gtn:backgrounds-updated', () => schedule(80));

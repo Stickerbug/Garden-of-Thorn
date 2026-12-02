@@ -1,6 +1,5 @@
 /* 实验性 UI（Batch A：全局外壳 + 首页 / 大厅 / 公告 / 商店）
- * 仅在 <html data-ui-shell="experimental"> 时生效，与既有的 data-home-ui /
- * data-ui-style 互不影响：关掉开关即回到原版界面，不改任何既有偏好。
+ * 仅在 <html data-ui-shell="experimental"> 时生效，与对局样式 data-ui-style 独立。
  * 设计依据：荆棘花园实验 UI 设计方案 v1.0（第 02–07、18 节）。 */
 
 html[data-ui-shell="experimental"] {
@@ -250,26 +249,12 @@ html[data-ui-shell="experimental"] #view-login .title-sub {
     -webkit-text-fill-color: var(--xui-primary-dark);
 }
 
-html[data-ui-shell="experimental"] #view-login .login-divider {
-    color: var(--xui-ink);
-    font-size: 14px;
-}
-
-html[data-ui-shell="experimental"] #view-login .login-divider span {
-    background: var(--xui-select);
-    border: 2px solid var(--xui-line);
-    border-radius: 999px;
-    padding: 2px 12px;
-}
-
 html[data-ui-shell="experimental"] #view-login .login-form {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 12px;
 }
 
-html[data-ui-shell="experimental"] #view-login #login-nickname-row,
-html[data-ui-shell="experimental"] #view-login .login-divider,
 html[data-ui-shell="experimental"] #view-login .login-utility-row,
 html[data-ui-shell="experimental"] #view-login #login-error {
     grid-column: 1 / -1;
@@ -917,16 +902,6 @@ html[data-ui-shell="experimental"] #view-login .home-icp {
     font-size: 12.5px;
 }
 
-html[data-ui-shell="experimental"] #view-login #guest-divider-label,
-html[data-ui-shell="experimental"] #view-login .login-divider span {
-    background: var(--xui-panel);
-    color: #4a5c50 !important;
-    -webkit-text-fill-color: #4a5c50 !important;
-    border: 2px solid var(--xui-line);
-    font-size: 12.5px;
-    box-shadow: var(--xui-shadow-sm);
-}
-
 /* ---------- 第二批：顶栏图标、商店、大厅聊天、其余页面 ---------- */
 /* 1) 顶栏图标：彩色贴图统一压成墨色线性感 */
 html[data-ui-shell="experimental"] .top-icon-btn::before {
@@ -1343,9 +1318,8 @@ html[data-ui-shell="experimental"] .top-icon-btn.is-active::before {
     filter: none;
 }
 
-/* 游客标签：奶油底上改成深字，去掉描边 */
-html[data-ui-shell="experimental"] #view-login .beta-mode-badge,
-html[data-ui-shell="experimental"] #view-login .login-divider span {
+/* 内测标签 */
+html[data-ui-shell="experimental"] #view-login .beta-mode-badge {
     color: var(--xui-ink);
     -webkit-text-fill-color: var(--xui-ink);
     -webkit-text-stroke: 0;
@@ -1360,10 +1334,7 @@ html[data-ui-shell="experimental"] #view-login .login-divider span {
 /* 主页表单文字：奶油底上深字、无描边（原版是白字+黑圈，专为深色底设计） */
 html[data-ui-shell="experimental"] #view-login label,
 html[data-ui-shell="experimental"] #view-login .login-form label,
-html[data-ui-shell="experimental"] #view-login #guest-divider-label,
-html[data-ui-shell="experimental"] #view-login .login-divider span,
-html[data-ui-shell="experimental"] #view-login #login-error,
-html[data-ui-shell="experimental"] #view-login #account-nickname-display {
+html[data-ui-shell="experimental"] #view-login #login-error {
     color: var(--xui-ink);
     -webkit-text-fill-color: var(--xui-ink);
     -webkit-text-stroke: 0;
@@ -1371,21 +1342,8 @@ html[data-ui-shell="experimental"] #view-login #account-nickname-display {
     font-weight: 700;
 }
 
-html[data-ui-shell="experimental"] #view-login #guest-divider-label,
-html[data-ui-shell="experimental"] #view-login .login-divider span {
-    background: var(--xui-select);
-    border: 2px solid rgba(36, 60, 52, .22);
-    border-radius: 999px;
-    padding: 2px 12px;
-}
-
-html[data-ui-shell="experimental"] #view-login .login-divider::before {
-    background: rgba(36, 60, 52, .22);
-}
-
 /* 主页底部两个次要入口 */
-html[data-ui-shell="experimental"] #view-login .login-utility-row .btn,
-html[data-ui-shell="experimental"] #view-login .home-extra-entry {
+html[data-ui-shell="experimental"] #view-login .login-utility-row .btn {
     background: var(--xui-panel-alt);
     color: var(--xui-ink);
     border: 2px solid var(--xui-line);
@@ -1394,8 +1352,7 @@ html[data-ui-shell="experimental"] #view-login .home-extra-entry {
     font-weight: 700;
 }
 
-html[data-ui-shell="experimental"] #view-login .login-utility-row .btn:hover,
-html[data-ui-shell="experimental"] #view-login .home-extra-entry:hover {
+html[data-ui-shell="experimental"] #view-login .login-utility-row .btn:hover {
     background: var(--xui-select);
 }
 
@@ -1616,17 +1573,7 @@ html[data-ui-shell="experimental"] #view-login .subtitle {
     font-size: 17px;
 }
 
-html[data-ui-shell="experimental"] #view-login .login-divider {
-    font-size: 16px;
-}
-
 html[data-ui-shell="experimental"] #view-login .login-form label {
-    font-size: 17px;
-}
-
-html[data-ui-shell="experimental"] #view-login #login-nickname-row input,
-html[data-ui-shell="experimental"] #view-login .login-form input[type="text"] {
-    min-height: 52px;
     font-size: 17px;
 }
 
@@ -1639,7 +1586,6 @@ html[data-ui-shell="experimental"] #view-login #btn-minigame-2048 {
     padding: 0 18px 0 22px;
 }
 
-html[data-ui-shell="experimental"] #view-login .home-extra-entry,
 html[data-ui-shell="experimental"] #view-login .login-utility-row .btn {
     min-height: 52px;
     font-size: 17px;
@@ -1684,17 +1630,7 @@ html[data-ui-shell="experimental"] #view-login .subtitle {
     font-size: 19px;
 }
 
-html[data-ui-shell="experimental"] #view-login .login-divider {
-    font-size: 17px;
-}
-
 html[data-ui-shell="experimental"] #view-login .login-form label {
-    font-size: 19px;
-}
-
-html[data-ui-shell="experimental"] #view-login #login-nickname-row input,
-html[data-ui-shell="experimental"] #view-login .login-form input[type="text"] {
-    min-height: 60px;
     font-size: 19px;
 }
 
@@ -1708,7 +1644,6 @@ html[data-ui-shell="experimental"] #view-login #btn-minigame-2048 {
     border-left-width: 10px;
 }
 
-html[data-ui-shell="experimental"] #view-login .home-extra-entry,
 html[data-ui-shell="experimental"] #view-login .login-utility-row .btn {
     min-height: 58px;
     font-size: 19px;
@@ -1727,7 +1662,6 @@ html[data-ui-shell="experimental"] #view-login .login-utility-row .btn {
         min-height: 84px;
         font-size: 20px;
     }
-    html[data-ui-shell="experimental"] #view-login .home-extra-entry,
     html[data-ui-shell="experimental"] #view-login .login-utility-row .btn {
         min-height: 52px;
         font-size: 17px;

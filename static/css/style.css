@@ -519,11 +519,6 @@ body {
   gap: 8px;
   max-width: calc(100vw - 24px);
 }
-/* 東方风主页（矢量图 mainpage-copy2）：所有标志图标并入左侧菜单列，
- * 顶部按钮组整体隐藏；设置与皮肤由菜单/右下身份卡承担 */
-html.home-touhou-active .top-action-buttons {
-  display: none !important;
-}
 
 .top-icon-btn {
   position: relative;
@@ -807,15 +802,6 @@ button.pass-top-btn.pass-top-btn-pro { width: 232px; aspect-ratio: 360 / 158; }
   button.pass-top-btn.pass-top-btn-pro { width: 196px; }
   .pass-top-btn-pro .pass-hud-level { font-size: 26px; }
 }
-.home-entry-icon {
-  display: inline-block;
-  width: 1.15em;
-  height: 1.15em;
-  margin-right: 0.4em;
-  vertical-align: -0.16em;
-  object-fit: contain;
-}
-
 .resource-icon-label {
   min-width: 22px;
   width: 22px;
@@ -984,25 +970,6 @@ button.pass-top-btn.pass-top-btn-pro { width: 232px; aspect-ratio: 360 / 158; }
   .top-icon-btn::before {
     width: 44px;
     height: 44px;
-  }
-
-  html.home-touhou-active .top-action-buttons {
-    grid-template-columns: repeat(4, auto);
-  }
-
-  html.home-touhou-active .top-icon-btn {
-    width: 72px;
-    height: 72px;
-  }
-
-  html.home-touhou-active .top-icon-btn img,
-  html.home-touhou-active .top-icon-text {
-    width: 68px;
-    height: 68px;
-  }
-
-  html.home-touhou-active .top-icon-text {
-    font-size: 16px;
   }
 }
 
@@ -4163,7 +4130,7 @@ a.title-shop-afdian-go:hover {
   display: none;
 }
 
-.account-nickname-display {
+#login-nickname-row .account-nickname-display {
   flex: 1;
   min-height: 44px;
   display: flex;
@@ -4177,7 +4144,10 @@ a.title-shop-afdian-go:hover {
   font-weight: 800;
 }
 
-.account-nickname-display.hidden,
+#login-nickname-row .account-nickname-display.hidden {
+  display: none;
+}
+
 .login-form input.hidden {
   display: none;
 }
@@ -13404,491 +13374,6 @@ body.spectate-disconnect-modal-active #classic-leave-spectate:not(.hidden) {
   width: min(360px, calc(100vw - 40px));
 }
 
-/* ===== 主页UI·東方Project风（2026-10-03，按设计师矢量图 mainpage-copy.svg 精确还原）=====
- * 1920×1080 设计稿：标题横跨上半部（Ubuntu 212px，-5.45°，荆棘花园红 102px）、
- * 左下弧线菜单（左括号形，多人最右→设置最左→退出回收，金黄 #cc9711/描边 #7b5925，
- * 黑体 45px，中英双语）、右侧玩家区（三张卡扇形＋中央大圆形象）、米黄绿圆点背景。
- * 设置→外观→主页UI 切换；simple 为现状默认。 */
-html[data-home-ui="touhou"] #view-login {
-  /* 矢量图：米黄底＋深绿圆点阵（深色主题用暗变体） */
-  background:
-    radial-gradient(circle, rgba(90, 140, 90, 0.30) 0 2.2px, transparent 2.4px) 0 0 / 148px 148px,
-    radial-gradient(circle, rgba(90, 140, 90, 0.18) 0 1.7px, transparent 1.9px) 40px 34px / 92px 92px,
-    #ece7cf;
-  overflow: hidden;
-}
-[data-theme="dark"][data-home-ui="touhou"] #view-login,
-html[data-theme="dark"][data-home-ui="touhou"] #view-login {
-  background:
-    radial-gradient(circle, rgba(122, 168, 116, 0.16) 0 2.2px, transparent 2.4px) 0 0 / 148px 148px,
-    radial-gradient(circle, rgba(122, 168, 116, 0.10) 0 1.7px, transparent 1.9px) 40px 34px / 92px 92px,
-    #232b1e;
-}
-
-/* —— 飘动卡牌背景：三层结构分离三种运动（上升/左右正弦摆动/自转），
- *    每层负延迟锚定绝对时间，配合固定种子实现刷新后漂移进程延续 —— */
-.home-floating-cards {
-  display: none;
-}
-html[data-home-ui="touhou"] .home-floating-cards {
-  display: block;
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.home-floating-card {
-  position: absolute;
-  top: 100%;
-  left: var(--hfc-left);
-  width: var(--hfc-size);
-  height: calc(var(--hfc-size) * 1.4);
-  /* 单程上升（连续随机流）：飞出顶部后由 JS 移除节点，位置让给不断出生的新卡 */
-  animation: homeCardRise var(--hfc-duration) linear 1 forwards;
-  animation-delay: var(--hfc-delay);
-}
-.hfc-sway {
-  width: 100%;
-  height: 100%;
-  animation: homeCardSway var(--hfc-sway-duration) ease-in-out infinite alternate;
-  animation-delay: var(--hfc-sway-delay);
-}
-.hfc-spin {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 9px;
-  opacity: calc(0.08 + 0.16 * var(--hfc-depth));
-  filter: saturate(0.82) contrast(0.96);
-  animation: homeCardSpin var(--hfc-spin-duration) linear infinite;
-  animation-delay: var(--hfc-spin-delay);
-}
-@keyframes homeCardRise {
-  0% {
-    transform: translate3d(0, 4vh, 0);
-    opacity: 0;
-  }
-  8% {
-    opacity: 1;
-  }
-  92% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate3d(0, -116vh, 0);
-    opacity: 0;
-  }
-}
-@keyframes homeCardSway {
-  from {
-    transform: translateX(calc(var(--hfc-sway) * -1));
-  }
-  to {
-    transform: translateX(var(--hfc-sway));
-  }
-}
-@keyframes homeCardSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  html[data-home-ui="touhou"] .home-floating-cards {
-    display: none;
-  }
-}
-
-/* —— 标题（矢量图：横跨上半部，整体 -5.45°，Thorn 同级大字，荆棘花园红色 102px 在 Garden 右下） —— */
-html[data-home-ui="touhou"] .login-container {
-  align-items: flex-start;
-  justify-content: flex-start;
-  padding: 0;
-  text-align: left;
-}
-html[data-home-ui="touhou"] .title-main {
-  position: absolute;
-  left: 40vw;
-  top: 13vh;
-  z-index: 2;
-  display: flex;
-  align-items: baseline;
-  gap: 1.6vw;
-  margin: 0;
-  font-family: var(--font-card);
-  font-weight: 700;
-  font-size: clamp(28px, 7.2vw, 145px);
-  line-height: 1;
-  color: var(--text-primary);
-}
-html[data-home-ui="touhou"] .title-word-garden,
-html[data-home-ui="touhou"] .title-word-of,
-html[data-home-ui="touhou"] .title-word-thorn {
-  font-size: 1em;
-  color: inherit;
-  transform: none;
-  text-shadow: none;
-}
-html[data-home-ui="touhou"] .title-word-thorn {
-  margin-left: 0.9vw;
-}
-html[data-home-ui="touhou"] .title-sub {
-  position: absolute;
-  left: 59vw;
-  top: 29.5vh;
-  z-index: 2;
-  margin: 0;
-  font-family: var(--font-main);
-  font-size: clamp(14px, 3.6vw, 72px);
-  font-weight: 900;
-  color: var(--thorn);
-  letter-spacing: 0.12em;
-}
-html[data-home-ui="touhou"] .subtitle {
-  display: none;
-}
-
-/* —— 菜单（矢量图精确坐标）：左下左括号弧线，多人最右 13.2vw → 设置最左 3.7vw → 退出回收 9.7vw；
- *    黑体 45px、金黄 #cc9711、描边 #7b5925、中文语言下英文前缀（双语）。 —— */
-html[data-home-ui="touhou"] .login-form {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  margin: 0;
-  pointer-events: none;
-}
-html[data-home-ui="touhou"] .login-form .form-row {
-  position: absolute;
-  width: auto;
-  margin: 0;
-}
-/* 游客分隔条与昵称行：置于标题下、菜单上方；半透明底片让元素边界清晰 */
-html[data-home-ui="touhou"] .login-divider {
-  left: 5vw;
-  top: 9.5vh;
-  width: min(300px, 60vw);
-  padding: 4px 12px;
-  border-radius: 8px;
-  background: rgba(255, 253, 244, 0.62);
-  pointer-events: auto;
-}
-html[data-home-ui="touhou"] #login-nickname-row {
-  left: 5vw;
-  top: 13vh;
-  width: min(300px, 60vw);
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: rgba(255, 253, 244, 0.62);
-  pointer-events: auto;
-}
-html[data-home-ui="touhou"] .login-form .form-row .btn {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-  width: auto;
-  padding: 2px 6px;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  /* 全局统一字体：游戏自带 Kreadon（Demi 粗体），字号一律按矢量图 45px@1920 等比 */
-  font-family: var(--font-card);
-  font-size: clamp(19px, 2.6vw, 50px);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0.05em;
-  color: #cc9711;
-  -webkit-text-stroke: 0.8px #7b5925;
-  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.5);
-  transition: color 140ms ease, transform 140ms ease;
-}
-html[data-home-ui="touhou"] #btn-connect,
-html[data-home-ui="touhou"] #btn-story-mode,
-html[data-home-ui="touhou"] #btn-solo-training,
-html[data-home-ui="touhou"] #btn-minigame-2048 {
-  min-height: 0;
-  width: auto;
-  padding: 2px 6px;
-  font-family: var(--font-card);
-  font-size: clamp(19px, 2.6vw, 50px);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0.05em;
-  color: #cc9711;
-  -webkit-text-stroke: 0.8px #7b5925;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-html[data-home-ui="touhou"] #btn-connect:hover,
-html[data-home-ui="touhou"] #btn-story-mode:hover,
-html[data-home-ui="touhou"] #btn-solo-training:hover,
-html[data-home-ui="touhou"] #btn-minigame-2048:hover {
-  -webkit-text-stroke-color: #8a1d16;
-}
-/* 中文语言下英文前缀（矢量图双语样式），其他语言按钮文本本身即英文 */
-html[lang="zh"][data-home-ui="touhou"] .login-form .form-row .btn[data-menu-en]::before {
-  content: attr(data-menu-en) '  ';
-  font-weight: 900;
-}
-/* 悬停：整项变红＋金星＋右移（東方风交互） */
-html[data-home-ui="touhou"] .login-form .form-row .btn::after {
-  content: '★';
-  margin-left: 0.22em;
-  font-size: 0.72em;
-  color: transparent;
-  transition: color 140ms ease;
-}
-/* 四个模式入口恢复简约版原色（多人=青绿 故事=琥珀 训练=蓝 休闲=紫）；
- * 附加入口（设置/反馈中心/手册）保持矢量图金色 */
-html[data-home-ui="touhou"] #btn-connect { color: var(--bloom); -webkit-text-stroke: 0; }
-html[data-home-ui="touhou"] #btn-story-mode { color: #d99a3d; -webkit-text-stroke: 0; }
-html[data-home-ui="touhou"] #btn-solo-training { color: var(--magic); -webkit-text-stroke: 0; }
-html[data-home-ui="touhou"] #btn-minigame-2048 { color: #8f7ff0; -webkit-text-stroke: 0; }
-html[data-home-ui="touhou"] .login-form .form-row .btn:hover {
-  transform: translateX(6px);
-  color: #e8352c;
-  -webkit-text-stroke-color: #8a1d16;
-}
-html[data-home-ui="touhou"] #btn-connect:hover,
-html[data-home-ui="touhou"] #btn-story-mode:hover,
-html[data-home-ui="touhou"] #btn-solo-training:hover,
-html[data-home-ui="touhou"] #btn-minigame-2048:hover {
-  background: transparent;
-  color: #e8352c;
-}
-html[data-home-ui="touhou"] .login-form .form-row .btn:hover::after {
-  color: #ffd54a;
-}
-/* 菜单（矢量图 mainpage-copy2）：全部入口并入左列直排（带轻微左括号弧度），
- * 12 项均布 21vh→84.8vh；x 沿设计稿曲线 7.6→3.16→7.14vw */
-html[data-home-ui="touhou"] #garden-entry-multiplayer { left: 7.6vw; top: 21vh; }
-html[data-home-ui="touhou"] #story-mode-entry-row { left: 6.05vw; top: 26.8vh; }
-html[data-home-ui="touhou"] #solo-training-entry-row { left: 5.2vw; top: 32.6vh; }
-html[data-home-ui="touhou"] #minigame-2048-entry-row { left: 4.3vw; top: 38.4vh; }
-html[data-home-ui="touhou"] #home-entry-settings-row { left: 3.5vw; top: 44.2vh; }
-html[data-home-ui="touhou"] #home-entry-account-row { left: 3.16vw; top: 50vh; }
-html[data-home-ui="touhou"] #home-entry-ann-row { left: 3.3vw; top: 55.8vh; }
-html[data-home-ui="touhou"] #home-entry-shop-row { left: 3.9vw; top: 61.6vh; }
-html[data-home-ui="touhou"] #home-entry-media-row { left: 4.6vw; top: 67.4vh; }
-html[data-home-ui="touhou"] #home-entry-feedback-row { left: 5.5vw; top: 73.2vh; }
-html[data-home-ui="touhou"] #home-entry-about-row { left: 6.4vw; top: 79vh; }
-html[data-home-ui="touhou"] #home-entry-quit-row { left: 7.14vw; top: 84.8vh; }
-/* 错误提示行绝对定位避免推动布局 */
-html[data-home-ui="touhou"] #login-error {
-  position: absolute;
-  left: 5vw;
-  top: 18.5vh;
-  width: min(320px, 70vw);
-}
-/* 附加入口（设置/反馈中心/手册/退出）与原工具行：東方风下前者显示、后者隐藏。
- * !important 压过 .login-form .form-row 的 display:flex，简约模式严格隐藏 */
-.home-extra-entry {
-  display: none !important;
-}
-html[data-home-ui="touhou"] .home-extra-entry {
-  display: block !important;
-}
-html[data-home-ui="touhou"] .login-form .login-utility-row {
-  display: none;
-}
-html[data-home-ui="touhou"] .home-footer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 8px;
-  color: #6f6a52;
-  z-index: 3;
-}
-html[data-theme="dark"][data-home-ui="touhou"] .home-footer {
-  color: #9aa38b;
-}
-html[data-home-ui="touhou"] .login-container > *:not(.title-main):not(.title-sub):not(#home-floating-cards):not(.home-footer) {
-  position: relative;
-  z-index: 1;
-}
-/* 身份卡是 login-container 子元素，须压过上面的通配定位规则保持固定右下角 */
-#home-identity-widget {
-  position: fixed !important;
-  z-index: 910;
-}
-
-/* —— 右侧玩家区（矢量图：三张大卡扇形＋中央大圆形象，无面板底；
- *    顶部昵称称号，点击对应区域打开对应编辑：形象/卡牌皮肤/称号）。 —— */
-.home-identity-widget {
-  display: none;
-}
-html.home-touhou-active #home-identity-widget {
-  display: flex;
-  position: fixed !important;
-  z-index: 910;
-  right: 3vw;
-  bottom: 6vh;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.2vh;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.home-id-top {
-  display: block;
-  max-width: 34vw;
-  padding: 2px 6px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  /* 排版与大厅玩家行一致（.lobby-player-row .player-name 基准）；
-   * 行内流式排列（无 gap），称号紧贴昵称与游戏内完全一致 */
-  font-family: var(--font-main);
-  font-size: clamp(15px, 1.8vw, 34px);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-html.home-touhou-active .home-id-top {
-  color: var(--text-primary);
-}
-html[data-theme="dark"].home-touhou-active .home-id-top {
-  color: #e8e4d5;
-}
-.home-id-cards {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  /* 中间留空恰好容纳中央头像（19vw 级） */
-  gap: 20vw;
-}
-.home-id-avatar {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  width: clamp(96px, 19vw, 384px);
-  height: clamp(96px, 19vw, 384px);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  box-shadow: 0 10px 30px rgba(40, 50, 35, 0.28);
-  cursor: pointer;
-  overflow: hidden;
-  transition: transform 140ms ease;
-}
-.home-id-avatar .player-avatar,
-.home-id-avatar .skin-avatar {
-  width: 100%;
-  height: 100%;
-}
-.home-id-avatar:hover {
-  transform: translateX(-50%) scale(1.06);
-}
-.home-id-card {
-  width: clamp(40px, 10.5vw, 216px);
-  aspect-ratio: 5 / 7;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  overflow: visible;
-  cursor: pointer;
-  transition: transform 140ms ease;
-}
-.home-id-card .card,
-.home-id-card > img {
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-}
-.home-id-card > img {
-  display: block;
-  object-fit: contain;
-  border-radius: 6px;
-}
-#home-id-card-l {
-  transform: rotate(-13deg);
-}
-#home-id-card-r {
-  transform: rotate(13deg);
-}
-#home-id-card-l:hover {
-  transform: rotate(-13deg) translateY(-8px) scale(1.05);
-}
-#home-id-card-r:hover {
-  transform: rotate(13deg) translateY(-8px) scale(1.05);
-}
-
-/* 窄屏微调：弧线横向收紧、玩家区缩小，避免与标题/菜单重叠 */
-@media (max-width: 600px) {
-  html[data-home-ui="touhou"] .title-main {
-    font-size: clamp(26px, 8vw, 56px);
-    left: 30vw;
-    top: 6vh;
-  }
-  html[data-home-ui="touhou"] .title-word-of {
-    transform: translateY(-0.3em);
-  }
-  html[data-home-ui="touhou"] .title-word-thorn {
-    transform: translateY(-0.38em);
-  }
-  html[data-home-ui="touhou"] .title-sub {
-    font-size: clamp(14px, 4vw, 28px);
-    left: 44vw;
-    top: 15vh;
-  }
-  html[data-home-ui="touhou"] .login-divider {
-    top: 3.5vh;
-  }
-  html[data-home-ui="touhou"] #login-nickname-row {
-    top: 6.5vh;
-  }
-  html[data-home-ui="touhou"] #login-error {
-    top: 11.5vh;
-  }
-  html[data-home-ui="touhou"] .login-form .form-row .btn {
-    font-size: clamp(16px, 4vw, 24px);
-    -webkit-text-stroke: 0.3px #7b5925;
-  }
-  html[data-home-ui="touhou"] #garden-entry-multiplayer { left: 12vw; top: 26vh; }
-  html[data-home-ui="touhou"] #story-mode-entry-row { left: 9vw; top: 31.5vh; }
-  html[data-home-ui="touhou"] #solo-training-entry-row { left: 7vw; top: 37vh; }
-  html[data-home-ui="touhou"] #minigame-2048-entry-row { left: 5vw; top: 42.5vh; }
-  html[data-home-ui="touhou"] #home-entry-settings-row { left: 3.5vw; top: 48vh; }
-  html[data-home-ui="touhou"] #home-entry-account-row { left: 2.8vw; top: 53.5vh; }
-  html[data-home-ui="touhou"] #home-entry-ann-row { left: 2.8vw; top: 59vh; }
-  html[data-home-ui="touhou"] #home-entry-shop-row { left: 3.4vw; top: 64.5vh; }
-  html[data-home-ui="touhou"] #home-entry-media-row { left: 4.4vw; top: 70vh; }
-  html[data-home-ui="touhou"] #home-entry-feedback-row { left: 5.6vw; top: 75.5vh; }
-  html[data-home-ui="touhou"] #home-entry-about-row { left: 7vw; top: 81vh; }
-  html[data-home-ui="touhou"] #home-entry-quit-row { left: 8.4vw; top: 86.5vh; }
-  html.home-touhou-active #home-identity-widget {
-    right: 2vw;
-    bottom: 5vh;
-  }
-  .home-id-cards {
-    gap: 32vw;
-  }
-  .home-id-card {
-    width: 15vw;
-  }
-  .home-id-avatar {
-    width: 30vw;
-    height: 34vw;
-    border-width: 2px;
-  }
-  .home-id-top {
-    font-size: 12px;
-    max-width: 60vw;
-  }
-}
-
 #btn-connect,
 #btn-story-mode,
 #btn-solo-training,
@@ -21928,7 +21413,7 @@ body.has-corruption-field::after {
 #view-login .beta-mode-badge,
 #view-login .login-divider span,
 #view-login label,
-#view-login #account-nickname-display,
+#view-login #login-nickname-row #account-nickname-display,
 #view-login #login-error,
 #view-login .account-warning-banner,
 #view-login .home-copyright,
@@ -21955,7 +21440,7 @@ body.has-corruption-field::after {
 #view-login .home-copyright,
 #view-login .home-icp,
 #view-login #login-error,
-#view-login #account-nickname-display,
+#view-login #login-nickname-row #account-nickname-display,
 #view-login:not(.hidden) ~ .status-bar,
 #view-login:not(.hidden) ~ .status-bar #status-text {
   text-shadow: var(--gtn-ring-1);
@@ -21981,8 +21466,8 @@ body.has-corruption-field::after {
 --------------------------------------------------------------------------- */
 #view-login .subtitle,
 #view-login #login-error,
-#view-login #account-nickname-display,
-#view-login #guest-divider-label {
+#view-login #guest-divider-label,
+#view-login #login-nickname-row #account-nickname-display {
   font-size: 15px;
 }
 
@@ -22002,9 +21487,9 @@ body.has-corruption-field::after {
 
 @media (max-width: 720px) {
   #view-login .subtitle,
-  #view-login #guest-divider-label,
   #view-login #login-error,
-  #view-login #account-nickname-display,
+  #view-login #guest-divider-label,
+  #view-login #login-nickname-row #account-nickname-display,
   #view-login .home-copyright,
   #view-login .home-icp,
   #view-login:not(.hidden) ~ .status-bar,

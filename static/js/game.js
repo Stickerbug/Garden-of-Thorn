@@ -36,7 +36,6 @@ const GTN_BETA_STORAGE_EXACT_KEYS = new Set([
     'gtn_show_hand_order',
     'gtn_show_card_images',
     'gtn_fast_reward_animation',
-    'gtn_home_ui',
     'gtn_ui_shell',
     'gtn_landscape_mode',
     'gtn_lock_aspect_ratio',
@@ -95,7 +94,6 @@ const GTN_COOKIE_FALLBACK_KEYS = new Set([
     'gtn_show_hand_order',
     'gtn_show_card_images',
     'gtn_fast_reward_animation',
-    'gtn_home_ui',
     'gtn_ui_shell',
     'gtn_landscape_mode',
     'gtn_lock_aspect_ratio',
@@ -2129,10 +2127,10 @@ Object.assign(I18N.en, { right_angle_person_prefix: 'Right-Angle Person' });
 Object.assign(I18N.zh, { right_angle_person_prefix: '\u76f4\u89d2\u4eba' });
 Object.assign(I18N.fr, { right_angle_person_prefix: 'Personne angle droit' });
 Object.assign(I18N.ja, { right_angle_person_prefix: '直角人' });
-Object.assign(I18N.en, { settings_ui_style: 'UI Style', ui_style_minimal: 'Minimal', ui_style_classic: 'Classic', settings_home_ui: 'Home UI', home_ui_simple: 'Simple', home_ui_touhou: 'Touhou Style' });
-Object.assign(I18N.zh, { settings_ui_style: '界面风格', ui_style_minimal: '简约', ui_style_classic: '经典', settings_home_ui: '主页UI', home_ui_simple: '简约', home_ui_touhou: '東方Project风' });
-Object.assign(I18N.fr, { settings_ui_style: 'Style UI', ui_style_minimal: 'Minimal', ui_style_classic: 'Classique', settings_home_ui: 'UI d’accueil', home_ui_simple: 'Simple', home_ui_touhou: 'Style Touhou' });
-Object.assign(I18N.ja, { settings_ui_style: 'UIスタイル', ui_style_minimal: 'ミニマル', ui_style_classic: 'クラシック', settings_home_ui: 'ホームUI', home_ui_simple: 'シンプル', home_ui_touhou: '東方Project風' });
+Object.assign(I18N.en, { settings_ui_style: 'UI Style', ui_style_minimal: 'Minimal', ui_style_classic: 'Classic' });
+Object.assign(I18N.zh, { settings_ui_style: '界面风格', ui_style_minimal: '简约', ui_style_classic: '经典' });
+Object.assign(I18N.fr, { settings_ui_style: 'Style UI', ui_style_minimal: 'Minimal', ui_style_classic: 'Classique' });
+Object.assign(I18N.ja, { settings_ui_style: 'UIスタイル', ui_style_minimal: 'ミニマル', ui_style_classic: 'クラシック' });
 Object.assign(I18N.en, { mimic_extra_cost: 'Cost {0}E' });
 Object.assign(I18N.zh, { mimic_extra_cost: '\u6d88\u8017 {0}E' });
 Object.assign(I18N.fr, { mimic_extra_cost: 'Co\u00fbt {0}E' });
@@ -2625,377 +2623,6 @@ function touchDblclickHandledManually() {
 let landscapeModeEnabled = localStorage.getItem('gtn_landscape_mode') === '1';
 let aspectRatioLocked = localStorage.getItem('gtn_lock_aspect_ratio') === '1';
 let storyCardBordersHidden = localStorage.getItem('gtn_story_hide_card_borders') === '1';
-/* 主页UI（2026-10-03，反馈单#326 概念）：simple=现状简约版（默认）；
- * touhou=東方Project风——斜排大标题、阶梯式菜单、飘动卡牌背景、右下角皮肤调控位。 */
-let homeUiStyle = localStorage.getItem('gtn_home_ui') === 'touhou' ? 'touhou' : 'simple';
-document.documentElement.setAttribute('data-home-ui', homeUiStyle);
-let homeFloatingCards = null;
-function syncHomeFloatingCards() {
-    const active = document.documentElement.classList.contains('home-touhou-active');
-    const animate = window.GTNMotion
-        ? window.GTNMotion.shouldAnimate('continuous')
-        : !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!active || document.hidden || !animate) {
-        homeFloatingCards?.stop();
-        return;
-    }
-    if (!homeFloatingCards) homeFloatingCards = createHomeFloatingCards();
-    homeFloatingCards?.start();
-}
-if (window.GTNMotion) {
-    window.GTNMotion.onChange(syncHomeFloatingCards);
-} else {
-    document.addEventListener('visibilitychange', syncHomeFloatingCards);
-}
-function updateHomeTouhouActiveClass(viewId = activeViewId) {
-    const active = homeUiStyle === 'touhou' && viewId === 'view-login';
-    document.documentElement.classList.toggle('home-touhou-active', active);
-    const widget = $('home-identity-widget');
-    if (widget) widget.classList.toggle('hidden', !active);
-    syncHomeFloatingCards();
-    if (active) {
-        fillHomeIdentityWidget();
-        setupHomeExtraEntries();
-    }
-}
-/* 右下角玩家身份卡（概念图）：形象+两侧卡牌+昵称称号；分区点击打开对应编辑。
- * 称号/昵称用 setPlayerNameContent（与游戏内完全一致的渲染），
- * 两侧卡牌用 createCardElement（真卡背/真卡面），形象带 look 渲染。 */
-let homeIdentityTitleMeta = null;
-let homeIdentityTitlesFetching = false;
-function fetchHomeIdentityTitles() {
-    if (!currentAccount || homeIdentityTitleMeta || homeIdentityTitlesFetching) return;
-    homeIdentityTitlesFetching = true;
-    fetch('/api/achievements', { credentials: 'same-origin' })
-        .then(response => response.json().catch(() => ({})))
-        .then(data => {
-            if (!data || !data.success) return;
-            const equipped = data.titles && Array.isArray(data.titles.equipped)
-                ? data.titles.equipped.filter(item => item && item.name)
-                : [];
-            homeIdentityTitleMeta = {
-                accountId: currentAccount && currentAccount.id,
-                equipped_titles: equipped,
-                name_style: data.name_style || null,
-                name_color: data.name_color || '',
-            };
-            fillHomeIdentityWidget();
-        })
-        .catch(() => {})
-        .finally(() => { homeIdentityTitlesFetching = false; });
-}
-function fillHomeIdentityWidget() {
-    const widget = $('home-identity-widget');
-    if (!widget) return;
-    const nick = (currentAccount && (currentAccount.display_name || currentAccount.nickname))
-        || ($('input-nickname') && $('input-nickname').value)
-        || (UI.guest_label || '游客');
-    const topEl = $('home-id-top');
-    if (topEl) {
-        // 账号切换后丢弃旧缓存，重新拉取
-        if (homeIdentityTitleMeta && homeIdentityTitleMeta.accountId !== (currentAccount && currentAccount.id)) {
-            homeIdentityTitleMeta = null;
-        }
-        const meta = currentAccount ? (homeIdentityTitleMeta || {}) : {};
-        // 称号来源合并：特殊资料直接带 equipped_titles；普通账号走 /api/achievements
-        const accountTitles = (currentAccount && Array.isArray(currentAccount.equipped_titles) && currentAccount.equipped_titles.length)
-            ? currentAccount.equipped_titles
-            : (meta.equipped_titles || []);
-        setPlayerNameContent(topEl, {
-            nickname: nick,
-            name: nick,
-            is_registered_user: !!currentAccount,
-            reputation_profile: currentAccount && currentAccount.reputation_profile,
-            name_style: meta.name_style || (currentAccount && currentAccount.name_style),
-            name_color: meta.name_color || (currentAccount && currentAccount.name_color),
-            equipped_titles: currentAccount ? accountTitles : [],
-        });
-        if (currentAccount && !homeIdentityTitleMeta) fetchHomeIdentityTitles();
-    }
-    const avatarEl = $('home-id-avatar');
-    if (avatarEl) {
-        // 与游戏内完全一致的头像渲染链：.player-avatar 外框 + avatar_url 图片覆盖 +
-        // resolveSkinLookForPlayer（本地玩家解析 localSkinLook）+ avatarKind
-        avatarEl.innerHTML = renderPlayerAvatar({
-            id: playerId,
-            name: nick,
-            skin: getCurrentSkinConfig(),
-            skin_look: localSkinLook,
-            avatar_url: (currentAccount && currentAccount.avatar_url) || '',
-            avatar_kind: (currentAccount && currentAccount.avatar_kind) || '',
-            isCurrent: true,
-        });
-    }
-    /* 左卡＝装备的卡牌皮肤卡面，右卡＝卡背；未装备（初始）时初始皮肤没有
-     * 卡面素材，两边都显示卡背 */
-    const skinId = myEquippedCardSkin();
-    const frontUrl = skinId ? cardSkinFrontUrl(skinId) : '';
-    const leftBtn = $('home-id-card-l');
-    const rightBtn = $('home-id-card-r');
-    if (leftBtn) {
-        if (frontUrl) {
-            leftBtn.innerHTML = `<img src="${escapeHtml(frontUrl)}" alt="" draggable="false">`;
-        } else if (!leftBtn.firstChild) {
-            leftBtn.appendChild(createCardElement({}, { faceDown: true }));
-        }
-    }
-    if (rightBtn && !rightBtn.firstChild) rightBtn.appendChild(createCardElement({}, { faceDown: true }));
-    bindHomeIdentityWidgetClicks(widget);
-}
-function bindHomeIdentityWidgetClicks(widget) {
-    if (widget.dataset.gtnClickBound === '1') return;
-    widget.dataset.gtnClickBound = '1';
-    const openSkinPageAt = (tab) => {
-        openSkinEditor();
-        switchSkinPageTab(tab);
-    };
-    const avatarBtn = $('home-id-avatar');
-    if (avatarBtn) avatarBtn.addEventListener('click', () => openSkinPageAt('look'));
-    const cardL = $('home-id-card-l');
-    if (cardL) cardL.addEventListener('click', () => openSkinPageAt('card-skins'));
-    const cardR = $('home-id-card-r');
-    if (cardR) cardR.addEventListener('click', () => openSkinPageAt('card-skins'));
-    const topBtn = $('home-id-top');
-    if (topBtn) topBtn.addEventListener('click', () => openSkinPageAt('titles'));
-}
-/* 東方风主页左侧列菜单：设置/帐号/公告日志/商店皮肤/社交/反馈中心/关于/退出
- * （新图标项触发原右上角按钮的同一弹层；简约模式隐藏） */
-function setupHomeExtraEntries() {
-    const settingsBtn = $('home-entry-settings');
-    if (settingsBtn && settingsBtn.dataset.gtnClickBound !== '1') {
-        settingsBtn.dataset.gtnClickBound = '1';
-        settingsBtn.addEventListener('click', openSettings);
-    }
-    const aboutBtn = $('home-entry-about');
-    if (aboutBtn && aboutBtn.dataset.gtnClickBound !== '1') {
-        aboutBtn.dataset.gtnClickBound = '1';
-        aboutBtn.addEventListener('click', openAbout);
-    }
-    /* 图标项 → 原按钮同款行为（点击源按钮即打开对应弹层） */
-    const sourceClickPairs = [
-        ['home-entry-account', 'btn-account-top'],
-        ['home-entry-ann', 'btn-changelog-top'],
-        ['home-entry-shop', 'btn-title-shop-top'],
-        ['home-entry-media', 'btn-friends-top'],
-    ];
-    sourceClickPairs.forEach(([entryId, sourceId]) => {
-        const entry = $(entryId);
-        const source = $(sourceId);
-        if (!entry || entry.dataset.gtnClickBound === '1') return;
-        entry.dataset.gtnClickBound = '1';
-        entry.addEventListener('click', () => {
-            if (source && !source.classList.contains('hidden')) {
-                source.click();
-            } else {
-                // 好友等需要登录的入口：游客时转打开帐号面板
-                const accountBtn = $('btn-account-top');
-                if (accountBtn) accountBtn.click();
-            }
-        });
-    });
-    const quitBtn = $('home-entry-quit');
-    if (quitBtn && quitBtn.dataset.gtnClickBound !== '1') {
-        quitBtn.dataset.gtnClickBound = '1';
-        quitBtn.addEventListener('click', async () => {
-            const confirmed = await gameConfirm(
-                '退出游戏',
-                currentAccount ? '确定退出游戏并登出当前账号吗？' : '确定退出游戏并返回初始状态吗？',
-            );
-            if (!confirmed) return;
-            if (currentAccount) {
-                await onAccountLogout();
-                fillHomeIdentityWidget();
-                flashStatus('已退出登录', 1600);
-            } else {
-                window.location.reload();
-            }
-        });
-    }
-    // 文案与现有入口保持一致（跟随语言设置）
-    const settingsSrc = document.querySelector('#btn-open-settings .top-icon-label');
-    if (settingsBtn) settingsBtn.textContent = (settingsSrc && settingsSrc.textContent) || '设置';
-    const aboutSrc = $('btn-open-about');
-    if (aboutBtn && aboutSrc) aboutBtn.textContent = aboutSrc.textContent || '关于';
-    const feedbackLink = $('home-entry-feedback');
-    const feedbackSrc = $('btn-public-feedback-center');
-    if (feedbackLink && feedbackSrc) feedbackLink.textContent = feedbackSrc.textContent || '反馈中心';
-}
-function createHomeFloatingCards() {
-    const container = $('home-floating-cards');
-    if (!container) return null;
-    /* 来源：CARD_DEFS＝当前启用模组合并后的全部卡牌定义（官方＋模组），
-     * 预过滤出有卡面图的，并按 URL 去重成卡面池 */
-    const seenUrls = new Set();
-    const pool = [];
-    for (const def of Object.keys(CARD_DEFS || {}).map(id => CARD_DEFS[id])) {
-        if (!(def && (def.image_url || def.image))) continue;
-        const url = getCardArtUrl({}, def);
-        if (url && !seenUrls.has(url)) {
-            seenUrls.add(url);
-            pool.push(url);
-        }
-    }
-    if (!pool.length) return null;
-    const columnCount = Math.min(22, Math.max(10, Math.round(window.innerWidth / 96)));
-    /* 会话种子 + 会话起点（sessionStorage）：同一标签页内刷新时，第 k 张卡
-     * 的卡面/位置/速度/出生时刻全部由 (种子, k) 哈希决定——刷新只是按当前
-     * 时间重放同一张时间表，动画无缝衔接；新标签页/重开浏览器换全新时间表。
-     * 注意：本文件里裸写的 localStorage 是包装器，removeItem 会连带清
-     * sessionStorage——清旧永久种子必须走 window.localStorage 原生接口。 */
-    let seedText = '';
-    let sessionStartMs = 0;
-    try {
-        try {
-            if (window.localStorage.getItem('gtn_home_hfc_seed') !== null) {
-                window.localStorage.removeItem('gtn_home_hfc_seed');
-            }
-        } catch (_) {}
-        seedText = String(sessionStorage.getItem('gtn_home_hfc_seed') || '');
-        const storedStart = Number(sessionStorage.getItem('gtn_home_hfc_start') || 0);
-        if (seedText && Number.isFinite(storedStart) && storedStart > 0) {
-            sessionStartMs = storedStart;
-        } else {
-            seedText = 'hfc-' + Math.random().toString(36).slice(2, 12);
-            sessionStartMs = Date.now();
-            sessionStorage.setItem('gtn_home_hfc_seed', seedText);
-            sessionStorage.setItem('gtn_home_hfc_start', String(sessionStartMs));
-        }
-    } catch (_) {
-        seedText = 'hfc-' + Math.random().toString(36).slice(2, 12);
-        sessionStartMs = Date.now();
-    }
-    let seedHash = 1779033703;
-    for (let i = 0; i < seedText.length; i++) {
-        seedHash = Math.imul(seedHash ^ seedText.charCodeAt(i), 3432918353);
-        seedHash = (seedHash << 13) | (seedHash >>> 19);
-    }
-    /* 计数器哈希：rand(k, salt) 只依赖 (种子, k, salt)，重放任意时刻都一致 */
-    const hash01 = (k, salt) => {
-        let h = (seedHash ^ Math.imul(k + 1, 0x9E3779B1) ^ Math.imul(salt + 1, 0x85EBCA6B)) >>> 0;
-        h ^= h >>> 16; h = Math.imul(h, 0x21F0AAAD);
-        h ^= h >>> 15; h = Math.imul(h, 0x735A2D97);
-        h ^= h >>> 15;
-        return (h >>> 0) / 4294967296;
-    };
-    /* 不重复窗口：第 k 张的卡面避开前 W 张，同屏与近几屏内基本见不到重复 */
-    const noRepeatWindow = Math.min(pool.length - 1, 60);
-    /* 出生节奏：列多出得密，列少出得疏；同屏数量与旧版固定批相当 */
-    const interval = Math.min(5.2, Math.max(2.6, 48 / columnCount));
-    const maxRiseDuration = 64;
-    // 同时保留仍在画面里的卡和下一张卡需要检查的不重复窗口。
-    const indices = new Array(noRepeatWindow + Math.ceil(maxRiseDuration / interval) + 2);
-    const maxMissedSpawns = 512;
-    let nextIndex = 0;
-    const indexForSpawn = (k) => {
-        for (; nextIndex <= k; nextIndex += 1) {
-            const index = nextIndex;
-            let salt = 0;
-            let idx = Math.floor(hash01(index, salt) * pool.length) % pool.length;
-            for (let tries = 0; tries < 24 && noRepeatWindow > 0; tries++) {
-                let clash = false;
-                for (let back = 1; back <= noRepeatWindow && index - back >= 0; back++) {
-                    if (indices[(index - back) % indices.length] === idx) { clash = true; break; }
-                }
-                if (!clash) break;
-                salt += 1;
-                idx = Math.floor(hash01(index, salt) * pool.length) % pool.length;
-            }
-            indices[index % indices.length] = idx;
-        }
-        return indices[k % indices.length];
-    };
-    let sessionStartSec = sessionStartMs / 1000;
-    const spawnTime = (k) => sessionStartSec + k * interval + hash01(k, 3) * interval * 0.5;
-    const riseDuration = (k) => 34 + hash01(k, 5) * (maxRiseDuration - 34);
-    const spawnCard = (k, delayedBySec) => {
-        const url = pool[indexForSpawn(k)];
-        const depth = 0.35 + hash01(k, 11) * 0.65;
-        const swayDuration = 6 + hash01(k, 13) * 9;
-        const spinAbs = 10 + hash01(k, 15) * 14;
-        const spinDuration = (hash01(k, 17) < 0.5 ? -1 : 1) * spinAbs;
-        const rise = document.createElement('div');
-        rise.className = 'home-floating-card';
-        /* 轮转列 + 列内抖动，水平分布均匀 */
-        const column = ((k % columnCount) + hash01(k, 19) * 0.72) / columnCount;
-        const dur = riseDuration(k);
-        rise.style.setProperty('--hfc-depth', String(depth));
-        rise.style.setProperty('--hfc-left', `${(column * 96).toFixed(2)}%`);
-        rise.style.setProperty('--hfc-size', `${44 + Math.round(depth * 58)}px`);
-        rise.style.setProperty('--hfc-duration', `${dur.toFixed(2)}s`);
-        rise.style.setProperty('--hfc-delay', `${(-delayedBySec).toFixed(2)}s`);
-        rise.style.setProperty('--hfc-sway', `${(8 + hash01(k, 21) * 22).toFixed(1)}px`);
-        rise.style.setProperty('--hfc-sway-duration', `${swayDuration.toFixed(2)}s`);
-        rise.style.setProperty('--hfc-sway-delay', `${(-delayedBySec % swayDuration).toFixed(2)}s`);
-        const sway = document.createElement('div');
-        sway.className = 'hfc-sway';
-        sway.style.setProperty('--hfc-sway-duration', `${swayDuration.toFixed(2)}s`);
-        sway.style.setProperty('--hfc-sway-delay', `${(-delayedBySec % swayDuration).toFixed(2)}s`);
-        const img = document.createElement('img');
-        img.src = url;
-        img.alt = '';
-        img.draggable = false;
-        img.className = 'hfc-spin';
-        img.style.setProperty('--hfc-spin-duration', `${spinAbs.toFixed(2)}s`);
-        img.style.setProperty('--hfc-spin-delay', `${(-delayedBySec % spinAbs).toFixed(2)}s`);
-        if (spinDuration < 0) img.style.animationDirection = 'reverse';
-        sway.appendChild(img);
-        rise.appendChild(sway);
-        /* 单程上升结束后移除节点，位置交给后续不断出生的新卡 */
-        rise.addEventListener('animationend', (event) => {
-            if (event.animationName === 'homeCardRise') rise.remove();
-        });
-        container.appendChild(rise);
-    };
-    let nextK = 0;
-    let timer = null;
-    const firstPossibleSpawn = (now) => Math.max(0, Math.floor((now - sessionStartSec - maxRiseDuration) / interval));
-    function resetSchedule(now) {
-        sessionStartSec = now;
-        nextK = 0;
-        nextIndex = 0;
-        container.textContent = '';
-        try {
-            sessionStorage.setItem('gtn_home_hfc_start', String(Math.round(now * 1000)));
-        } catch (_) {}
-    }
-    function renderScheduledCards(now, limit = Infinity) {
-        const first = firstPossibleSpawn(now);
-        // 挂起很久时重新开始装饰动画，避免一次补算所有错过的卡面。
-        if (first - nextIndex > maxMissedSpawns) resetSchedule(now);
-        else nextK = Math.max(nextK, first);
-        for (let count = 0; count < limit && spawnTime(nextK) <= now; count += 1) {
-            const age = now - spawnTime(nextK);
-            if (age < riseDuration(nextK)) spawnCard(nextK, age);
-            nextK += 1;
-        }
-    }
-
-    return {
-        start() {
-            if (timer !== null) return;
-            const now = Date.now() / 1000;
-            // 恢复时只创建此刻仍在空中的卡，以原会话时间重放相位。
-            nextK = firstPossibleSpawn(now);
-            if (nextK < nextIndex - indices.length) resetSchedule(now);
-            renderScheduledCards(now);
-            timer = window.setInterval(() => renderScheduledCards(Date.now() / 1000, 8), 400);
-        },
-        stop() {
-            if (timer === null) return;
-            window.clearInterval(timer);
-            timer = null;
-            container.textContent = '';
-        },
-    };
-}
-function applyHomeUiStyle(style) {
-    homeUiStyle = style === 'touhou' ? 'touhou' : 'simple';
-    localStorage.setItem('gtn_home_ui', homeUiStyle);
-    document.documentElement.setAttribute('data-home-ui', homeUiStyle);
-    const sel = $('settings-home-ui-select');
-    if (sel) sel.value = homeUiStyle;
-    updateHomeTouhouActiveClass();
-}
 document.documentElement.classList.toggle('landscape-mode-enabled', landscapeModeEnabled);
 const HIDDEN_FEATURES_KEY = 'gtn_hidden_features_enabled';
 const STORY_TEST_WARNING_ACK_KEY = 'gtn_story_test_warning_ack_v1';
@@ -7001,11 +6628,6 @@ function applyStoryCardBordersHidden(value) {
     updateStoryCardBordersInput();
 }
 
-function updateHomeUiSelectValue() {
-    const sel = $('settings-home-ui-select');
-    if (sel) sel.value = homeUiStyle;
-}
-
 function isBattleTextInputFocused() {
     const el = document.activeElement;
     if (!el) return false;
@@ -7247,11 +6869,6 @@ function updateStaticText() {
     document.title = GAME_TITLE;
     const bootTitle = document.querySelector('.boot-title');
     if (bootTitle) bootTitle.textContent = GAME_TITLE;
-    const titleMain = document.querySelector('.title-main');
-    // 主页UI·東方Project风依赖分词 span（Thorn 放大/斜排），仅在没有时补齐
-    if (titleMain && !titleMain.querySelector('.title-word')) {
-        titleMain.innerHTML = '<span class="title-word title-word-garden">Garden</span> <span class="title-word title-word-of">of</span> <span class="title-word title-word-thorn">Thorn</span>';
-    }
     const titleSub = document.querySelector('.title-sub');
     if (titleSub) titleSub.textContent = '荆棘花园';
     const subtitle = document.querySelector('#view-login .subtitle');
@@ -7347,15 +6964,6 @@ function updateStaticText() {
     if (settingsLabelTheme) settingsLabelTheme.textContent = UI.settings_theme;
     const settingsLabelUiStyle = $('settings-label-ui-style');
     if (settingsLabelUiStyle) settingsLabelUiStyle.textContent = UI.settings_ui_style;
-    const settingsLabelHomeUi = $('settings-label-home-ui');
-    if (settingsLabelHomeUi) settingsLabelHomeUi.textContent = UI.settings_home_ui || '主页UI';
-    const homeUiSelect = $('settings-home-ui-select');
-    if (homeUiSelect) {
-        const simpleOpt = homeUiSelect.querySelector('option[value="simple"]');
-        const touhouOpt = homeUiSelect.querySelector('option[value="touhou"]');
-        if (simpleOpt) simpleOpt.textContent = UI.home_ui_simple || '简约';
-        if (touhouOpt) touhouOpt.textContent = UI.home_ui_touhou || '東方Project风';
-    }
     const settingsLabelLang = $('settings-label-lang');
     if (settingsLabelLang) settingsLabelLang.textContent = UI.settings_lang;
     const settingsEnglishNameLabel = $('settings-label-show-english-names');
@@ -7379,7 +6987,6 @@ function updateStaticText() {
     updateEnglishNameSettingVisibility();
     updateCardImageSettingInput();
     updateHandOrderSettingInput();
-    updateHomeUiSelectValue();
     updateLandscapeModeInput();
     updateAspectRatioLockInput();
     updateFullscreenSettingButton();
@@ -7460,6 +7067,11 @@ function updateStaticText() {
     updatePassEntryLabel($('btn-pass-top')?.classList.contains('pass-top-btn-pro'));
     setIconButtonLabel('btn-friends-top', UI.friends);
     setIconButtonLabel('btn-skin-top', UI.skin);
+    const homeAvatar = $('home-id-avatar');
+    if (homeAvatar) {
+        homeAvatar.title = UI.skin;
+        homeAvatar.setAttribute('aria-label', UI.skin);
+    }
     setIconButtonLabel('btn-changelog-top', UI.about_changelog || '更新日志');
     setIconButtonLabel('btn-title-shop-top', lt({ zh: '商店', en: 'Shop', fr: 'Boutique', ja: 'ショップ' }));
     setIconButtonLabel('btn-card-gallery', UI.card_gallery || UI.gallery || '图鉴');
@@ -8123,7 +7735,6 @@ function updateTopActionButtons(viewId = activeViewId) {
     const onLobby = viewId === 'view-lobby';
     // 主菜单那排小组件同样出现在多人大厅，按原顺序排列。
     const menuWidgets = onHome || onLobby;
-    updateHomeTouhouActiveClass(viewId);
     const settingsTop = $('btn-open-settings');
     if (settingsTop) settingsTop.classList.toggle('hidden', !menuWidgets);
     const accountTop = $('btn-account-top');
@@ -8131,7 +7742,9 @@ function updateTopActionButtons(viewId = activeViewId) {
     const friendsTop = $('btn-friends-top');
     if (friendsTop) friendsTop.classList.toggle('hidden', !menuWidgets || !currentAccount);
     const skinTop = $('btn-skin-top');
-    if (skinTop) skinTop.classList.toggle('hidden', !menuWidgets);
+    if (skinTop) {
+        skinTop.classList.toggle('hidden', !menuWidgets || (onHome && isExperimentalHome()));
+    }
     const changelogTop = $('btn-changelog-top');
     if (changelogTop) changelogTop.classList.toggle('hidden', !menuWidgets);
     const replaysTop = $('btn-replays-top');
@@ -8161,6 +7774,7 @@ function showView(viewId) {
     }
     updateClassicMobileCanvas();
     updateTopActionButtons(viewId);
+    if (viewId === 'view-login') renderHomeIdentity();
     scheduleBackgroundMusicUpdate();
     if (viewId !== 'view-login') {
         toggleAccountPopover(false);
@@ -17333,9 +16947,11 @@ function connectSocket(serverUrl, options = {}) {
             loginCredential = nickname;
             if (data.skin) saveLocalSkinConfig(data.skin);
         }
-        const nickInput = $('input-nickname');
-        if (nickInput) nickInput.value = nickname;
-        localStorage.setItem('gtn_nickname', nickname);
+        if (!data.authenticated) {
+            const nickInput = $('input-nickname');
+            if (nickInput) nickInput.value = nickname;
+            localStorage.setItem('gtn_nickname', nickname);
+        }
         if (data.match_mode) {
             activePvpMatchMode = normalizeMatchModeKey(data.match_mode);
             localStorage.setItem('preferred_mode', activePvpMatchMode);
@@ -19659,21 +19275,12 @@ function updatePassEntryLabel(golden) {
         setIconButtonLabel('btn-pass-top', label);
         top.title = label;
     }
-    const homeLabel = $('home-entry-pass-label');
-    if (homeLabel) homeLabel.textContent = label;
 }
 
 function applyPassEntryIcon(golden) {
     passEntryGolden = !!golden;
     $('btn-pass-top')?.classList.toggle('pass-top-btn-pro', passEntryGolden);
     updatePassEntryLabel(passEntryGolden);
-    const homeIcon = $('home-entry-pass-icon');
-    if (homeIcon) {
-        homeIcon.src = passEntryGolden
-            ? '/static/assets/ui-icons/season-pass-pro.svg'
-            : '/static/assets/ui-icons/season-pass.svg';
-    }
-
     // 2026-11-18：黄金之路的图标在第二条虚线右侧发金光，奖励也显示在那块
     const glow = $('pass-hud-glow');
     if (glow) glow.hidden = !passEntryGolden;
@@ -21403,7 +21010,7 @@ function saveLocalSkinConfig(skin) {
     try {
         localStorage.setItem('gtn_skin_config', JSON.stringify(normalizeSkinConfig(skin)));
     } catch (_) {}
-    fillHomeIdentityWidget();
+    if (activeViewId === 'view-login') renderHomeIdentity();
 }
 
 function getCurrentSkinConfig() {
@@ -21928,10 +21535,72 @@ function renderSkinPresetList(selectedId = getCurrentSkinConfig().skin_id) {
     }).join('');
 }
 
+function renderLocalSkinPreview(container, skin) {
+    if (!container) return;
+    setRenderedMarkup(container, renderSkinAvatar(skin, { look: localSkinLook, lookOwner: 'local' }));
+}
+
 function renderSkinEditorPreview() {
-    const preview = $('skin-preview-avatar');
-    if (!preview) return;
-    preview.innerHTML = renderSkinAvatar(readSkinFormConfig(), { look: localSkinLook, lookOwner: 'local' });
+    renderLocalSkinPreview($('skin-preview-avatar'), readSkinFormConfig());
+}
+
+function isExperimentalHome() {
+    return document.documentElement.dataset.uiShell === 'experimental';
+}
+
+function renderHomeCardSkin(container, url, fallback) {
+    if (container.dataset.cardArt === url) return;
+    const image = document.createElement('img');
+    image.alt = '';
+    image.draggable = false;
+    image.decoding = 'async';
+    if (url !== fallback) {
+        image.addEventListener('error', () => { image.src = fallback; }, { once: true });
+    }
+    image.src = url;
+    container.dataset.cardArt = url;
+    container.replaceChildren(image);
+}
+
+function renderHomeIdentity() {
+    const experiment = isExperimentalHome();
+    const widget = $('home-identity-widget');
+    if (!widget) return;
+    const standardRow = $('login-nickname-row');
+    const input = $('input-nickname');
+    const label = input.labels[0];
+    const display = $('account-nickname-display');
+    const nameSlot = experiment ? $('home-id-name') : standardRow;
+    if (input.parentElement !== nameSlot) nameSlot.append(label, input, display);
+
+    const registered = !!currentAccount;
+    $('guest-divider-label')?.closest('.login-divider')?.classList.toggle('hidden', registered || experiment);
+    standardRow.classList.toggle('hidden', experiment);
+    widget.classList.toggle('hidden', !experiment);
+    input.disabled = registered;
+    input.classList.toggle('hidden', registered);
+    label.classList.toggle('hidden', experiment && registered);
+    display.classList.toggle('hidden', !registered);
+    display.classList.toggle('chat-nick', experiment);
+    if (registered && experiment) {
+        setChatNameContent(display, {
+            ...currentAccount,
+            nickname: currentAccount.display_name || currentAccount.username,
+            is_registered_user: true,
+        }, { suffix: '' });
+    } else {
+        display.textContent = registered ? (currentAccount.display_name || currentAccount.username) : '';
+    }
+
+    if (experiment && activeViewId === 'view-login') {
+        renderLocalSkinPreview($('home-id-avatar'), getCurrentSkinConfig());
+        const skinId = myEquippedCardSkin();
+        const defaultBack = cardSkinBackUrl('初始');
+        const back = cardSkinBackUrl(skinId) || defaultBack;
+        const front = skinId && skinId !== '初始' ? cardSkinFrontUrl(skinId) : back;
+        renderHomeCardSkin($('home-id-card-l'), front, defaultBack);
+        renderHomeCardSkin($('home-id-card-r'), back, defaultBack);
+    }
 }
 
 function syncSkinFormFromCurrent() {
@@ -23675,19 +23344,6 @@ function renderAccountState() {
     const btnConnect = $('btn-connect');
     if (btnConnect) btnConnect.textContent = UI.enter_lobby;
     updateStoryEntryAvailability();
-    updateTopActionButtons(activeViewId);
-    const guestDivider = $('guest-divider-label')?.closest('.login-divider');
-    if (guestDivider) guestDivider.classList.toggle('hidden', !!currentAccount);
-    const nicknameInput = $('input-nickname');
-    const accountNickDisplay = $('account-nickname-display');
-    if (nicknameInput) {
-        nicknameInput.classList.toggle('hidden', !!currentAccount);
-        if (currentAccount) nicknameInput.value = accountDisplay;
-    }
-    if (accountNickDisplay) {
-        accountNickDisplay.textContent = accountDisplay || '';
-        accountNickDisplay.classList.toggle('hidden', !currentAccount);
-    }
     cacheAccount(currentAccount);
     window.GTN_KEYBINDINGS?.syncAccount(currentAccount);
     renderSocialSettings();
@@ -23703,6 +23359,8 @@ function renderAccountState() {
     if (window.GtnExperimentalUi && typeof window.GtnExperimentalUi.syncAccount === 'function') {
         try { window.GtnExperimentalUi.syncAccount(currentAccount); } catch (err) { console.warn('[experimental-ui] sync failed', err); }
     }
+    updateTopActionButtons(activeViewId);
+    renderHomeIdentity();
 }
 
 function renderAccountMode() {
@@ -28115,9 +27773,12 @@ function startTutorial(returnTarget = 'home') {
     hideTutorialOverlay();
     const nickInput = $('input-nickname');
     const stored = localStorage.getItem('gtn_nickname') || '';
-    nickname = (nickInput && nickInput.value.trim()) || stored || `新手${Math.floor(1000 + Math.random() * 9000)}`;
-    if (nickInput && !nickInput.value.trim()) nickInput.value = nickname;
-    localStorage.setItem('gtn_nickname', nickname);
+    nickname = currentAccount?.display_name || currentAccount?.username ||
+        (nickInput && nickInput.value.trim()) || stored || `新手${Math.floor(1000 + Math.random() * 9000)}`;
+    if (!currentAccount) {
+        if (nickInput && !nickInput.value.trim()) nickInput.value = nickname;
+        localStorage.setItem('gtn_nickname', nickname);
+    }
     updateStatus(UI.tutorial_start);
     if (!socket || !socket.connected) {
         pendingTutorialStart = true;
@@ -42583,7 +42244,11 @@ async function init() {
     });
     if ($('btn-account-top')) $('btn-account-top').addEventListener('click', () => toggleAccountPopover());
     if ($('btn-friends-top')) $('btn-friends-top').addEventListener('click', () => openSocialCenter('friends'));
-    if ($('btn-skin-top')) $('btn-skin-top').addEventListener('click', openSkinEditor);
+    bindClickOnce('btn-skin-top', openSkinEditor);
+    bindClickOnce('home-id-avatar', () => {
+        switchSkinPageTab('look');
+        openSkinEditor();
+    });
     document.querySelectorAll('.skin-page-tabs [data-skin-tab]').forEach((btn) => {
         btn.addEventListener('click', () => switchSkinPageTab(btn.dataset.skinTab));
     });
@@ -42591,9 +42256,7 @@ async function init() {
     if ($('btn-changelog-popover-close')) $('btn-changelog-popover-close').addEventListener('click', () => toggleChangelogPopover(false));
     if ($('btn-replays-top')) $('btn-replays-top').addEventListener('click', () => toggleStatsPopover(undefined, $('btn-replays-top')));
     if ($('btn-achievements-top')) $('btn-achievements-top').addEventListener('click', () => toggleAchievementsPopover());
-    if ($('home-entry-achievements')) $('home-entry-achievements').addEventListener('click', () => toggleAchievementsPopover(true));
     if ($('btn-pass-top')) $('btn-pass-top').addEventListener('click', () => togglePassPopover());
-    if ($('home-entry-pass')) $('home-entry-pass').addEventListener('click', () => togglePassPopover(true));
     if ($('btn-pass-popover-close')) $('btn-pass-popover-close').addEventListener('click', () => togglePassPopover(false));
     if ($('btn-achievements-popover-close')) $('btn-achievements-popover-close').addEventListener('click', () => toggleAchievementsPopover(false));
     if ($('btn-title-shop-top')) $('btn-title-shop-top').addEventListener('click', () => toggleTitleShopPopover());
@@ -42897,11 +42560,6 @@ async function init() {
     $('settings-theme-select').addEventListener('change', (e) => { applyTheme(e.target.value); });
     const uiStyleSelect = $('settings-ui-style-select');
     if (uiStyleSelect) uiStyleSelect.addEventListener('change', (e) => { applyUiStyle(e.target.value); });
-    const homeUiSelect = $('settings-home-ui-select');
-    if (homeUiSelect) {
-        homeUiSelect.value = homeUiStyle;
-        homeUiSelect.addEventListener('change', (e) => { applyHomeUiStyle(e.target.value); });
-    }
     $('settings-lang-select').addEventListener('change', (e) => { applyLang(e.target.value); });
     const englishNameToggle = $('settings-show-english-names');
     if (englishNameToggle) {

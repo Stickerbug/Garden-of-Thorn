@@ -103,12 +103,12 @@ class ExperimentalWiringTest(unittest.TestCase):
         self.index = INDEX.read_text(encoding='utf-8')
         self.game = GAME_JS.read_text(encoding='utf-8')
 
-    def test_stylesheet_and_script_are_loaded_before_the_boot_script(self):
+    def test_shell_script_reads_the_preference_after_beta_mode_is_known(self):
         css_at = self.index.index('/static/css/experimental-ui.css')
         js_at = self.index.index('/static/js/experimental-ui.js')
         boot_at = self.index.index('window.__GTN_BETA_MODE__')
         self.assertLess(css_at, boot_at)
-        self.assertLess(js_at, boot_at)
+        self.assertLess(boot_at, js_at)
 
     def test_settings_row_exists_in_the_appearance_page(self):
         self.assertIn('id="settings-experimental-ui-row"', self.index)

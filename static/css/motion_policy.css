@@ -11,12 +11,10 @@
 
 :root.gtn-motion-reduce .sts2-ghost,
 :root.gtn-motion-reduce .sts2-trail-card,
-:root.gtn-motion-reduce .card-shatter-piece,
-:root.gtn-motion-reduce .home-floating-card {
+:root.gtn-motion-reduce .card-shatter-piece {
   display: none !important;
 }
 
-:root.gtn-low-performance .home-floating-card,
 :root.gtn-low-performance .sts2-trail-card,
 :root.gtn-low-performance .card-shatter-piece {
   animation: none !important;
@@ -34,7 +32,6 @@
   animation: none !important;
 }
 
-:root.gtn-low-performance .home-floating-card,
 :root.gtn-low-performance .classic-equipment-orbiter,
 :root.gtn-low-performance .classic-equip-visual,
 :root.gtn-low-performance .classic-equip-chip .equip-icon {
@@ -46,7 +43,6 @@
   -webkit-backdrop-filter: none !important;
 }
 
-:root.gtn-page-hidden .home-floating-card,
 :root.gtn-page-hidden .classic-equipment-orbiter,
 :root.gtn-page-hidden .classic-equip-visual,
 :root.gtn-page-hidden .classic-equip-chip .equip-icon {

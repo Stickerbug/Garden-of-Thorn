@@ -43,7 +43,7 @@ BATTLE = {
 }
 BOOT = r"""
 ({style, cores}) => {
-  const storage = {gtn_seen_intro:'1', gtn_home_ui:'simple', gtn_lang:'zh', gtn_theme:'light', gtn_landscape_mode:'0'};
+  const storage = {gtn_seen_intro:'1', gtn_lang:'zh', gtn_theme:'light', gtn_landscape_mode:'0'};
   if (style === 'minimal') storage.gtn_ui_style = 'minimal'; // classic is the actual clean default
   for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value);
   Object.defineProperty(Navigator.prototype, 'deviceMemory', {get: () => cores, configurable: true});

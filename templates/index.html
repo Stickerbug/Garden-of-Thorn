@@ -25,12 +25,10 @@
     <link rel="stylesheet" href="/static/css/battle-pass.css?v={{ static_version|default('dev')|urlencode }}">
     <link rel="stylesheet" href="/static/css/experimental-ui.css?v={{ static_version|default('dev')|urlencode }}">
     <link rel="stylesheet" href="/static/css/experimental-entry.css?v={{ static_version|default('dev')|urlencode }}">
-<script src="/static/js/experimental-ui.js?v={{ static_version|default('dev')|urlencode }}"></script>
-<script defer src="/static/js/experimental-entry.js?v={{ static_version|default('dev')|urlencode }}"></script>
 <script nonce="{{ csp_nonce }}">
 (() => {
   window.__GTN_BETA_MODE__ = {{ beta_mode|default(false)|tojson }};
-  const betaExactKeys = new Set(['gtn_theme', 'gtn_lang', 'gtn_ui_style', 'gtn_ui_style_v2_migrated', 'gtn_hidden_features_enabled', 'gtn_home_ui', 'gtn_landscape_mode', 'gtn_lock_aspect_ratio', 'gtn_story_hide_card_borders']);
+  const betaExactKeys = new Set(['gtn_theme', 'gtn_lang', 'gtn_ui_style', 'gtn_ui_style_v2_migrated', 'gtn_hidden_features_enabled', 'gtn_landscape_mode', 'gtn_lock_aspect_ratio', 'gtn_story_hide_card_borders']);
   const betaKey = (key) => window.__GTN_BETA_MODE__ && betaExactKeys.has(key) ? `gtn_beta_${key.slice(4)}` : key;
   const readCookie = (key) => {
     try {
@@ -87,6 +85,8 @@
   window.__bootLang = lang;
 })();
 </script>
+<script src="/static/js/experimental-ui.js?v={{ static_version|default('dev')|urlencode }}"></script>
+<script defer src="/static/js/experimental-entry.js?v={{ static_version|default('dev')|urlencode }}"></script>
 <style nonce="{{ csp_nonce }}">
 #app { visibility: hidden; }
 @font-face {
@@ -546,75 +546,37 @@ html:not(.fonts-loaded-main) .pass-hud {
 <h1 class="title-main"><span class="title-word title-word-garden">Garden</span> <span class="title-word title-word-of">of</span> <span class="title-word title-word-thorn">Thorn</span></h1>
 <h2 class="title-sub">荆棘花园</h2>
 <p class="subtitle">在线联机卡牌对战</p>
-<div id="home-floating-cards" class="home-floating-cards" aria-hidden="true"></div>
-<!-- 主页UI·東方Project风：右下角玩家身份卡（形象+两侧卡牌+昵称称号，分区点击进对应编辑） -->
 <div id="home-identity-widget" class="home-identity-widget hidden">
-  <button type="button" id="home-id-top" class="home-id-top player-name-inline" title="编辑昵称与称号"></button>
-  <div class="home-id-cards">
-    <button type="button" id="home-id-card-l" class="home-id-card" title="编辑卡牌皮肤"></button>
-    <button type="button" id="home-id-card-r" class="home-id-card" title="编辑卡牌皮肤"></button>
-  </div>
-  <button type="button" id="home-id-avatar" class="home-id-avatar" title="编辑形象"></button>
+  <span id="home-id-card-l" class="home-id-card" aria-hidden="true"></span>
+  <button type="button" id="home-id-avatar" class="home-id-avatar" aria-label="编辑外观" title="编辑外观"></button>
+  <span id="home-id-card-r" class="home-id-card" aria-hidden="true"></span>
+  <div id="home-id-name" class="home-id-name"></div>
 </div>
 <div id="account-warning-banner" class="account-warning-banner hidden"></div>
 <div class="login-form">
-<div id="garden-entry-identity">
 <div class="login-divider"><span id="guest-divider-label">游客模式</span></div>
 <div id="login-nickname-row" class="form-row">
 <label for="input-nickname">昵称</label>
 <input type="text" id="input-nickname" maxlength="16" placeholder="输入昵称">
 <div id="account-nickname-display" class="account-nickname-display hidden"></div>
 </div>
-</div>
 <div id="garden-entry-scene">
 <div id="garden-entry-multiplayer" class="form-row">
-<button id="btn-connect" class="btn btn-primary" data-menu-en="Multiplayer">多人游戏</button>
+<button id="btn-connect" class="btn btn-primary" type="button">多人游戏</button>
 </div>
 <div id="story-mode-entry-row" class="form-row">
-<button id="btn-story-mode" class="btn btn-story" type="button" data-menu-en="Story Mode">故事模式</button>
+<button id="btn-story-mode" class="btn btn-story" type="button">故事模式</button>
 </div>
 <div class="form-row" id="solo-training-entry-row">
-<button id="btn-solo-training" class="btn btn-magic" data-menu-en="Training">单人训练场</button>
+<button id="btn-solo-training" class="btn btn-magic" type="button">单人训练场</button>
 </div>
 {% if minigame_available|default(false) %}
 <div class="form-row" id="minigame-2048-entry-row">
-          <button id="btn-minigame-2048" class="btn btn-leisure" type="button" title="休闲花园" data-menu-en="Casual Garden">休闲花园</button>
+<button id="btn-minigame-2048" class="btn btn-leisure" type="button" title="休闲花园">休闲花园</button>
 </div>
 {% endif %}
 </div>
 <div id="garden-entry-tools">
-<!-- 東方Project风主页：左侧列菜单（原右上角图标全部并入菜单），简约模式下隐藏 -->
-<div class="form-row home-extra-entry" id="home-entry-settings-row">
-  <button id="home-entry-settings" class="btn" type="button" data-menu-en="Option">设置</button>
-</div>
-<div class="form-row home-extra-entry" id="home-entry-account-row">
-  <button id="home-entry-account" class="btn" type="button" data-menu-en="Account">帐号</button>
-</div>
-<!-- 東方Project风主页隐藏了右上角图标，成就/签到/通行证在这里补一个入口 -->
-<div class="form-row home-extra-entry" id="home-entry-achievements-row">
-  <button id="home-entry-achievements" class="btn" type="button" data-menu-en="Achievements">成就与货币</button>
-</div>
-<div class="form-row home-extra-entry" id="home-entry-pass-row">
-  <button id="home-entry-pass" class="btn" type="button" data-menu-en="Season Pass"><img id="home-entry-pass-icon" class="home-entry-icon" src="/static/assets/ui-icons/season-pass.svg" alt="" aria-hidden="true"><span id="home-entry-pass-label">通行证</span></button>
-</div>
-<div class="form-row home-extra-entry" id="home-entry-ann-row">
-  <button id="home-entry-ann" class="btn" type="button" data-menu-en="Announcement and log">公告与日志</button>
-</div>
-<div class="form-row home-extra-entry" id="home-entry-shop-row">
-  <button id="home-entry-shop" class="btn" type="button" data-menu-en="Shop and Skin">商店与皮肤</button>
-</div>
-<div class="form-row home-extra-entry" id="home-entry-media-row">
-  <button id="home-entry-media" class="btn" type="button" data-menu-en="Media">社交</button>
-</div>
-<div class="form-row home-extra-entry" id="home-entry-feedback-row">
-  <a id="home-entry-feedback" class="btn" href="/feedback-center" target="_blank" rel="noopener" data-menu-en="Feedback Center">反馈中心</a>
-</div>
-<div class="form-row home-extra-entry" id="home-entry-about-row">
-  <button id="home-entry-about" class="btn" type="button" data-menu-en="Manual">关于</button>
-</div>
-<div class="form-row home-extra-entry" id="home-entry-quit-row">
-  <button id="home-entry-quit" class="btn" type="button" data-menu-en="Quit">退出游戏</button>
-</div>
 <div class="form-row login-utility-row">
 <a id="btn-public-feedback-center" class="btn-settings" href="/feedback-center" target="_blank" rel="noopener">反馈中心</a>
 <button id="btn-open-about" class="btn-settings">关于</button>
@@ -1161,16 +1123,9 @@ html:not(.fonts-loaded-main) .pass-hud {
 <option value="classic">经典</option>
 </select>
 </div>
-<div class="settings-theme-row">
-<label id="settings-label-home-ui">主页UI</label>
-<select id="settings-home-ui-select">
-<option value="simple">简约</option>
-<option value="touhou">東方Project风</option>
-</select>
-        <div id="settings-experimental-ui-row" class="settings-check-row hidden">
-            <input type="checkbox" id="settings-experimental-ui">
-            <label id="settings-label-experimental-ui" for="settings-experimental-ui">实验性UI（管理员／测试员）</label>
-        </div>
+<div id="settings-experimental-ui-row" class="settings-check-row hidden">
+    <input type="checkbox" id="settings-experimental-ui">
+    <label id="settings-label-experimental-ui" for="settings-experimental-ui">实验性UI（管理员／测试员）</label>
 </div>
 <div class="settings-lang-row">
 <label id="settings-label-lang">语言</label>

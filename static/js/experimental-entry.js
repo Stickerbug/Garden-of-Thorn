@@ -22,9 +22,8 @@
         row, button: row.querySelector('button'), key: controlKey[row.id],
     })).filter(({ button, key }) => button && key);
     const toolbar = root.querySelector('#app > .top-action-buttons');
-    const tools = document.getElementById('garden-entry-tools');
     const obstacles = Array.from(view.querySelectorAll(
-        '.title-main, .title-sub, #garden-entry-identity, #home-identity-widget, ' +
+        '.title-main, .title-sub, #home-identity-widget, ' +
         '#account-warning-banner, #login-error, #garden-entry-tools button, #garden-entry-tools a, .home-copyright, .home-icp',
     ));
     if (toolbar) obstacles.push(toolbar);
@@ -176,7 +175,7 @@
     let frame = 0;
     function update() {
         frame = 0;
-        if (root.dataset.uiShell !== 'experimental' && root.dataset.betaMode !== 'true') return;
+        if (root.dataset.uiShell !== 'experimental') return;
         const width = scene.clientWidth;
         const height = scene.clientHeight;
         if (!width || !height) return;
@@ -193,8 +192,7 @@
             top: (r.top - clip.top) * height / clip.height,
             bottom: (r.bottom - clip.top) * height / clip.height,
         });
-        const topTools = tools && getComputedStyle(tools).getPropertyValue('--entry-tools-dock').trim() === 'top';
-        const header = toolbar?.getClientRects().length ? toolbar : (topTools ? tools : null);
+        const header = toolbar?.getClientRects().length ? toolbar : null;
         const toolbarBottom = header ? localBounds(header.getBoundingClientRect()).bottom + 26 : 0;
         container.style.setProperty('--entry-toolbar-title-top', pixels(toolbarBottom));
         const blocked = obstacles.flatMap((element) => {
@@ -280,7 +278,7 @@
         obstacles.forEach((element) => sizes.observe(element));
     }
     const changes = new MutationObserver(schedule);
-    changes.observe(root, { attributes: true, attributeFilter: ['data-ui-shell', 'data-beta-mode', 'class', 'lang'] });
+    changes.observe(root, { attributes: true, attributeFilter: ['data-ui-shell', 'class', 'lang'] });
     changes.observe(scene, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] });
     document.fonts?.ready.then(schedule);
     schedule();

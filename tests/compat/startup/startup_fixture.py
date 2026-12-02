@@ -26,7 +26,7 @@ SESSION_READS = {
     "/api/feedback/summary": {"is_staff": False, "unread_count": 0},
 }
 DELAYS = {"/api/mods": .165, "/api/cards": .65, "/api/opening-events": .35, "/api/auth/me": .17}
-BASE_STORAGE = {"gtn_seen_intro": "1", "gtn_home_ui": "simple", "gtn_lang": "zh",
+BASE_STORAGE = {"gtn_seen_intro": "1", "gtn_lang": "zh",
                 "gtn_theme": "light", "gtn_landscape_mode": "0"}
 
 
