@@ -89,7 +89,7 @@ from gtn.rules.counter_resolution import (
 )
 from gtn.rules.pile_placement import place_card_in_pile
 from gtn.rules.match_ending import check_duel_game_over, surrender_duel
-from gtn.rules import card_movement, equipment_placement, match_opening, queued_auto_play
+from gtn.rules import card_movement, equipment_placement, equipment_removal, match_opening, queued_auto_play
 from gtn.rules.runtime_inputs import (
     choice_card_instance_ids, find_live_card_by_instance_id, find_live_card_location,
     iter_live_cards_by_instance_id,
@@ -10748,150 +10748,10 @@ class GameEngine(reality_events.RealityEngineMixin):
             target_id = fallback_owner_id
         return target_id
 
-    def _has_other_pill_targeting(self, target_id: int, exclude_eq: Optional[EquipmentInstance] = None) -> bool:
-        if not (0 <= target_id < len(self.players)):
-            return False
-        for owner_id, player in enumerate(self.players):
-            for candidate in getattr(player, 'equipment', []) or []:
-                if candidate is exclude_eq:
-                    continue
-                if not self._equipment_runtime_active(candidate):
-                    continue
-                if not self._card_has_flag(getattr(candidate, 'card_instance', None), 'status_immune_equipment'):
-                    continue
-                if self._equipment_effect_target_id(candidate, owner_id) == target_id:
-                    return True
-        return False
-
-    def _has_other_sponge_targeting(self, target_id: int, exclude_eq: Optional[EquipmentInstance] = None) -> bool:
-        if not (0 <= target_id < len(self.players)):
-            return False
-        for owner_id, player in enumerate(self.players):
-            for candidate in getattr(player, 'equipment', []) or []:
-                if candidate is exclude_eq:
-                    continue
-                if not self._equipment_runtime_active(candidate):
-                    continue
-                if not self._card_has_flag(getattr(candidate, 'card_instance', None), 'sponge_active_projection'):
-                    continue
-                if self._equipment_effect_target_id(candidate, owner_id) == target_id:
-                    return True
-        return False
-
-    def _cleanup_equipment_derived_effects(self, owner_id: int, eq: EquipmentInstance,
-                                           *, run_destroy_event: bool = True) -> None:
-        if not (0 <= owner_id < len(self.players)) or eq is None:
-            return
-        effect_target_id = self._equipment_effect_target_id(eq, owner_id)
-        was_sealed_suspended = bool((getattr(eq, 'custom_vars', {}) or {}).get('_sewers_sealed_suspended'))
-        non_stack_active = self._non_stack_equipment_is_active(eq)
-        if self._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
-            self._remove_jurassic_magic_soil_bonus(eq)
-        if self._card_has_flag(getattr(eq, 'card_instance', None), 'electric_web_cleanup'):
-            self._cleanup_electric_web_draw_damage(eq)
-        from gtn.rules.declared_card_effects import apply_equipment_projection
-        apply_equipment_projection(self, owner_id, eq, 'cleanup',
-                                   run_destroy_event=run_destroy_event,
-                                   was_sealed=was_sealed_suspended)
-        # A transformation removes persistent equip bonuses, but is not a
-        # destruction and must not run offensive destroy effects (for example Sponge).
-
-        is_pill = self._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment')
-        has_destroy_script = self._has_card_event(eq.card_def, 'equipment_destroy')
-        if run_destroy_event and has_destroy_script and non_stack_active:
-            self._run_card_event(owner_id, eq.card_instance, 'equipment_destroy', None,
-                                 {'source_id': owner_id, 'target_id': effect_target_id,
-                                  'equipment_owner_id': owner_id})
-        elif (
-            self._card_has_flag(getattr(eq, 'card_instance', None), 'sponge_destroy_effect')
-            and non_stack_active
-            and self.players[effect_target_id].sponge_active
-            and not self._has_other_sponge_targeting(effect_target_id, exclude_eq=eq)
-        ):
-            target_state = self.players[effect_target_id]
-            poison_layers = target_state.poison
-            target_state.sponge_active = False
-            target_state.poison = 0
-            if poison_layers > 0:
-                physical_dmg = poison_layers * 2
-                old_health = target_state.health
-                target_state.health -= physical_dmg
-                self._apply_shield_clamp_to_health(target_state, effect_target_id, old_health)
-                health_lost = max(
-                    0,
-                    int(old_health or 0) - max(0, int(target_state.health or 0)),
-                )
-                self._bio_stem_cell_after_health_loss(effect_target_id, health_lost)
-                self._note_achievement_health(effect_target_id)
-                self.log_msg(f"海绵被摧毁！{self.pn(effect_target_id)}去除{poison_layers}层中毒，受到{physical_dmg}点物理伤害")
-                self._check_yggdrasil(effect_target_id)
-            else:
-                self.log_msg("海绵被摧毁！无中毒层数")
-
-        if is_pill:
-            other_pill_covers_target = self._has_other_pill_targeting(
-                effect_target_id,
-                exclude_eq=eq,
-            )
-            if (
-                not (run_destroy_event and has_destroy_script)
-                and not other_pill_covers_target
-            ):
-                self._clear_status_immune_aliases(effect_target_id)
-                self.log_msg("药丸被摧毁！状态免疫失效")
-            # Clean up immunity that may have been applied to the equipment owner by older
-            # owner-derived Pill logic. Keep it if another active Pill still targets them.
-            if owner_id != effect_target_id and not self._has_other_pill_targeting(owner_id, exclude_eq=eq):
-                self._clear_status_immune_aliases(owner_id)
-
-        root_layers = 0
-        try:
-            root_layers = int((getattr(eq, 'custom_vars', {}) or {}).get('jungle_root_layers', 0) or 0)
-        except Exception:
-            root_layers = 0
-        if root_layers > 0 and not was_sealed_suspended:
-            current = self._custom_status_value(effect_target_id, 'jungle:root_status', 'jungle:root', 'root_status')
-            self._set_custom_status_alias_group(
-                effect_target_id,
-                'jungle:root_status',
-                ('jungle:root_status', 'jungle:root', 'root_status'),
-                max(0, current - root_layers),
-            )
-        if root_layers > 0:
-            eq.custom_vars['jungle_root_layers'] = 0
-        eq.custom_vars.pop('_sewers_sealed_suspended', None)
-        eq.custom_vars.pop('_sewers_sealed_skip_boundary', None)
-        eq.custom_vars.pop('sewers_sealed', None)
-
-        self._apply_prop_snapshot_restore_on_leave(effect_target_id, eq)
-
-    def _destroy_equipment(self, owner_id: int, eq: EquipmentInstance, check_protection: bool = True,
-                           source_id: Optional[int] = None) -> bool:
-        ps = self.players[owner_id]
-        if 'indestructible' in eq.card_instance.flags:
-            return False
-        if check_protection and int(getattr(eq, 'armor', 0) or 0) > 0:
-            eq.armor = max(0, int(getattr(eq, 'armor', 0) or 0) - 1)
-            self.log_msg(f"{self.pn(owner_id)}的{eq.card_def.name_cn}装备护甲抵消了摧毁（剩余{eq.armor}）")
-            return False
-        if check_protection and ps.equipment_protection > 0:
-            ps.equipment_protection -= 1
-            self.log_msg(f"{self.pn(owner_id)}的装备保护抵消了摧毁！")
-            return False
-        self._cleanup_equipment_derived_effects(owner_id, eq, run_destroy_event=True)
-        ps.equipment.remove(eq)
-        if 'exile' in self._effective_card_flags(eq.card_instance):
-            self._put_card_in_exile(owner_id, eq.card_instance)
-        else:
-            self._discard_card(ps, eq.card_instance)
-        self._refresh_equipment_derived_player_flags(owner_id)
-        self._refresh_hand_limit_bonuses()
-        self._note_achievement_equipment_destroyed(source_id)
-        self._note_achievement_equipment_count(owner_id)
-        self._dispatch_card_event('equipment_destroyed', owner_id if source_id is None else source_id,
-                                  eq.card_instance, target_id=owner_id,
-                                  equipment=eq, equipment_owner_id=owner_id)
-        return True
+    _has_other_pill_targeting = equipment_removal.has_other_pill_targeting
+    _has_other_sponge_targeting = equipment_removal.has_other_sponge_targeting
+    _cleanup_equipment_derived_effects = equipment_removal.cleanup_equipment_derived_effects
+    _destroy_equipment = equipment_removal.destroy_equipment
 
     def end_turn(self, player_id: int) -> dict:
         if self.current_player != player_id:
@@ -17062,28 +16922,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             if isinstance(vars_obj, dict):
                 vars_obj['last_destroyed_equipment_count'] = destroyed_count
 
-    def _exile_equipment_instance(self, owner_id: int, eq, source_id=None) -> bool:
-        """强制放逐一件装备：不吃护甲/装备保护/不可摧毁（放逐的身份就是
-        无视这些），仍跑衍生清理与摧毁事件，卡牌一律进放逐区。"""
-        if eq is None or not self._valid_player_id(owner_id):
-            return False
-        ps = self.players[owner_id]
-        self._cleanup_equipment_derived_effects(owner_id, eq, run_destroy_event=True)
-        if eq in ps.equipment:
-            ps.equipment.remove(eq)
-        self._put_card_in_exile(owner_id, eq.card_instance)
-        self._refresh_equipment_derived_player_flags(owner_id)
-        self._refresh_hand_limit_bonuses()
-        self._note_achievement_equipment_count(owner_id)
-        self._dispatch_card_event(
-            'equipment_destroyed',
-            owner_id if source_id is None else source_id,
-            eq.card_instance,
-            target_id=owner_id,
-            equipment=eq,
-            equipment_owner_id=owner_id,
-        )
-        return True
+    _exile_equipment_instance = equipment_removal.exile_equipment_instance
 
     def _equipment_op_exile_payload(self, player_id, card, params, log, choice, context):
         """``equipment_op(mode:"exile")``：放逐装备族（新开局规则配套原子）。
