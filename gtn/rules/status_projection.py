@@ -1,25 +1,34 @@
 """Resolve effective status layers, legacy names, and visible status fields."""
 
+from __future__ import annotations
+
 from types import MappingProxyType
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from cards import CARD_DEFS
 from gtn.rules.runtime_inputs import card_event_declarations, valid_player_index
 
+if TYPE_CHECKING:
+    from game_engine import GameEngine
+
 
 STATUS_PROJECTION_EVENT = "on_effective_status"
 
-# Attribute names retained from both historical engine status maps.
-STATUS_STORAGE_ATTRIBUTES = MappingProxyType({
-    'poison': 'poison', '中毒': 'poison', 'p': 'poison',
-    'burn': 'fire', 'fire': 'fire', '灼烧': 'fire', 'f': 'fire',
+# The oldest expression fallback reads these exact names without immunity.
+_LEGACY_EXPRESSION_FIELDS = MappingProxyType({
+    'poison': 'poison', '中毒': 'poison',
+    'burn': 'fire', 'fire': 'fire', '灼烧': 'fire',
     'toxic': 'toxic', '淬毒': 'toxic',
     'dodge': 'dodge', '闪避': 'dodge',
-    'vulnerable': 'vulnerable',
-    'armor': 'armor',
     'equip_protection': 'equipment_protection',
     'equipment_protection': 'equipment_protection',
     '装备摧毁保护': 'equipment_protection', '装备保护': 'equipment_protection',
+})
+
+# These historical count names use the stored signed value. Newer aliases in
+# STATUS_STORAGE_ATTRIBUTES retain the fallback's non-negative read.
+_LEGACY_COUNT_FIELDS = MappingProxyType({
+    **_LEGACY_EXPRESSION_FIELDS,
     'sluggish': 'sluggish', '迟缓': 'sluggish',
     'overload': 'overload', '超载': 'overload',
     'foresight': 'foresight', '预知': 'foresight',
@@ -27,14 +36,204 @@ STATUS_STORAGE_ATTRIBUTES = MappingProxyType({
     'stagnation': 'stagnation', '滞留': 'stagnation',
     'blind': 'blind', '失明': 'blind',
     'heal_block': 'heal_block', '禁疗': 'heal_block',
-    'attack_blocked': 'attack_blocked', '禁攻': 'attack_blocked',
-    'attack_only': 'attack_only', '仅攻击': 'attack_only',
     'weakness': 'weakness', '虚弱': 'weakness',
     'bleed': 'bleed', '流血': 'bleed',
     'fragment': 'fragment_stacks', 'fragment_stacks': 'fragment_stacks', '碎片': 'fragment_stacks',
     'stunned': 'skip_turn', 'dizzy': 'skip_turn', 'skip_turn': 'skip_turn', '眩晕': 'skip_turn',
+})
+
+STATUS_STORAGE_ATTRIBUTES = MappingProxyType({
+    **_LEGACY_COUNT_FIELDS,
+    'p': 'poison', 'f': 'fire',
+    'vulnerable': 'vulnerable', 'armor': 'armor',
+    'attack_blocked': 'attack_blocked', '禁攻': 'attack_blocked',
+    'attack_only': 'attack_only', '仅攻击': 'attack_only',
     'untargetable': 'untargetable', '无法选中': 'untargetable',
 })
+
+_LEGACY_BOOLEAN_NAMES = frozenset((
+    'poison', 'burn', 'toxic', 'dodge', 'equip_protection', 'equipment_protection',
+    '装备摧毁保护', '装备保护',
+))
+_IMMUNITY_NAMES = ('status_immune', 'immune', '状态免疫')
+
+
+def legacy_expression_status_count(self: GameEngine, target_id: int, status: str) -> int:
+    player = self.players[target_id]
+    field = _LEGACY_EXPRESSION_FIELDS.get(status)
+    if field:
+        return int(getattr(player, field))
+    return int(self._get_status_count(target_id, status))
+
+
+def has_status_condition(self: GameEngine, target_id: int, status: str, *, named: bool) -> bool:
+    """Keep the original named and bare condition spellings and immunity mask."""
+    if self._is_status_immune(target_id) and status not in _IMMUNITY_NAMES:
+        return False
+    if named:
+        alias = self._status_alias_declaration(status)
+        if alias:
+            return self._status_alias_value_for(target_id, alias) > 0
+    player = self.players[target_id]
+    if not named and status == 'untargetable':
+        return bool(player.untargetable)
+    field = _LEGACY_EXPRESSION_FIELDS.get(status) if named or status in _LEGACY_BOOLEAN_NAMES else None
+    return bool(field and getattr(player, field) > 0)
+
+
+def _declared_stack_count(self: GameEngine, target_id: int, status: str) -> int | None:
+    definition = self._get_v2_status_def(status)
+    stack_keys = definition.get('stack_keys') if isinstance(definition, dict) else None
+    if isinstance(stack_keys, (list, tuple, set)):
+        names = [str(key) for key in stack_keys if str(key or '')]
+        if names:
+            return max(0, self._custom_status_value(target_id, *names))
+    return None
+
+
+def status_count(self: GameEngine, target_id: int, status: object) -> int:
+    """Return the effective stack count for a player, or sum all seats."""
+    if target_id < 0:
+        return sum(self._get_status_count(pid, status) for pid in range(len(self.players)))
+    if not 0 <= target_id < len(self.players):
+        return 0
+    player = self.players[target_id]
+    status = str(status or '').strip()
+    if status in ('invincible', '无敌', 'invulnerable'):
+        return int(bool(getattr(player, 'invincible', False)))
+    if status in _IMMUNITY_NAMES:
+        return 1 if self._is_status_immune(target_id) else 0
+    if self._is_status_immune(target_id):
+        return 0
+    alias = self._status_alias_declaration(status)
+    if alias:
+        return self._status_alias_value_for(target_id, alias)
+    field = _LEGACY_COUNT_FIELDS.get(status)
+    if field:
+        return int(getattr(player, field))
+    if status in ('untargetable', '不可选中'):
+        return int(getattr(player, 'untargetable', 0) or 0)
+    field = self._status_attr_field(status)
+    if field and hasattr(player, field):
+        return max(0, int(getattr(player, field, 0) or 0))
+    declared = _declared_stack_count(self, target_id, status)
+    if declared is not None:
+        return declared
+    return int(getattr(player, 'custom_statuses', {}).get(status, 0) or 0)
+
+
+def status_attr_field(self: GameEngine, status: str) -> str:
+    """Player attribute that stores *status* (union of both historic maps)."""
+
+    return STATUS_STORAGE_ATTRIBUTES.get(str(status or '').strip(), '')
+
+
+def status_stack_value(self: GameEngine, target_id: int, status_id, *, ignore_immunity: bool = False) -> int:
+    """Layers of *status_id* as the engine reads them (immunity suppresses).
+
+    Reading through the engine helpers (frost / nazar / unable-counter alias
+    groups included) is what lets both execution paths observe the same
+    stack, including for old rooms whose alias keys are still spread out.
+
+    ``ignore_immunity=True`` 读的是**存储口径**（免疫不压制）。状态事件的
+    0↔正层数边沿判定用它——免疫时写入照常发生，边沿自然也该照常触发
+    （Round 102 / 批次 CX-2：以前边沿用读侧口径，免疫期间 on_apply/on_remove
+    永远不触发）。
+    """
+
+    if not self._valid_player_id(target_id):
+        return 0
+    status_text = str(status_id or '').strip()
+    if not status_text:
+        return 0
+    immune_key = status_text.split(':')[-1] in _IMMUNITY_NAMES
+    if immune_key:
+        return 1 if self._is_status_immune(target_id) else 0
+    if self._is_status_immune(target_id) and not ignore_immunity:
+        # 状态免疫只压制生效：写入照常，读取按 0 计（两条路径一致）。
+        return 0
+    if status_text in self._arctic_frost_keys():
+        return max(0, int(self._arctic_frost_value(target_id) or 0))
+    alias = self._status_alias_declaration(status_text)
+    if alias:
+        return max(0, int(self._status_alias_value_for(target_id, alias) or 0))
+    if status_text in self._unable_counter_keys():
+        return max(0, int(self._unable_counter_value(target_id) or 0))
+    attr = self._status_attr_field(status_text)
+    if attr:
+        return max(0, int(getattr(self.players[target_id], attr, 0) or 0))
+    declared = _declared_stack_count(self, target_id, status_text)
+    if declared is not None:
+        return declared
+    if ignore_immunity:
+        # 存储口径：直接读 ``custom_statuses``（``_get_status_count`` 自己会按免疫压制）
+        store = getattr(self.players[target_id], "custom_statuses", {}) or {}
+        return max(0, int(store.get(status_text, 0) or 0))
+    return max(0, int(self._get_status_count(target_id, status_text) or 0))
+
+
+def canonical_status_entries(self: GameEngine, player_id: int) -> list[tuple[str, int]]:
+    """``custom_statuses`` 去重后的 ``(规范 id, 有效层数)`` 列表。"""
+
+    if not (0 <= player_id < len(self.players)):
+        return []
+    statuses = getattr(self.players[player_id], 'custom_statuses', {}) or {}
+    entries: Dict[str, int] = {}
+    for key in list(statuses):
+        definition = self._get_v2_status_def(key)
+        canonical = str((definition or {}).get('id') or key).strip() or str(key)
+        if canonical in entries:
+            continue
+        layers = self._get_status_count(player_id, canonical)
+        if layers > 0:
+            entries[canonical] = int(layers)
+    return list(entries.items())
+
+
+def status_definition_tags(self: GameEngine, status_id) -> List[str]:
+    """Declared ``tags`` of one status definition (deduplicated, order kept)."""
+
+    definition = self._get_v2_status_def(status_id)
+    tags = definition.get('tags') if isinstance(definition, dict) else None
+    if not isinstance(tags, (list, tuple, set)):
+        return []
+    out: List[str] = []
+    for tag in tags:
+        text = str(tag or '').strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def player_status_tag_entries(
+    self: GameEngine, player_id: int, tag: str, status_id: str = '',
+) -> list[tuple[str, int]]:
+    """Positive statuses of *player_id* whose definition carries *tag*.
+
+    Optionally narrow to one status id (namespace-insensitive: the last
+    ``:`` segment is compared too, so ``jungle:shield`` matches ``shield``).
+    """
+
+    if not (0 <= player_id < len(self.players)):
+        return []
+    wanted = str(tag or '').strip().lower()
+    if not wanted:
+        return []
+    status_filter = str(status_id or '').strip()
+    filter_local = status_filter.split(':')[-1] if status_filter else ''
+    entries = []
+    for canonical, layers in self._canonical_status_entries(player_id):
+        if status_filter and canonical != status_filter and canonical.split(':')[-1] != filter_local:
+            continue
+        tags = [item.lower() for item in self._status_definition_tags(canonical)]
+        if wanted in tags:
+            entries.append((canonical, layers))
+    return entries
+
+
+def player_has_status_tag(self: GameEngine, player_id: int, tag: str, status_id: str = '') -> bool:
+    return bool(self._player_status_tag_entries(player_id, tag, status_id=status_id))
+
 
 # Built-in fallbacks for the effective status projections.  A pack that owns a
 # status may declare its own ``events.on_effective_status`` block; these tables

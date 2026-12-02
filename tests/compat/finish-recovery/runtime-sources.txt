@@ -119,6 +119,7 @@ gtn/rules/rank_system.py
 gtn/rules/reality_events.py
 gtn/rules/runtime_inputs.py
 gtn/rules/stat_events.py
+gtn/rules/status_events.py
 gtn/rules/status_projection.py
 gtn/rules/story_cards.py
 gtn/rules/story_coop.py
