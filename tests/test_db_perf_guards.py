@@ -161,6 +161,29 @@ class HandlingSearchIndexTests(unittest.TestCase):
         result = db.search_handling_matches('zzz-no-such-player')
         self.assertEqual(result['total'], 0, result)
 
+    def test_only_latest_replay_is_displayed_and_searchable(self):
+        match_id = self._save_match()
+        no_replay_id = self._save_match()
+        with db.get_db_connection() as conn:
+            conn.executemany(
+                '''INSERT INTO match_replays (
+                       id, match_id, created_at, replay_version, replay_sha256, replay_size, replay_blob
+                   ) VALUES (?, ?, '2026-09-11T00:05:00Z', 1, 'synthetic', ?, X'')''',
+                [(8001, match_id, 100), (8002, match_id, 200)],
+            )
+            conn.commit()
+
+        result = db.search_handling_matches(self.alice['username'])
+        self.assertEqual(result['total'], 2)
+        self.assertEqual(
+            [(row['id'], row['replay_id'], row['replay_size']) for row in result['items']],
+            [(no_replay_id, None, None), (match_id, 8002, 200)],
+        )
+        self.assertEqual(db.search_handling_matches('R-8001')['total'], 0)
+        latest = db.search_handling_matches('R-8002')
+        self.assertEqual(latest['total'], 1)
+        self.assertEqual([row['id'] for row in latest['items']], [match_id])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -447,6 +447,15 @@ def search_handling_matches(query='', mode='', risk='all', limit=30, offset=0, *
     join_params = []
     join_sql = ''
     where = []
+    # Replay-number search has always matched the newest replay of a match.
+    # Start at that number and check for a later replay in the same index range.
+    latest_replay_match = '''m.id = (
+        SELECT numbered.match_id FROM match_replays numbered
+        WHERE numbered.id = ? AND NOT EXISTS (
+            SELECT 1 FROM match_replays later
+            WHERE later.match_id = numbered.match_id AND later.id > numbered.id
+        )
+    )'''
     if mode_token and mode_token != 'all':
         where.append('m.mode = ?')
         params.append(mode_token)
@@ -468,7 +477,7 @@ def search_handling_matches(query='', mode='', risk='all', limit=30, offset=0, *
             )
             join_params.extend(candidate_ids)
             if numeric is not None:
-                where.append('(m.id = ? OR r.replay_id = ?)')
+                where.append(f'(m.id = ? OR {latest_replay_match})')
                 params.extend([numeric, numeric])
         else:
             clauses = [
@@ -479,7 +488,7 @@ def search_handling_matches(query='', mode='', risk='all', limit=30, offset=0, *
             ]
             token_params = [like, like, like, like]
             if numeric is not None:
-                clauses.extend(['m.id = ?', 'r.replay_id = ?'])
+                clauses.extend(['m.id = ?', latest_replay_match])
                 token_params.extend([numeric, numeric])
             where.append('(' + ' OR '.join(clauses) + ')')
             params.extend(token_params)
@@ -501,11 +510,6 @@ def search_handling_matches(query='', mode='', risk='all', limit=30, offset=0, *
         total_row = conn.execute(
             f'''
             SELECT COUNT(*) FROM matches m
-            LEFT JOIN (
-                SELECT match_id, MAX(id) AS replay_id
-                FROM match_replays
-                GROUP BY match_id
-            ) r ON r.match_id = m.id
             {join_sql}
             {where_sql}
             ''',
@@ -513,14 +517,13 @@ def search_handling_matches(query='', mode='', risk='all', limit=30, offset=0, *
         ).fetchone()
         rows = conn.execute(
             f'''
-            SELECT m.*, r.replay_id, rr.replay_size
+            SELECT m.*, rr.id AS replay_id, rr.replay_size
             FROM matches m
-            LEFT JOIN (
-                SELECT match_id, MAX(id) AS replay_id
-                FROM match_replays
-                GROUP BY match_id
-            ) r ON r.match_id = m.id
-            LEFT JOIN match_replays rr ON rr.id = r.replay_id
+            LEFT JOIN match_replays rr ON rr.id = (
+                SELECT newest.id FROM match_replays newest
+                WHERE newest.match_id = m.id
+                ORDER BY newest.id DESC LIMIT 1
+            )
             {join_sql}
             {where_sql}
             ORDER BY m.id DESC
