@@ -5697,17 +5697,15 @@
         refreshStoryCardPredictions();
     }
 
-    function cardTargetKind(card) {
-        const values = cardValues(card);
+    function cardTargetKind(card, values = cardValues(card)) {
         return values?.target === 'enemy' ? 'enemy' : 'self';
     }
 
-    function storyCursorCardMode(card) {
-        const values = cardValues(card);
+    function storyCursorCardMode(card, values = cardValues(card)) {
         if (!values) return '';
-        const tags = new Set((Array.isArray(values.tags) ? values.tags : [])
-            .map((tag) => String(tag || '').trim().toLowerCase()));
-        if (tags.has('wide')) return 'untargeted';
+        if (values.tags.some((tag) => String(tag || '').trim().toLowerCase() === 'wide')) {
+            return 'untargeted';
+        }
         return values.target === 'enemy' ? '' : 'self';
     }
 
@@ -5889,17 +5887,17 @@
         return points.join(' ');
     }
 
-    function updateStoryAimHover(card) {
-        const targetKind = cardTargetKind(card);
+    function updateStoryAimHover(targetKind) {
         const hoveredPortrait = document.elementFromPoint(storyAimPointer.x, storyAimPointer.y)?.closest?.('.story-portrait');
         const hovered = hoveredPortrait?.closest?.('.story-actor[data-target-kind]');
+        const target = hovered?.dataset.targetKind === targetKind
+            && (targetKind !== 'enemy' || storyEnemyIsSelectable(hovered.dataset.targetId, activeRun?.state))
+            ? hovered : null;
         document.querySelectorAll('.story-actor.is-aim-hover').forEach((element) => {
-            element.classList.remove('is-aim-hover');
+            if (element !== target) element.classList.remove('is-aim-hover');
         });
-        const validEnemy = targetKind !== 'enemy'
-            || storyEnemyIsSelectable(hovered?.dataset.targetId, activeRun?.state);
-        if (hovered?.dataset.targetKind === targetKind && validEnemy) {
-            hovered.classList.add('is-aim-hover');
+        if (target && !target.classList.contains('is-aim-hover')) {
+            target.classList.add('is-aim-hover');
         }
     }
 
@@ -5909,7 +5907,8 @@
         const outline = $('story-aim-outline');
         const tip = $('story-aim-tip');
         const card = selectedCombatCard(state);
-        if (!layer || !path || !outline || !card || storyCursorCardMode(card)) {
+        const values = card && cardValues(card);
+        if (!layer || !path || !outline || !card || storyCursorCardMode(card, values)) {
             layer?.classList.add('hidden');
             document.querySelectorAll('.story-actor.is-aim-hover').forEach((element) => {
                 element.classList.remove('is-aim-hover');
@@ -5928,6 +5927,8 @@
         const width = String(window.innerWidth);
         const height = String(window.innerHeight);
         const viewBox = `0 0 ${width} ${height}`;
+        // Hit-test before updating the SVG so it cannot flush the arrow's layout.
+        updateStoryAimHover(cardTargetKind(card, values));
         if (layer.getAttribute('viewBox') !== viewBox) layer.setAttribute('viewBox', viewBox);
         if (layer.getAttribute('width') !== width) layer.setAttribute('width', width);
         if (layer.getAttribute('height') !== height) layer.setAttribute('height', height);
@@ -5937,8 +5938,7 @@
             tip.setAttribute('cx', storyAimPointer.x.toFixed(1));
             tip.setAttribute('cy', storyAimPointer.y.toFixed(1));
         }
-        layer.classList.remove('hidden');
-        updateStoryAimHover(card);
+        if (layer.classList.contains('hidden')) layer.classList.remove('hidden');
     }
 
     function scheduleStoryAimUpdate(state = activeRun?.state) {
