@@ -1318,7 +1318,7 @@ def test_story_scrollable_lists_keep_position_when_the_same_view_rerenders():
     assert "list.dataset.storyScrollKey = 'codex-enemy-list';" in STORY_JS
     assert "renderCombat(state, false);" in STORY_JS
 
-    for function_name in ('renderCombat', 'renderStoryCodex', 'renderManualStorySaves'):
+    for function_name in ('renderCombat', 'renderStoryCodex'):
         branch = STORY_JS.split(f'function {function_name}(', 1)[1]
         assert 'captureStoryScrollPositions()' in branch[:1200]
         assert 'restoreStoryScrollPositions(scrollPositions);' in branch

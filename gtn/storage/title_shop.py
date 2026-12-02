@@ -6,7 +6,9 @@ from sqlite3 import Connection, Row
 from typing import Protocol
 
 from .shop_payments import prepare_shop_debit
-from .shop_selection import ShopTables, ensure_daily_shop_set, ensure_shop_user_state
+from .shop_selection import (
+    ShopTables, create_weighted_shop_set, ensure_daily_shop_set, ensure_shop_user_state,
+)
 from .shop_selection import weighted_unique_shop_rows as _weighted_unique_title_ids
 
 
@@ -47,21 +49,11 @@ def _create_title_shop_set_conn(
         ORDER BY title_id
         ''',
     ).fetchall()
-    if len(catalog) < offer_count():
-        raise ValueError('可售称号不足，无法刷新商店')
-    suffix = token_hex(8)
-    set_id = f'{kind}:{shop_date}:{suffix}'
-    now = utc_now()
-    conn.execute(
-        'INSERT INTO title_shop_sets (set_id, shop_date, scope_key, kind, created_at) VALUES (?, ?, ?, ?, ?)',
-        (set_id, shop_date, str(scope_key or '')[:80], kind, now),
+    return create_weighted_shop_set(
+        conn, ShopTables.TITLES, shop_date, scope_key, kind, catalog,
+        offer_count=offer_count, unavailable='可售称号不足，无法刷新商店',
+        draw_offers=weighted_unique_title_ids, token_hex=token_hex, utc_now=utc_now,
     )
-    for slot, row in enumerate(weighted_unique_title_ids(catalog, offer_count()), start=1):
-        conn.execute(
-            'INSERT INTO title_shop_offers (set_id, slot, title_id, price) VALUES (?, ?, ?, ?)',
-            (set_id, slot, row['title_id'], max(0, int(row['price_free'] or 0))),
-        )
-    return set_id
 
 
 def _ensure_global_title_shop_set_conn(

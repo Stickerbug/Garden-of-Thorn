@@ -601,8 +601,6 @@ button.fc-account-popover-link:focus-visible {
 
 .fc-issue-title strong {
   font-size: 14px;
-  font-weight: 600;
-  line-height: 1.35;
   color: var(--fc-text);
 }
 
@@ -691,10 +689,7 @@ button.fc-account-popover-link:focus-visible {
 
 .fc-issue-key[data-fc-status],
 .fc-detail-key-value[data-fc-status],
-.fc-related-item a[data-fc-status] {
-  color: var(--fc-status-color);
-}
-
+.fc-related-item a[data-fc-status],
 .fc-issue-row.is-selected .fc-issue-key[data-fc-status] {
   color: var(--fc-status-color);
 }
@@ -752,7 +747,6 @@ button.fc-account-popover-link:focus-visible {
 .fc-detail-key {
   color: var(--fc-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
   margin-bottom: 4px;
 }
 
@@ -760,7 +754,6 @@ button.fc-account-popover-link:focus-visible {
   margin: 0;
   color: var(--fc-text);
   font-size: clamp(22px, 3vw, 32px);
-  font-weight: 700;
   line-height: 1.18;
   letter-spacing: -0.35px;
 }
@@ -1602,10 +1595,7 @@ html.fc-scroll-locked body {
   color: #6b778c;
 }
 
-.fc-issue-meta .fc-status {
-  display: none;
-}
-
+.fc-issue-meta .fc-status,
 .fc-issue-meta .fc-user-line span:last-child {
   display: none;
 }
@@ -1677,14 +1667,8 @@ html.fc-scroll-locked body {
   font-size: 14px;
 }
 
-.fc-section {
-  max-width: 720px;
-}
-
-.fc-comment {
-  max-width: 720px;
-}
-
+.fc-section,
+.fc-comment,
 .fc-detail-subline,
 .fc-detail-actions {
   max-width: 720px;

@@ -14,8 +14,8 @@ if TYPE_CHECKING:
 
 STATUS_PROJECTION_EVENT = "on_effective_status"
 
-# The oldest expression fallback reads these exact names without immunity.
-_LEGACY_EXPRESSION_FIELDS = MappingProxyType({
+# Status fields recognized by the legacy named condition.
+_LEGACY_NAMED_STATUS_FIELDS = MappingProxyType({
     'poison': 'poison', '中毒': 'poison',
     'burn': 'fire', 'fire': 'fire', '灼烧': 'fire',
     'toxic': 'toxic', '淬毒': 'toxic',
@@ -28,7 +28,7 @@ _LEGACY_EXPRESSION_FIELDS = MappingProxyType({
 # These historical count names use the stored signed value. Newer aliases in
 # STATUS_STORAGE_ATTRIBUTES retain the fallback's non-negative read.
 _LEGACY_COUNT_FIELDS = MappingProxyType({
-    **_LEGACY_EXPRESSION_FIELDS,
+    **_LEGACY_NAMED_STATUS_FIELDS,
     'sluggish': 'sluggish', '迟缓': 'sluggish',
     'overload': 'overload', '超载': 'overload',
     'foresight': 'foresight', '预知': 'foresight',
@@ -58,14 +58,6 @@ _LEGACY_BOOLEAN_NAMES = frozenset((
 _IMMUNITY_NAMES = ('status_immune', 'immune', '状态免疫')
 
 
-def legacy_expression_status_count(self: GameEngine, target_id: int, status: str) -> int:
-    player = self.players[target_id]
-    field = _LEGACY_EXPRESSION_FIELDS.get(status)
-    if field:
-        return int(getattr(player, field))
-    return int(self._get_status_count(target_id, status))
-
-
 def has_status_condition(self: GameEngine, target_id: int, status: str, *, named: bool) -> bool:
     """Keep the original named and bare condition spellings and immunity mask."""
     if self._is_status_immune(target_id) and status not in _IMMUNITY_NAMES:
@@ -77,7 +69,7 @@ def has_status_condition(self: GameEngine, target_id: int, status: str, *, named
     player = self.players[target_id]
     if not named and status == 'untargetable':
         return bool(player.untargetable)
-    field = _LEGACY_EXPRESSION_FIELDS.get(status) if named or status in _LEGACY_BOOLEAN_NAMES else None
+    field = _LEGACY_NAMED_STATUS_FIELDS.get(status) if named or status in _LEGACY_BOOLEAN_NAMES else None
     return bool(field and getattr(player, field) > 0)
 
 

@@ -10,6 +10,7 @@ import json
 import db
 
 from gtn.storage.shop_payments import prepare_shop_debit
+from gtn.storage.shop_selection import ShopTables, create_weighted_shop_set, ensure_shop_user_state
 
 
 PLAYER_SKIN_CATALOG = [
@@ -142,20 +143,12 @@ def _create_player_skin_shop_set_conn(conn, shop_date, scope_key, kind):
         {'skin_id': item['skin_id'], 'price': item['price'], 'shop_weight': item['weight']}
         for item in PLAYER_SKIN_CATALOG if int(item['weight']) > 0
     ]
-    if len(rows) < PLAYER_SKIN_OFFER_COUNT:
-        raise ValueError('可售玩家皮肤不足')
-    set_id = f"{kind}:{shop_date}:{secrets.token_hex(8)}"
-    now = db.utc_now()
-    conn.execute(
-        'INSERT INTO player_skin_shop_sets (set_id, shop_date, scope_key, kind, created_at) VALUES (?, ?, ?, ?, ?)',
-        (set_id, shop_date, str(scope_key or '')[:80], kind, now),
+    return create_weighted_shop_set(
+        conn, ShopTables.PLAYER_SKINS, shop_date, scope_key, kind, rows,
+        offer_count=lambda: PLAYER_SKIN_OFFER_COUNT, unavailable='可售玩家皮肤不足',
+        draw_offers=lambda candidates, limit: db._weighted_unique_skin_ids(candidates, limit),
+        token_hex=secrets.token_hex, utc_now=lambda: db.utc_now(),
     )
-    for slot, row in enumerate(db._weighted_unique_skin_ids(rows, PLAYER_SKIN_OFFER_COUNT), start=1):
-        conn.execute(
-            'INSERT INTO player_skin_shop_offers (set_id, slot, skin_id, price) VALUES (?, ?, ?, ?)',
-            (set_id, slot, row['skin_id'], max(0, int(row['price']))),
-        )
-    return set_id
 
 
 def _player_skin_shop_set_is_saleable_conn(conn, set_id):
@@ -190,37 +183,11 @@ def _ensure_global_player_skin_set_conn(conn, shop_date):
 
 
 def _ensure_player_skin_user_state_conn(conn, user_id, shop_date):
-    uid = int(user_id)
-    global_set_id = _ensure_global_player_skin_set_conn(conn, shop_date)
-    row = conn.execute(
-        'SELECT * FROM player_skin_shop_user_state WHERE user_id = ?', (uid,),
-    ).fetchone()
-    now = db.utc_now()
-    if row is None:
-        conn.execute(
-            "INSERT INTO player_skin_shop_user_state (user_id, active_set_id, locked, refresh_date, refresh_count, updated_at) VALUES (?, ?, 0, ?, 0, ?)",
-            (uid, global_set_id, shop_date, now),
-        )
-        return conn.execute('SELECT * FROM player_skin_shop_user_state WHERE user_id = ?', (uid,)).fetchone()
-    active_set_id = str(row['active_set_id'] or '')
-    locked = bool(row['locked'])
-    refresh_date = str(row['refresh_date'] or '')
-    refresh_count = max(0, int(row['refresh_count'] or 0))
-    active = conn.execute(
-        'SELECT shop_date FROM player_skin_shop_sets WHERE set_id = ?', (active_set_id,),
-    ).fetchone() if active_set_id else None
-    if refresh_date != shop_date:
-        refresh_date = shop_date
-        refresh_count = 0
-    if active is None or not _player_skin_shop_set_is_saleable_conn(conn, active_set_id):
-        active_set_id = global_set_id
-    elif not locked and str(active['shop_date'] or '') != shop_date:
-        active_set_id = global_set_id
-    conn.execute(
-        'UPDATE player_skin_shop_user_state SET active_set_id = ?, refresh_date = ?, refresh_count = ?, updated_at = ? WHERE user_id = ?',
-        (active_set_id, refresh_date, refresh_count, now, uid),
+    return ensure_shop_user_state(
+        conn, user_id, shop_date, ShopTables.PLAYER_SKINS,
+        ensure_global_set=_ensure_global_player_skin_set_conn, utc_now=lambda: db.utc_now(),
+        active_set_is_saleable=_player_skin_shop_set_is_saleable_conn,
     )
-    return conn.execute('SELECT * FROM player_skin_shop_user_state WHERE user_id = ?', (uid,)).fetchone()
 
 
 def get_player_skin_shop(user_id):

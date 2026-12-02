@@ -6,6 +6,7 @@ import secrets
 import db
 
 from gtn.storage.shop_payments import prepare_shop_debit
+from gtn.storage.shop_selection import ShopTables, create_weighted_shop_set, ensure_daily_shop_set, ensure_shop_user_state
 
 
 BACKGROUND_KINDS = ('theme', 'battle')
@@ -177,76 +178,28 @@ def _create_background_shop_set_conn(conn, kind, shop_date, scope_key):
         for item in BACKGROUND_CATALOG
         if item['kind'] == kind and int(item['weight']) > 0
     ]
-    if len(rows) < BACKGROUND_OFFER_COUNT:
-        raise ValueError('可售背景不足')
-    set_id = f'{kind}:{shop_date}:{secrets.token_hex(8)}'
-    now = db.utc_now()
-    conn.execute(
-        'INSERT INTO background_shop_sets (set_id, shop_date, scope_key, kind, created_at) VALUES (?, ?, ?, ?, ?)',
-        (set_id, shop_date, str(scope_key or '')[:80], kind, now),
+    return create_weighted_shop_set(
+        conn, ShopTables.BACKGROUNDS, shop_date, scope_key, kind, rows,
+        offer_count=lambda: BACKGROUND_OFFER_COUNT, unavailable='可售背景不足',
+        draw_offers=lambda candidates, limit: db._weighted_unique_skin_ids(candidates, limit),
+        token_hex=secrets.token_hex, utc_now=lambda: db.utc_now(),
     )
-    for slot, row in enumerate(db._weighted_unique_skin_ids(rows, BACKGROUND_OFFER_COUNT), start=1):
-        conn.execute(
-            'INSERT INTO background_shop_offers (set_id, slot, background_id, price) VALUES (?, ?, ?, ?)',
-            (set_id, slot, row['skin_id'], max(0, int(row['price']))),
-        )
-    return set_id
 
 
 def _ensure_global_background_set_conn(conn, kind, shop_date):
-    row = conn.execute(
-        "SELECT set_id FROM background_shop_sets WHERE shop_date = ? AND scope_key = 'global' AND kind = ? ORDER BY created_at ASC LIMIT 1",
-        (shop_date, kind),
-    ).fetchone()
-    if row is not None:
-        count = conn.execute(
-            'SELECT COUNT(*) AS count FROM background_shop_offers WHERE set_id = ?',
-            (row['set_id'],),
-        ).fetchone()['count']
-        if int(count or 0) == BACKGROUND_OFFER_COUNT:
-            return str(row['set_id'])
-    return _create_background_shop_set_conn(conn, kind, shop_date, 'global')
+    return ensure_daily_shop_set(
+        conn, shop_date, ShopTables.BACKGROUNDS, set_kind=kind,
+        offer_count=lambda: BACKGROUND_OFFER_COUNT,
+        create_set=lambda c, date, scope, set_kind: _create_background_shop_set_conn(c, set_kind, date, scope),
+    )
 
 
 def _ensure_background_user_state_conn(conn, user_id, kind, shop_date):
-    uid = int(user_id)
-    global_set_id = _ensure_global_background_set_conn(conn, kind, shop_date)
-    row = conn.execute(
-        'SELECT * FROM background_shop_user_state WHERE user_id = ? AND kind = ?',
-        (uid, kind),
-    ).fetchone()
-    now = db.utc_now()
-    if row is None:
-        conn.execute(
-            'INSERT INTO background_shop_user_state (user_id, kind, active_set_id, locked, refresh_date, refresh_count, updated_at) VALUES (?, ?, ?, 0, ?, 0, ?)',
-            (uid, kind, global_set_id, shop_date, now),
-        )
-        return conn.execute(
-            'SELECT * FROM background_shop_user_state WHERE user_id = ? AND kind = ?',
-            (uid, kind),
-        ).fetchone()
-    active_set_id = str(row['active_set_id'] or '')
-    locked = bool(row['locked'])
-    refresh_date = str(row['refresh_date'] or '')
-    refresh_count = max(0, int(row['refresh_count'] or 0))
-    active = conn.execute(
-        'SELECT shop_date FROM background_shop_sets WHERE set_id = ?', (active_set_id,),
-    ).fetchone() if active_set_id else None
-    if refresh_date != shop_date:
-        refresh_date = shop_date
-        refresh_count = 0
-    if not locked and (active is None or str(active['shop_date'] or '') != shop_date):
-        active_set_id = global_set_id
-    elif active is None:
-        active_set_id = global_set_id
-    conn.execute(
-        'UPDATE background_shop_user_state SET active_set_id = ?, refresh_date = ?, refresh_count = ?, updated_at = ? WHERE user_id = ? AND kind = ?',
-        (active_set_id, refresh_date, refresh_count, now, uid, kind),
+    return ensure_shop_user_state(
+        conn, user_id, shop_date, ShopTables.BACKGROUNDS, state_kind=kind,
+        ensure_global_set=lambda c, date: _ensure_global_background_set_conn(c, kind, date),
+        utc_now=lambda: db.utc_now(),
     )
-    return conn.execute(
-        'SELECT * FROM background_shop_user_state WHERE user_id = ? AND kind = ?',
-        (uid, kind),
-    ).fetchone()
 
 
 def _catalog_item_payload(item, owned, equipped, slot=None):

@@ -39,7 +39,8 @@ def test_storage_keys_follow_the_requested_mode():
     )
     helpers = "\n".join([
         storage_keys,
-        _function_source('isRankedMatchMode', 'getCurrentPvpMatchMode'),
+        _function_source('isModDrawMatchMode', 'isRankedMatchMode'),
+        _function_source('isRankedMatchMode', 'isTwoVsTwoMatchMode'),
         _function_source('disabledModsStorageKey', 'hasSavedDisabledModsPreference'),
         _function_source('hasSavedDisabledModsPreference', 'getDisabledMods'),
     ])

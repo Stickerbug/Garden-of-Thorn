@@ -7,13 +7,13 @@ static/data/moderation_rules.json file.
 
 from __future__ import annotations
 
-import gzip
 import json
 import os
 import re
 import sys
 import unicodedata
 from pathlib import Path
+from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +32,7 @@ SOURCE_FILES = {
     "advertising": "广告.txt",
     "sexual": "色情类.txt",
     "weapon_explosive_illegal": "涉枪涉爆违法信息关键词.txt",
-    "url_blacklist": "网址.txt.gz",
+    "url_blacklist": "网址.txt",
     "political": "政治类.txt",
 }
 
@@ -52,12 +52,7 @@ def normalize_term(value: str) -> str:
     return value.strip()
 
 
-def read_terms(path: Path) -> list[str]:
-    if not path.exists():
-        return []
-    opener = gzip.open if path.suffix == ".gz" else open
-    with opener(path, "rt", encoding="utf-8-sig", errors="ignore") as source:
-        content = source.read()
+def parse_terms(content: str) -> list[str]:
     parts = re.split(r"[\n\r,，]+", content)
     terms = []
     seen = set()
@@ -75,10 +70,10 @@ def read_terms(path: Path) -> list[str]:
     return terms
 
 
-def read_domain_terms(path: Path) -> list[str]:
+def parse_domain_terms(content: str) -> list[str]:
     terms = []
     seen = set()
-    for term in read_terms(path):
+    for term in parse_terms(content):
         cleaned = term.strip().casefold()
         cleaned = re.sub(r"^https?://", "", cleaned)
         cleaned = cleaned.strip("/ \t\r\n")
@@ -201,20 +196,18 @@ def rule(rule_id: str, *, level: int, category: str, rtype: str = "term_list",
 
 
 def build_rules() -> dict:
-    missing = []
-    source_paths = {key: THIRD_PARTY / filename for key, filename in SOURCE_FILES.items()}
-    for key, path in source_paths.items():
-        if not path.exists():
-            missing.append(str(path))
-    if missing:
-        raise FileNotFoundError("Missing third-party moderation files: " + ", ".join(missing))
+    with ZipFile(THIRD_PARTY / "word-lists.zip") as archive:
+        sources = {
+            key: archive.read(filename).decode("utf-8-sig", errors="ignore")
+            for key, filename in SOURCE_FILES.items()
+        }
     stopword_path = THIRD_PARTY / STOPWORD_FILENAME
 
-    ad_terms = read_terms(source_paths["advertising"])
-    sexual_terms = read_terms(source_paths["sexual"])
-    illegal_weapon_terms = read_terms(source_paths["weapon_explosive_illegal"])
-    url_terms = read_domain_terms(source_paths["url_blacklist"])
-    political_terms = read_terms(source_paths["political"])
+    ad_terms = parse_terms(sources["advertising"])
+    sexual_terms = parse_terms(sources["sexual"])
+    illegal_weapon_terms = parse_terms(sources["weapon_explosive_illegal"])
+    url_terms = parse_domain_terms(sources["url_blacklist"])
+    political_terms = parse_terms(sources["political"])
     severe_sexual_terms = manual_severe_sexual_terms(sexual_terms)
 
     rules = [

@@ -2266,6 +2266,66 @@ def _propagate_centipede_linked(state, enemy, dealt, events):
                 )
 
 
+def _damage_connected_enemies(state, connected, amount, events, source, *, player_caused=False):
+    return sum(
+        _enemy_raw_damage(
+            state, target, share, events, source, propagate=True, player_caused=player_caused,
+        )
+        for target, share in zip(connected, _split_damage(amount, connected))
+    )
+
+
+def _append_enemy_damage_event(
+    events, enemy_id, source, dealt, before, after, blocked, *, hit_index=1, hit_count=1,
+):
+    event = {
+        'type': 'enemy_damage',
+        'enemy_id': enemy_id,
+        'amount': dealt,
+        'hits': 1,
+        'hit_index': hit_index,
+        'hit_count': hit_count,
+        'history': [{'before': before, 'after': after, 'blocked': blocked}],
+        'before': before,
+        'after': after,
+        'source': source,
+    }
+    if before > 0 and after <= 0:
+        event['lethal'] = True
+    events.append(event)
+
+
+def _settle_enemy_hit(
+    state, enemy, amount, events, source, *, hit_index=1, hit_count=1, physical=False,
+):
+    """Return health loss, damage after the magic shield, and remaining health."""
+    amount, magic_blocked = _enemy_magic_shield(enemy, amount, events, source)
+    shield = int(enemy.get('shield') or 0)
+    # Raw damage checks invincibility before the magic shield. A physical hit
+    # can still spend magic before the invincibility prevents health loss.
+    invincible = physical and int(enemy.get('invincible') or 0) > 0
+    blocked = amount if invincible else min(shield, amount)
+    if not invincible:
+        enemy['shield'] = shield - blocked
+    incoming_health_damage = 0 if invincible else amount - blocked
+    before = int(enemy['health'])
+    dealt = _apply_enemy_lethal_rules(state, enemy, before, incoming_health_damage, events)
+    _record_enemy_health_damage(enemy, dealt)
+    after = int(enemy['health'])
+    _append_enemy_damage_event(
+        events, enemy['id'], source, dealt, before, after, blocked + magic_blocked,
+        hit_index=hit_index, hit_count=hit_count,
+    )
+    if (
+        incoming_health_damage > 0
+        and STORY_ENEMIES.get(enemy.get('def_id'), {}).get('script') == 'brick_pile'
+        and bool(enemy.get('cover_enemy'))
+    ):
+        # 反馈 #111：掩体挨打就暴露躲藏的机械鼠，一击致死也要生效。
+        _reveal_rat_from_cover(state, enemy, events)
+    return dealt, amount, after
+
+
 def _enemy_raw_damage(
     state,
     enemy,
@@ -2282,65 +2342,14 @@ def _enemy_raw_damage(
         amount = math.floor(amount * _relic_multiplier(state, 'frenzy_relic'))
     connected = [] if propagate else _connected_enemies(state['combat'], enemy)
     if connected:
-        return sum(
-            _enemy_raw_damage(
-                state,
-                target,
-                share,
-                events,
-                source,
-                propagate=True,
-                player_caused=player_caused,
-            )
-            for target, share in zip(connected, _split_damage(amount, connected))
+        return _damage_connected_enemies(
+            state, connected, amount, events, source, player_caused=player_caused,
         )
     if int(enemy.get('invincible') or 0) > 0:
-        events.append({
-            'type': 'enemy_damage',
-            'enemy_id': enemy['id'],
-            'amount': 0,
-            'hits': 1,
-            'hit_index': 1,
-            'hit_count': 1,
-            'history': [{'before': int(enemy['health']), 'after': int(enemy['health']), 'blocked': max(0, int(amount))}],
-            'before': int(enemy['health']),
-            'after': int(enemy['health']),
-            'source': source,
-        })
+        health = int(enemy['health'])
+        _append_enemy_damage_event(events, enemy['id'], source, 0, health, health, max(0, amount))
         return 0
-    amount, magic_blocked = _enemy_magic_shield(enemy, amount, events, source)
-    shield = int(enemy.get('shield') or 0)
-    blocked = min(shield, amount)
-    enemy['shield'] = shield - blocked
-    dealt = amount - blocked
-    incoming_health_damage = dealt
-    before = int(enemy['health'])
-    dealt = _apply_enemy_lethal_rules(state, enemy, before, dealt, events)
-    _record_enemy_health_damage(enemy, dealt)
-    damage_event = {
-        'type': 'enemy_damage',
-        'enemy_id': enemy['id'],
-        'amount': dealt,
-        'hits': 1,
-        'hit_index': 1,
-        'hit_count': 1,
-        'history': [{'before': before, 'after': int(enemy['health']), 'blocked': blocked + magic_blocked}],
-        'before': before,
-        'after': int(enemy['health']),
-        'source': source,
-    }
-    if before > 0 and int(enemy.get('health') or 0) <= 0:
-        damage_event['lethal'] = True
-    events.append(damage_event)
-    if (
-        incoming_health_damage > 0
-        and STORY_ENEMIES.get(enemy.get('def_id'), {}).get('script')
-        == 'brick_pile'
-        and bool(enemy.get('cover_enemy'))
-    ):
-        # 反馈 #111：掩体挨打就该暴露躲藏的机械鼠，一击致死也要生效，
-        # 所以这条判定必须排在下面的致死分支之前。
-        _reveal_rat_from_cover(state, enemy, events)
+    dealt, _, _ = _settle_enemy_hit(state, enemy, amount, events, source)
     if int(enemy.get('health') or 0) <= 0:
         if not propagate:
             _propagate_centipede_linked(state, enemy, dealt, events)
@@ -2756,77 +2765,22 @@ def _enemy_physical_damage(
             })
             if not precise:
                 before = int(enemy['health'])
-                events.append({
-                    'type': 'enemy_damage',
-                    'enemy_id': enemy['id'],
-                    'amount': 0,
-                    'hits': 1,
-                    'hit_index': hit_index,
-                    'hit_count': hit_count,
-                    'history': [{
-                        'before': before,
-                        'after': before,
-                        'blocked': prevented,
-                    }],
-                    'before': before,
-                    'after': before,
-                    'source': source,
-                })
+                _append_enemy_damage_event(
+                    events, enemy['id'], source, 0, before, before, prevented,
+                    hit_index=hit_index, hit_count=hit_count,
+                )
                 continue
         resolved_hit = True
         amount = _enemy_special_damage_amount(enemy, hit_amount, consume=True)
         connected = _connected_enemies(combat, enemy)
         if connected:
-            split_total = 0
-            for target, share in zip(connected, _split_damage(amount, connected)):
-                split_total += _enemy_raw_damage(
-                    state,
-                    target,
-                    share,
-                    events,
-                    source,
-                    propagate=True,
-                    player_caused=False,
-                )
-            total += split_total
+            total += _damage_connected_enemies(state, connected, amount, events, source)
             _trigger_enemy_attack_reactions(state, enemy, amount, events, source)
             continue
-        amount, magic_blocked = _enemy_magic_shield(enemy, amount, events, source)
-        shield = int(enemy.get('shield') or 0)
-        invincible = int(enemy.get('invincible') or 0) > 0
-        blocked = amount if invincible else min(shield, amount)
-        if not invincible:
-            enemy['shield'] = shield - blocked
-        dealt = 0 if invincible else amount - blocked
-        incoming_health_damage = dealt
-        before = int(enemy['health'])
-        dealt = _apply_enemy_lethal_rules(state, enemy, before, dealt, events)
-        _record_enemy_health_damage(enemy, dealt)
+        dealt, amount, after = _settle_enemy_hit(
+            state, enemy, amount, events, source, hit_index=hit_index, hit_count=hit_count, physical=True,
+        )
         total += dealt
-        after = int(enemy['health'])
-        damage_event = {
-            'type': 'enemy_damage',
-            'enemy_id': enemy['id'],
-            'amount': dealt,
-            'hits': 1,
-            'hit_index': hit_index,
-            'hit_count': hit_count,
-            'history': [{'before': before, 'after': after, 'blocked': blocked + magic_blocked}],
-            'before': before,
-            'after': after,
-            'source': source,
-        }
-        if before > 0 and after <= 0:
-            damage_event['lethal'] = True
-        events.append(damage_event)
-        if (
-            incoming_health_damage > 0
-            and STORY_ENEMIES.get(enemy.get('def_id'), {}).get('script')
-            == 'brick_pile'
-            and bool(enemy.get('cover_enemy'))
-        ):
-            # 反馈 #111：多段攻击里第一段就把掩体打死时，机械鼠同样要显形。
-            _reveal_rat_from_cover(state, enemy, events)
         if after <= 0:
             _propagate_centipede_linked(state, enemy, dealt, events)
             break

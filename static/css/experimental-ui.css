@@ -201,7 +201,6 @@ html[data-ui-shell="experimental"] .top-icon-btn {
     width: 50px;
     height: 50px;
     border: 2px solid var(--xui-panel);
-    border-radius: 10px;
     background: rgba(23, 45, 42, .82);
     box-shadow: var(--xui-shadow-sm);
 }
@@ -391,7 +390,6 @@ html[data-ui-shell="experimental"] #view-lobby .lobby-footer {
     margin-top: 12px;
     padding-top: 10px;
     border-top: 2px dashed rgba(36, 60, 52, .35);
-    gap: 10px;
 }
 
 html[data-ui-shell="experimental"] #view-lobby .player-list .player-item,
@@ -406,7 +404,6 @@ html[data-ui-shell="experimental"] #view-lobby .lobby-chat-log {
     background: #fffcf2;
     border: 2px solid rgba(36, 60, 52, .2);
     border-radius: var(--xui-radius-sm);
-    font-size: 13.5px;
 }
 
 /* ---------- 公告：左目录 + 右正文 ---------- */
@@ -537,11 +534,8 @@ html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs {
 }
 
 html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs .account-mode-tab {
-    width: 100%;
     min-height: 40px;
-    text-align: left;
     padding: 0 10px;
-    font-size: 14px;
     box-shadow: none;
     border-width: 2px;
 }
@@ -699,12 +693,7 @@ html[data-ui-shell="experimental"] .top-icon-btn {
 }
 
 html[data-ui-shell="experimental"] .top-icon-btn::before {
-    filter: none;
     opacity: .92;
-}
-
-html[data-ui-shell="experimental"] .top-icon-btn:hover {
-    background: var(--xui-select);
 }
 
 /* Tips 提示条：浅底深字，压在状态条上方 */
@@ -770,12 +759,9 @@ html[data-ui-shell="experimental"] #changelog-popover .ann-title {
 
 html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] .ann-body {
     position: absolute;
-    left: 352px;
-    right: 18px;
     top: 86px;
     bottom: 18px;
     width: auto;
-    max-height: none;
     overflow: auto;
     margin: 0;
     padding: 16px 18px;
@@ -947,8 +933,6 @@ html[data-ui-shell="experimental"] #view-login .login-divider span {
     color: #4a5c50 !important;
     -webkit-text-fill-color: #4a5c50 !important;
     border: 2px solid var(--xui-line);
-    border-radius: 999px;
-    padding: 2px 12px;
     font-size: 12.5px;
     box-shadow: var(--xui-shadow-sm);
 }
@@ -967,7 +951,6 @@ html[data-ui-shell="experimental"] .top-icon-btn:hover::before {
 
 html[data-ui-shell="experimental"] .top-icon-btn.is-active,
 html[data-ui-shell="experimental"] .top-icon-btn[aria-pressed="true"] {
-    background: var(--xui-select);
     border-color: var(--xui-line);
 }
 
@@ -1053,7 +1036,6 @@ html[data-ui-shell="experimental"] #view-lobby .lobby-chat-log {
     padding: 8px 10px;
     min-height: 120px;
     max-height: 260px;
-    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -1331,8 +1313,6 @@ html[data-ui-shell="experimental"] .top-icon-btn {
 
 html[data-ui-shell="experimental"] .top-icon-btn::before {
     inset: 24%;
-    background-size: contain;
-    background-position: center;
     filter: grayscale(1) brightness(.34) contrast(1.1);
     opacity: .95;
 }

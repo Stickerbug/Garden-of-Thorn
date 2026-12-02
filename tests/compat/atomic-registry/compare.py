@@ -80,6 +80,7 @@ ENGINE_HELPERS = (
     'gtn/rules/card_declarations.py', 'gtn/rules/runtime_inputs.py', 'gtn/rules/status_projection.py',
     'gtn/rules/equipment_removal.py', 'gtn/rules/match_ending.py', 'gtn/rules/status_events.py',
     'gtn/rules/response_windows.py',
+    'gtn/rules/effect_values.py',
 )
 # Engine binding imports cards.py, which now reads the bundled Vanilla package.
 # These inputs are blocked during candidate discovery.

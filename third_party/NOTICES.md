@@ -11,7 +11,7 @@
 - 许可证文件：`third_party/moderation/sensitive-stop-words/LICENSE`
 - 在 GTN 中的用途：`scripts/build_moderation_rules.py` 会把选定的词库文件转换为
   `static/data/moderation_rules.json`。
-- 上游的 `网址.txt` 以 `网址.txt.gz` 无损保存，解压后可获得原始文件。
+- 五份上游词表按原文件名无损收录于 `word-lists.zip`，可用 Python 的 `zipfile` 解压取得原件。
 - GTN 未收录上游的通用中文停用词表 `stopword.dic`，聊天审核规则无需读取该文件。
 
 ## Kenney RPG Audio

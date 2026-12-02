@@ -87,8 +87,8 @@ class SameNamePenaltyLifecycleTests(unittest.TestCase):
     def test_rematch_draw_phase_ignores_previous_match_penalty(self):
         section = source_between(
             GAME_JS,
-            'function getCardDisplayCosts(',
-            'function isOwnBlindActive(',
+            'const LIVE_CARD_COST_PHASES',
+            'function getOwnBlindLevel(',
         )
         self.assertIn("new Set(['action', 'response', 'choice'])", section)
         self.assertNotIn("'draw'", section)

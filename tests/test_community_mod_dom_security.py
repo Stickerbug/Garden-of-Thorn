@@ -42,6 +42,6 @@ def test_mod_opening_event_and_status_fields_are_html_escaped():
 
 def test_gallery_flag_badges_escape_builtin_and_unknown_labels():
     source = GAME_JS.read_text(encoding='utf-8')
-    badge = _function_source(source, 'makeGalleryFlagHtml', 'getGalleryFlagDescription')
+    badge = _function_source(source, 'makeGalleryFlagHtml', 'isGalleryMechanicFlag')
     assert badge.count('${escapeHtml(label)}') == 2
     assert '>${label}</span>' not in badge

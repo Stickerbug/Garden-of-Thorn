@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 from contextlib import closing, redirect_stdout
 from datetime import datetime
-import gzip
 import hashlib
 import importlib
 import inspect
@@ -18,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
+from zipfile import ZipFile
 
 
 HERE = Path(__file__).resolve().parent
@@ -129,12 +129,13 @@ RETIRED_DEPLOY_ASSETS = frozenset({
     'scripts/systemd/gtn-release-next-healthcheck.service', 'scripts/systemd/gtn-release-next-healthcheck.timer',
     'tests/test_blue_green_deploy_contract.py',
 })
-MODERATION_DOMAIN_SOURCE = 'third_party/moderation/sensitive-stop-words/网址.txt'
-MODERATION_DOMAIN_ARCHIVE = MODERATION_DOMAIN_SOURCE + '.gz'
+MODERATION_VENDOR = 'third_party/moderation/sensitive-stop-words'
+MODERATION_CORPORA = frozenset({'广告.txt', '政治类.txt', '涉枪涉爆违法信息关键词.txt', '网址.txt', '色情类.txt'})
+MODERATION_ARCHIVE = f'{MODERATION_VENDOR}/word-lists.zip'
 RETIRED_UNUSED_ASSETS = frozenset({
     'static/css/game.css',
-    'third_party/moderation/sensitive-stop-words/stopword.dic',
-    MODERATION_DOMAIN_SOURCE,
+    f'{MODERATION_VENDOR}/stopword.dic',
+    *(f'{MODERATION_VENDOR}/{name}' for name in MODERATION_CORPORA),
 })
 RETIRED_SOLO_ASSETS = frozenset({
     'static/js/solo-local.js', 'static/js/solo-local-worker.js',
@@ -171,7 +172,7 @@ TRACKED = frozenset({
     'mods/Vanilla Cards.gtnmod',
     'mods/Void Card Addition.gtnmod',
     'mods/Void Cards DLC.gtnmod',
-    'static/css/admin.css', 'static/css/style.css',
+    'static/css/admin.css', 'static/css/experimental-ui.css', 'static/css/feedback_center.css', 'static/css/style.css',
     'static/data/moderation_rules.json',
     'static/js/card_exporter.js',
     'static_version.txt',
@@ -533,9 +534,9 @@ ACHIEVEMENT_LOCALES_SOURCE = 'gtn/content/achievement_i18n.json'
 BATCH42_WRAP_STYLE = 'static/css/story.css'
 BATCH42_WRAP_PREIMAGE = '4c8df93ad16ae3d5d616e1f7021c6fe812f5bca8394cfb918e47eef17e649a85'
 BATCH42_WRAP_FIXED = 'abd5f4e9bb320781ccd73aa198f6b13dbe07e9cf9b4afe433c120c7d9cfa4112'
-STORY_STYLE_SHA256 = 'e8658e6992c963d774c685433c0cc6164f66bb64aee41b216749b8054c136172'
+STORY_STYLE_SHA256 = '039ff19f0e975544b1ddb8b9b4729b4b2839a744c8c7c7d712aef4f2a459c446'
 BATCH40_STORY_UI_PREIMAGE = 'b2af4ced607f0878bee69d6ec72809451e7cd7c8f382654d1d9521a4c821a5ef'
-BATCH40_STORY_UI_FIXED = 'd6bf707741f8283f2126118ce0012b685ac97fba063ef3f8875f3cb47add5704'
+STORY_CLIENT_SHA256 = '23df9d2e07abba6cd3da7cab03bd3334187364835bf634295100dc449f0aa5ca'
 STORY_CONTENT_MODULES = tuple(SERVER_SOURCE_PATHS[name].removesuffix('.py').replace('/', '.')
                               for name in STORY_SOURCE_NAMES if name in MOVED_CONTENT_ROOTS)
 ADMIN_CATALOG_R2_SOURCES = frozenset({
@@ -579,7 +580,7 @@ EMPTY_MARKERS = frozenset({CONTENT_PACKAGE_MARKER,
 NEW_SOURCE = frozenset({
     'tests/test_retired_match_modes.py', 'tests/test_untargetable_decay.py',
     'third_party/NOTICES.md',
-    MODERATION_DOMAIN_ARCHIVE,
+    MODERATION_ARCHIVE,
     'tests/test_deploy_scripts.py', 'docs/OLD_CHANGELOGS.txt', 'gtn/content/changelog.py',
     'AGENTS.md', 'gtn/__init__.py', *MODE_SLICES, *COSMETIC_SOURCES, *LEISURE_FEEDBACK_SOURCES, *FEEDBACK_ASSET_SOURCES,
     *FEEDBACK_SERVICE_SOURCES, *CHAT_SPONSOR_SOURCES, *LEGACY_SOCIAL_STORY_SOURCES, *SOCIAL_COOP_SOURCES,
@@ -626,7 +627,7 @@ NEW_SOURCE = frozenset({
     'gtn/rust_rules/Cargo.toml', 'gtn/rust_rules/Cargo.lock', 'gtn/rust_rules/src/lib.rs',
     'gtn/rust_rules/build.rs', 'gtn/rust_rules/src/python_payload.rs',
     'gtn/rust_rules/src/python_packet_json.rs',
-    'gtn/rules/direct_damage.py', 'gtn/rules/effect_targets.py', 'gtn/rules/equipment_placement.py',
+    'gtn/rules/direct_damage.py', 'gtn/rules/effect_targets.py', 'gtn/rules/effect_values.py', 'gtn/rules/equipment_placement.py',
     'gtn/rules/equipment_triggers.py',
     'gtn/rules/match_opening.py', 'gtn/rules/stat_events.py', 'gtn/rules/timed_effects.py', 'gtn/rules/turn_end.py',
     'gtn/rules/card_declarations.py', 'gtn/rules/declared_card_effects.py', 'gtn/rules/pending_card_effects.py',
@@ -823,9 +824,8 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         expected = stated.replace(anchor, anchor + b''.join(indent + line + b'\n' for line in added))
         actual = (tree / name).read_bytes()
         if name == 'static/js/story.js':
-            # GB-558 is confined to the exact reviewed solo selector/preview/prefix delta.
             assert hashlib.sha256(expected).hexdigest() == BATCH40_STORY_UI_PREIMAGE
-            assert hashlib.sha256(actual).hexdigest() == BATCH40_STORY_UI_FIXED, (
+            assert hashlib.sha256(actual).hexdigest() == STORY_CLIENT_SHA256, (
                 'unreviewed story client delta', name)
         else:
             assert actual == expected, ('unreviewed story deck view change', name)
@@ -848,9 +848,11 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         'unreviewed moderation policy content or order')
     assert compact_rules == (json.dumps(rules, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8'), (
         'moderation policy is not compact')
-    assert gzip.decompress((tree / MODERATION_DOMAIN_ARCHIVE).read_bytes()) == (
-        ORACLE / MODERATION_DOMAIN_SOURCE
-    ).read_bytes(), 'compressed moderation domain source differs from the frozen upstream bytes'
+    with ZipFile(tree / MODERATION_ARCHIVE) as archive:
+        assert sorted(archive.namelist()) == sorted(MODERATION_CORPORA), 'unexpected moderation archive member inventory'
+        for name in MODERATION_CORPORA:
+            assert archive.read(name) == (ORACLE / MODERATION_VENDOR / name).read_bytes(), (
+                'archived moderation corpus differs from the frozen upstream bytes', name)
     card_locale = (ORACLE / 'card_i18n.py').read_bytes()
     assert hashlib.sha256(card_locale).hexdigest() == BATCH42_CARD_LOCALE_SHA256
     assert (tree / BATCH42_CARD_LOCALE_SOURCE).read_bytes() == card_locale, 'relocated card locale bytes differ'
@@ -906,7 +908,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
     cosmetic_store_reviews = {
         'backgrounds.py': (
             '4a1111f344990fe830946d97686291ba626e8aac22f7d233949ae7ad8d5e5de3',
-            '9a6be7c87a32bb6b346abb3341ba9c8010c1d0d6652929e7ba6dfe7225220fd0',
+            'a9d194e55e0e74ccf7bf3f557f4e5dddbefe6a5c67b9d0ef97982e79ec3fcb44',
         ),
         'eye_styles.py': (
             'b52d7662d6ed5e6619199e502d0363fb10eb995a044b078ae8e506aeb2bfa881',
@@ -918,7 +920,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
         ),
         'player_skins.py': (
             'c8faa8985b32337bb2a78ca390e99ac52278b0908ebc5e2c0258368359a90adb',
-            'bb31aa072f9901930934b4cfe4102d282fb8c1fa42f090dfd1ab04b730e0383f',
+            '7f20acf8cc6b6daa581164b41a292d650788927d806280a65149b0fc3b76ac04',
         ),
     }
     for name, module in sorted(COSMETIC_LEAVES.items()):
@@ -930,7 +932,7 @@ def assemble(tree: Path, tracked: set[str], new: set[str], removed: set[str]) ->
             assert hashlib.sha256(actual).hexdigest() == current_digest, ('unreviewed cosmetic store', name)
         else:
             assert actual == source, ('relocated cosmetic bytes differ', name)
-    assert inventory[FACE_STYLE_STORE] == '43c505ae9711ef0748368294a52b24219510639b60d6ba11219db1254e633ed5', (
+    assert inventory[FACE_STYLE_STORE] == '2a92de89d4c4a9e97139c8b413ac150743025f1413ca1d42d1487a12afe63411', (
         'unreviewed shared face-style shop')
     assert inventory[SHOP_PAYMENTS_SOURCE] == '2ab6fa3875af756025c4bee4305e191684ea653d979c1b62a8d15ff1ccea8890', (
         'unreviewed cosmetic shop payments')
@@ -3081,7 +3083,7 @@ def batch40_runtime_contract(svc, tree: Path) -> dict:
         assert method.__self__ is composition and method.__func__ is getattr(type(composition), name), name
     return {'story_card_functions': len(card_functions), 'room_functions': len(room_functions),
             'room_bound_methods': len(bound_names), 'room_ports': len(ports),
-            'story_ui_gb558': BATCH40_STORY_UI_FIXED}
+            'story_client': STORY_CLIENT_SHA256}
 
 
 def feedback_admin_http_contract(svc, host, db) -> dict:

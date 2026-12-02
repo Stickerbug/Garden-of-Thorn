@@ -582,6 +582,35 @@ def test_stacked_frenzy_multiplies_physical_and_raw_damage_consistently():
     assert before - enemy['health'] == 8
 
 
+def test_invincible_enemy_only_spends_magic_shield_against_physical_hits():
+    state = _started_state('invincible-magic-shield')
+    _start_combat(
+        state,
+        {'type': 'combat'},
+        'invincible-magic-shield',
+        [],
+        encounter_override=[{'def_id': 'soldier_ant'}],
+    )
+    enemy = state['combat']['enemies'][0]
+    enemy.update(invincible=1, magic_shield=2, magic=3, shield=8)
+    health = enemy['health']
+    blocked = [{'before': health, 'after': health, 'blocked': 7}]
+
+    events = []
+    assert _enemy_raw_damage(state, enemy, 7, events, 'poison') == 0
+    assert enemy['magic'] == 3
+    assert [event['type'] for event in events] == ['enemy_damage']
+    assert events[-1]['history'] == blocked
+
+    events = []
+    assert _enemy_physical_damage(state, enemy, 7, 1, events, 'attack') == 0
+    assert enemy['magic'] == 0
+    assert enemy['shield'] == 8
+    assert enemy['health'] == health
+    assert [event['type'] for event in events] == ['enemy_magic_shield', 'enemy_damage']
+    assert events[-1]['history'] == blocked
+
+
 def test_bandage_and_shiny_ladybug_survival_rules_are_distinct():
     assert STORY_ENEMIES['bandage_beetle']['traits'] == ('bandage',)
     assert STORY_ENEMIES['shiny_ladybug']['traits'] == ('yggdrasil_power',)

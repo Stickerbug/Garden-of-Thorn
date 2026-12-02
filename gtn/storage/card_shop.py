@@ -6,7 +6,9 @@ from sqlite3 import Connection, Row
 from typing import Protocol
 
 from .shop_payments import prepare_shop_debit
-from .shop_selection import ShopTables, ensure_daily_shop_set, ensure_shop_user_state
+from .shop_selection import (
+    ShopTables, create_weighted_shop_set, ensure_daily_shop_set, ensure_shop_user_state,
+)
 from .shop_selection import weighted_unique_shop_rows as _weighted_unique_skin_ids
 
 
@@ -41,21 +43,11 @@ def _create_card_skin_shop_set_conn(
     catalog = conn.execute(
         'SELECT skin_id, price, shop_weight FROM card_skin_catalog WHERE active = 1 AND shop_weight > 0'
     ).fetchall()
-    if len(catalog) < CARD_SKIN_OFFER_COUNT:
-        raise ValueError('可售皮肤不足')
-    suffix = token_hex(8)
-    set_id = f'{kind}:{shop_date}:{suffix}'
-    now = utc_now()
-    conn.execute(
-        'INSERT INTO card_skin_shop_sets (set_id, shop_date, scope_key, kind, created_at) VALUES (?, ?, ?, ?, ?)',
-        (set_id, shop_date, str(scope_key or '')[:80], kind, now),
+    return create_weighted_shop_set(
+        conn, ShopTables.CARD_SKINS, shop_date, scope_key, kind, catalog,
+        offer_count=lambda: CARD_SKIN_OFFER_COUNT, unavailable='可售皮肤不足',
+        draw_offers=weighted_unique_skin_ids, token_hex=token_hex, utc_now=utc_now,
     )
-    for slot, row in enumerate(weighted_unique_skin_ids(catalog, CARD_SKIN_OFFER_COUNT), start=1):
-        conn.execute(
-            'INSERT INTO card_skin_shop_offers (set_id, slot, skin_id, price) VALUES (?, ?, ?, ?)',
-            (set_id, slot, row['skin_id'], max(0, int(row['price'] or 0))),
-        )
-    return set_id
 
 
 def _ensure_global_card_skin_set_conn(

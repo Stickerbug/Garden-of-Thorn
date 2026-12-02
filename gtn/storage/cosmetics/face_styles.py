@@ -9,7 +9,9 @@ from typing import Literal
 import db
 
 from gtn.storage.shop_payments import prepare_shop_debit
-from gtn.storage.shop_selection import ShopTables, ensure_daily_shop_set, ensure_shop_user_state
+from gtn.storage.shop_selection import (
+    ShopTables, create_weighted_shop_set, ensure_daily_shop_set, ensure_shop_user_state,
+)
 
 
 OFFER_COUNT = 3
@@ -161,20 +163,12 @@ class FaceStyleShop:
             {'skin_id': item[self.shape], 'price': item['price'], 'shop_weight': item['weight']}
             for item in self.catalog if int(item['weight']) > 0
         ]
-        if len(candidates) < OFFER_COUNT:
-            raise ValueError(f'可售{self.label}款式不足')
-        set_id = f'{self.kind}:{shop_date}:{secrets.token_hex(8)}'
-        now = db.utc_now()
-        conn.execute(
-            f'INSERT INTO {self.shop}_sets (set_id, shop_date, scope_key, kind, created_at) VALUES (?, ?, ?, ?, ?)',
-            (set_id, shop_date, str(scope_key or '')[:80], kind, now),
+        return create_weighted_shop_set(
+            conn, self.tables, shop_date, scope_key, kind, candidates,
+            offer_count=lambda: OFFER_COUNT, unavailable=f'可售{self.label}款式不足',
+            draw_offers=lambda rows, limit: db._weighted_unique_skin_ids(rows, limit),
+            token_hex=secrets.token_hex, utc_now=lambda: db.utc_now(), id_prefix=self.kind,
         )
-        for slot, row in enumerate(db._weighted_unique_skin_ids(candidates, OFFER_COUNT), start=1):
-            conn.execute(
-                f'INSERT INTO {self.shop}_offers (set_id, slot, {self.shape}, price) VALUES (?, ?, ?, ?)',
-                (set_id, slot, row['skin_id'], max(0, int(row['price']))),
-            )
-        return set_id
 
     def _daily_set(self, conn: Connection, shop_date: str) -> str:
         return ensure_daily_shop_set(

@@ -49,7 +49,7 @@ class ClientPredictionRuleTests(unittest.TestCase):
         section = source_between(
             GAME_JS,
             'function getActualAttackDamageHits(',
-            'function getActualAttackDamageText(',
+            'function getPredictionPlayerById(',
         )
         self.assertIn('const hitsPerFission = clampClientDamageHits(', section)
         self.assertIn('const totalHits = clampClientDamageSegments(hitsPerFission * fission);', section)

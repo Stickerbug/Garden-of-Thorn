@@ -1091,21 +1091,6 @@ a { font: inherit; }
   gap: 14px;
 }
 
-.story-save-open {
-  flex: 0 0 auto;
-  min-height: 30px;
-  padding: 4px 12px;
-  border: 1px solid var(--story-line);
-  border-radius: 5px;
-  color: var(--story-text);
-  background: var(--story-surface);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.story-save-open:hover { border-color: var(--story-green); }
-
 .story-map-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1239,42 +1224,6 @@ body[data-story-biome='factory'] .story-map-edge.is-traversed {
   stroke-width: 3 !important;
 }
 
-.story-save-dialog { width: min(520px, calc(100vw - 28px)); }
-.story-save-dialog form { display: grid; gap: 14px; }
-.story-save-dialog .story-pile-heading p { margin: 5px 0 0; }
-.story-save-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-
-.story-save-list {
-  max-height: min(420px, 55vh);
-  display: grid;
-  gap: 7px;
-  overflow: auto;
-}
-
-.story-save-row {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--story-line-soft);
-}
-
-.story-save-details { min-width: 0; display: grid; gap: 2px; }
-.story-save-details strong { font-size: 14px; }
-.story-save-details span { color: var(--story-text); font-size: 12px; }
-.story-save-details time,
-.story-save-empty { color: var(--story-muted); font-size: 11px; }
-.story-save-empty { margin: 4px 0; text-align: center; }
-.story-save-row-actions {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.story-save-load { flex: 0 0 auto; }
-.story-save-delete { flex: 0 0 auto; }
 .story-save-load-dialog { width: min(430px, calc(100vw - 28px)); }
 
 .story-settings-dialog { width: min(470px, calc(100vw - 28px)); }

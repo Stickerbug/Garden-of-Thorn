@@ -1,16 +1,4 @@
-"""批38 抽取：app.py 出牌/响应/选择/触发器/回合结束/投降 Socket 事件处理器。
-
-从 app.py 迁出 10 个 socket 事件处理器（predict_hand、play_card、response、
-ally_consent_response、resolve_choice、v2_ui_response、use_trigger、
-end_turn、surrender、
-surrender_consent_response）与仅由它们使用的 6 个顶层辅助函数
-（_room_action_precheck、_emit_classic_card_played、_play_prediction_cache_key、
-_play_prediction_choice_for_target、_visible_hand_instance_ids、
-_requester_prediction_view_pid）。宿主全局（socketio、玩家/房间表、业务函数等）
-不在导入期捕获，全部通过 GameActionSocketPorts 端口对象在调用时惰性解析，
-保持迁移前的 monkeypatch 语义与模块初始化顺序。本模块只 import 标准库，
-绝不 import app/db/gtn。
-"""
+"""Gameplay Socket.IO handlers that resolve their host ports at call time."""
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -104,6 +92,24 @@ def find_room_action_seat_locked(
     if pidx < 0:
         return None
     return room, pidx, room_id
+
+
+def _acquire_current_room_action(
+    sid: str, data: dict[str, Any], event: str,
+) -> "tuple[GameRoom, int, int | str | None, Any, Any] | None":
+    """Capture the engine under the registry lock and acquire the action lock."""
+    with _PORTS._lock():
+        seat = find_room_action_seat_locked(sid)
+        if seat is None:
+            return None
+        room, pidx, room_id = seat
+        engine = room.engine
+    if _PORTS.reject_stale_room_event_context()(sid, event, data, room, pidx):
+        return None
+    busy_lock = _PORTS._try_acquire_room_action()(room, sid, event, pidx)
+    if busy_lock is not None:
+        return room, pidx, room_id, engine, busy_lock
+    return None
 
 
 def combat_action_precheck(engine, pidx, *, event_name):
@@ -457,19 +463,15 @@ def on_play_card(data):
             'play_card',
             capture_payload,
         )
-        if room.mode == '2v2':
-            if target_player_id >= 0:
-                choice = dict(choice or {})
-                choice.setdefault('target_player', target_player_id)
-                choice.setdefault('target_player_id', target_player_id)
-                choice.setdefault('target_id', target_player_id)
+        team_mode = room.mode == '2v2'
+        if target_player_id >= 0:
+            choice = dict(choice or {})
+            choice.setdefault('target_player', target_player_id)
+            choice.setdefault('target_player_id', target_player_id)
+            choice.setdefault('target_id', target_player_id)
+        if team_mode:
             result = engine.play_card(pidx, card_instance_id, target_player_id=target_player_id, choice=choice)
         else:
-            if target_player_id >= 0:
-                choice = dict(choice or {})
-                choice.setdefault('target_player', target_player_id)
-                choice.setdefault('target_player_id', target_player_id)
-                choice.setdefault('target_id', target_player_id)
             result = engine.play_card(pidx, card_instance_id, choice)
         # 反馈 #374 诊断：root 装备牌完整打出（无待选/待响应）后既没进装备区、
         # 反而出现在弃牌堆——偶发「装备被吞」目前无迹可查，先留痕定位路径。
@@ -773,17 +775,10 @@ def on_resolve_choice(data):
     except ValueError as exc:
         _PORTS._security_illegal()(sid, 'resolve_choice', str(exc))
         return
-    with _PORTS._lock():
-        seat = find_room_action_seat_locked(sid)
-        if seat is None:
-            return
-        room, pidx, room_id = seat
-        engine = room.engine
-    if _PORTS.reject_stale_room_event_context()(sid, 'resolve_choice', data, room, pidx):
+    action = _acquire_current_room_action(sid, data, 'resolve_choice')
+    if action is None:
         return
-    busy_lock = _PORTS._try_acquire_room_action()(room, sid, 'resolve_choice', pidx)
-    if busy_lock is None:
-        return
+    room, pidx, room_id, engine, busy_lock = action
     try:
         pending = getattr(engine, 'pending_choice', None)
         if not pending:
@@ -866,17 +861,10 @@ def on_v2_ui_response(data):
     except ValueError as exc:
         _PORTS._security_illegal()(sid, 'v2_ui_response', str(exc))
         return
-    with _PORTS._lock():
-        seat = find_room_action_seat_locked(sid)
-        if seat is None:
-            return
-        room, pidx, _ = seat
-        engine = room.engine
-    if _PORTS.reject_stale_room_event_context()(sid, 'v2_ui_response', data, room, pidx):
+    action = _acquire_current_room_action(sid, data, 'v2_ui_response')
+    if action is None:
         return
-    busy_lock = _PORTS._try_acquire_room_action()(room, sid, 'v2_ui_response', pidx)
-    if busy_lock is None:
-        return
+    room, pidx, _, engine, busy_lock = action
     try:
         pending = getattr(engine, 'pending_v2_ui', None)
         if not pending:
@@ -950,17 +938,10 @@ def on_use_trigger(data):
     except ValueError as exc:
         _PORTS._security_illegal()(sid, 'use_trigger', str(exc))
         return
-    with _PORTS._lock():
-        seat = find_room_action_seat_locked(sid)
-        if seat is None:
-            return
-        room, pidx, _ = seat
-        engine = room.engine
-    if _PORTS.reject_stale_room_event_context()(sid, 'use_trigger', data, room, pidx):
+    action = _acquire_current_room_action(sid, data, 'use_trigger')
+    if action is None:
         return
-    busy_lock = _PORTS._try_acquire_room_action()(room, sid, 'use_trigger', pidx)
-    if busy_lock is None:
-        return
+    room, pidx, _, engine, busy_lock = action
     try:
         reject_code = combat_action_precheck(engine, pidx, event_name='use_trigger')
         if reject_code:

@@ -111,9 +111,7 @@
         : document.documentElement.classList.contains('story-speed-1x') ? 1
         : 2;
     let storyShowHandOrder = (window.GTN_STORAGE || window.localStorage)?.getItem('gtn_show_hand_order') === '1';
-    let pendingStorySaveId = 0;
     let pendingStoryDiscardBook = null;
-    let storyManualSaveInFlight = false;
     let storyDiscoveries = [];
     let storyCodexMode = 'cards';
     let storyCodexSearch = '';
@@ -185,10 +183,6 @@
     const STORY_EQUIP_SPIN_PERIOD_S = 17.333;
     const STORY_EQUIP_MOTION_MS = 620;
     const STORY_EQUIP_REMOVE_MS = 420;
-    const STORY_MANUAL_SAVE_STABLE_PHASES = new Set([
-        'journey_setup', 'easy_relic', 'blessing', 'map', 'combat',
-        'room', 'reward', 'stage_choice', 'complete', 'game_over',
-    ]);
     const STORY_BACKDROP_LAYOUT_VERSION = 'story-backdrop-v3';
     const STORY_BACKDROP_BIOMES = Object.freeze(['garden', 'desert', 'ocean', 'jungle', 'factory']);
     const STORY_BACKDROP_LANDMARKS = Object.freeze({
@@ -537,13 +531,6 @@
             surrender: 'Surrender', surrenderTitle: 'Surrender?', surrenderCopy: 'This journey will end in defeat immediately.',
             resetTitle: 'Reset the map?', resetMessage: 'A new route will be generated from Floor 1.',
             mapReset: 'Map reset', cancel: 'Cancel', confirm: 'Confirm', garden: 'Garden',
-            saveManager: 'Save / Load', saveCopy: 'Available after the server finishes the current action. The latest 3 saves are kept.',
-            saveCurrent: 'Save Current Progress', loadSave: 'Load', noSaves: 'No manual saves yet',
-            deleteSave: 'Delete', deleteSaveTitle: 'Delete this save?', deleteSaveCopy: 'This manual save will be removed.', saveDeleted: 'Save deleted',
-            saveCurrentSlot: 'Current', savePreviousSlot: (value) => `Previous ${value}`,
-            saveSucceeded: 'Journey saved', loadSucceeded: 'Journey loaded',
-            loadSaveTitle: 'Load this save?', loadSaveCopy: 'Your current journey state will be replaced.',
-            saveOnlyOnMap: 'Wait for the current story action to finish before saving or loading',
             viewMap: 'View Map', returnToCombat: 'Return to Battle',
             restartFloor: 'Restart Floor', restartFloorTitle: 'Restart this floor?',
             restartFloorCopy: 'All actions on this floor will be undone. The same random results will be used.',
@@ -655,13 +642,6 @@
             surrender: '投降', surrenderTitle: '确认投降？', surrenderCopy: '本次旅程会立即失败。',
             resetTitle: '重置地图？', resetMessage: '将重新生成路线并返回第一层。', mapReset: '地图已重置',
             cancel: '取消', confirm: '确定', garden: '花园', blessingTitle: '选择初始赐福',
-            saveManager: '存读档', saveCopy: '服务器完成当前操作后即可保存或读取，最多保留最近3份。',
-            saveCurrent: '保存当前进度', loadSave: '读取', noSaves: '暂无手动存档',
-            deleteSave: '删除', deleteSaveTitle: '删除此存档？', deleteSaveCopy: '该手动存档将被移除。', saveDeleted: '存档已删除',
-            saveCurrentSlot: '当前存档', savePreviousSlot: (value) => `前 ${value} 次存档`,
-            saveSucceeded: '旅程进度已保存', loadSucceeded: '旅程进度已读取',
-            loadSaveTitle: '读取此存档？', loadSaveCopy: '当前旅程状态将被所选存档覆盖。',
-            saveOnlyOnMap: '请等待当前故事操作完成后再存读档',
             viewMap: '查看地图', returnToCombat: '返回战斗',
             restartFloor: '重新开始本层', restartFloorTitle: '重新开始本层？',
             restartFloorCopy: '本层内的全部操作将被撤销，并以相同随机结果重新开始。',
@@ -771,13 +751,6 @@
             emptyTitle: 'Un nouveau voyage', start: 'Commencer', stage: 'Étape', biome: 'Région', gold: 'Or',
             route: 'Route', abandon: 'Terminer le voyage', blessingTitle: 'Choisir une bénédiction',
             surrender: 'Abandonner', surrenderTitle: 'Abandonner ?', surrenderCopy: 'Ce voyage se soldera immédiatement par un échec.',
-            saveManager: 'Sauvegarder / Charger', saveCopy: 'Disponible une fois l’action courante validée par le serveur. Les 3 sauvegardes les plus récentes sont conservées.',
-            saveCurrent: 'Sauvegarder', loadSave: 'Charger', noSaves: 'Aucune sauvegarde manuelle',
-            deleteSave: 'Supprimer', deleteSaveTitle: 'Supprimer cette sauvegarde ?', deleteSaveCopy: 'Cette sauvegarde manuelle sera retirée.', saveDeleted: 'Sauvegarde supprimée',
-            saveCurrentSlot: 'Actuelle', savePreviousSlot: (value) => `Précédente ${value}`,
-            saveSucceeded: 'Progression sauvegardée', loadSucceeded: 'Progression chargée',
-            loadSaveTitle: 'Charger cette sauvegarde ?', loadSaveCopy: 'L’état actuel du voyage sera remplacé.',
-            saveOnlyOnMap: 'Attendez la fin de l’action courante avant de sauvegarder ou charger',
             easyRelicTitle: 'Choisir un talent facile', easyRelicCopy: 'Choisissez 1 talent parmi 3, puis votre bénédiction initiale.',
             blessingCopy: 'Choisissez-en une pour ce voyage.', blessingChooseCard: 'Choisissez une carte du paquet',
             blessingBack: 'Retour aux bénédictions', transform: 'Transformer',
@@ -907,13 +880,6 @@
             emptyTitle: '新しい旅', start: '開始', stage: 'ステージ', biome: '地域', gold: 'ゴールド',
             route: 'ルート', abandon: '旅を終了', blessingTitle: '祝福を選択', blessingCopy: '今回の旅で一つ選択します。',
             surrender: '降参', surrenderTitle: '降参しますか？', surrenderCopy: 'この旅はすぐに敗北として終了します。',
-            saveManager: 'セーブ / ロード', saveCopy: '現在の操作がサーバーで完了すると利用できます。最新3件を保存します。',
-            saveCurrent: '現在の進行を保存', loadSave: 'ロード', noSaves: '手動セーブはありません',
-            deleteSave: '削除', deleteSaveTitle: 'このセーブを削除しますか？', deleteSaveCopy: 'この手動セーブは削除されます。', saveDeleted: 'セーブを削除しました',
-            saveCurrentSlot: '最新', savePreviousSlot: (value) => `${value}つ前`,
-            saveSucceeded: '進行を保存しました', loadSucceeded: '進行を読み込みました',
-            loadSaveTitle: 'このセーブを読み込みますか？', loadSaveCopy: '現在の旅の状態は上書きされます。',
-            saveOnlyOnMap: '現在の操作が完了してからセーブまたはロードしてください',
             easyRelicTitle: 'イージー天賦を選択', easyRelicCopy: '3つから1つ選び、その後に初期祝福を選択します。',
             blessingChooseCard: 'デッキのカードを選択', blessingBack: '祝福選択に戻る',
             transform: '変化', blessingRewardCopy: '各カード報酬から1枚選びます。',
@@ -1234,29 +1200,15 @@
             'story-title': t.title, 'story-loading-label': t.loading,
             'story-empty-title': t.emptyTitle, 'story-start': t.start, 'story-stage-label': t.stage,
             'story-biome-label': t.biome, 'story-gold-label': t.gold, 'story-map-title': t.route,
-            'story-save-open': t.saveManager,
-            'story-save-open-global-label': t.saveManager,
             'story-combat-map': t.viewMap,
             'story-map-return': t.returnToCombat,
             'story-hud-map-label': t.viewMap,
             'story-hud-deck-label': t.runDeck,
             'story-hud-books-label': `${t.enchantmentBooks} 0/3`,
-            'story-hud-save-label': t.saveManager,
             'story-hud-settings-label': ({ zh: '设置', en: 'Settings', fr: 'Réglages', ja: '設定' }[lang] || '设置'),
             'story-hud-surrender-label': t.surrender,
             'story-settings-cancel': t.cancel,
             'story-settings-confirm': t.confirm,
-            'story-save-title': t.saveManager,
-            'story-save-copy': t.saveCopy,
-            'story-save-create': t.saveCurrent,
-            'story-save-load-title': t.loadSaveTitle,
-            'story-save-load-copy': t.loadSaveCopy,
-            'story-save-load-cancel': t.cancel,
-            'story-save-load-confirm': t.loadSave,
-            'story-save-delete-title': t.deleteSaveTitle,
-            'story-save-delete-copy': t.deleteSaveCopy,
-            'story-save-delete-cancel': t.cancel,
-            'story-save-delete-confirm': t.deleteSave,
             'story-restart-floor': t.restartFloor,
             'story-restart-floor-title': t.restartFloorTitle,
             'story-restart-floor-copy': t.restartFloorCopy,
@@ -4331,7 +4283,6 @@
     async function localStoryAction(actionType, payload = {}) {
         actionInFlight = true;
         document.body.dataset.actionInFlight = 'true';
-        updateStoryManualSaveControls();
         updateStorySurrenderControl();
         try {
             const previousPhase = String(activeRun?.state?.phase || '');
@@ -4361,7 +4312,6 @@
             actionInFlight = false;
             delete document.body.dataset.actionInFlight;
             renderStoryPersistentHud(activeRun);
-            updateStoryManualSaveControls();
             updateStorySurrenderControl();
         }
     }
@@ -4371,7 +4321,6 @@
         if (storyLocalActive()) return localStoryAction(actionType, payload);
         actionInFlight = true;
         document.body.dataset.actionInFlight = 'true';
-        updateStoryManualSaveControls();
         updateStorySurrenderControl();
         try {
             const previousPhase = String(activeRun?.state?.phase || '');
@@ -4436,7 +4385,6 @@
             actionInFlight = false;
             delete document.body.dataset.actionInFlight;
             renderStoryPersistentHud(activeRun);
-            updateStoryManualSaveControls();
             updateStorySurrenderControl();
         }
     }
@@ -4913,13 +4861,6 @@
 
     function escapeStoryRegex(value) {
         return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }
-
-    function storyStatusIconUrl(statusId, definition) {
-        if (definition && definition.image_url) return definition.image_url;
-        const iconKey = STORY_STATUS_ICONS[statusId];
-        if (iconKey) return `/static/assets/status-icons/${iconKey}.svg`;
-        return '';
     }
 
     function storyStatusRichDefs() {
@@ -6454,7 +6395,6 @@
             && !storyEnemyIsSelectable(targetId, state)
         ) return;
         cardPlayInFlight = true;
-        updateStoryManualSaveControls();
         destroyStoryCursorCard();
         selectedCombatCardId = '';
         try {
@@ -6466,7 +6406,6 @@
         } finally {
             cardPlayInFlight = false;
             renderStoryPersistentHud(activeRun);
-            updateStoryManualSaveControls();
         }
     }
 
@@ -13332,12 +13271,6 @@
         }
     }
 
-    function storyManualSavePhaseIsStable(run = activeRun) {
-        if (!run || run.compatible === false || !run.state) return false;
-        if (contentVersion && run.content_version !== contentVersion) return false;
-        return STORY_MANUAL_SAVE_STABLE_PHASES.has(String(run.state.phase || ''));
-    }
-
     function storyStorePreference(key, value) {
         try {
             (window.GTN_STORAGE || window.localStorage)?.setItem(key, String(value));
@@ -13456,153 +13389,6 @@
         setStoryPlaybackRate(Number(speedRadio?.value || 2));
     }
 
-    function storyManualSaveOperationBlocked(run = activeRun) {
-        return (
-            !storyManualSavePhaseIsStable(run)
-            || actionInFlight
-            || cardPlayInFlight
-            || storyCombatEntranceAnimating
-            || storyManualSaveInFlight
-            || document.body.dataset.actionInFlight === 'true'
-            || document.body.dataset.enemyAnimating === 'true'
-        );
-    }
-
-    function updateStoryManualSaveControls(run = activeRun) {
-        const blocked = storyManualSaveOperationBlocked(run);
-        const hudButton = $('story-hud-save');
-        const label = `${t.saveManager} · S ${Math.max(0, Number(run?.manual_save_count) || 0)} · L ${Math.max(0, Number(run?.manual_load_count) || 0)}`;
-        setText('story-hud-save-label', label);
-        if (hudButton) {
-            hudButton.disabled = blocked;
-            hudButton.title = label;
-            hudButton.setAttribute('aria-label', label);
-        }
-        const createButton = $('story-save-create');
-        if (createButton) createButton.disabled = blocked;
-        document.querySelectorAll('.story-save-load').forEach((button) => {
-            button.disabled = blocked;
-        });
-    }
-
-    function storySaveDate(value) {
-        const date = new Date(String(value || ''));
-        if (!Number.isFinite(date.getTime())) return '--';
-        const locale = { zh: 'zh-CN', en: 'en-US', fr: 'fr-FR', ja: 'ja-JP' }[lang] || 'zh-CN';
-        return new Intl.DateTimeFormat(locale, {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-        }).format(date);
-    }
-
-    function renderManualStorySaves(saves, allowLoad = !storyManualSaveOperationBlocked()) {
-        const list = $('story-save-list');
-        if (!list) return;
-        const scrollPositions = captureStoryScrollPositions();
-        list.replaceChildren();
-        const entries = Array.isArray(saves) ? saves : [];
-        if (!entries.length) {
-            const empty = document.createElement('p');
-            empty.className = 'story-save-empty';
-            empty.textContent = t.noSaves;
-            list.append(empty);
-            restoreStoryScrollPositions(scrollPositions);
-            return;
-        }
-        entries.forEach((save) => {
-            const row = document.createElement('article');
-            row.className = 'story-save-row';
-            const details = document.createElement('div');
-            details.className = 'story-save-details';
-            const title = document.createElement('strong');
-            const slotIndex = Math.max(0, Number(save.slot_index) || 0);
-            title.textContent = slotIndex === 0
-                ? t.saveCurrentSlot
-                : t.savePreviousSlot(slotIndex);
-            const summary = document.createElement('span');
-            const phase = String(save.phase || '');
-            const phaseLabel = {
-                journey_setup: t.rooms?.journey_setup,
-                easy_relic: t.easyRelicTitle,
-                blessing: t.rooms?.blessing,
-                map: t.route,
-                combat: t.rooms?.combat,
-                room: t.room,
-                reward: t.rewards,
-                stage_choice: t.rooms?.stage_choice || t.room,
-                complete: t.journeyComplete,
-                game_over: t.journeyFailed,
-            }[phase];
-            summary.textContent = [
-                `${t.stage} ${stateValue(save.stage)}`,
-                t.floor(stateValue(save.floor)),
-                phaseLabel,
-            ].filter(Boolean).join(' · ');
-            const timestamp = document.createElement('time');
-            timestamp.dateTime = String(save.created_at || '');
-            timestamp.textContent = storySaveDate(save.created_at);
-            details.append(title, summary, timestamp);
-            const loadButton = document.createElement('button');
-            loadButton.type = 'button';
-            loadButton.className = 'story-command story-save-load';
-            loadButton.textContent = t.loadSave;
-            loadButton.disabled = !allowLoad;
-            loadButton.addEventListener('click', () => {
-                pendingStorySaveId = Number(save.id) || 0;
-                $('story-save-load-dialog')?.showModal();
-            });
-            const actions = document.createElement('div');
-            actions.className = 'story-save-row-actions';
-            const deleteButton = document.createElement('button');
-            deleteButton.type = 'button';
-            deleteButton.className = 'story-command story-command-danger story-save-delete';
-            deleteButton.textContent = t.deleteSave;
-            deleteButton.addEventListener('click', () => {
-                pendingStorySaveId = Number(save.id) || 0;
-                $('story-save-delete-dialog')?.showModal();
-            });
-            actions.append(loadButton, deleteButton);
-            row.append(details, actions);
-            list.append(row);
-        });
-        restoreStoryScrollPositions(scrollPositions);
-    }
-
-    async function openManualStorySaves() {
-        if (!activeRun) return;
-        if (storyManualSaveOperationBlocked()) {
-            showToast(t.saveOnlyOnMap);
-            return;
-        }
-        const canRestart = Boolean(activeRun.state?.floor_entry_checkpoint?.state);
-        $('story-save-create')?.classList.remove('hidden');
-        $('story-restart-floor')?.classList.toggle('hidden', !canRestart);
-        setText('story-save-copy', t.saveCopy);
-        const dialog = $('story-save-dialog');
-        const list = $('story-save-list');
-        if (list) {
-            const loading = document.createElement('p');
-            loading.className = 'story-save-empty';
-            loading.textContent = t.loading;
-            list.replaceChildren(loading);
-        }
-        dialog?.showModal();
-        try {
-            const payload = await requestJson(
-                `/api/story/run/saves?run_id=${encodeURIComponent(activeRun.id)}`,
-            );
-            if (payload.run) activeRun = payload.run;
-            renderManualStorySaves(payload.saves);
-            updateStorySettingsControls(activeRun);
-        } catch (error) {
-            if (error.message !== 'AUTH_REQUIRED') showToast(error.message || t.requestFailed);
-            renderManualStorySaves([], false);
-        }
-    }
-
     async function restartStoryFloor() {
         if (!activeRun?.state?.floor_entry_checkpoint?.state) return;
         const button = $('story-restart-floor-confirm');
@@ -13613,91 +13399,6 @@
             await storyAction('restart_floor', {});
             showToast(t.restartFloorSucceeded);
         } finally {
-            if (button) button.disabled = false;
-        }
-    }
-
-    async function createManualStorySave() {
-        if (storyManualSaveOperationBlocked()) {
-            showToast(t.saveOnlyOnMap);
-            return;
-        }
-        storyManualSaveInFlight = true;
-        updateStoryManualSaveControls();
-        try {
-            const payload = await requestJson('/api/story/run/save', {
-                method: 'POST',
-                body: JSON.stringify({
-                    run_id: activeRun.id,
-                    state_version: activeRun.state_version,
-                }),
-            });
-            if (payload.run) activeRun = payload.run;
-            renderManualStorySaves(payload.saves);
-            updateStorySettingsControls(activeRun);
-            showToast(t.saveSucceeded);
-        } catch (error) {
-            if (error.payload?.run) renderRun(error.payload.run);
-            if (error.message !== 'AUTH_REQUIRED') showToast(error.message || t.requestFailed);
-        } finally {
-            storyManualSaveInFlight = false;
-            updateStoryManualSaveControls();
-        }
-    }
-
-    async function loadManualStorySave(saveId) {
-        if (!saveId || storyManualSaveOperationBlocked()) {
-            showToast(t.saveOnlyOnMap);
-            return;
-        }
-        storyManualSaveInFlight = true;
-        updateStoryManualSaveControls();
-        try {
-            const payload = await requestJson('/api/story/run/load', {
-                method: 'POST',
-                body: JSON.stringify({
-                    run_id: activeRun.id,
-                    state_version: activeRun.state_version,
-                    save_id: saveId,
-                }),
-            });
-            $('story-save-dialog')?.close();
-            ingestStoryDiscoveryPayload(payload);
-            renderRun(payload.run || activeRun);
-            showToast(t.loadSucceeded);
-        } catch (error) {
-            if (error.payload?.run) renderRun(error.payload.run);
-            if (error.message !== 'AUTH_REQUIRED') showToast(error.message || t.requestFailed);
-        } finally {
-            storyManualSaveInFlight = false;
-            updateStoryManualSaveControls();
-        }
-    }
-
-    async function deleteManualStorySave(saveId) {
-        if (!activeRun || !saveId || storyManualSaveInFlight) return;
-        const button = $('story-save-delete-confirm');
-        storyManualSaveInFlight = true;
-        updateStoryManualSaveControls();
-        if (button) button.disabled = true;
-        try {
-            const payload = await requestJson('/api/story/run/save/delete', {
-                method: 'POST',
-                body: JSON.stringify({
-                    run_id: activeRun.id,
-                    save_id: saveId,
-                }),
-            });
-            renderManualStorySaves(payload.saves, false);
-            showToast(t.saveDeleted);
-        } catch (error) {
-            if (error.payload?.saves) {
-                renderManualStorySaves(error.payload.saves, false);
-            }
-            if (error.message !== 'AUTH_REQUIRED') showToast(error.message || t.requestFailed);
-        } finally {
-            storyManualSaveInFlight = false;
-            updateStoryManualSaveControls();
             if (button) button.disabled = false;
         }
     }

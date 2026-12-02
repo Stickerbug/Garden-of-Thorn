@@ -3079,10 +3079,6 @@ function engineModeForMatchMode(mode) {
     return normalizeMatchModeKey(mode).replace(/^(casual|ranked)_/, '');
 }
 
-function isRankedMatchMode(mode) {
-    return normalizeMatchModeKey(mode).startsWith('ranked_');
-}
-
 function getCurrentPvpMatchMode() {
     return normalizeMatchModeKey(activePvpMatchMode || localStorage.getItem('preferred_mode') || 'casual_1v1');
 }
@@ -3367,18 +3363,6 @@ function getPlayerBaseName(player) {
             || player.sender_name
         )) || '?',
     );
-}
-
-function getPlayerDisplayName(player, options = {}) {
-    const { adminPrefix = true } = options;
-    const name = getPlayerBaseName(player);
-    const titles = getEquippedTitles(player);
-    if (adminPrefix && titles.length) {
-        return `${titles.map(title => `[${title.name}]`).join('')}${name}`;
-    }
-    const prefix = titles.length ? '' : getSpecialRolePrefix(player);
-    if (prefix && adminPrefix) return `[${prefix}]${name}`;
-    return name;
 }
 
 function localizeCanonicalPlayerName(name) {
@@ -4027,23 +4011,6 @@ function getCardDescriptionText(cardDef) {
 
 function getCardTriggerText(cardDef) {
     return getLocalizedCardText(cardDef, 'trigger_effect_text_i18n', 'trigger_effect_text');
-}
-
-function normalizeCardIntroText(value) {
-    return String(value || '').replace(/\s+/g, '').trim();
-}
-
-function hasCardTriggerContent(cardDef) {
-    if (!cardDef) return false;
-    if (String(cardDef.trigger_effect_text || '').trim()) return true;
-    if (Number(cardDef.trigger_cost_e) >= 0) return true;
-    if (Array.isArray(cardDef.trigger_effects) && cardDef.trigger_effects.length) return true;
-    const events = cardDef.v2_events || {};
-    return ['on_equipment_trigger', 'on_turn_start_while_equipped', 'on_before_destroyed'].some(key => {
-        const event = events[key];
-        const steps = event && (event.steps || event);
-        return Array.isArray(steps) && steps.length > 0;
-    });
 }
 
 function getCardIntroTriggerText(cardDef) {
@@ -9570,13 +9537,6 @@ function makeGalleryFlagHtml(flag) {
     return `<span class="card-flag">${escapeHtml(label)}</span>`;
 }
 
-function getGalleryFlagDescription(flag) {
-    const normalized = normalizeCardFlag(flag);
-    const custom = getCustomTagDef(normalized);
-    if (custom) return getRegistryText(custom, 'description', custom.description || '');
-    return UI[`tag_desc_${normalized}`] || UI.tag_desc_default;
-}
-
 function isGalleryMechanicFlag(flag) {
     return GALLERY_MECHANIC_FLAGS.has(flag);
 }
@@ -9717,10 +9677,6 @@ function sortModsForDisplay(mods) {
         .map(item => item.mod);
 }
 
-function isPublicCardDef(cd) {
-    return !!(cd && cd.id !== 'Error' && cd.visible_in_current_loadout !== false);
-}
-
 function isGalleryVisibleCardDef(cd) {
     // 图鉴展示全部已安装模组的卡，不再按当前 loadout/启用状态隐藏；
     // 启用状态只作为左侧模组列表的徽标展示，勾选本身只做筛选。
@@ -9734,10 +9690,6 @@ function getGalleryModCategoryForFilename(filename) {
     const mod = mods.find(item => String((item && (item.filename || item.id)) || '') === target);
     if (mod) return bundledModCategory(mod);
     return 'entertainment';
-}
-
-function isVisibleLoadoutCardDef(cd) {
-    return !!(cd && cd.id !== 'Error' && cd.visible_in_current_loadout !== false);
 }
 
 function localizedModNameFromFields(obj, fallback = '') {
@@ -11707,20 +11659,6 @@ function classicCanPlayFromElement(elementId) {
     return false;
 }
 
-function classicCanAutoPlaySelfOnlyFromEvent(event) {
-    if (!shouldUseClassicBattle(gameState) || selectedPlayCardId == null || isActionBusy()) return false;
-    if (classicTargetPickInFlight) return false;
-    const selected = getSelectedClassicCard();
-    if (!isClassicSelfOnlyCard(selected)) return false;
-    const target = event && event.target;
-    if (target && target.closest && target.closest('.classic-hand-card, .classic-command-panel, .classic-end-turn, .classic-icon-btn, .classic-log-drawer, .classic-left-rail, .classic-top-hud, .classic-fighter')) {
-        return false;
-    }
-    const hand = $('classic-hand-fan');
-    const handRect = hand ? hand.getBoundingClientRect() : null;
-    return !handRect || event.clientY < handRect.top;
-}
-
 function handleClassicCursorCardClick(event) {
     if (!shouldUseClassicBattle(gameState) || selectedPlayCardId == null || isActionBusy()) return;
     const selected = getSelectedClassicCard();
@@ -13035,10 +12973,6 @@ function getCardDisplayCosts(
     return { totalE, totalM, flags };
 }
 
-function isOwnBlindActive() {
-    return getOwnBlindLevel() > 0;
-}
-
 function getOwnBlindLevel(state = gameState) {
     if (!state || !state.you || isSpectating) return 0;
     if (isStatusImmune(state.you)) return 0;
@@ -13098,15 +13032,6 @@ function getCardBlindDisplayColor(cardDef, blindLevel = 0) {
     return CARD_TYPE_COLORS[(cardDef && cardDef.card_type) || ''] || COLORS.text_primary;
 }
 
-function getCardLayerLabel(cardDict) {
-    const fusionLevel = clampClientCardLayer(cardDict.fusion_level || cardDict.fusion_multiplier || 1);
-    const fissionLevel = clampClientCardLayer(cardDict.fission_level || ((Number(cardDict.fission_count || 0) || 0) + 1) || 1);
-    const parts = [];
-    if (fusionLevel > 1) parts.push(`${UI.fusion_layer || 'Fusion'}:${fusionLevel}`);
-    if (fissionLevel > 1) parts.push(`${UI.fission_layer || 'Fission'}:${fissionLevel}`);
-    return parts.length ? ` (${parts.join(' ')})` : '';
-}
-
 /* ---------- 卡牌皮肤（设计 2026-09-26） ---------- */
 
 function cardSkinById(skinId) {
@@ -13151,12 +13076,6 @@ function cardSkinMeta(skinId) {
 function cardSkinLayout(skinId) {
     const meta = cardSkinMeta(skinId);
     return (meta && meta.layout) || 'default';
-}
-
-function cardSkinCategory(skinId) {
-    const meta = cardSkinMeta(skinId);
-    if (meta && meta.category) return meta.category;
-    return cardSkinLayout(skinId) === 'default' ? 'normal' : 'special';
 }
 
 window.__cardSkinCatalog = window.__cardSkinCatalog || {};
@@ -13206,24 +13125,6 @@ function playerCardSkinAt(playerId) {
     /* 单人训练场对手位：服务端按自己皮肤注入，游客注入为空时同样回落 */
     if (gs.solo && !gs.spectating) return myEquippedCardSkin();
     return '';
-}
-
-/* 别人看我明牌时是否被「区」类皮肤替换卡面（back_as_front 特殊） */
-function cardFaceReplacedByBackForViewers(cardDict) {
-    const gs = gameState || {};
-    if (replayMode || gs.replay_mode) {
-        // 回放里按当时皮肤：viewpoint 仍是 your_id 指定者
-    }
-    const ownerKey = cardDict && (cardDict.owner_id ?? cardDict.player_id);
-    // 非对局上下文没有 your_id，视为自己视角（与 createCardElement 同口径）
-    const viewerId = Number(gs.your_id);
-    if (!Number.isFinite(viewerId)) return false;
-    if (Number(ownerKey) === viewerId) return false;
-    const skinId = playerCardSkinAt(ownerKey);
-    if (!skinId) return false;
-    // 需要皮肤目录的 special 标记：皮肤清单在首次加载后缓存于 window
-    const meta = (window.__cardSkinCatalog || {})[skinId];
-    return !!meta && meta.special === 'back_as_front';
 }
 
 function getCardArtUrl(cardDict, cardDef) {
@@ -15213,10 +15114,6 @@ function getActualAttackDamageHits(cardDict, attackerState = {}, targetState = {
     return Array.from({ length: totalHits }, () => Math.max(0, perHit + powerPerSegment));
 }
 
-function getActualAttackDamageText(cardDict, attackerState = {}, targetState = {}) {
-    return formatDamageHits(getActualAttackDamageHits(cardDict, attackerState, targetState));
-}
-
 function getPredictionPlayerById(id) {
     const pid = normalizePlayerId(id);
     if (pid == null || !gameState) return {};
@@ -16088,9 +15985,6 @@ function getGallerySameTypeDrawProbability(cardDef) {
     ensureGalleryCardFilterState();
     const defs = getGalleryCardDefs();
     const eligible = Object.values(defs).filter(candidate => {
-        // 图鉴口径：入池资格只看图鉴筛选勾选的模组，不套娱乐/天梯 loadout
-        // 可见性（isPublicCardDef 带 visible_in_current_loadout 检查，会把
-        // 当前配置停用的娱乐模组卡算成不可抽，概率分母就错了）
         if (!isGalleryVisibleCardDef(candidate) || candidate.temporarily_disabled) return false;
         const count = Number(candidate.count);
         if (!Number.isFinite(count) || count <= 0) return false;
@@ -17135,30 +17029,6 @@ function buildCardHoldPreviewHtml(cardDef, blinded = false, cardDict = {}) {
     `;
 }
 
-function showCardHoldPreview(cardEl, pos) {
-    if (!dragState || dragState.previewEl || !isMinimalUiStyle() || dragState.moved) return;
-    const cardDef = getCardDef(cardEl.dataset.defId || '');
-    if (!cardDef) return;
-    const hand = (gameState && gameState.you && gameState.you.hand) || [];
-    const instanceId = cardEl.dataset.instanceId;
-    const cardDict = hand.find(card => String(card.instance_id) === String(instanceId)) || { def_id: cardEl.dataset.defId };
-    const blindLevel = getCardBlindLevelForSelf(cardDict);
-    const blinded = blindLevel > 0;
-    const typeColor = getCardBlindDisplayColor(cardDef, blindLevel);
-    const preview = document.createElement('div');
-    preview.className = 'card-hold-preview';
-    if (blinded) preview.classList.add('card-hold-preview-blinded');
-    preview.style.setProperty('--preview-color', typeColor);
-    preview.innerHTML = buildCardHoldPreviewHtml(cardDef, blinded, cardDict);
-    bindInlineCardChips(preview);
-    document.body.appendChild(preview);
-    dragState.previewEl = preview;
-    dragState.previewShown = true;
-    hideDropOverlay();
-    updateCardHoldPreview(pos);
-    requestAnimationFrame(() => preview.classList.add('active'));
-}
-
 function startCardDrag(e, cardEl) {
     if (isSpectating) return;
     if (isCardAnimationLocked()) return;
@@ -17267,14 +17137,6 @@ document.addEventListener('mouseup', onDocumentPointerUp);
 document.addEventListener('touchmove', onDocumentPointerMove, { passive: false });
 document.addEventListener('touchend', onDocumentPointerUp);
 document.addEventListener('touchcancel', onDocumentTouchCancel);
-
-function canonicalServerKey(value) {
-    return String(value || '')
-        .trim()
-        .replace(/\/+$/, '')
-        .replace(/^https?:\/\//i, '')
-        .toLowerCase();
-}
 
 function normalizeServerUrl(value) {
     let url = String(value || DEFAULT_SERVER).trim() || DEFAULT_SERVER;
@@ -19032,52 +18894,6 @@ function renderRankProgressHtml(rank) {
             ${renderRankBadgeHtml(data)}
             <div class="rank-progress-bar"><div class="rank-progress-fill" style="width:${pct}%"></div></div>
             <div class="rank-progress-hint">${escapeHtml(hint)}</div>
-        </div>
-    `;
-}
-
-function renderGrMiniChart(history) {
-    const points = (Array.isArray(history) ? history : [])
-        .map(item => ({
-            date: String(item.date || ''),
-            season: Number(item.season_gr),
-            total: Number(item.total_gr),
-        }))
-        .filter(item => item.date && Number.isFinite(item.season));
-    if (points.length < 2) {
-        return `<div class="account-gr-chart-empty">${escapeHtml(currentLang === 'zh' ? '暂无足够曲线数据' : 'Not enough rating history')}</div>`;
-    }
-    const values = points.flatMap(item => [item.season, Number.isFinite(item.total) ? item.total : item.season]);
-    const min = Math.min(...values, 950);
-    const max = Math.max(...values, 1050);
-    const span = Math.max(1, max - min);
-    const w = 260;
-    const h = 90;
-    const pad = 10;
-    const xFor = (idx) => pad + (points.length <= 1 ? 0 : idx * (w - pad * 2) / (points.length - 1));
-    const yFor = (value) => h - pad - ((value - min) / span) * (h - pad * 2);
-    const lineFor = (key) => points.map((item, idx) => `${xFor(idx).toFixed(1)},${yFor(Number.isFinite(item[key]) ? item[key] : item.season).toFixed(1)}`).join(' ');
-    const last = points[points.length - 1] || {};
-    // GS-285：悬停查看每个采样点的具体数值——每个点一条全高透明热区，
-    // 原生 <title> 展示「日期 · 赛季 X · 总分 Y」。
-    const seasonLabel = lt({ zh: '赛季', en: 'Season', fr: 'Saison', ja: 'シーズン' });
-    const totalLabel = lt({ zh: '总分', en: 'Total', fr: 'Total', ja: 'トータル' });
-    const stripWidth = Math.max(8, (w - pad * 2) / points.length);
-    const hoverStrips = points.map((item, idx) => {
-        const center = Math.min(Math.max(xFor(idx), stripWidth / 2), w - stripWidth / 2);
-        const total = Number.isFinite(item.total) ? item.total : item.season;
-        const title = `${item.date} · ${seasonLabel} ${formatGrValue(item.season)} · ${totalLabel} ${formatGrValue(total)}`;
-        return `<rect class="account-gr-chart-hover" x="${(center - stripWidth / 2).toFixed(1)}" y="0" width="${stripWidth.toFixed(1)}" height="${h}"><title>${escapeHtml(title)}</title></rect>`;
-    }).join('');
-    return `
-        <svg class="account-gr-chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="GR">
-            <polyline class="account-gr-chart-total" points="${escapeHtml(lineFor('total'))}"></polyline>
-            <polyline class="account-gr-chart-season" points="${escapeHtml(lineFor('season'))}"></polyline>
-            ${hoverStrips}
-        </svg>
-        <div class="account-gr-chart-legend">
-            <span><i class="season"></i>${escapeHtml(currentLang === 'zh' ? '赛季' : 'Season')} ${escapeHtml(formatGrValue(last.season))}</span>
-            <span><i class="total"></i>${escapeHtml(currentLang === 'zh' ? '总分' : 'Total')} ${escapeHtml(formatGrValue(last.total))}</span>
         </div>
     `;
 }
@@ -22611,25 +22427,6 @@ function openSkinEditor() {
     showView('view-skin');
 }
 
-function applyClientSoloSkins(data) {
-    if (!data || typeof data !== 'object') return data;
-    const skins = [getCurrentSkinConfig(), { ...DEFAULT_SKIN_CONFIG }];
-    const looks = [normalizeSkinLook(localSkinLook), { ...DEFAULT_SKIN_LOOK }];
-    data.player_skins = skins;
-    data.player_skin_looks = looks;
-    const pidx = Number.isFinite(Number(data.your_id)) ? Number(data.your_id) : 0;
-    if (data.you && typeof data.you === 'object') {
-        data.you.skin = skins[pidx] || skins[0];
-        data.you.skin_look = looks[pidx] || looks[0];
-    }
-    const opp = 1 - pidx;
-    if (data.opponent && typeof data.opponent === 'object') {
-        data.opponent.skin = skins[opp] || skins[1];
-        data.opponent.skin_look = looks[opp] || looks[1];
-    }
-    return data;
-}
-
 function findLocalSkinLookAvatar(localPid = normalizePlayerId(playerId)) {
     const candidates = [];
     if (localPid != null) {
@@ -24320,13 +24117,6 @@ function getNextLeaderboardRefreshMs(nowMs = Date.now()) {
     return Math.floor(nowMs / intervalMs) * intervalMs + intervalMs;
 }
 
-function formatLeaderboardRefreshTime(tsMs) {
-    const dt = new Date(tsMs);
-    const hh = String(dt.getHours()).padStart(2, '0');
-    const mm = String(dt.getMinutes()).padStart(2, '0');
-    return `${hh}:${mm}`;
-}
-
 function updateLeaderboardRefreshMeta() {
     const meta = $('leaderboard-refresh-meta');
     if (!meta) return;
@@ -25281,19 +25071,6 @@ async function sendDmMessage() {
     } catch (err) {
         setFriendsError(err.message || UI.account_error);
     }
-}
-
-function formatDateTimeShort(value) {
-    if (!value) return '-';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value || '-');
-    return date.toLocaleString(currentLang === 'zh' ? 'zh-CN' : (currentLang === 'ja' ? 'ja-JP' : (currentLang === 'fr' ? 'fr-FR' : 'en-US')), {
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-    });
 }
 
 function feedbackNameClass(role) {
@@ -31537,16 +31314,6 @@ function appendPhaseChat(nick, text, meta = {}, channelMeta = {}) {
     renderPhaseChat();
 }
 
-function seedPregameChatEntriesForBattleLog() {
-    if (!pregameChatEntries.length) return;
-    const matchKey = phaseContextMatchKey(gameState);
-    if (pregameChatMatchKey && matchKey && pregameChatMatchKey !== matchKey) return;
-    if (gameTimelineEntries.some(entry => entry && entry.pregameChatSeed)) return;
-    pregameChatEntries.forEach((entry, index) => {
-        gameTimelineEntries.push({ ...entry, pregame: true, pregameChatSeed: index === 0 });
-    });
-}
-
 function applyChatChannelPayload(payload, selectId) {
     const channelSelect = $(selectId);
     if (channelSelect && !channelSelect.disabled && !channelSelect.classList.contains('hidden')) {
@@ -32475,10 +32242,6 @@ function renderClassicResourceOrbs(container, current, max, spend = 0, kind = 'e
         container.appendChild(orb);
     });
     if (!displayTotal) container.textContent = '0';
-}
-
-function buildClassicResourceChunks(amount, maxSlots = 17) {
-    return globalThis.GTN_RESOURCE_ORBS.buildChunks(amount, maxSlots);
 }
 
 function buildClassicResourcePreviewChunks(current, spend, displayTotal) {
@@ -35411,16 +35174,6 @@ function getCardTargetPickOptions(cardDef, cardDict = null) {
     return { includeSelf: true, candidates: 'all', aliveOnly: true };
 }
 
-async function chooseClassicPlayerTargetForCard(cardDef) {
-    const targets = getPlayerTargetOptions(getCardTargetPickOptions(cardDef));
-    if (!targets.length) {
-        flashStatus(UI.no_selectable_player || UI.no_valid_target || '没有可选中的玩家', 2200, 'error');
-        return -1;
-    }
-    const picked = await choosePlayerTargetOnBoard(UI.choose_target || UI.select_target || 'Choose target', targets);
-    return picked == null ? -1 : picked;
-}
-
 function effectTreeUsesEventTarget(value) {
     if (['event_target', 'target', 'enemy', 'choice_target', 'selected_target', 'chosen_target'].includes(value)) return true;
     if (Array.isArray(value)) return value.some(effectTreeUsesEventTarget);
@@ -35692,22 +35445,6 @@ async function triggerEquipmentInstance(cardInst, cardDef, options = {}) {
     return true;
 }
 
-async function chooseEnemyTarget(title) {
-    const targets = getEnemyTargetOptions();
-    if (!targets.length) {
-        gameAlert(UI.notice, UI.no_selectable_player || UI.no_valid_target || 'No valid target');
-        return -1;
-    }
-    if (targets.length === 1) {
-        flashTargetRegion(targets[0].id);
-        return targets[0].id;
-    }
-    const sel = await simpleChoice(title || UI.choose_target || UI.select_target || 'Choose target', targets.map(t => t.label));
-    const selectedId = sel >= 0 ? targets[sel].id : -1;
-    if (selectedId >= 0) flashTargetRegion(selectedId);
-    return selectedId;
-}
-
 function cardNeedsPlayerTarget(cardDef, cardDict = null) {
     const gs = gameState || {};
     if (!cardDef) return false;
@@ -35735,25 +35472,6 @@ function cardNeedsPlayerTarget(cardDef, cardDict = null) {
     }
     if (['bloom', 'root'].includes(cardDef.card_type)) return true;
     return false;
-}
-
-function cardNeedsEnemyPlayerTarget(cardDef) {
-    if (!cardDef) return false;
-    if (cardDef.card_type === 'thorn') return true;
-    const ids = new Set(['Iris', 'Fire', 'Cancer']);
-    if (ids.has(cardDef.id)) return true;
-    const effects = Array.isArray(cardDef.effects) ? cardDef.effects : [];
-    if (effects.some(effect => {
-        const params = effect && effect.params ? effect.params : {};
-        const target = params.target || params.targets || params.target1 || params.target2;
-        return ['enemy', 'all_enemies', 'random_enemy'].includes(target);
-    })) return true;
-    const v2Events = (cardDef.v2_events && typeof cardDef.v2_events === 'object')
-        ? cardDef.v2_events
-        : ((cardDef.v2_resource && cardDef.v2_resource.events && typeof cardDef.v2_resource.events === 'object')
-            ? cardDef.v2_resource.events
-            : {});
-    return Object.values(v2Events).some(effectTreeUsesEventTarget);
 }
 
 function renderEquipment(containerId, playerData, isMyEquipment) {
@@ -36983,106 +36701,6 @@ function findRecentCompactEntry(output, kind, predicate) {
     return null;
 }
 
-function compactBattleLogLinesForDisplay(log) {
-    const output = [];
-    const rawLines = Array.isArray(log) ? log.map(line => String(line || '')) : [];
-    rawLines.forEach((line, rawIndex) => {
-        const counter = memoizedCompactParse('c:', line, parseBattleCounterLogForCompact);
-        if (counter) {
-            const last = output[output.length - 1];
-            if (last && last.kind === 'counter' && last.actor === counter.actor) {
-                mergeBattleCounterForCompact(last, counter);
-                last.rawEnd = rawIndex;
-                return;
-            }
-            output.push({ kind: 'counter', ...counter, rawStart: rawIndex, rawEnd: rawIndex });
-            return;
-        }
-        const use = memoizedCompactParse('u:', line, parseBattleUseLogForCompact);
-        if (use) {
-            const last = output[output.length - 1];
-            const previous = output[output.length - 2];
-            if (last && last.kind === 'damage' && previous && previous.kind === 'use' && previous.actor === use.actor) {
-                mergeBattleUseForCompact(previous, use);
-                previous.rawEnd = rawIndex;
-                return;
-            }
-            const recentGroup = findRecentCompactUseGroup(output, use.actor);
-            if (recentGroup && recentGroup !== last) {
-                mergeBattleUseForCompact(recentGroup, use);
-                recentGroup.rawEnd = rawIndex;
-                return;
-            }
-            if (last && last.kind === 'use' && last.actor === use.actor) {
-                mergeBattleUseForCompact(last, use);
-                last.rawEnd = rawIndex;
-                return;
-            }
-            output.push({ kind: 'use', ...use, rawStart: rawIndex, rawEnd: rawIndex });
-            return;
-        }
-        const damage = memoizedCompactParse('d:', line, parseBattleDamageLogForCompact);
-        if (damage) {
-            const last = output[output.length - 1];
-            if (last && last.kind === 'damage' && last.target === damage.target) {
-                last.units = (last.units || []).concat(damage.units || []);
-                last.hp = mergeBattleHpChainForCompact(last.hp, damage.hp);
-                last.rawEnd = rawIndex;
-                return;
-            }
-            const recentDamage = findRecentCompactEntry(output, 'damage', entry => entry.target === damage.target);
-            if (recentDamage) {
-                recentDamage.units = (recentDamage.units || []).concat(damage.units || []);
-                recentDamage.hp = mergeBattleHpChainForCompact(recentDamage.hp, damage.hp);
-                recentDamage.rawEnd = rawIndex;
-                return;
-            }
-            output.push({ kind: 'damage', ...damage, rawStart: rawIndex, rawEnd: rawIndex });
-            return;
-        }
-        const postUse = memoizedCompactParse('p:', line, parseBattlePostUseLogForCompact);
-        if (postUse) {
-            const last = output[output.length - 1];
-            if (last && last.kind === 'post_use' && mergeBattlePostUseForCompact(last, postUse)) {
-                last.rawEnd = rawIndex;
-                return;
-            }
-            const recentPostUse = findRecentCompactEntry(output, 'post_use', entry =>
-                entry.actor === postUse.actor
-                && entry.card === postUse.card
-                && entry.action === postUse.action
-                && entry.cardSignature === postUse.cardSignature
-            );
-            if (recentPostUse && mergeBattlePostUseForCompact(recentPostUse, postUse)) {
-                recentPostUse.rawEnd = rawIndex;
-                return;
-            }
-            const group = findRecentCompactUseGroup(output, postUse.actor);
-            output.push({ kind: 'post_use', ...postUse, rawStart: rawIndex, rawEnd: rawIndex, groupActor: group ? group.actor : '' });
-            return;
-        }
-        const cardAction = parseBattleCardActionLogForCompact(line);
-        if (cardAction) {
-            const last = output[output.length - 1];
-            if (last && last.kind === 'card_action' && mergeBattleCardActionForCompact(last, cardAction)) {
-                last.rawEnd = rawIndex;
-                return;
-            }
-            output.push({ kind: 'card_action', ...cardAction, rawStart: rawIndex, rawEnd: rawIndex });
-            return;
-        }
-        output.push({ kind: 'raw', text: stripBattleLogCardMarkers(line), rawStart: rawIndex, rawEnd: rawIndex });
-    });
-    return output.map(entry => {
-        if (entry.kind === 'use') return formatBattleUseLogForCompact(entry);
-        if (entry.kind === 'counter') return formatBattleCounterLogForCompact(entry);
-        if (entry.kind === 'damage') return formatBattleDamageLogForCompact(entry);
-        if (entry.kind === 'post_use') return formatBattlePostUseLogForCompact(entry);
-        if (entry.kind === 'card_action') return formatBattleCardActionLogForCompact(entry);
-        return entry.text || '';
-    });
-}
-
 function compactBattleLogEntriesForDisplay(log) {
     const output = [];
     const rawLines = Array.isArray(log) ? log.map(line => String(line || '')) : [];
@@ -37351,19 +36969,6 @@ function currentUserMentionKeys() {
     }
     if (nickname) keys.add(`name:${String(nickname).toLowerCase()}`);
     return keys;
-}
-
-function entryMentionsCurrentUser(entry) {
-    const mentions = Array.isArray(entry.mentions) ? entry.mentions : [];
-    if (!mentions.length) return false;
-    const keys = currentUserMentionKeys();
-    return mentions.some(item => {
-        if (!item) return false;
-        if (item.user_id != null && keys.has(`user:${item.user_id}`)) return true;
-        if (item.nickname && keys.has(`name:${String(item.nickname).toLowerCase()}`)) return true;
-        if (item.player_id && keys.has(`pid:${String(item.player_id).toUpperCase()}`)) return true;
-        return false;
-    });
 }
 
 function lobbyChatEntryKey(entry = {}) {
@@ -40114,12 +39719,6 @@ function updateGameOverRematchButton(gs) {
     }
 }
 
-function formatGrDelta(delta) {
-    const value = Number(delta || 0);
-    if (!Number.isFinite(value) || Math.abs(value) < 0.05) return '±0';
-    return `${value > 0 ? '+' : ''}${value.toFixed(Math.abs(value) >= 10 ? 0 : 1)}`;
-}
-
 function grDeltaClass(delta) {
     const value = Number(delta || 0);
     if (!Number.isFinite(value) || Math.abs(value) < 0.05) return 'neutral';
@@ -40517,8 +40116,6 @@ async function saveFancyDeck() {
     await loadFancyDecks();
     renderFancyDeckManager();
 }
-
-function renderShowInviteSpecialModesModal(targetSid, targetName) { return showInviteSpecialModesModal(targetSid, targetName); }
 
 function showInviteSpecialModesModal(targetSid, targetName) {
     // 娱乐1v1邀请的特殊模式清单：勾选后随邀请携带。
@@ -41529,10 +41126,6 @@ function getCommunityModSelection() {
     };
 }
 
-function getSettingsModSourceTab() {
-    return getCommunityModSelection().mod_source;
-}
-
 function getModLoginPayload(matchMode = getSettingsModMatchMode()) {
     // 反馈 #158：登录/重进大厅要带上「即将进入的那个模式」的模组选择。
     // 默认的 getSettingsModMatchMode() 在多人流程之外恒为 casual_1v1，
@@ -42047,12 +41640,6 @@ function renderModSourceControls() {
     );
     if (communityBox) communityBox.classList.toggle('hidden', settingsActiveModTab !== 'community' || !hidden);
     renderCommunityCurrent();
-}
-
-function setModSource(source) {
-    if (source !== 'community') setSelectedCommunityMods([]);
-    renderModSourceControls();
-    renderCommunityModList();
 }
 
 async function refreshCardsAfterCommunityChange() {
