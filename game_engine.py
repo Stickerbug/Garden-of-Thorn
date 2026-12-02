@@ -88,6 +88,7 @@ from gtn.rules.counter_resolution import (
     restore_pending_play_card,
 )
 from gtn.rules.pile_placement import place_card_in_pile
+from gtn.rules.match_ending import check_duel_game_over, surrender_duel
 from gtn.rules import card_movement, equipment_placement, match_opening, queued_auto_play
 from gtn.rules.runtime_inputs import (
     choice_card_instance_ids, find_live_card_by_instance_id, find_live_card_location,
@@ -5355,39 +5356,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                             self._check_game_over()
                             return
 
-    def _check_game_over(self):
-        if self._game_over_defer_depth > 0:
-            return
-        for i in range(2):
-            if self.players[i].health <= 0:
-                self._check_yggdrasil(i)
-        if self.players[0].health <= 0 and self.players[1].health <= 0:
-            self.game_over = True
-            self.winner = -1
-            self.phase = 'game_over'
-            self._clear_turn_card_tracking()
-            self.log_msg("双方生命值同时归零！平局！")
-            return
-        if self.game_over:
-            return
-        for i in range(2):
-            if self.players[i].health <= 0:
-                self.game_over = True
-                self.winner = 1 - i
-                self.phase = 'game_over'
-                self._clear_turn_card_tracking()
-                self.log_msg(f"{self.pn(i)}生命值归零！{self.pn(self.winner)}获胜！")
-                return
-
-    def surrender(self, player_id: int):
-        if self.game_over:
-            return {'success': False, 'error': '游戏已结束'}
-        self.game_over = True
-        self.winner = 1 - player_id
-        self.phase = 'game_over'
-        self._clear_turn_card_tracking()
-        self.log_msg(f"{self.pn(player_id)}投降，{self.pn(self.winner)}获胜！")
-        return {'success': True}
+    _check_game_over = check_duel_game_over
+    surrender = surrender_duel
 
     def _ocean_sapphire_selectable_attacks(
         self,

@@ -13,6 +13,7 @@ from gtn.rules.counter_resolution import (
 from gtn.rules.draft_options import commit_draft_pick, commit_draft_reroll
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.game_engine_state import InitialDeckSnapshot
+from gtn.rules.match_ending import check_team_game_over, surrender_team
 from gtn.rules.player_projection import project_team_state, public_ally_request, reveal_enemy_hand
 from gtn.rules.match_opening import (
     begin_match_setup, deal_opening_hands, enter_mulligan_or_start, initialize_match_players,
@@ -324,40 +325,7 @@ class GameEngine2v2(GameEngine):
         if settle_turn_end(self, player_id):
             self._advance_turn()
 
-    def _check_game_over(self):
-        if self._game_over_defer_depth > 0:
-            return
-        for i in range(self.num_players):
-            if self.players[i].health <= 0:
-                self._check_yggdrasil(i)
-        team0_alive = any(self.players[p].health > 0 for p in self.teams[0])
-        team1_alive = any(self.players[p].health > 0 for p in self.teams[1])
-        if not team0_alive and not team1_alive:
-            self.game_over = True
-            self.winning_team = -1
-            self.winner = -1
-            self.phase = 'game_over'
-            self._clear_turn_card_tracking()
-            self.log_msg("双方队伍全部阵亡！平局！")
-            return
-        if self.game_over:
-            return
-        if not team0_alive:
-            self.game_over = True
-            self.winning_team = 1
-            self.winner = 1
-            self.phase = 'game_over'
-            self._clear_turn_card_tracking()
-            self.log_msg(f"队伍{self.teams[1]}获胜！")
-            return
-        if not team1_alive:
-            self.game_over = True
-            self.winning_team = 0
-            self.winner = 0
-            self.phase = 'game_over'
-            self._clear_turn_card_tracking()
-            self.log_msg(f"队伍{self.teams[0]}获胜！")
-            return
+    _check_game_over = check_team_game_over
 
     def _remove_equipment_targeting_dead_player(self, dead_player_id: int):
         if not self._is_valid_player_id(dead_player_id):
@@ -371,17 +339,7 @@ class GameEngine2v2(GameEngine):
                 if self._destroy_equipment(owner_id, eq, check_protection=False):
                     self.log_msg(f"{self.pn(owner_id)}的{eq.card_def.name_cn}因目标死亡移出装备区")
 
-    def surrender(self, player_id: int):
-        if self.game_over:
-            return {'success': False, 'error': '游戏已结束'}
-        team = self.team_of(player_id)
-        self.game_over = True
-        self.winning_team = 1 - team
-        self.winner = 1 - team
-        self.phase = 'game_over'
-        self._clear_turn_card_tracking()
-        self.log_msg(f"{self.pn(player_id)}投降，队伍{self.teams[self.winning_team]}获胜！")
-        return {'success': True}
+    surrender = surrender_team
 
 
 
