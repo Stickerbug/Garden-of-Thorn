@@ -6623,129 +6623,15 @@ class GameEngine(reality_events.RealityEngineMixin):
             current = int(getattr(responder, prop, 0) or 0)
             setattr(responder, prop, min(current, int(value)))
 
-    def _discard_card(self, ps, card: CardInstance):
-        reset_card_for_discard(card)
-        ps.discard.append(card)
-        if getattr(self, 'v2_event_hooks', None):
-            # Round 61 / 批次 AY：``on_card_discarded``——牌真正进入弃牌堆时触发一次
-            # （``_discard_card`` 是所有弃牌的汇聚点：出牌结算、弃手牌、洗牌等都在这里）。
-            # ``vars`` 带 ``card``/``def_id``/``owner``，``event_value`` = 卡定义 id。
-            self._run_v2_event_hooks(
-                'on_card_discarded',
-                {
-                    'source_player': ps.player_id,
-                    'target_player': ps.player_id,
-                    'vars': {'card': card, 'def_id': getattr(card, 'def_id', ''),
-                             'owner': ps.player_id},
-                    'current_action': {'def_id': getattr(card, 'def_id', '')},
-                },
-                getattr(card, 'def_id', ''),
-            )
-        from gtn.rules.formal_logic_runtime import on_card_discarded as formal_logic_card_discarded
-        formal_logic_card_discarded(
-            self,
-            ps.player_id,
-            card,
-            during_play=getattr(self, '_formal_logic_current_play_card', None) is card,
-        )
-        self._note_achievement_card_discarded(ps.player_id, card)
-        try:
-            self._note_achievement_enemy_card_total(ps.player_id)
-        except Exception:
-            pass
-
-    def _is_void_antimatter(self, card: Optional[CardInstance]) -> bool:
-        return self._card_has_flag(card, 'void_antimatter')
-
-    def _note_equipment_equipped(self, owner_id: int, eq) -> None:
-        """Dispatch the equipment-entry hook after the equipment joins its owner’s zone."""
-
-        if eq is None or not getattr(self, 'v2_event_hooks', None):
-            return
-        card = getattr(eq, 'card_instance', None)
-        self._run_v2_event_hooks(
-            'on_equipment_equipped',
-            {
-                'source_player': owner_id,
-                'target_player': owner_id,
-                'vars': {'equipment': eq, 'def_id': getattr(card, 'def_id', ''),
-                         'owner': owner_id},
-                'current_action': {'def_id': getattr(card, 'def_id', '')},
-            },
-            getattr(card, 'def_id', ''),
-        )
-
-    def _put_card_in_exile(self, owner_id: int, card: Optional[CardInstance], trigger: bool = True):
-        if card is None or not self._valid_player_id(owner_id):
-            return
-        ps = self.players[owner_id]
-        already_exiled = card in ps.exile
-        if not already_exiled:
-            ps.exile.append(card)
-        if trigger and not already_exiled:
-            self._handle_card_exiled(owner_id, card)
-        if not already_exiled and getattr(self, 'v2_event_hooks', None):
-            # Round 62 / 批次 AZ：``on_card_exiled``——牌真正进入放逐区时触发一次
-            # （``_put_card_in_exile`` 是所有放逐的汇聚点；重复放逐同一张不重复触发）。
-            # ``vars`` 带 ``card``/``def_id``/``owner``，``event_value`` = 卡定义 id。
-            self._run_v2_event_hooks(
-                'on_card_exiled',
-                {
-                    'source_player': owner_id,
-                    'target_player': owner_id,
-                    'vars': {'card': card, 'def_id': getattr(card, 'def_id', ''),
-                             'owner': owner_id},
-                    'current_action': {'def_id': getattr(card, 'def_id', '')},
-                },
-                getattr(card, 'def_id', ''),
-            )
-
-    def _handle_card_exiled(self, owner_id: int, card: CardInstance):
-        if self._is_void_antimatter(card):
-            for target_id in self._resolve_targets(owner_id, 'all_others'):
-                self.deal_attack_damage(target_id, 10, 1, attacker_id=owner_id, source_card=card)
-
-    def _record_ocean_active_discard(self, player_id: int, amount: int = 1):
-        self._note_active_discard(player_id, amount)
-
-    def _discard_card_and_note(self, owner_id: int, card: CardInstance,
-                               count_as_active_discard: bool = True):
-        """把一张牌放进弃牌堆，并按需记一次"主动弃牌"。
-
-        Round 27（丢弃族语义统一）：``move_to_discard`` 与
-        ``discard_hand_by_paid_e``（以及被拆掉的 ``discard`` /
-        ``random_discard_from_hand`` 的数据化替代写法）都走这一条路径——
-        "入弃牌堆"与"记账"共用同一份实现、同一个顺序（先入堆、再记账，
-        与旧 ``discard`` / ``random_discard_from_hand`` 逐字一致）。
-        """
-        self._discard_card(self.players[owner_id], card)
-        if count_as_active_discard:
-            self._note_active_discard(owner_id, 1)
-
-    def _note_active_discard(self, player_id: int, amount: int = 1, enabled: bool = True):
-        """Record "this player actively discarded a hand card".
-
-        Every generic discard step funnels through here (ocean payoffs read the
-        ``ocean_active_discards`` custom var); data steps can opt out by passing
-        ``count_as_active_discard: false``.
-        """
-        if not enabled or not self._valid_player_id(player_id):
-            return
-        try:
-            current = self._read_active_discards(player_id)
-            self.players[player_id].custom_vars['ocean_active_discards'] = max(0, current + int(amount))
-        except Exception:
-            pass
-
-    def _read_active_discards(self, player_id: int) -> int:
-        """Read side of :meth:`_note_active_discard` - the single accessor for the counter."""
-        if not self._valid_player_id(player_id):
-            return 0
-        try:
-            return max(0, int(self.players[player_id].custom_vars.get('ocean_active_discards', 0) or 0))
-        except Exception:
-            return 0
-
+    _discard_card = card_movement.discard_card
+    _is_void_antimatter = card_movement.is_void_antimatter
+    _note_equipment_equipped = card_events.note_equipment_equipped
+    _put_card_in_exile = card_movement.put_card_in_exile
+    _handle_card_exiled = card_movement.handle_card_exiled
+    _record_ocean_active_discard = card_movement.record_ocean_active_discard
+    _discard_card_and_note = card_movement.discard_card_and_note
+    _note_active_discard = card_movement.note_active_discard
+    _read_active_discards = card_movement.read_active_discards
 
     def _execute_card_effect_half_damage(self, player_id: int, card: CardInstance,
                                          choice: Optional[dict] = None,

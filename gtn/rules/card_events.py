@@ -183,6 +183,33 @@ def run_v2_event_hooks(self: GameEngine, hook_name: str, context: dict | None = 
     return ctx.get('event_value', event_value)
 
 
+def dispatch_zone_entry_hook(
+    self: GameEngine, hook_name: str, owner_id: int,
+    subject: CardInstance | EquipmentInstance | None, *, equipment: bool = False,
+) -> None:
+    """Publish the original zone hook payload after the card enters the zone."""
+    if not getattr(self, 'v2_event_hooks', None):
+        return
+    card = getattr(subject, 'card_instance', None) if equipment else subject
+    def_id = getattr(card, 'def_id', '')
+    subject_key = 'equipment' if equipment else 'card'
+    self._run_v2_event_hooks(
+        hook_name,
+        {
+            'source_player': owner_id,
+            'target_player': owner_id,
+            'vars': {subject_key: subject, 'def_id': def_id, 'owner': owner_id},
+            'current_action': {'def_id': def_id},
+        },
+        def_id,
+    )
+
+
+def note_equipment_equipped(self: GameEngine, owner_id: int, eq: EquipmentInstance | None) -> None:
+    if eq is not None:
+        dispatch_zone_entry_hook(self, 'on_equipment_equipped', owner_id, eq, equipment=True)
+
+
 def draw_cards_with_v2_hooks(
     self: GameEngine, player_id: int, count: int, reason: str = '',
 ) -> list[CardInstance]:

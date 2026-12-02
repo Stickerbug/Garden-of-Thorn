@@ -6,13 +6,22 @@ import random
 from typing import TYPE_CHECKING
 
 from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance
+from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
+from gtn.rules.game_engine_state import reset_card_for_discard
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import V2ZoneError, normalize_zone_name
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
+    from gtn.rules.game_engine_state import PlayerState
+
+
+_ACTIVE_DISCARD_OVERRIDES = {
+    'false': False, 'never': False, 'no': False, 'off': False,
+    'true': True, 'always': True, 'force': True, 'yes': True, 'on': True,
+}
 
 
 def _detach_for_destination(
@@ -22,6 +31,86 @@ def _detach_for_destination(
     if forced_owner_ids:
         return forced_owner_ids[0]
     return fallback_owner_id if owner_id is None else owner_id
+
+
+
+def discard_card(self: GameEngine, ps: PlayerState, card: CardInstance) -> None:
+    reset_card_for_discard(card)
+    ps.discard.append(card)
+    dispatch_zone_entry_hook(self, 'on_card_discarded', ps.player_id, card)
+    from gtn.rules.formal_logic_runtime import on_card_discarded as formal_logic_card_discarded
+    formal_logic_card_discarded(
+        self,
+        ps.player_id,
+        card,
+        during_play=getattr(self, '_formal_logic_current_play_card', None) is card,
+    )
+    self._note_achievement_card_discarded(ps.player_id, card)
+    try:
+        self._note_achievement_enemy_card_total(ps.player_id)
+    except Exception:
+        pass
+
+
+def is_void_antimatter(self: GameEngine, card: CardInstance | None) -> bool:
+    return self._card_has_flag(card, 'void_antimatter')
+
+
+def put_card_in_exile(self: GameEngine, owner_id: int, card: CardInstance | None, trigger: bool = True) -> None:
+    if card is None or not self._valid_player_id(owner_id):
+        return
+    ps = self.players[owner_id]
+    if card in ps.exile:
+        return
+    ps.exile.append(card)
+    if trigger:
+        self._handle_card_exiled(owner_id, card)
+    dispatch_zone_entry_hook(self, 'on_card_exiled', owner_id, card)
+
+
+def handle_card_exiled(self: GameEngine, owner_id: int, card: CardInstance) -> None:
+    if self._is_void_antimatter(card):
+        for target_id in self._resolve_targets(owner_id, 'all_others'):
+            self.deal_attack_damage(target_id, 10, 1, attacker_id=owner_id, source_card=card)
+
+
+def record_ocean_active_discard(self: GameEngine, player_id: int, amount: int = 1) -> None:
+    self._note_active_discard(player_id, amount)
+
+
+def discard_card_and_note(
+    self: GameEngine, owner_id: int, card: CardInstance, count_as_active_discard: bool = True,
+) -> None:
+    """Finish the discard and its hooks before recording the active discard."""
+    self._discard_card(self.players[owner_id], card)
+    if count_as_active_discard:
+        self._note_active_discard(owner_id, 1)
+
+
+def note_active_discard(self: GameEngine, player_id: int, amount: int = 1, enabled: bool = True) -> None:
+    """Record "this player actively discarded a hand card".
+
+    Every generic discard step funnels through here (ocean payoffs read the
+    ``ocean_active_discards`` custom var); data steps can opt out by passing
+    ``count_as_active_discard: false``.
+    """
+    if not enabled or not self._valid_player_id(player_id):
+        return
+    try:
+        current = self._read_active_discards(player_id)
+        self.players[player_id].custom_vars['ocean_active_discards'] = max(0, current + int(amount))
+    except Exception:
+        pass
+
+
+def read_active_discards(self: GameEngine, player_id: int) -> int:
+    """Read side of :meth:`_note_active_discard` - the single accessor for the counter."""
+    if not self._valid_player_id(player_id):
+        return 0
+    try:
+        return max(0, int(self.players[player_id].custom_vars.get('ocean_active_discards', 0) or 0))
+    except Exception:
+        return 0
 
 
 def _move_card_to_hand(
@@ -143,35 +232,27 @@ def _move_card_to_discard(
     target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
     if not target_card:
         return
-    owner_before, _, _ = self._find_card_location(target_card)
-    current_iid = getattr(card, 'instance_id', None)
-    chosen_cards = (context or {}).get('chosen_cards') if isinstance(context, dict) else None
-    active_discard = (
-        target_card is not card
-        and getattr(target_card, 'instance_id', None) != current_iid
-        and isinstance(chosen_cards, list)
-        and any(getattr(chosen, 'instance_id', None) == getattr(target_card, 'instance_id', None) for chosen in chosen_cards)
-    )
-    # ``count_as_active_discard`` tri-states the ocean payoff counter:
-    # unset -> only "chosen by the player" discards count, ``false`` never
-    # counts, ``true`` always counts (cards that discard a whole zone on
-    # purpose still count as an active discard).
-    count_param = params.get('count_as_active_discard', None)
+    has_explicit_owner = params.get('owner') is not None
+    # An explicit destination selector may move or remove the card. If the
+    # card disappears during resolution, use the holder recorded beforehand.
+    owner_before = self._find_card_location(target_card)[0] if has_explicit_owner else None
+    count_param = params.get('count_as_active_discard')
+    if isinstance(count_param, str):
+        count_param = _ACTIVE_DISCARD_OVERRIDES.get(count_param.strip().lower())
     if count_param is None:
-        note_active_discard = active_discard
-    elif isinstance(count_param, str):
-        token = count_param.strip().lower()
-        if token in ('false', 'never', 'no', 'off'):
-            note_active_discard = False
-        elif token in ('true', 'always', 'force', 'yes', 'on'):
-            note_active_discard = True
-        else:
-            note_active_discard = active_discard
+        chosen_cards = context.get('chosen_cards') if isinstance(context, dict) else None
+        target_iid = getattr(target_card, 'instance_id', None)
+        note_active_discard = (
+            target_card is not card
+            and target_iid != getattr(card, 'instance_id', None)
+            and isinstance(chosen_cards, list)
+            and any(getattr(chosen, 'instance_id', None) == target_iid for chosen in chosen_cards)
+        )
     else:
         note_active_discard = bool(count_param)
     forced_owner_ids = self._step_target_ids(
         player_id, card, params, context, op='move_card', keys=('owner',),
-    ) if params.get('owner') is not None else []
+    ) if has_explicit_owner else []
     fallback_owner_id = owner_before if owner_before is not None else player_id
     owner_id = _detach_for_destination(self, target_card, forced_owner_ids, fallback_owner_id)
     self._discard_card_and_note(owner_id, target_card, note_active_discard)
