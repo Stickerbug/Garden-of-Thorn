@@ -111,12 +111,99 @@ HOOKS = (
     "on_reward",
     "on_combat_end",
     "on_death",
+    "on_use_enchant",
 )
 
 Handler = Callable[..., None]
 REGISTRY: Dict[str, List[tuple]] = {hook: [] for hook in HOOKS}
 HANDLED: set = set()
 PENDING: Dict[str, str] = {}
+
+# 2026-12-03 改版表把大部分天赋改名（如 ruthless → ruthless_strike）。引擎里已有大量按旧 id
+# 写好的成熟分支，这里登记「新 id → 旧 id」，让 `_has_relic` 之类的查询在改版模式下也能命中，
+# 从而直接复用既有行为，而不是把同一套逻辑重写一遍。
+LEGACY_ALIAS: Dict[str, str] = {
+    "sword_wit": "sword_strategy",
+    "blitz": "blitz",
+    "bargain": "bargaining",
+    "cooldown": "cooldown",
+    "split": "split_wide",
+    "miracle_spring": "miracle_spring",
+    "wealthy": "rich",
+    "blessing": "blessing_rest",
+    "backup": "support",
+    "dandelion_blessing": "dandelion_blessing",
+    "deep_plan": "foresight",
+    "coward_defense": "coward_defense",
+    "return_to_origin": "return_to_origin",
+    "studious": "diligent",
+    "foresight": "prepared",
+    "avoid_elite": "avoid_elite",
+    "mana_spring": "magic_source",
+    "mine": "discard_mine",
+    "more_is_better": "many_cards",
+    "sharp_blade": "blade",
+    "pollen": "pollen_relic",
+    "orbit_ring": "orbital_surround",
+    "buildup": "accumulate",
+    "frenzy": "frenzy_relic",
+    "grab_all": "grab_every_card",
+    "steady_guard": "firm_defense",
+    "ruthless_strike": "ruthless",
+    "spendthrift": "shop_refresh",
+    "gluttony": "gluttony",
+    "opening_thunder": "opening_lightning",
+    "whetstone": "sharpen",
+    "brutality": "brutal",
+    "quantum": "quantized",
+    "fast_learn": "fast_learning",
+    "dexterity": "nimble",
+    "stronger_by_falling": "indomitable",
+    "energetic": "energetic",
+    "start_training": "training",
+    "revenge": "revenge",
+    "contagion": "infect",
+    "stun": "dizzy_relic",
+    "greedy": "greedy",
+    "frugal": "frugal",
+    "burn_boats": "last_stand",
+    "unstoppable": "kill_flow",
+    "strive": "strive",
+    "fixed_thought": "innate_thought",
+    "calm_mind": "peaceful_mind",
+    "net": "web_relic",
+    "first_strike": "first_strike",
+    "rigid": "rigid",
+    "serenity": "easy_peace",
+    "pill": "story_pill",
+    "body_training": "body_reinforcement",
+    "yggdrasil_leaf": "world_tree_leaf",
+    "cognitive_bias": "cognitive_bias",
+    "perfection": "perfection",
+    "miracle": "easy_miracle",
+    "restock": "circulation",
+    "load": "book_slots",
+    "uranium": "uranium",
+    "strong_wall": "solid_barrier",
+    "phoenix": "phoenix",
+    "diligent_master": "easy_study",
+    "steady_advance": "steady",
+    "comfort": "consolation",
+    "fierce_tiger": "easy_tiger",
+    "beloved": "favorite",
+    "painless": "fearless_pain",
+    "divinity": "easy_godhood",
+}
+
+_LEGACY_TO_NEW: Dict[str, List[str]] = {}
+for _new_id, _legacy_id in LEGACY_ALIAS.items():
+    _LEGACY_TO_NEW.setdefault(_legacy_id, []).append(_new_id)
+
+
+def legacy_equivalents(legacy_id: str) -> List[str]:
+    """引擎按旧 id 查询时，额外视为持有的新 id 列表（改版模式下才生效）。"""
+    return list(_LEGACY_TO_NEW.get(legacy_id, ()))
+
 
 
 def register(hook: str, relic_id: str) -> Callable[[Handler], Handler]:
@@ -377,6 +464,167 @@ def _gluttony(state, params, events, **_):
     player["max_health"] = int(player.get("max_health") or 1) + amount
     player["health"] = int(player.get("health") or 0) + amount
     events.append({"type": "max_health", "amount": amount, "source": "gluttony"})
+
+
+# --------------------------------------------------------------------------------------
+# 获得时 / 首回合 / 回合开始的第二批（2026-12-04）
+# 「获得时选牌」类直接复用引擎已有的 `_queue_deck_operation`，与旧表同名脚本等价。
+# --------------------------------------------------------------------------------------
+def _deck_candidates(state, keep=None):
+    engine = _engine()
+    ids = []
+    for card in state["player"].get("deck") or ():
+        if engine._card_has_tag(card, "eternal"):
+            continue
+        if keep is not None and not keep(card):
+            continue
+        ids.append(card["instance_id"])
+    return ids
+
+
+@register("on_gain", "body_training")
+def _body_training(state, params, events=None, **_):
+    player = state["player"]
+    gain = int(params["max_health"])
+    player["max_health"] = int(player.get("max_health") or 1) + gain
+    player["health"] = min(
+        int(player["max_health"]), int(player.get("health") or 0) + int(params["heal"])
+    )
+
+
+@register("on_gain", "wealthy")
+def _wealthy(state, params, events=None, **_):
+    state["player"]["gold"] = int(state["player"].get("gold") or 0) + int(params["gold"])
+
+
+@register("on_gain", "comfort")
+def _comfort(state, params, events=None, **_):
+    player = state["player"]
+    gain = int(params["max_health"])
+    player["max_health"] = int(player.get("max_health") or 1) + gain
+    player["health"] = int(player.get("health") or 0) + gain
+
+
+@register("on_gain", "whetstone")
+def _whetstone(state, params, events=None, **_):
+    engine = _engine()
+    candidates = _deck_candidates(state, keep=engine._card_is_upgradable)
+    operation = engine._queue_deck_operation(
+        state, "upgrade", "whetstone", int(params["upgrades"]), candidates
+    )
+    if operation and events is not None:
+        events.append({"type": "deck_operation_required", "operation_id": operation["id"]})
+
+
+@register("on_gain", "calm_mind")
+def _calm_mind(state, params, events=None, **_):
+    engine = _engine()
+    if "grab_all" in set(state["player"].get("relics") or ()):
+        return
+    candidates = _deck_candidates(state)
+    operation = engine._queue_deck_operation(
+        state, "remove", "calm_mind", int(params["remove"]), candidates, minimum=0
+    )
+    if operation and events is not None:
+        events.append({"type": "deck_operation_required", "operation_id": operation["id"]})
+
+
+@register("on_gain", "perfection")
+def _perfection(state, params, events=None, **_):
+    engine = _engine()
+    mapping = getattr(engine, "_PERFECTION_ENCHANT_MAP", {})
+    candidates = [
+        card["instance_id"]
+        for card in state["player"].get("deck") or ()
+        if card.get("def_id") in mapping
+    ]
+    operation = engine._queue_deck_operation(
+        state, "enchant_amulet", "perfection", 1, candidates
+    )
+    if operation and events is not None:
+        events.append({"type": "deck_operation_required", "operation_id": operation["id"]})
+
+
+@register("on_gain", "split")
+def _split(state, params, events=None, **_):
+    engine = _engine()
+    candidates = _deck_candidates(
+        state, keep=lambda card: engine._card_values(card).get("type") == "thorn"
+    )
+    operation = engine._queue_deck_operation(state, "make_wide", "split", 1, candidates)
+    if operation and events is not None:
+        events.append({"type": "deck_operation_required", "operation_id": operation["id"]})
+
+
+@register("on_gain", "contagion")
+def _contagion(state, params, events=None, **_):
+    engine = _engine()
+    candidates = _deck_candidates(state)
+    operation = engine._queue_deck_operation(state, "infect_card", "contagion", 1, candidates)
+    if operation and events is not None:
+        events.append({"type": "deck_operation_required", "operation_id": operation["id"]})
+
+
+@register("on_gain", "fixed_thought")
+def _fixed_thought_gain(state, params, events=None, **_):
+    engine = _engine()
+    candidates = _deck_candidates(state)
+    operation = engine._queue_deck_operation(
+        state, "grant_innate", "fixed_thought", int(params["innate"]), candidates
+    )
+    if operation and events is not None:
+        events.append({"type": "deck_operation_required", "operation_id": operation["id"]})
+
+
+@register("on_combat_start", "fixed_thought")
+def _fixed_thought_start(state, params, events=None, **_):
+    combat = state["combat"]
+    combat["draw_bonus_first"] = int(combat.get("draw_bonus_first") or 0) + int(
+        params["draw"]
+    )
+
+
+@register("on_combat_start", "strive")
+def _strive(state, params, events=None, **_):
+    combat = state["combat"]
+    room = state.get("room") or {}
+    kind = str(room.get("type") or combat.get("room_type") or "")
+    if kind not in ("elite", "boss"):
+        return
+    combat["elixir"] = int(combat.get("elixir") or 0) + int(params["elixir"])
+    combat["draw_bonus_first"] = int(combat.get("draw_bonus_first") or 0) + int(params["draw"])
+
+
+@register("on_combat_start", "return_to_origin")
+def _return_to_origin(state, params, events=None, **_):
+    multiplier = max(1.0, float(params["multiplier"]))
+    for card in state["player"].get("deck") or ():
+        if card.get("upgraded"):
+            continue
+        modifiers = card.setdefault("modifiers", {})
+        modifiers["primary_multiplier"] = max(
+            1.0, float(modifiers.get("primary_multiplier") or 1)
+        ) * multiplier
+
+
+@register("on_turn_start", "beloved")
+def _beloved(state, params, events=None, seed=None, **_):
+    combat = state.get("combat") or {}
+    hand = [card for card in combat.get("hand") or () if not card.get("upgraded")]
+    if not hand:
+        return
+    marks = max(1, int(params["marks"]) * relic_count(state, "beloved"))
+    for card in hand[:marks]:
+        modifiers = card.setdefault("modifiers", {})
+        modifiers["favorite"] = int(modifiers.get("favorite") or 0) + 1
+
+
+
+@register("on_use_enchant", "enchanter")
+def _enchanter(state, params, events=None, **_):
+    amount = int(params["heal"])
+    if amount:
+        _engine()._heal_player(state, amount, events, source="enchanter")
 
 
 # 已经接上钩子的条目不再算待办。

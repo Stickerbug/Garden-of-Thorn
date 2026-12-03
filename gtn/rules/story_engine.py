@@ -31,6 +31,10 @@ from gtn.content.story.story_content import (
 )
 from gtn.content.story import story_events_12 as events12
 from gtn.content.story import card_registry as _card_registry
+from gtn.content.story import relic_registry as _relic_registry
+
+# 天赋表按 `card_rules_version` 切换（v1 只有旧表，v2 是「旧表 ∪ 新表」的合并视图）。
+STORY_RELICS = _relic_registry.STORY_RELICS
 from gtn.rules.story_cards import (
     _STORY_SHIELD_EFFECT_TYPES as _STORY_SHIELD_EFFECT_TYPES,
     _card_def,
@@ -352,6 +356,9 @@ def _remove_enchantment_book(state, instance_id, events, reason='used'):
         'book_instance_id': book['instance_id'],
         'reason': str(reason or 'used'),
     })
+    if str(reason or 'used') in ('used', 'triggered'):
+        # 附魔师：真正用掉一本书时回血；槽位替换（replaced）不算使用。
+        relic_effects.emit(state, 'on_use_enchant', events=events)
     return book
 
 
@@ -7164,6 +7171,7 @@ def _apply_combat_start_seat_effects(state, seed, events):
                 if event.get('type') == 'enemy_damage':
                     event['parallel_group'] = 'opening_lightning'
     draw_count = int(STORY_RULES['draw_per_turn']) + int(state['player'].get('opening_draw_bonus') or 0)
+    draw_count += max(0, int(state['combat'].get('draw_bonus_first') or 0))
     if _has_relic(state, 'prepared'):
         draw_count += _relic_amount(state, 'prepared')
     if _has_relic(state, 'first_strike'):
@@ -9272,14 +9280,25 @@ def _reward_choices(state, seed, room_type='combat', count=3):
 
 def _natural_relic_pool(state, rarity=None, for_shop=False):
     character_id = str(state.get('player', {}).get('character_id') or 'common_flower')
+    if _relic_registry.active_version() >= 2:
+        # 新表按 `pool` 分池，`rarity` 只用于展示。
+        candidates = _relic_registry.natural_pool_ids()
+    else:
+        candidates = [
+            relic_id
+            for relic_id, relic in STORY_RELICS.items()
+            if relic.get('rarity') != 'special'
+        ]
     pool = [
         relic_id
-        for relic_id, relic in STORY_RELICS.items()
-        if relic.get('rarity') != 'special'
-        and (rarity is None or relic.get('rarity') == rarity)
-        and not (for_shop and relic.get('shop_excluded'))
+        for relic_id in candidates
+        if (rarity is None or STORY_RELICS[relic_id].get('rarity') == rarity)
+        and not (for_shop and STORY_RELICS[relic_id].get('shop_excluded'))
         # 表15：召唤师限定天赋不进其他角色的天赋池。
-        and not (relic.get('character_id') and relic.get('character_id') != character_id)
+        and not (
+            STORY_RELICS[relic_id].get('character_id')
+            and STORY_RELICS[relic_id].get('character_id') != character_id
+        )
     ]
     # 普通天赋每个旅程只能获得一次；全部获取后返回空池，由调用方给安慰奖励。
     # 可重复获取的是特殊天赋（首领/Boss 与指定事件池），不走普通天赋池。
@@ -9309,7 +9328,7 @@ def _boss_relic_choices(state, seed, count=3):
         if _has_relic(state, relic_id)
     }
     pool = [
-        relic_id for relic_id in STORY_BOSS_RELIC_IDS
+        relic_id for relic_id in _relic_registry.boss_pool_ids()
         if relic_id not in owned_single_layer
         if not (
             relic_id == 'peaceful_mind'
@@ -9412,7 +9431,12 @@ def _gain_relic(state, relic_id, seed, events):
         return
     relic = STORY_RELICS[relic_id]
     player['relics'].append(relic_id)
-    script = relic.get('script')
+    # 新表里已有本层处理器的条目，不再套用旧脚本，否则「获得时」效果会结算两次。
+    handler_owned = (
+        relic_id in relic_effects.HANDLED
+        and int(state.get('card_rules_version') or 0) >= 2
+    )
+    script = None if handler_owned else relic.get('script')
     raw_amount = relic.get('amount') or 0
     amount = int(raw_amount)
     if script == 'gain_gold':
@@ -9434,6 +9458,7 @@ def _gain_relic(state, relic_id, seed, events):
                 ) * multiplier
     operation = _queue_relic_operation(state, relic_id)
     events.append({'type': 'relic_gained', 'relic_id': relic_id})
+    relic_effects.emit(state, 'on_gain', events=events, seed=seed)
     if operation:
         events.append({
             'type': 'deck_operation_required',
@@ -10193,7 +10218,7 @@ def _prepare_blessing(state, seed, namespace):
 
 
 def _prepare_easy_relic_choice(state, seed):
-    options = list(STORY_EASY_RELIC_IDS)
+    options = list(_relic_registry.pool_ids('easy'))
     _rng(state, seed, 'easy_relic_options').shuffle(options)
     state['easy_relic_options'] = options[:3]
     state['phase'] = 'easy_relic'
@@ -10297,7 +10322,7 @@ def _choose_easy_relic(state, payload, seed, events):
         _fail('NO_EASY_RELIC_CHOICE', '当前不在简单难度天赋选择阶段')
     relic_id = str(payload.get('relic_id') or '')
     offered = state.get('easy_relic_options')
-    if relic_id not in STORY_EASY_RELIC_IDS or relic_id not in (offered or []):
+    if relic_id not in set(_relic_registry.pool_ids('easy')) or relic_id not in (offered or []):
         _fail('EASY_RELIC_NOT_OFFERED', '该天赋不在本次选项中')
     _gain_relic(state, relic_id, seed, events)
     state.pop('easy_relic_options', None)
@@ -13251,12 +13276,15 @@ def build_story_admin_jump_state(
 
 
 def apply_story_action(source_state, action_type, payload, seed):
-    """Run one story action with the card table its state asks for."""
-    token = _card_registry.activate((source_state or {}).get("card_rules_version"))
+    """Run one story action with the card and relic tables its state asks for."""
+    version = (source_state or {}).get("card_rules_version")
+    card_token = _card_registry.activate(version)
+    relic_token = _relic_registry.activate(version)
     try:
         return _apply_story_action(source_state, action_type, payload, seed)
     finally:
-        _card_registry.deactivate(token)
+        _relic_registry.deactivate(relic_token)
+        _card_registry.deactivate(card_token)
 
 
 def _apply_story_action(source_state, action_type, payload, seed):

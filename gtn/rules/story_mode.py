@@ -2,6 +2,7 @@ import hashlib
 import random
 
 from gtn.content.story import card_registry
+from gtn.content.story import relic_registry
 from gtn.content.story.story_content import initial_story_player
 from gtn.content.story.story_content_model import STORY_CONTENT_FINGERPRINT
 
@@ -360,9 +361,14 @@ def build_initial_story_state(seed, character_id='common_flower', card_rules_ver
     )
     first_node = story_map['floors'][0]['nodes'][0]
     token = card_registry.activate(card_rules_version)
+    relic_token = relic_registry.activate(card_rules_version)
     try:
         player = initial_story_player(character_id)
+        if relic_registry.active_version() >= 2:
+            # 新表用新 id；角色表里仍是旧 id，这里换成同义条目后再开局。
+            player['relics'] = relic_registry.initial_relics_for(player['relics'])
     finally:
+        relic_registry.deactivate(relic_token)
         card_registry.deactivate(token)
     state = {
         'schema_version': STORY_SCHEMA_VERSION,
