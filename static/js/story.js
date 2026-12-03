@@ -4634,10 +4634,7 @@
             ? card.generated
             : storyContent?.cards?.[card?.def_id];
         if (!definition) return null;
-        const upgradeLevel = Math.max(
-            Number(card?.upgrade_level || 0),
-            card?.upgraded ? 1 : 0,
-        );
+        const upgradeLevel = storyCardUpgradeLevel(card);
         const values = upgradeLevel
             ? { ...definition, ...(definition.upgrade || {}) }
             : { ...definition };
@@ -4806,8 +4803,12 @@
         return Boolean(upgrade?.infinite || upgrade?.infinite_formula);
     }
 
+    function storyCardUpgradeLevel(card) {
+        return Math.max(Number(card?.upgrade_level || 0), card?.upgraded ? 1 : 0);
+    }
+
     function storyCardUpgradePrefix(card) {
-        const level = Math.max(Number(card?.upgrade_level || 0), card?.upgraded ? 1 : 0);
+        const level = storyCardUpgradeLevel(card);
         if (!level) return '';
         const upgrade = storyContent?.cards?.[card?.def_id]?.upgrade;
         return storyCardUsesInfiniteUpgrade(upgrade) && level > 1
@@ -4836,16 +4837,12 @@
         return Boolean(upgrade && (storyCardUsesInfiniteUpgrade(upgrade) || !card?.upgraded));
     }
 
-    function storyCardAtUpgradeState(card, upgraded) {
+    function storyCardAfterUpgrade(card) {
         const upgrade = storyContent?.cards?.[card?.def_id]?.upgrade;
-        if (upgraded && storyCardUsesInfiniteUpgrade(upgrade)) {
-            const currentLevel = Math.max(
-                Number(card?.upgrade_level || 0),
-                card?.upgraded ? 1 : 0,
-            );
-            return { ...card, upgraded: true, upgrade_level: currentLevel + 1 };
+        if (storyCardUsesInfiniteUpgrade(upgrade)) {
+            return { ...card, upgraded: true, upgrade_level: storyCardUpgradeLevel(card) + 1 };
         }
-        return { ...card, upgraded: Boolean(upgraded) };
+        return { ...card, upgraded: true };
     }
 
     function createStoryInlineIcon(unit) {
@@ -7120,7 +7117,7 @@
                 const shouldPreview = pointerPreview || focusPreview;
                 if (shouldPreview === previewing) return;
                 previewing = shouldPreview;
-                const displayCard = storyCardAtUpgradeState(card, shouldPreview);
+                const displayCard = shouldPreview ? storyCardAfterUpgrade(card) : card;
                 const visual = createStoryCard(displayCard, {
                     ...options,
                     interactive: false,
@@ -7183,7 +7180,7 @@
         return [
             String(card?.instance_id || ''),
             String(card?.def_id || ''),
-            card?.upgraded ? '1' : '0',
+            storyCardUpgradeLevel(card),
         ].join(':');
     }
 
@@ -8139,15 +8136,18 @@
         const availableStates = hasUpgrade
             ? [...new Set(requestedStates?.length ? requestedStates : [false, true])]
             : [false];
-        const initialState = availableStates.includes(Boolean(card.upgraded))
-            ? Boolean(card.upgraded)
+        const currentUpgraded = storyCardUpgradeLevel(card) > 0;
+        const initialState = availableStates.includes(currentUpgraded)
+            ? currentUpgraded
             : availableStates[0];
+        const baseCard = currentUpgraded ? { ...card, upgraded: false, upgrade_level: 0 } : card;
+        const upgradedCard = currentUpgraded ? card : storyCardAfterUpgrade(card);
         const renderVersion = (upgraded) => {
             const requestedUpgrade = hasUpgrade && Boolean(upgraded);
             const showUpgraded = availableStates.includes(requestedUpgrade)
                 ? requestedUpgrade
                 : availableStates[0];
-            const displayCard = storyCardAtUpgradeState(card, showUpgraded);
+            const displayCard = showUpgraded ? upgradedCard : baseCard;
             const values = cardValues(displayCard);
             content.className = 'modal-inner story-card-terms-modal';
             content.replaceChildren();
@@ -8176,7 +8176,7 @@
             const copy = document.createElement('div');
             copy.className = 'story-card-terms-copy';
             const title = document.createElement('h2');
-            title.textContent = `${showUpgraded ? '+' : ''}${localize(values.name)}`;
+            title.textContent = `${storyCardUpgradePrefix(displayCard)}${localize(values.name)}`;
             const rarityDefinition = storyCardRarityDefinition(values);
             const rarity = document.createElement('span');
             rarity.className = 'story-card-terms-rarity';
@@ -8252,11 +8252,7 @@
         };
 
         dialog.dataset.storyTermKey = termKey;
-        if (availableStates.includes(Boolean(card.upgraded))) {
-            renderVersion(Boolean(card.upgraded));
-        } else {
-            renderVersion(initialState);
-        }
+        renderVersion(initialState);
         if (!dialog.open) dialog.showModal();
     }
 
@@ -11973,7 +11969,7 @@
             after.append(transformed);
         } else {
             after.append(createStoryCard(
-                storyCardAtUpgradeState(card, true),
+                storyCardAfterUpgrade(card),
                 { compact: true },
             ));
         }

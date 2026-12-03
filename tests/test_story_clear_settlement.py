@@ -160,6 +160,7 @@ class StoryClearSettlementTests(unittest.TestCase):
 
     def test_history_detail_and_single_animation_claim(self):
         state = completed_state()
+        state['player']['deck'][1].update(def_id='mjolnir', upgrade_level=16)
         db.set_dew_gain_modifiers(2.0)
         run, _ = db.create_story_run(self.user['id'], 'seed-clear', 'story-clear-test', state)
         with db.get_db_connection() as conn:
@@ -205,6 +206,9 @@ class StoryClearSettlementTests(unittest.TestCase):
         self.assertEqual(settlement['golden_dew_reward'], 4)
         self.assertEqual(settlement['animation_seen_at'], '')
         self.assertEqual(len(detail['deck']), 2)
+        self.assertEqual(detail['deck'][1], {
+            'def_id': 'mjolnir', 'upgraded': True, 'upgrade_level': 16, 'modifiers': {},
+        })
         self.assertEqual(len(detail['route']['visited']), 1)
         self.assertTrue(detail['maps'])
         with db.get_db_connection() as conn:

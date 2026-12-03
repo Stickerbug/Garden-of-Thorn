@@ -437,8 +437,9 @@ def test_story_surface_blocks_accidental_selection_and_native_image_dragging():
 
 def test_story_card_terms_switch_between_base_and_upgraded_versions():
     assert 'function storyCardHasUpgrade(card)' in STORY_JS
-    assert 'function storyCardAtUpgradeState(card, upgraded)' in STORY_JS
-    assert 'renderVersion(Boolean(card.upgraded));' in STORY_JS
+    assert 'function storyCardAfterUpgrade(card)' in STORY_JS
+    assert 'const upgradedCard = currentUpgraded ? card : storyCardAfterUpgrade(card);' in STORY_JS
+    assert 'const displayCard = showUpgraded ? upgradedCard : baseCard;' in STORY_JS
     assert "{ upgraded: false, label: t.beforeUpgrade }" in STORY_JS
     assert "{ upgraded: true, label: t.afterUpgrade }" in STORY_JS
     assert "tab.setAttribute('aria-selected', active ? 'true' : 'false');" in STORY_JS

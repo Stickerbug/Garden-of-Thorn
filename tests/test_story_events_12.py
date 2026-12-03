@@ -1,5 +1,5 @@
 from gtn.content.story.story_events_12 import STORY_EVENTS_12, event_12_action_hint
-from gtn.rules.story_engine import _resolve_new_event_12
+from gtn.rules.story_engine import _card_values, _resolve_new_event_12
 from gtn.rules.story_mode import build_initial_story_state
 
 
@@ -184,6 +184,25 @@ def test_enchanter_upgrades_player_chosen_cards_per_book():
     assert 'enchanter_remaining' not in room
     upgraded = [card for card in player['deck'] if card.get('upgraded')]
     assert {card['instance_id'] for card in upgraded} == {'choice-0', 'choice-2'}
+
+
+def test_square_can_be_upgraded_repeatedly_by_the_enchanter():
+    state = _choice_run(deck_size=1)
+    square = state['player']['deck'][0]
+    square['def_id'] = 'square_card'
+    state['player']['enchantment_books'] = [
+        {'instance_id': f'book-{index}', 'book_id': 'protection'} for index in range(3)
+    ]
+    events = []
+    seed = 'enchanter-square'
+    _resolve_new_event_12(state, 'enchanter', 'enchant', {}, seed, events)
+    for level, shield in enumerate((18, 22, 26), 1):
+        _resolve_new_event_12(
+            state, 'enchanter', 'enchanter_upgrade_card',
+            {'card_instance_id': square['instance_id']}, seed, events,
+        )
+        assert square['upgrade_level'] == level
+        assert _card_values(square)['effects'][0]['amount'] == shield
 
 
 def test_herald_resist_lets_player_choose_two_transforms():
