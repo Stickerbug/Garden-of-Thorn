@@ -120,10 +120,14 @@ class PlaySessionTests(_TempDbCase):
     def test_no_duplicate_charge_on_reenter(self):
         with db.get_db_connection() as conn:
             leisure_ticket.grant_tickets(conn, self.user['id'], 2)
-        leisure_ticket.start_play_session(self.user['id'])
-        leisure_ticket.start_play_session(self.user['id'])  # 活动会话不重复扣票
+        first = leisure_ticket.start_play_session(self.user['id'])
+        resumed = leisure_ticket.start_play_session(self.user['id'])
+        self.assertTrue(first['new_period'])
+        self.assertFalse(resumed.get('new_period'))
         with db.get_db_connection() as conn:
             self.assertEqual(leisure_ticket.get_ticket_balance(conn, self.user['id']), 1)
+        leisure_ticket.finish_play_session(self.user['id'])
+        self.assertTrue(leisure_ticket.start_play_session(self.user['id'])['new_period'])
 
     def test_record_best(self):
         with db.get_db_connection() as conn:

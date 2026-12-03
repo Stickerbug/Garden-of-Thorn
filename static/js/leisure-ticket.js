@@ -90,7 +90,7 @@
   }
 
   /* 门票门：免费时段直接放行；否则调 enter（消耗 1 张票开 10 分钟）。
-     返回 true 表示放行；false 表示已渲染拦截提示（调用方应中止启动）。 */
+     放行时返回服务端会话数据；拦截时返回 false。 */
   async function enterGate() {
     let data;
     try {
@@ -115,10 +115,10 @@
       ticketMode = false;
       showBanner('免费时段（不限时）', 'ok');
       window.setTimeout(hideBanner, 4000);
-      return true;
+      return data;
     }
     ticketMode = data.mode !== 'none';
-    return true;
+    return data;
   }
 
   function showGateScreen(title, detail) {

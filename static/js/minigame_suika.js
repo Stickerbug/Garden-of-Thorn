@@ -165,7 +165,8 @@ let overlayMode = '';
 let pendingAction = null;
 
 /* 云同步状态：每颗球落定/每次分数增加都上传（失败进重试，离线不阻塞游玩）。 */
-let guestMode = false;
+let guestMode = !CONFIG.userId;
+let playPeriodExpired = false;
 const syncState = {
   gameUid: '',
   acked: 0,          // 服务端已确认的投放数
@@ -173,8 +174,8 @@ const syncState = {
   gameOverSynced: false, // 结束标记是否已上报（荆露结算每局只发一次）
   gameOverFullLogAttempted: false, // 终局被拒后是否已经补传过完整投放日志
   timer: null,
+  syncAt: 0,
   inflight: false,
-  lastError: '',
 };
 
 /* 进行中的云端重开。syncNow 要先等它落地：否则第一次同步会从 /state 领到
@@ -921,7 +922,7 @@ function saveLocal({ gameOver = false } = {}) {
     v: RULES_VERSION,
     seed: game.seed,
     score: game.score,
-    gameOver: gameOver || game.gameOver,
+    gameOver: gameOver || playPeriodExpired || game.gameOver,
     timeMs: Math.round(game.timeMs),
     drops: game.dropLog.map((entry) => ({ t: entry.t, x: entry.x })),
     gameUid: syncState.gameUid,
@@ -954,6 +955,7 @@ function newSeed() {
 }
 
 function startGame({ seed = newSeed(), drops = [], uptoMs = 0, restored = false, carriedScore = 0 } = {}) {
+  if (playPeriodExpired) return;
   game = new SuikaGame(Matter, { seed });
   if (drops.length) {
     game.seekTo(0);
@@ -986,6 +988,10 @@ function startGame({ seed = newSeed(), drops = [], uptoMs = 0, restored = false,
     saveLocal();
     scheduleSync(400);
   } else {
+    syncState.gameUid = '';
+    syncState.acked = 0;
+    syncState.gameOverSynced = false;
+    syncState.gameOverFullLogAttempted = false;
     setStatus(lt({ zh: '新的一局，已保存到本机', en: 'New run, saved locally', fr: 'Nouvelle partie, sauvegardée localement', ja: '新しい局、ローカルに保存しました' }));
     saveLocal();
     // 云端也跟着开新局（页面里的「新游戏 / 再来一局」都走这里）：否则新局的同步
@@ -995,6 +1001,7 @@ function startGame({ seed = newSeed(), drops = [], uptoMs = 0, restored = false,
 }
 
 function requestNewGame() {
+  if (playPeriodExpired) return;
   const played = game && (game.totalDrops > 0) && !game.gameOver;
   if (played) {
     pendingAction = () => { startGame(); };
@@ -1019,7 +1026,7 @@ function updateAim(clientX) {
 }
 
 function dropAtAim() {
-  if (!game || game.gameOver) return;
+  if (!game || game.gameOver || playPeriodExpired) return;
   const result = game.drop(aimX);
   if (!result.ok) {
     if (result.reason === 'cooldown') setStatus(lt({ zh: `投放间隔 ${(DROP_COOLDOWN_MS / 1000).toFixed(1)} 秒`, en: `Drop cooldown ${(DROP_COOLDOWN_MS / 1000).toFixed(1)}s`, fr: `Rechargement ${(DROP_COOLDOWN_MS / 1000).toFixed(1)} s`, ja: `投下クールダウン ${(DROP_COOLDOWN_MS / 1000).toFixed(1)} 秒` }));
@@ -1042,32 +1049,49 @@ function setVerifiedText() {
 }
 
 function scheduleSync(delay = 1200) {
-  if (syncState.timer) window.clearTimeout(syncState.timer);
+  if (guestMode || playPeriodExpired) return;
+  const dueAt = performance.now() + delay;
+  if (syncState.timer !== null) {
+    if (syncState.syncAt <= dueAt) return;
+    window.clearTimeout(syncState.timer);
+  }
+  syncState.syncAt = dueAt;
   syncState.timer = window.setTimeout(() => { void syncNow(); }, delay);
 }
 
 /** 本地是全新一局（没有本地存档）时，云端也开一局新的：否则会和上一局的云端存档对不上，
    服务端会把上报判成"分数回退"，表现就是"未通过验证"。 */
 async function restartCloudGame() {
-  if (!game) return;
+  if (cloudRestartPromise) return cloudRestartPromise;
+  const restarting = game;
+  if (!restarting || guestMode || playPeriodExpired) return;
   const run = (async () => {
     try {
-      const response = await fetch('/api/minigame/suika/restart', {
+      const request = {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seed: game.seed }),
-      });
+        body: JSON.stringify({ seed: restarting.seed }),
+      };
+      let response = await fetch('/api/minigame/suika/restart', request);
+      if (response.status === 409 && game === restarting && !playPeriodExpired) {
+        response = await fetch('/api/minigame/suika/restart', request);
+      }
+      if (response.status === 401 && game === restarting) {
+        guestMode = true;
+        setStatus(lt({ zh: '游客模式：本地游玩，登录后成绩上榜', en: 'Guest mode: playing locally. Sign in to rank.', fr: 'Mode visiteur : jeu local. Connectez-vous pour le classement.', ja: 'ゲストモード：ローカルでプレイ。ログインするとランキングに載ります' }));
+      }
       if (!response.ok) return;
       const data = await response.json();
       const remote = data && data.game;
-      if (remote && remote.game_uid) {
+      if (game === restarting && !playPeriodExpired && remote?.game_uid) {
         syncState.gameUid = String(remote.game_uid);
         syncState.acked = 0;
         syncState.gameOverSynced = false;
         syncState.gameOverFullLogAttempted = false;
+        saveLocal();
       }
-    } catch (_) { /* 离线：下次同步时会走 state 分支 */ }
+    } catch (_) { /* 离线：保留本机盘面，稍后用同一个种子重试。 */ }
   })();
   cloudRestartPromise = run;
   try {
@@ -1077,44 +1101,54 @@ async function restartCloudGame() {
   }
 }
 
+function adoptCloudGame(remote) {
+  const compatible = Number(remote.rules_version) === RULES_VERSION;
+  const drops = compatible && Array.isArray(remote.drops) ? remote.drops : [];
+  syncState.gameUid = String(remote.game_uid);
+  syncState.acked = drops.length;
+  syncState.verified = Math.max(syncState.verified, Number(remote.score) || 0);
+  syncState.gameOverSynced = false;
+  syncState.gameOverFullLogAttempted = false;
+  startGame({
+    seed: Number(remote.seed),
+    drops,
+    uptoMs: drops[drops.length - 1]?.t || 0,
+    restored: true,
+    carriedScore: compatible ? 0 : Number(remote.score) || 0,
+  });
+  setVerifiedText();
+  saveLocal();
+}
+
 /** 把"新增投放 + 新总分"立刻上传；服务端落库后再启发式校验能否入榜。
  *  fullLog: 终局补传 —— 服务端判定本批不合格时，从 0 重传整段 dropLog，
  *  让结算按真实分数走，而不是停在最后一次通过校验的分数上。 */
 async function syncNow(options = {}) {
   const fullLog = !!(options && options.fullLog);
-  if (syncState.timer) { window.clearTimeout(syncState.timer); syncState.timer = null; }
-  if (!game || syncState.inflight || guestMode) return;
+  if (syncState.timer !== null) { window.clearTimeout(syncState.timer); syncState.timer = null; }
+  if (!game || syncState.inflight || guestMode || playPeriodExpired) return;
   if (fullLog && syncState.gameOverFullLogAttempted) return;
-  if (cloudRestartPromise) {
-    try { await cloudRestartPromise; } catch (_) { /* 上面已兜住 */ }
-  }
+  const syncing = game;
   if (!syncState.gameUid) {
-    // 还没拿到云端局 ID：先开一局（服务端会返回 seed，与本地一致时才接管）
-    try {
-      const response = await fetch('/api/minigame/suika/state', { credentials: 'same-origin' });
-      if (response.status === 401) {
-        // 游客模式：本地玩，不上榜（2026-09-25 休闲花园对游客开放）
-        guestMode = true;
-        setStatus(lt({ zh: '游客模式：本地游玩，登录后成绩上榜', en: 'Guest mode: playing locally. Sign in to rank.', fr: 'Mode visiteur : jeu local. Connectez-vous pour le classement.', ja: 'ゲストモード：ローカルでプレイ。ログインするとランキングに載ります' }));
-        return;
-      }
-      if (!response.ok) { syncState.lastError = 'state'; return; }
-      const data = await response.json();
-      const remote = data && data.game;
-      if (remote && remote.game_uid) {
-        syncState.gameUid = String(remote.game_uid);
-        if (Number(remote.score) > syncState.verified) syncState.verified = Number(remote.score);
-        setVerifiedText();
-      }
-    } catch (_) { syncState.lastError = 'offline'; return; }
+    // Establish a cloud game with this board's seed before sending any drops.
+    await restartCloudGame();
+    if (game !== syncing || guestMode || playPeriodExpired || syncState.inflight) return;
+    if (!syncState.gameUid) {
+      scheduleSync(8000);
+      return;
+    }
   }
   const fromIndex = fullLog ? 0 : syncState.acked;
   const drops = game.dropLog.slice(fromIndex).map((entry) => ({ t: entry.t, x: entry.x }));
   // 结束标记还没上报过的话，即使没有新投放/新分数也要同步一次（结算荆露）。
   const gameOverPending = !!(game && game.gameOver) && !syncState.gameOverSynced;
-  if (!drops.length && game.score === syncState.verified && !gameOverPending) return;
+  if (!drops.length && !gameOverPending) return;
   if (fullLog) syncState.gameOverFullLogAttempted = true;
   syncState.inflight = true;
+  const sentScore = game.score;
+  const sentDropCount = game.dropLog.length;
+  const sentGameOver = game.gameOver;
+  let received = false;
   try {
     const response = await fetch('/api/minigame/suika/sync', {
       method: 'POST',
@@ -1124,31 +1158,36 @@ async function syncNow(options = {}) {
         game_uid: syncState.gameUid,
         from_index: fromIndex,
         drops,
-        claimed_score: game.score,
+        claimed_score: sentScore,
         claimed_max_tier: Math.max(0, Math.min(MAX_TIER, Number(game.maxTierSeen) || 0)),
         source: navigator.onLine === false ? 'offline' : 'online',
-        game_over: !!(game && game.gameOver),
+        game_over: sentGameOver,
         full_log: fullLog,
       }),
     });
     if (!response.ok) throw new Error(`http ${response.status}`);
     const data = await response.json();
+    if (syncing !== game || playPeriodExpired) return;
     if (data && data.status === 'retry') {
       // 终局批被拒：服务端没动存档也没结算，等完整 dropLog 补传（只补一次）。
-      window.setTimeout(() => { void syncNow({ fullLog: true }); }, 80);
+      window.setTimeout(() => {
+        if (game === syncing) void syncNow({ fullLog: true });
+      }, 80);
       return;
     }
+    received = true;
     const remote = data && data.game;
     if (remote) {
-      // 服务端永远是权威：stale_game / gap 时采纳它返回的当前局与下标，
-      // 否则本地会拿着旧局标识无限同步失败（在别处重开/多设备时会出现）。
-      if (remote.game_uid) syncState.gameUid = String(remote.game_uid);
+      if (remote.game_uid && remote.game_uid !== syncState.gameUid) {
+        adoptCloudGame(remote);
+        return;
+      }
       syncState.acked = Math.max(0, Number(remote.drop_index) || 0);
       if (Number(remote.score) > syncState.verified) syncState.verified = Number(remote.score);
       // 只有真正验证通过（或服务端确认已按旧分结算）才算结束标记上齐；
       // 单纯 HTTP ok 不算 —— 否则被拒的那一局再也不会补传。
       if (data.status === 'ok' && (data.verified === true || data.settled === true)) {
-        syncState.gameOverSynced = syncState.gameOverSynced || !!(game && game.gameOver);
+        syncState.gameOverSynced = syncState.gameOverSynced || sentGameOver;
       }
       setVerifiedText();
       saveLocal();
@@ -1163,13 +1202,16 @@ async function syncNow(options = {}) {
       scheduleLeaderboardRefresh();
     }
   } catch (_) {
-    syncState.lastError = 'sync';
     // 补传本身失败（断网/超时）：放开一次性标记，下一轮还能再试。
     if (fullLog) syncState.gameOverFullLogAttempted = false;
     setStatus(lt({ zh: '网络不可用：进度已存在本机，稍后自动重试', en: 'Network unavailable: progress saved locally, retrying soon', fr: 'Réseau indisponible : progression sauvegardée, nouvel essai bientôt', ja: 'ネットワーク不可：進捗はローカル保存済み、後で再試行します' }), { offline: true });
     scheduleSync(8000);
   } finally {
     syncState.inflight = false;
+    if (received && syncing === game &&
+        (game.dropLog.length !== sentDropCount || game.gameOver !== sentGameOver)) {
+      scheduleSync(300);
+    }
   }
 }
 
@@ -1310,6 +1352,7 @@ function handleEvents(events) {
         pops.push({ x: event.x, y: event.y, radius: tierDef(event.nextTier).radius, at: performance.now() });
       }
       updateScore();
+      if (game.dropLog.length > syncState.acked) scheduleSync();
     } else if (event.type === 'game_over') {
       saveLocal({ gameOver: true });
       showOverlay('gameover');
@@ -1366,7 +1409,7 @@ function frame(now) {
   lastFrameAt = now;
   // Hidden tabs no longer spin a perpetual RAF. Reset the clock so returning
   // does not advance Matter by the entire time spent in the background.
-  if (document.hidden) return;
+  if (document.hidden || playPeriodExpired) return;
   if (game) {
     handleEvents(game.advance(dt));
     updateScore();
@@ -1546,15 +1589,16 @@ async function boot() {
     return;
   }
   // 休闲花园门票（设计 2026-09-26）：登录玩家进入前过门票门（免费时段直通）。
+  let freshTicketPeriod = false;
   if (window.GtnLeisureTicket && CONFIG.userId) {
     const gate = await window.GtnLeisureTicket.enterGate();
     if (!gate) return;
+    freshTicketPeriod = gate.session?.new_period === true;
+    document.addEventListener('leisure:expired', () => {
+      playPeriodExpired = true;
+      saveLocal({ gameOver: true });
+    }, { once: true });
     window.GtnLeisureTicket.startTimer();
-    window.addEventListener('leisure:expired', () => {
-      if (typeof game !== 'undefined' && game) {
-        void window.GtnLeisureTicket.recordResult('suika', game.score || 0, game.maxTierSeen || 0);
-      }
-    });
   }
   loadPrefs();
   resizeCanvas();
@@ -1563,7 +1607,8 @@ async function boot() {
   if (bestEl) bestEl.textContent = String(bestScore);
   buildLegend();
   await loadAllArt();
-  const saved = loadLocal();
+  if (playPeriodExpired) return;
+  const saved = freshTicketPeriod ? null : loadLocal();
   if (saved && !saved.gameOver && saved.drops.length && Number(saved.v) === RULES_VERSION) {
     syncState.gameUid = String(saved.gameUid || '');
     syncState.acked = Math.max(0, Number(saved.acked) || 0);

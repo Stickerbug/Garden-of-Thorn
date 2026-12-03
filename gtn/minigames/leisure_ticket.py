@@ -320,7 +320,7 @@ def start_play_session(user_id, resume_only=False):
         row = conn.execute(
             'SELECT * FROM leisure_play_sessions WHERE user_id = ?', (int(user_id),),
         ).fetchone()
-        return session_payload_from_row(row)
+        return {**session_payload_from_row(row), 'new_period': True}
 
 
 def pause_play_session(user_id):
