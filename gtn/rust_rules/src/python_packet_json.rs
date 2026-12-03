@@ -2,7 +2,9 @@
 //!
 //! The host handles binary packets, custom types and unusual payloads.
 use pyo3::{ffi, prelude::*};
+use pyo3::types::{PyDict, PyInt, PyList, PyString};
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::ffi::CStr;
 use std::io::Write;
 use std::ptr::{addr_of_mut, null, null_mut};
@@ -90,6 +92,66 @@ pub(crate) fn encode_state_update<'py>(data: &Bound<'py, PyAny>) -> Option<Bound
 #[pyfunction]
 pub(crate) fn encode_packet_fragment<'py>(data: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
     encode::<true>(data, b"")
+}
+
+/// Return (row, earlier literal row) pairs using the stock JSON comparison.
+#[pyfunction]
+pub(crate) fn deck_reference_pairs(deck: &Bound<'_, PyList>) -> Option<Vec<(usize, usize)>> {
+    if cfg!(Py_GIL_DISABLED) || !deck.is_exact_instance_of::<PyList>() || deck.len() > 160 {
+        return None;
+    }
+    let def_key = PyString::intern(deck.py(), "def_id");
+    let instance_key = PyString::intern(deck.py(), "instance_id");
+    let mut bytes = Vec::with_capacity(INITIAL_BYTES);
+    let mut first_rows: HashMap<Vec<u8>, usize> = HashMap::new();
+    let mut key_bytes = 0;
+    let mut references = Vec::new();
+
+    for index in 0..deck.len() {
+        let card = deck.get_item(index).ok()?;
+        if !card.is_exact_instance_of::<PyDict>() {
+            return None;
+        }
+        let card = card.downcast::<PyDict>().ok()?;
+        let def_id = card.get_item(&def_key).ok()??;
+        let instance_id = card.get_item(&instance_key).ok()??;
+        if !def_id.is_exact_instance_of::<PyString>() || !instance_id.is_exact_instance_of::<PyInt>()
+            || instance_id.extract::<i64>().ok()?.unsigned_abs() >= (1 << 53)
+        {
+            return None;
+        }
+
+        bytes.clear();
+        let mut key_cache = [(null_mut(), 0, 0); KEY_CACHE_SLOTS];
+        // Preserve key order and replace the two identifier values in place.
+        // The root and its items are alive, and only exact built-ins reach this writer.
+        unsafe {
+            dictionary::<true, _>(card.as_ptr(), &mut bytes, MAX_DEPTH - 1, &mut key_cache, |key, child| {
+                if (child == def_id.as_ptr() && matches_unicode_key(key, def_key.as_ptr()))
+                    || (child == instance_id.as_ptr() && matches_unicode_key(key, instance_key.as_ptr()))
+                {
+                    ffi::Py_None()
+                } else {
+                    child
+                }
+            })?;
+        }
+        if let Some(&first) = first_rows.get(bytes.as_slice()) {
+            references.push((index, first));
+        } else {
+            key_bytes += bytes.len();
+            if key_bytes > MAX_BYTES {
+                return None;
+            }
+            first_rows.insert(bytes.clone(), index);
+        }
+    }
+    Some(references)
+}
+
+unsafe fn matches_unicode_key(key: *mut ffi::PyObject, name: *mut ffi::PyObject) -> bool {
+    key == name || (unsafe { ffi::Py_TYPE(key) } == addr_of_mut!(ffi::PyUnicode_Type)
+        && unsafe { ffi::PyUnicode_Compare(key, name) } == 0)
 }
 
 #[pyfunction]
@@ -189,41 +251,7 @@ unsafe fn value<const ASCII: bool, O: JsonOutput>(
         bytes.push(b']');
         Some(())
     } else if kind == addr_of_mut!(ffi::PyDict_Type) {
-        bytes.push(b'{');
-        let mut position = 0;
-        let mut key = null_mut();
-        let mut child = null_mut();
-        let mut first = true;
-        while unsafe { ffi::PyDict_Next(obj, &mut position, &mut key, &mut child) } != 0 {
-            if !first {
-                bytes.push(b',');
-                if O::SPACED {
-                    bytes.push(b' ');
-                }
-            }
-            first = false;
-            let kind = unsafe { ffi::Py_TYPE(key) };
-            if kind == addr_of_mut!(ffi::PyUnicode_Type) {
-                unsafe { quote_key::<ASCII, O>(key, bytes, key_cache) }?;
-            } else if kind == addr_of_mut!(ffi::PyLong_Type)
-                || kind == addr_of_mut!(ffi::PyFloat_Type)
-                || kind == addr_of_mut!(ffi::PyBool_Type)
-                || key == unsafe { ffi::Py_None() }
-            {
-                bytes.push(b'"');
-                unsafe { value::<ASCII, O>(key, bytes, remaining, key_cache) }?;
-                bytes.push(b'"');
-            } else {
-                return None;
-            }
-            bytes.push(b':');
-            if O::SPACED {
-                bytes.push(b' ');
-            }
-            unsafe { value::<ASCII, O>(child, bytes, remaining, key_cache) }?;
-        }
-        bytes.push(b'}');
-        Some(())
+        unsafe { dictionary::<ASCII, O>(obj, bytes, remaining, key_cache, |_, child| child) }
     } else if kind == addr_of_mut!(ffi::PyFloat_Type) {
         unsafe { float(obj, bytes) }
     } else if kind == addr_of_mut!(ffi::PyBool_Type) {
@@ -239,6 +267,50 @@ unsafe fn value<const ASCII: bool, O: JsonOutput>(
     } else {
         None
     }
+}
+
+unsafe fn dictionary<const ASCII: bool, O: JsonOutput>(
+    obj: *mut ffi::PyObject,
+    bytes: &mut O,
+    depth: usize,
+    key_cache: &mut KeyCache,
+    map_child: impl Fn(*mut ffi::PyObject, *mut ffi::PyObject) -> *mut ffi::PyObject,
+) -> Option<()> {
+    bytes.push(b'{');
+    let mut position = 0;
+    let mut key = null_mut();
+    let mut child = null_mut();
+    let mut first = true;
+    while unsafe { ffi::PyDict_Next(obj, &mut position, &mut key, &mut child) } != 0 {
+        if !first {
+            bytes.push(b',');
+            if O::SPACED {
+                bytes.push(b' ');
+            }
+        }
+        first = false;
+        let kind = unsafe { ffi::Py_TYPE(key) };
+        if kind == addr_of_mut!(ffi::PyUnicode_Type) {
+            unsafe { quote_key::<ASCII, O>(key, bytes, key_cache) }?;
+        } else if kind == addr_of_mut!(ffi::PyLong_Type)
+            || kind == addr_of_mut!(ffi::PyFloat_Type)
+            || kind == addr_of_mut!(ffi::PyBool_Type)
+            || key == unsafe { ffi::Py_None() }
+        {
+            bytes.push(b'"');
+            unsafe { value::<ASCII, O>(key, bytes, depth, key_cache) }?;
+            bytes.push(b'"');
+        } else {
+            return None;
+        }
+        bytes.push(b':');
+        if O::SPACED {
+            bytes.push(b' ');
+        }
+        unsafe { value::<ASCII, O>(map_child(key, child), bytes, depth, key_cache) }?;
+    }
+    bytes.push(b'}');
+    Some(())
 }
 
 unsafe fn integer<O: JsonOutput>(obj: *mut ffi::PyObject, bytes: &mut O) -> Option<()> {

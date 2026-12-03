@@ -165,7 +165,8 @@ mod python_payload;
 #[cfg(feature = "python")]
 mod python {
     use super::python_packet_json::{
-        encode_packet_fragment, encode_state_update, encode_story_storage_json, replay_state_json_size,
+        deck_reference_pairs, encode_packet_fragment, encode_state_update, encode_story_storage_json,
+        replay_state_json_size,
     };
     use super::python_payload::{
         apply_replay_state_delta, copy_packet_json_tree, copy_prediction_log, copy_replay_json_snapshot,
@@ -353,6 +354,7 @@ mod python {
         module.add_function(wrap_pyfunction!(packet_has_binary, module)?)?;
         module.add_function(wrap_pyfunction!(encode_state_update, module)?)?;
         module.add_function(wrap_pyfunction!(encode_packet_fragment, module)?)?;
+        module.add_function(wrap_pyfunction!(deck_reference_pairs, module)?)?;
         module.add_function(wrap_pyfunction!(encode_story_storage_json, module)?)?;
         module.add_function(wrap_pyfunction!(replay_state_json_size, module)?)?;
         module.add_function(wrap_pyfunction!(copy_packet_json_tree, module)?)?;

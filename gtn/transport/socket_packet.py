@@ -21,6 +21,7 @@ _native_packet_scan = None
 _native_packet_copy = None
 _native_state_encode = None
 _native_fragment_encode = None
+_native_deck_refs = None
 if os.getenv('GTN_RUST_RULES') == '1':
     import _gtn_rules
 
@@ -28,11 +29,24 @@ if os.getenv('GTN_RUST_RULES') == '1':
     _native_packet_copy = getattr(_gtn_rules, 'copy_packet_json_tree', None)
     _native_state_encode = getattr(_gtn_rules, 'encode_state_update', None)
     _native_fragment_encode = getattr(_gtn_rules, 'encode_packet_fragment', None)
+    _native_deck_refs = getattr(_gtn_rules, 'deck_reference_pairs', None)
+
+
+_MIN_DECK_REFERENCES = 8
 
 
 def _pack_live_deck(deck: object) -> list[object] | None:
     if type(deck) is not list or not 16 <= len(deck) <= 160:
         return None
+    refs = _native_deck_refs(deck) if _native_deck_refs is not None else None
+    if refs is not None:
+        if len(refs) < _MIN_DECK_REFERENCES:
+            return None
+        packed = deck.copy()
+        for index, first in refs:
+            card = deck[index]
+            packed[index] = [first, card['def_id'], card['instance_id']]
+        return packed
     first_rows: dict[str, int] = {}
     packed = []
     aliases = 0
@@ -56,7 +70,7 @@ def _pack_live_deck(deck: object) -> list[object] | None:
         if first != index:
             packed[-1] = [first, def_id, instance_id]
             aliases += 1
-    return packed if aliases >= 8 else None
+    return packed if aliases >= _MIN_DECK_REFERENCES else None
 
 
 def pack_live_deck_refs(state: dict[str, object]) -> None:

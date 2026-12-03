@@ -63,6 +63,32 @@ def test_native_room_packet_matches_stock_json_numbers_and_text():
     assert SocketPacket(EVENT, payload).encode() == expected
 
 
+def test_native_deck_refs_keep_order_types_and_stock_fallback(monkeypatch):
+    native = socket_packet._native_deck_refs
+    if native is None:
+        pytest.skip('native deck references unavailable')
+    styles = [
+        {'color': '荆露', 'offset': -0.0, 'nested': [True, {'def_id': 'nested'}]},
+        {'color': '荆露', 'offset': 0.0, 'nested': [True, {'def_id': 'nested'}]},
+        {'offset': -0.0, 'color': '荆露', 'nested': [True, {'def_id': 'nested'}]},
+    ]
+    cards = [dict(def_id=f'card-{i}', instance_id=i, **styles[i % 3]) for i in range(18)]
+    cards[4] = {key.encode().decode(): value for key, value in cards[4].items()}
+    cards[6]['nested'] = [True, {'def_id': 'different'}]
+    packed = socket_packet._pack_live_deck(cards)
+    assert packed is not None
+    assert packed[:3] == cards[:3]
+    assert packed[3:6] == [[0, 'card-3', 3], [1, 'card-4', 4], [2, 'card-5', 5]]
+    assert packed[6] is cards[6]
+    tuple_card = {**cards[0], 'nested': (True, {'def_id': 'nested'})}
+    unusual = [tuple_card, *cards[1:]]
+    assert native(unusual) is None
+    fallback = socket_packet._pack_live_deck(unusual)
+    monkeypatch.setattr(socket_packet, '_native_deck_refs', None)
+    assert packed == socket_packet._pack_live_deck(cards)
+    assert fallback == socket_packet._pack_live_deck(unusual)
+
+
 def test_native_room_packet_reuses_quoted_keys_after_output_grows():
     encode = socket_packet._native_state_encode
     if encode is None:
