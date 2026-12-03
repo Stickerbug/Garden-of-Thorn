@@ -4384,9 +4384,17 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         _gain_shield(state, max(0, int(amount) + delta), events)
         card.setdefault('modifiers', {})['shield_value_delta'] = delta - int(effect.get('decay') or 0)
     elif effect_type == 'delayed_copy':
+        modifiers = card.get('modifiers') or {}
+        # Preserve the instance's tags without carrying turn bonuses or consumed enchantments forward.
+        tag_modifiers = {
+            key: copy.deepcopy(modifiers[key])
+            for key in ('extra_tags', 'remove_exile', 'force_exile', 'force_void', 'retain')
+            if key in modifiers
+        }
         combat.setdefault('delayed_copies', []).append({
             'def_id': card['def_id'],
             'upgraded': bool(card.get('upgraded')),
+            'modifiers': tag_modifiers,
             'turns': 1,
         })
     elif effect_type == 'delayed_player_status':
@@ -8247,7 +8255,10 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     for delayed in list(combat.get('delayed_copies', [])):
         delayed['turns'] = int(delayed.get('turns') or 0) - 1
         if delayed['turns'] <= 0:
-            _put_in_hand(state, _new_card(state, delayed['def_id'], delayed.get('upgraded')), events)
+            copied = _new_card(
+                state, delayed['def_id'], delayed.get('upgraded'), modifiers=delayed.get('modifiers'),
+            )
+            _put_in_hand(state, copied, events)
             combat['delayed_copies'].remove(delayed)
     _check_combat_end(state, seed, events)
     if state.get('phase') != 'combat':

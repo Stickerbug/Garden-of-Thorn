@@ -9,6 +9,7 @@ from gtn.content.story.story_content import (
 )
 from gtn.rules.story_engine import (
     _advance_enemy_move,
+    _card_values,
     _enemy_turn,
     _enemy_intent,
     _new_card,
@@ -62,6 +63,30 @@ def test_extra_turn_draw_settles_a_lethal_orbit_without_another_card():
     assert settled['phase'] == 'reward'
     assert sum(event['type'] == 'combat_victory' for event in events) == 1
     assert any(event['type'] == 'orbit_rotate' and event.get('source') == 'orbit_on_draw' for event in events)
+
+
+def test_glass_next_turn_copy_preserves_added_tags_but_expires_turn_bonuses():
+    seed = 'glass-with-wide-tag'
+    state, enemy = _combat(seed, 'soldier_ant')
+    combat = state['combat']
+    state['player']['relics'] = []
+    combat['opening_redraw_pending'] = False
+    combat['elixir'] = 5
+    glass = _new_card(state, 'glass', True, {'extra_tags': ['wide'], 'temporary_free_e': True})
+    combat['hand'] = [glass]
+    combat['draw_pile'] = [_new_card(state, 'rose') for _ in range(7)]
+    enemy['health'] = enemy['max_health'] = 99
+
+    played, _ = apply_story_action(
+        state, 'play_card', {'card_instance_id': glass['instance_id'], 'target_id': enemy['id']}, seed,
+    )
+    assert not any(card['def_id'] == 'glass' for card in played['combat']['hand'])
+    next_turn, _ = apply_story_action(played, 'end_turn', {}, seed)
+    copied = next(card for card in next_turn['combat']['hand'] if card['def_id'] == 'glass')
+    assert copied['instance_id'] != glass['instance_id']
+    assert copied['upgraded']
+    assert copied['modifiers'] == {'extra_tags': ['wide']}
+    assert 'wide' in _card_values(copied)['tags']
 
 
 def test_latest_workbook_card_changes_are_encoded_in_card_data():
