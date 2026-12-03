@@ -9996,8 +9996,8 @@
             boss_rush: {
                 name: 'Boss Rush',
                 description: lang === 'zh'
-                    ? '仅以护身符开局，先获得10次卡牌奖励与1项天赋；每轮依次经过赐福、3名首领、休息、宝箱与商店。'
-                    : 'Start with only Amulet, then gain 10 card rewards and 1 talent. Each loop follows Blessing, 3 Bosses, Rest, Chests, and Shop.',
+                    ? '保留角色的特色起始牌，再选10张牌并获得1项天赋。每轮依次经过赐福、3名首领、休息、宝箱与商店。'
+                    : "Keep your character’s signature starting cards, then choose 10 cards and gain 1 talent. Each loop takes you through a blessing, 3 bosses, rest, chests, and a shop.",
             },
         };
         appendStoryChoiceHeading(container, lang === 'zh' ? '模式' : 'Mode');
