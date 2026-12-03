@@ -15907,8 +15907,31 @@
     window.addEventListener('pointerup', unlockStoryMusic, { passive: true });
     window.addEventListener('keydown', unlockStoryMusic);
 
+    let storyCardTables = { legacy: null, next: null };
+
+    function rememberStoryCardTables(payload) {
+        const content = payload?.content;
+        if (!content) return;
+        storyCardTables = {
+            legacy: content.cards || {},
+            next: content.cards_v2 && Object.keys(content.cards_v2).length
+                ? content.cards_v2
+                : null,
+        };
+    }
+
+    // 96 张新表与旧表存在同名 id（basic/rose/...），按 run 的 card_rules_version 选择。
+    function applyStoryCardTables(version) {
+        if (!storyContent || !storyCardTables.legacy) return;
+        const useNext = Number(version) >= 2 && storyCardTables.next;
+        storyContent.cards = useNext
+            ? Object.assign({}, storyCardTables.legacy, storyCardTables.next)
+            : storyCardTables.legacy;
+    }
+
     function renderRun(run) {
         const scrollPositions = captureStoryScrollPositions();
+        applyStoryCardTables(run?.state?.card_rules_version);
         // 归一协调态字段名（GET/动作响应带 coop_coord，轮询路径已预映射）。
         activeRun = run && typeof run === 'object'
             ? { ...run, coopCoord: run.coopCoord || run.coop_coord || null }
@@ -15994,6 +16017,7 @@
             ]);
             storyContent = contentPayload.content || {};
             contentVersion = contentPayload.content_version || '';
+            rememberStoryCardTables(contentPayload);
             ingestStoryDiscoveryPayload(contentPayload);
             ingestStoryDiscoveryPayload(runPayload);
             renderRun(runPayload.run || null);
@@ -16018,6 +16042,7 @@
                 const contentPayload = await requestStoryLoadJson('/api/story/content');
                 storyContent = contentPayload.content || {};
                 contentVersion = contentPayload.content_version || '';
+                rememberStoryCardTables(contentPayload);
                 ingestStoryDiscoveryPayload(contentPayload);
             }
             if (STORY_COOP_DEMO) {

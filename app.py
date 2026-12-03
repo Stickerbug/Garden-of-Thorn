@@ -231,6 +231,7 @@ from gtn.rules.story_mode import (
     STORY_CONTENT_VERSION,
     STORY_RULES_VERSION,
     build_initial_story_state,
+    card_rules_version_for as story_card_rules_version_for,
 )
 from gtn.application.story.story_admin import (
     execute_story_admin_command,
@@ -11298,7 +11299,11 @@ _story_run_ports = SoloRunPorts(
     ),
     new_seed=lambda: secrets.token_hex(16),
     dev_tools_allowed=lambda user_id: _story_dev_tools_allowed(user_id),
-    build_initial_state=lambda seed, character_id: build_initial_story_state(seed, character_id=character_id),
+    build_initial_state=lambda seed, character_id: build_initial_story_state(
+        seed,
+        character_id=character_id,
+        card_rules_version=story_card_rules_version_for(character_id),
+    ),
     content_version=lambda: STORY_CONTENT_VERSION,
     get_story_bank=lambda user_id: get_story_bank(user_id),
     get_set_story_bank=lambda: set_story_bank,

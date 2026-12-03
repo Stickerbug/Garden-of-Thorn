@@ -4740,6 +4740,13 @@ def story_content_payload(card_defs=None, asset_version=''):
     relics_payload = deepcopy(STORY_RELICS)
     for _relic_id, _relic_image_url in STORY_RELIC_IMAGE_URLS.items():
         relics_payload[_relic_id]['image_url'] = _relic_image_url
+    # 新卡表（96 张）与旧表存在同名 id（basic/rose/...），不能直接合并进 ``cards``；
+    # 由前端按 run 的 card_rules_version 选择使用哪一张表。
+    try:
+        from gtn.content.story import card_registry as _card_registry
+        _redesigned_cards = deepcopy(dict(_card_registry.redesigned_cards()))
+    except Exception:  # pragma: no cover - 旧表环境下模块缺失时保持原行为
+        _redesigned_cards = {}
     payload = {
         'rules': deepcopy(STORY_RULES),
         'characters': deepcopy(STORY_CHARACTERS),
@@ -4758,6 +4765,7 @@ def story_content_payload(card_defs=None, asset_version=''):
         'events': deepcopy(STORY_EVENTS),
         'events12': deepcopy(STORY_EVENTS_12_SOURCE),
         'cards': cards,
+        'cards_v2': _redesigned_cards,
         'relics': relics_payload,
         'boss_relic_ids': list(STORY_BOSS_RELIC_IDS),
         'easy_relic_ids': list(STORY_EASY_RELIC_IDS),
