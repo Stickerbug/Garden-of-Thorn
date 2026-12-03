@@ -280,3 +280,20 @@ html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-ar
     transition: none;
   }
 }
+
+/* The default face is shared by the lobby, story, shop and the merge game. */
+html[data-ui-shell='experimental'] {
+  --gtn-classic-eye-scale: 1.1;
+  --gtn-classic-mouth-width: 0.82;
+  --gtn-classic-mouth-depth: 0.80;
+}
+
+html[data-ui-shell='experimental'] .skin-preset-classic.skin-eye-shape-oval:not(.is-corrupted) .skin-eye {
+  scale: var(--gtn-classic-eye-scale);
+}
+
+html[data-ui-shell='experimental'] .skin-preset-classic.skin-mouth-shape-original:not(.is-corrupted) .skin-mouth-line {
+  transform-box: view-box;
+  transform-origin: 50% 32.142857%; /* Corners sit at y=18 in the 56-unit viewBox. */
+  scale: var(--gtn-classic-mouth-width) var(--gtn-classic-mouth-depth);
+}

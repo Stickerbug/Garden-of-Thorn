@@ -6270,8 +6270,10 @@ function updateClassicMobileCanvas() {
     } else if (Math.max(width, height) >= 1180) {
         scale = Math.min(containScale * 1.1, 1.28);
     }
-    // After rotation, a cover boost can clip the minimal controls along the short axis.
-    if (rotate && currentUiStyle === 'minimal') scale = containScale;
+    // Fit the entire experimental arena so its hand and response stay inside the screen.
+    if ($('view-game')?.classList.contains('garden-match-layout') || (rotate && currentUiStyle === 'minimal')) {
+        scale = containScale;
+    }
     root.style.setProperty('--battle-mobile-vw', `${width}px`);
     root.style.setProperty('--battle-mobile-vh', `${height}px`);
     root.style.setProperty('--classic-mobile-scale', String(Math.max(0.1, Math.min(1.35, scale))));
@@ -7311,7 +7313,7 @@ function updateTopActionButtons(viewId = activeViewId) {
     if (friendsTop) friendsTop.classList.toggle('hidden', !menuWidgets || !currentAccount);
     const skinTop = $('btn-skin-top');
     if (skinTop) {
-        skinTop.classList.toggle('hidden', !menuWidgets || (onHome && isExperimentalHome()));
+        skinTop.classList.toggle('hidden', !menuWidgets || (onHome && isExperimentalUiEnabled()));
     }
     const changelogTop = $('btn-changelog-top');
     if (changelogTop) changelogTop.classList.toggle('hidden', !menuWidgets);
@@ -14605,7 +14607,7 @@ function removeFloatingCardPreview() {
 }
 
 function positionFloatingCardPreview(anchor, pos = null) {
-    if (!floatingCardPreviewEl) return;
+    if (!floatingCardPreviewEl || floatingCardPreviewEl.classList.contains('docked-hand-preview')) return;
     const rect = anchor ? anchor.getBoundingClientRect() : null;
     const width = floatingCardPreviewEl.offsetWidth || 220;
     const height = floatingCardPreviewEl.offsetHeight || 310;
@@ -14631,7 +14633,7 @@ function getCardPredictionOptionsForOwner(cardDict, ownerState = null) {
     };
 }
 
-function showFloatingCardPreview(cardDict, anchor, pos = null, cardOptions = {}) {
+function showFloatingCardPreview(cardDict, anchor, pos = null, cardOptions = {}, dock = null) {
     const cardDef = getCardDef((cardDict && cardDict.def_id) || '');
     if (!cardDef) return;
     removeFloatingCardPreview();
@@ -14644,7 +14646,8 @@ function showFloatingCardPreview(cardDict, anchor, pos = null, cardOptions = {})
     });
     card.classList.add('floating-card-preview-card');
     preview.appendChild(card);
-    document.body.appendChild(preview);
+    if (dock) preview.classList.add('docked-hand-preview');
+    (dock || document.body).appendChild(preview);
     floatingCardPreviewEl = preview;
     positionFloatingCardPreview(anchor, pos);
     requestAnimationFrame(() => preview.classList.add('active'));
@@ -20858,7 +20861,7 @@ function renderSkinEditorPreview() {
     renderLocalSkinPreview($('skin-preview-avatar'), readSkinFormConfig());
 }
 
-function isExperimentalHome() {
+function isExperimentalUiEnabled() {
     return document.documentElement.dataset.uiShell === 'experimental';
 }
 
@@ -20886,7 +20889,7 @@ function renderHomeCardSkin(container, url, fallback) {
 }
 
 function renderHomeIdentity() {
-    const experiment = isExperimentalHome();
+    const experiment = isExperimentalUiEnabled();
     const widget = $('home-identity-widget');
     if (!widget) return;
     const standardRow = $('login-nickname-row');
@@ -31824,6 +31827,7 @@ function renderClassicHand(vm) {
         });
         container.appendChild(wrap);
     });
+    if (dockedResponseBoard?.contains(container)) markInspectableHand(container);
     finishClassicHandMotion(vm, container, oldRects, motionPrev);
 }
 
@@ -32019,6 +32023,15 @@ function renderGame(data) {
         gameContainer.classList.toggle('mode-ai-test', !!gs.ai_test);
         gameContainer.classList.toggle('mode-replay', (!!replayMode || !!gs.replay_mode) && !replayExportPlayerView);
     }
+    const battleView = $('view-game');
+    const gardenLayout = isExperimentalUiEnabled()
+        && !!window.GtnExperimentalUi?.isAvailable(currentAccount)
+        && !replayExportPlayerView
+        && !!gameContainer && !gameContainer.matches('.mode-solo, .mode-tutorial, .mode-spectate, .mode-replay');
+    if (battleView.classList.contains('garden-match-layout') !== gardenLayout) {
+        battleView.classList.toggle('garden-match-layout', gardenLayout);
+        updateClassicMobileCanvas();
+    }
     const classicContainer = $('battle-classic');
     if (classicContainer) {
         classicContainer.classList.toggle('mode-spectate', !!(
@@ -32179,6 +32192,7 @@ function renderGame(data) {
     }
     scheduleAdjust();
     renderClassicBattle(gs, preparedHand);
+    if (dockedResponseBoard || gardenLayout) dockBattleResponse($('response-panel'));
     updateBattlePanelTabs(gs);
     updateMinimalPlayCancelZone();
 }
@@ -32790,6 +32804,7 @@ function renderPlayerHand(playerData) {
             if (id != null && !cardElements.has(id)) cardElements.set(id, card);
         }
     });
+    if (dockedResponseBoard?.contains(container)) markInspectableHand(container);
     if (cardElements) animateHandLayoutChanges(container, oldRects, hand, cardElements);
     hasPlayerHandSnapshot = true;
     return preparedHand;
@@ -36674,6 +36689,10 @@ function animatePlayedCard(cardInstanceId, options = {}) {
     markClassicHandMotionDone(cardInstanceId);
     const rect = cardEl.getBoundingClientRect();
     const flash = cardEl.cloneNode(true);
+    if (dockedResponseBoard) {
+        const inspectable = flash.matches('[data-inspect-hand-card]') ? flash : flash.querySelector('[data-inspect-hand-card]');
+        if (inspectable) clearHandCardInspection(inspectable);
+    }
     flash.classList.add('card-play-flash');
     // A classic hand wrapper is positioned relatively. Keep the detached
     // animation clone in viewport coordinates instead of inheriting that
@@ -37225,6 +37244,85 @@ function multiChoice(title, options, config = {}) {
     });
 }
 
+// A response lives in a board grid cell while the experimental layout is active.
+let dockedResponseBoard = null;
+let responseDockObserver = null;
+
+function markInspectableHand(hand) {
+    hand.querySelectorAll('.card[data-instance-id]').forEach(card => {
+        card.dataset.inspectHandCard = '';
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+    });
+}
+
+function clearHandCardInspection(card) {
+    card.removeAttribute('data-inspect-hand-card');
+    card.removeAttribute('tabindex');
+    card.removeAttribute('role');
+}
+
+function syncResponseDock(panel) {
+    const view = $('view-game');
+    const board = panel.matches('.visible:not(.hidden)') && view.classList.contains('garden-match-layout')
+        ? view.querySelector('#battle-classic:not(.hidden), .game-container:not(.classic-battle-hidden)')
+        : null;
+    if (board === dockedResponseBoard) return !!board;
+    if (dockedResponseBoard) {
+        dockedResponseBoard.classList.remove('has-response-dock');
+        dockedResponseBoard.querySelectorAll('[data-inspect-hand-card]').forEach(clearHandCardInspection);
+        if (floatingCardPreviewEl?.classList.contains('docked-hand-preview')) removeFloatingCardPreview();
+    }
+    dockedResponseBoard = board;
+    const parent = board || view;
+    if (panel.parentNode !== parent) parent.insertBefore(panel, board ? null : $('mulligan-panel'));
+    if (board) {
+        board.classList.add('has-response-dock');
+        markInspectableHand(board.querySelector('#classic-hand-fan, #you-hand'));
+    } else {
+        const content = panel.querySelector('.response-dock-content');
+        if (content) content.replaceWith(...content.childNodes);
+    }
+    return !!board;
+}
+
+function dockBattleResponse(panel, actions = panel?.lastElementChild) {
+    if (!panel || !syncResponseDock(panel) || !actions
+        || panel.firstElementChild?.classList.contains('response-dock-content')) return;
+    const content = document.createElement('div');
+    content.className = 'response-dock-content';
+    content.append(...Array.from(panel.children).filter(child => child !== actions));
+    panel.prepend(content);
+    if (!responseDockObserver) {
+        responseDockObserver = new MutationObserver(() => syncResponseDock(panel));
+        responseDockObserver.observe(panel, { attributes: true, attributeFilter: ['class'] });
+    }
+}
+
+function onDockedHandCardInput(event) {
+    if (!dockedResponseBoard || !$('response-panel').matches('.visible:not(.hidden)')) return;
+    if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+    const anchor = event.target.closest('.card[data-inspect-hand-card]');
+    const inspecting = floatingCardPreviewEl?.classList.contains('docked-hand-preview');
+    if (!anchor || !dockedResponseBoard.contains(anchor)) {
+        if (event.type === 'click' && inspecting) removeFloatingCardPreview();
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const wasOpen = inspecting && floatingCardPreviewEl.dataset.previewInstance === anchor.dataset.instanceId;
+    removeFloatingCardPreview();
+    if (wasOpen) return;
+    const ownerState = gameState.you;
+    const card = ownerState?.hand?.find(item => String(item.instance_id) === anchor.dataset.instanceId);
+    if (!card) return;
+    showFloatingCardPreview(card, anchor, null, {
+        ownerState,
+        prediction: getCardPredictionOptionsForOwner(card, ownerState),
+    }, dockedResponseBoard);
+    if (floatingCardPreviewEl) floatingCardPreviewEl.dataset.previewInstance = anchor.dataset.instanceId;
+}
+
 /* #375：同一反制窗口里「没有可支付的反制牌」只提示一次——状态刷新会反复
  * 重渲染面板，玩家点击反制后再弹这条提示会被误读为"反制失败的原因"。 */
 let responseUiInsufficientKey = '';
@@ -37399,6 +37497,7 @@ function showResponseUI(data) {
     passBtn.textContent = UI.no_counter_countdown.replace('{0}', responseCountdown);
     passBtn.onclick = () => onRespond(null);
     container.appendChild(passBtn);
+    dockBattleResponse(container, passBtn);
     if (responseTimerId) clearInterval(responseTimerId);
     responseTimerId = setInterval(() => {
         responseCountdown--;
@@ -37713,6 +37812,7 @@ function showMagicSaltReflectResponseUI(data = {}, choiceParams = {}) {
     passBtn.id = 'pass-btn';
     passBtn.textContent = choiceParams.cancel_text || '不触发';
     container.appendChild(passBtn);
+    dockBattleResponse(container, passBtn);
 
     return new Promise(resolve => {
         const finish = (accepted) => {
@@ -37768,6 +37868,7 @@ function showAllyConsentUI(data) {
     row.appendChild(acceptBtn);
     row.appendChild(declineBtn);
     container.appendChild(row);
+    dockBattleResponse(container, row);
     allyConsentCountdown = 5;
     declineBtn.textContent = `${UI.ally_decline || UI.decline || 'Decline'} (${allyConsentCountdown})`;
     allyConsentTimerId = setInterval(() => {
@@ -37822,6 +37923,7 @@ function showSurrenderConsentUI(data) {
     row.appendChild(acceptBtn);
     row.appendChild(declineBtn);
     container.appendChild(row);
+    dockBattleResponse(container, row);
     surrenderConsentCountdown = 5;
     declineBtn.textContent = `${UI.decline || 'Decline'} (${surrenderConsentCountdown})`;
     surrenderConsentTimerId = setInterval(() => {
@@ -41548,6 +41650,9 @@ async function init() {
     } catch (_) {}
     bootLoader.step(UI.init_bindings, 90);
     debugLog('[INIT] card definitions loaded, count=', Object.keys(CARD_DEFS).length);
+    const battleView = $('view-game');
+    battleView?.addEventListener('click', onDockedHandCardInput, true);
+    battleView?.addEventListener('keydown', onDockedHandCardInput, true);
     bindClickOnce('btn-connect', onLogin);
     if ($('btn-account-login')) $('btn-account-login').addEventListener('click', onAccountLogin);
     if ($('btn-account-register')) $('btn-account-register').addEventListener('click', onAccountRegister);

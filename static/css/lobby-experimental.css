@@ -537,3 +537,126 @@ html[data-ui-shell='experimental'] :is(#view-lobby, #view-reality-ban, #view-mod
     background: Canvas;
   }
 }
+
+/* Keep the timer, available cards and deck on distinct parts of the draft table. */
+html[data-ui-shell='experimental'] #view-draft > .draft-container {
+    display: grid;
+    align-content: start;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) clamp(130px, 24%, 210px);
+    grid-auto-rows: max-content;
+    grid-template-areas:
+        "title timer"
+        "reality reality"
+        "progress progress"
+        "offers events"
+        "deck reroll"
+        "team team";
+    gap: 6px 12px;
+    padding: clamp(9px, 2vh, 22px);
+}
+
+html[data-ui-shell='experimental'] #view-draft .draft-container > * {
+    min-width: 0;
+    margin: 0;
+}
+
+html[data-ui-shell='experimental'] #view-draft .draft-container > h2 { grid-area: title; }
+html[data-ui-shell='experimental'] #view-draft #draft-timer { grid-area: timer; justify-self: end; }
+html[data-ui-shell='experimental'] #view-draft .reality-events-banner { grid-area: reality; }
+html[data-ui-shell='experimental'] #view-draft #draft-teammate-picks { grid-area: team; }
+html[data-ui-shell='experimental'] #view-draft #draft-info { grid-area: progress; text-align: start; }
+
+html[data-ui-shell='experimental'] #view-draft #draft-options {
+    grid-area: offers;
+    min-height: 0;
+    width: 100%;
+    --draft-offer-gap: clamp(5px, 1.3vw, 18px);
+    gap: var(--draft-offer-gap);
+    padding: clamp(7px, 2vh, 20px) 5px;
+    border: 1px solid var(--pavilion-edge);
+    border-radius: 6px;
+    background: var(--pavilion-paper-shade);
+}
+
+html[data-ui-shell='experimental'] #view-draft #draft-options > .card {
+    width: clamp(72px, min(calc((100% - 2 * var(--draft-offer-gap)) / 3), 25dvh), 178px);
+    min-width: 0;
+}
+
+html[data-ui-shell='experimental'] #view-draft #draft-selected-events {
+    grid-area: events;
+    padding: 9px;
+    color: var(--pavilion-ink);
+    background: var(--pavilion-page);
+    border-inline-start: 2px solid var(--pavilion-edge);
+    text-align: start;
+}
+
+html[data-ui-shell='experimental'] #view-draft #draft-picks {
+    grid-area: deck;
+    min-height: 38px;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    padding: 5px 7px;
+    overflow-x: auto;
+    border: 1px solid var(--pavilion-edge);
+    background: var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] #view-draft #draft-picks:empty {
+    background: transparent;
+    border-color: transparent;
+}
+
+html[data-ui-shell='experimental'] #view-draft #draft-picks > * {
+    flex-shrink: 0;
+}
+
+html[data-ui-shell='experimental'] #view-draft #btn-draft-reroll {
+    grid-area: reroll;
+    justify-self: end;
+    min-height: 38px;
+    padding: 5px 12px;
+    color: #fff3d8;
+    background: #305b52;
+    border: 1px solid var(--pavilion-edge);
+}
+
+html[data-ui-shell='experimental']:has(#gtn-tips[data-view='view-draft']:not(.hidden)) #view-draft {
+    padding-bottom: 44px;
+}
+
+html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] {
+    bottom: calc(42px + var(--gtn-chat-lift, 0px));
+}
+
+@media (max-aspect-ratio: 1/1) {
+    html[data-ui-shell='experimental'] #view-draft > .draft-container {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "title timer"
+            "reality reality"
+            "progress progress"
+            "offers offers"
+            "events events"
+            "deck reroll"
+            "team team";
+    }
+}
+
+@media (min-width: 900px) and (min-aspect-ratio: 5/3) {
+    html[data-ui-shell='experimental']:has(#gtn-tips[data-view='view-draft']:not(.hidden)) #view-draft {
+        padding-bottom: 0;
+    }
+
+    html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] {
+        right: auto;
+        bottom: 42px;
+        max-width: calc((100% - 590px) / 2 - 24px);
+    }
+
+    html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] .gtn-tips-text {
+        -webkit-line-clamp: 2;
+    }
+}

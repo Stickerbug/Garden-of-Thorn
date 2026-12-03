@@ -39,6 +39,13 @@ const SKIN_LOOK_OFFSET = Object.freeze({ x: 0.38, y: 0.56 });
    border 7.5cqi、眼睛 10%×20% @ top32%/inset33%、瞳孔 84%×54%、嘴 top63% 盒高 20%
    （盒内 SVG viewBox 100×56、线宽 5.6 个单位）。菱形眼 12%×22% @ 31%/32%，
    菱形/六边形瞳孔 62%×62%。drawPlayerBall（canvas）与 DOM 预览共用同一几何。 */
+const skinPresentation = getComputedStyle(document.documentElement);
+const CLASSIC_FACE_SCALE = {
+  eye: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-scale')) || 1,
+  mouthX: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-width')) || 1,
+  mouthY: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-depth')) || 1,
+};
+
 const SKIN_FEATURES = Object.freeze({
   eye: Object.freeze({ w: 0.10, h: 0.20, top: 0.32, inset: 0.33 }),
   pupil: Object.freeze({ w: 0.84, h: 0.54 }),
@@ -359,6 +366,8 @@ function eyePath(target, shape, cx, cy, w, h) {
 /* 脸（眼睛+瞳孔+嘴），以球心 (x,y)、半径 radius 画。canvas 与 SVG 预览共用同一几何表。 */
 function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true, showMouth = true) {
   const shape = playerSkin.shape || 'oval';
+  const classic = playerSkin.id === 'classic' && playerSkin.kind !== 'phelren';
+  const eyeScale = classic && shape === 'oval' ? CLASSIC_FACE_SCALE.eye : 1;
   const { eye, pupil } = skinFeatureGeometry(shape);
   const eyeW = radius * 2 * eye.w;
   const eyeH = radius * 2 * eye.h;
@@ -366,10 +375,10 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
   const leftX = x - radius + radius * 2 * eye.inset + eyeW / 2;
   const rightX = x + radius - radius * 2 * eye.inset - eyeW / 2;
 
-  const offsetX = PLAYER_LOOK.x * SKIN_LOOK_OFFSET.x * pupil.w;
-  const offsetY = PLAYER_LOOK.y * SKIN_LOOK_OFFSET.y * pupil.h;
-  const pupilW = eyeW * pupil.w;
-  const pupilH = eyeH * pupil.h;
+  const offsetX = PLAYER_LOOK.x * SKIN_LOOK_OFFSET.x * pupil.w * eyeScale;
+  const offsetY = PLAYER_LOOK.y * SKIN_LOOK_OFFSET.y * pupil.h * eyeScale;
+  const pupilW = eyeW * pupil.w * eyeScale;
+  const pupilH = eyeH * pupil.h * eyeScale;
   const roundPupil = shape !== 'diamond' && shape !== 'hexagon';
 
   const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
@@ -395,7 +404,7 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
   } else if (showEyes) {
     target.fillStyle = feature;
     [leftX, rightX].forEach((eyeX) => {
-      eyePath(target, shape, eyeX, eyeY, eyeW, eyeH);
+      eyePath(target, shape, eyeX, eyeY, eyeW * eyeScale, eyeH * eyeScale);
       target.fill();
     });
     target.fillStyle = pupilColor;
@@ -429,8 +438,11 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
     if (playerMouthArt) {
       target.drawImage(playerMouthArt, x - 50 * mouthScale, mouthTop, 100 * mouthScale, 56 * mouthScale);
     } else {
-      const px = (v) => x + (v - 50) * mouthScale;
-      const py = (v) => mouthTop + v * mouthScale;
+      const stockMouth = classic && playerSkin.mouth === 'original';
+      const width = stockMouth ? CLASSIC_FACE_SCALE.mouthX : 1;
+      const depth = stockMouth ? CLASSIC_FACE_SCALE.mouthY : 1;
+      const px = (v) => x + (v - 50) * mouthScale * width;
+      const py = (v) => mouthTop + (18 + (v - 18) * depth) * mouthScale;
       target.beginPath();
       target.moveTo(px(20), py(18));
       target.bezierCurveTo(px(36), py(32), px(64), py(32), px(80), py(18));

@@ -230,7 +230,9 @@
     if (definition.fixedColor) classes.push('skin-fixed-color');
     if (definition.hideEyes) classes.push('skin-hide-eyes');
     if (definition.hideMouth) classes.push('skin-hide-mouth');
-    if (definition.id !== 'classic') classes.push(`skin-preset-${definition.id}`);
+    if (definition.id !== 'classic' || window.document?.documentElement.dataset.uiShell === 'experimental') {
+      classes.push(`skin-preset-${definition.id}`);
+    }
     return classes.length ? ` ${classes.join(' ')}` : '';
   }
 
