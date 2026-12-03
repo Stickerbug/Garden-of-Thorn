@@ -4,8 +4,8 @@
     display: contents;
 }
 
-html[data-ui-shell="experimental"] #view-login:not(.hidden),
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons {
+html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)),
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
 }
@@ -58,6 +58,14 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
     width: var(--entry-pro-pass-width) !important;
+}
+
+html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-next-text {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 html[data-ui-shell="experimental"] #view-login:not(.hidden) {
@@ -237,6 +245,10 @@ html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar #statu
 
 html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
     bottom: calc(max(44px, env(safe-area-inset-bottom) + 38px) + var(--gtn-chat-lift, 0px));
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-panel {
+    line-height: 1.2;
 }
 
 html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
@@ -609,7 +621,8 @@ html[data-ui-shell="experimental"] #view-login #login-error:empty {
 }
 
 html[data-ui-shell="experimental"] #view-login .home-footer {
-    bottom: max(19px, env(safe-area-inset-bottom));
+    align-items: flex-start;
+    bottom: max(32px, env(safe-area-inset-bottom));
     left: var(--entry-edge);
     z-index: 2;
     margin: 0;
@@ -628,6 +641,7 @@ html[data-ui-shell="experimental"] #view-login .home-footer :is(.home-copyright,
     -webkit-text-fill-color: currentColor !important;
     text-shadow: 0 1px 3px #2e2117 !important;
     font-size: .72rem;
+    line-height: 1.15;
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-compact]:not(.hidden) {
@@ -637,6 +651,26 @@ html[data-ui-shell="experimental"] #view-login[data-entry-compact]:not(.hidden) 
 
 html[data-ui-shell="experimental"] #view-login[data-entry-compact] .login-container {
     --home-name-width: clamp(164px, 18vw, 248px);
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-compact] .home-footer {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    max-width: calc(100% - 2 * var(--entry-edge));
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-compact] .home-footer :is(.home-copyright, .home-icp) {
+    line-height: 1;
+    white-space: nowrap;
+}
+
+html[data-ui-shell="experimental"] #view-login .home-copyright {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) > .top-action-buttons {
@@ -664,6 +698,14 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"]:not(
     --entry-title-top: max(139px, calc(env(safe-area-inset-top) + 126px));
     --entry-title-size: clamp(39px, 8.5vw, 69px);
     --entry-title-column: 67%;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .home-footer {
+    max-width: max(80px, calc(100% - 216px));
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .home-icp {
+    overflow-wrap: anywhere;
 }
 
 html[data-ui-shell="experimental"] body:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) #gtn-tips[data-view="view-login"] {
@@ -728,6 +770,10 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="wide"][data-ent
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] .home-id-card {
         margin-bottom: 4px;
+    }
+
+    html[data-ui-shell="experimental"] #view-login[data-entry-compact]:has(#garden-entry-scene[data-entry-layout="shelf"]) .home-footer {
+        max-width: calc(50% - 2 * var(--entry-edge));
     }
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] .home-id-name :is(#input-nickname, #home-id-titles) {
