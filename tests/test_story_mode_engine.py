@@ -1907,13 +1907,14 @@ def test_magic_is_preserved_through_extra_and_skipped_story_turns():
 
     assert state['phase'] == 'combat'
     assert state['combat']['turn_kind'] == 'extra'
-    assert state['combat']['elixir'] == state['player']['max_elixir'] == 3
+    # 2026-12-04: 爬塔基础能量回复由 3E 提到 5E（STORY_RULES['starting_elixir']）。
+    assert state['combat']['elixir'] == state['player']['max_elixir'] == 5
     assert state['combat']['magic'] == 14
     assert any(
         event.get('type') == 'elixir'
-        and event.get('amount') == 3
+        and event.get('amount') == 5
         and event.get('before') == 0
-        and event.get('after') == 3
+        and event.get('after') == 5
         for event in events
     )
 

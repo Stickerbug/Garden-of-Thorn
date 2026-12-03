@@ -16,7 +16,7 @@ from .story_events_12 import STORY_EVENTS_12 as STORY_EVENTS_12_SOURCE
 
 STORY_RULES = {
     'starting_health': 80,
-    'starting_elixir': 3,
+    'starting_elixir': 5,
     'starting_magic': 0,
     'max_magic': 10,
     'resource_cap': None,
