@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="/static/css/mouth-styles.css?v={{ static_version }}">
   <link rel="stylesheet" href="/static/css/story-clear-settlement.css?v={{ static_version }}">
   <script nonce="{{ csp_nonce }}">
+    window.__GTN_BETA_MODE__ = {{ beta_mode|default(false)|tojson }};
     (() => {
       const readCookie = (key) => {
         try {
@@ -73,6 +74,21 @@
         'story-speed-5x',
         readPreference('gtn_story_speed') === '5',
       );
+    })();
+  </script>
+  <script src="/static/js/experimental-ui.js?v={{ static_version }}"></script>
+  <script nonce="{{ csp_nonce }}">
+    (() => {
+      const ui = window.GtnExperimentalUi;
+      const account = {{ {'id': account.id, 'role_type': account.get('role_type')}|tojson }};
+      if (!ui) return;
+      ui.syncAccount(account);
+      if (!ui.isAvailable(account) || !ui.isEnabled()) return;
+      const style = document.createElement('link');
+      style.rel = 'stylesheet';
+      style.href = {{ ('/static/css/story-experimental.css?v=' ~ (static_version|urlencode))|tojson }};
+      style.setAttribute('blocking', 'render');
+      document.head.appendChild(style);
     })();
   </script>
 <link rel="stylesheet" href="/static/css/maintenance-banner.css?v={{ static_version }}">

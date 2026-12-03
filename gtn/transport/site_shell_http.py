@@ -203,6 +203,7 @@ def install_site_shell_pages_api(app: Flask, *, ports: SiteShellPagesHttpPorts) 
             account['reputation_profile'] = reputation
         return render_template(
             'story.html',
+            beta_mode=ports.is_beta_instance(),
             static_version=ports.gtn_static_version(),
             account=account,
             story_dev_tools=ports.story_dev_tools_allowed(user.get('id')),
