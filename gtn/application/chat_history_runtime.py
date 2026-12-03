@@ -24,10 +24,12 @@ _ChatItem = dict[str, Any]
 _ChatCache = deque[_ChatItem]
 
 _native_copy_room_chat_entry = None
+_native_encode_room_chat_history = None
 if os.getenv('GTN_RUST_RULES') == '1':
     import _gtn_rules
 
     _native_copy_room_chat_entry = getattr(_gtn_rules, 'copy_room_chat_entry', None)
+    _native_encode_room_chat_history = getattr(_gtn_rules, 'encode_packet_fragment', None)
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,12 @@ def _default_lobby_origin(entry: _ChatItem) -> None:
 def _last_chat(cache: _ChatCache) -> _ChatItem | None:
     last = cache[-1] if cache else None
     return last if isinstance(last, dict) and last.get('type') == 'chat' else None
+
+
+def _fold_chat(entry: _ChatItem, time_label: str, timestamp: float, repeats: int = 1) -> None:
+    entry['repeat_count'] = int(entry.get('repeat_count') or 1) + repeats
+    entry['time'] = time_label
+    entry['ts'] = timestamp
 
 
 def _set_cached_message_id(entry: _ChatItem, message_id: Any) -> None:
@@ -175,12 +183,15 @@ def room_chat_history_for_sid(room, sid=None, spectator=False, limit=CHAT_CACHE_
                 continue
         else:
             continue
+        visible.append(entry)
+    recent = _recent_entries(visible, limit)
+    for index, entry in enumerate(recent):
         item = copy_entry(entry)
         item.pop('visible_player_ids', None)
         item.pop('spectator_visible', None)
-        visible.append(item)
+        recent[index] = item
     return {
-        'items': _recent_entries(visible, limit),
+        'items': recent,
         'limit': limit,
         'total_cached': len(items),
     }
@@ -191,10 +202,13 @@ def room_chat_history_ref(history: dict[str, Any]) -> str | None:
     if len(history['items']) < 8:
         return None
     try:
-        encoded = json.dumps(history, separators=(',', ':')).encode('ascii')
+        encode = _native_encode_room_chat_history
+        encoded = encode(history) if encode is not None else None
+        if encoded is None:
+            encoded = json.dumps(history, separators=(',', ':'))
+        return blake2s(encoded.encode('ascii'), digest_size=16).hexdigest()
     except (TypeError, ValueError, RecursionError):
         return None
-    return blake2s(encoded, digest_size=16).hexdigest()
 
 
 class ChatHistoryRuntime:
@@ -301,9 +315,7 @@ class ChatHistoryRuntime:
             and idle < self._ports.idle_separator_seconds()
             and _chat_entry_signature(last_chat) == _chat_entry_signature(chat_payload)
         ):
-            last_chat['repeat_count'] = int(last_chat.get('repeat_count') or 1) + int(chat_payload.get('repeat_count') or 1)
-            last_chat['time'] = chat_payload['time']
-            last_chat['ts'] = item_ts
+            _fold_chat(last_chat, chat_payload['time'], item_ts, int(chat_payload.get('repeat_count') or 1))
             return
         if last_chat is not None and idle >= self._ports.idle_separator_seconds():
             cache.append(_time_separator(self._lobby_chat_next_id_locked(beta_mode), chat_payload['time'], item_ts))
@@ -342,9 +354,7 @@ class ChatHistoryRuntime:
             and _chat_entry_signature(last_chat) == _chat_entry_signature(chat_payload)
         )
         if can_fold:
-            last_chat['repeat_count'] = int(last_chat.get('repeat_count') or 1) + 1
-            last_chat['time'] = chat_payload['time']
-            last_chat['ts'] = now
+            _fold_chat(last_chat, chat_payload['time'], now)
             return last_chat.get('id')
         if last_chat is not None and idle >= self._ports.idle_separator_seconds():
             cache.append(_time_separator(self._lobby_chat_next_id_locked(beta_mode), chat_payload['time'], now))
@@ -410,9 +420,7 @@ class ChatHistoryRuntime:
             and last_chat.get('scope') == chat_payload.get('scope')
             and last_chat.get('room_id') == chat_payload.get('room_id')
         ):
-            last_chat['repeat_count'] = int(last_chat.get('repeat_count') or 1) + 1
-            last_chat['time'] = chat_payload['time']
-            last_chat['ts'] = now
+            _fold_chat(last_chat, chat_payload['time'], now)
             return False
         if last_chat is not None and idle >= self._ports.idle_separator_seconds():
             separator_id = self._next_admin_id()
@@ -454,9 +462,7 @@ class ChatHistoryRuntime:
             and int(last_chat.get('log_anchor') or 0) == int(chat_payload.get('log_anchor') or 0)
         )
         if can_fold:
-            last_chat['repeat_count'] = int(last_chat.get('repeat_count') or 1) + 1
-            last_chat['time'] = chat_payload['time']
-            last_chat['ts'] = now
+            _fold_chat(last_chat, chat_payload['time'], now)
             return last_chat.get('id')
         chat_payload['id'] = _room_chat_next_id_locked(room)
         room.chat_history.append(chat_payload)

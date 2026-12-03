@@ -565,8 +565,8 @@ class ChatRecallUiTests(unittest.TestCase):
 
     def test_index_loads_shared_module_before_game_js(self):
         index_html = (ROOT / 'templates' / 'index.html').read_text(encoding='utf-8')
-        shared_pos = index_html.find('shared-chat-actions.js')
-        game_pos = index_html.find('game.js')
+        shared_pos = index_html.find('<script src="/static/js/shared-chat-actions.js?')
+        game_pos = index_html.find('<script src="/static/js/game.js?')
         self.assertGreater(shared_pos, 0)
         self.assertGreater(game_pos, 0)
         self.assertLess(shared_pos, game_pos)
