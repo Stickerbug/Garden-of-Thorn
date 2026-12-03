@@ -271,6 +271,23 @@ def multiplayer_board(stage, group, x, z, width, bottom, height, label_inset):
                 bottom+height*label_inset, bottom+height*(1-label_inset), z-.002))
 
 
+def tabletop_finish(stage, table, x0, x1, front, rear):
+    # Broad, tapered marks sit in the flat planks and recede with their joints.
+    def point(x, z):
+        return fmt([stage.camera.project((x0+x*(x1-x0), 0, front+z*(rear-front)))])
+
+    marks = ((.08,.36,.11, .009),(.57,.89,.18,-.011),(.24,.51,.27, .010),
+             (.10,.26,.38,-.011),(.66,.92,.44, .011),(.29,.54,.56,-.014),
+             (.07,.30,.68, .009),(.54,.71,.77, .012),(.19,.49,.90,-.013),
+             (.73,.95,.94, .008))
+    for left, right, depth, bend in marks:
+        a, b = left+(right-left)*.28, left+(right-left)*.69
+        start, end = point(left,depth), point(right,depth)
+        stage.path_points(table, f'M{start}C{point(a,depth+bend)} {point(b,depth-bend*.5)} {end}'
+            f'C{point(b,depth+bend*.1)} {point(a,depth+bend*1.8)} {start}Z',
+            '#f4a350' if bend > 0 else '#d68843')
+
+
 def table_mesh(stage):
     setup, camera = stage.setup, stage.camera
     rear = xy_at(camera, camera.width/2, setup['desk_rear'])[1]
@@ -278,8 +295,61 @@ def table_mesh(stage):
     x0, x1 = setup['desk_left'], setup['desk_right']
     top = [(x0,0,rear), (x1,0,rear), (x1,0,front), (x0,0,front)]
     stage.meta['tabletop'] = [[round(x,2),round(y,2)] for x,y in map(camera.project, top)]
+
+    frame = stage.prop('desk-fascia')
+    portrait = stage.name == 'portrait'
+    slab = .085 if portrait else .070
+    height = .365 if portrait else .235
+    frame_wood = {'front': '#a45e31', 'top': '#c58449', 'side': '#794522'}
+    leg_wood = {'front': '#b8763d', 'top': '#d59551', 'side': '#925429'}
+
+    def knee_brace(low, high, near, far):
+        dx, dy = high[0] - low[0], high[1] - low[1]
+        half = .046 / hypot(dx, dy)
+        nx, ny = -dy * half, dx * half
+        face = [(x+k*nx, y+k*ny, near) for (x,y),k in ((low,1),(high,1),(high,-1),(low,-1))]
+        # Extrude the timber across depth and draw only the camera-facing ends and sides.
+        for a, b in zip(face, face[1:] + face[:1]):
+            edge_x, edge_y = b[0] - a[0], b[1] - a[1]
+            if dot((-edge_y, edge_x), (-a[0], camera.eye_height - a[1])) > 0:
+                stage.polygon(frame, [a,b,(b[0],b[1],far),(a[0],a[1],far)],
+                              leg_wood['top'] if edge_x > 0 else frame_wood['side'], WOOD['line'], 1.1)
+        stage.polygon(frame, face, '#b26a35', WOOD['line'], 1.2)
+        stage.curve(frame, [(low[0]+dx*t+nx*.43, low[1]+dy*t+ny*.43, near-.001)
+                            for t in (.28,.54,.69)], '#ce8a4f', 1.05)
+        stage.disk(frame, (low[0]+dx*.72, low[1]+dy*.72, near-.002), .011, .011,
+                   False, '#d9a660', '#774520', .95)
+
+    if portrait:
+        leg_positions = [xy_at(camera, x, setup['desk_front'])[0] for x in (46, 556)]
+        near, far = front + .062, front + .233
+        floor = -.817
+        contact = stage.prop('desk-leg-contacts', frame)
+        contact.set('opacity', '.22')
+        # The runners recede beneath the tabletop from the two near legs.
+        for x in leg_positions:
+            stage.disk(contact, (x+.024,floor-.011,near+.12), .127,.13,True,'#40341f')
+            stage.cuboid(frame, x-.043,x+.043,-.719,-.652,near+.065,rear-.13,frame_wood)
+        for x, inward in zip(leg_positions, (1, -1)):
+            knee_brace((x+inward*.025,-.720), (x+inward*.273,-.337), near+.033, near+.137)
+            stage.cuboid(frame, x-.076,x+.076,floor-.005,floor+.029,near-.006,far+.006,frame_wood,WOOD['line'])
+            stage.cuboid(frame, x-.070,x+.070,floor+.029,-slab+.009,near,far,leg_wood,WOOD['line'])
+            for dx, start, stop in ((-.031,-.478,-.613),(.038,-.527,-.768)):
+                stage.curve(frame, [(x+dx, start, near-.001), (x+dx-inward*.006, (start+stop)/2, near-.001),
+                                    (x+dx-inward*.003, stop, near-.001)], '#96542d', 1.05)
+            stage.disk(frame, (x+inward*.029,-.693,near-.002), .011,.011,False,'#d9a660','#774520',.95)
+
+    apron_z = front + .045
+    stage.cuboid(frame, x0+.03,x1-.03,-height,-slab+.008,apron_z,apron_z+.099,frame_wood,WOOD['line'])
+    stage.polygon(frame, axis_plane(x0+.039,x1-.039,-slab-.027,-slab+.002,apron_z-.001), '#8f512c')
+    stage.curve(frame, [(x0+.042,-height+.014,apron_z-.002),(x1-.042,-height+.014,apron_z-.002)], '#a56e43', 1.15)
+    stage.polygon(frame, axis_plane(x0,x1,-slab,0,front), '#ca8245', WOOD['line'])
+    stage.polygon(frame, axis_plane(x0+.008,x1-.008,-slab,-slab+.018,front-.001), '#a86234')
+    stage.curve(frame, [(x0+.013,-.027,front-.002),(x1-.013,-.027,front-.002)], '#dda057', 1.15)
+
     table = stage.prop('projected-table')
     stage.polygon(table, top, WOOD['top'])
+    tabletop_finish(stage, table, x0, x1, front, rear)
     # The actual tabletop is divided into planks running along its width.
     for index in range(1, 7):
         depth = front + (rear-front) * index/7
@@ -287,23 +357,8 @@ def table_mesh(stage):
     stage.curve(table, top[:2], WOOD['line'], 1.55)
     stage.curve(table, [top[0], top[3]], WOOD['line'], 1.65)
     stage.curve(table, [top[1], top[2]], WOOD['line'], 1.65)
-    fascia = stage.prop('desk-fascia')
-    height = .365 if stage.name == 'portrait' else .235
-    if stage.name == 'portrait':
-        # Bolted braces are joined to each front leg and leave the original path visible.
-        leg_positions = [xy_at(camera, x, setup['desk_front'])[0] for x in (46, 556)]
-        for index, x in enumerate(leg_positions):
-            stage.cuboid(fascia, x-.071, x+.071, -.92, -.28, front+.006, front+.13, WOOD, WOOD['line'])
-            x_inner = x+.21 if index == 0 else x-.21
-            stage.polygon(fascia, [(x-.04,-.74,front+.04), (x+.04,-.74,front+.04),
-                                    (x_inner+.04,-.33,front+.04), (x_inner-.04,-.33,front+.04)],
-                          '#cb7737', WOOD['line'])
-        stage.polygon(fascia, axis_plane(leg_positions[0]-.055, leg_positions[1]+.055, -.405,-.339, front+.035),
-                      '#9a522c', WOOD['line'])
-    stage.polygon(fascia, axis_plane(x0, x1, -height, 0, front), WOOD['front'], WOOD['line'])
-    stage.polygon(fascia, axis_plane(x0, x1, -.072, -.014, front-.001), '#d18848')
-    stage.curve(fascia, [top[3], top[2]], WOOD['pale'], 2)
-    if stage.name == 'portrait':
+    stage.curve(table, [top[3], top[2]], WOOD['pale'], 2)
+    if portrait:
         center = xy_at(camera, setup['sign_x'], setup['desk_front'])[0]
         multiplayer = stage.prop('table-multiplayer-sign')
         multiplayer_board(stage, multiplayer, center, front-.025, setup['sign_width'],
