@@ -30,6 +30,7 @@ from gtn.content.story.story_content import (
     story_shop_card_ids,
 )
 from gtn.content.story import story_events_12 as events12
+from gtn.content.story import card_registry as _card_registry
 from gtn.rules.story_cards import (
     _STORY_SHIELD_EFFECT_TYPES as _STORY_SHIELD_EFFECT_TYPES,
     _card_def,
@@ -47,6 +48,8 @@ from gtn.rules.story_cards import (
     _relic_count,
     _relic_multiplier,
 )
+from gtn.rules import story_flash as flash_effects
+from gtn.rules import story_relics as relic_effects
 from gtn.rules.story_errors import StoryActionError, _fail
 from gtn.rules.story_journal import (
     _capture_floor_entry_checkpoint,
@@ -1300,6 +1303,9 @@ def _apply_status(state, target, status, amount, events, source='card'):
     if status == 'vulnerable' and target_id != 'player':
         for _, effect in _equipment_effects(state['combat'], 'vulnerable_shield'):
             _gain_shield(state, int(effect.get('amount') or 0), events)
+    if status in ('vulnerable', 'weak') and str(target_id).startswith('enemy'):
+        for _, effect in _equipment_effects(state['combat'], 'rna_debuff_shield'):
+            _gain_shield(state, int(effect.get('amount') or 0), events)
 
 
 def _mechanical_flowers(combat):
@@ -1408,6 +1414,15 @@ def _actively_discard_cards(state, cards, seed, events, source='card'):
                         values={'power_scale': 0},
                         seed=seed,
                     )
+            elif equipment_script == 'dead_branch':
+                hand_ids = [
+                    str(hand_card.get('instance_id') or '')
+                    for hand_card in combat.get('hand', ())
+                    if hand_card.get('instance_id')
+                ]
+                flash_effects.grant_threshold_bonus(
+                    combat, hand_ids, max(1, int(effect.get('amount') or 1)),
+                )
             elif equipment_script == 'magic_pearl':
                 _gain_shield(
                     state,
@@ -1633,6 +1648,8 @@ def _draw_cards(state, count, seed, events, autoplay_depth=0, card_filter=None):
                 'machine_learning_draw',
             )
         _on_card_drawn(state, card, seed, events, autoplay_depth)
+        if state.get('combat') is combat and int(state.get('card_rules_version') or 0) >= 2:
+            _run_draw_equipment(state, card, seed, events)
         if state.get('combat') is not combat:
             # 2026-11-14：抽到「就绪」牌会立即自动打出，可能直接结束这场战斗
             # （最后一名敌人死亡 / 玩家死亡）。此时 state['combat'] 已被清空，
@@ -4442,6 +4459,77 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             int(combat.get('magic_spend_shield_turn') or 0),
             max(0, int(amount)),
         )
+    elif effect_type == 'grant_flash_bonus':
+        instance_ids = [
+            str(hand_card.get('instance_id') or '')
+            for hand_card in combat.get('hand', ())
+            if hand_card.get('instance_id')
+        ]
+        flash_effects.grant_threshold_bonus(combat, instance_ids, int(amount))
+    elif effect_type == 'conditional_power':
+        gained = max(0, int(amount))
+        combat['power'] = int(combat.get('power') or 0) + gained
+        if int(combat['power']) > int(effect.get('threshold') or 4):
+            bonus = max(0, int(effect.get('bonus') or 0))
+            combat['power'] = int(combat['power']) + bonus
+            events.append({
+                'type': 'conditional_bonus',
+                'card_instance_id': card.get('instance_id'),
+                'power_bonus': bonus,
+            })
+    elif effect_type == 'copy_self_to_draw_pile':
+        copied = _new_card(state, card['def_id'], card.get('upgraded'), dict(card.get('modifiers') or {}))
+        combat['draw_pile'].append(copied)
+        events.append({
+            'type': 'card_created',
+            'card_instance_id': copied['instance_id'],
+            'def_id': copied['def_id'],
+            'destination': 'draw_pile',
+            'actor_id': 'player',
+            'source_card_instance_id': card.get('instance_id'),
+        })
+    elif effect_type == 'shield_with_power_and_endurance':
+        bonus = (
+            int(combat.get('power') or 0)
+            + int(combat.get('temporary_power') or 0)
+            + int(combat.get('endurance') or 0)
+        )
+        if effect.get('double'):
+            bonus = bonus * 2
+        _gain_shield(state, max(0, int(amount) + bonus), events)
+    elif effect_type == 'cannot_draw':
+        combat['cannot_draw'] = True
+    elif effect_type == 'clear_cannot_draw':
+        combat['cannot_draw'] = False
+    elif effect_type == 'copy_self_to_hand_penalty':
+        modifiers = {'force_exile': True}
+        swift = max(0, int(effect.get('swift') or 0))
+        if swift:
+            modifiers['temporary_swift'] = swift
+        penalty = max(0, int(effect.get('power') or 0))
+        if penalty:
+            modifiers['damage_bonus'] = -penalty
+        copied = _new_card(state, card['def_id'], card.get('upgraded'), modifiers)
+        _put_in_hand(state, copied, events)
+    elif effect_type == 'discard_all_for_shield':
+        hand = [item for item in combat.get('hand', ()) if item is not card]
+        count = len(hand)
+        if hand:
+            _actively_discard_cards(state, hand, seed, events, source='card')
+        if count:
+            _gain_shield(state, count * max(0, int(amount)), events)
+        draw_count = max(0, int(effect.get('draw') or 0))
+        if draw_count:
+            _draw_cards(state, draw_count, seed, events)
+    elif effect_type == 'grant_draw_shield':
+        # 魔法贝壳：本回合每抽 1 张牌获得 X 层护盾（不可叠加）。
+        combat['draw_shield_amount'] = max(0, int(amount))
+    elif effect_type == 'swift_all_hand':
+        for hand_card in combat.get('hand', ()):
+            modifiers = hand_card.setdefault('modifiers', {})
+            modifiers['temporary_swift'] = int(modifiers.get('temporary_swift') or 0) + max(1, int(amount))
+    elif effect_type == 'self_to_draw_top':
+        card.setdefault('modifiers', {})['to_draw_top'] = True
     elif effect_type == 'temporary_effect':
         script = str(effect.get('script') or '')
         if script == 'sewage':
@@ -4568,6 +4656,8 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             int(combat.get('active_discards_this_turn') or 0)
             / max(1, int(effect.get('divisor') or 1))
         )
+        if effect.get('max_hits'):
+            hits = min(hits, max(1, int(effect['max_hits'])))
         attack_values = copy.deepcopy(effect)
         attack_values['tags'] = tuple(_card_tags(values))
         for _ in range(hits):
@@ -4703,6 +4793,92 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         selected = context.get('reserved_discard_cards') or []
         if selected:
             combat['draw_pile'].append(selected[0])
+    elif effect_type == 'replay_last_turn_cards':
+        previous = [
+            def_id for def_id in (combat.get('last_turn_played_def_ids') or [])
+            if def_id in STORY_CARDS
+        ]
+        picked = list(reversed(previous))[: max(0, int(amount or 0))]
+        for def_id in reversed(picked):
+            replay = _new_card(state, def_id, False)
+            replay_values = _card_values(replay)
+            replay_targets = _card_targets(combat, replay_values, {})
+            try:
+                _resolve_card_effects_once(
+                    state,
+                    replay,
+                    replay_values,
+                    replay_targets,
+                    {},
+                    seed,
+                    events,
+                    {'replay_source': 'ankh'},
+                    0,
+                    validate_selections=False,
+                )
+            except Exception as exc:  # noqa: BLE001 - 重放失败不影响本牌结算
+                events.append({
+                    'type': 'card_replay_failed',
+                    'def_id': def_id,
+                    'error': str(exc),
+                })
+            events.append({'type': 'card_replayed', 'def_id': def_id, 'source': 'ankh'})
+    elif effect_type == 'trigger_hand_flash':
+        selected = _selected_cards(combat, payload, card)
+        triggered = []
+        for hand_card in selected:
+            entries = flash_effects.flash_entries(str(hand_card.get('def_id') or ''))
+            if not entries:
+                continue
+            hand_values = _card_values(hand_card)
+            hand_targets = _card_targets(combat, hand_values, {})
+            for entry in entries:
+                for flash_effect in entry.get('effects') or ():
+                    _resolve_effect(
+                        state,
+                        hand_card,
+                        hand_values,
+                        flash_effect,
+                        hand_targets,
+                        {},
+                        seed,
+                        events,
+                        dict(context),
+                    )
+            triggered.append(str(hand_card.get('instance_id') or ''))
+        if triggered:
+            events.append({'type': 'hand_flash_triggered', 'card_instance_ids': triggered})
+    elif effect_type == 'draw_and_power_from_selected':
+        count = max(0, int(context.get('selected_count') or 0))
+        if count:
+            _draw_cards(state, count, seed, events)
+            _gain_power(state, count, events)
+    elif effect_type == 'damage_other_enemies_same':
+        primary = target if isinstance(target, dict) else None
+        for enemy in _living_enemies(combat):
+            if primary is not None and enemy is primary:
+                continue
+            if int(enemy.get('health') or 0) <= 0:
+                continue
+            _enemy_physical_damage(
+                state,
+                enemy,
+                int(amount),
+                1,
+                events,
+                _localized(values.get('name')),
+                values=values,
+                attack_multiplier=context.get('attack_multiplier', 1),
+                seed=seed,
+            )
+    elif effect_type == 'discard_costly_draw_same':
+        costly = [
+            item for item in list(combat.get('hand') or [])
+            if item is not card and int(_card_values(item).get('cost_e') or 0) > 0
+        ]
+        if costly:
+            _actively_discard_cards(state, costly, seed, events, source=card.get('def_id') or 'card')
+            _draw_cards(state, len(costly), seed, events)
     elif effect_type == 'elixir_from_hand':
         _gain_elixir(state, math.ceil(len(combat['hand']) * float(amount)), events)
     elif effect_type == 'salt':
@@ -5512,6 +5688,17 @@ def _finalize_played_card(
             combat[destination].append(card)
         if destination == 'exile_pile':
             _notify_exiled(state, card, events, seed)
+    if (card.get('modifiers') or {}).get('to_draw_top') and state.get('combat') is combat:
+        for pile_name in ('discard_pile', 'hand', 'exile_pile'):
+            pile = combat.get(pile_name) or []
+            if card in pile:
+                pile.remove(card)
+        combat['draw_pile'].append(card)
+        events.append({
+            'type': 'card_to_draw_top',
+            'card_instance_id': card['instance_id'],
+            'def_id': card['def_id'],
+        })
     for event in events[destination_event_start:]:
         event.setdefault('actor_id', 'player')
         event.setdefault('source_card_instance_id', instance_id)
@@ -5526,6 +5713,55 @@ def _finalize_played_card(
             _apply_status(state, enemy, 'poison', cancer_poison, events, source='cancer_cell')
     counts = combat.setdefault('card_use_counts', {})
     counts[card['def_id']] = int(counts.get(card['def_id']) or 0) + 1
+    played_order = combat.setdefault('played_this_turn_def_ids', [])
+    played_order.append(str(card.get('def_id') or ''))
+    # [闪击]（2026-12-03 卡牌改版）：主效果结算完、本回合出牌计数 +1 之后触发；
+    # 命中阈值 = 本回合打出的第 N 张（从 1 起算，含自身）。
+    # 只有载入改版卡表（state['card_rules_version'] == 2）时生效，旧内容保持原样。
+    if state.get('phase') == 'combat' and int(state.get('card_rules_version') or 0) >= 2:
+        try:
+            flash_targets = _card_targets(combat, values, {})
+            for flash_entry in flash_effects.pending(combat, card):
+                if flash_entry.get('repeat'):
+                    _resolve_card_effects_once(
+                        state,
+                        card,
+                        values,
+                        flash_targets,
+                        {},
+                        seed,
+                        events,
+                        base_context,
+                        1,
+                        validate_selections=False,
+                    )
+                else:
+                    for flash_effect in flash_entry.get('effects') or ():
+                        _resolve_effect(
+                            state,
+                            card,
+                            values,
+                            flash_effect,
+                            flash_targets,
+                            {},
+                            seed,
+                            events,
+                            dict(base_context or {}),
+                        )
+                events.append({
+                    'type': 'flash_triggered',
+                    'card_instance_id': instance_id,
+                    'def_id': card.get('def_id'),
+                    'threshold': int(flash_entry.get('threshold') or 0),
+                    'position': int(flash_entry.get('position') or 0),
+                })
+                _run_flash_equipment(state, card, seed, events)
+        except Exception as flash_error:  # 闪击异常不允许打断整次出牌
+            events.append({
+                'type': 'flash_error',
+                'def_id': card.get('def_id'),
+                'error': str(flash_error),
+            })
     if values.get('type') == 'thorn' and int(combat.get('bleed') or 0) > 0:
         bleed = int(combat['bleed'])
         _player_raw_damage(state, bleed, events, 'bleed')
@@ -6852,6 +7088,8 @@ def _apply_combat_start_seat_effects(state, seed, events):
             'source': 'next_battle',
         })
     combat['elixir'] = _turn_elixir_baseline(state, combat)
+    # 新遗物层（relic_catalog）的战斗开始钩子；旧 id 不会被命中。
+    relic_effects.emit(state, 'on_combat_start', events=events, seed=seed)
     if _has_relic(state, 'magic_source'):
         _gain_magic(state, _relic_amount(state, 'magic_source'), events)
     if _has_relic(state, 'easy_godhood'):
@@ -6954,6 +7192,16 @@ def _apply_combat_start_seat_effects(state, seed, events):
     _draw_cards(state, draw_count, seed, events)
     _machine_learning_turn_start(state, seed, events)
     combat['draw_phase_complete'] = True
+    if int(state.get('card_rules_version') or 0) >= 2:
+        stale = [
+            item for item in list(combat.get('hand') or [])
+            if item.get('def_id') == 'prism_stone'
+        ]
+        for item in stale:
+            if item in combat['hand']:
+                combat['hand'].remove(item)
+                _actively_discard_cards(state, [item], seed, events, source='prism_stone')
+                _draw_cards(state, 1, seed, events)
 
 
 def _next_enemy_move(state, enemy):
@@ -8327,6 +8575,80 @@ def _clear_temporary_card_modifiers(combat):
                 card.pop('modifiers', None)
 
 
+STORY_EQUIPMENT_V2_SCRIPTS = (
+    "silk_thread",
+    "pig_iron",
+    "dead_branch",
+    "azalea5",
+    "azalea6",
+)
+
+
+def _run_draw_equipment(state, card, seed, events):
+    """抽牌触发的装备（改版卡牌：魔法贝壳 / 三叉戟）。"""
+
+    combat = state['combat']
+    shield = int(combat.get('draw_shield_amount') or 0)
+    if shield:
+        _gain_shield(state, shield, events, source='draw_shield')
+    for equipment, effect in list(_equipment_effects(combat)):
+        if str(effect.get('script') or '') != 'draw_power_every':
+            continue
+        every = max(1, int(effect.get('every') or 5))
+        counter = int(combat.get('draw_counter') or 0) + 1
+        combat['draw_counter'] = counter
+        if counter % every:
+            continue
+        gained = max(1, int(effect.get('amount') or 1))
+        combat['power'] = int(combat.get('power') or 0) + gained
+        events.append({
+            'type': 'equipment_triggered',
+            'card_instance_id': equipment.get('instance_id'),
+            'def_id': equipment.get('def_id'),
+            'power_gained': gained,
+        })
+
+
+def _run_combat_end_equipment(state, events):
+    """战斗胜利时结算的装备（改版卡牌：人民币）。"""
+
+    combat = state.get('combat') or {}
+    for equipment, effect in list(_equipment_effects(combat)):
+        if str(effect.get('script') or '') != 'combat_end_gold':
+            continue
+        amount = max(0, int(effect.get('amount') or 0))
+        if not amount:
+            continue
+        player = state['player']
+        player['gold'] = int(player.get('gold') or 0) + amount
+        events.append({
+            'type': 'gold_gained',
+            'amount': amount,
+            'source': str(equipment.get('def_id') or 'rmb'),
+        })
+
+
+def _run_flash_equipment(state, card, seed, events):
+    """2026-12-03 装备：在闪击触发时结算（丝绸、生铁）。"""
+    combat = state['combat']
+    values = _card_values(card)
+    card_type = str(values.get('type') or '')
+    for equipment, effect in list(_equipment_effects(combat)):
+        script = str(effect.get('script') or '')
+        if script == 'silk_thread':
+            _draw_cards(state, max(1, int(effect.get('amount') or 1)), seed, events)
+        elif script == 'pig_iron':
+            if card_type == 'thorn':
+                _apply_status(
+                    state, combat, 'temporary_power',
+                    max(1, int(effect.get('amount') or 2)), events, source='pig_iron',
+                )
+            else:
+                _apply_status(
+                    state, combat, 'endurance', 1, events, source='pig_iron',
+                )
+
+
 def _run_turn_start_equipment(state, seed, events):
     combat = state['combat']
     for equipment, effect in list(_equipment_effects(combat)):
@@ -8415,12 +8737,14 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     combat['temporary_swap_costs'] = False
     _clear_temporary_card_modifiers(combat)
     combat['sewage_active'] = False
+    combat['draw_shield_amount'] = 0
     skip_player_weak_decay = combat.pop('weak_skip_next_decay', False)
     for status in _TURN_START_DECAY_STATUSES:
         if skip_player_weak_decay and status == 'weak':
             continue
         combat[status] = max(0, int(combat.get(status) or 0) - 1)
     if not extra:
+        relic_effects.emit(state, 'on_turn_start', events=events, seed=seed)
         if _has_relic(state, 'dizzy_relic'):
             _apply_status(
                 state,
@@ -8593,6 +8917,8 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     combat['turn_kind'] = 'extra' if extra else 'normal'
     combat['cards_played_this_turn'] = 0
     combat['active_discards_this_turn'] = 0
+    combat['last_turn_played_def_ids'] = list(combat.get('played_this_turn_def_ids') or [])
+    combat['played_this_turn_def_ids'] = []
     # 轨道：回合开始的每回合计数重置。
     orbit_state = _orbit(combat)
     orbit_state['rotations_this_turn'] = 0
@@ -8750,6 +9076,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
 def _prepare_player_turn_end(state, seed, events, reason=None):
     combat = state['combat']
     combat['blind_active'] = False
+    relic_effects.emit(state, 'on_turn_end', events=events, seed=seed)
     # 轨道（表15 天赋表）：回合结束不自动旋转；环绕轨道天赋与魔法齿轮的
     # 回合结束旋转统一移到弃牌之后（2026-10-11 调整，见函数收尾处）。
     combat.pop('orbit_cancer_poison', None)
@@ -9197,6 +9524,8 @@ def _chest_claims(room):
 
 
 def _finish_combat(state, seed, events):
+    if int(state.get('card_rules_version') or 0) >= 2:
+        _run_combat_end_equipment(state, events)
     # 多席位（合作）：胜利时倒地席复活到 ceil(20% 最大生命)。
     if _seat_count(state) > 1:
         for seat in range(_seat_count(state)):
@@ -9675,6 +10004,8 @@ def _complete_current_node(state, events, seed=None):
     nodes = _node_lookup(state)
     node = nodes[state['current_node_id']]
     node['status'] = 'completed'
+    # 新遗物层（relic_catalog）的过层钩子：每通过 1 层回复 / 上限加成等。
+    relic_effects.emit(state, 'on_floor', events=events, seed=seed)
     for relic_id in state.get('player', {}).get('relics', []):
         relic = STORY_RELICS.get(relic_id) or {}
         amount = max(0, int(relic.get('amount') or 0))
@@ -12920,6 +13251,15 @@ def build_story_admin_jump_state(
 
 
 def apply_story_action(source_state, action_type, payload, seed):
+    """Run one story action with the card table its state asks for."""
+    token = _card_registry.activate((source_state or {}).get("card_rules_version"))
+    try:
+        return _apply_story_action(source_state, action_type, payload, seed)
+    finally:
+        _card_registry.deactivate(token)
+
+
+def _apply_story_action(source_state, action_type, payload, seed):
     state = copy.deepcopy(source_state or {})
     _normalize_legacy_story_state(state)
     payload = payload if isinstance(payload, dict) else {}

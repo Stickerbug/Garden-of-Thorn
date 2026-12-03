@@ -1,6 +1,7 @@
 import hashlib
 import random
 
+from gtn.content.story import card_registry
 from gtn.content.story.story_content import initial_story_player
 from gtn.content.story.story_content_model import STORY_CONTENT_FINGERPRINT
 
@@ -8,6 +9,31 @@ from gtn.content.story.story_content_model import STORY_CONTENT_FINGERPRINT
 STORY_SCHEMA_VERSION = 9
 STORY_CONTENT_VERSION = f'story-redesign-10-{STORY_CONTENT_FINGERPRINT[:12]}'
 STORY_FLOOR_COUNT = 16
+
+# 新卡表（96 张）只在「整副起始牌组都在新表里」的角色上可用；职业专属牌组
+# （法师/轨道使等）暂时仍走旧表，直到它们的专属卡也按新表重做。
+STORY_CARD_RULES_VERSION = 2
+STORY_CARD_RULES_CHARACTERS = frozenset({'common_flower'})
+
+# 改版尚未全量上线：新开旅程默认仍用旧表，只有显式传入 card_rules_version=2
+# （或把这里打开）才会走新卡表。切换时必须同时确认图片/商店/天赋等外围内容。
+STORY_CARD_RULES_ENABLED = False
+
+
+def card_rules_version_for(character_id):
+    """该角色的新卡表是否已就绪（不代表默认启用）。"""
+
+    if str(character_id or 'common_flower') in STORY_CARD_RULES_CHARACTERS:
+        return STORY_CARD_RULES_VERSION
+    return 1
+
+
+def default_card_rules_version(character_id):
+    """新开旅程默认使用的卡牌规则版本。"""
+
+    if STORY_CARD_RULES_ENABLED:
+        return card_rules_version_for(character_id)
+    return 1
 
 # Rules contract version.  Increment ONLY when a change can alter an active
 # run's generation, validation, or settlement semantics.  Text, names, images,
@@ -320,8 +346,12 @@ def generate_boss_rush_map(seed, block=1, biome='garden', difficulty='normal'):
     }
 
 
-def build_initial_story_state(seed, character_id='common_flower'):
+def build_initial_story_state(seed, character_id='common_flower', card_rules_version=None):
     character_id = str(character_id or 'common_flower')
+    if card_rules_version is None:
+        card_rules_version = default_card_rules_version(character_id)
+    else:
+        card_rules_version = int(card_rules_version)
     story_map = generate_story_map(
         seed,
         stage=1,
@@ -329,10 +359,16 @@ def build_initial_story_state(seed, character_id='common_flower'):
         difficulty='normal',
     )
     first_node = story_map['floors'][0]['nodes'][0]
+    token = card_registry.activate(card_rules_version)
+    try:
+        player = initial_story_player(character_id)
+    finally:
+        card_registry.deactivate(token)
     state = {
         'schema_version': STORY_SCHEMA_VERSION,
         'content_version': STORY_CONTENT_VERSION,
         'rules_version': STORY_RULES_VERSION,
+        'card_rules_version': card_rules_version,
         'journey_seed': seed,
         'character_id': character_id,
         'phase': 'journey_setup',
@@ -344,7 +380,7 @@ def build_initial_story_state(seed, character_id='common_flower'):
         'current_node_id': first_node['id'],
         'available_stages': list(STORY_STAGES),
         'map': story_map,
-        'player': initial_story_player(character_id),
+        'player': player,
         'combat': None,
         'room': {
             'type': 'journey_setup',

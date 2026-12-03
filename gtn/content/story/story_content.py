@@ -3463,11 +3463,20 @@ STORY_SHOP_CARD_IDS = tuple(
 )
 
 
+def _active_story_cards():
+    """当前卡牌规则版本对应的卡表（见 card_registry）。"""
+
+    from .card_registry import active_cards
+
+    return active_cards()
+
+
 def story_reward_card_ids(character_id='common_flower'):
     owner = 'primary' if str(character_id or 'common_flower') == 'common_flower' else str(character_id)
+    cards = _active_story_cards()
     return tuple(
         card_id
-        for card_id, definition in STORY_CARDS.items()
+        for card_id, definition in cards.items()
         if definition['rarity'] in ('common', 'rare', 'ultra')
         and definition['type'] not in ('curse', 'infect')
         and definition.get('owner') == owner
@@ -3476,9 +3485,10 @@ def story_reward_card_ids(character_id='common_flower'):
 
 def story_shop_card_ids(character_id='common_flower'):
     owner = 'primary' if str(character_id or 'common_flower') == 'common_flower' else str(character_id)
+    cards = _active_story_cards()
     return tuple(
         card_id
-        for card_id, definition in STORY_CARDS.items()
+        for card_id, definition in cards.items()
         if definition['rarity'] in ('common', 'rare', 'ultra')
         and definition['type'] not in ('curse', 'infect')
         and definition.get('owner') in (owner, 'neutral')
@@ -4556,12 +4566,13 @@ def initial_story_player(character_id='common_flower'):
     if character.get('implementation_status') != 'playable':
         raise ValueError('STORY_CHARACTER_NOT_READY')
     deck_ids = []
+    active_cards = _active_story_cards()
     for entry in character.get('starter_deck') or ():
         card_id = str(
             entry.get('card_id') or entry.get('character_card_id') or ''
         )
         count = max(0, int(entry.get('count') or 0))
-        if not card_id or card_id not in STORY_CARDS or count <= 0:
+        if not card_id or card_id not in active_cards or count <= 0:
             raise ValueError('INVALID_STORY_CHARACTER_LOADOUT')
         deck_ids.extend([card_id] * count)
     starter_relics = list(character.get('starter_relics') or ())

@@ -2,8 +2,8 @@
 
 import copy
 
+from gtn.content.story.card_registry import STORY_CARDS
 from gtn.content.story.story_content import (
-    STORY_CARDS,
     STORY_STATUSES,
     STORY_TRAITS,
     STORY_TRAIT_VALUE_KEYS,

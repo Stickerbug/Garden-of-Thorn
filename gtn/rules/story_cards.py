@@ -3,8 +3,8 @@
 import copy
 import math
 
+from gtn.content.story.card_registry import STORY_CARDS
 from gtn.content.story.story_content import (
-    STORY_CARDS,
     STORY_PLAYER_ATTACK_EFFECT_TYPES,
     STORY_RELICS,
 )
