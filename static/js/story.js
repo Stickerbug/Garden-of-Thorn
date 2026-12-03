@@ -3516,7 +3516,8 @@
         const topPadding = parseFloat(arenaStyle.paddingTop) || 0;
         const bottomPadding = parseFloat(arenaStyle.paddingBottom) || 0;
         const top = arenaRect.top + topPadding;
-        const bottom = Math.min(arenaRect.bottom - bottomPadding, hand.getBoundingClientRect().top - 8);
+        const handBoundary = hand.getBoundingClientRect().top - 8;
+        const bottom = Math.min(arenaRect.bottom - bottomPadding, handBoundary);
         let previousRight = groupRect.left;
         const fits = actors.every((actor) => {
             const rect = actor.getBoundingClientRect();
@@ -3527,7 +3528,7 @@
         });
         if (fits) return;
 
-        // Compact tiles reserve their real height and the hand keeps its own area.
+        // Compact tiles can use the space below the arena row, up to the hand.
         const gap = 4;
         const minColumn = actors.some((actor) => actor.classList.contains('has-mechanical-track')) ? 104 : 72;
         const capacity = Math.floor((available + gap) / (minColumn + gap));
@@ -3535,7 +3536,7 @@
         const topOffset = Math.min(0, 46 - topPadding);
         group.style.setProperty('--story-enemy-columns', String(columns));
         group.style.setProperty('--story-enemy-top-offset', `${topOffset}px`);
-        group.style.setProperty('--story-enemy-height', `${Math.max(0, bottom - top - topOffset)}px`);
+        group.style.setProperty('--story-enemy-height', `${Math.max(0, handBoundary - top - topOffset)}px`);
         group.classList.add('is-compact');
         if (group.scrollHeight > group.clientHeight) {
             group.classList.add('is-scrollable');
