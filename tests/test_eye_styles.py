@@ -5,6 +5,8 @@ import gc
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -160,18 +162,69 @@ class EyeStyleFrontendContractTests(unittest.TestCase):
             self.assertIn(marker, game)
         self.assertIn('尚未拥有这款眼睛', game)
 
-    def test_shop_buttons_are_rendered_after_the_busy_flag_clears(self):
-        # 曾经的 bug：loadPlayerSkinShop 在 busy=true 时渲染，按钮全部带 disabled，点不动。
-        game = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
-        start = game.index('async function loadPlayerSkinShop(')
-        end = game.index('function renderPlayerSkinShop()', start)
-        segment = game[start:end]
-        segment = segment[segment.index('playerSkinShopBusy = true;'):]
-        self.assertEqual(segment.count('renderPlayerSkinShop();'), 1)
-        self.assertLess(
-            segment.index('playerSkinShopBusy = false;'),
-            segment.index('renderPlayerSkinShop();'),
-        )
+    @unittest.skipUnless(shutil.which('node'), 'Node is required to test async shop requests')
+    def test_shop_responses_and_confirmations_stay_with_their_original_category(self):
+        subprocess.run(['node', '-'], cwd=ROOT, check=True, text=True, input=r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const game = fs.readFileSync('static/js/game.js', 'utf8');
+const start = game.indexOf('let playerSkinShopActive =');
+const renderer = game.indexOf('function renderPlayerSkinShop(', start);
+const afterRenderer = game.indexOf('async function updatePlayerSkinShop(', renderer);
+const end = game.indexOf('function applyBackgroundPayload(', afterRenderer);
+const source = game.slice(start, renderer) + game.slice(afterRenderer, end);
+vm.runInNewContext(source + `
+let currentAccount = { id: 1 };
+const requests = [];
+const redraws = [];
+const authRequest = (url, body) => new Promise(resolve => requests.push({url, body, resolve}));
+const renderPlayerSkinShop = (kind = activePlayerShopKind()) => redraws.push({
+    kind, loading: getPlayerSkinShop(kind).loading, busy: Boolean(playerSkinShopMutation),
+});
+const lt = text => text.zh;
+let confirmRefresh;
+const gameConfirm = () => new Promise(resolve => { confirmRefresh = resolve; });
+
+(async () => {
+    eyeStyleShopActive = true;
+    const eyes = loadPlayerSkinShop();
+    mouthStyleShopActive = true;
+    const mouths = loadPlayerSkinShop();
+    assert.equal(requests[0].url, '/api/eye-styles');
+    assert.equal(requests[1].url, '/api/mouth-styles');
+    requests[1].resolve({shop:{set_id:'mouth-1'}});
+    await mouths;
+    requests[0].resolve({shop:{set_id:'eye-1'}});
+    await eyes;
+    assert.equal(getPlayerSkinShop('eye').data.set_id, 'eye-1');
+    assert.equal(getPlayerSkinShop('mouth').data.set_id, 'mouth-1');
+    assert.equal(redraws.at(-1).loading, false);
+
+    mouthStyleShopActive = false;
+    const refreshing = refreshPlayerSkinShop('eye');
+    mouthStyleShopActive = true;
+    confirmRefresh(true);
+    await Promise.resolve();
+    assert.equal(requests[2].url, '/api/eye-styles/refresh');
+    requests[2].resolve({shop:{set_id:'eye-2'}});
+    await refreshing;
+    assert.equal(getPlayerSkinShop('mouth').data.set_id, 'mouth-1');
+    assert.deepEqual(redraws.slice(-2).map(({kind, busy}) => [kind, busy]),
+        [['eye', false], ['mouth', false]]);
+
+    const late = loadPlayerSkinShop(true);
+    currentAccount = { id: 2 };
+    const fresh = loadPlayerSkinShop();
+    requests[4].resolve({shop:{set_id:'second-account'}});
+    await fresh;
+    requests[3].resolve({shop:{set_id:'old-account'}});
+    await late;
+    assert.equal(getPlayerSkinShop('mouth').data.set_id, 'second-account');
+})().catch(error => { console.error(error); process.exitCode = 1; });
+`, { assert, console, process });
+''')
+
     def test_player_shop_route_helper_accepts_both_action_forms(self):
         game = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
         start = game.index('const PLAYER_SHOP_ROUTES')
@@ -199,14 +252,15 @@ class EyeStyleFrontendContractTests(unittest.TestCase):
             ('templates/index.html', 'game.js'),
             ('templates/story.html', 'story.js'),
             ('templates/minigame_suika.html', 'minigame_suika.js'),
+            ('templates/feedback_center.html', 'feedback_center.js'),
         ):
             page = (ROOT / template).read_text(encoding='utf-8')
             self.assertIn('/static/css/eye-styles.css', page)
-            self.assertLess(page.index('/static/js/eye-styles.js'), page.index(renderer))
-        game = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
+            self.assertLess(page.index('/static/js/eye-styles.js'), page.index(f'/static/js/{renderer}'))
+        identity = (ROOT / 'static/js/player-identity.js').read_text(encoding='utf-8')
         story = (ROOT / 'static/js/story.js').read_text(encoding='utf-8')
         suika = (ROOT / 'static/js/minigame_suika.js').read_text(encoding='utf-8')
-        self.assertIn('window.GTNEyeStyles?.render(eyeShape)', game)
+        self.assertIn('window.GTNEyeStyles?.render(eyeShape)', identity)
         self.assertIn('window.GTNEyeStyles?.render(skin.eyeShape)', story)
         self.assertIn("insertAdjacentHTML('afterbegin', window.GTNEyeStyles?.render(seatSkin.eyeShape)", story)
         self.assertIn('window.GTNEyeStyles?.render(shape)', suika)
@@ -215,7 +269,7 @@ class EyeStyleFrontendContractTests(unittest.TestCase):
         self.assertIn('playerEyeWhiteArt', suika)
         self.assertIn('target.clip(playerEyeClipPath)', suika)
         self.assertIn('const artBaseY = y - radius + (eyeY - y)', suika)
-        self.assertIn('<div class="skin-face">\n                ${eyeArt}', game)
+        self.assertIn('<div class="skin-face">\n                    ${eyeArt}', identity)
         self.assertIn('<div class="skin-face">\n                ${eyeArt}', story)
         eye_catalog = (ROOT / 'static/js/eye-styles.js').read_text(encoding='utf-8')
         self.assertIn("id: 'coin', asset:", eye_catalog)

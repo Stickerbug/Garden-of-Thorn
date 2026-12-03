@@ -19079,9 +19079,23 @@ let cardSkinShopBusy = false;
 let playerSkinShopActive = false;
 let eyeStyleShopActive = false;
 let mouthStyleShopActive = false;
-let playerSkinShopData = null;
-let playerSkinShopKind = 'player';
-let playerSkinShopBusy = false;
+const playerSkinShops = new Map();
+let playerSkinShopAccountId = null;
+let playerSkinShopMutation = null;
+const PLAYER_SKIN_SHOP_STALE_MS = 30_000;
+
+function getPlayerSkinShop(kind) {
+    const accountId = currentAccount?.id ?? null;
+    if (playerSkinShopAccountId !== accountId) {
+        playerSkinShops.clear();
+        playerSkinShopAccountId = accountId;
+        playerSkinShopMutation = null;
+    }
+    if (!playerSkinShops.has(kind)) {
+        playerSkinShops.set(kind, { data: null, error: '', loading: false, loadedAt: 0 });
+    }
+    return playerSkinShops.get(kind);
+}
 
 const PLAYER_SHOP_ROUTES = Object.freeze({
     player: Object.freeze({
@@ -19104,9 +19118,9 @@ const PLAYER_SHOP_ROUTES = Object.freeze({
     }),
 });
 function activePlayerShopKind() { return mouthStyleShopActive ? 'mouth' : (eyeStyleShopActive ? 'eye' : 'player'); }
-function playerShopApi(action) {
+function playerShopApi(action, kind) {
     const route = String(action || 'list').replace(/^\/+/, '') || 'list';
-    return PLAYER_SHOP_ROUTES[activePlayerShopKind()][route];
+    return PLAYER_SHOP_ROUTES[kind][route];
 }
 function playerShopElementId(kind, suffix) {
     const prefix = kind === 'eye' ? 'eye-style' : (kind === 'mouth' ? 'mouth-style' : 'player-skin');
@@ -19169,49 +19183,44 @@ function switchTitleShopTab(tab) {
     if (rankCardsShopActive) void loadRankCardsShop();
 }
 
-let playerSkinShopError = '';
-
 async function loadPlayerSkinShop(force = false) {
     const kind = activePlayerShopKind();
-    const status = $(playerShopElementId(kind, 'shop-status'));
-    if (playerSkinShopKind !== kind) {
-        playerSkinShopData = null;
-        playerSkinShopKind = kind;
-    }
-    if (!currentAccount) {
-        if (status) status.textContent = UI.account_need_login || '请先登录账号';
-        const grid = $(playerShopElementId(kind, 'shop-grid'));
-        if (grid) grid.innerHTML = '';
+    const shop = getPlayerSkinShop(kind);
+    if (!currentAccount || shop.loading || playerSkinShopMutation?.kind === kind ||
+        (!force && shop.data && Date.now() - shop.loadedAt < PLAYER_SKIN_SHOP_STALE_MS)) {
+        renderPlayerSkinShop(kind);
         return;
     }
-    if (playerSkinShopBusy) return;
-    if (playerSkinShopData && !force) { renderPlayerSkinShop(); return; }
-    playerSkinShopBusy = true;
-    playerSkinShopError = '';
+    shop.loading = true;
+    shop.error = '';
+    renderPlayerSkinShop(kind);
     try {
-        const data = await authRequest(playerShopApi(''), undefined, { timeoutMs: 6000 });
-        playerSkinShopData = data.shop || null;
+        const data = await authRequest(playerShopApi('list', kind), undefined, { timeoutMs: 6000 });
+        shop.data = data.shop || null;
+        shop.loadedAt = Date.now();
     } catch (err) {
-        playerSkinShopError = err.message || '读取失败';
+        shop.error = err.message || '读取失败';
     } finally {
-        playerSkinShopBusy = false;
+        shop.loading = false;
+        if (getPlayerSkinShop(kind) === shop) renderPlayerSkinShop(kind);
     }
-    // 必须在 busy 复位之后再渲染，否则按钮会带着 disabled 落地，看起来全是灰的、点了没反应。
-    renderPlayerSkinShop();
 }
 
-function renderPlayerSkinShop() {
-    const kind = playerSkinShopKind;
+function renderPlayerSkinShop(kind = activePlayerShopKind()) {
     const grid = $(playerShopElementId(kind, 'shop-grid'));
     const status = $(playerShopElementId(kind, 'shop-status'));
     if (!grid || !status) return;
-    if (!playerSkinShopData) {
+    const { data, error, loading } = getPlayerSkinShop(kind);
+    if (!data) {
         grid.innerHTML = '';
-        status.textContent = playerSkinShopError;
+        status.textContent = currentAccount
+            ? error || (loading ? lt({ zh: '读取中…', en: 'Loading…', fr: 'Chargement…', ja: '読み込み中…' }) : '')
+            : UI.account_need_login || '请先登录账号';
         return;
     }
-    const items = Array.isArray(playerSkinShopData.offers) ? playerSkinShopData.offers : [];
-    status.textContent = playerSkinShopError || (playerSkinShopData.locked ? lt({
+    const busy = loading || !!playerSkinShopMutation;
+    const items = Array.isArray(data.offers) ? data.offers : [];
+    status.textContent = error || (data.locked ? lt({
         zh: '当前商品已锁定，不会被每日刷新替换。',
         en: 'Offers locked — daily refresh will not replace them.',
         fr: 'Offres verrouillées — le renouvellement quotidien ne les remplacera pas.',
@@ -19237,18 +19246,18 @@ function renderPlayerSkinShop() {
     grid.innerHTML = items.map((item) => {
         const id = normalize(item[idKey]);
         const definition = kind === 'eye' ? window.GTNEyeStyles.get(id) : (kind === 'mouth' ? window.GTNMouthStyles.get(id) : window.GTNPlayerSkins.get(id));
-        const name = lt(definition.names) || item.name || id;
+        const name = lt(definition?.names || {}) || item.name || id;
         const preview = renderSkinAvatar(
             { primary_color: '#FFE763', eye_shape: kind === 'eye' ? id : 'oval', mouth_shape: kind === 'mouth' ? id : 'original', skin_id: kind === 'player' ? id : 'classic' },
             { look: DEFAULT_SKIN_LOOK, lookOwner: `shop-${kind}-${id}` },
         );
         let action;
         if (!item.owned) {
-            action = `<button type="button" class="title-shop-buy-btn" data-player-skin-buy="${id}" ${playerSkinShopBusy ? 'disabled' : ''}>${thornDewAmountHtml(item.price, 'dew-amount')}</button>`;
+            action = `<button type="button" class="title-shop-buy-btn" data-player-skin-buy="${id}" ${busy ? 'disabled' : ''}>${thornDewAmountHtml(item.price, 'dew-amount')}</button>`;
         } else if (item.equipped) {
             action = `<button type="button" class="title-shop-buy-btn" disabled>${escapeHtml(lt({ zh: '已装备', en: 'Equipped', fr: 'Équipée', ja: '装備中' }))}</button>`;
         } else {
-            action = `<button type="button" class="title-shop-buy-btn" data-player-skin-equip="${id}" ${playerSkinShopBusy ? 'disabled' : ''}>${escapeHtml(lt({ zh: '装备', en: 'Equip', fr: 'Équiper', ja: '装備' }))}</button>`;
+            action = `<button type="button" class="title-shop-buy-btn" data-player-skin-equip="${id}" ${busy ? 'disabled' : ''}>${escapeHtml(lt({ zh: '装备', en: 'Equip', fr: 'Équiper', ja: '装備' }))}</button>`;
         }
         return `<article class="title-shop-item player-skin-shop-item" data-player-skin-item="${id}" data-slot="${Number(item.slot || 0)}">
             <div class="player-skin-shop-preview"><div class="player-skin-shop-avatar">${preview}</div></div>
@@ -19258,35 +19267,62 @@ function renderPlayerSkinShop() {
     grid.querySelectorAll('[data-player-skin-buy]').forEach((button) => {
         button.addEventListener('click', () => {
             const item = items.find(entry => normalize(entry[idKey]) === button.dataset.playerSkinBuy);
-            if (item) void purchasePlayerSkinFromShop(item);
+            if (item) void purchasePlayerSkinFromShop(kind, item);
         });
     });
     grid.querySelectorAll('[data-player-skin-equip]').forEach((button) => {
         button.addEventListener('click', () => {
             const item = items.find(entry => normalize(entry[idKey]) === button.dataset.playerSkinEquip);
-            if (item) void equipPlayerSkinFromShop(item);
+            if (item) void equipPlayerSkinFromShop(kind, item);
         });
     });
     const refreshRow = document.createElement('div');
     refreshRow.className = 'card-skin-refresh-row';
     const refreshButton = document.createElement('button');
     refreshButton.className = 'mini-btn title-shop-refresh-btn';
-    refreshButton.disabled = playerSkinShopBusy;
-    refreshButton.innerHTML = `${escapeHtml(lt({ zh: '刷新', en: 'Refresh', fr: 'Actualiser', ja: '更新' }))} · ${thornDewAmountHtml(playerSkinShopData.refresh_cost, 'dew-amount')}`;
-    refreshButton.addEventListener('click', () => void refreshPlayerSkinShop());
+    refreshButton.disabled = busy;
+    refreshButton.innerHTML = `${escapeHtml(lt({ zh: '刷新', en: 'Refresh', fr: 'Actualiser', ja: '更新' }))} · ${thornDewAmountHtml(data.refresh_cost, 'dew-amount')}`;
+    refreshButton.addEventListener('click', () => void refreshPlayerSkinShop(kind));
     refreshRow.appendChild(refreshButton);
     grid.appendChild(refreshRow);
 }
 
-async function refreshPlayerSkinShop() {
-    if (playerSkinShopBusy || !playerSkinShopData) return;
-    const cost = Math.max(0, Number(playerSkinShopData.refresh_cost || 0) || 0);
-    playerSkinShopBusy = true;
-    playerSkinShopError = '';
-    renderPlayerSkinShop();
+async function updatePlayerSkinShop(kind, action, payload, { confirm, onSuccess, errorMessage }) {
+    const shop = getPlayerSkinShop(kind);
+    if (!currentAccount || !shop.data || shop.loading || playerSkinShopMutation) return;
+    const accountId = currentAccount.id;
+    const mutation = { kind };
+    playerSkinShopMutation = mutation;
+    shop.error = '';
+    renderPlayerSkinShop(kind);
     try {
-        const kind = playerSkinShopKind;
-        const confirmed = await gameConfirm(
+        if (confirm && !await confirm()) return;
+        if (getPlayerSkinShop(kind) !== shop) return;
+        const data = await authRequest(playerShopApi(action, kind), payload, {
+            timeoutMs: action === 'equip' ? 6000 : 8000,
+        });
+        if (getPlayerSkinShop(kind) !== shop || (data.user && data.user.id !== accountId)) return;
+        shop.data = data.shop || shop.data;
+        shop.loadedAt = Date.now();
+        applyPlayerSkinShopAccount(data.user, shop.data);
+        onSuccess?.(data);
+    } catch (err) {
+        shop.error = err.message || errorMessage;
+    } finally {
+        if (playerSkinShopMutation === mutation) {
+            playerSkinShopMutation = null;
+            renderPlayerSkinShop(kind);
+            if (activePlayerShopKind() !== kind) renderPlayerSkinShop();
+        }
+    }
+}
+
+function refreshPlayerSkinShop(kind) {
+    const { data } = getPlayerSkinShop(kind);
+    const cost = Math.max(0, Number(data?.refresh_cost || 0) || 0);
+    return updatePlayerSkinShop(kind, 'refresh', {}, {
+        errorMessage: '刷新失败',
+        confirm: () => gameConfirm(
             lt(playerShopText(kind,
                 { zh: '刷新眼睛商店', en: 'Refresh eye style shop', fr: 'Actualiser les styles d’yeux', ja: '目のスタイルショップを更新' },
                 { zh: '刷新嘴型商店', en: 'Refresh mouth style shop', fr: 'Actualiser les styles de bouche', ja: '口のスタイルショップを更新' },
@@ -19307,34 +19343,25 @@ async function refreshPlayerSkinShop() {
                 fr: `Dépenser ${cost.toLocaleString()} Rosée d’épines pour remplacer les 3 peaux ?`,
                 ja: `${cost.toLocaleString()}ソーンデューで3つのスキンを更新しますか？`,
             })),
-        );
-        if (!confirmed) return;
-        const data = await authRequest(playerShopApi('/refresh'), {}, { timeoutMs: 8000 });
-        playerSkinShopData = data.shop || playerSkinShopData;
-        applyPlayerSkinShopAccount(data.user);
-    } catch (err) {
-        playerSkinShopError = err.message || '刷新失败';
-    } finally {
-        playerSkinShopBusy = false;
-        renderPlayerSkinShop();
-    }
+        ),
+    });
 }
 
-function applyPlayerSkinShopAccount(user) {
+function applyPlayerSkinShopAccount(user, shopData) {
     if (!user) return;
     currentAccount = user;
     cacheAccount(user);
-    if (Array.isArray(playerSkinShopData?.owned_skin_ids)) {
-        playerSkinOwnedIds = [...new Set(['classic', ...playerSkinShopData.owned_skin_ids])];
+    if (Array.isArray(shopData?.owned_skin_ids)) {
+        playerSkinOwnedIds = [...new Set(['classic', ...shopData.owned_skin_ids])];
         playerSkinOwnershipUserId = currentAccount.id ?? null;
     }
-    if (Array.isArray(playerSkinShopData?.owned_eye_shapes)) {
-        eyeStyleOwnedIds = normalizedEyeStyleIds(playerSkinShopData.owned_eye_shapes);
+    if (Array.isArray(shopData?.owned_eye_shapes)) {
+        eyeStyleOwnedIds = normalizedEyeStyleIds(shopData.owned_eye_shapes);
         eyeStyleOwnershipUserId = currentAccount.id ?? null;
         updateSkinEyeShapeOptions();
     }
-    if (Array.isArray(playerSkinShopData?.owned_mouth_shapes)) {
-        mouthStyleOwnedIds = normalizedMouthStyleIds(playerSkinShopData.owned_mouth_shapes);
+    if (Array.isArray(shopData?.owned_mouth_shapes)) {
+        mouthStyleOwnedIds = normalizedMouthStyleIds(shopData.owned_mouth_shapes);
         mouthStyleOwnershipUserId = currentAccount.id ?? null;
         updateSkinMouthShapeOptions();
     }
@@ -19342,17 +19369,15 @@ function applyPlayerSkinShopAccount(user) {
     if (typeof refreshTitleShopQuietly === 'function') void refreshTitleShopQuietly();
 }
 
-async function purchasePlayerSkinFromShop(item) {
-    if (playerSkinShopBusy || !item || item.owned) return;
-    playerSkinShopBusy = true;
-    playerSkinShopError = '';
-    renderPlayerSkinShop();
-    try {
-        const kind = playerSkinShopKind;
-        const id = kind === 'player' ? item.skin_id : item[`${kind}_shape`];
-        const definition = kind === 'eye' ? window.GTNEyeStyles.get(id) : (kind === 'mouth' ? window.GTNMouthStyles.get(id) : window.GTNPlayerSkins.get(id));
-        const name = lt(definition.names) || item.name || id;
-        const confirmed = await gameConfirm(
+function purchasePlayerSkinFromShop(kind, item) {
+    const { data } = getPlayerSkinShop(kind);
+    if (!data || !item || item.owned || !data.offers?.includes(item)) return;
+    const id = kind === 'player' ? item.skin_id : item[`${kind}_shape`];
+    const definition = kind === 'eye' ? window.GTNEyeStyles.get(id) : (kind === 'mouth' ? window.GTNMouthStyles.get(id) : window.GTNPlayerSkins.get(id));
+    const name = lt(definition?.names || {}) || item.name || id;
+    return updatePlayerSkinShop(kind, 'purchase', { set_id: data.set_id, slot: Number(item.slot) }, {
+        errorMessage: '购买失败',
+        confirm: () => gameConfirm(
             lt(playerShopText(kind,
                 { zh: '购买眼睛', en: 'Buy eye style', fr: 'Acheter le style d’yeux', ja: '目のスタイルを購入' },
                 { zh: '购买嘴型', en: 'Buy mouth style', fr: 'Acheter le style de bouche', ja: '口のスタイルを購入' },
@@ -19363,49 +19388,28 @@ async function purchasePlayerSkinFromShop(item) {
                 fr: `Acheter « ${name} » pour ${Number(item.price || 0).toLocaleString()} Rosée d’épines ?`,
                 ja: `「${name}」を${Number(item.price || 0).toLocaleString()}ソーンデューで購入しますか？`,
             }),
-        );
-        if (!confirmed) return;
-        const data = await authRequest(playerShopApi('/purchase'), {
-            set_id: playerSkinShopData.set_id,
-            slot: Number(item.slot),
-        }, { timeoutMs: 8000 });
-        playerSkinShopData = data.shop || playerSkinShopData;
-        applyPlayerSkinShopAccount(data.user);
-        flashStatus(lt(playerShopText(kind,
+        ),
+        onSuccess: () => flashStatus(lt(playerShopText(kind,
             { zh: '眼睛已解锁', en: 'Eye style unlocked', fr: 'Style d’yeux déverrouillé', ja: '目のスタイルを解放しました' },
             { zh: '嘴型已解锁', en: 'Mouth style unlocked', fr: 'Style de bouche déverrouillé', ja: '口のスタイルを解放しました' },
-            { zh: '玩家皮肤已解锁', en: 'Player skin unlocked', fr: 'Peau déverrouillée', ja: 'スキンを解放しました' })), 1800);
-    } catch (err) {
-        playerSkinShopError = err.message || '购买失败';
-    } finally {
-        playerSkinShopBusy = false;
-        renderPlayerSkinShop();
-    }
+            { zh: '玩家皮肤已解锁', en: 'Player skin unlocked', fr: 'Peau déverrouillée', ja: 'スキンを解放しました' })), 1800),
+    });
 }
 
-async function equipPlayerSkinFromShop(item) {
-    if (playerSkinShopBusy || !item || !item.owned || item.equipped) return;
-    playerSkinShopBusy = true;
-    playerSkinShopError = '';
-    renderPlayerSkinShop();
-    try {
-        const kind = playerSkinShopKind;
-        const payload = kind === 'eye' ? { eye_shape: item.eye_shape } : (kind === 'mouth' ? { mouth_shape: item.mouth_shape } : { skin_id: item.skin_id });
-        const data = await authRequest(playerShopApi('/equip'), payload, { timeoutMs: 6000 });
-        playerSkinShopData = data.shop || playerSkinShopData;
-        applyPlayerSkinShopAccount(data.user);
-        if (data.user && data.user.skin) saveLocalSkinConfig(data.user.skin);
-        if (activeViewId === 'view-skin') syncSkinFormFromCurrent();
-        flashStatus(lt(playerShopText(kind,
-            { zh: '眼睛已装备', en: 'Eye style equipped', fr: 'Style d’yeux équipé', ja: '目のスタイルを装備しました' },
-            { zh: '嘴型已装备', en: 'Mouth style equipped', fr: 'Style de bouche équipé', ja: '口のスタイルを装備しました' },
-            { zh: '玩家皮肤已装备', en: 'Player skin equipped', fr: 'Peau équipée', ja: 'スキンを装備しました' })), 1600);
-    } catch (err) {
-        playerSkinShopError = err.message || '装备失败';
-    } finally {
-        playerSkinShopBusy = false;
-        renderPlayerSkinShop();
-    }
+function equipPlayerSkinFromShop(kind, item) {
+    const { data } = getPlayerSkinShop(kind);
+    if (!item?.owned || item.equipped || !data?.offers?.includes(item)) return;
+    const key = kind === 'player' ? 'skin_id' : `${kind}_shape`;
+    return updatePlayerSkinShop(kind, 'equip', { [key]: item[key] }, {
+        errorMessage: '装备失败',
+        onSuccess: ({ user }) => {
+            if (user?.skin) saveLocalSkinConfig(user.skin);
+            flashStatus(lt(playerShopText(kind,
+                { zh: '眼睛已装备', en: 'Eye style equipped', fr: 'Style d’yeux équipé', ja: '目のスタイルを装備しました' },
+                { zh: '嘴型已装备', en: 'Mouth style equipped', fr: 'Style de bouche équipé', ja: '口のスタイルを装備しました' },
+                { zh: '玩家皮肤已装备', en: 'Player skin equipped', fr: 'Peau équipée', ja: 'スキンを装備しました' })), 1600);
+        },
+    });
 }
 
 function applyBackgroundPayload(data) {
@@ -20937,7 +20941,7 @@ async function saveSkinFromEditor() {
             skinSaveInFlight = false;
         }
     }
-    playerSkinShopData = null;
+    for (const shop of playerSkinShops.values()) shop.loadedAt = 0;
     renderSkinEditorPreview();
     flashStatus(UI.skin_saved || '皮肤已保存', 1600);
 }
@@ -22791,6 +22795,7 @@ function renderAuthAccountState(previousId) {
         dmFailureBackoff.messages.clear();
         recordSocialBackoff('threads');
         renderDmMessages();
+        if (playerSkinShopActive || eyeStyleShopActive || mouthStyleShopActive) void loadPlayerSkinShop();
     }
     renderAccountState();
     if (currentAccount && (isFriendsPopoverOpen() || isSocialDetailOpen())) {
