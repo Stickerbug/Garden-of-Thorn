@@ -680,6 +680,35 @@ def test_soul_splitter_extra_turn_cannot_restore_beetle_bandage():
     assert not any(event.get('type') == 'enemy_survived' for event in events)
 
 
+def test_soul_splitter_does_not_advance_bush_statuses_until_the_enemy_turn():
+    seed = 'soul-splitter-bush'
+    state = _started_state(seed)
+    _start_combat(state, {'type': 'combat'}, seed, [], encounter_override=[{'def_id': 'bush'}])
+    combat = state['combat']
+    combat['opening_redraw_pending'] = False
+    splitter = _new_card(state, 'soul_splitter')
+    splitter['turns_equipped'] = 1
+    combat['equipment'] = [splitter]
+    bush = combat['enemies'][0]
+    bush['shield'] = 0
+    bush['weak'] = 2
+
+    events = []
+    _end_turn(state, seed, events)
+    assert combat['turn_kind'] == 'extra'
+    assert (bush['shield'], bush['weak']) == (0, 2)
+    assert not any(event.get('source') in {'turn_shield', 'shelter'} for event in events)
+
+    _enemy_physical_damage(state, bush, 8, 1, [], 'extra turn attack')
+    assert bush['damage_taken_round'] == 8
+    events = []
+    _end_turn(state, seed, events)
+
+    assert combat['turn_kind'] == 'normal'
+    assert (bush['shield'], bush['weak'], bush['damage_taken_round']) == (5, 1, 0)
+    assert [event['source'] for event in events if event.get('effect_kind') == 'shield'] == ['turn_shield']
+
+
 def test_turn_boundary_resolves_shelter_without_expiring_new_turn_defenses():
     state = _started_state('boundary-effects', biome='desert')
     _start_combat(

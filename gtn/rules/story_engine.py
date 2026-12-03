@@ -8105,37 +8105,8 @@ def _activate_player_blind(combat, events):
     })
 
 
-def _turn_boundary(state, seed, events, extra=False, advance_round=True):
+def _settle_enemy_round_boundary(state, events):
     combat = state['combat']
-    combat['damage_taken_last_turn'] = max(0, int(combat.get('damage_taken_this_turn') or 0))
-    combat['damage_taken_this_turn'] = 0
-    combat['magic_spent_this_turn'] = 0
-    if int(combat.get('untargetable') or 0) > 0:
-        combat['untargetable'] = max(0, int(combat['untargetable']) - 1)
-    combat['blind_active'] = False
-    combat['temporary_power'] = 0
-    combat['disc_active'] = False
-    combat['magic_spend_shield_turn'] = 0
-    combat['cannot_draw'] = False
-    combat['next_attack_multiplier'] = 1
-    combat['next_skill_repeats'] = 0
-    combat['turn_damage_multiplier'] = 1
-    combat['shield_damage_halved'] = False
-    combat['temporary_swap_costs'] = False
-    _clear_temporary_card_modifiers(combat)
-    combat['sewage_active'] = False
-    skip_player_weak_decay = combat.pop('weak_skip_next_decay', False)
-    for status in _TURN_START_DECAY_STATUSES:
-        if skip_player_weak_decay and status == 'weak':
-            continue
-        combat[status] = max(0, int(combat.get(status) or 0) - 1)
-    if not extra:
-        _apply_turn_relic_statuses(state, combat, events)
-        if _has_relic(state, 'cognitive_bias'):
-            combat['cognitive_bias_loss'] = (
-                int(combat.get('cognitive_bias_loss') or 0)
-                + _relic_count(state, 'cognitive_bias')
-            )
     for enemy in combat['enemies']:
         enemy['temporary_power'] = 0
         for status in _TURN_START_DECAY_STATUSES:
@@ -8161,9 +8132,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
         if int(enemy.get('health') or 0) <= 0:
             continue
         enemy['evade'] = max(0, int(enemy.get('evade') or 0) - 1)
-        if enemy.pop('hidden_fresh', False):
-            pass
-        else:
+        if not enemy.pop('hidden_fresh', False):
             enemy['hidden'] = max(0, int(enemy.get('hidden') or 0) - 1)
         turn_shield = max(0, int(enemy.get('turn_shield') or 0))
         if turn_shield:
@@ -8200,6 +8169,40 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
             _gain_shield(state, shelter, events, source='shelter', enemy=ally)
     for enemy in combat['enemies']:
         enemy['damage_taken_round'] = 0
+
+
+def _turn_boundary(state, seed, events, extra=False, advance_round=True):
+    combat = state['combat']
+    combat['damage_taken_last_turn'] = max(0, int(combat.get('damage_taken_this_turn') or 0))
+    combat['damage_taken_this_turn'] = 0
+    combat['magic_spent_this_turn'] = 0
+    if int(combat.get('untargetable') or 0) > 0:
+        combat['untargetable'] = max(0, int(combat['untargetable']) - 1)
+    combat['blind_active'] = False
+    combat['temporary_power'] = 0
+    combat['disc_active'] = False
+    combat['magic_spend_shield_turn'] = 0
+    combat['cannot_draw'] = False
+    combat['next_attack_multiplier'] = 1
+    combat['next_skill_repeats'] = 0
+    combat['turn_damage_multiplier'] = 1
+    combat['shield_damage_halved'] = False
+    combat['temporary_swap_costs'] = False
+    _clear_temporary_card_modifiers(combat)
+    combat['sewage_active'] = False
+    skip_player_weak_decay = combat.pop('weak_skip_next_decay', False)
+    for status in _TURN_START_DECAY_STATUSES:
+        if skip_player_weak_decay and status == 'weak':
+            continue
+        combat[status] = max(0, int(combat.get(status) or 0) - 1)
+    if not extra:
+        _apply_turn_relic_statuses(state, combat, events)
+        if _has_relic(state, 'cognitive_bias'):
+            combat['cognitive_bias_loss'] = (
+                int(combat.get('cognitive_bias_loss') or 0)
+                + _relic_count(state, 'cognitive_bias')
+            )
+        _settle_enemy_round_boundary(state, events)
     combat['evade'] = max(0, int(combat.get('evade') or 0) - 1)
     if int(combat.get('entangle') or 0) > 0:
         _player_raw_damage(state, int(combat['entangle']), events, 'entangle')

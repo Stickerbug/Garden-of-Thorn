@@ -8888,6 +8888,83 @@ def _activate_player_blind(combat, events):
     })
 
 
+def _settle_enemy_round_boundary(state, events):
+    combat = state['combat']
+    for enemy in combat['enemies']:
+        enemy['temporary_power'] = 0
+        for status in _TURN_START_DECAY_STATUSES:
+            enemy[status] = max(0, int(enemy.get(status) or 0) - 1)
+        if int(enemy.get('wither') or 0) > 0:
+            enemy['wither'] -= 1
+            if enemy['wither'] <= 0:
+                enemy['health'] = 0
+                events.append({'type': 'enemy_withered', 'enemy_id': enemy['id']})
+        # 中毒已改为敌人行动前结算（_enemy_turn 开头），此处不再重复结算。
+        if int(enemy.get('fire') or 0) > 0 and int(enemy.get('health') or 0) > 0:
+            _enemy_raw_damage(
+                state,
+                enemy,
+                int(enemy['fire']),
+                events,
+                'fire',
+                player_caused=True,
+            )
+        enemy['stagnation'] = max(0, int(enemy.get('stagnation') or 0) - 1)
+        if _difficulty(state) != 'lunatic':
+            enemy['electric_web'] = max(0, int(enemy.get('electric_web') or 0) - 1)
+        if int(enemy.get('health') or 0) <= 0:
+            continue
+        enemy['evade'] = max(0, int(enemy.get('evade') or 0) - 1)
+        if not enemy.pop('hidden_fresh', False):
+            enemy['hidden'] = max(0, int(enemy.get('hidden') or 0) - 1)
+        turn_shield = max(0, int(enemy.get('turn_shield') or 0))
+        if turn_shield:
+            _gain_shield(state, turn_shield, events, source='turn_shield', enemy=enemy)
+        regeneration = max(0, int(enemy.get('regeneration') or 0))
+        if regeneration:
+            before = int(enemy.get('health') or 0)
+            enemy['health'] = min(int(enemy.get('max_health') or before), before + regeneration)
+            healed = int(enemy['health']) - before
+            if healed:
+                events.append({
+                    'type': 'enemy_heal',
+                    'enemy_id': enemy['id'],
+                    'amount': healed,
+                    'before': before,
+                    'after': int(enemy['health']),
+                    'source': 'regeneration',
+                })
+    for delayed in combat.pop('delayed_enemy_statuses', []):
+        target = next(
+            (
+                enemy for enemy in combat.get('enemies', [])
+                if enemy.get('id') == delayed.get('target_id')
+                and int(enemy.get('health') or 0) > 0
+            ),
+            None,
+        )
+        if target is not None:
+            _apply_status(
+                state,
+                target,
+                delayed.get('status'),
+                int(delayed.get('amount') or 0),
+                events,
+                source=str(delayed.get('source') or 'enemy'),
+            )
+    shelter_sources = [
+        enemy for enemy in _living_enemies(combat)
+        if int(enemy.get('shelter') or 0) > 0
+        and int(enemy.get('damage_taken_round') or 0) <= 0
+    ]
+    for source_enemy in shelter_sources:
+        shelter = int(source_enemy.get('shelter') or 0)
+        for ally in _living_enemies(combat):
+            _gain_shield(state, shelter, events, source='shelter', enemy=ally)
+    for enemy in combat['enemies']:
+        enemy['damage_taken_round'] = 0
+
+
 def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     combat = state['combat']
     combat['damage_taken_last_turn'] = max(0, int(combat.get('damage_taken_this_turn') or 0))
@@ -8945,81 +9022,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
                 int(combat.get('cognitive_bias_loss') or 0)
                 + _relic_count(state, 'cognitive_bias')
             )
-    for enemy in combat['enemies']:
-        enemy['temporary_power'] = 0
-        for status in _TURN_START_DECAY_STATUSES:
-            enemy[status] = max(0, int(enemy.get(status) or 0) - 1)
-        if int(enemy.get('wither') or 0) > 0:
-            enemy['wither'] -= 1
-            if enemy['wither'] <= 0:
-                enemy['health'] = 0
-                events.append({'type': 'enemy_withered', 'enemy_id': enemy['id']})
-        # 中毒已改为敌人行动前结算（_enemy_turn 开头），此处不再重复结算。
-        if int(enemy.get('fire') or 0) > 0 and int(enemy.get('health') or 0) > 0:
-            _enemy_raw_damage(
-                state,
-                enemy,
-                int(enemy['fire']),
-                events,
-                'fire',
-                player_caused=True,
-            )
-        enemy['stagnation'] = max(0, int(enemy.get('stagnation') or 0) - 1)
-        if _difficulty(state) != 'lunatic':
-            enemy['electric_web'] = max(0, int(enemy.get('electric_web') or 0) - 1)
-        if int(enemy.get('health') or 0) <= 0:
-            continue
-        enemy['evade'] = max(0, int(enemy.get('evade') or 0) - 1)
-        if enemy.pop('hidden_fresh', False):
-            pass
-        else:
-            enemy['hidden'] = max(0, int(enemy.get('hidden') or 0) - 1)
-        turn_shield = max(0, int(enemy.get('turn_shield') or 0))
-        if turn_shield:
-            _gain_shield(state, turn_shield, events, source='turn_shield', enemy=enemy)
-        regeneration = max(0, int(enemy.get('regeneration') or 0))
-        if regeneration:
-            before = int(enemy.get('health') or 0)
-            enemy['health'] = min(int(enemy.get('max_health') or before), before + regeneration)
-            healed = int(enemy['health']) - before
-            if healed:
-                events.append({
-                    'type': 'enemy_heal',
-                    'enemy_id': enemy['id'],
-                    'amount': healed,
-                    'before': before,
-                    'after': int(enemy['health']),
-                    'source': 'regeneration',
-                })
-    for delayed in combat.pop('delayed_enemy_statuses', []):
-        target = next(
-            (
-                enemy for enemy in combat.get('enemies', [])
-                if enemy.get('id') == delayed.get('target_id')
-                and int(enemy.get('health') or 0) > 0
-            ),
-            None,
-        )
-        if target is not None:
-            _apply_status(
-                state,
-                target,
-                delayed.get('status'),
-                int(delayed.get('amount') or 0),
-                events,
-                source=str(delayed.get('source') or 'enemy'),
-            )
-    shelter_sources = [
-        enemy for enemy in _living_enemies(combat)
-        if int(enemy.get('shelter') or 0) > 0
-        and int(enemy.get('damage_taken_round') or 0) <= 0
-    ]
-    for source_enemy in shelter_sources:
-        shelter = int(source_enemy.get('shelter') or 0)
-        for ally in _living_enemies(combat):
-            _gain_shield(state, shelter, events, source='shelter', enemy=ally)
-    for enemy in combat['enemies']:
-        enemy['damage_taken_round'] = 0
+        _settle_enemy_round_boundary(state, events)
     combat['evade'] = max(0, int(combat.get('evade') or 0) - 1)
     if int(combat.get('entangle') or 0) > 0:
         _player_raw_damage(state, int(combat['entangle']), events, 'entangle')
