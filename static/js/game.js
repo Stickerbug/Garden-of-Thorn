@@ -21564,6 +21564,12 @@ function renderHomeCardSkin(container, url, fallback) {
     if (url !== fallback) {
         image.addEventListener('error', () => { image.src = fallback; }, { once: true });
     }
+    image.addEventListener('load', () => {
+        if (image.parentNode !== container) return;
+        container.style.setProperty('--home-card-shadow-image', `url(${JSON.stringify(image.currentSrc)})`);
+        container.toggleAttribute('data-card-shadow', true);
+    });
+    container.removeAttribute('data-card-shadow');
     image.src = url;
     container.dataset.cardArt = url;
     container.replaceChildren(image);

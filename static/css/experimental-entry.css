@@ -728,17 +728,22 @@ html[data-ui-shell="experimental"] #view-login .home-id-avatar:focus-visible {
 }
 
 html[data-ui-shell="experimental"] #view-login .home-id-card {
+    --home-card-tilt: -8deg;
+    --home-card-inward: clamp(5px, calc(var(--home-avatar-size) * .09), 15px);
+    --home-card-drop: clamp(8px, calc(var(--home-card-width) * .12), 17px);
     display: block;
+    position: relative;
     grid-row: 1;
     align-self: end;
     width: var(--home-card-width);
     aspect-ratio: 5 / 7;
-    margin-bottom: clamp(-17px, calc(var(--home-card-width) * -.12), -8px);
+    margin-bottom: calc(-1 * var(--home-card-drop));
     padding: 0;
     border: 0;
     background: transparent;
     cursor: pointer;
     pointer-events: auto;
+    transform: rotate(var(--home-card-tilt));
 }
 
 html[data-ui-shell="experimental"] #view-login .home-id-card:focus-visible {
@@ -749,13 +754,34 @@ html[data-ui-shell="experimental"] #view-login .home-id-card:focus-visible {
 html[data-ui-shell="experimental"] #view-login #home-id-card-l {
     grid-column: 1;
     justify-self: start;
-    transform: rotate(-8deg);
+    translate: var(--home-card-inward) 0;
 }
 
 html[data-ui-shell="experimental"] #view-login #home-id-card-r {
+    --home-card-tilt: 8deg;
     grid-column: 3;
     justify-self: end;
-    transform: rotate(8deg);
+    translate: calc(-1 * var(--home-card-inward)) 0;
+}
+
+html[data-ui-shell="experimental"] #view-login .home-id-card[data-card-shadow]::before {
+    /* Project the tilted artwork around the same tabletop line as the avatar.
+       Undo the button's rotation so the light stays fixed in the scene. */
+    --home-card-shadow-plane: calc(50% - var(--home-card-drop));
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: #5e311b;
+    opacity: .28;
+    -webkit-mask: var(--home-card-shadow-image) center / contain no-repeat;
+    mask: var(--home-card-shadow-image) center / contain no-repeat;
+    transform: rotate(calc(-1 * var(--home-card-tilt)))
+        translateY(var(--home-card-shadow-plane))
+        matrix(1, 0, var(--entry-shadow-shear, -.58), var(--entry-shadow-depth, .12), 0, 0)
+        translateY(calc(-1 * var(--home-card-shadow-plane)))
+        rotate(var(--home-card-tilt));
 }
 
 html[data-ui-shell="experimental"] #view-login .home-id-card > img {
