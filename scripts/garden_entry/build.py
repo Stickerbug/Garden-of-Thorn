@@ -310,12 +310,12 @@ VINES = {
 }
 
 VINE_BLOOMS = {
-    'wide': ((0,.43,-10,-10,.80),(0,.60,12,-9,.73)),
-    'portrait': ((0,.40,-3,15,.78),(1,.61,6,-12,.66)),
+    'wide': ((0,.43,-10,-10,.80,-14),(0,.60,12,-9,.73,19)),
+    'portrait': ((0,.40,-3,15,.78,-14),(1,.61,6,-12,.66,19)),
 }
 
-# Loose silhouettes and smaller marks at the canopy edge. These read as groups
-# of paint strokes at scene scale, with color variation between the leaves.
+# The traced scenery uses clear silhouettes and adjoining matte color shapes.
+# Use the same treatment on the near plants where the leaves are larger.
 LEAF_FORMS = (
     (
         'M0 2C-8-3-16-7-16-16Q-16-22-11-22Q-14-32-2-35L4-39Q6-31 11-29Q17-25 12-18Q17-11 8-6Z',
@@ -332,28 +332,29 @@ LEAF_FORMS = (
 )
 
 PALETTE = (
-    ('#688d46','#91a953'),
-    ('#869e45','#afba5d'),
-    ('#42784c','#759b55'),
-    ('#758f46','#9ca64f'),
-    ('#5c8249','#8aa454'),
+    ('#668c36','#91aa41'),
+    ('#94a940','#b4bf56'),
+    ('#426738','#719644'),
+    ('#7b9a3e','#a8b44a'),
+    ('#547d3c','#83a344'),
 )
 
 
-def leaf(parent, x, y, angle, size, color, form, accent=False):
+def leaf(parent, x, y, angle, size, color, form, accent=False, outlined=False):
     base, fleck = color
     silhouette, mark = LEAF_FORMS[form]
     group = add(parent, 'g', transform=f'translate({x:.2f} {y:.2f}) rotate({angle:.1f}) scale({size:.2f})')
     if accent:
         add(group, 'path', d=LEAF_FORMS[(form+1)%len(LEAF_FORMS)][0],
-            fill='#527b42', transform='translate(-1 -7) rotate(-39) scale(.58)')
-    add(group, 'path', d=silhouette, fill=base)
+            fill='#4b7135', transform='translate(-1 -7) rotate(-39) scale(.58)')
+    add(group, 'path', d=silhouette, fill=base,
+        **({'stroke': '#465b2d', 'stroke_width': 1.35, 'stroke_linejoin': 'round'} if outlined else {}))
     if accent:
-        add(group, 'path', d=mark, fill=fleck, opacity=.59)
+        add(group, 'path', d=mark, fill=fleck)
 
 
-def daisy(parent, x, y, size):
-    group = add(parent, 'g', transform=f'translate({x:.2f} {y:.2f}) scale({size:.2f})')
+def daisy(parent, x, y, size, angle):
+    group = add(parent, 'g', transform=f'translate({x:.2f} {y:.2f}) rotate({angle}) scale({size:.2f})')
     add(group, 'path', d='M-3-4C-12-11-4-17 0-12L2-5C7-14 15-10 12-4L6 0C15 0 14 10 8 10L2 4C5 13-5 16-8 9L-5 3C-15 6-17-4-10-5Z',
         fill='#f8e7c2')
     add(group, 'path', d='M-8-3Q-6-7-3-3L-2 0Q-6 2-8-3ZM6 3Q10 2 12 5L9 7Z', fill='#fff4dc')
@@ -375,21 +376,20 @@ def draw_vine(root, name):
         add(vine, 'path', d=d, fill='none', stroke='#756941', stroke_width=width, stroke_linecap='round')
 
     flowers = []
-    for shoot, t, dx, dy, size in VINE_BLOOMS[name]:
+    for shoot, t, dx, dy, size, angle in VINE_BLOOMS[name]:
         x, y = shoot_point(shoots[shoot][0], t)
         tx, ty = x+dx, y+dy
         add(vine, 'path', d=f'M{x:.2f} {y:.2f}Q{x:.2f} {ty:.2f} {tx:.2f} {ty:.2f}',
             fill='none', stroke='#687b42', stroke_width=1.25, stroke_linecap='round')
-        flowers.append((tx, ty, size))
+        flowers.append((tx, ty, size, angle))
 
-    canopy = add(vine, 'g', filter='url(#foliage-softness)')
     for i, (curve, _, leaves) in enumerate(shoots):
         for j, (t, angle, size) in enumerate(leaves):
             x, y = shoot_point(curve, t)
-            leaf(canopy, x, y, angle, size, PALETTE[(i+2*j)%len(PALETTE)],
-                 (2*i+j)%len(LEAF_FORMS), accent=(i+2*j)%4 == 0)
-    for x, y, size in flowers:
-        daisy(canopy, x, y, size)
+            leaf(vine, x, y, angle, size, PALETTE[(i+2*j)%len(PALETTE)],
+                 (2*i+j)%len(LEAF_FORMS), accent=(i+2*j)%4 == 0, outlined=size >= .84)
+    for x, y, size, angle in flowers:
+        daisy(vine, x, y, size, angle)
 
 
 def draw_planter(fragment, geometry):
@@ -400,12 +400,12 @@ def draw_planter(fragment, geometry):
     x, y = anchor['soil']
     hx, hy = anchor['canopy']
     w = anchor['width']
-    # Keep the same five stems and three blooms from either camera. Attach all
-    # leaves and flowers to the stems and size them against the projected pot.
+    # Plant shape is shared by both cameras. Each leaf joins the curve of its
+    # stem; the lower leaves fill the gap above the soil.
     stems = (
-        (-.31,.08,(-61,54,-96),True), (-.14,-.035,(-34,-49,63),False),
-        (.065,-.105,(32,55,-54),True), (.24,-.04,(48,-61,72),True),
-        (.29,.075,(66,76,-46),False),
+        (-.31,.08,(-61,54,-96,-72),(1.02,-21)), (-.14,-.035,(-34,-49,63,-102),None),
+        (.065,-.105,(32,55,-54,32),(.9,12)), (.24,-.04,(48,-61,72,92),(1.06,-6)),
+        (.29,.075,(66,76,-46,114),None),
     )
     leaves, flowers = [], []
     for i, (dx, dy, angles, flower) in enumerate(stems):
@@ -413,20 +413,21 @@ def draw_planter(fragment, geometry):
         cx, cy = x+dx*w*.29, ty+.31*w
         add(growth, 'path', d=f'M{x:.2f} {y:.2f}Q{cx:.2f} {cy:.2f} {tx:.2f} {ty:.2f}',
             fill='none', stroke='#687e40', stroke_width=1.85, stroke_linecap='round')
-        nodes = zip((1,.73,.52), angles, (.34+w*.0037,.28+w*.0034,.25+w*.0032))
+        nodes = zip((1,.73,.52,.38), angles,
+                    (.34+w*.0037,.33+w*.0039,.29+w*.0034,.23+w*.0029))
         for j, (t, angle, size) in enumerate(nodes):
             if t == 1 and flower:
                 continue
             a, b, c = (1-t)**2, 2*t*(1-t), t*t
             leaves.append((a*x+b*cx+c*tx, a*y+b*cy+c*ty, angle, size,
-                PALETTE[(i+2*j+1)%len(PALETTE)], (i+j)%len(LEAF_FORMS), (2*i+j)%4 == 0))
+                PALETTE[(i+2*j+1)%len(PALETTE)], (i+j)%len(LEAF_FORMS), (2*i+j)%4 == 0, j<3))
         if flower:
-            flowers.append((tx, ty))
-    canopy = add(growth, 'g', filter='url(#foliage-softness)')
+            scale, angle = flower
+            flowers.append((tx, ty, max(.6,w*.0085)*scale, angle))
     for entry in leaves:
-        leaf(canopy, *entry)
-    for tx, ty in flowers:
-        daisy(canopy, tx, ty, max(.6,w*.0085))
+        leaf(growth, *entry)
+    for tx, ty, size, angle in flowers:
+        daisy(growth, tx, ty, size, angle)
 
 
 def build(name, geometry, fragment, landscape):
@@ -442,8 +443,6 @@ def build(name, geometry, fragment, landscape):
     defs = add(svg, 'defs')
     mask = add(defs, 'clipPath', id='landscape-only')
     add(mask, 'path', d=WINDOW[name])
-    softness = add(defs, 'filter', id='foliage-softness', color_interpolation_filters='sRGB')
-    add(softness, 'feGaussianBlur', stdDeviation=.83)
     layer = add(svg, 'g', clip_path='url(#landscape-only)', id='landscape')
     layer.extend(deepcopy(list(landscape)))
     if name == 'portrait':
