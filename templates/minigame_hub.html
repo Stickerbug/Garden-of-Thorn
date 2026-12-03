@@ -7,6 +7,7 @@
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/static/css/minigame_hub.css?v={{ static_version|default('dev')|urlencode }}">
   <link rel="stylesheet" href="/static/css/motion_policy.css?v={{ static_version|default('dev')|urlencode }}">
+  {% include '_minigame_experimental_ui.html' %}
   <script nonce="{{ csp_nonce }}">
   (() => {
     const read = (key) => {

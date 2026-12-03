@@ -1,0 +1,10 @@
+{% if user_id %}
+<meta name="gtn-experimental-style" content="/static/css/leisure-experimental.css?v={{ static_version|default('dev')|urlencode }}">
+<script nonce="{{ csp_nonce }}">
+  window.__GTN_BETA_MODE__ = {{ beta_mode|default(false)|tojson }};
+</script>
+<script src="/static/js/experimental-ui.js?v={{ static_version|default('dev')|urlencode }}"></script>
+<script nonce="{{ csp_nonce }}">
+  window.GtnExperimentalUi?.syncAccount({{ {'id': user_id, 'role_type': role_type|default('none')}|tojson }});
+</script>
+{% endif %}

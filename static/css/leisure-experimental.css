@@ -1,0 +1,537 @@
+/* The shelter, tile bench, and potting bench share the same painted wood and paper. */
+html[data-ui-shell="experimental"] {
+  --leisure-ink: #372b25;
+  --leisure-quiet-ink: #5e493b;
+  --leisure-paper: #fff1d5;
+  --leisure-inset: #ebd3aa;
+  --leisure-surface: #f2e2bf;
+  --leisure-deck: #a57b55;
+  --leisure-shelter-tint: transparent;
+  --leisure-wood: #775137;
+  --leisure-edge: #bd9462;
+  --leisure-rim: #956a48;
+  --leisure-tile: #854c31;
+  --leisure-tile-hover: #6b3823;
+  --leisure-pot: #38625a;
+  --leisure-pot-hover: #274f46;
+  --leisure-control-ink: #fff4d9;
+  --leisure-shadow: #25160e29;
+
+  /* Suika reads its arena palette from the root before drawing the first frame. */
+  --sk-bg: var(--leisure-surface);
+  --sk-surface: var(--leisure-paper);
+  --sk-surface-soft: var(--leisure-inset);
+  --sk-surface-2: var(--leisure-surface);
+  --sk-text: var(--leisure-ink);
+  --sk-text-soft: var(--leisure-quiet-ink);
+  --sk-text-muted: var(--leisure-quiet-ink);
+  --sk-line: var(--leisure-edge);
+  --sk-line-soft: var(--leisure-rim);
+  --sk-accent: var(--leisure-pot);
+  --sk-accent-hover: var(--leisure-pot-hover);
+  --sk-accent-line: var(--leisure-pot-hover);
+  --sk-arena: #d8e5ce;
+  --sk-board: #9bb9a6;
+  --sk-board-edge: #648778;
+  --sk-radius-md: 4px;
+  --sk-radius-lg: 5px;
+  --sk-radius-xl: 7px;
+  --sk-shadow: 0 3px 0 var(--leisure-rim), 0 6px 12px var(--leisure-shadow);
+  --sk-shadow-frame: 0 3px 0 var(--leisure-wood), 0 6px 14px var(--leisure-shadow);
+}
+
+html[data-ui-shell="experimental"][data-theme="dark"] {
+  --leisure-ink: #ffecd4;
+  --leisure-quiet-ink: #e1c8aa;
+  --leisure-paper: #41322d;
+  --leisure-inset: #544037;
+  --leisure-surface: #332b28;
+  --leisure-deck: #514037;
+  --leisure-shelter-tint: #14102375;
+  --leisure-wood: #30241e;
+  --leisure-edge: #8f6c4f;
+  --leisure-rim: #674b39;
+  --leisure-tile: #a45d3b;
+  --leisure-tile-hover: #8d4d30;
+  --leisure-pot: #40746a;
+  --leisure-pot-hover: #356254;
+  --leisure-shadow: #180e0a59;
+  --sk-arena: #2b453d;
+  --sk-board: #3e6356;
+  --sk-board-edge: #547d69;
+}
+
+html[data-ui-shell="experimental"] :is(.mh-page, .mg-page, .sk-page) {
+  background:
+    linear-gradient(var(--leisure-shelter-tint), var(--leisure-shelter-tint)),
+    var(--leisure-deck) url('../assets/leisure/garden-shelter.svg') top center /
+    max(100%, 850px) auto no-repeat;
+}
+
+/* Each carved panel reads as one object. Its lighter lip catches the garden light. */
+html[data-ui-shell="experimental"] :is(.mh-frame, .mg-frame, .sk-frame) {
+  width: min(calc(100% - 32px), 100% - env(safe-area-inset-left) - env(safe-area-inset-right));
+  margin-block: clamp(16px, 5vh, 48px) 34px;
+  background: var(--leisure-surface);
+  border: 1px solid var(--leisure-wood);
+  border-top-color: var(--leisure-edge);
+  border-radius: 6px;
+  box-shadow: 0 7px 0 var(--leisure-wood), 0 13px 24px var(--leisure-shadow);
+}
+
+html[data-ui-shell="experimental"] :is(.mh-back, .mg-back, .sk-back) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding-inline: 11px;
+  background: var(--leisure-inset);
+  color: var(--leisure-ink);
+  border: 1px solid var(--leisure-edge);
+  border-radius: 3px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+html[data-ui-shell="experimental"] :is(.mh-play, .mg-btn, .sk-btn, .mg-chat-toggle, .sk-chat-toggle) {
+  border-radius: 4px;
+  box-shadow: inset 0 1px #fff3d048, 0 2px 0 var(--leisure-wood);
+}
+
+html[data-ui-shell="experimental"] :is(.mh-frame, .mg-frame, .sk-frame) :is(a, button, summary, input, .mg-board):focus-visible {
+  outline: 2px solid var(--leisure-ink);
+  outline-offset: 3px;
+}
+
+html[data-ui-shell="experimental"] .mh-page {
+  --bg-card: var(--leisure-paper);
+  --text-primary: var(--leisure-ink);
+  --text-secondary: var(--leisure-quiet-ink);
+  --text-muted: var(--leisure-quiet-ink);
+  --border-color: var(--leisure-edge);
+  --shadow-card: 0 3px 0 var(--leisure-rim);
+  --radius-lg: 4px;
+  color: var(--leisure-ink);
+}
+
+html[data-ui-shell="experimental"] .mh-frame {
+  max-width: 806px;
+  padding: clamp(15px, 3vw, 28px);
+}
+
+html[data-ui-shell="experimental"] :is(.mh-tag, .mg-tag) {
+  padding: 4px 10px;
+  background: var(--leisure-inset);
+  border: 1px solid var(--leisure-edge);
+  border-radius: 3px;
+  font-weight: 700;
+}
+
+html[data-ui-shell="experimental"] .mh-title {
+  margin-block: 14px 5px;
+  font-size: clamp(29px, 5vw, 54px);
+  line-height: 1.09;
+  letter-spacing: .035em;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell="experimental"] .mh-sub {
+  margin-block-end: 18px;
+}
+
+html[data-ui-shell="experimental"] .mh-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+html[data-ui-shell="experimental"] .mh-card {
+  --leisure-accent: var(--leisure-tile);
+  --leisure-accent-hover: var(--leisure-tile-hover);
+  --leisure-activity-art: url('../assets/leisure/eternal-tray.svg');
+  min-width: 0;
+  padding: 13px 15px 15px;
+  border: 1px solid var(--leisure-edge);
+  border-top: 4px solid var(--leisure-accent);
+  border-radius: 4px;
+}
+
+html[data-ui-shell="experimental"] .mh-card:nth-child(2) {
+  --leisure-accent: var(--leisure-pot);
+  --leisure-accent-hover: var(--leisure-pot-hover);
+  --leisure-activity-art: url('../assets/leisure/suika-pot.svg');
+}
+
+html[data-ui-shell="experimental"] .mh-card::before {
+  content: "";
+  display: block;
+  aspect-ratio: 4 / 1.35;
+  margin-block: -2px 1px;
+  background: var(--leisure-inset) var(--leisure-activity-art) center / cover no-repeat;
+  border: 1px solid var(--leisure-edge);
+}
+
+html[data-ui-shell="experimental"] .mh-card-top {
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+html[data-ui-shell="experimental"] .mh-card-title {
+  min-width: 0;
+  font-size: clamp(20px, 3vw, 28px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell="experimental"] .mh-badge {
+  border-radius: 3px;
+}
+
+html[data-ui-shell="experimental"] .mh-play {
+  color: var(--leisure-control-ink);
+}
+
+html[data-ui-shell="experimental"] .mh-guest-bar {
+  background: var(--leisure-inset);
+  border-color: var(--leisure-edge);
+  border-radius: 4px;
+}
+
+html[data-ui-shell="experimental"] :is(.mh-login-link, .mg-login-link, .sk-login-link, .mh-ticket-session) {
+  color: var(--leisure-ink);
+  text-underline-offset: .16em;
+}
+
+html[data-ui-shell="experimental"] :is(a.mh-login-link, a.mg-login-link, a.sk-login-link) {
+  color: var(--leisure-ink);
+  text-decoration: underline;
+}
+
+html[data-ui-shell="experimental"] .mh-history {
+  padding-top: 13px;
+  border-top: 1px solid var(--leisure-edge);
+}
+
+html[data-ui-shell="experimental"] .mg-page {
+  --g-text: var(--leisure-ink);
+  --g-text-soft: var(--leisure-quiet-ink);
+  --g-board: var(--leisure-rim);
+  --g-cell: #e2bd88a3;
+  --g-btn: var(--leisure-tile);
+  --g-btn-text: var(--leisure-control-ink);
+  --g-score-label: var(--leisure-control-ink);
+  --g-overlay: #4e372cb3;
+}
+
+html[data-ui-shell="experimental"][data-theme="dark"] .mg-page {
+  --g-cell: #ac845d8a;
+  --g-overlay: #2c221dcc;
+}
+
+html[data-ui-shell="experimental"] :is(.mg-frame, .sk-frame) {
+  padding: clamp(12px, 2vw, 22px);
+  padding-bottom: 26px;
+}
+
+html[data-ui-shell="experimental"] :is(.mg-title, .sk-title) {
+  font-size: clamp(24px, 4.7vw, 50px);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell="experimental"] .mg-head-row {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+html[data-ui-shell="experimental"] .mg-title {
+  flex: 1 1 12ch;
+}
+
+html[data-ui-shell="experimental"] .mg-main {
+  margin-top: 10px;
+}
+
+html[data-ui-shell="experimental"] .mg-board-wrap {
+  margin-top: 0;
+}
+
+html[data-ui-shell="experimental"] :is(.mg-score-box, .sk-score-box) {
+  border: 1px solid var(--leisure-wood);
+  border-top-color: var(--leisure-edge);
+  border-radius: 4px;
+  box-shadow: 0 3px 0 var(--leisure-wood);
+}
+
+html[data-ui-shell="experimental"] .mg-score-box {
+  background: var(--leisure-tile);
+  color: var(--leisure-control-ink);
+}
+
+html[data-ui-shell="experimental"] :is(.mg-score-value, .mg-score-float) {
+  color: var(--leisure-control-ink);
+}
+
+html[data-ui-shell="experimental"] .mg-btn:hover {
+  background: var(--leisure-tile-hover);
+}
+
+html[data-ui-shell="experimental"] .mg-btn.secondary,
+html[data-ui-shell="experimental"] .mg-btn.secondary:hover {
+  background: var(--leisure-inset);
+  color: var(--leisure-ink);
+  border: 1px solid var(--leisure-edge);
+}
+
+html[data-ui-shell="experimental"] .mg-btn.secondary:hover {
+  border-color: var(--leisure-wood);
+}
+
+html[data-ui-shell="experimental"] .mg-rank-window [data-mg-window]:not(.active) {
+  background: var(--leisure-inset);
+  color: var(--leisure-ink);
+  border: 1px solid var(--leisure-edge);
+}
+
+html[data-ui-shell="experimental"] :is(.mg-board, .sk-canvas-holder) {
+  border-radius: 4px;
+  /* The 2048 grid reads its padding and gap in JS. Keep the decorative frame external. */
+  box-shadow: 0 0 0 2px var(--leisure-wood), 0 3px 0 2px var(--leisure-wood), 0 5px 0 2px var(--leisure-edge);
+}
+
+html[data-ui-shell="experimental"] .mg-board {
+  background:
+    linear-gradient(var(--leisure-edge), var(--leisure-edge)) top / 100% 2px no-repeat,
+    var(--g-board);
+}
+
+html[data-ui-shell="experimental"] :is(.mg-legend-col, .mg-overlay-card, .mg-panel, .mg-rank, .sk-card, .sk-overlay-card) {
+  background: var(--leisure-paper);
+  border: 1px solid var(--leisure-edge);
+  border-radius: 4px;
+  box-shadow: 0 3px 0 var(--leisure-rim);
+}
+
+html[data-ui-shell="experimental"] :is(.mg-panel, .mg-rank, .mg-overlay-card) {
+  padding: 11px 13px;
+}
+
+html[data-ui-shell="experimental"] :is(.mg-rank-window, .sk-rank-tabs) {
+  flex-wrap: wrap;
+}
+
+html[data-ui-shell="experimental"] :is(.mg-guest-note, .sk-guest-note, .mg-legend-head) {
+  color: var(--leisure-quiet-ink);
+  border-color: var(--leisure-edge);
+}
+
+html[data-ui-shell="experimental"] .mg-sync[data-state="ok"] { color: #316745; }
+html[data-ui-shell="experimental"] .mg-sync:is([data-state="offline"], [data-state="pending"]) { color: #7b4a1c; }
+html[data-ui-shell="experimental"][data-theme="dark"] .mg-sync[data-state="ok"] { color: #9cce99; }
+html[data-ui-shell="experimental"][data-theme="dark"] .mg-sync:is([data-state="offline"], [data-state="pending"]) { color: #f1c17a; }
+
+html[data-ui-shell="experimental"] .sk-score-box {
+  background: var(--leisure-pot);
+  color: var(--leisure-control-ink);
+}
+
+html[data-ui-shell="experimental"] .sk-score-label {
+  color: var(--leisure-control-ink);
+}
+
+html[data-ui-shell="experimental"] .sk-card h2 {
+  color: var(--leisure-ink);
+  border-bottom: 1px solid var(--leisure-edge);
+  padding-bottom: 5px;
+}
+
+html[data-ui-shell="experimental"] :is(.mg-chat-toggle, .sk-chat-toggle) {
+  border: 1px solid var(--leisure-wood);
+  min-height: 44px;
+}
+
+@media (max-width: 600px) {
+  html[data-ui-shell="experimental"] :is(.mh-frame, .mg-frame, .sk-frame) {
+    width: min(calc(100% - 16px), 100% - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+
+  html[data-ui-shell="experimental"] :is(.mh-back, .mg-back, .sk-back) {
+    min-height: 44px;
+  }
+
+  html[data-ui-shell="experimental"] .mh-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+  }
+
+  html[data-ui-shell="experimental"] .mh-card {
+    display: grid;
+    grid-template-columns: minmax(64px, 1fr) minmax(0, 2fr);
+    grid-template-areas: "art title" "art description" "play play";
+    gap: 6px 10px;
+    padding: 10px;
+  }
+
+  html[data-ui-shell="experimental"] .mh-card::before {
+    grid-area: art;
+    aspect-ratio: auto;
+    margin: 0;
+    height: 100%;
+    min-height: 78px;
+    background-size: auto 64px;
+    background-position: center bottom;
+  }
+
+  html[data-ui-shell="experimental"] .mh-card-top { grid-area: title; gap: 4px 7px; }
+  html[data-ui-shell="experimental"] .mh-card-desc { grid-area: description; line-height: 1.5; }
+  html[data-ui-shell="experimental"] .mh-play { grid-area: play; margin-block-start: 4px; }
+
+  html[data-ui-shell="experimental"] :is(.mg-btn, .sk-btn) {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  html[data-ui-shell="experimental"] :is(.mg-rank, .sk-card) {
+    padding-inline: 9px;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 600px) {
+  html[data-ui-shell="experimental"] :is(.mg-frame, .sk-frame) { position: relative; }
+  html[data-ui-shell="experimental"] :is(.mg-head-row, .sk-topbar-row):first-child { padding-inline-end: 76px; }
+
+  html[data-ui-shell="experimental"] :is(.mg-chat-toggle, .sk-chat-toggle) {
+    position: absolute;
+    inset: 12px 12px auto auto;
+  }
+}
+
+@media (min-width: 981px) and (min-height: 571px) {
+  html[data-ui-shell="experimental"] .mg-main { justify-content: center; }
+  html[data-ui-shell="experimental"] :is(.mg-board-wrap, .mg-legend-col) {
+    --leisure-board-size: clamp(260px, 100svh - 325px, 500px);
+  }
+  html[data-ui-shell="experimental"] .mg-board-wrap { max-width: var(--leisure-board-size); }
+  html[data-ui-shell="experimental"] .mg-legend-col { max-height: var(--leisure-board-size); overflow-y: auto; }
+  html[data-ui-shell="experimental"] .sk-canvas-holder { max-width: min(470px, 80svh - 162px); }
+}
+
+@media (orientation: landscape) and (max-height: 570px) and (min-width: 540px) {
+  html[data-ui-shell="experimental"] .mh-frame {
+    max-width: none;
+    margin-block-start: 8px;
+    padding: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.65fr);
+    grid-template-areas: "head games" "title games" "sub games" "tickets games" "history history";
+    grid-template-rows: repeat(3, min-content) 1fr auto;
+    gap: 8px 13px;
+  }
+
+  html[data-ui-shell="experimental"] .mh-head { grid-area: head; }
+  html[data-ui-shell="experimental"] .mh-tag { display: none; }
+  html[data-ui-shell="experimental"] .mh-title { grid-area: title; margin: 0; font-size: clamp(23px, 4.5vw, 38px); }
+  html[data-ui-shell="experimental"] .mh-sub { grid-area: sub; margin: 0; line-height: 1.45; }
+  html[data-ui-shell="experimental"] :is(.mh-guest-bar, .mh-ticket-bar) { grid-area: tickets; margin: 0; align-self: start; padding: 8px; }
+  html[data-ui-shell="experimental"] .mh-ticket-icon { display: none; }
+  html[data-ui-shell="experimental"] .mh-grid { grid-area: games; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  html[data-ui-shell="experimental"] .mh-history { grid-area: history; margin-top: 6px; }
+  html[data-ui-shell="experimental"] .mh-card { display: flex; padding: 8px; }
+  html[data-ui-shell="experimental"] .mh-card::before { height: auto; min-height: 54px; aspect-ratio: 4 / 1.35; background-size: cover; }
+  html[data-ui-shell="experimental"] .mh-card-desc { font-size: 12px; line-height: 1.45; }
+  html[data-ui-shell="experimental"] .mh-play { margin-block-start: auto; }
+
+  html[data-ui-shell="experimental"] :is(.mg-frame, .sk-frame) {
+    max-width: none;
+    margin-block-start: 8px;
+    padding: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.7fr);
+    align-items: start;
+    align-content: start;
+    gap: 9px 16px;
+  }
+
+  html[data-ui-shell="experimental"] .mg-frame {
+    grid-template-areas:
+      "error error"
+      "head game"
+      "actions game"
+      "invite game"
+      "settings game"
+      "guide game"
+      "ranks ranks";
+    grid-template-rows: repeat(5, min-content) 1fr auto;
+    row-gap: 0;
+  }
+
+  html[data-ui-shell="experimental"] .mg-boot-error { grid-area: error; }
+  html[data-ui-shell="experimental"] .mg-head { grid-area: head; }
+  html[data-ui-shell="experimental"] .mg-above-game { grid-area: actions; flex-wrap: wrap; gap: 6px; }
+  html[data-ui-shell="experimental"] .mg-invite { grid-area: invite; }
+  html[data-ui-shell="experimental"] .mg-settings-bar { grid-area: settings; }
+  html[data-ui-shell="experimental"] .mg-panel { grid-area: guide; }
+  html[data-ui-shell="experimental"] .mg-rank { grid-area: ranks; }
+  html[data-ui-shell="experimental"] .mg-title { font-size: clamp(26px, 4vw, 42px); }
+  html[data-ui-shell="experimental"] .mg-main {
+    grid-area: game;
+    margin: 0;
+    padding-bottom: 12px;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  html[data-ui-shell="experimental"] .mg-board-wrap {
+    max-width: min(500px, calc(100svh - 36px));
+    margin-top: 0;
+  }
+
+  html[data-ui-shell="experimental"] .mg-legend-col {
+    flex: 0 1 170px;
+    min-width: 130px;
+    max-height: calc(100svh - 36px);
+    overflow-y: auto;
+  }
+
+  html[data-ui-shell="experimental"] .mg-legend-swatch { max-width: 74%; }
+
+  html[data-ui-shell="experimental"] .mg-board { gap: 8px; padding: 8px; }
+
+  html[data-ui-shell="experimental"] .sk-frame {
+    grid-template-columns: minmax(0, .7fr) minmax(0, 1.8fr);
+    grid-template-areas: "error error" "status game" "invite game";
+    grid-template-rows: min-content min-content 1fr;
+  }
+
+  html[data-ui-shell="experimental"] .sk-boot-error { grid-area: error; }
+  html[data-ui-shell="experimental"] .sk-topbar { grid-area: status; }
+  html[data-ui-shell="experimental"] .sk-invite { grid-area: invite; }
+  html[data-ui-shell="experimental"] .sk-title { font-size: clamp(25px, 3.5vw, 42px); }
+
+  html[data-ui-shell="experimental"] .sk-main {
+    grid-area: game;
+    grid-template-columns: minmax(0, min(470px, 80svh - 30px)) minmax(0, 1fr);
+    gap: 9px 12px;
+  }
+
+  html[data-ui-shell="experimental"] .sk-play { grid-area: 1 / 1 / span 2; }
+  html[data-ui-shell="experimental"] .sk-col-right { grid-area: 1 / 2; }
+  html[data-ui-shell="experimental"] .sk-col-left { grid-area: 2 / 2; }
+}
+
+@media (orientation: landscape) and (max-height: 570px) and (min-width: 540px) and (max-width: 679px) {
+  html[data-ui-shell="experimental"] .mg-scores {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+
+  html[data-ui-shell="experimental"] .mg-score-box {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 5px;
+  }
+
+  html[data-ui-shell="experimental"] .mg-score-value {
+    font-size: 17px;
+    overflow-wrap: anywhere;
+  }
+
+  html[data-ui-shell="experimental"] .sk-next-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+}

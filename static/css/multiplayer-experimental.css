@@ -1,0 +1,283 @@
+/* The garden arena uses the same stone, timber, and enamel as the entry scene. */
+html[data-ui-shell='experimental'] {
+    --arena-ink: #362b24;
+    --arena-muted: #655141;
+    --arena-paper: #fff3d8;
+    --arena-paper-edge: #ead9b7;
+    --arena-linen: #fbf7e9;
+    --arena-trim: #a87851;
+    --arena-wood: #724135;
+    --arena-enamel: #305b52;
+    --arena-focus: #487765;
+    --arena-ground: #baa886;
+    --arena-clearing: url('/static/assets/story-backgrounds/garden-expedition-wide.svg');
+}
+
+html[data-ui-shell='experimental'][data-theme='dark'] {
+    --arena-ink: #f9eacb;
+    --arena-muted: #dcc3a6;
+    --arena-paper: #423730;
+    --arena-paper-edge: #534237;
+    --arena-linen: #302c29;
+    --arena-trim: #be936c;
+    --arena-wood: #68463a;
+    --arena-enamel: #2d544b;
+    --arena-focus: #badea2;
+    --arena-ground: #4c4c3b;
+}
+
+@media (orientation: portrait) {
+    /* The phone canvas keeps its wide picture when the canvas itself rotates. */
+    html[data-ui-shell='experimental']:not(.classic-mobile-canvas, .landscape-mode-enabled) {
+        --arena-clearing: url('/static/assets/story-backgrounds/garden-expedition-portrait.svg');
+    }
+}
+
+/* The same live battle nodes are used for both team sizes, spectators and replay. */
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))),
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic {
+    --classic-ink: var(--arena-ink);
+    --classic-muted: var(--arena-muted);
+    --classic-line: var(--arena-trim);
+    --classic-panel: var(--arena-paper);
+    --classic-panel-strong: var(--arena-linen);
+    --classic-stage: var(--arena-ground);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export) body:not([data-player-battle-background])
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic > .classic-bg {
+    opacity: 1;
+    background: var(--arena-ground) var(--arena-clearing) center bottom / cover no-repeat;
+}
+
+/* Reframe the same scenery so the far row of four-player matches sits on the clearing. */
+html[data-ui-shell='experimental']:not(.replay-video-export) body:not([data-player-battle-background])
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic.is-2v2 > .classic-bg {
+    top: -44%;
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic
+:is(.classic-round, .classic-icon-btn, .classic-fighter-name, .classic-stat-strip) {
+    border-color: var(--arena-trim);
+    color: var(--arena-ink);
+    background: var(--arena-paper);
+    box-shadow: 0 2px 0 #694d3a80;
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic
+:is(.classic-mode, .classic-turn-timer, .classic-lane-text, .classic-hp-text) {
+    color: var(--arena-ink);
+    text-shadow: 0 1px var(--arena-paper), 1px 0 var(--arena-paper), 0 -1px var(--arena-paper), -1px 0 var(--arena-paper);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic .classic-lane-text:not(:empty) {
+    padding: 3px 6px;
+    border-radius: 4px;
+    background: var(--arena-paper);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic .classic-avatar-stack::before {
+    position: absolute;
+    inset: auto 15% -3% 15%;
+    z-index: -1;
+    height: 10%;
+    border-radius: 50%;
+    background: #4a422c55;
+    pointer-events: none;
+    content: '';
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic .classic-mini-btn {
+    border-color: var(--arena-trim);
+    color: var(--arena-ink);
+    background: var(--arena-linen);
+    box-shadow: 0 2px 0 #62453388;
+}
+
+/* Minimal carries the material palette while keeping its compact board and card spacing. */
+html[data-ui-shell='experimental'][data-ui-style='minimal']:not(.replay-video-export)
+body:not([data-player-battle-background])
+#view-game > .game-container:not(.mode-solo, .mode-tutorial) {
+    background: var(--arena-ground);
+}
+
+html[data-ui-shell='experimental'][data-ui-style='minimal']:not(.replay-video-export)
+#view-game > .game-container:not(.mode-solo, .mode-tutorial)
+:is(.opp-section, .player-section, .teammate-sidebar) {
+    border-color: var(--arena-trim);
+    color: var(--arena-ink);
+    background: var(--arena-paper);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial)))
+:is(.classic-end-turn, .btn-end-turn) {
+    border-color: #733a30;
+    color: #fff4e3;
+    background: #9b4738;
+    box-shadow: inset 0 0 0 1px #dba27f, 0 3px 0 #65382e;
+}
+
+/* Use opaque log paper against either the scene or a player's equipped backdrop. */
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial)))
+:is(.classic-log-drawer, .battle-log) {
+    border-color: var(--arena-trim);
+    color: var(--arena-ink);
+    background: var(--arena-linen);
+    box-shadow: 0 3px 0 #503d3155;
+    backdrop-filter: none;
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) .battle-panel-tabs {
+    border-color: var(--arena-trim);
+    background: var(--arena-paper-edge);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) .battle-panel-tab {
+    border-color: var(--arena-trim);
+    color: var(--arena-muted);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) .battle-panel-tab.active {
+    color: var(--arena-ink);
+    background: var(--arena-linen);
+    box-shadow: inset 0 -2px var(--arena-focus);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial)))
+:is(.classic-chat-row, .battle-log-chat-row) .gtn-lobby-chat-input {
+    border-color: var(--arena-trim);
+    color: var(--arena-ink);
+    background: var(--arena-linen);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) .response-panel {
+    color: var(--arena-ink);
+    background: var(--arena-paper);
+    box-shadow: 0 10px 22px #221a15a0;
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) .response-panel:not(.mulligan-panel) {
+    border-color: var(--arena-wood);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) .response-panel.mulligan-panel {
+    border-color: var(--arena-focus);
+}
+
+/* The existing result panel becomes the arena's match ledger. */
+html[data-ui-shell='experimental']
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) ~ #view-gameover .gameover-container {
+    width: min(790px, calc(100% - 28px));
+    height: calc(100% - 28px);
+    margin: 14px auto;
+    padding: clamp(10px, 4vh, 36px) clamp(10px, 4vw, 42px);
+    justify-content: safe center;
+    gap: clamp(8px, 2vh, 16px);
+    overflow-y: auto;
+    border: 4px solid var(--arena-wood);
+    border-radius: 6px 10px 10px 6px;
+    color: var(--arena-ink);
+    background: var(--arena-paper);
+    box-shadow: inset 0 0 0 1px var(--arena-trim), 0 5px 0 #473328;
+}
+
+html[data-ui-shell='experimental']
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) ~ #view-gameover .gameover-container > :not(.gameover-log) {
+    flex: 0 0 auto;
+}
+
+html[data-ui-shell='experimental']
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) ~ #view-gameover
+:is(.gameover-message, .gameover-gr, .gameover-dew, .gameover-replay-copy, .gameover-log) {
+    max-width: 100%;
+    border-color: var(--arena-trim);
+    color: var(--arena-ink);
+    background: var(--arena-linen);
+}
+
+html[data-ui-shell='experimental']
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) ~ #view-gameover .gameover-log {
+    min-height: min(90px, 18vh);
+}
+
+html[data-ui-shell='experimental']
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) ~ #view-gameover .gameover-text {
+    font-size: clamp(25px, 4vw, 42px);
+}
+
+html[data-ui-shell='experimental']
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) ~ #view-gameover .gameover-buttons {
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+html[data-ui-shell='experimental']
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) ~ #view-gameover .gameover-replay {
+    color: var(--arena-muted);
+}
+
+html[data-ui-shell='experimental'] #account-replay-playback-bar {
+    border-color: var(--arena-trim);
+    color: var(--arena-ink);
+    background: var(--arena-paper);
+    box-shadow: 0 4px 0 #50382caa;
+    backdrop-filter: none;
+}
+
+html[data-ui-shell='experimental'] #account-replay-playback-bar :is(.mini-btn, .account-replay-live-meta) {
+    color: var(--arena-ink);
+}
+
+html[data-ui-shell='experimental'] #account-replay-playback-bar .mini-btn.active {
+    border-color: var(--arena-focus);
+    color: #fff4df;
+    background: var(--arena-enamel);
+}
+
+html[data-ui-shell='experimental'] #account-replay-live-progress {
+    accent-color: var(--arena-focus);
+}
+
+html[data-ui-shell='experimental']:not(.replay-video-export)
+#view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial)))
+:is(.classic-mini-btn, .classic-pile-btn, .classic-end-turn, .battle-panel-tab):focus-visible,
+html[data-ui-shell='experimental'] #account-replay-playback-bar :is(button, input):focus-visible {
+    outline: 2px solid var(--arena-focus);
+    outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+    html[data-ui-shell='experimental'] {
+        --arena-ink: CanvasText;
+        --arena-muted: CanvasText;
+        --arena-paper: Canvas;
+        --arena-paper-edge: Canvas;
+        --arena-linen: Canvas;
+        --arena-trim: CanvasText;
+        --arena-wood: CanvasText;
+        --arena-enamel: Canvas;
+        --arena-focus: Highlight;
+        --arena-ground: Canvas;
+    }
+
+    html[data-ui-shell='experimental']:not(.replay-video-export) body:not([data-player-battle-background])
+    #view-game:not(:has(> .game-container:is(.mode-solo, .mode-tutorial))) > #battle-classic > .classic-bg {
+        background: Canvas;
+    }
+}

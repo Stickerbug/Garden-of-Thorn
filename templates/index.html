@@ -25,6 +25,8 @@
     <link rel="stylesheet" href="/static/css/battle-pass.css?v={{ static_version|default('dev')|urlencode }}">
     <link rel="stylesheet" href="/static/css/experimental-ui.css?v={{ static_version|default('dev')|urlencode }}">
     <link rel="stylesheet" href="/static/css/experimental-entry.css?v={{ static_version|default('dev')|urlencode }}">
+    <meta name="gtn-experimental-style" content="/static/css/lobby-experimental.css?v={{ static_version|default('dev')|urlencode }}">
+    <meta name="gtn-experimental-style" content="/static/css/multiplayer-experimental.css?v={{ static_version|default('dev')|urlencode }}">
 <script nonce="{{ csp_nonce }}">
 (() => {
   window.__GTN_BETA_MODE__ = {{ beta_mode|default(false)|tojson }};

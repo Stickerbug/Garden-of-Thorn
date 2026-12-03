@@ -1,0 +1,539 @@
+/* Multiplayer pavilion. The actual room, selection, and chat nodes stay in place. */
+html[data-ui-shell='experimental'] #app:has(> :is(#view-lobby, #view-reality-ban, #view-mod-draw, #view-event-select, #view-draft):not(.hidden)) {
+  --pavilion-ink: #37291f;
+  --pavilion-note: #674b32;
+  --pavilion-paper: #f5e3bc;
+  --pavilion-page: #fff3d7;
+  --pavilion-paper-shade: #ead1a5;
+  --pavilion-edge: #a3734d;
+  --pavilion-wood: #734832;
+  --pavilion-wood-dark: #422c25;
+  --pavilion-bead: #d7aa62;
+  --pavilion-enamel: #285b51;
+  --pavilion-enamel-hover: #1b453f;
+  --pavilion-enamel-ink: #fff0d1;
+  --pavilion-focus: #986123;
+  --pavilion-image: url('/static/assets/story-backgrounds/garden-expedition-wide.svg');
+  --pavilion-shadow: 0 4px 0 #33261eaa, 0 10px 24px #26190e3d;
+}
+
+html[data-ui-shell='experimental'][data-theme='dark'] #app:has(> :is(#view-lobby, #view-reality-ban, #view-mod-draw, #view-event-select, #view-draft):not(.hidden)) {
+  --pavilion-ink: #f7e8cf;
+  --pavilion-note: #dec5a2;
+  --pavilion-paper: #4d3b32;
+  --pavilion-page: #3b302b;
+  --pavilion-paper-shade: #5a4435;
+  --pavilion-edge: #ae815d;
+  --pavilion-wood: #57372b;
+  --pavilion-enamel: #2b6155;
+  --pavilion-enamel-hover: #377268;
+  --pavilion-focus: #f4c767;
+}
+
+@media (orientation: portrait) {
+  html[data-ui-shell='experimental'] #app:has(> :is(#view-lobby, #view-reality-ban, #view-mod-draw, #view-event-select, #view-draft):not(.hidden)) {
+    --pavilion-image: url('/static/assets/story-backgrounds/garden-expedition-portrait.svg');
+  }
+}
+
+html[data-ui-shell='experimental'] :is(#view-lobby, #view-reality-ban, #view-mod-draw, #view-event-select, #view-draft):not(.hidden) {
+  background: linear-gradient(#28382d15 38%, #40302691),
+    var(--pavilion-image) center / cover no-repeat #584634;
+}
+
+/* The lobby toolbar takes its own row, including the existing Pass badge. */
+html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) > .top-action-buttons {
+  position: relative;
+  inset: auto;
+  max-width: none;
+  padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+  gap: 5px;
+  background: linear-gradient(#402b22, #5d3e2a);
+  box-shadow: inset 0 -2px #b78352;
+}
+
+html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--pavilion-bead);
+  border-radius: 9px;
+  background: var(--pavilion-enamel);
+  box-shadow: inset 0 0 0 2px #ffffff20, 0 2px #2b2019;
+}
+
+html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn)::before {
+  width: 29px;
+  height: 29px;
+}
+
+html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) button.pass-top-btn {
+  position: relative;
+  inset: auto;
+  width: 94px !important;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-container {
+  width: min(1120px, 100%);
+  height: 100%;
+  margin: 0 auto;
+  padding: clamp(12px, 3vh, 27px) clamp(12px, 2.8vw, 32px) 12px;
+  gap: 11px;
+  color: var(--pavilion-ink);
+  background: transparent;
+  scrollbar-color: var(--pavilion-edge) transparent;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-header {
+  width: 100%;
+  flex: 0 0 auto;
+  padding: 11px clamp(11px, 2vw, 20px) 14px;
+  gap: 10px;
+  border: 2px solid var(--pavilion-wood-dark);
+  border-radius: 14px;
+  background: radial-gradient(circle at 12px 12px, #f1c677 2px, #714323 3px, transparent 4px),
+    radial-gradient(circle at calc(100% - 12px) 12px, #f1c677 2px, #714323 3px, transparent 4px),
+    linear-gradient(178deg, #956243, var(--pavilion-wood) 52%, #573a29);
+  box-shadow: inset 0 0 0 2px #d4a15b75, var(--pavilion-shadow);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-header h2 {
+  margin: 0;
+  font-size: clamp(25px, 4vw, 41px);
+  line-height: 1.12;
+  letter-spacing: .06em;
+  color: var(--pavilion-enamel-ink);
+  -webkit-text-fill-color: currentColor;
+  text-shadow: 0 2px 1px #2d2016;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-header :is(#season-countdown, #ranked-availability, .ai-1v1-test-health) {
+  color: var(--pavilion-enamel-ink);
+  -webkit-text-fill-color: currentColor;
+  text-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-lobby #lobby-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(730px, 100%);
+  min-width: 0;
+  padding: 2px;
+  gap: 6px;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .mode-tab {
+  min-width: 0;
+  min-height: 43px;
+  padding: 5px 8px;
+  border: 1px solid var(--pavilion-wood-dark);
+  border-radius: 8px;
+  color: var(--pavilion-ink);
+  background: var(--pavilion-paper);
+  box-shadow: inset 0 0 0 1px var(--pavilion-edge), 0 2px #36261b;
+  font-size: clamp(12px, 1.6vw, 15px);
+  white-space: normal;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .mode-tab-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .mode-tab.active {
+  color: var(--pavilion-enamel-ink);
+  background: var(--pavilion-enamel);
+  box-shadow: inset 0 0 0 2px var(--pavilion-bead), 0 2px #36261b;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .mode-tab:not(.active):hover {
+  background: var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] #view-lobby :is(.lobby-section, .lobby-rank-cards, .team-info, .lobby-team-row),
+html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel:not(.hidden) {
+  color: var(--pavilion-ink);
+  border: 1px solid var(--pavilion-edge);
+  background: var(--pavilion-paper);
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 2px var(--pavilion-page), var(--pavilion-shadow);
+}
+
+html[data-ui-shell='experimental'] #view-lobby :is(.lobby-rank-cards, #lobby-team-section) {
+  flex: 0 0 auto;
+  width: 100%;
+  margin: 0;
+}
+
+html[data-ui-shell='experimental'] #view-lobby #lobby-team-section {
+  padding: 0;
+}
+
+html[data-ui-shell='experimental'] #view-lobby :is(.team-info, .lobby-team-row) {
+  flex-wrap: wrap;
+}
+
+html[data-ui-shell='experimental'] #view-lobby :is(.info-text, .team-waiting) {
+  color: var(--pavilion-note);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .team-waiting {
+  padding: 8px 11px;
+  border: 1px dashed var(--pavilion-edge);
+  border-radius: 8px;
+  background: var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-body {
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  align-items: stretch;
+  width: 100%;
+  margin: 0;
+  min-height: min(300px, 58vh);
+  overflow: visible;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-left {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 0 4px 5px 0;
+  scrollbar-color: var(--pavilion-edge) var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-left > .lobby-section {
+  flex: 2 1 92px;
+  min-height: 90px;
+  margin: 0;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-left > .lobby-section:first-child {
+  flex: 3 1 140px;
+  min-height: 124px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby :is(#lobby-players, #lobby-games) {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-right {
+  grid-column: 2;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  overflow: visible;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-section {
+  padding: 12px clamp(9px, 1.8vw, 17px);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-section h3,
+html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel .phase-chat-title {
+  color: var(--pavilion-ink);
+  font-size: clamp(15px, 2vw, 20px);
+  border-bottom: 1px solid var(--pavilion-edge);
+}
+
+html[data-ui-shell='experimental'] #view-lobby :is(.lobby-player-row, .lobby-game-row) {
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  padding: 7px 4px;
+  border-color: var(--pavilion-edge);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-player-row .player-name:not(.account-name, .guest-name) {
+  color: var(--pavilion-ink);
+}
+
+html[data-ui-shell='experimental'][data-theme='dark'] #view-lobby :is(.lobby-player-row, .lobby-team-row, .team-info) .account-name {
+  color: #9bd0ec;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-player-actions {
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-player-gr {
+  color: var(--pavilion-note);
+  margin-inline-start: 0;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-game-row {
+  padding-inline: 8px;
+  background: var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) .gtn-lobby-chat-log {
+  color: var(--pavilion-ink);
+  border: 1px solid var(--pavilion-edge);
+  background: var(--pavilion-page);
+  scrollbar-color: var(--pavilion-edge) var(--pavilion-paper);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-chat-log {
+  min-height: 120px;
+}
+
+html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) input.gtn-lobby-chat-input:not([type='checkbox']) {
+  background: var(--pavilion-page);
+  border: 1px solid var(--pavilion-edge);
+  color: var(--pavilion-ink);
+}
+
+html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) .gtn-lobby-chat-input::placeholder {
+  color: var(--pavilion-note);
+}
+
+html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) .gtn-lobby-chat-send,
+html[data-ui-shell='experimental'] #view-lobby .lobby-player-actions .btn-primary {
+  min-height: 40px;
+  padding-inline: 11px;
+  border: 1px solid var(--pavilion-wood-dark);
+  border-radius: 8px;
+  background: var(--pavilion-enamel);
+  color: var(--pavilion-enamel-ink);
+  font-size: 14px;
+  box-shadow: inset 0 0 0 1px #ffffff27, 0 2px #312a224f;
+  white-space: nowrap;
+}
+
+html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) .gtn-lobby-chat-send:hover:not(:disabled),
+html[data-ui-shell='experimental'] #view-lobby .lobby-player-actions .btn-primary:hover:not(:disabled) {
+  background: var(--pavilion-enamel-hover);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-footer {
+  margin: 0;
+  padding: 3px 0;
+  border: 0;
+}
+
+/* The fixed Tip sits in its own band below the scrollable lobby controls. */
+html[data-ui-shell='experimental']:has(#gtn-tips[data-view='view-lobby']:not(.hidden)) #view-lobby:not(.hidden) {
+  margin-block-end: 74px;
+}
+
+html[data-ui-shell='experimental'] #gtn-tips[data-view='view-lobby'] {
+  left: max(10px, env(safe-area-inset-left));
+  right: auto;
+  bottom: 38px;
+  max-width: min(620px, calc(100% - 24px));
+}
+
+html[data-ui-shell='experimental'] #gtn-tips[data-view='view-lobby'] .gtn-tips-panel {
+  padding: 4px 8px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+html[data-ui-shell='experimental'] #gtn-tips[data-view='view-lobby'] .gtn-tips-label {
+  font-size: inherit;
+}
+
+html[data-ui-shell='experimental'] #gtn-tips[data-view='view-lobby'] .gtn-tips-text {
+  -webkit-line-clamp: 2;
+}
+
+/* Opening choices sit on the same frame. Draft and deck cards retain their own art. */
+html[data-ui-shell='experimental'] :is(#view-reality-ban, #view-mod-draw, #view-event-select, #view-draft) > :is(.mod-draw-container, .event-container, .draft-container) {
+  width: min(1030px, calc(100% - 24px));
+  height: auto;
+  max-height: calc(100% - 20px);
+  min-height: 0;
+  margin: 10px auto;
+  padding: clamp(13px, 3vh, 26px) clamp(12px, 3vw, 30px);
+  gap: 10px;
+  overflow: auto;
+  scrollbar-color: var(--pavilion-edge) var(--pavilion-paper);
+  color: var(--pavilion-ink);
+  background: var(--pavilion-paper);
+  border: 3px solid var(--pavilion-wood-dark);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px var(--pavilion-edge), var(--pavilion-shadow);
+}
+
+html[data-ui-shell='experimental'] :is(#view-reality-ban, #view-mod-draw, #view-event-select, #view-draft) > :is(.mod-draw-container, .event-container, .draft-container) > * {
+  flex-shrink: 0;
+}
+
+html[data-ui-shell='experimental'] :is(#view-reality-ban, #view-mod-draw, #view-event-select, #view-draft) h2 {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(23px, 3.4vw, 37px);
+  color: var(--pavilion-ink);
+}
+
+html[data-ui-shell='experimental'] :is(#view-reality-ban, #view-mod-draw, #view-event-select, #view-draft) :is(.info-text, .event-desc, .mod-draw-card-file, .mod-draw-player-bans) {
+  color: var(--pavilion-note);
+}
+
+html[data-ui-shell='experimental'] :is(#view-reality-ban, #view-mod-draw, #view-event-select, #view-draft) .phase-timer:not(:empty) {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 2px 9px;
+  border-radius: 7px;
+  background: var(--pavilion-page);
+  border: 1px solid var(--pavilion-edge);
+}
+
+html[data-ui-shell='experimental'] #view-mod-draw .mod-draw-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+}
+
+html[data-ui-shell='experimental'] :is(#view-reality-ban, #view-mod-draw, #view-event-select) :is(.reality-ban-option, .mod-draw-card, .event-card),
+html[data-ui-shell='experimental'] #view-draft .pick-tag {
+  min-width: 0;
+  color: var(--pavilion-ink);
+  border: 1px solid var(--pavilion-edge);
+  background: var(--pavilion-page);
+  box-shadow: inset 0 0 0 1px var(--pavilion-paper-shade), 0 2px #4b2b222f;
+}
+
+html[data-ui-shell='experimental'] #view-mod-draw .mod-draw-card.selected-banned {
+  border-color: #b74d3f;
+  box-shadow: inset 0 0 0 2px #b74d3f;
+}
+
+html[data-ui-shell='experimental'] #view-mod-draw .mod-draw-card.selected-protected {
+  border-color: #3e8967;
+  box-shadow: inset 0 0 0 2px #3e8967;
+}
+
+html[data-ui-shell='experimental'] #view-mod-draw .mod-draw-badge {
+  position: static;
+  display: inline-block;
+  margin-block-start: 5px;
+}
+
+html[data-ui-shell='experimental'] #view-mod-draw :is(.mod-draw-player-row, .mod-draw-protect-toggle:not(.active)) {
+  color: var(--pavilion-ink);
+  background: var(--pavilion-paper-shade);
+}
+
+html[data-ui-shell='experimental'] #view-event-select .event-options {
+  max-width: 100%;
+}
+
+html[data-ui-shell='experimental'] #view-event-select .event-card {
+  width: min(252px, 100%);
+  min-height: 132px;
+  aspect-ratio: auto;
+}
+
+/* Moving the existing phase chat into the flex flow keeps it off the choices. */
+html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel:not(.hidden) {
+  position: relative;
+  inset: auto;
+  flex: 0 0 auto;
+  align-self: center;
+  width: min(590px, calc(100% - 24px));
+  height: clamp(103px, 21vh, 165px);
+  max-height: none;
+  margin: 0 0 8px;
+  padding: 5px 9px;
+}
+
+html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel .phase-chat-title {
+  margin-bottom: 4px;
+  padding-bottom: 2px;
+  font-size: 14px;
+}
+
+html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel .phase-chat-log {
+  min-height: 0;
+  max-height: none;
+  padding-block: 3px;
+}
+
+/* Only the shared modal instances identified by their real lobby controls. */
+html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) #modal-content:has(:is(#invite-accept, #invite-confirm-ok, #invite-special-ok, #team-accept, #fancy-manager-close, #fancy-builder-back)),
+html[data-ui-shell='experimental'] #app:has(> :is(#view-lobby, #view-mod-draw, #view-event-select, #view-draft):not(.hidden)) #mod-unlock-modal .mod-unlock-modal-inner {
+  width: min(670px, calc(100% - 24px));
+  min-width: 0;
+  max-height: min(84dvh, 680px);
+  overflow: auto;
+  padding: clamp(12px, 3vw, 24px);
+  border: 3px solid var(--pavilion-wood-dark);
+  border-radius: 12px;
+  color: var(--pavilion-ink);
+  background: var(--pavilion-paper);
+  box-shadow: inset 0 0 0 2px var(--pavilion-edge), var(--pavilion-shadow);
+}
+
+html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) #modal-content:has(:is(#invite-accept, #invite-confirm-ok, #invite-special-ok, #team-accept, #fancy-manager-close, #fancy-builder-back)) > :is(h3, p) {
+  color: var(--pavilion-ink);
+}
+
+html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) #modal-content :is(.invite-special-mode-row, .invite-gr-preview-card) {
+  color: var(--pavilion-ink);
+  border-color: var(--pavilion-edge);
+  background: var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) #modal-content .invite-special-mode-row small {
+  color: var(--pavilion-note);
+}
+
+html[data-ui-shell='experimental'] :is(#view-lobby, #view-reality-ban, #view-mod-draw, #view-event-select, #view-draft, #phase-chat-panel) :is(button, a, input, select, [tabindex]):focus-visible {
+  outline: 3px solid var(--pavilion-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  html[data-ui-shell='experimental'] #view-lobby .lobby-container {
+    padding: 10px 10px 12px;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby .lobby-body {
+    grid-template-columns: minmax(0, 1fr);
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby :is(.lobby-right, .lobby-left) {
+    grid-column: 1;
+    padding: 0;
+    overflow: visible;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby .lobby-left > .lobby-section {
+    flex: 0 0 auto;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby :is(#lobby-players, #lobby-games) {
+    max-height: clamp(150px, 30vh, 250px);
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby .lobby-chat-log {
+    height: clamp(120px, 28vh, 210px);
+    max-height: 210px;
+  }
+
+  html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
+    width: 37px;
+    height: 37px;
+  }
+}
+
+@media (max-width: 420px) {
+  html[data-ui-shell='experimental'] #view-lobby #lobby-mode-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) input.gtn-lobby-chat-input:not([type='checkbox']) {
+    font-size: 16px;
+  }
+}
+
+@media (forced-colors: active) {
+  html[data-ui-shell='experimental'] :is(#view-lobby, #view-reality-ban, #view-mod-draw, #view-event-select, #view-draft):not(.hidden) {
+    background: Canvas;
+  }
+}

@@ -27,10 +27,27 @@ def install_minigame_pages(
     app: Flask,
     *,
     guest_guard: GuestGuard,
-    chat_role_for_account: Callable[[int], str],
+    account_role_type: Callable[[int], str],
     admin_event: Callable[[str, str], None],
+    is_beta_instance: Callable[[], bool],
     static_version: Callable[[], str],
 ) -> None:
+    def page_account_context(identity: Identity | None) -> dict[str, Any]:
+        user_id, username = identity if identity else (None, '')
+        role_type = 'none'
+        if user_id is not None:
+            try:
+                role_type = account_role_type(user_id)
+            except Exception as exc:
+                admin_event('error', f'minigame page role lookup failed: {exc}')
+        return {
+            'username': username,
+            'user_id': user_id,
+            'role_type': role_type,
+            'chat_role': role_type if role_type in ('admin', 'staff') else 'player',
+            'beta_mode': is_beta_instance(),
+        }
+
     @app.route('/minigame')
     def minigame_hub_page():
         """休闲花园首页：小游戏列表。
@@ -43,13 +60,10 @@ def install_minigame_pages(
         identity, denied = guest_guard()
         if denied is not None:
             return denied
-        username = identity[1] if identity else ''
-        user_id = identity[0] if identity else None
         from_key = minigame_registry.normalize_from(request.args.get('from'))
         return render_template(
             'minigame_hub.html',
-            username=username,
-            user_id=user_id,
+            **page_account_context(identity),
             static_version=static_version(),
             from_key=from_key,
             hub_back_href=minigame_registry.minigame_hub_back_href(from_key),
@@ -65,22 +79,10 @@ def install_minigame_pages(
         identity, denied = guest_guard()
         if denied is not None:
             return denied
-        username = identity[1] if identity else ''
-        user_id = identity[0] if identity else None
         from_key = minigame_registry.normalize_from(request.args.get('from'))
-        # 聊天身份（admin / staff / player）：客户端据此决定要不要显示"撤回"按钮；
-        # 真正的权限判定仍由服务端在做撤回时再判一次。
-        viewer_chat_role = 'player'
-        if identity:
-            try:
-                viewer_chat_role = chat_role_for_account(identity[0])
-            except Exception as exc:
-                admin_event('error', f'2048 page chat role lookup failed: {exc}')
         return render_template(
             'minigame_2048.html',
-            username=username,
-            user_id=user_id,
-            chat_role=viewer_chat_role,
+            **page_account_context(identity),
             static_version=static_version(),
             rarity_table=minigame_2048.rarity_table_payload(),
             minigame_window_days=minigame_2048_service.RULES_WINDOW_DAYS,
@@ -102,21 +104,10 @@ def install_minigame_pages(
         identity, denied = guest_guard()
         if denied is not None:
             return denied
-        username = identity[1] if identity else ''
-        user_id = identity[0] if identity else None
         from_key = minigame_registry.normalize_from(request.args.get('from'))
-        # 聊天身份（admin / staff / player）：客户端据此显示"撤回"按钮，服务端撤回时还会再判一次
-        viewer_chat_role = 'player'
-        if identity:
-            try:
-                viewer_chat_role = chat_role_for_account(identity[0])
-            except Exception as exc:
-                admin_event('error', f'suika page chat role lookup failed: {exc}')
         return render_template(
             'minigame_suika.html',
-            username=username,
-            user_id=user_id,
-            chat_role=viewer_chat_role,
+            **page_account_context(identity),
             static_version=static_version(),
             from_key=from_key,
             back_href=minigame_registry.with_from('/minigame', from_key),

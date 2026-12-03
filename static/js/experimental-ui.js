@@ -1,5 +1,5 @@
 /* 实验性 UI 开关（实验版界面外壳）
- * - 只负责「开关状态 + 外壳属性」，具体样式在 static/css/experimental-ui.css。
+ * - 管理开关、外壳属性和各页面按需加载的实验样式。
  * - 独立保存到 gtn_ui_shell，不影响对局界面风格 gtn_ui_style；
  *   关掉开关即回到原版界面，不清空牌组、旅程或帐号偏好。
  * - 仅管理员 / staff / tester 可在设置里看到并勾选；无权限时强制回落原版。 */
@@ -12,6 +12,15 @@
     var ROLE_ALLOWED = { admin: true, staff: true, tester: true };
     var ROW_ID = 'settings-experimental-ui-row';
     var INPUT_ID = 'settings-experimental-ui';
+    var optionalStyles = Array.prototype.map.call(
+        document.querySelectorAll('meta[name="gtn-experimental-style"]'), function (marker) {
+            var style = document.createElement('link');
+            style.rel = 'stylesheet';
+            style.href = marker.content;
+            style.setAttribute('blocking', 'render');
+            return style;
+        }
+    );
 
     function storageKey(key) {
         if (!window.__GTN_BETA_MODE__) return key;
@@ -96,6 +105,13 @@
         return Boolean(account.user_id || account.id || account.username || account.username_lower);
     }
 
+    function syncOptionalStyles(enabled) {
+        optionalStyles.forEach(function (style) {
+            if (enabled && !style.parentNode) document.head.appendChild(style);
+            if (!enabled && style.parentNode) style.parentNode.removeChild(style);
+        });
+    }
+
     function syncAccount(account) {
         var available = isAvailable(account);
         var row = document.getElementById(ROW_ID);
@@ -108,6 +124,7 @@
             writeShell(SHELL_STANDARD);
             apply();
         }
+        syncOptionalStyles(available && isEnabled());
     }
 
     function onToggle(event) {

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/static/css/eye-styles.css?v={{ static_version|default('dev')|urlencode }}">
   <link rel="stylesheet" href="/static/css/mouth-styles.css?v={{ static_version|default('dev')|urlencode }}">
   <link rel="stylesheet" href="/static/css/backgrounds.css?v={{ static_version|default('dev')|urlencode }}">
+  {% include '_minigame_experimental_ui.html' %}
   <script nonce="{{ csp_nonce }}">
   (() => {
     const read = (key) => {

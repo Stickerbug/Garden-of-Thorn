@@ -17738,8 +17738,9 @@ install_coop_demo_api(app, ports=_coop_http_ports)
 install_minigame_pages(
     app,
     guest_guard=_minigame_guest_guard,
-    chat_role_for_account=_chat_role_for_account,
+    account_role_type=lambda user_id: user_role_type(user_id),
     admin_event=admin_event,
+    is_beta_instance=lambda: is_beta_instance(),
     static_version=lambda: GTN_STATIC_VERSION,
 )
 
