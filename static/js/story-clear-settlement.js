@@ -162,10 +162,14 @@
       xpTop.appendChild(el('span', '', '通行证经验'));
       xpTop.appendChild(el('strong', 'scs-dew-amount', `+${xpGain.toLocaleString()}`));
       xp.appendChild(xpTop);
-      const xpMultiplier = Number(data.settlement.xp_multiplier || 1);
-      xp.appendChild(el('div', 'scs-dew-formula', Number.isFinite(xpMultiplier) && xpMultiplier > 1
-        ? `分数/5 ×${multiplier(xpMultiplier)}（本周前 3 次通关加成）= ${xpGain.toLocaleString()}`
-        : '分数/5 通行证经验（最多 1000；本周 ×3 已用完或本局为阵亡结算）'));
+      const xpMultiplier = Number(data.settlement.xp_multiplier) || 1;
+      const bonus = {
+        1: '本局无每周通关加成',
+        1.5: '黄金之路 ×1.5',
+        3: '本周通关 ×3',
+        4.5: '本周通关 ×3 · 黄金之路 ×1.5',
+      }[xpMultiplier] || `结算倍率 ×${multiplier(xpMultiplier)}`;
+      xp.appendChild(el('div', 'scs-dew-formula', `基础经验为分数 ÷ 5，向上取整，最多 1000 · ${bonus}`));
       page.appendChild(xp);
     }
     return { page, rows, totalValue, dew, xp };
