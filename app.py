@@ -5624,13 +5624,6 @@ resolve_mod_loadout_payload = _mod_loadout_runtime.resolve_mod_loadout_payload
 player_mod_preference_payload = _mod_loadout_runtime.player_mod_preference_payload
 
 
-def resolve_player_match_mode_loadout(player, match_mode):
-    return resolve_mod_loadout_payload(
-        {},
-        fallback_payload=player_mod_preference_payload(player, match_mode),
-    )
-
-
 def refresh_player_mod_unlock_state(player, force=False):
     """Refresh the cached casual-unlock state for one online player."""
     if not player:
@@ -12646,13 +12639,20 @@ def on_set_mode(data):
             return
         mode, match_type, match_mode = pvp_match_mode_parts(match_mode)
         try:
+            mod_payload = player_mod_preference_payload(players[sid], match_mode)
+            for key in ('disabled_mods', 'mod_source', 'community_mods', 'community_mod_url',
+                        'community_mod_hash', 'community_mod_name'):
+                if key in data:
+                    mod_payload[key] = data[key]
             if match_mode in MOD_DRAW_MATCH_MODES:
                 community_fields, mode_loadout, preferred_disabled = build_casual_mode_loadout(
                     players[sid],
+                    disabled_mods=resolve_disabled_mods_payload(mod_payload, require_explicit=True),
+                    community_payload=mod_payload,
                     match_mode=match_mode,
                 )
             else:
-                community_fields, mode_loadout = resolve_player_match_mode_loadout(players[sid], match_mode)
+                community_fields, mode_loadout = resolve_mod_loadout_payload(mod_payload, require_disabled_mods=True)
                 preferred_disabled = None
         except Exception as exc:
             emit('server_error', {
@@ -12689,6 +12689,7 @@ def on_set_mode(data):
         if previous_match_mode != match_mode:
             # 特殊模式仅属于娱乐 1v1；切换后不再展示或携带旧邀请标记。
             invite_special_modes.pop(sid, None)
+            players[sid]['_mod_settings_mode_epoch'] = players[sid].get('_mod_settings_mode_epoch', 0) + 1
         apply_mod_loadout_to_player(
             players[sid],
             mode_loadout,

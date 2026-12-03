@@ -212,6 +212,62 @@ def test_ranked_silently_disables_entertainment_mods_and_restores_casual_prefere
                 gtn.invite_special_modes.pop(sid, None)
 
 
+@patch.object(gtn.ranked_availability, 'ranked_is_open', lambda: True)
+def test_delayed_casual_settings_cannot_replace_ranked_mode_settings():
+    target_mod = 'Garden Cards DLC.gtnmod'
+    ranked_disabled = gtn.default_disabled_mods()
+    casual_disabled = [name for name in ranked_disabled if name != target_mod]
+    client = gtn.socketio.test_client(gtn.app)
+    try:
+        client.emit('login', {'nickname': 'ModeSwitchTest', 'match_mode': 'casual_1v1'})
+        login = next(event['args'][0] for event in client.get_received() if event['name'] == 'login_ok')
+        sid = login['sid']
+        with gtn._lock:
+            gtn.players[sid].update(is_registered_user=True, user_id=991338, reputation=85)
+
+        original_resolve = gtn.resolve_mod_loadout_payload
+
+        def switch_mode_before_apply(*args, **kwargs):
+            result = original_resolve(*args, **kwargs)
+            assert target_mod in result[1]['entertainment_mods']
+            gtn.on_set_mode({'match_mode': 'ranked_1v1', 'disabled_mods': ranked_disabled})
+            assert gtn.players[sid]['match_mode'] == 'ranked_1v1'
+            return result
+
+        with patch.object(gtn, 'DB_AVAILABLE', False):
+            with patch.object(gtn, 'resolve_mod_loadout_payload', side_effect=switch_mode_before_apply):
+                client.emit('update_mod_settings', {
+                    'request_id': 'casual-save-delayed',
+                    'client_revision': 1,
+                    'match_mode': 'casual_1v1',
+                    'disabled_mods': casual_disabled,
+                    'mod_source': 'official',
+                })
+            result = next(event['args'][0] for event in client.get_received() if event['name'] == 'mod_settings_updated')
+            assert result['code'] == 'MOD_SETTINGS_MODE_CHANGED'
+            assert gtn.players[sid]['match_mode'] == 'ranked_1v1'
+            assert gtn.players[sid]['entertainment_mods'] == []
+            assert target_mod in gtn.players[sid]['preferred_disabled_mods']
+
+            client.emit('update_mod_settings', {
+                'request_id': 'casual-save-after-switch',
+                'client_revision': 2,
+                'match_mode': 'casual_1v1',
+                'disabled_mods': casual_disabled,
+            })
+            result = next(event['args'][0] for event in client.get_received() if event['name'] == 'mod_settings_updated')
+            assert (result['code'], result['stage']) == ('MOD_SETTINGS_MODE_CHANGED', 'state')
+            assert gtn.players[sid]['match_mode'] == 'ranked_1v1'
+
+            client.emit('set_mode', {'match_mode': 'casual_1v1', 'disabled_mods': casual_disabled})
+            assert gtn.players[sid]['match_mode'] == 'casual_1v1'
+            assert target_mod in gtn.players[sid]['entertainment_mods']
+            assert target_mod not in gtn.players[sid]['preferred_disabled_mods']
+    finally:
+        if client.is_connected():
+            client.disconnect()
+
+
 def test_only_explicit_ranked_room_is_valid_for_rating():
     def make_room(match_mode):
         room = gtn.GameRoom(97003, ['a', 'b'], None, mode='1v1', match_mode=match_mode)
@@ -333,7 +389,8 @@ def test_lobby_ui_exposes_four_core_match_modes_and_keeps_special_modes_casual()
         assert f'data-mode="{match_mode}"' in template
     assert "match_mode: preferredMode" in source
     assert "isRankedMatchMode(currentMode)" in source
-    assert "socket.emit('set_mode', { mode: engineModeForMatchMode(newMode), match_mode: newMode })" in source
+    assert "socket.emit('set_mode', {" in source
+    assert 'disabled_mods: getDisabledMods(newMode)' in source
     assert "function entertainmentModsAvailableInSettings()" in source
     assert "kind === 'entertainment'" in source
     assert "!entertainmentAvailable" in source
@@ -364,7 +421,6 @@ def test_entertainment_mod_gate_follows_the_match_flow_not_a_stale_ranked_mode()
         "const show = isModDrawMatchMode(getSettingsModMatchMode()) && !!modUnlockState;",
         'const casualMode = isModDrawMatchMode(getSettingsModMatchMode());',
         'if (!isRankedMatchMode(getSettingsModMatchMode())) return disabled;',
-        'if (isModDrawMatchMode(getSettingsModMatchMode())) {',
     ):
         assert call_site in source
 

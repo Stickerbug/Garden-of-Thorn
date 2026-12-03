@@ -17298,7 +17298,10 @@ function connectSocket(serverUrl, options = {}) {
         }
         clearTimeout(pending.timer);
         pendingModSettingsRequests.delete(requestId);
-        if (pending.preferenceRevision !== modSettingsPreferenceRevision) {
+        if (
+            pending.preferenceRevision !== modSettingsPreferenceRevision
+            || pending.preferenceMode !== getSettingsModMatchMode()
+        ) {
             console.info('[mods] ignored a stale settings response', requestId);
             pending.resolve({ ...(data || {}), stale: true });
             return;
@@ -28640,22 +28643,12 @@ function renderLobby(data) {
                 }
                 localStorage.setItem('preferred_mode', newMode);
                 updateAi1v1TestEntry(newMode);
-                // 建议 #82：切模式前先把"目标模式那一份"模组选择推给服务端。
-                // 服务端的 set_mode 会用会话里的 preferred_disabled_mods 重建
-                // loadout；不推的话天梯会沿用娱乐的官方模组子集。socket 事件
-                // 按连接顺序处理，所以这里不必等 ack。
-                if (socket && socket.connected && phase === 'lobby') {
-                    void requestModSettingsUpdate(
-                        {
-                            disabled_mods: getDisabledMods(newMode),
-                            ...getCommunityModSelection(),
-                        },
-                        { silent: true },
-                    ).catch((err) => {
-                        console.warn('Failed to sync mod selection before mode switch:', err);
-                    });
-                }
-                socket.emit('set_mode', { mode: engineModeForMatchMode(newMode), match_mode: newMode });
+                socket.emit('set_mode', {
+                    mode: engineModeForMatchMode(newMode),
+                    match_mode: newMode,
+                    disabled_mods: getDisabledMods(newMode),
+                    ...getCommunityModSelection(),
+                });
             };
         });
     }
@@ -40129,33 +40122,25 @@ async function applyPeerModSettings(peerMods = {}) {
 
 function syncCurrentSettingsModSelectionToLocal() {
     const checkboxes = getBundledModCheckboxes();
-    if (!checkboxes.length) return getDisabledMods();
-    if (isModDrawMatchMode(getSettingsModMatchMode())) {
-        let disabled = getDisabledMods().slice();
-        const disabledSet = new Set(disabled);
-        checkboxes.forEach(cb => {
-            if (cb.dataset.locked === '1') return;
-            const filename = cb.dataset.filename;
-            if (!filename) return;
-            if (cb.checked) disabledSet.delete(filename);
-            else disabledSet.add(filename);
-        });
-        return writeDisabledModsPreference(Array.from(disabledSet));
+    return checkboxes.length ? persistRenderedModSelection(checkboxes) : getDisabledMods();
+}
+
+function persistRenderedModSelection(checkboxes) {
+    const disabled = new Set(getDisabledMods());
+    for (const cb of checkboxes) {
+        const filename = cb.dataset.filename;
+        if (!filename || cb.disabled || cb.dataset.locked === '1') continue;
+        if (cb.checked) disabled.delete(filename);
+        else disabled.add(filename);
     }
-    let disabled = [];
-    checkboxes.forEach(cb => {
-        if (cb.dataset.locked === '1') return;
-        if (!cb.checked && cb.dataset.filename) disabled.push(cb.dataset.filename);
-    });
-    const coerced = coerceValidDisabledMods(disabled);
-    disabled = coerced.disabled;
+    const coerced = coerceValidDisabledMods([...disabled]);
     if (coerced.forcedVanilla) {
         checkboxes.forEach(cb => {
             if (cb.dataset.filename === VANILLA_MOD_FILENAME) cb.checked = true;
         });
         showActionToast(tf('mod_selection_force_vanilla'), 2800, 'error');
     }
-    return writeDisabledModsPreference(disabled);
+    return writeDisabledModsPreference(coerced.disabled);
 }
 
 function buildModQueryString() {
@@ -41324,8 +41309,10 @@ function requestModSettingsUpdate(payload, { silent = false } = {}) {
     }
     const requestId = `mods-${Date.now().toString(36)}-${(++modSettingsRequestSeq).toString(36)}`;
     const preferenceRevision = modSettingsPreferenceRevision;
+    const preferenceMode = getSettingsModMatchMode();
     const requestPayload = {
         ...payload,
+        match_mode: preferenceMode,
         client_revision: preferenceRevision,
     };
     return new Promise((resolve, reject) => {
@@ -41346,6 +41333,7 @@ function requestModSettingsUpdate(payload, { silent = false } = {}) {
             reject,
             timer,
             preferenceRevision,
+            preferenceMode,
             silent,
         });
         try {
@@ -41374,43 +41362,7 @@ async function saveDisabledMods() {
                 : 'The mod list is not ready. Reopen Settings and try again.',
         }));
     }
-    // 反馈 #83：这里原来是"从复选框重建"整份禁用列表，任何没渲染出来的模组
-    // （例如娱乐模组列表尚未加载）都会被当成"启用"而写回偏好——表现就是
-    // 保存一次设置后所有娱乐模组全开。改成与 syncCurrentSettingsModSelectionToLocal()
-    // 相同的语义：以已存偏好为基底，只用当前渲染出来的复选框覆盖。
-    let disabled = [];
-    const renderedFilenames = new Set(
-        checkboxes.map(cb => String(cb.dataset.filename || '')).filter(Boolean)
-    );
-    if (isModDrawMatchMode(getSettingsModMatchMode())) {
-        const disabledSet = new Set(getDisabledMods());
-        checkboxes.forEach(cb => {
-            if (cb.dataset.locked === '1') return;
-            const filename = cb.dataset.filename;
-            if (!filename) return;
-            if (cb.checked) disabledSet.delete(filename);
-            else disabledSet.add(filename);
-        });
-        disabled = Array.from(disabledSet);
-    } else {
-        // 天梯/其它模式：未渲染的模组保持原状态，其余按复选框收集。
-        disabled = getDisabledMods().filter(filename => !renderedFilenames.has(filename));
-        checkboxes.forEach(cb => {
-            if (cb.dataset.locked === '1') return;
-            if (!cb.checked && cb.dataset.filename) {
-                disabled.push(cb.dataset.filename);
-            }
-        });
-    }
-    const coerced = coerceValidDisabledMods(disabled);
-    disabled = coerced.disabled;
-    if (coerced.forcedVanilla) {
-        checkboxes.forEach(cb => {
-            if (cb.dataset.filename === VANILLA_MOD_FILENAME) cb.checked = true;
-        });
-        showActionToast(tf('mod_selection_force_vanilla'), 2800, 'error');
-    }
-    disabled = writeDisabledModsPreference(disabled);
+    const disabled = persistRenderedModSelection(checkboxes);
     if (!localStorage.isPersistent(disabledModsStorageKey())) {
         console.info('[storage] mod selection is using session memory; server synchronization will continue normally');
     }

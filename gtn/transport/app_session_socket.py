@@ -636,11 +636,14 @@ def on_update_mod_settings(data):
         current_disabled_mods = list(player.get('disabled_mods', [])) if player else []
         runtime_mode = player.get('mode', '1v1') if player else '1v1'
         match_mode = _PORTS.player_match_mode()(player) if player else 'casual_1v1'
+        mode_epoch = player.get('_mod_settings_mode_epoch', 0) if player else 0
+        requested_mode = data.get('match_mode')
+        mode_mismatch = requested_mode is not None and requested_mode != match_mode
         player_status = player.get('status') if player else ''
         user_id = player.get('user_id') if player else None
         latest_requested_revision = int(player.get('_mod_settings_latest_requested_revision', -1)) if player else -1
         stale_revision = client_revision is not None and client_revision < latest_requested_revision
-        if player and client_revision is not None and not stale_revision:
+        if player and client_revision is not None and not stale_revision and not mode_mismatch:
             player['_mod_settings_latest_requested_revision'] = client_revision
 
     if not player:
@@ -653,6 +656,18 @@ def on_update_mod_settings(data):
             request_id=request_id,
             disabled_mods=current_disabled_mods,
             requested_disabled_mods=requested_disabled_mods,
+        )
+    if mode_mismatch:
+        return _PORTS._emit_mod_settings_result()(
+            sid,
+            ok=False,
+            code='MOD_SETTINGS_MODE_CHANGED',
+            stage='state',
+            reason='大厅模式已切换，本次设置已保留在本机。',
+            request_id=request_id,
+            disabled_mods=current_disabled_mods,
+            requested_disabled_mods=requested_disabled_mods,
+            client_revision=client_revision,
         )
     if stale_revision:
         return _PORTS._emit_mod_settings_result()(
@@ -745,6 +760,20 @@ def on_update_mod_settings(data):
                 disabled_mods=player.get('disabled_mods', []),
                 requested_disabled_mods=requested_disabled_mods,
                 details={'player_status': player.get('status')},
+            )
+        elif (
+            _PORTS.player_match_mode()(player) != match_mode
+            or player.get('_mod_settings_mode_epoch', 0) != mode_epoch
+        ):
+            result_payload = _PORTS._mod_settings_result_payload()(
+                ok=False,
+                code='MOD_SETTINGS_MODE_CHANGED',
+                stage='apply',
+                reason='保存过程中大厅模式已切换，本次设置已保留在本机。',
+                request_id=request_id,
+                disabled_mods=player.get('disabled_mods', []),
+                requested_disabled_mods=requested_disabled_mods,
+                client_revision=client_revision,
             )
         elif (
             client_revision is not None

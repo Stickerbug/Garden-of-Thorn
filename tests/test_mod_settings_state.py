@@ -68,36 +68,42 @@ class ModSettingsStateTests(unittest.TestCase):
         )
         self.assertIn('hasSavedDisabledModsPreference(matchMode)', login_payload)
 
-    def test_mode_switch_syncs_that_modes_selection_before_set_mode(self):
-        """建议 #82：切模式前先把目标模式那份模组选择推给服务端，set_mode 才会用它重建 loadout。"""
+    def test_mode_switch_sends_the_target_modes_selection_with_set_mode(self):
+        """切换模式和应用目标模式的模组偏好同一次完成。"""
         handler = source_between(
             GAME_JS,
-            'tab.onclick = async () => {',
-            "socket.emit('set_mode'",
+            'function renderLobby(data)',
+            'const currentMode = (modeTabs',
         )
-        self.assertIn('requestModSettingsUpdate(', handler)
-        self.assertIn('getDisabledMods(newMode)', handler)
+        self.assertIn("socket.emit('set_mode'", handler)
+        self.assertIn('disabled_mods: getDisabledMods(newMode)', handler)
+        self.assertNotIn('requestModSettingsUpdate(', handler)
 
     def test_save_disabled_mods_merges_with_the_stored_preference(self):
         """反馈 #83：保存设置不能把"没渲染出来的模组"当成启用。"""
+        selection = source_between(
+            GAME_JS,
+            'function syncCurrentSettingsModSelectionToLocal()',
+            'function buildModQueryString()',
+        )
         save = source_between(
             GAME_JS,
             'async function saveDisabledMods()',
             'function initModEditor()',
         )
-        self.assertIn('const disabledSet = new Set(getDisabledMods());', save)
-        self.assertIn('renderedFilenames', save)
-        self.assertIn(
-            'disabled = getDisabledMods().filter(filename => !renderedFilenames.has(filename));',
-            save,
-        )
+        self.assertIn('const disabled = new Set(getDisabledMods());', selection)
+        self.assertIn("cb.disabled || cb.dataset.locked === '1'", selection)
+        self.assertIn('persistRenderedModSelection(checkboxes)', selection)
+        self.assertIn('persistRenderedModSelection(checkboxes)', save)
 
     def test_invite_accept_does_not_rebuild_preferences_from_hidden_checkboxes(self):
         section = source_between(
             GAME_JS,
-            'async function syncModSelectionBeforeInviteAccept()',
-            'function buildModQueryString()',
+            'acceptButton.onclick = () => {',
+            "$('invite-decline').onclick",
         )
+        self.assertIn("socket.emit('accept_invite'", section)
+        self.assertIn('getModLoginPayload()', section)
         self.assertNotIn('syncCurrentSettingsModSelectionToLocal()', section)
 
     def test_only_correlated_update_path_emits_mod_settings(self):
@@ -118,6 +124,7 @@ class ModSettingsStateTests(unittest.TestCase):
         )
         self.assertIn('if (!pending)', handler)
         self.assertIn('pending.preferenceRevision !== modSettingsPreferenceRevision', handler)
+        self.assertIn('pending.preferenceMode !== getSettingsModMatchMode()', handler)
         failure_branch = handler[handler.index('const message = formatModSettingsResultMessage(data);'):]
         self.assertNotIn("gtn_disabled_mods", failure_branch)
         self.assertNotIn('writeDisabledModsPreference(', failure_branch)
