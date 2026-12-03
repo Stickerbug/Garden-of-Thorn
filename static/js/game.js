@@ -5566,11 +5566,16 @@ function unpackLiveDeckRefs(data) {
     return true;
 }
 
+const DUEL_SPECTATOR_ROLES = ['you', 'opponent'];
+const TEAM_SPECTATOR_ROLES = ['you', 'teammate', 'opponent', 'opponent2'];
+
 function unpackSpectatorSeatRefs(data) {
     if (!data || (data.compact_spectator_seats === undefined && data.compact_spectator_decks === undefined)) return true;
+    if (data.mode !== '1v1' && data.mode !== '2v2') return false;
+    const roles = data.mode === '2v2' ? TEAM_SPECTATOR_ROLES : DUEL_SPECTATOR_ROLES;
     const seats = data.spectate_players;
-    if (data.compact_spectator_seats !== true || data.spectating !== true || data.mode !== '2v2'
-        || !Array.isArray(seats) || seats.length !== 4) return false;
+    if (data.compact_spectator_seats !== true || data.spectating !== true
+        || !Array.isArray(seats) || seats.length !== roles.length) return false;
     const deckScopes = data.compact_spectator_decks;
     let roster = seats;
     if (deckScopes !== undefined) {
@@ -5585,7 +5590,6 @@ function unpackSpectatorSeatRefs(data) {
             roster[index] = { ...seat, deck };
         }
     }
-    const roles = ['you', 'teammate', 'opponent', 'opponent2'];
     const views = [];
     try {
         for (const role of roles) {
@@ -16739,6 +16743,7 @@ function emitSocketLogin() {
         compact_live_decks: true,
         room_chat_history_refs: true,
         compact_spectator_seats: true,
+        compact_duel_spectator_seats: true,
         compact_spectator_decks: true,
     });
     return true;

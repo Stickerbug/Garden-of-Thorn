@@ -52,6 +52,38 @@ class SpectatorPresenceTests(unittest.TestCase):
                 self.assertTrue(replay['spectating'] and replay['replay_mode'])
                 self.assertEqual(replay['spectate_players'], live['spectate_players'])
 
+    def test_duel_spectator_broadcast_negotiates_packing_independently_of_team_support(self):
+        room = app.GameRoom(778167, ['wire-left', 'wire-right'], None, mode='1v1')
+        room.engine.phase = 'action'
+        room.engine.players[1].deck = [CardInstance('Basic', index) for index in range(100, 124)]
+        sid = 'wire-spectator'
+        room.spectators.append(sid)
+        viewer = {
+            'status': 'spectating', 'spectating_room': room.room_id, 'spectate_perspective': 1,
+            '_compact_spectator_seats': True, '_compact_spectator_decks': True,
+        }
+        frame = app._build_spectate_frame_for_send(room)
+
+        with patch.dict(app.players, {sid: viewer}), patch.object(app.socketio, 'emit') as emit:
+            app.send_spectate_state_to(room, sid, prebuilt_base=frame)
+            legacy = emit.call_args.args[1]
+            self.assertNotIn('compact_spectator_seats', legacy)
+            self.assertEqual(legacy['you']['player_id'], 1)
+
+            viewer['_compact_duel_spectator_seats'] = True
+            app.send_spectate_state_to(room, sid, prebuilt_base=frame)
+            compact = emit.call_args.args[1]
+            self.assertIs(compact['compact_spectator_seats'], True)
+            self.assertEqual((compact['you'], compact['opponent']), (1, 0))
+            self.assertEqual(compact['compact_spectator_decks'], [1])
+            self.assertEqual(compact['spectate_players'][1]['deck'][1], [0, 'Basic', 101])
+            self.assertEqual(frame['spectate_players'][1]['deck'][1]['instance_id'], 101)
+
+            app.send_spectate_state_to(room, sid, force_full_log=True, prebuilt_base=frame)
+            recovered = emit.call_args.args[1]
+            self.assertNotIn('compact_spectator_seats', recovered)
+            self.assertEqual(recovered['spectate_players'], legacy['spectate_players'])
+
     def test_spectator_views_strip_error_cards_without_mutating_engine_piles(self):
         zones = ('hand', 'deck', 'discard', 'exile')
         for mode, count in (('1v1', 2), ('2v2', 4)):

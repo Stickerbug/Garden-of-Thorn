@@ -76,7 +76,10 @@ def pack_live_deck_refs(state: dict[str, object]) -> None:
         state['compact_decks'] = scopes
 
 
-_SPECTATOR_SEAT_ROLES = ('you', 'teammate', 'opponent', 'opponent2')
+_SPECTATOR_SEAT_ROLES = {
+    '1v1': ('you', 'opponent'),
+    '2v2': ('you', 'teammate', 'opponent', 'opponent2'),
+}
 
 
 def _packed_spectator_decks(seats: list[dict[str, object]]) -> dict[str, object] | None:
@@ -96,11 +99,13 @@ def pack_spectator_seat_refs(state: dict[str, object], *, pack_decks: bool = Fal
     """Replace repeated seat objects with indexes into this spectator packet."""
     if SocketPacket.json is not socket_json or socket_json.dumps is not _stock_socket_dumps:
         return
+    mode = state.get('mode')
+    roles = _SPECTATOR_SEAT_ROLES.get(mode) if type(mode) is str else None
     seats = state.get('spectate_players')
-    if type(seats) is not list or len(seats) != 4:
+    if roles is None or type(seats) is not list or len(seats) != len(roles):
         return
     indexes = {}
-    for role in _SPECTATOR_SEAT_ROLES:
+    for role in roles:
         player = state.get(role)
         index = player.get('player_id') if type(player) is dict else None
         if type(index) is not int or not 0 <= index < len(seats) or seats[index] is not player:

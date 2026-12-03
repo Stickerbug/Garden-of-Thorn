@@ -438,7 +438,9 @@ def on_login(data):
             '_coalesce_room_state': data.get('coalesce_room_state') is True,
             '_compact_live_decks': data.get('compact_live_decks') is True,
             '_room_chat_history_refs': data.get('room_chat_history_refs') is True,
+            # Older clients advertise spectator references for four seats only.
             '_compact_spectator_seats': data.get('compact_spectator_seats') is True,
+            '_compact_duel_spectator_seats': data.get('compact_duel_spectator_seats') is True,
             '_compact_spectator_decks': data.get('compact_spectator_decks') is True,
             'room_id': None,
             'status': initial_status,
