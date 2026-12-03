@@ -7,6 +7,7 @@ the JSON API receives every host dependency through MinigameApiPorts.
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass
 import os
 import sqlite3
@@ -171,9 +172,10 @@ class MinigameApiPorts:
     minigame_guest_guard: GuestGuard
     minigame_suika_guard: Callable[[], tuple[Identity | None, ResponseReturnValue | None]]
     minigame_suika_service: Callable[[], Any]
-    play_mode_for: Callable[[int], str]
+    play_mode_for: Callable[[sqlite3.Connection, int], str]
     public_identity_batch_conn: Callable[..., Any]
     rate_limited: Callable[..., bool]
+    run_off_event_loop: Callable[..., Any]
 
 
 def _minigame_ticket_gates(
@@ -198,8 +200,11 @@ def _minigame_ticket_gates(
         try:
             if leisure_ticket.is_free_entry_now():
                 return True
-            with get_db_connection() as conn:
-                remaining = leisure_ticket.session_remaining_seconds(conn, int(user_id))
+            def remaining_seconds():
+                with closing(get_db_connection()) as conn, conn:
+                    return leisure_ticket.session_remaining_seconds(conn, int(user_id))
+
+            remaining = ports.run_off_event_loop(remaining_seconds)
             return remaining is not None and float(remaining) > 0
         except Exception as exc:
             admin_event('error', f'leisure sync ticket check failed: {exc}')
@@ -218,6 +223,8 @@ def _minigame_ticket_gates(
 
 def install_minigame_api(app: Flask, *, ports: MinigameApiPorts) -> None:
     """Install the JSON minigame endpoints at the host's original registration site."""
+
+    from gtn.minigames import leisure_sessions
 
     _db_busy_response = ports.db_busy_response
     _json_error = ports.json_error
@@ -244,11 +251,17 @@ def install_minigame_api(app: Flask, *, ports: MinigameApiPorts) -> None:
             return denied
         if _minigame_2048_rate_limited(f'u{identity[0]}', 'minigame_suika_state', limit=1200):
             return _json_error('操作太频繁，请稍后再试', 429)
-        try:
-            with get_db_connection() as conn:
+        user_id = identity[0]
+
+        def read_state():
+            with leisure_sessions.game_operation_lock(user_id), closing(get_db_connection()) as conn, conn:
                 game = minigame_suika_service.load_state(
-                    conn, identity[0], play_mode=_leisure_play_mode_for(identity[0]))
-                me = minigame_suika_service.self_entry(conn, identity[0], window='14d')
+                    conn, user_id, play_mode=_leisure_play_mode_for(conn, user_id),
+                )
+                return game, minigame_suika_service.self_entry(conn, user_id, window='14d')
+
+        try:
+            game, me = ports.run_off_event_loop(read_state)
         except Exception as exc:
             admin_event('error', f'suika state failed: {exc}')
             return _json_error('读存档失败，本地进度已保留', 500)
@@ -295,7 +308,6 @@ def install_minigame_api(app: Flask, *, ports: MinigameApiPorts) -> None:
         identity, denied = _minigame_guest_guard()
         if denied is not None:
             return denied
-        from gtn.minigames import leisure_sessions
         # 游客/限流路径可能 identity=None 且无 denied：视为无会话，直接返回不活跃。
         session = leisure_sessions.heartbeat(identity[0]) if identity and identity[0] is not None else None
         remaining = None
@@ -311,17 +323,22 @@ def install_minigame_api(app: Flask, *, ports: MinigameApiPorts) -> None:
         identity, denied = _minigame_guest_guard()
         if denied is not None:
             return denied
-        from gtn.minigames import leisure_sessions
         if not identity or identity[0] is None:
             return jsonify({'success': True, 'settled': False})
-        outcome = leisure_sessions.force_settle_now(identity[0])
-        # 同时清零玩家的游玩计时（门票 10 分钟会话）：主动退出视为时间用尽，
-        # 防止暂停/恢复分支把剩余时间留着跨局白嫖。
-        ticket_session = None
-        try:
-            ticket_session = leisure_ticket.finish_play_session(identity[0])
-        except Exception as exc:
-            admin_event('error', f'leisure exit finish session failed: {exc}')
+        user_id = identity[0]
+
+        def exit_game():
+            with leisure_sessions.game_operation_lock(user_id):
+                outcome = leisure_sessions.force_settle_now(user_id)
+                # 主动退出结算当前局，同时结束门票计时。
+                try:
+                    ticket_session = leisure_ticket.finish_play_session(user_id)
+                except Exception as exc:
+                    admin_event('error', f'leisure exit finish session failed: {exc}')
+                    ticket_session = None
+                return outcome, ticket_session
+
+        outcome, ticket_session = ports.run_off_event_loop(exit_game)
         return jsonify({
             'success': True,
             'settled': bool(outcome.get('settled')),
@@ -351,31 +368,34 @@ def install_minigame_api(app: Flask, *, ports: MinigameApiPorts) -> None:
         claimed_score = payload.get('claimed_score')
         claimed_max_tier = payload.get('claimed_max_tier')
         source = str(payload.get('source') or 'online')
-        from gtn.minigames import leisure_sessions
-        leisure_sessions.heartbeat(identity[0])
-        if not leisure_sessions.active_session(identity[0]):
-            leisure_sessions.begin_session(identity[0], 'suika', game_uid)
+        game_over = bool(payload.get('game_over'))
+        user_id = identity[0]
+
+        def sync():
+            with leisure_sessions.game_operation_lock(user_id):
+                if not leisure_sessions.heartbeat(user_id):
+                    leisure_sessions.begin_session(user_id, 'suika', game_uid)
+                with closing(get_db_connection()) as conn, conn:
+                    result = minigame_suika_service.sync_progress(
+                        conn, user_id, game_uid, from_index, payload.get('drops') or [],
+                        claimed_score=None if claimed_score is None else int(claimed_score),
+                        claimed_max_tier=None if claimed_max_tier is None else int(claimed_max_tier),
+                        source=source,
+                        play_mode=_leisure_play_mode_for(conn, user_id),
+                        game_over=game_over,
+                        full_log=bool(payload.get('full_log')),
+                    )
+                # 等待客户端补传完整日志时保留当前局。
+                if game_over and str((result or {}).get('status') or '') != 'retry':
+                    leisure_sessions.force_settle_now(user_id)
+                    result = {**(result or {}), 'server_settled': True}
+                return result
+
         try:
-            with get_db_connection() as conn:
-                result = minigame_suika_service.sync_progress(
-                    conn, identity[0], game_uid, from_index, payload.get('drops') or [],
-                    claimed_score=None if claimed_score is None else int(claimed_score),
-                    claimed_max_tier=None if claimed_max_tier is None else int(claimed_max_tier),
-                    source=source,
-                    play_mode=_leisure_play_mode_for(identity[0]),
-                    game_over=bool(payload.get('game_over')),
-                    full_log=bool(payload.get('full_log')),
-                )
+            result = ports.run_off_event_loop(sync)
         except Exception as exc:
             admin_event('error', f'suika sync failed: {exc}')
             return _json_error('同步失败，本地进度已保留', 500)
-        if bool(payload.get('game_over')) and str((result or {}).get('status') or '') != 'retry':
-            # 游戏失败/结束：直接结算（服务端口径）并结束会话计时。
-            # status == 'retry' 表示还在等完整投放日志补传，先别把会话结算掉。
-            from gtn.minigames import leisure_sessions as _ls
-            _ls.force_settle_now(identity[0])
-            result = dict(result or {})
-            result['server_settled'] = True
         return jsonify({'success': True, **result})
 
 
@@ -391,26 +411,34 @@ def install_minigame_api(app: Flask, *, ports: MinigameApiPorts) -> None:
         # 每次调用都会关一行 + 插一行，不加按账号限流就是白送的库表膨胀口子
         if _minigame_2048_rate_limited(f'u{identity[0]}', 'minigame_suika_restart', limit=60):
             return _json_error('操作太频繁，请稍后再试', 429)
-        from gtn.minigames import leisure_sessions
-        active = leisure_sessions.active_session(identity[0])
-        if active:
-            leisure_sessions.force_settle_now(identity[0], active)
-            return _json_error('上一局已由服务器结算（超时或退出），请稍后再开始新的一局', 409)
+        user_id = identity[0]
         payload = request.get_json(silent=True) or {}
         try:
             seed = int(payload.get('seed') or 1) & 0xFFFFFFFF
         except (TypeError, ValueError):
             seed = 1
+
+        def restart():
+            with leisure_sessions.game_operation_lock(user_id):
+                active = leisure_sessions.active_session(user_id)
+                if active:
+                    leisure_sessions.force_settle_now(user_id, active)
+                    return None
+                with closing(get_db_connection()) as conn, conn:
+                    game = minigame_suika_service.restart_game(
+                        conn, user_id, seed=seed, play_mode=_leisure_play_mode_for(conn, user_id),
+                    )
+                if game and game.get('game_uid'):
+                    leisure_sessions.begin_session(user_id, 'suika', game['game_uid'])
+                return game
+
         try:
-            with get_db_connection() as conn:
-                game = minigame_suika_service.restart_game(
-                    conn, identity[0], seed=seed, play_mode=_leisure_play_mode_for(identity[0]))
+            game = ports.run_off_event_loop(restart)
+            if game is None:
+                return _json_error('上一局已由服务器结算（超时或退出），请稍后再开始新的一局', 409)
         except Exception as exc:
             admin_event('error', f'suika restart failed: {exc}')
             return _json_error('重新开始失败，本地进度已保留', 500)
-        if game and game.get('game_uid'):
-            from gtn.minigames import leisure_sessions as _ls
-            _ls.begin_session(identity[0], 'suika', game['game_uid'])
         return jsonify({'success': True, 'game': game})
 
 
@@ -466,6 +494,8 @@ def install_minigame_api(app: Flask, *, ports: MinigameApiPorts) -> None:
 def install_minigame_2048_api(app: Flask, *, ports: MinigameApiPorts) -> None:
     """Install the JSON 2048 and preference endpoints after the leisure-ticket registration site."""
 
+    from gtn.minigames import leisure_sessions
+
     _db_busy_response = ports.db_busy_response
     _json_error = ports.json_error
     _leisure_play_mode_for = ports.play_mode_for
@@ -482,6 +512,12 @@ def install_minigame_2048_api(app: Flask, *, ports: MinigameApiPorts) -> None:
     _leisure_ticket_gate_ok, _leisure_ticket_gate_denied = _minigame_ticket_gates(ports)
 
 
+    def read_2048_state(user_id):
+        with leisure_sessions.game_operation_lock(user_id), closing(get_db_connection()) as conn, conn:
+            return minigame_2048_service.load_state(
+                conn, user_id, play_mode=_leisure_play_mode_for(conn, user_id),
+            )
+
     @app.route('/api/minigame/2048/state')
     def api_minigame_2048_state():
         identity, denied = _minigame_2048_guard()
@@ -491,9 +527,7 @@ def install_minigame_2048_api(app: Flask, *, ports: MinigameApiPorts) -> None:
                 f'u{identity[0]}', 'minigame2048_state', limit=1200):
             return _json_error('请求过于频繁，请稍后再试', 429)
         try:
-            with get_db_connection() as conn:
-                state = minigame_2048_service.load_state(
-                    conn, identity[0], play_mode=_leisure_play_mode_for(identity[0]))
+            state = ports.run_off_event_loop(read_2048_state, identity[0])
             return jsonify({'success': True, **state})
         except Exception as exc:
             admin_event('error', f'2048 state failed: {exc}')
@@ -518,47 +552,35 @@ def install_minigame_2048_api(app: Flask, *, ports: MinigameApiPorts) -> None:
             ops_text = ops
         else:
             return _json_error('ops 必须是字符串或数组', 400)
-        source = str(payload.get('source') or 'online')
-        from gtn.minigames import leisure_sessions
-        leisure_sessions.heartbeat(identity[0])
-        _sync_uid = str(payload.get('game_uid') or '')
-        if _sync_uid and not leisure_sessions.active_session(identity[0]):
-            leisure_sessions.begin_session(identity[0], '2048', _sync_uid)
-        try:
-            with get_db_connection() as conn:
-                result = minigame_2048_service.sync_progress(
-                    conn, identity[0], str(payload.get('game_uid') or ''),
-                    payload.get('from_index') or 0, ops_text,
+        user_id = identity[0]
+        game_uid = str(payload.get('game_uid') or '')
+
+        def sync():
+            with leisure_sessions.game_operation_lock(user_id), closing(get_db_connection()) as conn, conn:
+                if not leisure_sessions.heartbeat(user_id) and game_uid:
+                    leisure_sessions.begin_session(user_id, '2048', game_uid)
+                return minigame_2048_service.sync_progress(
+                    conn, user_id, game_uid, payload.get('from_index') or 0, ops_text,
                     claimed_score=payload.get('claimed_score'),
                     claimed_cells=payload.get('claimed_cells'),
-                    source=source,
+                    source=str(payload.get('source') or 'online'),
                     reached_2048=bool(payload.get('reached_2048')),
                     continued=payload.get('continued'),
                     new_game=bool(payload.get('new_game')),
                     replace_active=bool(payload.get('replace_active')),
                     seed=payload.get('seed'),
-                    play_mode=_leisure_play_mode_for(identity[0]),
+                    play_mode=_leisure_play_mode_for(conn, user_id),
                 )
+
+        try:
+            result = ports.run_off_event_loop(sync)
         except sqlite3.OperationalError as exc:
             # 写锁竞争高峰（故事模式/结算 worker 并发写）会偶发 database is locked，
             # 玩家端表现为排行榜读取失败、最高分归零（GB-209）。等 250ms 重试一次。
             if 'locked' in str(exc).lower() or 'busy' in str(exc).lower():
                 try:
                     time.sleep(0.25)
-                    with get_db_connection() as conn:
-                        result = minigame_2048_service.sync_progress(
-                            conn, identity[0], str(payload.get('game_uid') or ''),
-                            payload.get('from_index') or 0, ops_text,
-                            claimed_score=payload.get('claimed_score'),
-                            claimed_cells=payload.get('claimed_cells'),
-                            source=source,
-                            reached_2048=bool(payload.get('reached_2048')),
-                            continued=payload.get('continued'),
-                            new_game=bool(payload.get('new_game')),
-                            replace_active=bool(payload.get('replace_active')),
-                            seed=payload.get('seed'),
-                            play_mode=_leisure_play_mode_for(identity[0]),
-                        )
+                    result = ports.run_off_event_loop(sync)
                 except Exception as retry_exc:
                     admin_event('error', f'2048 sync failed (retry): {retry_exc}')
                     return _json_error('同步失败，本地进度已保留', 500)
@@ -574,9 +596,7 @@ def install_minigame_2048_api(app: Flask, *, ports: MinigameApiPorts) -> None:
         if status in ('conflict', 'gap', 'stale_game'):
             state = None
             try:
-                with get_db_connection() as conn:
-                    state = minigame_2048_service.load_state(
-                    conn, identity[0], play_mode=_leisure_play_mode_for(identity[0]))
+                state = ports.run_off_event_loop(read_2048_state, user_id)
             except Exception:
                 state = None
             return jsonify({'success': False, 'conflict': True, **result,
@@ -596,22 +616,30 @@ def install_minigame_2048_api(app: Flask, *, ports: MinigameApiPorts) -> None:
         # 与 suika 同口径：每次调用都写库（关一行 + 插一行），按账号限流防灌表
         if _minigame_2048_rate_limited(f'u{identity[0]}', 'minigame2048_restart', limit=60):
             return _json_error('请求过于频繁，请稍后再试', 429)
-        from gtn.minigames import leisure_sessions
-        active = leisure_sessions.active_session(identity[0])
-        if active:
-            leisure_sessions.force_settle_now(identity[0], active)
-            return _json_error('上一局已由服务器结算（超时或退出），请稍后再开始新的一局', 409)
+        user_id = identity[0]
         payload = request.get_json(silent=True) or {}
         seed = payload.get('seed') if payload.get('client_seed') is None else payload.get('client_seed')
         source = str(payload.get('source') or 'online')
+
+        def restart():
+            with leisure_sessions.game_operation_lock(user_id):
+                active = leisure_sessions.active_session(user_id)
+                if active:
+                    leisure_sessions.force_settle_now(user_id, active)
+                    return None
+                with closing(get_db_connection()) as conn, conn:
+                    state = minigame_2048_service.restart_game(
+                        conn, user_id, seed=seed, source=source, play_mode=_leisure_play_mode_for(conn, user_id),
+                    )
+                new_uid = (state.get('game') or {}).get('game_uid')
+                if new_uid:
+                    leisure_sessions.begin_session(user_id, '2048', new_uid)
+                return state
+
         try:
-            with get_db_connection() as conn:
-                state = minigame_2048_service.restart_game(
-                    conn, identity[0], seed=seed, source=source,
-                    play_mode=_leisure_play_mode_for(identity[0]))
-            _new_uid = (state.get('game') or {}).get('game_uid') if isinstance(state, dict) else None
-            if _new_uid:
-                leisure_sessions.begin_session(identity[0], '2048', _new_uid)
+            state = ports.run_off_event_loop(restart)
+            if state is None:
+                return _json_error('上一局已由服务器结算（超时或退出），请稍后再开始新的一局', 409)
             return jsonify({'success': True, **state})
         except Exception as exc:
             admin_event('error', f'2048 restart failed: {exc}')

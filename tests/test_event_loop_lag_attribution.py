@@ -7,6 +7,7 @@
 import time
 
 import app
+from gtn.infrastructure.event_loop_stalls import EventLoopStallSampler
 
 
 def _reset_activity():
@@ -62,6 +63,20 @@ def test_loop_lag_health_payload_reports_samples_and_last_warning():
     assert payload['last_warning']['activity'] == 'socket:play_card'
     app.EVENT_LOOP_LAG_SAMPLES.clear()
     app._LAST_LOOP_LAG_EVENT.clear()
+
+
+def test_native_sampler_keeps_only_stacks_from_the_current_deadline():
+    sampler = EventLoopStallSampler(app._NATIVE_THREADING.get_ident(), sample_after=0.25)
+    sampler.arm(10)
+    sampler.sample(10.1)
+    assert sampler.disarm(10) == ()
+    sampler.arm(11)
+    sampler.sample(11.3)
+    stacks = sampler.disarm(11)
+    assert len(stacks) == 1
+    assert 'test_native_sampler_keeps_only_stacks_from_the_current_deadline' in stacks[0]
+    sampler.arm(12)
+    assert sampler.disarm(12) == ()
 
 
 def test_socket_and_http_work_is_attributed():

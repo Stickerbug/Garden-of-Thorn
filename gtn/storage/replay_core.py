@@ -668,6 +668,9 @@ def _orphan_blob_totals(orphan_mods: list[sqlite3.Row], orphan_cards: list[sqlit
 
 def cleanup_orphan_replay_blobs(dry_run=False):
     with get_db_connection() as conn:
+        if not dry_run:
+            # Keep the dependency check and deletion in one writer transaction.
+            conn.execute('BEGIN IMMEDIATE')
         orphan_mods = _select_orphan_replay_blobs(conn, 'community_mod').fetchall()
         orphan_cards = _select_orphan_replay_blobs(conn, 'card_defs').fetchall()
         result = _orphan_blob_totals(orphan_mods, orphan_cards)
@@ -689,6 +692,9 @@ def cleanup_old_replays(retention_days=None, dry_run=False):
     cutoff = _cutoff_iso(retention_days)
     now = utc_now()
     with get_db_connection() as conn:
+        if not dry_run:
+            # A replay hold or new dependency must not race the cleanup worker.
+            conn.execute('BEGIN IMMEDIATE')
         protected_count = conn.execute(
             '''
             SELECT COUNT(*) AS count

@@ -160,6 +160,7 @@ from gtn.infrastructure.ai_local_bridge import (
     LocalAiBridgeIncompatible,
     get_local_ai_worker,
 )
+from gtn.infrastructure.event_loop_stalls import EventLoopStallSampler
 from gtn.application.ai_training_capture import (
     append_public_history as append_ai_training_public_history,
     capture_decision as capture_human_training_decision,
@@ -1496,7 +1497,7 @@ SOCKET_BROADCAST_SAMPLES = deque(maxlen=1000)
 EVENT_LOOP_LAG_SAMPLES = deque(maxlen=1000)
 DRAFT_STATS_FLUSH_SECONDS = _env_float('GTN_DRAFT_STATS_FLUSH_SECONDS', 5)
 DRAFT_STATS_FLUSH_MAX_PENDING = _env_int('GTN_DRAFT_STATS_FLUSH_MAX_PENDING', 200)
-_DRAFT_STATS_LOCK = threading.Lock()
+_DRAFT_STATS_LOCK = _NATIVE_THREADING.Lock()
 _DRAFT_STATS_PENDING = {}
 _OPENING_EVENT_STATS_PENDING = {}
 _DRAFT_STATS_PENDING_EVENTS = 0
@@ -1676,12 +1677,10 @@ set_mod_runtime_error_logger(
 
 
 def run_off_event_loop(fn, *args, **kwargs):
-    """把低频但很重的只读工作放到 eventlet 线程池，别按住整条事件循环。
+    """Run blocking work that owns its state and connections in a native worker.
 
-    这个项目是单进程 eventlet（`eventlet.monkey_patch()` + `socketio.run`），
-    同步 SQLite 查询在 C 层阻塞时不会让出绿色协程——历史上一次好友列表查询
-    2.8 秒就让所有房间一起卡。管理台搜索/统计、回放打包这类"低频重读"走这里，
-    等待期间主循环继续服务其他玩家；线程池不可用（非 eventlet 环境）时直接执行。
+    SQLite waits can block every request and room on the Eventlet hub.
+    A native job must not access hub-owned locks or Flask request state.
     """
     execute = None
     try:
@@ -6431,12 +6430,10 @@ def enqueue_opening_event_pick(mode, option_ids, picked_id):
 
 
 def _drain_draft_stats_pending():
-    global _DRAFT_STATS_PENDING_EVENTS
+    global _DRAFT_STATS_PENDING, _OPENING_EVENT_STATS_PENDING, _DRAFT_STATS_PENDING_EVENTS
     with _DRAFT_STATS_LOCK:
-        pending = {(mode, rank): {card_id: list(counts) for card_id, counts in cards.items()} for (mode, rank), cards in _DRAFT_STATS_PENDING.items()}
-        event_pending = {mode: {event_id: list(counts) for event_id, counts in events.items()} for mode, events in _OPENING_EVENT_STATS_PENDING.items()}
-        _DRAFT_STATS_PENDING.clear()
-        _OPENING_EVENT_STATS_PENDING.clear()
+        pending, _DRAFT_STATS_PENDING = _DRAFT_STATS_PENDING, {}
+        event_pending, _OPENING_EVENT_STATS_PENDING = _OPENING_EVENT_STATS_PENDING, {}
         _DRAFT_STATS_PENDING_EVENTS = 0
     return pending, event_pending
 
@@ -6526,19 +6523,27 @@ def _drain_last_seen_pending():
     return pending
 
 
-def flush_last_seen_once():
-    pending = _drain_last_seen_pending()
-    if not pending:
-        return 0
+def _write_last_seen_users(user_ids):
     failed = set()
-    for uid in pending:
+    for uid in user_ids:
         try:
-            if _user_has_active_player_session(uid):
-                continue
             mark_user_last_seen(uid)
         except Exception as exc:
             failed.add(uid)
             admin_event('error', f'last seen flush failed user={uid}: {exc}')
+    return failed
+
+
+def flush_last_seen_once():
+    pending = _drain_last_seen_pending()
+    if not pending:
+        return 0
+    # Player membership and the Eventlet state lock belong to the hub.
+    with _lock:
+        offline = {uid for uid in pending if not _user_has_active_player_session_locked(uid)}
+    if not offline:
+        return len(pending)
+    failed = run_off_event_loop(_write_last_seen_users, offline)
     if failed:
         with _LAST_SEEN_LOCK:
             _LAST_SEEN_PENDING.update(failed)
@@ -6546,10 +6551,7 @@ def flush_last_seen_once():
 
 
 def flush_last_seen_async():
-    try:
-        socketio.start_background_task(run_off_event_loop, flush_last_seen_once)
-    except Exception:
-        threading.Thread(target=flush_last_seen_once, name='last-seen-flush', daemon=True).start()
+    _start_socket_background_task(flush_last_seen_once)
 
 
 def _last_seen_worker():
@@ -6559,7 +6561,7 @@ def _last_seen_worker():
                 socketio.sleep(max(1, LAST_SEEN_FLUSH_SECONDS))
             except Exception:
                 time.sleep(max(1, LAST_SEEN_FLUSH_SECONDS))
-            run_off_event_loop(flush_last_seen_once)
+            flush_last_seen_once()
         except Exception as exc:
             admin_event('error', f'last seen worker error: {exc}')
 
@@ -6673,24 +6675,36 @@ def loop_lag_health_payload(window_seconds=300):
 
 
 def _event_loop_watchdog_worker():
-    interval = _env_float('GTN_EVENT_LOOP_WATCHDOG_INTERVAL', 1.0)
+    interval = max(0.05, _env_float('GTN_EVENT_LOOP_WATCHDOG_INTERVAL', 1.0))
     warn_ms = _env_float('GTN_EVENT_LOOP_LAG_WARN_MS', 3000)
-    last_warn = 0.0
-    last_ai_reap = 0.0
-    expected = time.monotonic() + interval
-    while True:
-        try:
+    last_warn = None
+    stop_sampling = None
+    sampler = None
+    if socketio.async_mode == 'eventlet' and _NATIVE_THREADING is not threading:
+        sampler = EventLoopStallSampler(
+            _NATIVE_THREADING.get_ident(), sample_after=max(0.25, min(1.0, warn_ms / 2000.0)),
+        )
+        stop_sampling = _NATIVE_THREADING.Event()
+        _NATIVE_THREADING.Thread(
+            target=sampler.run, args=(stop_sampling.wait,), name='gtn-loop-stall-sampler', daemon=True,
+        ).start()
+    try:
+        while True:
+            expected = time.monotonic() + interval
+            if sampler is not None:
+                sampler.arm(expected)
             try:
-                socketio.sleep(interval)
-            except Exception:
-                time.sleep(interval)
-            now = time.monotonic()
-            lag_ms = max(0.0, (now - expected) * 1000.0)
-            record_event_loop_lag(lag_ms)
-            if lag_ms >= warn_ms and time.time() - last_warn >= 30:
-                last_warn = time.time()
-                # 卡顿要能事后查：带上「当时在跑什么」，并落进 journal（kind 见
-                # ADMIN_EVENT_DURABLE_KINDS）。以前只有一句 lag 警告，无从归因。
+                try:
+                    socketio.sleep(interval)
+                except Exception:
+                    time.sleep(interval)
+                now = time.monotonic()
+                stacks = sampler.disarm(expected) if sampler is not None else ()
+                lag_ms = max(0.0, (now - expected) * 1000.0)
+                record_event_loop_lag(lag_ms)
+                if lag_ms < warn_ms or (last_warn is not None and now - last_warn < 30):
+                    continue
+                last_warn = now
                 activity = current_activity_snapshot()
                 detail = str(activity.get('label') or 'idle')
                 if activity.get('running_ms'):
@@ -6705,6 +6719,7 @@ def _event_loop_watchdog_worker():
                     'lag_ms': round(lag_ms, 1),
                     'activity': detail,
                     'recent_slow': recent,
+                    'loop_stacks': list(stacks),
                 })
                 admin_event(
                     'suspicious',
@@ -6712,18 +6727,28 @@ def _event_loop_watchdog_worker():
                     activity=detail,
                     lag_ms=round(lag_ms, 1),
                     recent_slow=' | '.join(recent),
+                    loop_stacks=' | '.join(stacks),
                 )
-            if now - last_ai_reap >= 30.0:
-                last_ai_reap = now
-                try:
-                    with _lock:
-                        _reap_orphaned_ai_rooms_locked(time.time())
-                except Exception as exc:
-                    admin_event('error', f'AI orphan reaper failed: {exc}')
-            expected = now + interval
-        except Exception as exc:
-            admin_event('error', f'event loop watchdog error: {exc}')
-            expected = time.monotonic() + interval
+            except Exception as exc:
+                admin_event('error', f'event loop watchdog error: {exc}')
+    finally:
+        if stop_sampling is not None:
+            stop_sampling.set()
+
+
+def _orphaned_ai_room_cleanup_worker():
+    while True:
+        # A busy room lock must not delay or distort the event-loop samples.
+        acquired = _lock.acquire(blocking=False)
+        if acquired:
+            try:
+                with activity_scope('background:orphaned_ai_rooms'):
+                    _reap_orphaned_ai_rooms_locked(time.time())
+            except Exception as exc:
+                admin_event('error', f'AI orphan reaper failed: {exc}')
+            finally:
+                _lock.release()
+        socketio.sleep(30 if acquired else 1)
 
 
 def ensure_event_loop_watchdog_started():
@@ -6731,10 +6756,8 @@ def ensure_event_loop_watchdog_started():
     if _event_loop_watchdog_started:
         return
     _event_loop_watchdog_started = True
-    try:
-        socketio.start_background_task(_event_loop_watchdog_worker)
-    except Exception:
-        threading.Thread(target=_event_loop_watchdog_worker, name='event-loop-watchdog', daemon=True).start()
+    _start_socket_background_task(_event_loop_watchdog_worker)
+    _start_socket_background_task(_orphaned_ai_room_cleanup_worker)
 
 
 def _recent_samples(samples, seconds=300):
@@ -8059,6 +8082,8 @@ def _room_state_broadcast_worker(room):
                     if not acquired_action_lock:
                         with room.state_broadcast_lock:
                             room.state_broadcast_dirty = True
+                        if ROOM_STATE_BROADCAST_DELAY_SECONDS <= 0:
+                            socketio.sleep(0.05)
                         continue
                 try:
                     if acquired_action_lock and room.state_broadcast_dirty and _room_can_coalesce_state(room):
@@ -17329,7 +17354,9 @@ def _replay_cleanup_worker():
         try:
             if DB_AVAILABLE and _replay_cleanup_lock.acquire(blocking=False):
                 try:
-                    result = cleanup_old_replays(retention_days=DEFAULT_RETENTION_DAYS, dry_run=False)
+                    result = run_off_event_loop(
+                        cleanup_old_replays, retention_days=DEFAULT_RETENTION_DAYS, dry_run=False,
+                    )
                     if result.get('deleted_replays') or result.get('deleted_mod_blobs') or result.get('deleted_card_snapshots'):
                         admin_event('admin', f'自动清理旧回放: {result}')
                 finally:
@@ -17438,17 +17465,14 @@ def _minigame_2048_identity():
     return int(user_id), username
 
 
-def _leisure_play_mode_for(user_id):
-    """2048 战绩归属（GS 反馈：限时模式同步不了——此函数被引用却从未定义，
-    sync/state 全部 NameError 500）。有活动门票会话 → ticket（限时榜）；
-    免费时段/无会话 → normal（14 天普通榜）。会话表不存在时按 normal。"""
+def _leisure_play_mode_for(conn, user_id):
+    """Determine the save slot from the current leisure ticket session."""
     try:
-        with get_db_connection() as conn:
-            leisure_ticket._session_table(conn)
-            row = conn.execute(
-                'SELECT active FROM leisure_play_sessions WHERE user_id = ?',
-                (int(user_id),),
-            ).fetchone()
+        leisure_ticket._session_table(conn)
+        row = conn.execute(
+            'SELECT active FROM leisure_play_sessions WHERE user_id = ?',
+            (int(user_id),),
+        ).fetchone()
         if row is not None and int(row['active'] or 0) == 1:
             return 'ticket'
     except Exception:
@@ -17863,9 +17887,10 @@ _minigame_api_ports = MinigameApiPorts(
         minigame_guest_guard=lambda: _minigame_guest_guard(),
         minigame_suika_guard=lambda: _minigame_suika_guard(),
         minigame_suika_service=lambda: minigame_suika_service,
-        play_mode_for=lambda user_id: _leisure_play_mode_for(user_id),
+        play_mode_for=lambda conn, user_id: _leisure_play_mode_for(conn, user_id),
         public_identity_batch_conn=lambda *args, **kwargs: public_identity_batch_conn(*args, **kwargs),
         rate_limited=lambda *args, **kwargs: _minigame_2048_rate_limited(*args, **kwargs),
+        run_off_event_loop=lambda *args, **kwargs: run_off_event_loop(*args, **kwargs),
 )
 install_minigame_api(app, ports=_minigame_api_ports)
 

@@ -109,11 +109,14 @@ class RouteAccessTests(unittest.TestCase):
         self.assertEqual(state.status_code, 200)
         payload = state.get_json()
         self.assertEqual(len(payload["rules"]["rarity_table"]), 17)
-        sync = self.client.post("/api/minigame/2048/sync",
-                                json={"game_uid": payload["game"]["game_uid"],
-                                      "from_index": 0, "ops": "lurd"})
-        self.assertEqual(sync.status_code, 200)
-        self.assertEqual(sync.get_json()["status"], "ok")
+        submission = {"game_uid": payload["game"]["game_uid"], "from_index": 0, "ops": "lurd"}
+        first = gtn.eventlet.spawn(self.client.post, "/api/minigame/2048/sync", json=submission)
+        second = gtn.eventlet.spawn(self.client.post, "/api/minigame/2048/sync", json=submission)
+        results = [first.wait(), second.wait()]
+        for response in results:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["status"], "ok")
+        self.assertEqual(sorted(response.get_json()["applied"] for response in results), [0, 4])
 
     def test_lobby_entry_button_renders_for_any_logged_in_account(self):
         """大厅里的「休闲花园」入口：只看功能开关渲染（2026-09-26 起含未登录，

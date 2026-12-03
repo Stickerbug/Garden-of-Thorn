@@ -73,11 +73,26 @@ def test_draft_stats_flush_paths_run_off_the_event_loop():
     assert 'run_off_event_loop(flush_draft_stats_once)' in worker
 
 
-def test_last_seen_flush_paths_run_off_the_event_loop():
-    async_flush = _function_source('flush_last_seen_async', '_last_seen_worker')
-    worker = _function_source('_last_seen_worker', 'start_last_seen_worker')
-    assert 'start_background_task(run_off_event_loop, flush_last_seen_once)' in async_flush
-    assert 'run_off_event_loop(flush_last_seen_once)' in worker
+def test_last_seen_reads_player_state_on_the_hub_and_writes_only_offline_users(monkeypatch):
+    hub_thread = app._NATIVE_THREADING.get_ident()
+    checked = []
+    written = []
+    monkeypatch.setattr(app, '_drain_last_seen_pending', lambda: {1, 2})
+
+    def is_online(user_id):
+        assert app._NATIVE_THREADING.get_ident() == hub_thread
+        checked.append(user_id)
+        return user_id == 2
+
+    def mark_seen(user_id):
+        assert app._NATIVE_THREADING.get_ident() != hub_thread
+        written.append(user_id)
+
+    monkeypatch.setattr(app, '_user_has_active_player_session_locked', is_online)
+    monkeypatch.setattr(app, 'mark_user_last_seen', mark_seen)
+    assert app.flush_last_seen_once() == 2
+    assert sorted(checked) == [1, 2]
+    assert written == [1]
 
 
 def test_leisure_session_settlement_runs_off_the_event_loop():

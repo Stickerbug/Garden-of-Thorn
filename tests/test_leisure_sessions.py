@@ -59,3 +59,17 @@ def test_heartbeat_timeout_marks_offline():
 def test_clear_and_no_session_settle():
     _clear_all()
     assert ls.force_settle_now(999) == {'settled': False, 'reason': 'no_session'}
+
+
+def test_expiry_waiting_for_a_write_rechecks_heartbeat_and_game_identity():
+    _clear_all()
+    stale, _ = ls.begin_session(101, '2048', 'old-game', now=100)
+    ls.heartbeat(101, now=125)
+    assert ls.force_settle_now(101, stale, due_at=126) == {
+        'settled': False, 'reason': 'session_active',
+    }
+    ls.clear_session(101)
+    ls.begin_session(101, '2048', 'replacement', now=127)
+    assert ls.force_settle_now(101, stale) == {'settled': False, 'reason': 'session_changed'}
+    assert ls.active_session(101)['game_uid'] == 'replacement'
+    _clear_all()
