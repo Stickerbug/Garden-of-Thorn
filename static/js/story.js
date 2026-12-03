@@ -14733,6 +14733,24 @@
         container.classList.toggle('story-room-card-grid', mode === 'cards');
     }
 
+    const STORY_DEW_PER_GOLD = 10;
+
+    function storyHasTalent(player, talentId) {
+        return Array.isArray(player?.relics) && player.relics.includes(talentId);
+    }
+
+    function storyDewBalance(player) {
+        return Math.max(0, Number(player?.dew || 0));
+    }
+
+    // 「操控现实」让金币不足时按 10 荆露 = 1 金币抵扣，所以判定要看「金币 + 荆露折算」。
+    function storyGoldAffordable(player, price, options = {}) {
+        const cost = Number(price || 0);
+        if (Number(player?.gold || 0) >= cost) return true;
+        if (!options.allowDew || !storyHasTalent(player, 'reality_control')) return false;
+        return Number(player.gold || 0) + Math.floor(storyDewBalance(player) / STORY_DEW_PER_GOLD) >= cost;
+    }
+
     function appendStoryRoomEmpty(container, message) {
         const empty = document.createElement('p');
         empty.className = 'story-room-empty';
@@ -15128,21 +15146,48 @@
         } else if (room.type === 'shop') {
             setText('story-room-title', t.shopTitle);
             setText('story-room-copy', t.shopCopy);
+            const allowDew = storyHasTalent(player, 'reality_control');
+            if (allowDew) {
+                const dewHint = document.createElement('p');
+                dewHint.className = 'story-room-empty story-shop-dew-hint';
+                dewHint.textContent = lang === 'zh'
+                    ? `金币不足时可按 ${STORY_DEW_PER_GOLD} 荆露 = 1 金币抵扣；当前荆露 ${storyDewBalance(player)}。`
+                    : `Short on gold? ${STORY_DEW_PER_GOLD} dew buys 1 gold (dew: ${storyDewBalance(player)}).`;
+                container?.append(dewHint);
+            }
             renderStoryRoomTabs(state, [
                 {
                     id: 'shop-refresh',
                     label: lang === 'zh' ? '刷新商店' : 'Refresh Shop',
                     mode: 'choices',
-                    render: (target) => target.append(choiceButton(
-                        `${lang === 'zh' ? '刷新' : 'Refresh'} · ${Number(room.refresh_price || 0)}G`,
-                        () => storyAction('resolve_room', { option: 'refresh' }),
-                        {
-                            description: lang === 'zh'
-                                ? '重新生成商店的卡牌、天赋与附魔书。'
-                                : 'Regenerate shop cards, talents, and enchantment books.',
-                            disabled: Number(player.gold || 0) < Number(room.refresh_price || 0),
-                        },
-                    )),
+                    render: (target) => {
+                        const goldPrice = Number(room.refresh_price || 0);
+                        const dewPrice = Number(room.refresh_price_dew || 0);
+                        const canPayGold = Number(player.gold || 0) >= goldPrice;
+                        const canPayDew = allowDew && dewPrice > 0 && storyDewBalance(player) >= dewPrice;
+                        target.append(choiceButton(
+                            `${lang === 'zh' ? '刷新' : 'Refresh'} · ${goldPrice}G`,
+                            () => storyAction('resolve_room', { option: 'refresh' }),
+                            {
+                                description: lang === 'zh'
+                                    ? '重新生成商店的卡牌、天赋与附魔书。'
+                                    : 'Regenerate shop cards, talents, and enchantment books.',
+                                disabled: !canPayGold && !canPayDew,
+                            },
+                        ));
+                        if (allowDew && dewPrice > 0 && !canPayGold) {
+                            target.append(choiceButton(
+                                `${lang === 'zh' ? '用荆露刷新' : 'Refresh with dew'} · ${dewPrice} 荆露`,
+                                () => storyAction('resolve_room', { option: 'refresh' }),
+                                {
+                                    description: lang === 'zh'
+                                        ? `花 ${dewPrice} 荆露重新生成货架，不消耗金币。`
+                                        : `Spend ${dewPrice} dew to refresh without gold.`,
+                                    disabled: !canPayDew,
+                                },
+                            ));
+                        }
+                    },
                 },
                 {
                     id: 'shop-cards',
@@ -15155,7 +15200,7 @@
                             const card = { instance_id: item.id, def_id: item.card_id, upgraded: false };
                             target.append(createStoryCard(card, {
                                 compact: true,
-                                disabled: Number(player.gold || 0) < Number(item.price || 0),
+                                disabled: !storyGoldAffordable(player, item.price, { allowDew }),
                                 note: `${Number(item.price || 0)}G`,
                                 onClick: () => storyAction('resolve_room', {
                                     option: 'buy_card',
@@ -15182,7 +15227,7 @@
                                 }),
                                 {
                                     description: localize(relic?.description),
-                                    disabled: Number(player.gold || 0) < Number(item.price || 0),
+                                    disabled: !storyGoldAffordable(player, item.price, { allowDew }),
                                 },
                             ));
                         });
@@ -15204,7 +15249,7 @@
                             buy.type = 'button';
                             buy.className = 'story-command story-command-primary';
                             buy.textContent = `${t.claim} · ${Number(item.price || 0)}G`;
-                            buy.disabled = Number(player.gold || 0) < Number(item.price || 0);
+                            buy.disabled = !storyGoldAffordable(player, item.price, { allowDew });
                             buy.addEventListener('click', () => chooseStoryEnchantmentBookReplacement(
                                 (replaceId) => storyAction('resolve_room', {
                                     option: 'buy_enchantment_book',
@@ -15230,7 +15275,7 @@
                             const eternal = cardValues(card)?.tags?.includes('eternal');
                             target.append(createStoryCard(card, {
                                 compact: true,
-                                disabled: eternal || Number(player.gold || 0) < Number(room.remove_price || 0),
+                                disabled: eternal || !storyGoldAffordable(player, room.remove_price, { allowDew }),
                                 note: eternal ? t.cannotRemove : `${t.remove} · ${room.remove_price}G`,
                                 onClick: () => openStoryDeckChange({
                                     kind: 'remove',
@@ -15257,7 +15302,7 @@
                         if (!upgradableCards.length) appendStoryRoomEmpty(target, t.noUpgradableCards);
                         upgradableCards.forEach((card) => target.append(createStoryCard(card, {
                             compact: true,
-                            disabled: Number(player.gold || 0) < Number(room.upgrade_price || 0),
+                            disabled: !storyGoldAffordable(player, room.upgrade_price, { allowDew }),
                             note: `${t.upgrade} · ${room.upgrade_price}G`,
                             previewUpgradeOnHover: true,
                             onClick: () => openStoryDeckChange({
