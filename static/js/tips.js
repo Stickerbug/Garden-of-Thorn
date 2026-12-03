@@ -52,7 +52,7 @@
 
     function readState() {
         try {
-            var raw = window.localStorage.getItem(STATE_KEY);
+            var raw = window.GTN_STORAGE.getItem(STATE_KEY);
             var parsed = raw ? JSON.parse(raw) : null;
             if (parsed && parsed.v === 1 && Array.isArray(parsed.recent)) {
                 return { v: 1, file: String(parsed.file || ''), recent: parsed.recent.filter(function (id) { return typeof id === 'string'; }) };
@@ -62,9 +62,7 @@
     }
 
     function writeState(state) {
-        try {
-            window.localStorage.setItem(STATE_KEY, JSON.stringify(state));
-        } catch (e) { /* 写不进去就只用内存态，不影响本次会话 */ }
+        window.GTN_STORAGE.setItem(STATE_KEY, JSON.stringify(state));
     }
 
     // ---- 抽取 ----

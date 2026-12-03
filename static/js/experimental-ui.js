@@ -22,52 +22,15 @@
         }
     );
 
-    function storageKey(key) {
-        if (!window.__GTN_BETA_MODE__) return key;
-        return 'gtn_beta_' + String(key).slice(4);
-    }
+    const storage = window.GTNClientStorage.create({ beta: !!window.__GTN_BETA_MODE__ });
+    window.GTN_STORAGE ||= storage;
 
-    function readCookie(key) {
-        try {
-            var prefix = encodeURIComponent(key) + '=';
-            var part = String(document.cookie || '').split(';')
-                .map(function (item) { return item.trim(); })
-                .filter(function (item) { return item.indexOf(prefix) === 0; })[0];
-            return part ? decodeURIComponent(part.slice(prefix.length)) : null;
-        } catch (err) {
-            return null;
-        }
-    }
-
-    function writeCookie(key, value) {
-        try {
-            var secure = window.location.protocol === 'https:' ? '; Secure' : '';
-            document.cookie = encodeURIComponent(key) + '=' + encodeURIComponent(String(value))
-                + '; Max-Age=31536000; Path=/; SameSite=Lax' + secure;
-        } catch (err) {
-            /* ignore */
-        }
-    }
-
-    /* 与模板里的引导脚本、game.js 的持久化层一致：cookie → localStorage → sessionStorage，
-     * 这样隐私模式、清理缓存等情况下开关状态也能保持。 */
     function readShell() {
-        var key = storageKey(SHELL_KEY);
-        var value = readCookie(key);
-        if (value == null) {
-            try { value = window.localStorage.getItem(key); } catch (err) { value = null; }
-        }
-        if (value == null) {
-            try { value = window.sessionStorage.getItem(key); } catch (err) { value = null; }
-        }
-        return value === SHELL_EXPERIMENTAL ? SHELL_EXPERIMENTAL : SHELL_STANDARD;
+        return storage.getItem(SHELL_KEY) === SHELL_EXPERIMENTAL ? SHELL_EXPERIMENTAL : SHELL_STANDARD;
     }
 
     function writeShell(value) {
-        var key = storageKey(SHELL_KEY);
-        writeCookie(key, value);
-        try { window.localStorage.setItem(key, value); } catch (err) { /* ignore */ }
-        try { window.sessionStorage.setItem(key, value); } catch (err) { /* ignore */ }
+        storage.setItem(SHELL_KEY, value);
     }
 
     function roleOf(account) {
@@ -196,7 +159,7 @@
 
     function readSet() {
         try {
-            var raw = window.localStorage.getItem(READ_KEY);
+            var raw = window.GTN_STORAGE.getItem(READ_KEY);
             var list = raw ? JSON.parse(raw) : [];
             return new Set(Array.isArray(list) ? list : []);
         } catch (err) {
@@ -206,7 +169,7 @@
 
     function writeRead(set) {
         try {
-            window.localStorage.setItem(READ_KEY, JSON.stringify(Array.from(set).slice(-400)));
+            window.GTN_STORAGE.setItem(READ_KEY, JSON.stringify(Array.from(set).slice(-400)));
         } catch (err) {
             /* ignore */
         }

@@ -3,7 +3,6 @@
   'use strict';
 
   const STORAGE_PREFIX = 'gtn-season-settlement-seen-v1';
-  const sessionSeen = new Set();
   let active = null;
   let inFlight = false;
 
@@ -92,15 +91,11 @@
   }
 
   function isSeen(data) {
-    const key = storageKey(data);
-    if (sessionSeen.has(key)) return true;
-    try { return window.localStorage.getItem(key) === '1'; } catch (_) { return false; }
+    return window.GTN_STORAGE.getItem(storageKey(data)) === '1';
   }
 
   function markSeen(data) {
-    const key = storageKey(data);
-    sessionSeen.add(key);
-    try { window.localStorage.setItem(key, '1'); } catch (_) {}
+    window.GTN_STORAGE.setItem(storageKey(data), '1');
   }
 
   function rankBadge(rank) {

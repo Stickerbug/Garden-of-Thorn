@@ -19,31 +19,14 @@
   <link rel="stylesheet" href="/static/css/mouth-styles.css?v={{ static_version }}">
   <link rel="stylesheet" href="/static/css/story-clear-settlement.css?v={{ static_version }}">
   <meta name="gtn-experimental-style" content="/static/css/story-experimental.css?v={{ static_version|urlencode }}">
+  <script src="/static/js/client-storage.js?v={{ static_version|default('dev')|urlencode }}-storage-1"></script>
   <script nonce="{{ csp_nonce }}">
     window.__GTN_BETA_MODE__ = {{ beta_mode|default(false)|tojson }};
     (() => {
-      const readCookie = (key) => {
-        try {
-          const prefix = `${encodeURIComponent(key)}=`;
-          const part = String(document.cookie || '').split(';').map(item => item.trim()).find(item => item.startsWith(prefix));
-          return part ? decodeURIComponent(part.slice(prefix.length)) : null;
-        } catch (_) {
-          return null;
-        }
-      };
-      const readPreference = (key) => {
-        const cookieValue = readCookie(key);
-        if (cookieValue != null) return cookieValue;
-        try {
-          const value = window.localStorage.getItem(key);
-          if (value != null) return value;
-        } catch (_) {}
-        try {
-          const value = window.sessionStorage.getItem(key);
-          if (value != null) return value;
-        } catch (_) {}
-        return null;
-      };
+      // Story display preferences keep their existing local keys.
+      const storage = window.GTNClientStorage.create();
+      window.GTN_STORAGE = storage;
+      const readPreference = storage.getItem;
       const theme = readPreference('gtn_theme') || 'light';
       const lang = readPreference('gtn_lang') || 'zh';
       document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
@@ -77,7 +60,7 @@
       );
     })();
   </script>
-  <script src="/static/js/experimental-ui.js?v={{ static_version }}"></script>
+  <script src="/static/js/experimental-ui.js?v={{ static_version }}-storage-1"></script>
   <script nonce="{{ csp_nonce }}">
     window.GtnExperimentalUi?.syncAccount({{ {'id': account.id, 'role_type': account.get('role_type')}|tojson }});
   </script>
@@ -699,103 +682,6 @@
     window.__STORY_DEV_TOOLS__ = {{ story_dev_tools|tojson }};
     window.__STORY_COOP_ACCESS__ = false;
     window.__GTN_STATIC_VERSION__ = {{ static_version|tojson }};
-    window.GTN_STORAGE = window.GTN_STORAGE || (() => {
-      const memory = new Map();
-      let storage = null;
-      let sessionStorage = null;
-      try {
-        storage = window.localStorage;
-        const probe = '__gtn_story_storage_probe__';
-        storage.setItem(probe, '1');
-        storage.removeItem(probe);
-      } catch (_) {
-        storage = null;
-      }
-      try {
-        sessionStorage = window.sessionStorage;
-        const probe = '__gtn_story_session_storage_probe__';
-        sessionStorage.setItem(probe, '1');
-        sessionStorage.removeItem(probe);
-      } catch (_) {
-        sessionStorage = null;
-      }
-      const supportsCookie = (key) => {
-        const value = String(key || '');
-          return value === 'gtn_theme'
-          || value === 'gtn_lang'
-          || value === 'gtn_story_hide_card_borders'
-          || value === 'gtn_story_speed_2x'
-          || value === 'gtn_story_speed'
-          || value.startsWith('gtn_keybindings_');
-      };
-      const readCookie = (key) => {
-        if (!supportsCookie(key)) return null;
-        try {
-          const prefix = `${encodeURIComponent(key)}=`;
-          const part = String(document.cookie || '').split(';').map(item => item.trim()).find(item => item.startsWith(prefix));
-          return part ? decodeURIComponent(part.slice(prefix.length)) : null;
-        } catch (_) {
-          return null;
-        }
-      };
-      const writeCookie = (key, value) => {
-        if (!supportsCookie(key)) return false;
-        try {
-          const secure = location.protocol === 'https:' ? '; Secure' : '';
-          document.cookie = `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
-          return readCookie(key) === String(value);
-        } catch (_) {
-          return false;
-        }
-      };
-      const removeCookie = (key) => {
-        if (!supportsCookie(key)) return;
-        try { document.cookie = `${encodeURIComponent(key)}=; Max-Age=0; Path=/; SameSite=Lax`; } catch (_) {}
-      };
-      return {
-        getItem(key) {
-          const mapped = String(key);
-          if (memory.has(mapped)) return memory.get(mapped);
-          const cookieValue = readCookie(mapped);
-          if (cookieValue != null) return cookieValue;
-          try {
-            const value = storage ? storage.getItem(mapped) : null;
-            if (value != null) return value;
-          } catch (_) {}
-          try {
-            const value = sessionStorage ? sessionStorage.getItem(mapped) : null;
-            if (value != null) return value;
-          } catch (_) {}
-          return null;
-        },
-        setItem(key, value) {
-          const mapped = String(key);
-          const text = String(value);
-          memory.set(mapped, text);
-          writeCookie(mapped, text);
-          try { if (sessionStorage) sessionStorage.setItem(mapped, text); } catch (_) {}
-          try {
-            if (storage) {
-              storage.setItem(mapped, text);
-              if (storage.getItem(mapped) !== text) storage = null;
-            }
-          } catch (_) {
-            storage = null;
-          }
-        },
-        removeItem(key) {
-          const mapped = String(key);
-          memory.delete(mapped);
-          removeCookie(mapped);
-          try { if (sessionStorage) sessionStorage.removeItem(mapped); } catch (_) {}
-          try { if (storage) storage.removeItem(mapped); } catch (_) {}
-        },
-        isPersistent(key = null) {
-          if (storage) return true;
-          return key != null && readCookie(String(key)) != null;
-        },
-      };
-    })();
   </script>
   <script src="/static/vendor/socket.io.min.js?v=4.7.2" defer></script>
   <script src="/static/js/motion_policy.js?v={{ static_version }}" defer></script>
@@ -811,7 +697,7 @@
 <script src="/static/js/mouth-styles.js?v={{ static_version }}" defer></script>
 <script src="/static/js/story-clear-settlement.js?v={{ static_version }}" defer></script>
 <script src="/static/js/story-local.js?v={{ static_version }}" defer></script>
-    <script src="/static/js/story.js?v={{ static_version }}-rich-status-matcher-1-story-resource-orbs-1-story-aim-frame-1-story-hand-values-1-story-rich-index-1-retired-coop-1-hud-markers-1-map-links-1" defer fetchpriority="high"></script>
+    <script src="/static/js/story.js?v={{ static_version }}-rich-status-matcher-1-story-resource-orbs-1-story-aim-frame-1-story-hand-values-1-story-rich-index-1-retired-coop-1-hud-markers-1-map-links-1-storage-1" defer fetchpriority="high"></script>
   <script src="/static/js/keybindings.js?v={{ static_version }}" defer></script>
 <script src="/static/js/maintenance-banner.js?v={{ static_version }}" defer></script>
 </body>

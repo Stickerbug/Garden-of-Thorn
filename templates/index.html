@@ -27,59 +27,22 @@
     <link rel="stylesheet" href="/static/css/experimental-entry.css?v={{ static_version|default('dev')|urlencode }}">
     <meta name="gtn-experimental-style" content="/static/css/lobby-experimental.css?v={{ static_version|default('dev')|urlencode }}">
     <meta name="gtn-experimental-style" content="/static/css/multiplayer-experimental.css?v={{ static_version|default('dev')|urlencode }}">
+<script src="/static/js/client-storage.js?v={{ static_version|default('dev')|urlencode }}-storage-1"></script>
 <script nonce="{{ csp_nonce }}">
 (() => {
   window.__GTN_BETA_MODE__ = {{ beta_mode|default(false)|tojson }};
-  const betaExactKeys = new Set(['gtn_theme', 'gtn_lang', 'gtn_ui_style', 'gtn_ui_style_v2_migrated', 'gtn_hidden_features_enabled', 'gtn_landscape_mode', 'gtn_lock_aspect_ratio', 'gtn_story_hide_card_borders']);
-  const betaKey = (key) => window.__GTN_BETA_MODE__ && betaExactKeys.has(key) ? `gtn_beta_${key.slice(4)}` : key;
-  const readCookie = (key) => {
-    try {
-      const prefix = `${encodeURIComponent(key)}=`;
-      const part = String(document.cookie || '').split(';').map(item => item.trim()).find(item => item.startsWith(prefix));
-      return part ? decodeURIComponent(part.slice(prefix.length)) : null;
-    } catch (_) {
-      return null;
-    }
-  };
-  const writeCookie = (key, value) => {
-    try {
-      const secure = location.protocol === 'https:' ? '; Secure' : '';
-      document.cookie = `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
-    } catch (_) {}
-  };
-  const storage = {
-    getItem(key) {
-      const cookieValue = readCookie(key);
-      if (cookieValue != null) return cookieValue;
-      try {
-        const value = window.localStorage.getItem(key);
-        if (value != null) return value;
-      } catch (_) {}
-      try {
-        const value = window.sessionStorage.getItem(key);
-        if (value != null) return value;
-      } catch (_) {}
-      return null;
-    },
-    setItem(key, value) {
-      writeCookie(key, value);
-      try {
-        window.localStorage.setItem(key, value);
-      } catch (_) {}
-      try { window.sessionStorage.setItem(key, value); } catch (_) {}
-    },
-  };
+  const storage = window.GTNClientStorage.create({ beta: window.__GTN_BETA_MODE__ });
+  window.GTN_STORAGE = storage;
   const supportedLangs = new Set(['zh', 'en', 'fr', 'ja']);
-  let lang = storage.getItem(betaKey('gtn_lang')) || 'zh';
+  let lang = storage.getItem('gtn_lang') || 'zh';
   if (!supportedLangs.has(lang)) {
     lang = 'zh';
-    storage.setItem(betaKey('gtn_lang'), lang);
+    storage.setItem('gtn_lang', lang);
   }
-  const uiStyleKey = betaKey('gtn_ui_style');
   // 未保存偏好的玩家默认经典UI；已明确选择简约的玩家不受影响。
-  const savedUiStyle = storage.getItem(uiStyleKey);
+  const savedUiStyle = storage.getItem('gtn_ui_style');
   const uiStyle = savedUiStyle === 'minimal' ? 'minimal' : 'classic';
-  const theme = storage.getItem(betaKey('gtn_theme')) === 'dark' ? 'dark' : 'light';
+  const theme = storage.getItem('gtn_theme') === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('lang', lang);
   document.documentElement.setAttribute('data-theme', theme);
   document.documentElement.setAttribute('data-ui-style', uiStyle);
@@ -87,7 +50,7 @@
   window.__bootLang = lang;
 })();
 </script>
-<script src="/static/js/experimental-ui.js?v={{ static_version|default('dev')|urlencode }}"></script>
+<script src="/static/js/experimental-ui.js?v={{ static_version|default('dev')|urlencode }}-storage-1"></script>
 <script defer src="/static/js/experimental-entry-text.js?v={{ static_version|default('dev')|urlencode }}"></script>
 <script defer src="/static/js/experimental-entry.js?v={{ static_version|default('dev')|urlencode }}"></script>
 <style nonce="{{ csp_nonce }}">
@@ -1562,8 +1525,8 @@ html:not(.fonts-loaded-main) .pass-hud {
     <script src="/static/js/eye-styles.js?v={{ static_version|default('dev')|urlencode }}"></script>
     <script src="/static/js/mouth-styles.js?v={{ static_version|default('dev')|urlencode }}"></script>
     <script src="/static/js/backgrounds.js?v={{ static_version|default('dev')|urlencode }}"></script>
-    <script src="/static/js/game.js?v={{ static_version|default('dev')|urlencode }}-solo-server-training-1-opening-query-1-warm-card-cache-1-replay-viewer-1-card-preset-alias-1-card-text-patterns-1-mobile-hand-layout-1-hand-card-backs-1-classic-status-dom-1-chat-single-count-1-gallery-sort-catalog-1-gallery-tag-usage-1-combat-term-library-1-meter-listeners-1-term-intro-cache-1-term-token-groups-1-log-name-candidates-1-card-catalogue-lookups-1-card-render-ids-1-battle-log-single-pass-1-duel-spectator-wire-1-card-text-fit-2-replay-playback-pages-1-team-chat-refs-1-lobby-handoff-2"></script>
-    <script src="/static/js/season-settlement.js?v={{ static_version|default('dev')|urlencode }}"></script>
+    <script src="/static/js/game.js?v={{ static_version|default('dev')|urlencode }}-solo-server-training-1-opening-query-1-warm-card-cache-1-replay-viewer-1-card-preset-alias-1-card-text-patterns-1-mobile-hand-layout-1-hand-card-backs-1-classic-status-dom-1-chat-single-count-1-gallery-sort-catalog-1-gallery-tag-usage-1-combat-term-library-1-meter-listeners-1-term-intro-cache-1-term-token-groups-1-log-name-candidates-1-card-catalogue-lookups-1-card-render-ids-1-battle-log-single-pass-1-duel-spectator-wire-1-card-text-fit-2-replay-playback-pages-1-team-chat-refs-1-lobby-handoff-2-storage-1"></script>
+    <script src="/static/js/season-settlement.js?v={{ static_version|default('dev')|urlencode }}-storage-1"></script>
     <script src="/static/js/keybindings.js?v={{ static_version|default('dev')|urlencode }}"></script>
     <script src="/static/js/community.js?v={{ static_version|default('dev')|urlencode }}"></script>
 <script src="/static/js/maintenance-banner.js?v={{ static_version|default('dev')|urlencode }}"></script>
@@ -1576,6 +1539,6 @@ html:not(.fonts-loaded-main) .pass-hud {
     </div>
     <div class="gtn-tips-author" id="gtn-tips-author" aria-hidden="true"></div>
 </div>
-<script src="/static/js/tips.js?v={{ static_version|default('dev')|urlencode }}"></script>
+<script src="/static/js/tips.js?v={{ static_version|default('dev')|urlencode }}-storage-1"></script>
 </body>
 </html>

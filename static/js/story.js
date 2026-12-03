@@ -1,6 +1,8 @@
 (() => {
     'use strict';
 
+    const storyStorage = window.GTN_STORAGE;
+
     // 启动期兜底：模块顶层抛异常时把错误显示到加载标签，避免“载入旅程”永久转圈。
     window.addEventListener('error', (event) => {
         const label = document.getElementById('story-loading-label');
@@ -111,7 +113,7 @@
         : document.documentElement.classList.contains('story-speed-3x') ? 3
         : document.documentElement.classList.contains('story-speed-1x') ? 1
         : 2;
-    let storyShowHandOrder = (window.GTN_STORAGE || window.localStorage)?.getItem('gtn_show_hand_order') === '1';
+    let storyShowHandOrder = storyStorage.getItem('gtn_show_hand_order') === '1';
     let pendingStoryDiscardBook = null;
     let storyDiscoveries = [];
     let storyCodexMode = 'cards';
@@ -979,11 +981,7 @@
     };
 
     function language() {
-        let value = 'zh';
-        try {
-            const storage = window.GTN_STORAGE || window.localStorage;
-            value = String(storage.getItem('gtn_lang') || 'zh').toLowerCase();
-        } catch (_) {}
+        const value = (storyStorage.getItem('gtn_lang') || 'zh').toLowerCase();
         return Object.prototype.hasOwnProperty.call(TEXT, value) ? value : 'zh';
     }
 
@@ -12854,21 +12852,13 @@
     }
 
     function storyMusicEnabled() {
-        try {
-            return localStorage.getItem('gtn_audio_story_music') !== 'off';
-        } catch (err) {
-            return true;
-        }
+        return storyStorage.getItem('gtn_audio_story_music') !== 'off';
     }
 
     function storyMusicVolume() {
-        let value = NaN;
-        try {
-            const stored = localStorage.getItem('gtn_audio_music');
-            if (stored !== null) value = Number(stored);
-        } catch (err) { /* 忽略 */ }
-        if (!Number.isFinite(value)) value = 80;
-        return Math.max(0, Math.min(100, value)) / 100;
+        const stored = storyStorage.getItem('gtn_audio_music');
+        const value = stored === null ? NaN : Number(stored);
+        return Math.max(0, Math.min(100, Number.isFinite(value) ? value : 80)) / 100;
     }
 
     function storyMusicKeyFor(state) {
@@ -13232,9 +13222,7 @@
     }
 
     function storyStorePreference(key, value) {
-        try {
-            (window.GTN_STORAGE || window.localStorage)?.setItem(key, String(value));
-        } catch (_) {}
+        storyStorage.setItem(key, value);
     }
 
     function storySettingsStrings() {
@@ -13339,9 +13327,7 @@
         setStoryHandOrder(Boolean($('story-settings-hand-order')?.checked));
         const musicToggle = $('story-settings-music');
         if (musicToggle) {
-            try {
-                localStorage.setItem('gtn_audio_story_music', musicToggle.checked ? 'on' : 'off');
-            } catch (quotaErr) { /* 忽略 */ }
+            storyStorePreference('gtn_audio_story_music', musicToggle.checked ? 'on' : 'off');
             if (musicToggle.checked) updateStoryMusic(activeRun?.state || null);
             else stopStoryMusic();
         }

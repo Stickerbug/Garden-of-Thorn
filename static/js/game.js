@@ -26,264 +26,7 @@ if (typeof document !== 'undefined') {
         }
     }, true);
 }
-const GTN_BETA_STORAGE_EXACT_KEYS = new Set([
-    'gtn_theme',
-    'gtn_lang',
-    'gtn_ui_style',
-    'gtn_ui_style_v2_migrated',
-    'gtn_hidden_features_enabled',
-    'gtn_show_english_card_names',
-    'gtn_show_hand_order',
-    'gtn_show_card_images',
-    'gtn_fast_reward_animation',
-    'gtn_ui_shell',
-    'gtn_landscape_mode',
-    'gtn_lock_aspect_ratio',
-    'gtn_story_hide_card_borders',
-    'gtn_audio_enabled',
-    'gtn_audio_master',
-    'gtn_audio_music',
-    'gtn_audio_menu_music',
-    'gtn_audio_battle_music',
-    'gtn_audio_ui',
-    'gtn_audio_sfx',
-    'gtn_audio_settings_v3',
-    'gtn_audio_settings_v4',
-    'gtn_skin_config',
-    'gtn_server',
-    'gtn_disabled_mods',
-    'gtn_known_official_mods',
-    'gtn_official_mod_default_v2',
-    'gtn_official_mod_default_v3',
-    'gtn_community_mods',
-    'gtn_settings_mod_tab',
-    'gtn_solo_decks',
-    'gtn_seen_intro',
-    'gtn_story_test_warning_ack_v1',
-    'preferred_mode',
-]);
-const GTN_BETA_STORAGE_PREFIXES = [
-    'gtn_settings_mod_detail_',
-    'gtn_cards_cache_',
-    'gtn_opening_events_cache_',
-    'gtn_keybindings_',
-];
-function gtnBetaStorageKey(key) {
-    if (!GTN_BETA_MODE) return key;
-    const raw = String(key || '');
-    if (!raw) return key;
-    if (raw === 'preferred_mode') return 'gtn_beta_preferred_mode';
-    if (GTN_BETA_STORAGE_EXACT_KEYS.has(raw)) return `gtn_beta_${raw.slice(4)}`;
-    for (const prefix of GTN_BETA_STORAGE_PREFIXES) {
-        if (raw.startsWith(prefix)) return `gtn_beta_${raw.slice(4)}`;
-    }
-    return key;
-}
-
-const gtnStorageMemory = new Map();
-let gtnPersistentStorage = null;
-let gtnPersistentStorageWritable = false;
-let gtnSessionStorage = null;
-const GTN_COOKIE_FALLBACK_KEYS = new Set([
-    'gtn_theme',
-    'gtn_lang',
-    'gtn_ui_style',
-    'gtn_ui_style_v2_migrated',
-    'gtn_hidden_features_enabled',
-    'gtn_show_english_card_names',
-    'gtn_show_hand_order',
-    'gtn_show_card_images',
-    'gtn_fast_reward_animation',
-    'gtn_ui_shell',
-    'gtn_landscape_mode',
-    'gtn_lock_aspect_ratio',
-    'gtn_story_hide_card_borders',
-    'gtn_audio_enabled',
-    'gtn_audio_master',
-    'gtn_audio_music',
-    'gtn_audio_menu_music',
-    'gtn_audio_battle_music',
-    'gtn_audio_ui',
-    'gtn_audio_sfx',
-    'gtn_audio_settings_v3',
-    'gtn_audio_settings_v4',
-    'gtn_skin_config',
-    'gtn_server',
-    'gtn_settings_mod_tab',
-    'gtn_seen_intro',
-    'gtn_story_test_warning_ack_v1',
-    'gtn_nickname',
-    'preferred_mode',
-    'gtn_active_route',
-    'gtn_disabled_mods',
-    'gtn_known_official_mods',
-    'gtn_official_mod_default_v2',
-    'gtn_official_mod_default_v3',
-    'gtn_changelog_read_version_v1',
-    'gtn_changelog_read_latest_date_v1',
-    'gtn_changelog_boot_version_v1',
-    'gtn_changelog_read_receipt_v1',
-]);
-const GTN_COOKIE_FALLBACK_PREFIXES = ['gtn_keybindings_'];
-const gtnConfirmedCookieFallbackKeys = new Set();
-
-function normalizeStorageFallbackKey(key) {
-    const value = String(key || '');
-    if (value === 'gtn_beta_preferred_mode') return 'preferred_mode';
-    if (value.startsWith('gtn_beta_')) {
-        return `gtn_${value.slice('gtn_beta_'.length)}`;
-    }
-    return value;
-}
-
-function supportsStorageFallbackCookie(key) {
-    const value = String(key || '');
-    const normalized = normalizeStorageFallbackKey(value);
-    return GTN_COOKIE_FALLBACK_KEYS.has(normalized)
-        || GTN_COOKIE_FALLBACK_PREFIXES.some(prefix => normalized.startsWith(prefix));
-}
-
-function readStorageFallbackCookie(key) {
-    if (!supportsStorageFallbackCookie(key) || typeof document === 'undefined') return null;
-    try {
-        const prefix = `${encodeURIComponent(key)}=`;
-        const part = String(document.cookie || '')
-            .split(';')
-            .map(item => item.trim())
-            .find(item => item.startsWith(prefix));
-        if (!part) return null;
-        const value = decodeURIComponent(part.slice(prefix.length));
-        gtnConfirmedCookieFallbackKeys.add(String(key));
-        return value;
-    } catch (_) {
-        return null;
-    }
-}
-
-function writeStorageFallbackCookie(key, value) {
-    if (!supportsStorageFallbackCookie(key) || typeof document === 'undefined') return false;
-    try {
-        const text = String(value);
-        const secure = typeof location !== 'undefined' && location.protocol === 'https:' ? '; Secure' : '';
-        document.cookie = `${encodeURIComponent(key)}=${encodeURIComponent(text)}; Max-Age=31536000; Expires=Fri, 31 Dec 9999 23:59:59 GMT; Path=/; SameSite=Lax${secure}`;
-        const saved = readStorageFallbackCookie(key) === text;
-        if (saved) gtnConfirmedCookieFallbackKeys.add(String(key));
-        return saved;
-    } catch (_) {
-        return false;
-    }
-}
-
-function removeStorageFallbackCookie(key) {
-    if (!supportsStorageFallbackCookie(key) || typeof document === 'undefined') return;
-    try {
-        document.cookie = `${encodeURIComponent(key)}=; Max-Age=0; Path=/; SameSite=Lax`;
-        gtnConfirmedCookieFallbackKeys.delete(String(key));
-    } catch (_) {}
-}
-
-try {
-    gtnPersistentStorage = window.localStorage;
-    const probeKey = gtnBetaStorageKey('__gtn_storage_probe__');
-    gtnPersistentStorage.setItem(probeKey, '1');
-    gtnPersistentStorage.removeItem(probeKey);
-    gtnPersistentStorageWritable = true;
-} catch (error) {
-    console.warn('[storage] persistent local storage is unavailable; using an in-memory fallback', error);
-}
-
-try {
-    gtnSessionStorage = window.sessionStorage;
-    const probeKey = gtnBetaStorageKey('__gtn_session_storage_probe__');
-    gtnSessionStorage.setItem(probeKey, '1');
-    gtnSessionStorage.removeItem(probeKey);
-} catch (_) {
-    gtnSessionStorage = null;
-}
-
-// Keep browser privacy restrictions from breaking gameplay. Account-backed
-// settings are still sent to the server. Small preferences are mirrored to a
-// cookie, while larger decks and caches remain outside the cookie fallback.
-const localStorage = Object.freeze({
-    getItem(key) {
-        const mapped = String(gtnBetaStorageKey(key));
-        if (gtnStorageMemory.has(mapped)) return gtnStorageMemory.get(mapped);
-        const cookieValue = readStorageFallbackCookie(mapped);
-        if (cookieValue != null) return cookieValue;
-        // Solo decks mirror into session storage so a failed persistent write
-        // (common on phones with a full or restricted localStorage) cannot make
-        // a reload resurrect an older saved deck.
-        const sessionPreferred = normalizeStorageFallbackKey(mapped) === 'gtn_solo_decks';
-        const sessionRead = () => {
-            if (!gtnSessionStorage) return null;
-            try {
-                const stored = gtnSessionStorage.getItem(mapped);
-                if (stored != null) return stored;
-            } catch (_) {}
-            return null;
-        };
-        const persistentRead = () => {
-            if (!gtnPersistentStorage) return null;
-            try {
-                const stored = gtnPersistentStorage.getItem(mapped);
-                if (stored != null) return stored;
-            } catch (_) {}
-            return null;
-        };
-        if (sessionPreferred) {
-            return sessionRead() ?? persistentRead() ?? readStorageFallbackCookie(mapped);
-        }
-        return persistentRead() ?? sessionRead() ?? readStorageFallbackCookie(mapped);
-    },
-    setItem(key, value) {
-        const mapped = String(gtnBetaStorageKey(key));
-        const text = String(value);
-        gtnStorageMemory.set(mapped, text);
-        if (gtnSessionStorage) {
-            try { gtnSessionStorage.setItem(mapped, text); } catch (_) {}
-        }
-        if (supportsStorageFallbackCookie(mapped)) {
-            writeStorageFallbackCookie(mapped, text);
-        }
-        if (!gtnPersistentStorage || !gtnPersistentStorageWritable) {
-            return;
-        }
-        try {
-            gtnPersistentStorage.setItem(mapped, text);
-            if (gtnPersistentStorage.getItem(mapped) !== text) {
-                gtnPersistentStorageWritable = false;
-                console.warn('[storage] persistent write verification failed; using the cookie fallback');
-            }
-        } catch (error) {
-            gtnPersistentStorageWritable = false;
-            console.warn('[storage] persistent write failed; continuing with in-memory storage', error);
-        }
-    },
-    removeItem(key) {
-        const mapped = String(gtnBetaStorageKey(key));
-        gtnStorageMemory.delete(mapped);
-        removeStorageFallbackCookie(mapped);
-        if (gtnSessionStorage) {
-            try { gtnSessionStorage.removeItem(mapped); } catch (_) {}
-        }
-        if (gtnPersistentStorage && gtnPersistentStorageWritable) {
-            try {
-                gtnPersistentStorage.removeItem(mapped);
-            } catch (error) {
-                gtnPersistentStorageWritable = false;
-                console.warn('[storage] persistent remove failed; continuing with in-memory storage', error);
-            }
-        }
-    },
-    isPersistent(key = null) {
-        if (gtnPersistentStorageWritable) return true;
-        if (key == null) return false;
-        const mapped = String(gtnBetaStorageKey(key));
-        if (!supportsStorageFallbackCookie(mapped)) return false;
-        if (gtnConfirmedCookieFallbackKeys.has(mapped)) return true;
-        return readStorageFallbackCookie(mapped) != null;
-    },
-});
+const localStorage = window.GTN_STORAGE || window.GTNClientStorage.create({ beta: GTN_BETA_MODE });
 window.GTN_STORAGE = localStorage;
 
 function clampClientCardLayer(value) {
@@ -8289,30 +8032,12 @@ const CHANGELOG_READ_VERSION_KEY = 'gtn_changelog_read_version_v1';
 const CHANGELOG_READ_DATE_KEY = 'gtn_changelog_read_latest_date_v1';
 const CHANGELOG_BOOT_VERSION_KEY = 'gtn_changelog_boot_version_v1';
 const CHANGELOG_READ_RECEIPT_KEY = 'gtn_changelog_read_receipt_v1';
-const changelogReadMemory = new Map();
-
 function readChangelogMarker(key) {
-    if (changelogReadMemory.has(key)) return String(changelogReadMemory.get(key) || '');
-    const storageKey = String(gtnBetaStorageKey(key));
-    let value = '';
-    try { value = String(readStorageFallbackCookie(storageKey) || ''); } catch (_) {}
-    if (!value) {
-        try { value = String(localStorage.getItem(storageKey) || ''); } catch (_) {}
-    }
-    if (!value) {
-        try { value = String(window.sessionStorage.getItem(storageKey) || ''); } catch (_) {}
-    }
-    changelogReadMemory.set(key, value);
-    return value;
+    return localStorage.getItem(key) || '';
 }
 
 function writeChangelogMarker(key, value) {
-    const text = String(value || '');
-    const storageKey = String(gtnBetaStorageKey(key));
-    changelogReadMemory.set(key, text);
-    try { localStorage.setItem(storageKey, text); } catch (_) {}
-    try { window.sessionStorage.setItem(storageKey, text); } catch (_) {}
-    writeStorageFallbackCookie(storageKey, text);
+    localStorage.setItem(key, String(value || ''));
 }
 
 function parseChangelogReadReceipt(raw) {
@@ -8330,26 +8055,20 @@ function parseChangelogReadReceipt(raw) {
 }
 
 function readChangelogReadReceipt() {
-    const storageKey = String(gtnBetaStorageKey(CHANGELOG_READ_RECEIPT_KEY));
-    const candidates = [];
-    try { candidates.push(parseChangelogReadReceipt(localStorage.getItem(storageKey))); } catch (_) {}
-    try { candidates.push(parseChangelogReadReceipt(window.sessionStorage.getItem(storageKey))); } catch (_) {}
-    try { candidates.push(parseChangelogReadReceipt(readStorageFallbackCookie(storageKey))); } catch (_) {}
-    return candidates
-        .filter(Boolean)
-        .sort((left, right) => Number(right.readAt || 0) - Number(left.readAt || 0))[0] || null;
+    const receipt = parseChangelogReadReceipt(localStorage.getItem(CHANGELOG_READ_RECEIPT_KEY));
+    let legacyReceipt;
+    try {
+        legacyReceipt = parseChangelogReadReceipt(window.sessionStorage.getItem(CHANGELOG_READ_RECEIPT_KEY));
+    } catch (_) {}
+    return legacyReceipt && (!receipt || legacyReceipt.readAt > receipt.readAt) ? legacyReceipt : receipt;
 }
 
 function writeChangelogReadReceipt(version, date) {
-    const receipt = JSON.stringify({
+    localStorage.setItem(CHANGELOG_READ_RECEIPT_KEY, JSON.stringify({
         version: String(version || ''),
         date: String(date || ''),
         readAt: Date.now(),
-    });
-    const storageKey = String(gtnBetaStorageKey(CHANGELOG_READ_RECEIPT_KEY));
-    try { localStorage.setItem(storageKey, receipt); } catch (_) {}
-    try { window.sessionStorage.setItem(storageKey, receipt); } catch (_) {}
-    writeStorageFallbackCookie(storageKey, receipt);
+    }));
 }
 
 function currentChangelogCacheVersion() {
@@ -12175,24 +11894,13 @@ function readDataCache(kind) {
     }
 }
 
-function cardDataCacheMirrorsMatch(key, text) {
-    const mapped = String(gtnBetaStorageKey(key));
-    if (!gtnPersistentStorageWritable || !gtnPersistentStorage || gtnStorageMemory.get(mapped) !== text) return false;
-    try {
-        return gtnPersistentStorage.getItem(mapped) === text
-            && (!gtnSessionStorage || gtnSessionStorage.getItem(mapped) === text);
-    } catch (_) {
-        return false;
-    }
-}
-
 function writeDataCache(kind, data, cardRequest = null) {
     try {
         const key = getDataCacheKey(kind);
         const cacheable = cardRequest && cardRequest.key === key;
         if (cacheable && lastCardCacheWrite?.key === key
             && lastCardCacheWrite.url === cardRequest.url && lastCardCacheWrite.etag === cardRequest.etag
-            && cardDataCacheMirrorsMatch(key, lastCardCacheWrite.text)) return;
+            && localStorage.hasPersistentValue(key, lastCardCacheWrite.text)) return;
         if (kind === 'cards') lastCardCacheWrite = null;
         const text = JSON.stringify({ ts: Date.now(), data });
         localStorage.setItem(key, text);
@@ -23120,10 +22828,14 @@ function scheduleClientSettingsSync() {
 }
 
 async function syncClientSettingsOnAuth() {
-    if (!currentAccount) return;
+    const accountId = currentAccount?.id;
+    if (!accountId) return;
     try {
         const data = await authRequest('/api/client-settings', undefined, { timeoutMs: 8000 });
-        const serverSettings = (data && data.settings) || {};
+        if (currentAccount?.id !== accountId) return;
+        // The authenticated profile is supplied by /api/auth/me, not settings.
+        const serverSettings = { ...data?.settings };
+        delete serverSettings.gtn_account_user;
         const serverUpdatedAt = String((data && data.updated_at) || '');
         let localMarker = '';
         try { localMarker = String(localStorage.getItem('gtn_settings_sync_at') || ''); } catch (_) {}
