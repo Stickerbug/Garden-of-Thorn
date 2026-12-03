@@ -4,37 +4,10 @@
     display: contents;
 }
 
-html[data-ui-shell="experimental"] {
-    --gtn-entry-grain: url('/static/assets/entry/paper-grain.png');
-    --gtn-entry-paper: #eee0ba;
-    --gtn-entry-slip: #fff1cb;
-    --gtn-entry-ink: #2b282f;
-    --gtn-entry-muted: #635449;
-    --gtn-entry-rule: #a38a6b;
-    --gtn-entry-wood: #513c40;
-    --gtn-entry-accent: #9e433f;
+html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons {
     --entry-nav-size: clamp(54px, 4.5vw, 68px);
     --entry-pass-width: clamp(138px, 12.6vw, 204px);
     --entry-pro-pass-width: clamp(178px, 16.8vw, 268px);
-    --entry-rail-fastener: url('/static/assets/entry/toolbar-fastener.svg');
-    --entry-rail-surface:
-        var(--entry-rail-fastener) left 1px top 1px / 7px no-repeat,
-        var(--entry-rail-fastener) right 1px top 1px / 7px no-repeat,
-        var(--entry-rail-fastener) left 1px bottom 1px / 7px no-repeat,
-        var(--entry-rail-fastener) right 1px bottom 1px / 7px no-repeat,
-        #a76032;
-    --entry-rail-bevel: inset 0 2px #d08b4a, inset 0 -3px #7e4528,
-        0 3px #613721, 0 5px #3c24184d;
-    --entry-tile-shadow: inset 0 1px #fff2c7, inset 0 -2px #cbb38a,
-        0 2px #6b4228;
-}
-
-html[data-ui-shell="experimental"][data-theme="dark"] {
-    --gtn-entry-paper: #e4d3b5;
-    --gtn-entry-slip: #f4e5c5;
-}
-
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
     left: max(12px, env(safe-area-inset-left));
     right: auto;
     top: max(12px, env(safe-area-inset-top));
@@ -43,55 +16,26 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
     gap: 5px;
     max-width: 54%;
     overflow-x: auto;
-    padding: 6px;
+    padding: 5px;
     overscroll-behavior-inline: contain;
-    border: 1px solid #60351f;
-    border-radius: 3px;
-    background: var(--entry-rail-surface);
-    box-shadow: var(--entry-rail-bevel);
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
     flex: 0 0 auto;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
     width: var(--entry-nav-size);
     height: var(--entry-nav-size);
-    padding: 2px;
-    border: 1px solid #634525;
-    border-radius: 3px;
-    background: #f0d8a8;
-    color: #35281b;
-    box-shadow: var(--entry-tile-shadow);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn)::before {
-    width: 65%;
-    height: 59%;
-}
-
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) .top-icon-label {
-    position: static;
-    width: auto;
-    height: auto;
-    max-width: 100%;
-    margin: 0;
-    clip: auto;
-    font-family: var(--font-card);
-    font-size: clamp(14px, 1.15vw, 17px);
-    line-height: 1;
-    text-overflow: ellipsis;
-}
-
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn):is(:hover, :focus-visible, [aria-pressed="true"]) {
-    border-color: #634525;
-    background-color: #ffebbe;
-}
-
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn):is(:active, [aria-pressed="true"]) {
-    transform: translateY(1px);
-    box-shadow: inset 0 1px #d3b887, inset 0 -1px #cbb38a;
+    width: calc(var(--entry-nav-size) - 4px);
+    height: calc(var(--entry-nav-size) - 4px);
+    border-radius: 0;
+    filter: drop-shadow(0 2px 3px #2425194d);
+    opacity: 1;
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:focus-visible {
@@ -104,45 +48,6 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
     inset: auto;
     flex: 0 0 auto;
     width: var(--entry-pass-width) !important;
-    height: auto !important;
-    min-height: 0;
-    background: #f5deb1 !important;
-    border-radius: 3px !important;
-    box-shadow: 0 0 0 1px #684623, 0 2px 0 1px #654027 !important;
-}
-
-/* The ticket keeps the original padding and artwork so its live progress overlays line up. */
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn::after {
-    content: '';
-    position: absolute;
-    top: -2px;
-    left: 50%;
-    width: 16px;
-    height: 6px;
-    transform: translateX(-50%);
-    background: #d9a050;
-    border: 1px solid #785220;
-    border-radius: 1px;
-    box-shadow: inset 0 1px #f2c679, 0 1px #78522077;
-    pointer-events: none;
-}
-
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn:has(.pass-hud[hidden]) .top-icon-label {
-    position: absolute;
-    left: 53%;
-    top: 28%;
-    width: 43%;
-    height: auto;
-    margin: 0;
-    clip: auto;
-    color: #493a25;
-    text-shadow: 0 1px #fff6d2;
-    font-family: var(--font-card);
-    font-size: clamp(12px, 1vw, 15px);
-    line-height: 1.1;
-    text-align: center;
-    text-overflow: ellipsis;
-    pointer-events: none;
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
@@ -161,7 +66,7 @@ html[data-ui-shell="experimental"] #view-login:not(.hidden) {
     min-height: 0;
     overflow: hidden;
     background: #352e21;
-    color: var(--gtn-entry-ink);
+    color: #2b282f;
     color-scheme: light;
 }
 
@@ -320,8 +225,17 @@ html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar #statu
     text-shadow: 0 1px 2px #241811;
 }
 
-html[data-ui-shell="experimental"] .gtn-tips[data-view="view-login"] {
-    bottom: calc(max(62px, env(safe-area-inset-bottom) + 57px) + var(--gtn-chat-lift, 0px));
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
+    bottom: calc(max(44px, env(safe-area-inset-bottom) + 38px) + var(--gtn-chat-lift, 0px));
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
+    cursor: inherit;
+    pointer-events: none;
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] :is(.gtn-tips-link, .inline-card-chip) {
+    pointer-events: auto;
 }
 
 html[data-ui-shell="experimental"] #view-login .login-container {
@@ -341,7 +255,7 @@ html[data-ui-shell="experimental"] #view-login .login-container {
     --flower-top: calc(var(--entry-crop-y, var(--scene-y)) + var(--entry-picture-height, var(--scene-h)) * var(--flower-y));
     --flower-size: calc(var(--entry-picture-width, var(--scene-w)) * var(--flower-width));
     --home-avatar-size: var(--flower-size);
-    --home-card-width: clamp(24px, calc(var(--home-avatar-size) * .42), 56px);
+    --home-card-width: clamp(44px, calc(var(--home-avatar-size) * .57), 88px);
     --home-identity-gap: clamp(5px, .6vw, 9px);
     --home-name-width: clamp(146px, 35vw, 232px);
     --home-identity-width: max(
@@ -566,15 +480,17 @@ html[data-ui-shell="experimental"] #view-login .home-id-card {
     align-self: end;
     width: 100%;
     aspect-ratio: 5 / 7;
-    margin-bottom: 3px;
-    border-radius: 4px;
-    overflow: hidden;
-    box-shadow: 0 2px 3px #21180e55;
-    pointer-events: none;
+    margin-bottom: clamp(9px, 1.3vw, 15px);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    pointer-events: auto;
 }
 
-html[data-ui-shell="experimental"] #view-login .home-id-card * {
-    pointer-events: none;
+html[data-ui-shell="experimental"] #view-login .home-id-card:focus-visible {
+    outline: 2px solid var(--magic);
+    outline-offset: 3px;
 }
 
 html[data-ui-shell="experimental"] #view-login #home-id-card-l {
@@ -587,14 +503,14 @@ html[data-ui-shell="experimental"] #view-login #home-id-card-r {
     transform: rotate(8deg);
 }
 
-html[data-ui-shell="experimental"] #view-login .home-id-card > :is(.card, .card-back, img) {
+html[data-ui-shell="experimental"] #view-login .home-id-card > img {
     display: block;
     width: 100%;
     height: 100%;
     min-width: 0;
     min-height: 0;
     margin: 0;
-    object-fit: cover;
+    object-fit: contain;
 }
 
 html[data-ui-shell="experimental"] #view-login .home-id-name {
@@ -628,7 +544,7 @@ html[data-ui-shell="experimental"] #view-login .home-id-name :is(#input-nickname
     line-height: 1.3;
 }
 
-html[data-ui-shell="experimental"] #view-login .home-id-name #input-nickname {
+html[data-ui-shell="experimental"] #view-login .home-id-name :is(#input-nickname, #home-id-titles) {
     min-height: 44px;
     padding: 0 4px;
     border: 0;
@@ -639,9 +555,16 @@ html[data-ui-shell="experimental"] #view-login .home-id-name #input-nickname {
     pointer-events: auto;
 }
 
-html[data-ui-shell="experimental"] #view-login .home-id-name #input-nickname:focus-visible {
+html[data-ui-shell="experimental"] #view-login .home-id-name :is(#input-nickname, #home-id-titles):focus-visible {
     outline: 2px solid var(--magic);
     outline-offset: 1px;
+}
+
+html[data-ui-shell="experimental"] #view-login #home-id-titles {
+    display: block;
+    width: 100%;
+    font: inherit;
+    cursor: pointer;
 }
 
 html[data-ui-shell="experimental"] #view-login .home-id-name #account-nickname-display {
@@ -697,7 +620,7 @@ html[data-ui-shell="experimental"] #view-login .home-footer :is(.home-copyright,
 }
 
 @media (max-aspect-ratio: 1 / 1) {
-    html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons:has(.top-icon-btn:not(.hidden)) {
+    html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons {
         left: max(8px, env(safe-area-inset-left));
         right: max(8px, env(safe-area-inset-right));
         max-width: none;
@@ -710,7 +633,7 @@ html[data-ui-shell="experimental"] #view-login .home-footer :is(.home-copyright,
         --entry-title-column: 67%;
     }
 
-    html[data-ui-shell="experimental"] .gtn-tips[data-view="view-login"] {
+    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
         bottom: calc(max(94px, env(safe-area-inset-bottom) + 89px) + var(--gtn-chat-lift, 0px));
     }
 
@@ -756,10 +679,15 @@ html[data-ui-shell="experimental"] #view-login .home-footer :is(.home-copyright,
         bottom: max(55px, env(safe-area-inset-bottom));
         justify-content: flex-start;
     }
+}
 
-    html[data-ui-shell="experimental"] .gtn-tips[data-view="view-login"] {
-        max-width: min(310px, 29vw);
-        bottom: calc(max(107px, env(safe-area-inset-bottom) + 102px) + var(--gtn-chat-lift, 0px));
+@media (min-height: 621px) and (orientation: landscape) {
+    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
+        left: max(196px, env(safe-area-inset-left));
+    }
+
+    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
+        -webkit-line-clamp: 2;
     }
 }
 
@@ -792,7 +720,7 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
 }
 
 @media (max-height: 430px) and (orientation: landscape) {
-    html[data-ui-shell="experimental"] .gtn-tips[data-view="view-login"] {
+    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
         display: none;
     }
 }

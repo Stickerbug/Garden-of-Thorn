@@ -23,14 +23,12 @@
     })).filter(({ button, key }) => button && key);
     const toolbar = root.querySelector('#app > .top-action-buttons');
     const obstacles = Array.from(view.querySelectorAll(
-        '.title-main, .title-sub, #home-identity-widget, ' +
+        '.title-main, .title-sub, #home-identity-widget button, #input-nickname, ' +
         '#account-warning-banner, #login-error, #garden-entry-tools button, #garden-entry-tools a, .home-copyright, .home-icp',
     ));
-    if (toolbar) obstacles.push(toolbar);
+    if (toolbar) obstacles.push(...toolbar.querySelectorAll('.top-icon-btn'));
     const status = document.querySelector('#app > .status-bar');
-    const tips = document.getElementById('gtn-tips');
     if (status) obstacles.push(status);
-    if (tips) obstacles.push(tips);
     const context = document.createElement('canvas').getContext('2d');
     const touch = window.matchMedia('(pointer: coarse)');
     const highContrast = window.matchMedia('(forced-colors: active)');
@@ -192,11 +190,19 @@
             top: (r.top - clip.top) * height / clip.height,
             bottom: (r.bottom - clip.top) * height / clip.height,
         });
-        const header = toolbar?.getClientRects().length ? toolbar : null;
-        const toolbarBottom = header ? localBounds(header.getBoundingClientRect()).bottom + 26 : 0;
+        const toolbarClip = toolbar?.getClientRects().length ? toolbar.getBoundingClientRect() : null;
+        const toolbarBottom = toolbarClip ? localBounds(toolbarClip).bottom + 26 : 0;
         container.style.setProperty('--entry-toolbar-title-top', pixels(toolbarBottom));
         const blocked = obstacles.flatMap((element) => {
             if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') return [];
+            if (toolbarClip && element.parentElement === toolbar) {
+                const { left, right, top, bottom } = element.getBoundingClientRect();
+                const visibleLeft = Math.max(left, toolbarClip.left);
+                const visibleRight = Math.min(right, toolbarClip.right);
+                return visibleRight > visibleLeft
+                    ? [localBounds({ left: visibleLeft, right: visibleRight, top, bottom })]
+                    : [];
+            }
             if (!element.matches('.title-main, .title-sub, .home-copyright')) return [localBounds(element.getBoundingClientRect())];
             const text = document.createRange();
             text.selectNodeContents(element);
@@ -272,6 +278,7 @@
     }
 
     window.addEventListener('resize', schedule);
+    toolbar?.addEventListener('scroll', schedule, { passive: true });
     if (window.ResizeObserver) {
         const sizes = new ResizeObserver(schedule);
         sizes.observe(scene);

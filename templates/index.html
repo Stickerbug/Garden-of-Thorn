@@ -547,10 +547,12 @@ html:not(.fonts-loaded-main) .pass-hud {
 <h2 class="title-sub">荆棘花园</h2>
 <p class="subtitle">在线联机卡牌对战</p>
 <div id="home-identity-widget" class="home-identity-widget hidden">
-  <span id="home-id-card-l" class="home-id-card" aria-hidden="true"></span>
-  <button type="button" id="home-id-avatar" class="home-id-avatar" aria-label="编辑外观" title="编辑外观"></button>
-  <span id="home-id-card-r" class="home-id-card" aria-hidden="true"></span>
-  <div id="home-id-name" class="home-id-name"></div>
+  <button type="button" id="home-id-card-l" class="home-id-card" data-skin-tab="card-skins" aria-label="卡牌皮肤"></button>
+  <button type="button" id="home-id-avatar" class="home-id-avatar" data-skin-tab="look" aria-label="编辑外观"></button>
+  <button type="button" id="home-id-card-r" class="home-id-card" data-skin-tab="card-skins" aria-label="卡牌皮肤"></button>
+  <div id="home-id-name" class="home-id-name">
+    <button type="button" id="home-id-titles" class="hidden" data-skin-tab="titles" title="称号"></button>
+  </div>
 </div>
 <div id="account-warning-banner" class="account-warning-banner hidden"></div>
 <div class="login-form">
@@ -558,7 +560,7 @@ html:not(.fonts-loaded-main) .pass-hud {
 <div id="login-nickname-row" class="form-row">
 <label for="input-nickname">昵称</label>
 <input type="text" id="input-nickname" maxlength="16" placeholder="输入昵称">
-<div id="account-nickname-display" class="account-nickname-display hidden"></div>
+<span id="account-nickname-display" class="account-nickname-display hidden"></span>
 </div>
 <div id="garden-entry-scene">
 <div id="garden-entry-multiplayer" class="form-row">

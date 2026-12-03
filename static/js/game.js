@@ -7067,11 +7067,17 @@ function updateStaticText() {
     updatePassEntryLabel($('btn-pass-top')?.classList.contains('pass-top-btn-pro'));
     setIconButtonLabel('btn-friends-top', UI.friends);
     setIconButtonLabel('btn-skin-top', UI.skin);
-    const homeAvatar = $('home-id-avatar');
-    if (homeAvatar) {
-        homeAvatar.title = UI.skin;
-        homeAvatar.setAttribute('aria-label', UI.skin);
-    }
+    const titlesLabel = lt({ zh: '称号', en: 'Titles', fr: 'Titres', ja: '称号' });
+    const skinShortcutLabels = {
+        look: UI.skin,
+        'card-skins': lt({ zh: '卡牌皮肤', en: 'Card Skins', fr: 'Apparences de cartes', ja: 'カードスキン' }),
+        titles: titlesLabel,
+    };
+    document.querySelectorAll('#home-identity-widget [data-skin-tab]').forEach((button) => {
+        const tab = button.dataset.skinTab;
+        button.title = skinShortcutLabels[tab];
+        if (tab !== 'titles') button.setAttribute('aria-label', button.title);
+    });
     setIconButtonLabel('btn-changelog-top', UI.about_changelog || '更新日志');
     setIconButtonLabel('btn-title-shop-top', lt({ zh: '商店', en: 'Shop', fr: 'Boutique', ja: 'ショップ' }));
     setIconButtonLabel('btn-card-gallery', UI.card_gallery || UI.gallery || '图鉴');
@@ -7084,7 +7090,7 @@ function updateStaticText() {
     const titleShopTitle = $('title-shop-popover-title');
     if (titleShopTitle) titleShopTitle.textContent = lt({ zh: '商店', en: 'Shop', fr: 'Boutique', ja: 'ショップ' });
     const titleShopTab = $('title-shop-tab-titles');
-    if (titleShopTab) titleShopTab.textContent = lt({ zh: '称号', en: 'Titles', fr: 'Titres', ja: '称号' });
+    if (titleShopTab) titleShopTab.textContent = titlesLabel;
     const afdianShopBtn = $('btn-title-shop-afdian');
     if (afdianShopBtn) afdianShopBtn.textContent = lt({ zh: '赞助', en: 'Support', fr: 'Soutien', ja: '支援' });
     const afdianGo = $('title-shop-afdian-go');
@@ -21570,13 +21576,17 @@ function renderHomeIdentity() {
     const input = $('input-nickname');
     const label = input.labels[0];
     const display = $('account-nickname-display');
+    const titlesButton = $('home-id-titles');
     const nameSlot = experiment ? $('home-id-name') : standardRow;
-    if (input.parentElement !== nameSlot) nameSlot.append(label, input, display);
+    const displaySlot = experiment ? titlesButton : standardRow;
+    if (input.parentElement !== nameSlot) nameSlot.append(label, input);
+    if (display.parentElement !== displaySlot) displaySlot.append(display);
 
     const registered = !!currentAccount;
     $('guest-divider-label')?.closest('.login-divider')?.classList.toggle('hidden', registered || experiment);
     standardRow.classList.toggle('hidden', experiment);
     widget.classList.toggle('hidden', !experiment);
+    titlesButton.classList.toggle('hidden', !registered);
     input.disabled = registered;
     input.classList.toggle('hidden', registered);
     label.classList.toggle('hidden', experiment && registered);
@@ -42245,9 +42255,11 @@ async function init() {
     if ($('btn-account-top')) $('btn-account-top').addEventListener('click', () => toggleAccountPopover());
     if ($('btn-friends-top')) $('btn-friends-top').addEventListener('click', () => openSocialCenter('friends'));
     bindClickOnce('btn-skin-top', openSkinEditor);
-    bindClickOnce('home-id-avatar', () => {
-        switchSkinPageTab('look');
-        openSkinEditor();
+    document.querySelectorAll('#home-identity-widget [data-skin-tab]').forEach((button) => {
+        bindClickOnce(button.id, () => {
+            switchSkinPageTab(button.dataset.skinTab);
+            openSkinEditor();
+        });
     });
     document.querySelectorAll('.skin-page-tabs [data-skin-tab]').forEach((btn) => {
         btn.addEventListener('click', () => switchSkinPageTab(btn.dataset.skinTab));

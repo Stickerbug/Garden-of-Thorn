@@ -672,13 +672,13 @@ html[data-ui-shell="experimental"] .top-icon-btn::before {
 }
 
 /* Tips 提示条：浅底深字，压在状态条上方 */
-html[data-ui-shell="experimental"] #gtn-tips {
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) {
     bottom: 44px;
     left: 18px;
     max-width: min(520px, 44vw);
 }
 
-html[data-ui-shell="experimental"] #gtn-tips-panel {
+html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"])) #gtn-tips-panel {
     background: rgba(255, 246, 223, .95);
     border: 2px solid var(--xui-line);
     border-radius: 10px;
@@ -686,21 +686,21 @@ html[data-ui-shell="experimental"] #gtn-tips-panel {
     padding: 7px 13px 8px;
 }
 
-html[data-ui-shell="experimental"] #gtn-tips-panel,
-html[data-ui-shell="experimental"] #gtn-tips-label,
-html[data-ui-shell="experimental"] #gtn-tips-text,
-html[data-ui-shell="experimental"] #gtn-tips-author {
+html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"])) #gtn-tips-panel,
+html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"])) #gtn-tips-label,
+html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"])) #gtn-tips-text,
+html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"])) #gtn-tips-author {
     color: var(--xui-ink);
     -webkit-text-fill-color: var(--xui-ink);
     -webkit-text-stroke: 0;
     text-shadow: none;
 }
 
-html[data-ui-shell="experimental"] #gtn-tips-label {
+html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"])) #gtn-tips-label {
     color: var(--xui-primary);
 }
 
-html[data-ui-shell="experimental"] #gtn-tips-author {
+html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"])) #gtn-tips-author {
     background: var(--xui-panel);
     border: 2px solid var(--xui-line);
     border-radius: 8px;
@@ -708,7 +708,7 @@ html[data-ui-shell="experimental"] #gtn-tips-author {
     box-shadow: var(--xui-shadow-sm);
 }
 
-html[data-ui-shell="experimental"] #gtn-tips-text .gtn-tips-link {
+html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"])) #gtn-tips-text .gtn-tips-link {
     color: var(--xui-primary);
     text-decoration-color: rgba(77, 117, 81, .5);
 }
@@ -846,14 +846,14 @@ html[data-ui-shell="experimental"] #view-login .home-icp:hover {
 }
 
 /* 提示条：浅底深字（外层是 #gtn-tips，里面才是 .gtn-tips-panel） */
-html[data-ui-shell="experimental"] #gtn-tips {
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) {
     bottom: 42px;
     left: 16px;
     max-width: min(540px, 46vw);
     z-index: 70;
 }
 
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-panel {
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-panel {
     background: rgba(255, 246, 223, .96);
     border: 2px solid var(--xui-line);
     border-radius: 10px;
@@ -862,22 +862,22 @@ html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-panel {
     gap: 6px;
 }
 
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-panel,
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-label,
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-text,
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-author,
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-text * {
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-panel,
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-label,
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-text,
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-author,
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-text * {
     color: var(--xui-ink);
     -webkit-text-fill-color: var(--xui-ink);
     -webkit-text-stroke: 0;
     text-shadow: none;
 }
 
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-label {
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-label {
     color: var(--xui-primary);
 }
 
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-author {
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-author {
     background: var(--xui-panel);
     border: 2px solid var(--xui-line);
     border-radius: 8px;
@@ -886,7 +886,7 @@ html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-author {
     font-size: 13px;
 }
 
-html[data-ui-shell="experimental"] #gtn-tips .gtn-tips-text .gtn-tips-link {
+html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-text .gtn-tips-link {
     color: var(--xui-primary);
     text-decoration-color: rgba(77, 117, 81, .5);
 }
