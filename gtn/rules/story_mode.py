@@ -16,8 +16,9 @@ STORY_FLOOR_COUNT = 16
 STORY_CARD_RULES_VERSION = 2
 STORY_CARD_RULES_CHARACTERS = frozenset({'common_flower'})
 
-# 改版尚未全量上线：新开旅程默认仍用旧表，只有显式传入 card_rules_version=2
-# （或把这里打开）才会走新卡表。切换时必须同时确认图片/商店/天赋等外围内容。
+# 改版尚未全量上线：引擎默认仍用旧表（测试与旧存档依赖它）。玩家入口
+# （gtn/application/story/story_local.start_run）会显式按角色请求新表，
+# 目前只对花花生效；轨道使/魔法师等职业专属卡重做后再放开。
 STORY_CARD_RULES_ENABLED = False
 
 
@@ -353,6 +354,10 @@ def build_initial_story_state(seed, character_id='common_flower', card_rules_ver
         card_rules_version = default_card_rules_version(character_id)
     else:
         card_rules_version = int(card_rules_version)
+    if card_rules_version >= 2 and card_rules_version_for(character_id) < 2:
+        # 新表的初始牌组只覆盖花花；其他角色的职业专属卡还没重做，宁可报错也不要
+        # 抛一个难以理解的「初始牌组无效」。
+        raise ValueError('STORY_CARD_RULES_NOT_READY')
     story_map = generate_story_map(
         seed,
         stage=1,

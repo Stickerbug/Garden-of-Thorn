@@ -198,7 +198,12 @@ def start_run(user_id, character_id='common_flower'):
     if not user_in_rollout(user_id):
         return {'error': 'local_mode_disabled'}, 403
     seed = secrets.token_hex(16)
-    state = story_mode.build_initial_story_state(seed, character_id)
+    # 玩家入口按角色决定卡表版本：花花已迁到新表，其余角色等职业专属卡重做。
+    state = story_mode.build_initial_story_state(
+        seed,
+        character_id,
+        card_rules_version=story_mode.card_rules_version_for(character_id),
+    )
     state['dev_mode'] = False
     run, created = db.create_story_run(user_id, seed, story_mode.STORY_CONTENT_VERSION, state)
     if not run:
