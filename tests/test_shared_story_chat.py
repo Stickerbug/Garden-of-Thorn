@@ -1,9 +1,12 @@
 import copy
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import app as gtn
+from gtn.transport import chat_socket
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -194,6 +197,94 @@ class SharedStoryChatTests(unittest.TestCase):
         items = history_events[-1]['args'][0]['items']
         self.assertEqual(items[-1]['text'], 'shared from story')
         self.assertEqual(items[-1]['chat_origin'], 'story')
+
+
+    def test_slow_chat_write_keeps_shared_lobby_message_ids_in_order(self):
+        hub_thread = gtn._NATIVE_THREADING.get_ident()
+        started = gtn._NATIVE_THREADING.Event()
+        release = gtn._NATIVE_THREADING.Event()
+        storage = []
+        published = []
+        gtn.players['sender'] = {'nickname': 'StoryChatTester', 'status': 'lobby', 'user_id': 7301}
+
+        def write(room, channel, uid, name, message, *args, **kwargs):
+            self.assertNotEqual(gtn._NATIVE_THREADING.get_ident(), hub_thread)
+            self.assertEqual((room, channel), ('lobby:release', 'public'))
+            storage.append(message)
+            if len(storage) == 1:
+                started.set()
+                if not release.wait(2):
+                    raise RuntimeError('test writer timed out')
+            return 700 + len(storage)
+
+        def publish(payloads):
+            self.assertEqual(gtn._NATIVE_THREADING.get_ident(), hub_thread)
+            item = payloads[0][1]['items'][-1]
+            published.append((item['text'], item['message_id']))
+
+        with (
+            mock.patch.object(chat_socket, '_PORTS', replace(
+                chat_socket._PORTS, request=lambda: SimpleNamespace(sid='sender'),
+            )),
+            mock.patch.object(gtn, 'socket_guard', side_effect=lambda event, data, **kwargs: data),
+            mock.patch.object(gtn, 'DB_AVAILABLE', True),
+            mock.patch.object(gtn, '_current_account_user', return_value=self.user()),
+            mock.patch.object(gtn, 'rate_limiter', return_value=True),
+            mock.patch.object(gtn, 'check_chat_rate_locked', return_value=True),
+            mock.patch.object(gtn, 'record_chat_message', side_effect=write),
+            mock.patch.object(gtn, 'emit_lobby_chat_history_payloads', side_effect=publish),
+        ):
+            first = gtn.eventlet.spawn(chat_socket.on_story_chat_send, {'text': 'first story message'})
+            second = None
+            try:
+                for _ in range(100):
+                    if started.is_set():
+                        break
+                    gtn.eventlet.sleep(.005)
+                self.assertTrue(started.is_set())
+                second = gtn.eventlet.spawn(chat_socket.on_chat, {'text': 'second lobby message'})
+                gtn.eventlet.sleep(.02)
+                self.assertEqual(storage, ['first story message'])
+                self.assertEqual(published, [])
+            finally:
+                release.set()
+                first.wait()
+                if second is not None:
+                    second.wait()
+        self.assertEqual(published, [('first story message', 701), ('second lobby message', 702)])
+
+    def test_team_chat_rechecks_the_recipient_after_persistence(self):
+        room = SimpleNamespace(
+            room_id=37, mode='2v2', spectators=[],
+            player_sids=['sender', 'teammate', 'other1', 'other2'],
+            engine=SimpleNamespace(phase='action', get_teammate=lambda _: 1, get_all_enemies=lambda _: [2, 3]),
+        )
+        room.player_index = room.player_sids.index
+        gtn.players['sender'] = {'nickname': 'TeamPlayer', 'status': 'in_game', 'room_id': room.room_id}
+
+        def finish_write(store, *args, **kwargs):
+            self.assertIs(store, gtn.record_chat_message)
+            room.player_sids[1] = 'replacement'
+            room.spectators.append('teammate')
+            return 701
+
+        with (
+            mock.patch.object(chat_socket, '_PORTS', replace(
+                chat_socket._PORTS, request=lambda: SimpleNamespace(sid='sender'),
+            )),
+            mock.patch.object(gtn, 'socket_guard', side_effect=lambda event, data, **kwargs: data),
+            mock.patch.object(gtn, 'DB_AVAILABLE', True),
+            mock.patch.object(gtn, 'rooms', {room.room_id: room}),
+            mock.patch.object(gtn, 'rate_limiter', return_value=True),
+            mock.patch.object(gtn, 'check_chat_rate_locked', return_value=True),
+            mock.patch.object(gtn, 'run_off_event_loop', side_effect=finish_write),
+            mock.patch.object(gtn.socketio, 'emit') as emit,
+        ):
+            chat_socket.on_chat({'text': 'team message', 'channel': 'team'})
+
+        self.assertEqual([(call.args[0], call.kwargs['room']) for call in emit.call_args_list],
+                         [('chat', 'sender')])
+        self.assertEqual(emit.call_args.args[1]['message_id'], 701)
 
 
 def test_story_chat_ui_is_collapsible_and_uses_shared_socket_history():

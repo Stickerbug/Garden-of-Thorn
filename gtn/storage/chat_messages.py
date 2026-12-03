@@ -61,11 +61,11 @@ def recall_chat_message(
         if row is None:
             return None
         if not int(row['hidden'] or 0):
-            conn.execute(
+            updated = conn.execute(
                 '''
                 UPDATE chat_messages
                 SET hidden = 1, recalled_at = ?, recalled_by = ?
-                WHERE id = ?
+                WHERE id = ? AND COALESCE(hidden, 0) = 0
                 ''',
                 (
                     utc_now(),
@@ -73,6 +73,8 @@ def recall_chat_message(
                     mid,
                 ),
             )
+            if not updated.rowcount:
+                return None
             conn.commit()
         else:
             # 反馈 #233：已撤回的消息再撤 → 返回 None，不再重复广播占位。

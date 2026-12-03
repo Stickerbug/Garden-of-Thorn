@@ -35,7 +35,7 @@ from gtn.application import admin_status as _admin_status
 from gtn.application import ranked_availability
 from gtn.storage import fancy_decks, ordered_decks
 import db as db_module
-from functools import wraps
+from functools import partial, wraps
 from contextlib import closing
 from collections import deque, OrderedDict
 from collections.abc import Callable
@@ -1749,18 +1749,25 @@ def check_live_achievements(room):
             seen = set()
             room._live_achievement_flags_seen = seen
         pending = {}
+        reserved = set()
         for uid, flags in raw_flags.items():
             for flag in flags:
                 if flag not in LIVE_ACHIEVEMENT_FLAGS:
                     continue
                 key = (str(uid), str(flag))
-                if key in seen:
+                if key in seen or key in reserved:
                     continue
-                seen.add(key)
+                reserved.add(key)
                 pending.setdefault(str(uid), []).append(str(flag))
         if not pending:
             return
-        result = process_live_achievement_flags(pending)
+        seen.update(reserved)
+        try:
+            result = run_off_event_loop(process_live_achievement_flags, pending)
+        except Exception:
+            # The transaction rolled back. Let a later update retry this flag.
+            seen.difference_update(reserved)
+            raise
         emit_achievement_unlocks(room, result)
     except Exception as exc:
         admin_event('error', f'live achievement check failed: {exc}', room_id=getattr(room, 'room_id', None))
@@ -3171,6 +3178,8 @@ CHAT_VIOLATION_WARN_LIMIT = 3
 CHAT_VIOLATION_MUTE_LIMIT = 5
 CHAT_VIOLATION_MUTE_SECONDS = 300
 _CHAT_VIOLATION_LOCK = threading.Lock()
+# Hold the event-loop-side order across persistence and publication.
+_CHAT_SEND_LOCK = threading.Lock()
 _CHAT_VIOLATION_EVENTS = {}
 _CHAT_VIOLATION_MAX_KEYS = 5000
 
@@ -7242,45 +7251,40 @@ def current_maintenance_notice():
 
 
 
+def _publish_system_lobby_chat(payload, source):
+    with _CHAT_SEND_LOCK:
+        now = time.time()
+        with _lock:
+            append_lobby_chat_locked(payload, now, beta_mode=False)
+            append_lobby_chat_locked(payload, now, beta_mode=True)
+            append_admin_game_chat_locked(payload, now, scope=source)
+        if DB_AVAILABLE:
+            for beta_mode in (False, True):
+                try:
+                    run_off_event_loop(
+                        record_chat_message, f'lobby:{_lobby_chat_scope_key(beta_mode)}',
+                        source, None, payload['nickname'], payload['text'],
+                        json.dumps({**payload, 'type': 'chat', 'beta_mode': beta_mode}, ensure_ascii=False),
+                        0, hidden=False,
+                    )
+                except Exception as exc:
+                    admin_event('error', f'failed to persist {source} lobby chat: {exc}')
+        with _lock:
+            lobby_history_payloads = lobby_chat_history_payloads_locked(LOBBY_CHAT_VISIBLE_LIMIT)
+            recipients = [sid for sid, player in players.items() if player.get('status') != 'lobby']
+        for sid in recipients:
+            socketio.emit('chat', payload, room=sid)
+        emit_lobby_chat_history_payloads(lobby_history_payloads)
+        return len(recipients)
+
+
 def send_system_broadcast(message):
     msg = str(message or '').strip()[:500]
     if not msg:
         return 0
-    payload = {
-        'nickname': '系统',
-        'text': msg,
-        'system': True,
-        'is_spectator': False,
-    }
-    now = time.time()
-    with _lock:
-        append_lobby_chat_locked(payload, now, beta_mode=False)
-        append_lobby_chat_locked(payload, now, beta_mode=True)
-        append_admin_game_chat_locked(payload, now, scope='system')
-        lobby_history_payloads = lobby_chat_history_payloads_locked(LOBBY_CHAT_VISIBLE_LIMIT)
-        recipients = [(sid, p.get('status')) for sid, p in players.items()]
-    if DB_AVAILABLE:
-        for beta_mode in (False, True):
-            try:
-                record_chat_message(
-                    f'lobby:{_lobby_chat_scope_key(beta_mode)}',
-                    'system',
-                    None,
-                    payload.get('nickname', '系统'),
-                    payload.get('text', ''),
-                    json.dumps({**payload, 'type': 'chat', 'beta_mode': bool(beta_mode)}, ensure_ascii=False),
-                    0,
-                    hidden=False,
-                )
-            except Exception as exc:
-                admin_event('error', f'failed to persist system lobby chat: {exc}')
-    sent = 0
-    for sid, status in recipients:
-        if status == 'lobby':
-            continue
-        socketio.emit('chat', payload, room=sid)
-        sent += 1
-    emit_lobby_chat_history_payloads(lobby_history_payloads)
+    sent = _publish_system_lobby_chat({
+        'nickname': '系统', 'text': msg, 'system': True, 'is_spectator': False,
+    }, 'system')
     socketio.emit('server_broadcast', {'message': f'[系统]{msg}'})
     return sent
 
@@ -8098,15 +8102,6 @@ def _room_state_broadcast_worker(room):
                 finally:
                     if acquired_action_lock:
                         action_lock.release()
-                if (
-                    not getattr(room, 'ai_match', False)
-                    and not getattr(room, '_live_achievement_checking', False)
-                ):
-                    room._live_achievement_checking = True
-                    try:
-                        check_live_achievements(room)
-                    finally:
-                        room._live_achievement_checking = False
             except Exception as exc:
                 sent = False
                 admin_event('error', f'room state broadcast failed room={getattr(room, "room_id", "?")}: {exc}', room_id=getattr(room, 'room_id', None))
@@ -12130,36 +12125,7 @@ def send_admin_game_chat_message(raw_text):
     text = normalize_chat_text(raw_text, exempt=True)[:500]
     if not text.strip():
         return None, 'empty message'
-    payload = console_chat_payload(text)
-    now = time.time()
-    with _lock:
-        append_lobby_chat_locked(payload, now, beta_mode=False)
-        append_lobby_chat_locked(payload, now, beta_mode=True)
-        append_admin_game_chat_locked(payload, now, scope='console')
-        lobby_history_payloads = lobby_chat_history_payloads_locked(LOBBY_CHAT_VISIBLE_LIMIT)
-        recipients = [(sid, p.get('status')) for sid, p in players.items()]
-    if DB_AVAILABLE:
-        for beta_mode in (False, True):
-            try:
-                record_chat_message(
-                    f'lobby:{_lobby_chat_scope_key(beta_mode)}',
-                    'console',
-                    None,
-                    payload.get('nickname', '控制台'),
-                    payload.get('text', ''),
-                    json.dumps({**payload, 'type': 'chat', 'beta_mode': bool(beta_mode)}, ensure_ascii=False),
-                    0,
-                    hidden=False,
-                )
-            except Exception as exc:
-                admin_event('error', f'failed to persist console lobby chat: {exc}')
-    sent = 0
-    for sid, status in recipients:
-        if status == 'lobby':
-            continue
-        socketio.emit('chat', payload, room=sid)
-        sent += 1
-    emit_lobby_chat_history_payloads(lobby_history_payloads)
+    sent = _publish_system_lobby_chat(console_chat_payload(text), 'console')
     admin_event('admin', f'game chat: {text}')
     return {'sent': sent, 'text': text}, None
 
@@ -13355,6 +13321,7 @@ install_chat_socket(
         lobby_chat_scope_key=lambda *args, **kwargs: _lobby_chat_scope_key(*args, **kwargs),
         lobby_chat_time_label=lambda *args, **kwargs: _lobby_chat_time_label(*args, **kwargs),
         lock=lambda: _lock,
+        send_lock=lambda: _CHAT_SEND_LOCK,
         mark_story_afk_activity=lambda *args, **kwargs: _mark_story_afk_activity(*args, **kwargs),
         security_illegal=lambda *args, **kwargs: _security_illegal(*args, **kwargs),
         security_record=lambda *args, **kwargs: _security_record(*args, **kwargs),
@@ -13387,13 +13354,13 @@ install_chat_socket(
         players=lambda: players,
         rate_limiter=lambda *args, **kwargs: rate_limiter(*args, **kwargs),
         recall_chat_messages_for_actor=lambda *args, **kwargs: recall_chat_messages_for_actor(*args, **kwargs),
-        record_chat_message=lambda *args, **kwargs: record_chat_message(*args, **kwargs),
+        record_chat_message=lambda *args, **kwargs: run_off_event_loop(record_chat_message, *args, **kwargs),
         record_chat_violation=lambda *args, **kwargs: record_chat_violation(*args, **kwargs),
         refresh_chat_special_fields=lambda *args, **kwargs: refresh_chat_special_fields(*args, **kwargs),
         request=lambda: request,
         room_player_nickname=lambda *args, **kwargs: room_player_nickname(*args, **kwargs),
         rooms=lambda: rooms,
-        set_user_mute=lambda *args, **kwargs: set_user_mute(*args, **kwargs),
+        set_user_mute=lambda *args, **kwargs: run_off_event_loop(set_user_mute, *args, **kwargs),
         socket_guard=lambda *args, **kwargs: socket_guard(*args, **kwargs),
         socketio=lambda: socketio,
         special_public_fields=lambda *args, **kwargs: special_public_fields(*args, **kwargs),
@@ -13489,7 +13456,7 @@ _chat_recall = ChatRecallRuntime(ChatRecallPorts(
     story_lobby_room=lambda: _story_lobby_chat_room,
     admin_event=lambda: admin_event,
     message_info=lambda: get_chat_message_info,
-    recall_message=lambda: recall_chat_message,
+    recall_message=lambda: partial(run_off_event_loop, recall_chat_message),
 ))
 _chat_recall_actor = _chat_recall._chat_recall_actor
 _chat_recall_message_allowed = _chat_recall._chat_recall_message_allowed
@@ -13498,7 +13465,11 @@ _mark_room_chat_history_recalled = _chat_recall._mark_room_chat_history_recalled
 _mark_lobby_chat_history_recalled_locked = _chat_recall._mark_lobby_chat_history_recalled_locked
 _normalize_chat_recall_actor = _chat_recall._normalize_chat_recall_actor
 broadcast_chat_recall = _chat_recall.broadcast_chat_recall
-recall_chat_messages_for_actor = _chat_recall.recall_chat_messages_for_actor
+
+
+def recall_chat_messages_for_actor(actor, message_ids):
+    with _CHAT_SEND_LOCK:
+        return _chat_recall.recall_chat_messages_for_actor(actor, message_ids)
 
 
 

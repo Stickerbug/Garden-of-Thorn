@@ -447,6 +447,8 @@ def process_match_achievements(
     unlocked = []
     now = utc_now()
     with get_db_connection() as conn:
+        # Live awards can be in flight on another thread for the same account.
+        conn.execute('BEGIN IMMEDIATE')
         user_rows = {
             int(row['id']): row
             for row in conn.execute(
@@ -536,6 +538,8 @@ def process_live_achievement_flags(
     unlocked = []
     now = utc_now()
     with get_db_connection() as conn:
+        # Serialize the eligibility checks with the award and its ledger writes.
+        conn.execute('BEGIN IMMEDIATE')
         for raw_uid, raw_flags in (flags_by_user or {}).items():
             try:
                 uid = int(raw_uid)

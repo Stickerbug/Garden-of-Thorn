@@ -7,6 +7,8 @@
 """
 
 from pathlib import Path
+import sqlite3
+from types import SimpleNamespace
 
 import app
 
@@ -93,6 +95,34 @@ def test_last_seen_reads_player_state_on_the_hub_and_writes_only_offline_users(m
     assert app.flush_last_seen_once() == 2
     assert sorted(checked) == [1, 2]
     assert written == [1]
+
+
+def test_live_achievement_persists_off_loop_and_retries_a_failed_transaction(monkeypatch):
+    room = SimpleNamespace(room_id=21)
+    hub_thread = app._NATIVE_THREADING.get_ident()
+    writes = []
+    notifications = []
+    monkeypatch.setattr(app, 'build_live_achievement_flags', lambda _: {'13': ['flag_armor_20']})
+
+    def save(pending):
+        assert app._NATIVE_THREADING.get_ident() != hub_thread
+        writes.append(pending)
+        if len(writes) == 1:
+            raise sqlite3.OperationalError('database is locked')
+        return {'unlocked': [{'id': 'award', 'user_id': 13}]}
+
+    def notify(_, result):
+        assert app._NATIVE_THREADING.get_ident() == hub_thread
+        notifications.extend(result['unlocked'])
+
+    monkeypatch.setattr(app, 'process_live_achievement_flags', save)
+    monkeypatch.setattr(app, 'emit_achievement_unlocks', notify)
+    app.check_live_achievements(room)
+    assert notifications == []
+    app.check_live_achievements(room)
+    app.check_live_achievements(room)
+    assert writes == [{'13': ['flag_armor_20']}] * 2
+    assert notifications == [{'id': 'award', 'user_id': 13}]
 
 
 def test_leisure_session_settlement_runs_off_the_event_loop():

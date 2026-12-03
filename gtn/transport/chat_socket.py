@@ -11,6 +11,7 @@ import json
 import re
 import secrets
 import time
+from contextlib import AbstractContextManager
 from datetime import datetime, timezone
 
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ class ChatSocketPorts:
     lobby_chat_scope_key: Callable[..., Any]
     lobby_chat_time_label: Callable[..., Any]
     lock: Callable[[], Any]
+    send_lock: Callable[[], AbstractContextManager[Any]]
     mark_story_afk_activity: Callable[..., Any]
     security_illegal: Callable[..., Any]
     security_record: Callable[..., Any]
@@ -326,6 +328,11 @@ def on_story_chat_send(data=None):
     if not user:
         _PORTS.emit('story_chat_auth_required', {'message': '请先登录账号'})
         return
+    with _PORTS.send_lock():
+        _send_story_chat(sid, data, user)
+
+
+def _send_story_chat(sid, data, user):
     profile = _PORTS.story_chat_sender_profile(user)
     user_id = profile.get('user_id')
     nickname = profile.get('nickname', '?')
@@ -370,6 +377,7 @@ def on_story_chat_send(data=None):
     _PORTS.attach_chat_replay_refs(chat_data, text)
 
     if risk_action == 'reject_mute' or risk_level >= 4:
+        _PORTS.mute_user(mute_key, 300, 'severe chat risk')
         if _PORTS.db_available():
             try:
                 _PORTS.record_chat_message(
@@ -384,7 +392,6 @@ def on_story_chat_send(data=None):
                 )
             except Exception as exc:
                 _PORTS.admin_event('error', f'failed to record rejected story chat: {exc}')
-        _PORTS.mute_user(mute_key, 300, 'severe chat risk')
         if _PORTS.db_available() and user_id:
             try:
                 _PORTS.set_user_mute(user_id, nickname, 300, 'severe chat risk', 'system')
@@ -405,7 +412,6 @@ def on_story_chat_send(data=None):
 
     error_payload = None
     security_note = None
-    lobby_payloads = None
     lobby_local_id = None
     if not _PORTS.lock().acquire(timeout=0.2):
         _PORTS.emit('server_error', {'message': '服务器正在处理上一项操作，请稍后重试'})
@@ -442,10 +448,6 @@ def on_story_chat_send(data=None):
                 now = time.time()
                 lobby_local_id = _PORTS.append_lobby_chat_locked(chat_data, now, beta_mode=beta_mode)
                 _PORTS.append_admin_game_chat_locked(chat_data, now, scope='lobby')
-                lobby_payloads = _PORTS.lobby_chat_history_payloads_locked(
-                    _PORTS.lobby_chat_visible_limit(),
-                    beta_mode=beta_mode,
-                )
     finally:
         _PORTS.lock().release()
 
@@ -472,19 +474,12 @@ def on_story_chat_send(data=None):
             )
         except Exception as exc:
             _PORTS.admin_event('error', f'failed to persist story lobby chat: {exc}')
-    if chat_message_id:
-        chat_data['message_id'] = chat_message_id
-        if _PORTS.lock().acquire(timeout=0.2):
-            try:
-                _PORTS.update_lobby_chat_message_id_locked(beta_mode, lobby_local_id, chat_message_id)
-                lobby_payloads = _PORTS.lobby_chat_history_payloads_locked(
-                    _PORTS.lobby_chat_visible_limit(),
-                    beta_mode=beta_mode,
-                )
-            finally:
-                _PORTS.lock().release()
-        else:
-            _PORTS.admin_event('warning', 'story chat message id cache update skipped: lock busy')
+    with _PORTS.lock():
+        if chat_message_id:
+            _PORTS.update_lobby_chat_message_id_locked(beta_mode, lobby_local_id, chat_message_id)
+        lobby_payloads = _PORTS.lobby_chat_history_payloads_locked(
+            _PORTS.lobby_chat_visible_limit(), beta_mode=beta_mode,
+        )
     _PORTS.emit_lobby_chat_history_payloads(lobby_payloads)
     client_id = str(data.get('client_id') or '').strip()
     if re.fullmatch(r'[A-Za-z0-9._:-]{8,96}', client_id):
@@ -527,6 +522,11 @@ def on_chat(data):
     data = _PORTS.socket_guard('chat', data, require_player=True, allow_empty=False)
     if data is None:
         return
+    with _PORTS.send_lock():
+        _send_multiplayer_chat(sid, data)
+
+
+def _send_multiplayer_chat(sid, data):
     now = time.time()
     if not _PORTS.lock().acquire(timeout=0.2):
         _PORTS.admin_event('warning', 'chat skipped: global lock busy')
@@ -564,6 +564,7 @@ def on_chat(data):
     if escalation == 'warn':
         _PORTS.emit('server_broadcast', {'message': '你短时间内多次发送违禁内容，已被记录'})
     if risk_action == 'reject_mute' or risk_level >= 4:
+        _PORTS.mute_user(mute_key, 300, 'severe chat risk')
         if _PORTS.db_available():
             try:
                 room_id = player_snapshot.get('room_id')
@@ -580,7 +581,6 @@ def on_chat(data):
                 )
             except Exception as exc:
                 _PORTS.admin_event('error', f'failed to record rejected chat: {exc}')
-        _PORTS.mute_user(mute_key, 300, 'severe chat risk')
         if _PORTS.db_available() and player_snapshot.get('user_id'):
             try:
                 _PORTS.set_user_mute(player_snapshot.get('user_id'), player_snapshot.get('nickname', ''), 300, 'severe chat risk', 'system')
@@ -622,12 +622,11 @@ def on_chat(data):
     record_room_key = None
     record_channel = 'public'
     recipients = []
-    lobby_payloads = None
     error_payload = None
     security_note = None
     security_severity = 'medium'
-    room_scope = None
-    room_scope_id = None
+    chat_room = None
+    include_spectators = True
     room_chat_local_id = None
     lobby_scope_beta = None
     lobby_local_id = None
@@ -677,8 +676,8 @@ def on_chat(data):
             else:
                 record_room_key = f'room:{room.room_id}'
                 record_channel = chat_data.get('chat_channel') or channel or 'public'
-                room_scope = 'room'
-                room_scope_id = room.room_id
+                chat_room = room
+                include_spectators = room.mode != '2v2' or record_channel == 'public'
                 _PORTS.append_admin_game_chat_locked(chat_data, now, scope='room', room_id=room.room_id)
                 room_chat_local_id = _PORTS.append_room_chat_locked(
                     room,
@@ -700,8 +699,7 @@ def on_chat(data):
                 recipients = list(room.player_sids) + list(room.spectators)
                 record_room_key = f'room:{room.room_id}:spectate'
                 record_channel = chat_data.get('chat_channel') or 'public'
-                room_scope = 'spectate'
-                room_scope_id = room.room_id
+                chat_room = room
                 _PORTS.append_admin_game_chat_locked(chat_data, now, scope='spectate', room_id=room.room_id)
                 room_chat_local_id = _PORTS.append_room_chat_locked(
                     room,
@@ -748,7 +746,6 @@ def on_chat(data):
                     lobby_scope_beta = beta_mode
                     lobby_local_id = _PORTS.append_lobby_chat_locked(chat_data, now, beta_mode=beta_mode)
                     _PORTS.append_admin_game_chat_locked(chat_data, now, scope='lobby')
-                    lobby_payloads = _PORTS.lobby_chat_history_payloads_locked(_PORTS.lobby_chat_visible_limit(), beta_mode=beta_mode)
     finally:
         _PORTS.lock().release()
 
@@ -777,36 +774,26 @@ def on_chat(data):
             _PORTS.admin_event('error', f'failed to record chat message: {exc}')
     if chat_message_id:
         chat_data['message_id'] = chat_message_id
-        if room_scope in ('room', 'spectate') and room_scope_id is not None and room_chat_local_id is not None:
-            if _PORTS.lock().acquire(timeout=0.2):
-                try:
-                    cached_room = _PORTS.rooms().get(room_scope_id)
-                    _PORTS.update_room_chat_message_id_locked(cached_room, room_chat_local_id, chat_message_id)
-                finally:
-                    _PORTS.lock().release()
-            else:
-                _PORTS.admin_event('warning', f'chat message id cache update skipped: lock busy room={room_scope_id}')
-        elif lobby_scope_beta is not None:
-            if _PORTS.lock().acquire(timeout=0.2):
-                try:
-                    _PORTS.update_lobby_chat_message_id_locked(lobby_scope_beta, lobby_local_id, chat_message_id)
-                    lobby_payloads = _PORTS.lobby_chat_history_payloads_locked(
-                        _PORTS.lobby_chat_visible_limit(),
-                        beta_mode=lobby_scope_beta,
-                    )
-                finally:
-                    _PORTS.lock().release()
-            else:
-                _PORTS.admin_event('warning', 'lobby chat message id cache update skipped: lock busy')
-
-    if lobby_payloads is not None:
+    if lobby_scope_beta is not None:
+        with _PORTS.lock():
+            if chat_message_id:
+                _PORTS.update_lobby_chat_message_id_locked(lobby_scope_beta, lobby_local_id, chat_message_id)
+            lobby_payloads = _PORTS.lobby_chat_history_payloads_locked(
+                _PORTS.lobby_chat_visible_limit(), beta_mode=lobby_scope_beta,
+            )
         _PORTS.emit_lobby_chat_history_payloads(lobby_payloads)
-    elif recipients:
-        seen = set()
-        for target_sid in recipients:
-            if target_sid in seen:
-                continue
-            seen.add(target_sid)
+    elif chat_room is not None:
+        with _PORTS.lock():
+            if _PORTS.rooms().get(chat_room.room_id) is not chat_room:
+                return
+            if chat_message_id and room_chat_local_id is not None:
+                _PORTS.update_room_chat_message_id_locked(chat_room, room_chat_local_id, chat_message_id)
+            # Connection membership can change while SQLite is waiting.
+            present = set(chat_room.player_sids)
+            if include_spectators:
+                present.update(chat_room.spectators)
+            present_recipients = [sid for sid in dict.fromkeys(recipients) if sid in present]
+        for target_sid in present_recipients:
             _PORTS.socketio().emit('chat', chat_data, room=target_sid)
 
 
