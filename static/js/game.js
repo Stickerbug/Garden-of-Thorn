@@ -7377,8 +7377,8 @@ function isMatchTransitionGuardActive() {
 }
 
 function shouldIgnoreLobbyUpdateWhileInMatch() {
-    if (activeViewId === 'view-solo' || isOrdinarySoloBattle()) return true;
-    if (soloMode || replayMode) return false;
+    if (replayMode || activeViewId === 'view-solo' || isOrdinarySoloBattle()) return true;
+    if (soloMode) return false;
     if (isMatchTransitionGuardActive()) return true;
     if (isNetworkMatchPhase(phase)) return true;
     return [
@@ -16404,14 +16404,15 @@ function connectSocket(serverUrl, options = {}) {
         lobbyPlayers = data.players || [];
         lobbyOngoingGames = data.ongoing_games || [];
         mySid = data.your_sid || mySid;
-        if (shouldIgnoreLobbyUpdateWhileInMatch()) {
-            debugLog('[client] ignored lobby_update while in match phase=', phase, 'view=', activeViewId);
-            return;
+        const deferLobbyRender = shouldIgnoreLobbyUpdateWhileInMatch();
+        if (deferLobbyRender) {
+            debugLog('[client] deferred lobby view update phase=', phase, 'view=', activeViewId);
+        } else {
+            clearNetworkMatchStateForLobby();
+            phase = 'lobby';
+            renderLobby(data);
         }
-        clearNetworkMatchStateForLobby();
-        phase = 'lobby';
-        renderLobby(data);
-        if (data.chat_history) renderLobbyChatHistory(data.chat_history);
+        if (data.chat_history && (!deferLobbyRender || replayMode)) renderLobbyChatHistory(data.chat_history);
     });
     bindSocketEvent('lobby_mode_confirmed', (data = {}) => {
         if (!data || !data.match_mode) return;
@@ -16447,7 +16448,8 @@ function connectSocket(serverUrl, options = {}) {
             if (key in counts) counts[key] += 1;
         });
         nextData.mode_counts = counts;
-        renderLobby(nextData);
+        lastLobbyUpdateData = nextData;
+        if (!replayMode) renderLobby(nextData);
     });
     bindSocketEvent('lobby_chat_history', (data) => {
         renderLobbyChatHistory(data || {});
@@ -16653,6 +16655,7 @@ function connectSocket(serverUrl, options = {}) {
         const nextPhase = data.phase;
         const previousPhase = phase;
         if (nextPhase === 'lobby') {
+            if (replayMode && accountReplayReturnContext?.viewId === 'view-lobby') return;
             if (!shouldAcceptNetworkMatchPayload(data, 'game_phase:lobby', { allowSwitch: false })) return;
         } else if (!shouldAcceptNetworkMatchPayload(data, 'game_phase')) {
             return;
@@ -22465,7 +22468,9 @@ function closeAccountReplayModal() {
     playerId = Number.isFinite(Number(ctx.playerId)) ? Number(ctx.playerId) : -1;
     phase = ctx.phase || phase;
     gameState = ctx.gameState || {};
-    if (ctx.viewId && ctx.viewId !== 'view-game') {
+    if (ctx.viewId === 'view-lobby' && socket?.connected && lastLobbyUpdateData) {
+        renderLobby(lastLobbyUpdateData);
+    } else if (ctx.viewId && ctx.viewId !== 'view-game') {
         showView(ctx.viewId);
     } else if (ctx.viewId === 'view-game' && gameState && gameState.phase) {
         renderGame(gameState);
