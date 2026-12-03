@@ -100,6 +100,26 @@ class PlankAttackSourceTests(unittest.TestCase):
     def test_two_vs_two(self):
         self.assert_plank_only_blocks_attack_cards(GameEngine2v2(), 0, 2)
 
+    def test_fragile_does_not_restore_damage_to_a_blocked_attack(self):
+        for engine, target_id in ((GameEngine(), 1), (GameEngine2v2(), 2)):
+            with self.subTest(engine=type(engine).__name__):
+                self.equip_plank(engine, target_id)
+                target = engine.players[target_id]
+                target.health = 100
+                engine._set_custom_status_value(target_id, 'jungle:fragile', 2)
+
+                blocked = engine.deal_attack_damage(
+                    target_id, 2, hits=2, attacker_id=0,
+                    source_card=CardInstance('test:low_cost_attack'),
+                )
+                self.assertEqual((blocked, target.health), (0, 100))
+
+                unblocked = engine.deal_attack_damage(
+                    target_id, 10, attacker_id=0,
+                    source_card=CardInstance('test:high_cost_attack'),
+                )
+                self.assertEqual((unblocked, target.health), (12, 88))
+
     def test_redirected_plank_protects_effect_target_not_owner_in_one_vs_one(self):
         engine = GameEngine()
         self.equip_plank(engine, 1, effect_target=0)
