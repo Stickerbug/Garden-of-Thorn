@@ -7854,12 +7854,15 @@ def _room_action_phase_is_settled(room):
     )
 
 
+_ROOM_CHAT_REF_CAPABILITIES = {
+    '1v1': '_room_chat_history_refs',
+    '2v2': '_room_chat_history_team_refs',
+}
+
+
 def _emit_seated_game_state(state, sid, *, repeat_chat_room=None):
-    if (
-        state.get('mode') != '1v1'
-        or state.get('phase') != 'action'
-        or players.get(sid, {}).get('_room_chat_history_refs') is not True
-    ):
+    capability = _ROOM_CHAT_REF_CAPABILITIES.get(state.get('mode'))
+    if capability is None or state.get('phase') != 'action' or players.get(sid, {}).get(capability) is not True:
         return socketio.emit('state_update', state, room=sid)
     ref = room_chat_history_ref(state['room_chat_history'])
     if ref is None:
@@ -7936,6 +7939,7 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
         shared_instance = instance_payload()
         shared_timer = _room_timer_payload(room)
         shared_mod = room_mod_payload(room)
+        chat_ref_capability = _ROOM_CHAT_REF_CAPABILITIES.get(room.mode)
         seat_sids = tuple(room.player_sids)
         profiles = [room_player_profile(room, sid) for sid in seat_sids]
         shared_skin_payload = build_player_skin_payload(room, profiles=profiles)
@@ -7987,8 +7991,9 @@ def _broadcast_game_state_now(room, *, action_lock_held=False):
             and capabilities.get('_compact_live_decks') is True
         )
         repeat_chat = (
-            room.mode == '1v1' and action_lock_held
-            and capabilities.get('_room_chat_history_refs') is True
+            action_lock_held
+            and chat_ref_capability is not None
+            and capabilities.get(chat_ref_capability) is True
         )
         settled = (compact_deck or repeat_chat) and _room_action_phase_is_settled(room)
         if compact_deck and settled:

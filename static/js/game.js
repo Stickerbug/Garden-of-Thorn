@@ -16613,6 +16613,7 @@ function emitSocketLogin() {
         coalesce_room_state: true,
         compact_live_decks: true,
         room_chat_history_refs: true,
+        room_chat_history_team_refs: true,
         compact_spectator_seats: true,
         compact_duel_spectator_seats: true,
         compact_spectator_decks: true,
@@ -30830,7 +30831,7 @@ function syncRoomChatHistory(data = {}) {
         || (Number.isInteger(data.your_id) && roomChatHistoryBase.seat !== data.your_id))) {
         roomChatHistoryBase = null;
     }
-    if (typeof ref === 'string' && matchKey && data.mode === '1v1'
+    if (typeof ref === 'string' && matchKey && (data.mode === '1v1' || data.mode === '2v2')
         && !data.spectating && !data.solo && Number.isInteger(data.your_id)) {
         if (history && Array.isArray(history.items)) {
             base = roomChatHistoryBase = { matchKey, seat: data.your_id, ref, history };
