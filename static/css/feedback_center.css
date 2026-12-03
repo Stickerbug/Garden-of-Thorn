@@ -1,4 +1,4 @@
-/* 反馈中心是独立页，只加载这一个样式文件；@font-face 必须自带，
+@font-face 必须自带，
    否则下方 --fc-font-main 里的 'Kreadon' 落空、整页回退系统字体。
    字体文件与 style.css 同源同版本。 */
 @font-face {
@@ -248,14 +248,6 @@ a:hover {
   text-decoration: none;
 }
 
-.fc-account-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  font-size: 13px;
-}
-
 .fc-account-popover {
   position: absolute;
   top: calc(100% + 8px);
@@ -495,21 +487,6 @@ button.fc-account-popover-link:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-
-.fc-avatar-mini {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid var(--fc-avatar-border, #cfbb50);
-  background: var(--fc-avatar-color, #ffe763);
-}
-
-.fc-avatar-deleted,
-.fc-deleted-user .fc-avatar-mini {
-  filter: grayscale(1);
-  opacity: 0.6;
 }
 
 .fc-status {
@@ -1571,7 +1548,6 @@ html.fc-scroll-locked body {
   border: 0;
   border-radius: 50%;
   box-shadow: none;
-  overflow: hidden;
 }
 
 .fc-account-avatar-host {
@@ -1584,121 +1560,15 @@ html.fc-scroll-locked body {
   height: 28px;
 }
 
-.fc-skin-avatar {
-  --skin-main: #FFE763;
-  --skin-border: #CFBB50;
-  --skin-feature: #111;
-  --skin-pupil: #fff;
-  --skin-look-x: 0%;
-  --skin-look-y: 0%;
-  --skin-border-width: 7.5cqi;
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: var(--skin-main);
-  border: var(--skin-border-width) solid var(--skin-border);
-  overflow: hidden;
-  box-sizing: border-box;
-  box-shadow: inset 0 4px 12px rgba(255, 255, 255, 0.18), inset 0 -8px 20px rgba(0, 0, 0, 0.08);
-  flex-shrink: 0;
-  container-type: inline-size;
-}
-
-.fc-skin-avatar.is-inverted {
-  --skin-feature: #fff;
-  --skin-pupil: #111;
-}
-
-.fc-skin-avatar .skin-eye {
-  position: absolute;
-  z-index: 1;
-  top: 32%;
-  width: 10%;
-  height: 20%;
-  background: var(--skin-feature);
-  overflow: hidden;
-}
-
-.fc-skin-avatar .skin-eye-left {
-  left: 33%;
-}
-
-.fc-skin-avatar .skin-eye-right {
-  right: 33%;
-}
-
-.fc-skin-avatar.skin-eye-shape-oval .skin-eye,
-.fc-skin-avatar.skin-eye-shape-oval .skin-pupil {
-  border-radius: 50%;
-}
-
-.fc-skin-avatar.skin-eye-shape-rectangle .skin-eye {
-  border-radius: 2px;
-}
-
-.fc-skin-avatar.skin-eye-shape-rectangle .skin-pupil {
-  border-radius: 1px;
-}
-
-.fc-skin-avatar.skin-eye-shape-diamond .skin-eye {
-  top: 31%;
-  width: 12%;
-  height: 22%;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-
-.fc-skin-avatar.skin-eye-shape-diamond .skin-pupil {
-  width: 62%;
-  height: 62%;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-
-.fc-skin-avatar.skin-eye-shape-hexagon .skin-eye {
-  clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%);
-}
-
-.fc-skin-avatar.skin-eye-shape-hexagon .skin-pupil {
-  width: 62%;
-  height: 62%;
-  clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%);
-}
-
-.fc-skin-avatar .skin-pupil {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 84%;
-  height: 54%;
-  border-radius: 50%;
-  background: var(--skin-pupil);
-  transform: translate(calc(-50% + var(--skin-look-x)), calc(-50% + var(--skin-look-y)));
-}
-
-.fc-skin-avatar .skin-mouth {
-  position: absolute;
-  z-index: 1;
-  left: 50%;
-  top: 63%;
-  width: 38%;
-  height: 20%;
-  transform: translateX(-50%);
-  overflow: visible;
-}
-
-.fc-skin-avatar .skin-mouth-line {
-  fill: none;
-  stroke: var(--skin-feature);
-  stroke-width: 5.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.fc-avatar-deleted,
-.fc-deleted-user .fc-skin-avatar,
-.fc-deleted-user .fc-avatar-mini {
+.fc-avatar-deleted {
   filter: grayscale(1);
   opacity: 0.65;
+}
+
+.fc-user-text .player-title-inline,
+.fc-account-name-wrap .player-title-inline {
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .fc-not-fixed textarea {
@@ -1710,58 +1580,14 @@ html.fc-scroll-locked body {
   resize: vertical;
 }
 
-.fc-title-segment,
-.fc-name-paint,
-.fc-user-name,
-.fc-account-name {
-  display: inline;
-}
-
-.fc-title-segment {
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.title-paint-gradient {
-  color: transparent !important;
-  background-image: var(--title-paint-gradient);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.title-paint-solid,
-.title-paint-theme {
-  background-image: none !important;
-  background-clip: border-box;
-  -webkit-background-clip: border-box;
-  -webkit-text-fill-color: currentColor;
-}
-
-.title-paint-theme {
-  color: var(--title-paint-light, currentColor) !important;
-}
-
-:root[data-theme='dark'] .title-paint-theme {
-  color: var(--title-paint-dark, currentColor) !important;
-}
-
 .fc-user-text,
 .fc-account-name-wrap {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0 0.35em;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.fc-account-name-wrap {
-  align-items: center;
-  gap: 0.35em;
-}
-
-.fc-user-name,
-.fc-account-name {
+.fc-user-text .player-name-value,
+.fc-account-name-wrap .player-name-value {
   font-weight: 700;
   overflow-wrap: anywhere;
 }

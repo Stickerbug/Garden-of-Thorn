@@ -1,4 +1,8 @@
 from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,7 +83,40 @@ def test_standalone_client_uses_all_core_endpoints():
         assert endpoint in JS
     assert 'data-open-issue' in JS
     assert 'data-action' in JS
-    assert 'fc-skin-avatar' in JS
+    assert 'renderSkinAvatarMarkup(normalizeSkinConfig(author.skin))' in JS
     assert 'await renderMessagesView()' in JS
     assert "loadNotifications" in JS
-    assert '.fc-skin-avatar' in CSS
+    assert '/static/css/player-identity.css' in TEMPLATE
+    assert TEMPLATE.index('/static/js/player-identity.js') < TEMPLATE.index('/static/js/feedback_center.js')
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='Node is required for the shared player renderer')
+def test_shared_player_renderer_preserves_equipped_face_and_name_paint():
+    subprocess.run(['node', '-'], cwd=ROOT, check=True, text=True, input=r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const window = {};
+const context = vm.createContext({ window });
+for (const script of ['player-skins', 'eye-styles', 'mouth-styles', 'player-identity']) {
+    vm.runInContext(fs.readFileSync(`static/js/${script}.js`, 'utf8'), context);
+}
+const renderer = window.GTNPlayerIdentity;
+const skin = renderer.normalizeSkinConfig({
+    skin_id: 'brain_damage', primary_color: '#DDEFF0', eye_shape: 'dizzy', mouth_shape: 'cat',
+});
+const avatar = renderer.renderSkinAvatarMarkup(skin);
+assert.match(avatar, /skin-eye-shape-dizzy skin-mouth-shape-cat/);
+assert.match(avatar, /skin-preset-brain_damage/);
+assert.match(avatar, /dizzy\.svg/);
+assert.match(avatar, /cat\.svg/);
+assert.match(avatar, /--skin-face-transform:rotate\(18deg\)/);
+const name = renderer.styledPlayerNameHtml({name_color: 'thorn'}, '花园<宾客>');
+assert.match(name, /color:var\(--thorn\)/);
+assert.match(name, /花园&lt;宾客&gt;/);
+const title = renderer.styledTitleHtml({name:'称号', style:{segments:[
+    {text:'测试', paint:{kind:'gradient', colors:['guard', '#FFE65D'], angle:75}},
+]}});
+assert.match(title, /linear-gradient\(75deg,var\(--guard\),#ffe65d\)/);
+assert.match(title, /\[测试\]/);
+''')

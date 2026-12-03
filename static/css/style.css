@@ -119,16 +119,10 @@
   --card-surface: #FFFFFF;
   --card-surface-raised: #FFFFFF;
   --text-primary: #2C3E50;
-  --text-secondary: #7F8C8D;
   --border-color: #DCDCDC;
   --bg-primary: #f5f5f0;
   --bg-card-hover: #f0f0eb;
-  --text-muted: #95A5A6;
   --border-light: #E0E0E0;
-  --thorn: #C0392B;
-  --bloom: #1ABC9C;
-  --root: #8D6E63;
-  --guard: #2980B9;
   --health: #2ECC71;
   --elixir: #F1C40F;
   --magic: #3498DB;
@@ -194,8 +188,6 @@ html.fonts-loaded-main {
   --card-surface: #202630;
   --card-surface-raised: #272F3A;
   --text-primary: #F0F2F5;
-  --text-secondary: #BAC1CA;
-  --text-muted: #8D97A4;
   --border-color: #3B4552;
   --border-light: #4A5665;
   --color-elixir: #F4D35E;
@@ -247,10 +239,6 @@ html.fonts-loaded-main {
   --color-symbiosis-bg: #182E3D;
   --color-stealth: #B8C3CE;
   --color-revealed: #FF8175;
-  --thorn: #F0786C;
-  --bloom: #5BD0B9;
-  --root: #D0AA9D;
-  --guard: #78BCE8;
   --health: #57D18A;
   --elixir: #F4D35E;
   --magic: #69BCEB;
@@ -2153,44 +2141,6 @@ a.title-shop-afdian-go:hover {
 .title-editor-entry a:hover {
   border-color: #4f9864;
   color: #3e8f65;
-}
-
-.title-paint-gradient {
-  color: transparent !important;
-  background-image: var(--title-paint-gradient);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.title-paint-solid,
-.title-paint-theme {
-  background-image: none !important;
-  background-clip: border-box;
-  -webkit-background-clip: border-box;
-  -webkit-text-fill-color: currentColor;
-}
-
-.title-paint-theme {
-  color: var(--title-paint-light, currentColor) !important;
-}
-
-[data-theme="dark"] .title-paint-theme {
-  color: var(--title-paint-dark, currentColor) !important;
-}
-
-.player-title-inline,
-.player-name-value {
-  display: inline;
-}
-
-/* Rich nickname paint needs its own line box. Inline text uses only the font's
-   em box, which clips Kreadon descenders in compact/ellipsis containers. */
-.player-name-value {
-  display: inline-block;
-  line-height: 1.3;
-  overflow: visible;
-  vertical-align: baseline;
 }
 
 .title-preview-name,
@@ -15742,30 +15692,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
   font-weight: 900;
 }
 
-.skin-avatar {
-  --skin-main: #FFE763;
-  --skin-border: #CFBB50;
-  --skin-feature: #111;
-  --skin-pupil: #fff;
-  --skin-look-x: 0%;
-  --skin-look-y: 0%;
-  --skin-border-width: 7.5cqi;
-  --skin-design-size: 100%;
-  --skin-scale: 1;
-  position: relative;
-  width: var(--skin-design-size);
-  height: var(--skin-design-size);
-  box-sizing: border-box;
-  border-radius: 50%;
-  background: var(--skin-main);
-  border: var(--skin-border-width) solid var(--skin-border);
-  overflow: hidden;
-  box-shadow: inset 0 4px 12px rgba(255,255,255,0.18), inset 0 -8px 20px rgba(0,0,0,0.08);
-  transition: background 3000ms ease, border-color 3000ms ease, box-shadow 3000ms ease, filter 3000ms ease;
-  flex-shrink: 0;
-  container-type: inline-size;
-}
-
 .skin-avatar.phelren-avatar {
   --skin-main: #898989;
   --skin-border: #727171;
@@ -15808,11 +15734,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
   top: 62.5%;
   width: 33%;
   height: 17%;
-}
-
-.skin-avatar.is-inverted {
-  --skin-feature: #fff;
-  --skin-pupil: #111;
 }
 
 .skin-avatar::before,
@@ -15901,17 +15822,6 @@ html[data-ui-style="minimal"] .btn-end-turn {
   box-shadow: none;
 }
 
-.skin-eye {
-  position: absolute;
-  top: 32%;
-  width: 10%;
-  height: 20%;
-  background: var(--skin-feature);
-  overflow: hidden;
-  z-index: 1;
-  transition: background-color 3000ms ease, opacity 3000ms ease, transform 3000ms ease;
-}
-
 .skin-avatar.is-defeated .skin-eye {
   top: 28%;
   background: transparent;
@@ -15940,95 +15850,8 @@ html[data-ui-style="minimal"] .btn-end-turn {
   transform: translate(-50%, -50%) rotate(-45deg);
 }
 
-.skin-eye-left {
-  left: 33%;
-}
-
-.skin-eye-right {
-  right: 33%;
-}
-
-.skin-eye-shape-oval .skin-eye,
-.skin-eye-shape-oval .skin-pupil {
-  border-radius: 50% / 50%;
-}
-
-.skin-eye-shape-rectangle .skin-eye {
-  border-radius: 2px;
-}
-
-.skin-eye-shape-rectangle .skin-pupil {
-  border-radius: 1px;
-}
-
-.skin-eye-shape-diamond .skin-eye {
-  top: 31%;
-  width: 12%;
-  height: 22%;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-
-.skin-eye-shape-diamond .skin-eye-left {
-  left: 32%;
-}
-
-.skin-eye-shape-diamond .skin-eye-right {
-  right: 32%;
-}
-
-.skin-eye-shape-diamond .skin-pupil {
-  width: 62%;
-  height: 62%;
-  border-radius: 0;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-
-.skin-eye-shape-hexagon .skin-eye {
-  clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%);
-}
-
-.skin-eye-shape-hexagon .skin-pupil {
-  width: 62%;
-  height: 62%;
-  border-radius: 0;
-  clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%);
-}
-
-.skin-pupil {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 84%;
-  height: 54%;
-  border-radius: 50%;
-  background: var(--skin-pupil);
-  transform: translate(calc(-50% + var(--skin-look-x)), calc(-50% + var(--skin-look-y)));
-  transition: transform 300ms cubic-bezier(.22, .8, .24, 1), background-color 3000ms ease, opacity 3000ms ease;
-  will-change: transform;
-}
-
 .skin-avatar.is-defeated .skin-pupil {
   display: none;
-}
-
-.skin-mouth {
-  position: absolute;
-  left: 50%;
-  top: 63%;
-  width: 38%;
-  height: 20%;
-  transform: translateX(-50%);
-  z-index: 1;
-  overflow: visible;
-}
-
-.skin-mouth-line {
-  fill: none;
-  stroke: var(--skin-feature);
-  stroke-width: 5.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: stroke 3000ms ease;
 }
 
 @keyframes skinAvatarDefeatRotate {

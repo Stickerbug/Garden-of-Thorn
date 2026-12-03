@@ -14,6 +14,7 @@ import db
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAYER_SKINS_JS = (ROOT / 'static/js/player-skins.js').read_text(encoding='utf-8')
+IDENTITY_JS = (ROOT / 'static/js/player-identity.js').read_text(encoding='utf-8')
 PLAYER_SKINS_CSS = (ROOT / 'static/css/player-skins.css').read_text(encoding='utf-8')
 STYLE_CSS = (ROOT / 'static/css/style.css').read_text(encoding='utf-8')
 GAME_JS = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
@@ -124,12 +125,12 @@ class PlayerSkinCatalogTests(unittest.TestCase):
         self.assertNotIn('__FILL__', result['facelessSvg'])
         self.assertNotIn('__STROKE__', result['facelessSvg'])
         self.assertTrue(result['ghostColor'].startswith('data:image/svg+xml'))
-        self.assertEqual(result['corruptedColor'], '/static/assets/player-avatars/corrupted-body.svg')
+        self.assertRegex(result['corruptedColor'], r'^/static/assets/player-avatars/corrupted-body\.svg\?v=[0-9]+$')
         self.assertEqual(result['ghost'].count('skin-texture-layer'), 1)
         self.assertEqual(result['ghost'].count('skin-decoration-layer'), 0)
         self.assertIn('skin-hide-eyes', result['eyelessClasses'])
         self.assertIn('skin-hide-mouth', result['eyelessClasses'])
-        for actual, expected in zip(result['rotations'], (0, 45, 135)):
+        for actual, expected in zip(result['rotations'], (-45, 0, 90)):
             self.assertAlmostEqual(actual, expected, places=6)
         for definition in result['definitions']:
             if definition['id'] in {'faceless', 'ghost', 'brain_damage', 'right_angle'}:
@@ -156,10 +157,11 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
             ('templates/index.html', 'game.js'),
             ('templates/story.html', 'story.js'),
             ('templates/minigame_suika.html', 'minigame_suika.js'),
+            ('templates/feedback_center.html', 'feedback_center.js'),
         ):
             page = (ROOT / relative).read_text(encoding='utf-8')
             self.assertIn('/static/css/player-skins.css', page, relative)
-            self.assertLess(page.index('/static/js/player-skins.js'), page.index(renderer), relative)
+            self.assertLess(page.index('/static/js/player-skins.js'), page.index(f'/static/js/{renderer}'), relative)
         index = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
         self.assertIn('id="skin-preset-list"', index)
         self.assertIn('role="radiogroup"', index)
@@ -168,15 +170,17 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
         self.assertEqual(PLAYER_SKINS_JS.count('fixedColor: true'), 11)
         self.assertIn('get(selected).fixedColor', GAME_JS)
         self.assertNotIn('get(selected).bodyArt', GAME_JS)
-        self.assertIn('renderLayers(skin.skin_id, { mainColor, borderColor: border }', GAME_JS)
+        self.assertIn('renderLayers(skin.skin_id, { mainColor, borderColor: border }', IDENTITY_JS)
         self.assertIn('renderLayers(skin.skinId, {', STORY_JS)
         self.assertIn('renderLayers(seatSkin.skinId, {', STORY_JS)
         self.assertIn('window.GTNPlayerSkins?.textureUrl', SUIKA_JS)
 
     def test_main_renderer_preserves_dynamic_face_and_battle_states(self):
         renderer = source_between(GAME_JS, 'function renderSkinAvatar', 'function renderSkinPresetList')
-        for marker in ('skinLayers', 'skin-eye-left', 'skin-mouth-line', 'damageMood', 'is-corrupted', 'is-defeated'):
+        for marker in ('renderSkinAvatarMarkup', 'damageMood', 'is-defeated'):
             self.assertIn(marker, renderer)
+        for marker in ('skinLayers', 'skin-eye-left', 'skin-mouth-line', 'is-corrupted'):
+            self.assertIn(marker, IDENTITY_JS)
         self.assertIn('skin-eye-left', STORY_JS)
         self.assertIn('seatSkin.skinId', STORY_JS)
         self.assertIn('storySkinMouthPathAt', STORY_JS)
@@ -201,7 +205,7 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
         self.assertIn('if (!definition?.hideEyes || !definition?.hideMouth)', SUIKA_JS)
         self.assertIn('!definition?.hideEyes, !definition?.hideMouth', SUIKA_JS)
         self.assertIn('function lookRotation', PLAYER_SKINS_JS)
-        self.assertIn('window.GTNPlayerSkins?.lookRotation', GAME_JS)
+        self.assertIn('window.GTNPlayerSkins?.lookRotation', IDENTITY_JS)
         self.assertIn('window.GTNPlayerSkins?.lookRotation', STORY_JS)
 
     def test_centipede_textures_are_calibrated_to_face_mouse(self):
@@ -220,7 +224,7 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
         self.assertIn('corruptionRecolor ? SKIN_CORRUPTION_COLOR : skin.primary_color', renderer)
         # 固定色皮肤连 is-corrupted 类都不加，任何旧样式都不会命中。
         self.assertIn(
-            "corrupted && (isPhelren || corruptionRecolor) ? ' is-corrupted' : ''",
+            "corrupted: corrupted && (isPhelren || corruptionRecolor)",
             renderer,
         )
         # 旧的整块红底、白五官、光环与入场动画全部移除，只保留 Phelren 的透明帧规则。
@@ -279,7 +283,7 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
         # 其余「藏眼睛」皮肤（无脸、邪眼）同样以正上方为 0°。
         for skin_id in ('faceless', 'nazar'):
             self.assertIn('lookRotateOffset: 90,', skin_block(skin_id))
-        self.assertIn('skinLookCssVars(look, mirrorLookX, skin.skin_id)', GAME_JS)
+        self.assertIn('skinLookCssVars(look, mirrorX, skin.skin_id)', IDENTITY_JS)
         self.assertIn('skinIdFromAvatarElement(avatar)', GAME_JS)
         self.assertIn('lookRotation(PLAYER_LOOK, playerSkin.id)', SUIKA_JS)
 

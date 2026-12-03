@@ -192,20 +192,21 @@ class MouthStyleFrontendContractTests(unittest.TestCase):
             ('templates/index.html', 'game.js'),
             ('templates/story.html', 'story.js'),
             ('templates/minigame_suika.html', 'minigame_suika.js'),
+            ('templates/feedback_center.html', 'feedback_center.js'),
         ):
             page = (ROOT / template).read_text(encoding='utf-8')
             self.assertIn('/static/css/mouth-styles.css', page)
-            self.assertLess(page.index('/static/js/mouth-styles.js'), page.index(renderer))
-        game = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
+            self.assertLess(page.index('/static/js/mouth-styles.js'), page.index(f'/static/js/{renderer}'))
+        identity = (ROOT / 'static/js/player-identity.js').read_text(encoding='utf-8')
         story = (ROOT / 'static/js/story.js').read_text(encoding='utf-8')
         suika = (ROOT / 'static/js/minigame_suika.js').read_text(encoding='utf-8')
-        self.assertIn('window.GTNMouthStyles?.render(mouthShape)', game)
+        self.assertIn('window.GTNMouthStyles?.render(mouthShape)', identity)
         self.assertIn('window.GTNMouthStyles?.render(skin.mouthShape)', story)
         self.assertIn("insertAdjacentHTML('beforebegin', window.GTNMouthStyles?.render(seatSkin.mouthShape)", story)
         self.assertIn('window.GTNMouthStyles?.render(mouthShape)', suika)
         self.assertIn('playerMouthArt', suika)
         self.assertIn('target.drawImage(playerMouthArt,', suika)
-        self.assertIn('${mouthArt}\n                <svg class="skin-mouth"', game)
+        self.assertIn('${mouthArt}\n                    <svg class="skin-mouth"', identity)
         self.assertIn('${mouthArt}\n                <svg class="skin-mouth"', story)
         mouth_catalog = (ROOT / 'static/js/mouth-styles.js').read_text(encoding='utf-8')
         for mouth_shape in ('cat', 'smirk', 'open', 'angry'):

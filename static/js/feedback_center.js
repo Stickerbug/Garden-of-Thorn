@@ -331,180 +331,23 @@
     return data;
   }
 
-  const FC_TITLE_COLORS = Object.freeze({
-    admin: '#C0392B', thorn: '#C0392B', bloom: '#1ABC9C',
-    root: '#8D6E63', guard: '#2980B9', curse: '#704B87',
-    infect: '#7E9638', health: '#2ECC71', elixir: '#F1C40F',
-    energy: '#F1C40F', magic: '#3498DB', damage: '#C0392B',
-    electric: '#4BA3FF', poison: '#8E44AD', fire: '#E67E22',
-    armor: '#95A5A6', precision: '#546E7A', banish: '#6C3483',
-    indestructible: '#D4AC0D', critical: '#D4AC0D', primary: '#7EEF6D',
-    common: '#7EEF6D', unusual: '#FFE65D', rare: '#4D52E3',
-    epic: '#861FDE', legendary: '#DE1F1F', mythic: '#1FDBDE',
-    ultra: '#FF2B75', super: '#2BFFA3', omega: '#F329D9',
-    eternal: '#EEEEEE', unique: '#555555', milestone: '#5AA469',
-    hidden: '#7257A8', neutral: '#7F8C8D', spectator: '#95A5A6',
-  });
+  const {
+    getEquippedTitles, styledTitleHtml, styledPlayerNameHtml, normalizeSkinConfig, renderSkinAvatarMarkup,
+  } = window.GTNPlayerIdentity;
 
-  function fcTitleColorCss(value) {
-    const raw = String(value || '').trim();
-    const key = raw.toLowerCase();
-    if (FC_TITLE_COLORS[key]) return FC_TITLE_COLORS[key];
-    if (/^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/.test(raw)) return raw;
-    try {
-      if (window.CSS && window.CSS.supports && window.CSS.supports('color', raw)) return raw;
-    } catch (_) {}
-    return '';
-  }
-
-  function normalizeFcTitlePaint(paint, fallbackColor = 'neutral') {
-    if (!paint || typeof paint !== 'object') {
-      return { kind: 'solid', color: fcTitleColorCss(paint || fallbackColor) || fcTitleColorCss(fallbackColor) };
-    }
-    const kind = String(paint.kind || '').toLowerCase();
-    if (kind === 'solid') {
-      return { kind, color: fcTitleColorCss(paint.color) || fcTitleColorCss(fallbackColor) };
-    }
-    if (kind === 'gradient' || kind === 'rainbow') {
-      const colors = (Array.isArray(paint.colors) ? paint.colors : [])
-        .map(fcTitleColorCss).filter(Boolean).slice(0, 12);
-      if (colors.length < 2) return { kind: 'solid', color: fcTitleColorCss(fallbackColor) };
-      const numericAngle = Number(paint.angle);
-      const angle = Number.isFinite(numericAngle) ? ((numericAngle % 360) + 360) % 360 : 90;
-      return { kind, colors, angle };
-    }
-    if (kind === 'theme') {
-      return {
-        kind,
-        light: normalizeFcTitlePaint(paint.light, fallbackColor),
-        dark: normalizeFcTitlePaint(paint.dark, fallbackColor),
-      };
-    }
-    return { kind: 'solid', color: fcTitleColorCss(fallbackColor) };
-  }
-
-  function fcTitlePaintAttrs(rawPaint) {
-    const paint = normalizeFcTitlePaint(rawPaint);
-    if (paint.kind === 'gradient' || paint.kind === 'rainbow') {
-      return {
-        cls: 'title-paint-gradient',
-        style: `--title-paint-gradient:linear-gradient(${paint.angle}deg,${paint.colors.join(',')});`,
-      };
-    }
-    if (paint.kind === 'theme') {
-      return {
-        cls: 'title-paint-theme',
-        style: `--title-paint-light:${paint.light?.color || fcTitleColorCss('neutral')};` +
-          `--title-paint-dark:${paint.dark?.color || fcTitleColorCss('neutral')};`,
-      };
-    }
-    return { cls: 'title-paint-solid', style: `color:${paint.color || fcTitleColorCss('neutral')};` };
-  }
-
-  function fcTitleSegments(title = {}) {
-    const rawSegments = title?.style?.segments;
-    if (Array.isArray(rawSegments) && rawSegments.some((item) => item && item.text != null)) {
-      return rawSegments.slice(0, 24).map((item, index) => ({
-        id: String(item.id || `s${index + 1}`),
-        text: String(item.text || ''),
-        paint: normalizeFcTitlePaint(item.paint, title.color || 'neutral'),
-      }));
-    }
-    return [{
-      id: 'legacy',
-      text: String(title.name || ''),
-      paint: normalizeFcTitlePaint({ kind: 'solid', color: title.color || 'neutral' }),
-    }];
-  }
-
-  function fcTitlesHtml(identity = {}) {
-    return (Array.isArray(identity?.equipped_titles) ? identity.equipped_titles : [])
-      .filter((title) => title?.name)
-      .slice(0, 3)
-      .map((title) => fcTitleSegments(title).map((segment, index) => {
-        const attrs = fcTitlePaintAttrs(segment.paint);
-        const bracket = index === 0 ? '[' : '';
-        const close = index === fcTitleSegments(title).length - 1 ? ']' : '';
-        return `<span class="fc-title-segment ${attrs.cls}" style="${esc(attrs.style)}">${esc(bracket + segment.text + close)}</span>`;
-      }).join('')).join('');
-  }
-
-  function fcNameHtml(identity = {}) {
-    const name = String(identity?.display_name || identity?.username || '?');
-    const paint = identity?.name_style?.paint;
-    if (!paint) return esc(name);
-    const attrs = fcTitlePaintAttrs(paint);
-    return `<span class="fc-name-paint ${attrs.cls}" style="${esc(attrs.style)}">${esc(name)}</span>`;
-  }
-
-  function normalizeSkinConfig(raw) {
-    const data = (raw && typeof raw === 'object') ? raw : {};
-    const color = String(data.primary_color || data.primaryColor || '#FFE763').trim();
-    const eyeShape = String(data.eye_shape || data.eyeShape || 'oval').trim().toLowerCase();
-    return {
-      primary_color: /^#[0-9a-fA-F]{6}$/.test(color) ? color.toUpperCase() : '#FFE763',
-      eye_shape: ['oval', 'rectangle', 'diamond', 'hexagon'].includes(eyeShape) ? eyeShape : 'oval',
-    };
-  }
-
-  function hexToRgb(hex) {
-    const text = String(hex || '').replace('#', '');
-    if (!/^[0-9a-fA-F]{6}$/.test(text)) return { r: 255, g: 231, b: 99 };
-    return {
-      r: parseInt(text.slice(0, 2), 16),
-      g: parseInt(text.slice(2, 4), 16),
-      b: parseInt(text.slice(4, 6), 16),
-    };
-  }
-
-  function rgbToHex(rgb) {
-    return `#${[rgb.r, rgb.g, rgb.b].map((v) =>
-      Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
-  }
-
-  function deriveSkinBorderColor(color) {
-    const rgb = hexToRgb(color);
-    return rgbToHex({ r: rgb.r * 0.81, g: rgb.g * 0.81, b: rgb.b * 0.81 });
-  }
-
-  function skinLuminance(color) {
-    const { r, g, b } = hexToRgb(color);
-    const srgb = [r, g, b].map((value) => {
-      const channel = value / 255;
-      return channel <= 0.03928
-        ? channel / 12.92
-        : Math.pow((channel + 0.055) / 1.055, 2.4);
-    });
-    return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
-  }
-
-  function skinMouthPath() {
-    return 'M 20 18 C 36 32 64 32 80 18';
-  }
-
-  function skinAvatarHtml(rawSkin) {
-    const skin = normalizeSkinConfig(rawSkin);
-    const main = skin.primary_color;
-    const border = deriveSkinBorderColor(main);
-    const eyeShape = skin.eye_shape;
-    const inverted = skinLuminance(main) < 0.22 ? ' is-inverted' : '';
-    return `<div class="fc-skin-avatar skin-eye-shape-${esc(eyeShape)}${inverted}" style="` +
-      `--skin-main:${esc(main)};--skin-border:${esc(border)};` +
-      `--skin-look-x:26.9%;--skin-look-y:-39.6%;">` +
-      `<div class="skin-eye skin-eye-left"><span class="skin-pupil"></span></div>` +
-      `<div class="skin-eye skin-eye-right"><span class="skin-pupil"></span></div>` +
-      `<svg class="skin-mouth" viewBox="0 0 100 56" aria-hidden="true" focusable="false">` +
-      `<path class="skin-mouth-line" d="${skinMouthPath()}"></path></svg></div>`;
+  function identityHtml(player) {
+    const titles = getEquippedTitles(player).map(title => styledTitleHtml(title)).join('');
+    return titles + styledPlayerNameHtml(player, player.display_name || player.username || '?');
   }
 
   function userHtml(author) {
     if (!author) return '';
     const name = author.deleted
       ? `<span class="fc-deleted-user">${esc(t('deleted_player'))}</span>`
-      : `${fcTitlesHtml(author)}<span class="fc-user-name">${fcNameHtml(author)}</span>`;
+      : `${identityHtml(author)}`;
     const cls = author.deleted ? 'fc-avatar-mini fc-avatar-deleted' : 'fc-avatar-mini';
     return `<span class="fc-user-line${author.deleted ? ' fc-deleted-user' : ''}">` +
-      `<span class="${cls}">${skinAvatarHtml(author.skin)}</span>` +
+      `<span class="${cls}">${renderSkinAvatarMarkup(normalizeSkinConfig(author.skin))}</span>` +
       `<span class="fc-user-text">${name}</span></span>`;
   }
 
@@ -632,8 +475,8 @@
       : Number(state.authorUnread || 0) + Number(state.watcherUnread || 0);
     const badge = unread > 0 ? `<span class="fc-badge">${unread > 99 ? '99+' : unread}</span>` : '';
     container.innerHTML = `<a class="fc-account-chip" href="/feedback-center/messages" title="${esc(t('messages_title'))}">` +
-      `<span class="fc-account-avatar-host">${skinAvatarHtml(user.skin)}</span>` +
-      `<span class="fc-account-name-wrap">${fcTitlesHtml(user)}<span class="fc-account-name">${fcNameHtml(user)}${badge}</span></span></a>`;
+      `<span class="fc-account-avatar-host">${renderSkinAvatarMarkup(normalizeSkinConfig(user.skin))}</span>` +
+      `<span class="fc-account-name-wrap">${identityHtml(user)}${badge}</span></a>`;
   }
 
   async function refreshFeedbackUnread() {
