@@ -1301,7 +1301,7 @@ Object.assign(I18N.zh, {
     tag_desc_self_only: '打出此牌时不进入目标选择，效果按卡牌自身规则结算。',
     tag_desc_uncancellable: '此牌弹出选择窗口时不能取消，玩家必须完成选择。',
     tag_desc_copy: '此牌进入手中时，将对应层数张带有放逐的复制加入手中。',
-    tag_desc_unique: '如果有同名牌，则将其放逐，将一张虚空加入手中。',
+    tag_desc_unique: '拟态不能复制唯一牌。已拥有的同名牌不会再出现在选牌中。其他效果若使你获得多余的同名副本，放逐该副本，将1张虚空加入手中。',
     tag_desc_swift: '此牌的E花费减少X，最低为0E。',
     tag_desc_rebound: '此牌打出并结算后立即回到使用者手中，并经历一次弃牌堆清理。若同时带有放逐，则放逐优先。',
     tag_desc_stealth: '此牌不会触发任何反制窗口。',
@@ -1365,7 +1365,7 @@ Object.assign(I18N.en, {
     tag_desc_self_only: 'Targeting keyword. This card does not open a target picker when played; its effect resolves by its own rules.',
     tag_desc_uncancellable: 'Choice keyword. Selection windows from this card do not show a cancel button; the player must complete the choice. This prevents checking hidden information for 0 cost and canceling, such as with Magnet.',
     tag_desc_copy: 'Draw keyword. When this card enters your hand, add N exile copies to your hand.',
-    tag_desc_unique: 'A player can have only one copy of a Unique card with the same name across their hand, deck, discard pile, and equipment. Owned cards are removed from later draft choices. Mimic cannot copy Unique cards; any extra copy produced by other effects is exiled and adds 1 Void to your hand.',
+    tag_desc_unique: 'Mimic cannot copy Unique cards. Owned cards of the same name no longer appear in draft choices. If another effect gives you an extra copy, exile that copy and add 1 Void to your hand.',
     tag_desc_swift: 'Cost keyword. This card\'s E cost is reduced by X (minimum 0E).',
     tag_desc_rebound: 'Resolution keyword. After being played and resolved, this card immediately returns to its user’s hand. If it also has Exile, Exile takes priority.',
     tag_desc_default: 'Mod or extension tag. Its exact meaning is defined by the relevant mod or card effect.',
@@ -1486,7 +1486,7 @@ Object.assign(I18N.fr, {
     tag_desc_self_only: 'Mot-clé de ciblage. Cette carte n’ouvre pas de sélection de cible et résout son effet selon ses propres règles.',
     tag_desc_uncancellable: 'Mot-clé de choix. Les fenêtres de choix de cette carte n’affichent pas de bouton Annuler ; le joueur doit terminer le choix. Cela évite de consulter une information cachée gratuitement puis d’annuler, par exemple avec Aimant.',
     tag_desc_copy: 'Mot-clé de pioche. Quand cette carte entre en main, ajoute N copies exilées.',
-    tag_desc_unique: 'Un joueur ne peut avoir qu’un exemplaire d’une carte Unique du même nom entre sa main, sa pioche, sa défausse et ses équipements. Les cartes possédées disparaissent des choix suivants. Le Mimétisme ne peut pas copier les cartes Uniques ; tout exemplaire supplémentaire créé par un autre effet est exilé et ajoute 1 Vide à votre main.',
+    tag_desc_unique: 'Mimétisme ne peut pas copier les cartes Uniques. Les cartes du même nom déjà possédées ne sont plus proposées lors de la sélection. Si un autre effet vous donne un exemplaire supplémentaire, exilez-le et ajoutez 1 Vide à votre main.',
     tag_desc_swift: 'Mot-clé de coût. Le coût E de cette carte est réduit de X (minimum 0E).',
     tag_desc_rebound: 'Mot-clé de résolution. Après avoir été jouée et résolue, cette carte revient immédiatement dans la main de son utilisateur. Si elle a aussi Exil, l’Exil est prioritaire.',
     tag_desc_default: 'Tag de mod ou d\'extension. Son sens exact est défini par le mod ou l\'effet de carte correspondant.',
@@ -1524,7 +1524,7 @@ Object.assign(I18N.ja, {
     tag_desc_self_only: '対象選択キーワード。このカードは使用時に対象選択を開かず、カード自身のルールで解決します。',
     tag_desc_uncancellable: '選択制限キーワード。このカードの選択画面にはキャンセルボタンが表示されず、必ず選択を完了します。Magnet のように0コストで非公開情報を見てからキャンセルすることを防ぎます。',
     tag_desc_copy: 'ドローキーワード。このカードが手札に入った時、追放コピーをN枚手札に加える。',
-    tag_desc_unique: '同名の唯一カードは、手札・デッキ・捨て札・装備を合わせて各プレイヤーにつき1枚までです。所持後は選択肢に出ず、擬態でも複製できません。その他の効果で余分な複製が作られた場合、その複製は追放され、虚空を1枚手札に加えます。',
+    tag_desc_unique: '擬態で唯一カードは複製できません。所持している同名カードはカード選択に出現しません。他の効果で余分な複製を得た場合、その複製を追放し、虚空を1枚手札に加えます。',
     tag_desc_swift: 'コストキーワード。このカードのE消費がX減少（最低0E）。',
     tag_desc_rebound: '解決先キーワード。打ち出して解決した後、ただちに使用者の手札へ戻ります。放逐も持つ場合、放逐が優先されます。',
     tag_desc_default: 'Mod または拡張タグです。具体的な意味は対応する Mod またはカード効果で定義されます。',
@@ -14833,7 +14833,7 @@ function buildIntroFlagDescriptions(terms) {
         uncancellable: lt({ zh: '相关选择窗口不能取消，避免免费查看隐藏信息后退出选择。', en: 'Its choice window cannot be cancelled, preventing free hidden-information checks.', fr: 'La fenêtre de choix ne peut pas être annulée, pour éviter de consulter gratuitement des informations cachées.', ja: '選択ウィンドウをキャンセルできず、隠し情報の無料確認を防ぎます。' }),
         rebound: lt({ zh: '打出并结算后立即回到手中。', en: 'Returns to hand immediately after being played and resolved.', fr: 'Revient en main immédiatement après avoir été jouée et résolue.', ja: '使用・解決後すぐ手札に戻ります。' }),
         copy: lt({ zh: '进入手中时，将层数张放逐复制加入手中。', en: 'When entering hand, adds that many exiled copies to hand.', fr: 'En entrant en main, ajoute autant de copies exilées en main.', ja: '手札に入る時、その層数分の放逐コピーを手札に加えます。' }),
-        unique: lt({ zh: '通常只能获得1张同名唯一牌；已拥有时不再出现在选牌中。强制复制会保留副本，但每个多余副本会向牌组加入1张虚空。', en: 'Normally only one copy can be obtained; once owned, it no longer appears in draft choices. Forced copies remain, but each extra copy adds 1 Void to the deck.', fr: 'Un seul exemplaire peut normalement être obtenu et disparaît ensuite des choix. Les copies forcées restent, mais chacune ajoute 1 Vide au deck.', ja: '通常は同名を1枚だけ獲得でき、所持後は選択肢に出ません。強制複製は残りますが、余分な1枚ごとに虚空を1枚デッキへ加えます。' }),
+        unique: UI.tag_desc_unique,
         swift: lt({ zh: 'E花费减少X，最少为0。', en: 'E cost is reduced by X, minimum 0.', fr: 'Le coût E est réduit de X, minimum 0.', ja: 'E コストをX減らします。最低0。' }),
         magic_swift: lt({ zh: 'M花费减少X，最少为0。', en: 'M cost is reduced by X, minimum 0.', fr: 'Le coût M est réduit de X, minimum 0.', ja: 'M コストをX減らします。最低0。' }),
         stand_ready: lt({ zh: '满足消耗与响应条件时立即自动打出，不开反制窗口。', en: 'Played automatically at once when its cost and response condition are met, with no counter window.', fr: 'Jouée automatiquement dès que son coût et sa condition de réponse sont remplis, sans fenêtre de contre.', ja: 'コストと応答条件を満たせば反制ウィンドウなしで自動使用される。' }),
@@ -38441,7 +38441,8 @@ async function showChoiceUI(data) {
         const isMimicChoice = isMimicCardDict(cardDict);
         const filter = choiceParams.filter || {};
         let otherCards = (data.hand_cards || choiceTargetData().hand || []).filter(c => (
-            !cardHasSublimeFlag(c) && c.instance_id !== cardDict.instance_id
+            c.instance_id !== cardDict.instance_id && !cardHasSublimeFlag(c)
+            && (!isMimicChoice || !cardHasUniqueFlag(c))
         ));
         if (filter.card_type) {
             const allowedTypes = Array.isArray(filter.card_type) ? filter.card_type : [filter.card_type];
