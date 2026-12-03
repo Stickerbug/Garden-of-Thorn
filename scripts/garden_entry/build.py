@@ -443,7 +443,7 @@ def rebuild():
         tree = build(name, geometry, stage.root, landscape)
         data = ET.tostring(tree.getroot(), encoding='utf-8', xml_declaration=True)
         artifacts[asset] = data
-        config[name] = {key: geometry[key] for key in ('width', 'height', 'controls', 'avatar')}
+        config[name] = {key: geometry[key] for key in ('width', 'height', 'controls', 'avatar', 'shadow')}
         version = hashlib.sha256(data).hexdigest()[:8]
         url = f'/static/assets/entry/{asset.name}'
         styles, count = re.subn(re.escape(url) + r'(?:[?]v=[a-f0-9]+)?', f'{url}?v={version}', styles)

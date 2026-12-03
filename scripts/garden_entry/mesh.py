@@ -5,6 +5,7 @@ Y=0 is the finished desk surface. Wear and trim are inset in the actual faces.
 """
 from dataclasses import dataclass
 from math import cos, hypot, pi, radians, sin
+from urllib.parse import quote
 from xml.etree import ElementTree as ET
 
 
@@ -95,6 +96,7 @@ WOOD = {'top': '#ed963f', 'front': '#b3632e', 'side': '#9b4d26',
 CASE = {'top': '#498e96', 'front': '#2d7581', 'side': '#215866', 'deep': '#1d4a56',
         'line': '#203f4a', 'shine': '#95b9a9', 'brass': '#eeb443', 'goldline': '#875426'}
 PLAQUE = {'line': '#703d2d', 'ivory': '#f9e1b6', 'back': '#c3a27b', 'highlight': '#fff0d0'}
+TABLETOP_LIGHT = (.46, .37)
 SVG = 'http://www.w3.org/2000/svg'
 
 
@@ -118,23 +120,15 @@ def xy_at(camera, px, py):
 
 def tabletop_shadow(point):
     x, y, z = point
-    return x + .46 * y, .0002, z + .37 * y
+    dx, dz = TABLETOP_LIGHT
+    return x + dx * y, .0002, z + dz * y
 
 
 def avatar_geometry(stage):
-    c, setup = stage.camera, stage.setup
+    setup = stage.setup
     x, ground = setup['avatar_xy']
     width = setup['avatar_width']
-    _, _, foot_z = c.unproject(x, ground)
-    ray_x, _, ray_z = c.unproject(x, ground - width)
-    # Intersect the ray through the top of the avatar with the foot's depth plane.
-    fraction = foot_z / ray_z
-    top = (ray_x * fraction, c.eye_height * (1 - fraction), foot_z)
-    shadow_x, shadow_y = c.project(tabletop_shadow(top))
-    return {
-        'x': x, 'y': round(ground - width * .475, 2), 'ground': ground, 'width': width,
-        'shadow': [round((x - shadow_x) / width, 4), round((ground - shadow_y) / width, 4)],
-    }
+    return {'x': x, 'y': round(ground - width * .475, 2), 'ground': ground, 'width': width}
 
 
 def axis_plane(x0, x1, y0, y1, z):
@@ -158,6 +152,7 @@ class Stage:
         self.root = ET.Element('g', {'xmlns': SVG, 'id': 'projected-foreground'})
         self.controls = {}
         self.meta = {}
+        self.cast_shadows = set()
         self.line_width = 1.75 if name == 'wide' else 1.6
 
     def prop(self, name, parent=None):
@@ -214,6 +209,7 @@ class Stage:
 
     def shad(self, group, points, fill='#b46a3b'):
         self.polygon(group, [tabletop_shadow(point) for point in points], fill)
+        self.cast_shadows.add(group[-1])
 
     def disk(self, group, center, ru, rv, in_xz, fill, stroke=None, width=None):
         # Project an actual planar circle. Four cubic arcs take their handles from the projected tangents.
@@ -458,6 +454,47 @@ def leisure_mesh(stage):
     stage.store('leisure',[face(-.449,.877),face(.449,.877),face(.449,.128),face(-.449,.128)])
 
 
+def receiver_mask(stage):
+    width, height = str(stage.camera.width), str(stage.camera.height)
+    svg = ET.Element('svg', {
+        'xmlns': SVG, 'viewBox': f'0 0 {width} {height}', 'preserveAspectRatio': 'none',
+    })
+    mask = ET.SubElement(svg, 'mask', {
+        'id': 'desk', 'maskUnits': 'userSpaceOnUse', 'mask-type': 'luminance',
+        'x': '0', 'y': '0', 'width': width, 'height': height,
+    })
+    tabletop = stage.root.find("./*[@id='projected-table']")[0]
+    ET.SubElement(mask, 'polygon', {'points': tabletop.get('points'), 'fill': 'white'})
+    # Use the rendered faces and outlines, not the cast shadows already printed on the table.
+    outlines = {}
+    for group in stage.root:
+        if group.get('id') in ('desk-fascia', 'projected-table'):
+            continue
+        for part in group.iter():
+            if part in stage.cast_shadows or part.tag not in ('polygon', 'polyline', 'path'):
+                continue
+            stroke = tuple((key, part.get(key)) for key in
+                           ('stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit')
+                           if key in part.attrib)
+            if part.get('fill') == 'none':
+                if part.get('stroke') not in (None, 'none'):
+                    path = part.get('d') if part.tag == 'path' else 'M' + part.get('points')
+                    outlines.setdefault(stroke, []).append(path + ('Z' if part.tag == 'polygon' else ''))
+                continue
+            key = 'd' if part.tag == 'path' else 'points'
+            attrs = {key: part.get(key)}
+            if part.get('stroke') not in (None, 'none'):
+                attrs.update(stroke)
+                attrs['stroke'] = 'black'
+            if 'fill-rule' in part.attrib:
+                attrs['fill-rule'] = part.get('fill-rule')
+            ET.SubElement(mask, part.tag, attrs)
+    for properties, paths in outlines.items():
+        ET.SubElement(mask, 'path', {'d': ''.join(paths), 'fill': 'none', 'stroke': 'black', **dict(properties)})
+    ET.SubElement(svg, 'rect', {'width': width, 'height': height, 'fill': 'white', 'mask': 'url(#desk)'})
+    return 'data:image/svg+xml,' + quote(ET.tostring(svg, encoding='unicode'), safe=',:/=()')
+
+
 def render(stage):
     c=stage.camera
     table_mesh(stage)
@@ -472,6 +509,8 @@ def render(stage):
     return {
         'width': c.width, 'height': c.height, 'controls': stage.controls,
         'avatar': avatar_geometry(stage),
+        'shadow': {'eyeHeight': c.eye_height, 'focalLength': c.focal_length, 'basis': c.basis,
+                   'light': TABLETOP_LIGHT, 'receiverMask': receiver_mask(stage)},
         'vanishingPoints': {'width':vp((1,0,0)),'depth':vp((0,0,1)),'vertical':vp((0,1,0))},
         'camera': {'focalLength':c.focal_length,'eyeHeight':c.eye_height,'pitch':c.pitch,'yaw':c.yaw},
         **stage.meta,

@@ -287,7 +287,7 @@
 
   function syncTabletopShadow(avatar) {
     const state = tabletopAvatars.get(avatar);
-    if (!state?.texture) return;
+    if (!state?.texture || !avatar.isConnected) return;
     const { shadow, texture } = state;
     const turn = avatar.classList.contains('skin-hide-eyes')
       ? parseFloat(avatar.style.getPropertyValue('--skin-look-rotate')) || 0 : 0;
@@ -298,27 +298,39 @@
     const radians = angle * Math.PI / 180;
     const cos = Math.cos(radians);
     const sin = Math.sin(radians);
-    let contact = state.points.length ? -Infinity : .5;
-    for (const [x, y] of state.points) contact = Math.max(contact, x * sin + y * cos);
+    let contactX = 0;
+    let contactY = state.points.length ? -Infinity : .5;
+    for (const [x, y] of state.points) {
+      const rotatedY = x * sin + y * cos;
+      if (rotatedY > contactY) {
+        contactX = x * cos - y * sin;
+        contactY = rotatedY;
+      }
+    }
     shadow.style.setProperty('--skin-shadow-angle', `${angle}deg`);
-    shadow.style.setProperty('--skin-shadow-contact', contact.toFixed(4));
+    shadow.style.setProperty('--skin-shadow-contact-x', contactX.toFixed(4));
+    shadow.style.setProperty('--skin-shadow-contact', contactY.toFixed(4));
+    avatar.dispatchEvent(new Event('gtn-tabletop-contact', { bubbles: true }));
   }
 
   function mountTabletopShadow(avatar) {
     if (!avatar || tabletopAvatars.has(avatar)) return;
+    const shadow = document.getElementById('garden-avatar-shadow');
+    if (!shadow) return;
     const texture = avatar.classList.contains('skin-has-body-art') ? avatar.querySelector('.skin-texture-layer') : null;
-    const shadow = document.createElement('span');
-    shadow.className = 'skin-tabletop-shadow';
-    shadow.setAttribute('aria-hidden', 'true');
-    avatar.before(shadow);
     const state = { texture, shadow, points: [], angle: null };
     tabletopAvatars.set(avatar, state);
+    shadow.hidden = false;
+    shadow.classList.toggle('skin-tabletop-art-shadow', Boolean(texture));
     if (!texture) {
       avatar.classList.add('skin-tabletop-round');
+      shadow.style.removeProperty('--skin-shadow-contact-x');
+      shadow.style.removeProperty('--skin-shadow-contact');
+      shadow.style.removeProperty('--skin-tabletop-image');
+      avatar.dispatchEvent(new Event('gtn-tabletop-contact', { bubbles: true }));
       return;
     }
 
-    shadow.classList.add('skin-tabletop-art-shadow');
     const mask = `url(${JSON.stringify(texture.src)})`;
     shadow.style.setProperty('--skin-tabletop-image', mask);
     avatar.style.setProperty('--skin-tabletop-image', mask);

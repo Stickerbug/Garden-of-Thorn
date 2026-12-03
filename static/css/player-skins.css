@@ -85,31 +85,25 @@ html[data-ui-shell="experimental"] #home-id-avatar {
   isolation: isolate;
 }
 
-html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-shadow {
+html[data-ui-shell="experimental"] #garden-avatar-shadow {
   --skin-tabletop-inset: 0px;
   position: absolute;
-  inset: 0;
-  z-index: 0;
-  opacity: .28;
-  pointer-events: none;
-  transform-origin: 50% calc(50% + var(--skin-shadow-contact, .5) * (100% - 2 * var(--skin-tabletop-inset)));
-  transform: matrix(1, 0, var(--entry-shadow-shear, -.58), var(--entry-shadow-depth, .12), 0, 0);
 }
 
-html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-shadow::before {
+html[data-ui-shell="experimental"] #garden-avatar-shadow::before {
   content: '';
   position: absolute;
   inset: var(--skin-tabletop-inset);
   border-radius: 50%;
   background: #5e311b;
-  filter: blur(1.4cqi);
+  filter: blur(calc(var(--home-avatar-size) * .014));
 }
 
-html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-art-shadow {
-  --skin-tabletop-inset: var(--skin-tabletop-border);
+html[data-ui-shell="experimental"] #garden-avatar-shadow.skin-tabletop-art-shadow {
+  --skin-tabletop-inset: calc(var(--home-avatar-size) * .075);
 }
 
-html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-art-shadow::before {
+html[data-ui-shell="experimental"] #garden-avatar-shadow.skin-tabletop-art-shadow::before {
   border-radius: 0;
   -webkit-mask: var(--skin-tabletop-image) center / contain no-repeat;
   mask: var(--skin-tabletop-image) center / contain no-repeat;
