@@ -25,6 +25,19 @@ class LocalAiBridgeTimeout(LocalAiBridgeError):
     pass
 
 
+class LocalAiBridgeIncompatible(LocalAiBridgeError):
+    pass
+
+
+def _worker_request_error(path: str, detail: str) -> LocalAiBridgeError:
+    # Older workers report missing engine methods as a plain exception string.
+    if path == "/v1/live/decide" and detail.startswith(
+        "AttributeError: 'GameEngine' object has no attribute "
+    ):
+        return LocalAiBridgeIncompatible(detail)
+    return LocalAiBridgeError(f"GTN-AI request failed: {detail}")
+
+
 def _env_bool(name: str, default: bool) -> bool:
     value = os.environ.get(name)
     if value is None:
@@ -271,7 +284,7 @@ class LocalAiWorkerClient:
                 detail = json.loads(exc.read().decode("utf-8")).get("error")
             except Exception:
                 detail = str(exc)
-            raise LocalAiBridgeError(f"GTN-AI request failed: {detail}") from exc
+            raise _worker_request_error(path, str(detail)) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise LocalAiBridgeTimeout(f"GTN-AI worker request timed out: {exc}") from exc
         except urllib.error.URLError as exc:
@@ -283,7 +296,7 @@ class LocalAiWorkerClient:
         except (OSError, json.JSONDecodeError) as exc:
             raise LocalAiBridgeError(f"GTN-AI worker is unavailable: {exc}") from exc
         if not result.get("success"):
-            raise LocalAiBridgeError(str(result.get("error") or "GTN-AI request failed"))
+            raise _worker_request_error(path, str(result.get("error") or "unknown worker error"))
         return result
 
     def decide_and_execute(

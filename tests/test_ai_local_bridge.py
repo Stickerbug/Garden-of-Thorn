@@ -1,10 +1,17 @@
+import io
+import json
 import os
 from pathlib import Path
+from urllib.error import HTTPError
 from unittest import mock
 
 import pytest
 
-from gtn.infrastructure.ai_local_bridge import LocalAiBridgeTimeout, LocalAiWorkerClient
+from gtn.infrastructure.ai_local_bridge import (
+    LocalAiBridgeIncompatible,
+    LocalAiBridgeTimeout,
+    LocalAiWorkerClient,
+)
 from game_engine import GameEngine
 
 
@@ -116,3 +123,17 @@ def test_local_ai_bridge_recycles_a_worker_after_decision_timeout(tmp_path) -> N
         )
 
     stop.assert_called_once_with()
+
+
+def test_local_ai_bridge_recognizes_an_old_worker_missing_an_engine_method() -> None:
+    client = LocalAiWorkerClient()
+    client._port = 1
+    detail = "AttributeError: 'GameEngine' object has no attribute '_equipment_trigger_max_uses'"
+    response = io.BytesIO(json.dumps({"success": False, "error": detail}).encode())
+    error = HTTPError("http://127.0.0.1:1/v1/live/decide", 500, "worker error", {}, response)
+
+    with (
+        mock.patch("urllib.request.urlopen", side_effect=error),
+        pytest.raises(LocalAiBridgeIncompatible, match="_equipment_trigger_max_uses"),
+    ):
+        client._request("POST", "/v1/live/decide", {})

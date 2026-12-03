@@ -93,6 +93,65 @@ def test_ai_turn_executes_atomically_then_returns_control_to_human():
         gtn._SOLO_ACTION_LOCKS.pop(sid, None)
 
 
+def test_incompatible_ai_worker_yields_multiple_turns_and_keeps_human_replay():
+    sid = "ai-local-incompatible-worker"
+    engine = _test_engine()
+    meta = {
+        "session_id": sid,
+        "human_player_id": 1,
+        "ai_player_id": 0,
+        "thinking": True,
+    }
+    meta["replay_room"] = gtn._create_ai_test_replay_room(sid, engine, meta)
+    gtn.solo_sessions[sid] = engine
+    gtn.ai_test_sessions[sid] = meta
+    action_lock = gtn._solo_action_lock_for_sid(sid)
+    worker = mock.Mock()
+    worker.decide_and_execute.side_effect = gtn.LocalAiBridgeIncompatible("missing engine method")
+
+    try:
+        with (
+            mock.patch.object(gtn, "get_local_ai_worker", return_value=worker),
+            mock.patch.object(gtn, "send_solo_state_with_pending") as send_state,
+            mock.patch.object(gtn, "admin_event") as admin_event,
+            mock.patch.object(gtn.socketio, "emit") as emit,
+        ):
+            for turn in range(3):
+                meta["thinking"] = True
+                gtn._run_ai_test_turn(sid)
+                assert engine.current_player == 1
+                assert not meta["thinking"]
+                if turn == 0:
+                    attack = gtn.CardInstance("Basic")
+                    engine.players[1].hand.append(attack)
+                    engine.players[1].elixir = 20
+                    engine.players[0].hand.append(gtn.CardInstance("Bubble"))
+                    engine.players[0].magic = 20
+                    assert engine.play_card(1, attack.instance_id, {"target_player_id": 0})["needs_response"]
+                    meta["thinking"] = True
+                    gtn._run_ai_test_turn(sid)
+                    assert engine.pending_response is None
+                assert action_lock.acquire(blocking=False)
+                try:
+                    assert gtn._record_ai_test_human_action(sid, engine, "end_turn")
+                    ok, result = gtn._solo_safe_cpu_call(sid, "solo_end_turn", lambda: engine.end_turn(1))
+                    assert ok and result["success"]
+                finally:
+                    action_lock.release()
+
+        worker.decide_and_execute.assert_called_once()
+        worker.record_external.assert_not_called()
+        assert send_state.call_count == 4
+        assert sum("Worker 接口不兼容" in call.args[1] for call in admin_event.call_args_list) == 1
+        assert not any(call.args[0] == "server_error" for call in emit.call_args_list)
+        turns = [action["actor"] for action in meta["replay_room"]._replay_actions if action["type"] == "end_turn"]
+        assert turns == [0, 1, 0, 1, 0, 1]
+    finally:
+        gtn.solo_sessions.pop(sid, None)
+        gtn.ai_test_sessions.pop(sid, None)
+        gtn._SOLO_ACTION_LOCKS.pop(sid, None)
+
+
 def test_ai_turn_waits_for_the_scheduling_human_action_to_unlock():
     sid = "ai-local-lock-handoff-test"
     engine = _test_engine()
@@ -257,12 +316,26 @@ def test_ai_match_finalizer_saves_a_private_phelren_replay_without_rank_stats():
     gtn.ai_test_sessions[sid] = meta
     meta["replay_room"] = gtn._create_ai_test_replay_room(sid, engine, meta)
 
+    saving = gtn.eventlet.event.Event()
+    release_save = gtn.eventlet.event.Event()
+
+    def persist_match(_summary):
+        saving.send()
+        release_save.wait()
+        return 71
+
     try:
         with (
             mock.patch.object(gtn, "DB_AVAILABLE", True),
-            mock.patch.object(gtn, "save_match_summary", return_value=71) as save_match,
+            mock.patch.object(gtn, "run_off_event_loop", side_effect=lambda fn, *args, **kwargs: fn(*args, **kwargs)),
+            mock.patch.object(gtn, "save_match_summary", side_effect=persist_match) as save_match,
             mock.patch.object(gtn, "save_replay_snapshot", return_value=81) as save_replay,
         ):
+            requester = gtn.eventlet.spawn(gtn._finalize_ai_test_replay, sid, engine, meta)
+            with gtn.eventlet.Timeout(2):
+                saving.wait()
+            requester.kill()
+            release_save.send()
             summary = gtn._finalize_ai_test_replay(sid, engine, meta)
 
         assert summary["replay_prefix"] == "P"
@@ -273,6 +346,7 @@ def test_ai_match_finalizer_saves_a_private_phelren_replay_without_rank_stats():
         assert summary["ranking_invalid_reason"] == "phelren_ai_match"
         assert meta["replay_saved"] is True
         assert save_match.call_count == 1
+        assert save_replay.call_count == 1
         replay_payload = save_replay.call_args.args[1]
         assert replay_payload["replay_prefix"] == "P"
         assert replay_payload["replay"]["actions"][-1]["type"] == "game_over"

@@ -155,7 +155,11 @@ from gtn.minigames import (
     minigame_suika_service,
 )
 from gtn.application import afdian_service
-from gtn.infrastructure.ai_local_bridge import LocalAiBridgeError, get_local_ai_worker
+from gtn.infrastructure.ai_local_bridge import (
+    LocalAiBridgeError,
+    LocalAiBridgeIncompatible,
+    get_local_ai_worker,
+)
 from gtn.application.ai_training_capture import (
     append_public_history as append_ai_training_public_history,
     capture_decision as capture_human_training_decision,
@@ -15197,12 +15201,25 @@ def _finalize_ai_test_replay(sid, engine, meta, reason='game_over'):
         return None
     if meta.get('replay_saved') and isinstance(meta.get('match_summary'), dict):
         return meta['match_summary']
+    task = meta.get('_replay_save_task')
+    if task is not None:
+        return task.wait()
     if meta.get('_replay_save_in_progress'):
         return meta.get('match_summary')
     room = meta.get('replay_room')
     if not isinstance(room, GameRoom):
         return None
     meta['_replay_save_in_progress'] = True
+    if eventlet is not None:
+        # A disconnected request can stop waiting. Keep the write and its
+        # bookkeeping alive so a reconnect joins the same save.
+        task = eventlet.spawn(_save_finished_ai_test_replay, sid, engine, meta, room, reason)
+        meta['_replay_save_task'] = task
+        return task.wait()
+    return _save_finished_ai_test_replay(sid, engine, meta, room, reason)
+
+
+def _save_finished_ai_test_replay(sid, engine, meta, room, reason):
     try:
         room.engine = engine
         names = list(getattr(engine, 'player_names', []) or [])
@@ -15266,14 +15283,19 @@ def _finalize_ai_test_replay(sid, engine, meta, reason='game_over'):
                 'winner_name': winner_name,
                 'winner_index': winner,
             })
+        replay_data = room_replay_data(room)
+        replay_data['keyframes'] = list(replay_data['keyframes'])
+        replay_data['actions'] = list(replay_data['actions'])
+        card_defs = dict(CARD_DEFS)
         match_id = meta.get('match_id')
         if not match_id:
-            match_id = save_match_summary(summary)
+            match_id = run_off_event_loop(save_match_summary, summary)
             meta['match_id'] = int(match_id)
-        replay_id = save_replay_snapshot(
+        replay_id = run_off_event_loop(
+            save_replay_snapshot,
             int(match_id),
-            {**summary, 'replay': room_replay_data(room)},
-            card_defs=CARD_DEFS,
+            {**summary, 'replay': replay_data},
+            card_defs=card_defs,
             game_version=GAME_VERSION,
         )
         summary['match_id'] = int(match_id)
@@ -15291,6 +15313,7 @@ def _finalize_ai_test_replay(sid, engine, meta, reason='game_over'):
         return None
     finally:
         meta['_replay_save_in_progress'] = False
+        meta.pop('_replay_save_task', None)
 
 
 def _finish_ai_test_diagnostics(meta, outcome=None):
@@ -15319,13 +15342,17 @@ def _maybe_finish_ai_test_session(sid, engine, reason='game_over'):
     _start_socket_background_task(_finish_ai_test_diagnostics, meta, outcome)
 
 
-def _ai_test_fallback_action(engine, ai_player_id):
+def _ai_test_fallback_action(engine, ai_player_id, *, cancel_optional=False):
     pending = getattr(engine, 'pending_response', None)
     if isinstance(pending, dict):
         return engine.handle_response(ai_player_id, None), 'respond', {'hand_slot': None}
     pending = getattr(engine, 'pending_choice', None)
     if isinstance(pending, dict):
-        choice = engine._default_choice_for_pending(pending)
+        params = pending.get('choice_params')
+        mandatory = isinstance(params, dict) and params.get('cancellable') is False
+        choice = None
+        if not cancel_optional or mandatory:
+            choice = engine._default_choice_for_pending(pending)
         if not isinstance(choice, dict):
             choice = {'cancelled': True}
         return engine.resolve_choice(ai_player_id, choice), 'resolve_choice', {'choice': choice}
@@ -15342,6 +15369,32 @@ def _ai_test_fallback_action(engine, ai_player_id):
             payload,
         ), 'v2_ui_response', payload
     return engine.end_turn(ai_player_id), 'end_turn', {}
+
+
+def _decide_ai_test_action(sid, engine, meta, ai_player_id):
+    if not meta.get('_ai_runtime_incompatible'):
+        try:
+            return get_local_ai_worker().decide_and_execute(
+                engine,
+                session_id=str(meta.get('session_id') or ''),
+                player_id=ai_player_id,
+                seed=int(meta.get('seed', 0)) + int(meta.get('action_index', 0)),
+                enabled_mods=list(meta.get('enabled_mods') or []),
+                session_metadata=dict(meta.get('diagnostic_metadata') or {}),
+            )
+        except LocalAiBridgeIncompatible as exc:
+            meta['_ai_runtime_incompatible'] = True
+            admin_event(
+                'warning',
+                f'Phelren Worker 接口不兼容，本局跳过 AI 决策：{exc}',
+                sid=sid,
+                session_id=meta.get('session_id'),
+            )
+    with _lock:
+        if solo_sessions.get(sid) is not engine or ai_test_sessions.get(sid) is not meta:
+            return None
+    result, kind, payload = _ai_test_fallback_action(engine, ai_player_id, cancel_optional=True)
+    return engine, {'action': {'kind': kind, 'payload': payload}, 'step_info': {'engine_result': result}}
 
 
 def _wait_for_ai_test_action_lock(sid):
@@ -15405,11 +15458,6 @@ def _run_ai_test_turn(sid):
                 elif _solo_decision_player(engine) != ai_player_id:
                     meta['thinking'] = False
                     stop_reason = 'human_decision'
-                else:
-                    action_seed = int(meta.get('seed', 0)) + int(meta.get('action_index', 0))
-                    session_id = str(meta.get('session_id') or '')
-                    enabled_mods = list(meta.get('enabled_mods') or [])
-                    session_metadata = dict(meta.get('diagnostic_metadata') or {})
             if stop_reason == 'game_over':
                 _maybe_finish_ai_test_session(sid, engine)
                 action_lock.release()
@@ -15427,14 +15475,10 @@ def _run_ai_test_turn(sid):
                 return
             try:
                 decision_engine = engine
-                updated_engine, result = get_local_ai_worker().decide_and_execute(
-                    engine,
-                    session_id=session_id,
-                    player_id=ai_player_id,
-                    seed=action_seed,
-                    enabled_mods=enabled_mods,
-                    session_metadata=session_metadata,
-                )
+                decision = _decide_ai_test_action(sid, engine, meta, ai_player_id)
+                if decision is None:
+                    return
+                updated_engine, result = decision
                 if not isinstance(updated_engine, GameEngine):
                     raise LocalAiBridgeError('worker returned an invalid engine type')
                 updated_engine._solo_history_disabled = True
@@ -15488,7 +15532,7 @@ def _run_ai_test_turn(sid):
                     admin_event('warning', 'AI 回合长时间无进展，已用默认选项强制推进', sid=sid)
                     try:
                         fallback_result, fallback_kind, fallback_payload = _ai_test_fallback_action(
-                            engine, ai_player_id,
+                            engine, ai_player_id, cancel_optional=bool(meta.get('_ai_runtime_incompatible')),
                         )
                         _record_ai_test_replay_action(
                             sid,
@@ -15549,7 +15593,8 @@ def _run_ai_test_turn(sid):
                     }, room=sid)
                     send_solo_state(sid)
                     return
-            socketio.sleep(_ai_test_visible_action_delay(meta.get('last_ai_action')))
+            incompatible = meta.get('_ai_runtime_incompatible')
+            socketio.sleep(0 if incompatible else _ai_test_visible_action_delay(meta.get('last_ai_action')))
             with _lock:
                 current_meta = ai_test_sessions.get(sid)
                 current_engine = solo_sessions.get(sid)
@@ -15572,7 +15617,8 @@ def _run_ai_test_turn(sid):
                 action_lock = None
                 send_solo_state_with_pending(sid)
                 return
-            send_solo_state(sid)
+            if not incompatible:
+                send_solo_state(sid)
         with _lock:
             meta = ai_test_sessions.get(sid)
             engine = solo_sessions.get(sid)
@@ -15593,6 +15639,7 @@ def _run_ai_test_turn(sid):
             try:
                 fallback_result, fallback_kind, fallback_payload = _ai_test_fallback_action(
                     engine, int(meta.get('ai_player_id', 1)),
+                    cancel_optional=bool(meta.get('_ai_runtime_incompatible')),
                 )
                 _record_ai_test_replay_action(
                     sid,
@@ -15608,8 +15655,13 @@ def _run_ai_test_turn(sid):
                 schedule_ai_test_turn(sid)
             except Exception as cap_exc:
                 admin_event('error', f'AI chain-cap force-progress failed: {cap_exc}', sid=sid)
-        socketio.emit('server_error', {'message': 'AI 连续操作过多，已强制推进当前行动'}, room=sid)
-        send_solo_state(sid)
+        if not (meta and meta.get('_ai_runtime_incompatible')):
+            socketio.emit('server_error', {'message': 'AI 连续操作过多，已强制推进当前行动'}, room=sid)
+            send_solo_state(sid)
+        elif engine is not None and _solo_decision_player(engine) != int(meta.get('ai_player_id', 1)):
+            action_lock.release()
+            action_lock = None
+            send_solo_state_with_pending(sid)
     finally:
         if action_lock is not None:
             action_lock.release()
@@ -15625,12 +15677,14 @@ def schedule_ai_test_turn(sid):
             return False
         if getattr(engine, 'phase', None) == 'mulligan':
             return False
-        if getattr(engine, 'game_over', False):
-            _maybe_finish_ai_test_session(sid, engine)
-            return False
-        if _solo_decision_player(engine) != int(meta.get('ai_player_id', 1)):
-            return False
-        meta['thinking'] = True
+        game_over = getattr(engine, 'game_over', False)
+        if not game_over:
+            if _solo_decision_player(engine) != int(meta.get('ai_player_id', 1)):
+                return False
+            meta['thinking'] = True
+    if game_over:
+        _maybe_finish_ai_test_session(sid, engine)
+        return False
     _start_socket_background_task(_run_ai_test_turn, sid)
     return True
 
@@ -15676,6 +15730,8 @@ def _record_ai_test_human_action(sid, engine, action_kind, payload=None):
                 identity,
                 completion,
             )
+    if meta.get('_ai_runtime_incompatible'):
+        return True
     try:
         result = get_local_ai_worker().record_external(
             engine,
