@@ -134,7 +134,7 @@
       '--card-english-margin-top': -1.55,
       '--card-english-padding-x': 1.45
     };
-    if (lang === 'zh') ratios['--card-name-font-scale'] = card.classList.contains('card-name-long-zh') ? 8.9 : 10.5;
+    if (lang === 'zh') ratios['--card-name-font-scale'] = 10.5;
     if (lang === 'en' || lang === 'fr' || lang === 'pt' || lang === 'ja') ratios['--card-name-font-scale'] = 8.5;
     if (propertyName === '--card-border-width') return isStory ? 'clamp(1px, 1.3cqi, 1.7px)' : '1.3cqi';
     if (propertyName === '--card-effect-padding-bottom') return '';

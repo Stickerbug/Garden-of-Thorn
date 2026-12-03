@@ -393,8 +393,8 @@ class DesertNewCardsTests(unittest.TestCase):
         css = (ROOT / "static" / "css" / "style.css").read_text(encoding="utf-8")
         self.assertIn("choiceType === 'choose_cards_from_discard'", game_js)
         self.assertIn("distinguishCancel", game_js)
-        self.assertIn('[lang="zh"] .card.card-name-long-zh', css)
-        self.assertIn("--card-name-font-scale: 8.9cqi;", css)
+        self.assertIn("fitCardText(cardEl.querySelector(':scope > .card-costs > .card-name'))", game_js)
+        self.assertIn("font-size: calc(var(--card-name-font-scale) * var(--card-text-fit, 1));", css)
         self.assertIn("classic-card-tile-name-wrapped", css)
 
 

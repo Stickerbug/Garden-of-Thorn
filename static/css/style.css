@@ -8081,154 +8081,6 @@ html.blind-level-4 .card-prediction-part.magic {
   line-height: 1.05;
 }
 
-.card.card-assembler {
-  --card-effect-font-scale: 5.9cqi;
-  --card-effect-line-height: 1.1;
-  --card-effect-padding-y: 2.8cqi;
-  --card-effect-padding-bottom: 1.6cqi;
-}
-
-.card.card-assembler .inline-card-chip.choice-card-token {
-  --chip-scale: 0.72;
-  margin: 0 0.04em;
-  transform: translateY(-0.02em);
-}
-
-.card.card-assembler .inline-card-chip.inline-card-chip-compact .choice-card-name {
-  --chip-max-width: 23cqi;
-}
-
-.card.card-assembler .inline-card-chip.inline-card-chip-compact .choice-card-flags .card-flag {
-  line-height: 1;
-}
-
-.card.card-honey {
-  --card-effect-font-scale: 7.75cqi;
-  --card-effect-line-height: 1.18;
-  --card-effect-padding-y: 3.4cqi;
-  --card-effect-padding-bottom: 2cqi;
-}
-
-.card.card-fragment,
-.card.card-coconut {
-  --card-effect-font-scale: 7.75cqi;
-  --card-effect-line-height: 1.18;
-  --card-effect-padding-y: 3.2cqi;
-  --card-effect-padding-bottom: 1.8cqi;
-}
-
-.card.card-fragment {
-  --card-effect-font-scale: 8.7cqi;
-  --card-effect-line-height: 1.25;
-}
-
-.card.card-sponge {
-  --card-effect-font-scale: 7.35cqi;
-  --card-effect-line-height: 1.14;
-  --card-effect-padding-y: 2.5cqi;
-  --card-effect-padding-bottom: 1.2cqi;
-}
-
-.card.card-relic,
-.card.card-jungle-root {
-  --card-effect-font-scale: 7.95cqi;
-  --card-effect-line-height: 1.16;
-  --card-effect-padding-y: 3cqi;
-  --card-effect-padding-bottom: 1.7cqi;
-}
-
-.card.card-yggdrasil {
-  --card-effect-font-scale: 6.8cqi;
-  --card-effect-line-height: 1.14;
-  --card-effect-padding-y: 2.5cqi;
-  --card-effect-padding-bottom: 1.2cqi;
-}
-
-.card.card-effect-gentle-small {
-  --card-effect-font-scale: 8.6cqi;
-  --card-effect-line-height: 1.25;
-  --card-effect-padding-y: 5.5cqi;
-  --card-effect-padding-bottom: 2.4cqi;
-}
-
-.card.card-mimic-compact {
-  --card-effect-font-scale: 8.15cqi;
-  --card-effect-line-height: 1.2;
-  --card-effect-padding-y: 4.5cqi;
-  --card-effect-padding-bottom: 2cqi;
-}
-
-.card.card-magic-coral-compact {
-  --card-effect-font-scale: 8.35cqi;
-  --card-effect-line-height: 1.22;
-  --card-effect-padding-y: 4.2cqi;
-  --card-effect-padding-bottom: 2cqi;
-}
-
-.card.card-nuke-compact {
-  --card-effect-font-scale: 7.15cqi;
-  --card-effect-line-height: 1.28;
-  --card-effect-padding-y: 2.5cqi;
-  --card-effect-padding-bottom: 1.2cqi;
-}
-
-.card.card-effect-slightly-small.card-light-bulb,
-.card.card-light-bulb {
-  --card-effect-font-scale: 7.48cqi;
-  --card-effect-line-height: 1.14;
-  --card-effect-padding-y: 2.65cqi;
-  --card-effect-padding-bottom: 1.35cqi;
-}
-
-.card.card-ocean-compact {
-  --card-effect-font-scale: 7.72cqi;
-  --card-effect-line-height: 1.135;
-  --card-effect-padding-y: 2.55cqi;
-  --card-effect-padding-bottom: 1.25cqi;
-}
-
-.card.card-void-compact {
-  --card-effect-font-scale: 7.42cqi;
-  --card-effect-line-height: 1.12;
-  --card-effect-padding-y: 2.4cqi;
-  --card-effect-padding-bottom: 1.15cqi;
-}
-
-.card.card-ocean-magic-pearl {
-  --card-effect-font-scale: 6.92cqi;
-  --card-effect-line-height: 1.085;
-  --card-effect-padding-y: 2.1cqi;
-  --card-effect-padding-bottom: 0.95cqi;
-}
-
-.card.card-effect-slightly-small {
-  --card-effect-font-scale: 7.72cqi;
-  --card-effect-line-height: 1.15;
-  --card-effect-padding-y: 2.8cqi;
-  --card-effect-padding-bottom: 1.5cqi;
-}
-
-.card.card-effect-tiny-small {
-  --card-effect-font-scale: 8.35cqi;
-  --card-effect-line-height: 1.17;
-  --card-effect-padding-y: 3.1cqi;
-  --card-effect-padding-bottom: 1.7cqi;
-}
-
-.card.card-effect-extra-small {
-  --card-effect-font-scale: 6.95cqi;
-  --card-effect-line-height: 1.1;
-  --card-effect-padding-y: 2.15cqi;
-  --card-effect-padding-bottom: 1cqi;
-}
-
-.card.card-hel-compact {
-  --card-effect-font-scale: 8.15cqi;
-  --card-effect-line-height: 1.16;
-  --card-effect-padding-y: 2.8cqi;
-  --card-effect-padding-bottom: 1.45cqi;
-}
-
 [data-theme="dark"] .crit-meter {
   background: color-mix(in srgb, #FFF8DB 42%, #1d2328);
   border-color: #E2C34B;
@@ -8285,41 +8137,6 @@ html.blind-level-4 .card-prediction-part.magic {
   margin-top: 4px;
   font-size: 12px;
   color: var(--text-secondary);
-}
-
-.card.card-hel-extra-compact {
-  --card-effect-font-scale: 7.25cqi;
-  --card-effect-line-height: 1.12;
-  --card-effect-padding-y: 2.3cqi;
-  --card-effect-padding-bottom: 1.05cqi;
-}
-
-.card.card-hel-poker-card {
-  --card-effect-font-scale: 6.3cqi;
-  --card-effect-line-height: 1.07;
-  --card-effect-padding-y: 1.85cqi;
-  --card-effect-padding-bottom: 0.8cqi;
-}
-
-.card.card-petal-copy {
-  --card-effect-font-scale: 8.1cqi;
-  --card-effect-line-height: 1.2;
-  --card-effect-padding-y: 3.4cqi;
-  --card-effect-padding-bottom: 2cqi;
-}
-
-.card.card-magic-grapes {
-  --card-effect-font-scale: 7.65cqi;
-  --card-effect-line-height: 1.17;
-  --card-effect-padding-y: 3cqi;
-  --card-effect-padding-bottom: 1.6cqi;
-}
-
-.card.card-magic-peas {
-  --card-effect-font-scale: 7.35cqi;
-  --card-effect-line-height: 1.13;
-  --card-effect-padding-y: 2.7cqi;
-  --card-effect-padding-bottom: 1.35cqi;
 }
 
 .card-token {
@@ -9111,12 +8928,8 @@ html.blind-level-4 .card-prediction-part.magic {
   padding-bottom: 2cqi;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   justify-content: flex-end;
-  min-height: 16.5cqi;
-}
-
-.card-bottom-zone.has-prediction {
-  min-height: 28cqi;
 }
 
 .card-prediction {
@@ -15038,7 +14851,7 @@ button:not(:disabled):active,
 .card.card-small .card-costs .card-name,
 .teammate-hand-row .card .card-costs .card-name,
 .game-container.mode-spectate .card .card-costs .card-name {
-  font-size: var(--card-name-font-scale);
+  font-size: calc(var(--card-name-font-scale) * var(--card-text-fit, 1));
   height: var(--card-name-height);
   min-height: var(--card-name-height);
   line-height: 1.08;
@@ -15049,7 +14862,7 @@ button:not(:disabled):active,
 .card.card-small .card-name,
 .teammate-hand-row .card .card-name,
 .game-container.mode-spectate .card .card-name {
-  font-size: var(--card-name-font-scale);
+  font-size: calc(var(--card-name-font-scale) * var(--card-text-fit, 1));
 }
 
 .card .card-type-label,
@@ -15122,9 +14935,13 @@ button:not(:disabled):active,
 .card.card-small .card-effect,
 .teammate-hand-row .card .card-effect,
 .game-container.mode-spectate .card .card-effect {
-  font-size: var(--card-effect-font-scale);
-  line-height: var(--card-effect-line-height, 1.3);
-  padding: var(--card-effect-padding-y) var(--card-effect-padding-x) var(--card-effect-padding-bottom, var(--card-effect-padding-y));
+  --fit: var(--card-text-fit, 1);
+  font-size: calc(var(--card-effect-font-scale) * var(--fit));
+  line-height: calc(0.92 + 0.38 * var(--fit));
+  padding:
+    calc(var(--card-effect-padding-y) * var(--fit) + var(--card-effect-top-inset, 0px))
+    calc(var(--card-effect-padding-x) * var(--fit) + var(--card-effect-side-inset, 0px))
+    calc(var(--card-effect-padding-y) * var(--fit));
 }
 
 .card .card-flags,
@@ -18465,10 +18282,6 @@ button.armor-meter:focus-visible {
   --card-name-font-scale: 10.5cqi;
 }
 
-[lang="zh"] .card.card-name-long-zh {
-  --card-name-font-scale: 8.9cqi;
-}
-
 [lang="en"] .card,
 [lang="fr"] .card,
 [lang="ja"] .card {
@@ -18479,10 +18292,16 @@ button.armor-meter:focus-visible {
 .card.card-small .card-english-name,
 .teammate-hand-row .card .card-english-name,
 .game-container.mode-spectate .card .card-english-name {
-  font-size: var(--card-english-font) !important;
+  font-size: calc(var(--card-english-font) * var(--card-text-fit, 1)) !important;
   line-height: 1.2;
   min-height: 0;
+  flex-shrink: 0;
   transform: translateZ(0);
+}
+
+/* Fitting measures each size immediately, including in reduced-motion mode. */
+.card :is(.card-name, .card-english-name, .card-effect, .card-effect *) {
+  transition-property: none;
 }
 
 .card .card-costs .cost-e,
@@ -18683,31 +18502,6 @@ button.armor-meter:focus-visible {
 .card .inline-card-chip .choice-card-extra-cost {
   font-size: 5.2cqi;
   padding: 0.45cqi 1.2cqi;
-}
-
-.card.card-honey .inline-card-chip.choice-card-token,
-.card.card-sponge .inline-card-chip.choice-card-token,
-.card.card-fragment .inline-card-chip.choice-card-token {
-  --chip-font-size: 5.25cqi;
-  --chip-gap: 0.75cqi;
-  --chip-name-pad-y: 0.55cqi;
-  --chip-name-pad-x: 1.25cqi;
-  --chip-radius: 0.85cqi;
-  --chip-flag-font-size: 4.1cqi;
-  --chip-flag-pad-x: 0.7cqi;
-}
-
-.card.card-assembler .inline-card-chip.choice-card-token {
-  --chip-font-size: 4.95cqi;
-  --chip-gap: 0.62cqi;
-  --chip-name-pad-y: 0.46cqi;
-  --chip-name-pad-x: 1.08cqi;
-  --chip-radius: 0.78cqi;
-  --chip-flag-gap: 0.45cqi;
-  --chip-flag-font-size: 3.55cqi;
-  --chip-flag-pad-y: 0.16cqi;
-  --chip-flag-pad-x: 0.58cqi;
-  --chip-flag-radius: 0.45cqi;
 }
 
 /* Text-flow chips.
@@ -19665,11 +19459,6 @@ html.battle-mobile-input-focus.minimal-mobile-canvas[data-ui-style="minimal"] #v
   line-height: 1;
   padding: var(--chip-flag-pad-y) var(--chip-flag-pad-x);
   border-radius: var(--chip-flag-radius);
-}
-
-.card.card-assembler .card-effect .inline-card-chip.choice-card-token {
-  --chip-name-pad-x: 0.32em;
-  --chip-max-width: 11.5em;
 }
 
 /* Intrinsically untargeted classic cards follow the pointer; the hand slot stays as the return point. */
@@ -20777,7 +20566,7 @@ html[data-ui-style="minimal"] .card.card-skin-no-corner::before,
   color: #fff !important;
   /* 卡名略缩一号（按各语言 --card-name-font-scale 的 90%），
      描边用 em 会跟着等比变细 */
-  font-size: calc(var(--card-name-font-scale) * 0.9);
+  font-size: calc(var(--card-name-font-scale) * 0.9 * var(--card-text-fit, 1));
   text-shadow:
     0.075em 0 0 #8f2a16, -0.075em 0 0 #8f2a16,
     0 0.075em 0 #8f2a16, 0 -0.075em 0 #8f2a16,
@@ -20872,9 +20661,8 @@ html[data-ui-style="minimal"] .card.card-skin-no-corner::before,
      +6cqi → 盒顶 52.4%、字形上沿 53.7%，只是刚好贴住标签下沿；
      +8cqi → 盒顶 53.8%、字形上沿 55.2%，落在标签下方约 1.8% 卡高。 */
 .card.card-mana-on-star .card-effect {
-  padding-top: calc(var(--card-effect-padding-y) + 8cqi);
-  padding-left: calc(var(--card-effect-padding-x) + 4.5cqi);
-  padding-right: calc(var(--card-effect-padding-x) + 4.5cqi);
+  --card-effect-top-inset: 8cqi;
+  --card-effect-side-inset: 4.5cqi;
   color: #fff;
 }
 

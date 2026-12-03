@@ -13477,153 +13477,36 @@ function applySkinTextContrast(cardEl) {
     } catch (_) {}
 }
 
-const CARD_EFFECT_SCALE_PRESETS = (() => {
-    // Raw IDs retain the legacy exact matches. Local IDs also accept normalized aliases.
-    const rules = [
-        ['card-assembler', { raw: ['Assembler'], name: ['重构机'] }],
-        ['card-honey', { raw: ['Honey'], name: ['蜂蜜'] }],
-        ['card-fragment', { raw: ['Fragment'], name: ['碎片'] }],
-        ['card-coconut', { raw: ['Coconut'], name: ['椰子'] }],
-        ['card-sponge', { raw: ['Sponge'], name: ['海绵'] }],
-        ['card-relic', { raw: ['Relic'], name: ['遗物'] }],
-        ['card-jungle-root', { raw: ['Root'], name: ['树根'] }],
-        ['card-yggdrasil', { raw: ['Yggdrasil'], name: ['世界树之叶'] }],
-        ['card-effect-gentle-small', { local: ['Mimic', 'Leaf', 'Dizzy'], name: ['拟态', '叶子', '眩晕'] }],
-        ['card-mimic-compact', { local: ['Mimic'], name: ['拟态'] }],
-        ['card-magic-coral-compact', { local: ['MagicCoral'], name: ['魔法珊瑚'] }],
-        ['card-nuke-compact', { local: ['Nuke'], name: ['核弹'] }],
-        ['card-light-bulb', { local: ['LightBulb', 'sewers:light_bulb'], name: ['灯泡'] }],
-        ['card-ocean-compact', {
-            local: ['Pearl', 'MagicPearl', 'Spikeball', 'Sapphire'], name: ['珍珠', '魔法珍珠', '尖刺球', '蓝宝石'],
-        }],
-        ['card-void-compact', {
-            local: ['Singularity', 'Scar', 'Scythe', 'Antimatter', 'MagicWing',
-                'MagicZodiac', 'Relativity', 'Zodiac', 'Puppeteer', 'Kitty'],
-            name: ['奇点', '疤痕', '镰刀', '反物质', '魔法翅膀', '魔法星座', '相对论', '星座', '傀儡架台', '小猫'],
-        }],
-        ['card-ocean-magic-pearl', { local: ['MagicPearl'], name: ['魔法珍珠'] }],
-        ['card-effect-slightly-small', { size: ['slightly_small'] }],
-        ['card-effect-tiny-small', {
-            local: ['Triangle', 'Fang', 'Sawblade', 'Tomato', 'MagicTomato'], name: ['三角形', '尖牙', '锯片', '番茄', '魔法番茄'],
-        }],
-        ['card-effect-extra-small', { local: ['MagicPoisonStinger'], name: ['魔法毒刺'] }],
-        ['card-hel-compact', {
-            local: ['Dice', 'PokerCard', 'PokerChip', 'Domino', 'Gunpowder', 'MagicDice'],
-            name: ['骰子', '纸牌', '筹码', '骨牌', '火药', '魔法骰子'],
-        }],
-        ['card-hel-extra-compact', { local: ['PokerCard', 'PokerChip'], name: ['纸牌', '筹码'] }],
-        ['card-hel-poker-card', { local: ['PokerCard'], name: ['纸牌'] }],
-        ['card-petal-copy', { local: ['Grapes', 'MagicGrapes', 'Peas', 'MagicPeas'], name: ['葡萄', '魔法葡萄', '豌豆', '魔法豌豆'] }],
-        ['card-magic-grapes', { raw: ['MagicGrapes'], definition: ['jungle:magic_grapes'], name: ['魔法葡萄'] }],
-        ['card-magic-peas', { raw: ['MagicPeas'], definition: ['jungle:magic_peas'], name: ['魔法豌豆'] }],
-    ];
-    const lookups = { raw: new Map(), local: new Map(), name: new Map(), size: new Map(), definition: new Map() };
-    const classes = rules.map(([className, match], index) => {
-        for (const [kind, keys] of Object.entries(match)) {
-            for (const key of keys) {
-                const indices = lookups[kind].get(key);
-                if (indices) indices.push(index);
-                else lookups[kind].set(key, [index]);
-            }
-        }
-        return className;
-    });
-    return { lookups, classes };
-})();
+function fitCardText(textEl) {
+    if (!textEl) return 1;
+    const property = '--card-text-fit';
+    textEl.style.removeProperty(property);
+    if (!textEl.clientWidth || !textEl.clientHeight) return 1;
 
-function applyPresetCardEffectScales(cardEl, defId, cardDef, localIds) {
-    const { lookups, classes } = CARD_EFFECT_SCALE_PRESETS;
-    let matched;
-    const collect = (lookup, value) => {
-        const indices = lookup.get(value);
-        if (!indices) return;
-        if (!matched) matched = new Set();
-        for (const index of indices) matched.add(index);
-    };
-    collect(lookups.raw, defId);
-    collect(lookups.raw, cardDef.id);
-    collect(lookups.raw, cardDef.legacy_id);
-    collect(lookups.definition, cardDef.id);
-    collect(lookups.name, cardDef.name_cn);
-    collect(lookups.size, cardDef.ui_effect_size);
-    for (const id of localIds) collect(lookups.local, id);
-    if (matched) {
-        for (const index of [...matched].sort((a, b) => a - b)) {
-            addPresetCardEffectScaleClass(cardEl, classes[index]);
-        }
+    const overflows = () => textEl.scrollHeight > textEl.clientHeight + 1
+        || textEl.scrollWidth > textEl.clientWidth + 1;
+    if (!overflows()) return 1;
+
+    let lower = 0.65;
+    let upper = 1;
+    textEl.style.setProperty(property, lower);
+    if (overflows()) return lower;
+    for (let pass = 0; pass < 6; pass++) {
+        const scale = (lower + upper) / 2;
+        textEl.style.setProperty(property, scale);
+        if (overflows()) upper = scale;
+        else lower = scale;
     }
-}
-
-function addPresetCardEffectScaleClass(cardEl, className) {
-    if (!cardEl || !className) return;
-    cardEl.classList.add(className, 'card-effect-scale-preset');
-}
-
-function resetCardEffectAutoFit(effectEl) {
-    if (!effectEl) return;
-    effectEl.style.removeProperty('font-size');
-    effectEl.style.removeProperty('padding-top');
-    effectEl.style.removeProperty('padding-bottom');
-    effectEl.style.removeProperty('padding-left');
-    effectEl.style.removeProperty('padding-right');
+    textEl.style.setProperty(property, lower);
+    return lower;
 }
 
 function fitCardEffectText(cardEl) {
-    if (!cardEl || !cardEl.isConnected || cardEl.classList.contains('card-facedown')) return;
-    const effectEl = cardEl.querySelector(':scope > .card-effect');
-    if (!effectEl) return;
-
-    resetCardEffectAutoFit(effectEl);
-    if (cardEl.classList.contains('card-effect-scale-preset')) {
-        cardEl.dataset.effectFitScale = 'preset';
-        return;
-    }
-    cardEl.dataset.effectFitScale = '1';
-    const cardRect = cardEl.getBoundingClientRect();
-    if (cardRect.width < 20 || cardRect.height < 20 || effectEl.getClientRects().length === 0) return;
-
-    const baseStyle = getComputedStyle(effectEl);
-    const baseFontSize = parseFloat(baseStyle.fontSize) || 1;
-    const baseLineHeight = parseFloat(baseStyle.lineHeight) || (baseFontSize * 1.2);
-    const basePadding = {
-        top: parseFloat(baseStyle.paddingTop) || 0,
-        right: parseFloat(baseStyle.paddingRight) || 0,
-        bottom: parseFloat(baseStyle.paddingBottom) || 0,
-        left: parseFloat(baseStyle.paddingLeft) || 0,
-    };
-    const hasAttackPrediction = cardEl.classList.contains('card-effect-fit-prediction');
-    const predictionHeightLimit = hasAttackPrediction ? baseLineHeight * 3.7 : Infinity;
-    const minimumScale = 0.6;
-    let scale = 1;
-
-    for (let pass = 0; pass < 14; pass++) {
-        const style = getComputedStyle(effectEl);
-        const paddingY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-        const naturalTextHeight = Math.max(0, effectEl.scrollHeight - paddingY);
-        const overflowed = effectEl.scrollHeight > effectEl.clientHeight + 0.75;
-        const nextEl = effectEl.nextElementSibling;
-        const effectRect = effectEl.getBoundingClientRect();
-        const nextTop = nextEl
-            ? nextEl.getBoundingClientRect().top
-            : cardEl.getBoundingClientRect().bottom;
-        const spareGap = Math.max(0, nextTop - effectRect.bottom);
-        const needsBreathingRoom = spareGap + 0.5 < baseLineHeight * 0.18;
-        const predictionTooTall = naturalTextHeight > predictionHeightLimit + 0.5;
-        if (!overflowed && !needsBreathingRoom && !predictionTooTall) break;
-        if (scale <= minimumScale + 0.001) break;
-
-        let nextScale = scale - 0.04;
-        if (predictionTooTall && naturalTextHeight > 0) {
-            nextScale = Math.min(nextScale, scale * predictionHeightLimit / naturalTextHeight * 0.985);
-        }
-        scale = Math.max(minimumScale, nextScale);
-        effectEl.style.fontSize = `${baseFontSize * scale}px`;
-        effectEl.style.paddingTop = `${basePadding.top * scale}px`;
-        effectEl.style.paddingRight = `${basePadding.right * scale}px`;
-        effectEl.style.paddingBottom = `${basePadding.bottom * scale}px`;
-        effectEl.style.paddingLeft = `${basePadding.left * scale}px`;
-        cardEl.dataset.effectFitScale = scale.toFixed(3);
-    }
+    if (!cardEl.isConnected || cardEl.classList.contains('card-facedown') || cardEl.clientWidth < 20) return;
+    fitCardText(cardEl.querySelector(':scope > .card-costs > .card-name'));
+    fitCardText(cardEl.querySelector(':scope > .card-english-name'));
+    const scale = fitCardText(cardEl.querySelector(':scope > .card-effect'));
+    cardEl.dataset.effectFitScale = scale.toFixed(3);
 }
 
 function scheduleCardEffectFit(cardEl) {
@@ -13643,6 +13526,8 @@ function scheduleCardEffectFit(cardEl) {
 function scheduleVisibleCardEffectFits() {
     document.querySelectorAll('.card:not(.card-facedown)').forEach(scheduleCardEffectFit);
 }
+
+document.fonts?.addEventListener('loadingdone', scheduleVisibleCardEffectFits);
 
 function compactVisibleTextLength(value) {
     return Array.from(String(value || '').replace(/\s+/g, '')).length;
@@ -13723,7 +13608,6 @@ function createCardElement(cardDict, options = {}, battleCard = null) {
         }
     }
     const localIds = resolved?.localIds || getCardLocalIds(cardDict, cardDef);
-    applyPresetCardEffectScales(el, defId, cardDef, localIds);
     const rawTypeLabel = getCardTypeLabel(cardDef.card_type) || cardDef.card_type;
     const blindLevel = getCardBlindLevelForSelf(cardDict, options);
     const blinded = blindLevel > 0;
@@ -13731,9 +13615,6 @@ function createCardElement(cardDict, options = {}, battleCard = null) {
     const displayTypeColor = getCardBlindDisplayColor(cardDef, blindLevel);
     const typeLabel = hideTypeByBlind ? '?' : rawTypeLabel;
     const cardName = blinded ? '?' : getCardInstanceName(cardDict, cardDef);
-    if (!blinded && currentLang === 'zh' && compactVisibleTextLength(cardName) >= 7) {
-        el.classList.add('card-name-long-zh');
-    }
     const instanceEnglishName = getCardInstanceEnglishName(cardDict, cardDef);
     const englishName = (!blinded && shouldShowEnglishCardName(cardDef, cardName) && instanceEnglishName !== cardName)
         ? instanceEnglishName
@@ -13853,13 +13734,10 @@ function createCardElement(cardDict, options = {}, battleCard = null) {
     // 数据到达后 refreshVisiblePlayPredictions() 定点回填，避免整页重渲染
     const predictionEligible = !blinded && shouldShowCardPlayEffectPrediction(cardDict, predictionContextOptions);
     const predictionHtml = predictionEligible ? getCardPlayEffectPredictionHtml(cardDict, predictionContextOptions) : '';
-    if (cardDef.card_type === 'thorn' && predictionHtml) {
-        el.classList.add('card-effect-fit-prediction');
-    }
     const displayCostE = getCardDisplayCostELabel(cardDict, cardDef, totalE, localIds);
     const displayCostM = isVoidPlaceholderCard(localIds) ? '?' : totalM;
     const bottomHtml = (predictionEligible || flagsHtml)
-        ? `<div class="card-bottom-zone ${predictionHtml ? 'has-prediction' : ''}">
+        ? `<div class="card-bottom-zone">
                 ${predictionEligible ? `<span class="card-prediction-holder">${predictionHtml || ''}</span>` : ''}
                 ${(predictionHtml || flagsHtml) ? `<div class="card-flags ${flagsHtml ? '' : 'card-flags-empty'}">${flagsHtml}</div>` : ''}
            </div>`
@@ -13882,7 +13760,6 @@ function createCardElement(cardDict, options = {}, battleCard = null) {
         el.__predictionContext = {
             cardDict,
             options: predictionContextOptions,
-            isThorn: cardDef.card_type === 'thorn',
         };
     }
     scheduleCardEffectFit(el);
@@ -14957,9 +14834,6 @@ function refreshVisiblePlayPredictions() {
         const html = getCardPlayEffectPredictionHtml(ctx.cardDict, ctx.options);
         if (holder.innerHTML === html) return;
         holder.innerHTML = html;
-        const zone = holder.closest('.card-bottom-zone');
-        if (zone) zone.classList.toggle('has-prediction', !!html);
-        if (ctx.isThorn) cardEl.classList.toggle('card-effect-fit-prediction', !!html);
         scheduleCardEffectFit(cardEl);
     });
 }

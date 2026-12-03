@@ -163,9 +163,8 @@ class TowerCurseAssetTests(unittest.TestCase):
         css = (ROOT / 'static/css/style.css').read_text(encoding='utf-8').replace('\r\n', '\n')
         _head, _sep, tail = css.rpartition('.card.card-mana-on-star .card-effect {')
         rule = tail.split('}', 1)[0]
-        self.assertIn('padding-top: calc(var(--card-effect-padding-y) + 8cqi)', rule)
-        self.assertIn('padding-left: calc(var(--card-effect-padding-x) + 4.5cqi)', rule)
-        self.assertIn('padding-right: calc(var(--card-effect-padding-x) + 4.5cqi)', rule)
+        self.assertIn('--card-effect-top-inset: 8cqi;', rule)
+        self.assertIn('--card-effect-side-inset: 4.5cqi;', rule)
         self.assertIn('color: #fff', rule)
 
         # 皮肤墨色自适应会给描述挂逐像素贴图，白字要连贴图一起压掉
@@ -194,7 +193,7 @@ class TowerCurseAssetTests(unittest.TestCase):
         _head, _sep, tail = css.rpartition('.card.card-mana-on-star .card-costs .card-name {')
         rule = tail.split('}', 1)[0]
         self.assertIn('color: #fff !important', rule)
-        self.assertIn('font-size: calc(var(--card-name-font-scale) * 0.9)', rule)
+        self.assertIn('font-size: calc(var(--card-name-font-scale) * 0.9 * var(--card-text-fit, 1))', rule)
         self.assertIn('text-shadow', rule)
         self.assertIn('#8f2a16', rule)
         self.assertIn('transform: translateY(-1.6cqi)', rule)
