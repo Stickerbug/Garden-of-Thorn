@@ -34,11 +34,13 @@
     const status = document.querySelector('#app > .status-bar');
     if (status) obstacles.push(status);
     const context = document.createElement('canvas').getContext('2d');
+    const textPainter = window.GTNExperimentalEntryText;
     const highContrast = window.matchMedia('(forced-colors: active)');
     const maxFont = { multiplayer: 76, story: 45, training: 42, leisure: 38 };
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
     const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     const pixels = (value) => `${Math.round(value * 100) / 100}px`;
+    let fontRevision = 0;
 
     function bounds(points) {
         return {
@@ -108,21 +110,40 @@
     }
 
     function measureLabel(control) {
-        const text = control.button.textContent.trim();
-        context.font = `700 32px ${getComputedStyle(control.button).fontFamily}`;
+        const text = control.button.textContent.trim().replace(/\s+/gu, ' ');
+        const style = getComputedStyle(control.button);
+        context.font = `700 32px ${style.fontFamily}`;
         const textWidth = Math.max(1, context.measureText(text).width);
         const words = text.split(/\s+/u);
         const pieces = words.length === 1 && /[\u3000-\u9fff]/u.test(text) ? Array.from(text) : words;
         const joiner = words.length === 1 ? '' : ' ';
         let twoLineWidth = textWidth;
+        let twoLines = [text];
         for (let i = 1; i < pieces.length; i += 1) {
-            const first = context.measureText(pieces.slice(0, i).join(joiner)).width;
-            const second = context.measureText(pieces.slice(i).join(joiner)).width;
-            twoLineWidth = Math.min(twoLineWidth, Math.max(first, second));
+            const lines = [pieces.slice(0, i).join(joiner), pieces.slice(i).join(joiner)];
+            const lineWidth = Math.max(...lines.map((line) => context.measureText(line).width));
+            if (lineWidth < twoLineWidth) {
+                twoLineWidth = lineWidth;
+                twoLines = lines;
+            }
         }
         return {
-            ...control, textWidth, twoLineWidth, hasWordBreaks: words.length > 1,
-            spinnerWidth: control.button.classList.contains('is-loading') ? 26 : 0,
+            ...control, text, textWidth, twoLines, twoLineWidth, hasWordBreaks: words.length > 1,
+            fontFamily: style.fontFamily, fill: style.color, loading: control.button.classList.contains('is-loading'),
+        };
+    }
+
+    function captionLayout(control, width, height, limit) {
+        const spinnerWidth = control.loading ? 22 : 0;
+        const available = Math.max(1, (width - spinnerWidth) * .85);
+        const singleLine = Math.min(limit, height * .69, 32 * available / control.textWidth);
+        const twoLine = Math.min(limit, height * .42, 32 * available / control.twoLineWidth);
+        const wrap = twoLine >= singleLine + 3 && (control.hasWordBreaks || singleLine < 22);
+        const font = Math.floor(Math.max(1, wrap ? twoLine : singleLine));
+        return {
+            wrap, font, spinnerWidth,
+            lines: wrap ? control.twoLines : [control.text],
+            inkWidth: font * (wrap ? control.twoLineWidth : control.textWidth) / 32,
         };
     }
 
@@ -143,14 +164,51 @@
         const plane = projectivePlane(points);
         if (!plane) return null;
 
-        const available = Math.max(1, (width - control.spinnerWidth) * .85);
-        const singleLine = Math.min(maxFont[control.key], hitHeight * .69, 32 * available / control.textWidth);
-        const twoLine = Math.min(maxFont[control.key], hitHeight * .42, 32 * available / control.twoLineWidth);
-        const wrap = twoLine >= singleLine + 3 && (control.hasWordBreaks || singleLine < 22);
-        const font = Math.floor(wrap ? twoLine : singleLine);
-        const readability = font * Math.min(top, bottom) / width;
+        const caption = captionLayout(control, width, hitHeight, maxFont[control.key]);
+        const readability = caption.font * Math.min(top, bottom) / width;
         if (readability < 15) return null;
-        return { row: control.row, bounds: bounds(points), width, height, font, wrap, transform: plane.transform(width, height), origin: tl };
+        return { row: control.row, bounds: bounds(points), width, height, caption, transform: plane.transform(width, height), origin: tl };
+    }
+
+    function paintCaption(control, face, compact, stageWidth, stageHeight) {
+        const { button, row } = control;
+        if (!textPainter || highContrast.matches || !control.text) {
+            button.removeAttribute('data-entry-caption-painted');
+            return;
+        }
+        const width = face?.width ?? button.offsetWidth;
+        const height = face?.height ?? button.offsetHeight;
+        const fallbackSize = compact && stageHeight <= 380
+            ? clamp(stageWidth * .033, 17, 21)
+            : clamp(window.innerWidth * .0245, 21, 32);
+        const { font, lines, spinnerWidth, inkWidth } = face?.caption
+            ?? captionLayout(control, width, height, fallbackSize);
+        const { fontFamily, fill } = control;
+        const canvas = row.querySelector('.garden-mode-caption') || document.createElement('canvas');
+        if (!canvas.parentNode) {
+            canvas.className = 'garden-painted-layer garden-mode-caption';
+            canvas.setAttribute('aria-hidden', 'true');
+            row.appendChild(canvas);
+        }
+        const key = JSON.stringify([font, fontFamily, fill, lines, spinnerWidth, fontRevision]);
+        const drawn = textPainter.paint(canvas, width, height, key, (ctx) => {
+            ctx.font = `700 ${font}px ${fontFamily}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = fill;
+            if (control.key === 'multiplayer') {
+                ctx.shadowColor = '#452617';
+                ctx.shadowOffsetY = 2;
+            }
+            lines.forEach((line, i) => {
+                const dy = (i - (lines.length - 1) / 2) * font * 1.08;
+                ctx.fillText(line, (width + spinnerWidth) / 2, height / 2 + dy);
+            });
+        });
+        button.toggleAttribute('data-entry-caption-painted', drawn);
+        if (drawn && control.loading) {
+            row.style.setProperty('--entry-caption-spinner-left', pixels((width - inkWidth - spinnerWidth) / 2));
+        }
     }
 
     function visibleFace(control, x, y, viewBounds, blocked, targetSize) {
@@ -224,6 +282,7 @@
         const toolbarClip = toolbar?.getClientRects().length ? toolbar.getBoundingClientRect() : null;
         const toolbarBottom = toolbarClip ? localBounds(toolbarClip).bottom + 26 : 0;
         container.style.setProperty('--entry-toolbar-title-top', pixels(toolbarBottom));
+        textPainter?.sync();
         const fixedObstacles = obstacles.flatMap((element) => {
             if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') return [];
             if (toolbarClip && element.parentElement === toolbar) {
@@ -234,7 +293,9 @@
                     ? [localBounds({ left: visibleLeft, right: visibleRight, top, bottom })]
                     : [];
             }
-            if (!element.matches('.title-main, .title-sub, .home-copyright')) return [localBounds(element.getBoundingClientRect())];
+            const painted = textPainter?.bounds(element);
+            if (painted) return [localBounds(painted)];
+            if (!element.matches('.title-main, .title-sub')) return [localBounds(element.getBoundingClientRect())];
             const text = document.createRange();
             text.selectNodeContents(element);
             return Array.from(text.getClientRects(), localBounds);
@@ -326,18 +387,19 @@
         container.style.setProperty('--entry-profile-top', pixels(profileTop));
         container.style.setProperty('--entry-profile-ground', pixels(profileTop + avatarHeight));
 
-        const mounted = new Set(faces.map(({ row }) => row));
+        const mounted = new Map(faces.map((face) => [face.row, face]));
         for (const { row } of controls) row.toggleAttribute('data-entry-face', mounted.has(row));
         for (const face of faces) {
-            face.row.toggleAttribute('data-entry-face-wrap', face.wrap);
+            face.row.toggleAttribute('data-entry-face-wrap', face.caption.wrap);
             face.row.style.setProperty('--entry-label-x', pixels(face.origin[0]));
             face.row.style.setProperty('--entry-label-y', pixels(face.origin[1]));
             face.row.style.setProperty('--entry-label-width', pixels(face.width));
             face.row.style.setProperty('--entry-label-height', pixels(face.height));
-            face.row.style.setProperty('--entry-label-font', pixels(face.font));
+            face.row.style.setProperty('--entry-label-font', pixels(face.caption.font));
             face.row.style.setProperty('--entry-label-transform', face.transform);
         }
         scene.dataset.entryLayout = faces.length === active.length ? 'projected' : faces.length ? 'mixed' : 'shelf';
+        for (const control of active) paintCaption(control, mounted.get(control.row), compact, width, height);
     }
 
     function schedule() {
@@ -352,10 +414,16 @@
         sizes.observe(scene);
         sizes.observe(profile);
         obstacles.forEach((element) => sizes.observe(element));
+        controls.forEach(({ button }) => sizes.observe(button));
     }
     const changes = new MutationObserver(schedule);
     changes.observe(root, { attributes: true, attributeFilter: ['data-ui-shell', 'class', 'lang'] });
     changes.observe(scene, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] });
-    document.fonts?.ready.then(schedule);
+    const onFontsUpdated = () => {
+        fontRevision += 1;
+        schedule();
+    };
+    document.fonts?.ready.then(onFontsUpdated);
+    document.fonts?.addEventListener('loadingdone', onFontsUpdated);
     schedule();
 })();

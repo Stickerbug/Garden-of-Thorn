@@ -4,6 +4,30 @@
     display: contents;
 }
 
+.garden-painted-layer {
+    display: none;
+}
+
+@media (forced-colors: none) {
+    html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .garden-painted-layer:not([hidden]) {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+    }
+
+    html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) [data-garden-text-painted] > [data-garden-text-source] {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
+
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)),
 html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
     -webkit-text-size-adjust: 100%;
@@ -50,6 +74,9 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn {
+    --entry-pass-level-size: 39px;
+    --entry-pass-reward-size: 10px;
+    --entry-pass-xp-size: 9px;
     position: relative;
     inset: auto;
     flex: 0 0 auto;
@@ -57,7 +84,23 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
+    --entry-pass-level-size: 30px;
+    --entry-pass-reward-size: 11px;
     width: var(--entry-pro-pass-width) !important;
+}
+
+@media (max-width: 700px) {
+    html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
+        --entry-pass-level-size: 26px;
+    }
+}
+
+html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-level {
+    font-size: var(--entry-pass-level-size);
+}
+
+html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-xp {
+    font-size: var(--entry-pass-xp-size);
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-next-text {
@@ -66,6 +109,16 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: var(--entry-pass-reward-size);
+}
+
+@media (forced-colors: none) {
+    html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-next-text[data-garden-text-painted] {
+        position: relative;
+        flex: none;
+        inline-size: 100%;
+        block-size: calc(var(--entry-pass-reward-size) * 1.15);
+    }
 }
 
 html[data-ui-shell="experimental"] #view-login:not(.hidden) {
@@ -128,6 +181,7 @@ html[data-ui-shell="experimental"] #view-login :is(.title-main, .title-main .tit
 }
 
 html[data-ui-shell="experimental"] #view-login .beta-mode-badge:not(.hidden) {
+    --entry-beta-size: 13px;
     position: absolute;
     top: max(env(safe-area-inset-top), calc(var(--entry-title-start) - 24px));
     left: var(--entry-edge);
@@ -166,9 +220,20 @@ html[data-ui-shell="experimental"] #view-login .title-main .title-word {
 }
 
 html[data-ui-shell="experimental"] #view-login .title-sub {
+    --entry-title-sub-size: clamp(23px, 2.5vw, 34px);
     display: block;
-    font: 700 clamp(23px, 2.5vw, 34px) / 1.2 var(--font-card);
+    font: 700 var(--entry-title-sub-size) / 1.2 var(--font-card);
     letter-spacing: .12em;
+}
+
+@media (forced-colors: none) {
+    html[data-ui-shell="experimental"] #view-login .title-main[data-garden-text-painted] {
+        block-size: calc(var(--entry-title-size) * .99);
+    }
+
+    html[data-ui-shell="experimental"] #view-login .title-sub[data-garden-text-painted] {
+        block-size: calc(var(--entry-title-sub-size) * 1.2);
+    }
 }
 
 html[data-ui-shell="experimental"] #view-login .subtitle {
@@ -238,6 +303,7 @@ html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar {
 }
 
 html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar #status-text {
+    --entry-status-size: 13.5px;
     color: #fff0cc;
     -webkit-text-fill-color: currentColor;
     text-shadow: 0 1px 2px #241811;
@@ -427,6 +493,39 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene .form-row > .
     translate: 0 1px;
 }
 
+@media (forced-colors: none) {
+    html[data-ui-shell="experimental"] #view-login #garden-entry-scene > .form-row:not([data-entry-face]):has(> .garden-mode-caption) {
+        position: relative;
+    }
+
+    html[data-ui-shell="experimental"] #view-login #garden-entry-scene > .form-row[data-entry-face] > .garden-mode-caption {
+        transform: var(--entry-label-transform);
+        transform-origin: 0 0;
+    }
+
+    html[data-ui-shell="experimental"] #view-login #garden-entry-scene .form-row > :is(#btn-connect, #btn-story-mode, #btn-solo-training, #btn-minigame-2048)[data-entry-caption-painted] {
+        position: relative;
+        font-size: 0;
+        -webkit-text-fill-color: transparent;
+        text-shadow: none;
+        text-decoration: none;
+    }
+
+    html[data-ui-shell="experimental"] #view-login #garden-entry-scene .form-row > .btn[data-entry-caption-painted].is-loading .gtn-spinner {
+        position: absolute;
+        top: calc(50% - 7px);
+        left: var(--entry-caption-spinner-left, calc(50% - 7px));
+    }
+
+    html[data-ui-shell="experimental"] #view-login #garden-entry-scene .form-row > .btn.is-loading ~ .garden-mode-caption {
+        opacity: .82;
+    }
+
+    html[data-ui-shell="experimental"] #view-login #garden-entry-scene .form-row > .btn:active ~ .garden-mode-caption {
+        translate: 0 1px;
+    }
+}
+
 html[data-ui-shell="experimental"] #view-login .login-form .form-row > .btn::before,
 html[data-ui-shell="experimental"] #view-login .login-form .form-row > .btn::after {
     content: none;
@@ -437,6 +536,7 @@ html[data-ui-shell="experimental"] #view-login .login-form .login-utility-row {
 }
 
 html[data-ui-shell="experimental"] #view-login .login-form .login-utility-row :is(button, a) {
+    --entry-tool-size: clamp(16px, 1.35vw, 20px);
     display: inline-flex;
     align-items: center;
     gap: .35em;
@@ -450,7 +550,7 @@ html[data-ui-shell="experimental"] #view-login .login-form .login-utility-row :i
     color: #fff0cc;
     -webkit-text-stroke: 0;
     text-shadow: none;
-    font: 700 clamp(16px, 1.35vw, 20px) / 1.15 var(--font-card);
+    font: 700 var(--entry-tool-size) / 1.15 var(--font-card);
     white-space: normal;
     transform: none;
 }
@@ -547,6 +647,8 @@ html[data-ui-shell="experimental"] #view-login .home-id-card > img {
 html[data-ui-shell="experimental"] #view-login .home-id-name {
     --text-primary: #29241d;
     --text-muted: #3f382e;
+    --entry-name-size: clamp(19px, 2.1vw, 24px);
+    --entry-name-control-height: 52px;
     position: relative;
     grid-row: 2;
     grid-column: 1 / -1;
@@ -573,12 +675,12 @@ html[data-ui-shell="experimental"] #view-login .home-id-name :is(#input-nickname
     width: 100%;
     min-width: 0;
     font-family: var(--font-main);
-    font-size: clamp(19px, 2.1vw, 24px);
+    font-size: var(--entry-name-size);
     line-height: 1.3;
 }
 
 html[data-ui-shell="experimental"] #view-login .home-id-name :is(#input-nickname, #home-id-titles) {
-    min-height: 52px;
+    min-height: var(--entry-name-control-height);
     padding: 0 4px;
     border: 0;
     border-radius: inherit;
@@ -598,6 +700,13 @@ html[data-ui-shell="experimental"] #view-login #home-id-titles {
     width: 100%;
     font: inherit;
     cursor: pointer;
+}
+
+@media (forced-colors: none) {
+    html[data-ui-shell="experimental"] #view-login #home-id-titles[data-garden-text-painted] {
+        position: relative;
+        block-size: var(--entry-name-control-height);
+    }
 }
 
 html[data-ui-shell="experimental"] #view-login .home-id-name #account-nickname-display {
@@ -621,6 +730,7 @@ html[data-ui-shell="experimental"] #view-login #login-error:empty {
 }
 
 html[data-ui-shell="experimental"] #view-login .home-footer {
+    --entry-footer-size: 9px;
     align-items: flex-start;
     bottom: max(32px, env(safe-area-inset-bottom));
     left: var(--entry-edge);
@@ -671,6 +781,33 @@ html[data-ui-shell="experimental"] #view-login .home-copyright {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+@media (forced-colors: none) {
+    html[data-ui-shell="experimental"] #view-login .beta-mode-badge[data-garden-text-painted] {
+        inline-size: var(--entry-ink-width);
+        block-size: 29px;
+    }
+
+    html[data-ui-shell="experimental"] #view-login #garden-entry-tools :is(button, a)[data-garden-text-painted] {
+        position: relative;
+        inline-size: var(--entry-ink-width);
+        block-size: 44px;
+    }
+
+    html[data-ui-shell="experimental"] #view-login .home-footer [data-garden-text-painted] {
+        position: relative;
+        inline-size: var(--entry-ink-width);
+        min-inline-size: 0;
+        max-inline-size: 100%;
+        block-size: 11px;
+    }
+
+    html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar #status-text[data-garden-text-painted] {
+        position: relative;
+        inline-size: 100%;
+        block-size: 100%;
+    }
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) > .top-action-buttons {
@@ -761,7 +898,7 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="wide"][data-ent
     }
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] .title-sub {
-        font-size: clamp(18px, 4cqw, 24px);
+        --entry-title-sub-size: clamp(18px, 4cqw, 24px);
     }
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] #garden-entry-tools {
@@ -776,8 +913,8 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="wide"][data-ent
         max-width: calc(50% - 2 * var(--entry-edge));
     }
 
-    html[data-ui-shell="experimental"] #view-login[data-entry-compact] .home-id-name :is(#input-nickname, #home-id-titles) {
-        min-height: 44px;
+    html[data-ui-shell="experimental"] #view-login[data-entry-compact] .home-id-name {
+        --entry-name-control-height: 44px;
     }
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] #garden-entry-scene[data-entry-layout="shelf"] > .form-row > .btn {
