@@ -3065,11 +3065,20 @@
         duration: storyHistoryDuration,
     });
 
+    function showStoryHistoryDetail(show) {
+        $('story-history-detail')?.classList.toggle('hidden', !show);
+        $('story-history-results')?.classList.toggle('hidden', show);
+        $('story-history-filters')?.classList.toggle('hidden', show);
+        const backLabel = show
+            ? (lang === 'en' ? 'Back to journey history' : '返回旅程历史')
+            : (lang === 'en' ? 'Back to story mode' : '返回故事模式');
+        $('story-history-back')?.setAttribute('aria-label', backLabel);
+        $('story-history')?.scrollTo(0, 0);
+    }
+
     function openStoryHistory() {
         showView('story-history');
-        $('story-history-detail')?.classList.add('hidden');
-        $('story-history-list')?.classList.remove('hidden');
-        $('story-history-filters')?.classList.remove('hidden');
+        showStoryHistoryDetail(false);
         const characterFilter = $('story-history-filter-character');
         if (characterFilter && !characterFilter.options.length) {
             const allOption = document.createElement('option');
@@ -3138,10 +3147,8 @@
             if (!response.ok) throw new Error(`http ${response.status}`);
             const data = await response.json();
             renderStoryHistoryDetail(data || {});
-            detailEl.classList.remove('hidden');
-            $('story-history-list')?.classList.add('hidden');
-            $('story-history-filters')?.classList.add('hidden');
-            $('story-history-empty')?.classList.add('hidden');
+            showStoryHistoryDetail(true);
+            $('story-history-back')?.focus();
         } catch (_) {
             window.alert(lang === 'en' ? 'Failed to load this run.' : '这条记录读取失败，请稍后再试。');
         }
@@ -13894,12 +13901,13 @@
         });
         $('story-start')?.addEventListener('click', startRun);
         $('story-history-open')?.addEventListener('click', openStoryHistory);
-        $('story-history-back')?.addEventListener('click', () => showView('story-empty'));
-        $('story-history-detail-back')?.addEventListener('click', () => {
-            $('story-history-detail')?.classList.add('hidden');
-            $('story-history-list')?.classList.remove('hidden');
-            $('story-history-filters')?.classList.remove('hidden');
-            $('story-history-empty')?.classList.remove('hidden');
+        $('story-history-back')?.addEventListener('click', () => {
+            if ($('story-history-detail')?.classList.contains('hidden')) {
+                showView('story-empty');
+                $('story-history-open')?.focus();
+            } else {
+                showStoryHistoryDetail(false);
+            }
         });
         $('story-history-settlement')?.addEventListener('click', () => {
             if (activeStoryHistoryDetail && window.GtnStoryClearSettlement) {

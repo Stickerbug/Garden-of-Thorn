@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <title>故事模式 | Garden of Thorn</title>
   <link rel="preload" href="/fonts/Kreadon-Demi.subset.woff2?v=3" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/css/story.css?v={{ static_version }}-retired-coop-1-map-links-1-combat-fit-2-card-layout-2-orbit-layout-1">
+  <link rel="stylesheet" href="/static/css/story.css?v={{ static_version }}-retired-coop-1-map-links-1-combat-fit-2-card-layout-2-orbit-layout-1-history-layout-1">
   <link rel="stylesheet" href="/static/css/motion_policy.css?v={{ static_version }}">
   <link rel="stylesheet" href="/static/css/card_compat.css?v={{ static_version }}">
   <link rel="stylesheet" href="/static/css/sts2_motion.css?v={{ static_version }}">
@@ -185,7 +185,7 @@
 
       <section id="story-history" class="story-history hidden" aria-label="旅程历史">
         <header class="story-history-header">
-          <button id="story-history-back" class="story-history-back" type="button">←</button>
+          <button id="story-history-back" class="story-history-back" type="button" aria-label="返回故事模式">←</button>
           <h2 id="story-history-title">旅程历史</h2>
           <div id="story-history-filters" class="story-history-filters">
             <select id="story-history-filter-result" aria-label="结果筛选">
@@ -197,12 +197,13 @@
             <select id="story-history-filter-character" aria-label="角色筛选"></select>
           </div>
         </header>
-        <div id="story-history-list" class="story-history-list" role="list"></div>
-        <p id="story-history-empty" class="story-history-empty hidden">还没有已结束的旅程记录。</p>
+        <div id="story-history-results">
+          <div id="story-history-list" class="story-history-list" role="list"></div>
+          <p id="story-history-empty" class="story-history-empty hidden">还没有已结束的旅程记录。</p>
+        </div>
 
         <article id="story-history-detail" class="story-history-detail hidden">
           <header class="story-history-detail-header">
-            <button id="story-history-detail-back" class="story-history-back" type="button">←</button>
             <div id="story-history-detail-summary" class="story-history-detail-summary"></div>
             <button id="story-history-settlement" class="story-command hidden" type="button">通关结算</button>
           </header>
@@ -211,7 +212,7 @@
               <h3>路线回看</h3>
               <p id="story-history-route-stats" class="story-history-route-stats"></p>
               <div class="story-history-map-scroll">
-                <div id="story-history-map" class="story-history-map story-history-map-stack" role="group" aria-label="历史路线"></div>
+                <div id="story-history-map" class="story-history-map-stack" role="group" aria-label="历史路线"></div>
               </div>
             </section>
             <section class="story-history-detail-side" aria-label="最终构筑">
@@ -697,7 +698,7 @@
 <script src="/static/js/mouth-styles.js?v={{ static_version }}" defer></script>
 <script src="/static/js/story-clear-settlement.js?v={{ static_version }}-xp-label-1" defer></script>
 <script src="/static/js/story-local.js?v={{ static_version }}" defer></script>
-    <script src="/static/js/story.js?v={{ static_version }}-rich-status-matcher-1-story-resource-orbs-1-story-aim-frame-1-story-hand-values-1-story-rich-index-1-retired-coop-1-hud-markers-1-map-links-1-storage-1-combat-fit-2-card-layout-1-card-level-1-orbit-layout-1-boss-rush-copy-1" defer fetchpriority="high"></script>
+    <script src="/static/js/story.js?v={{ static_version }}-rich-status-matcher-1-story-resource-orbs-1-story-aim-frame-1-story-hand-values-1-story-rich-index-1-retired-coop-1-hud-markers-1-map-links-1-storage-1-combat-fit-2-card-layout-1-card-level-1-orbit-layout-1-boss-rush-copy-1-history-layout-1" defer fetchpriority="high"></script>
   <script src="/static/js/keybindings.js?v={{ static_version }}" defer></script>
 <script src="/static/js/maintenance-banner.js?v={{ static_version }}" defer></script>
 </body>

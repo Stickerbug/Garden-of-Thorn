@@ -6996,11 +6996,14 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 }
 /* ===== 旅程历史（玩家自查过往旅程） ===== */
 .story-history {
-  height: 100%;
+  --story-history-controls-space: calc(max(14px, env(safe-area-inset-top)) + 50px);
+  box-sizing: border-box;
+  height: calc(100% - var(--story-history-controls-space));
+  margin-top: var(--story-history-controls-space);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px clamp(14px, 4vw, 42px);
+  padding: 0 clamp(14px, 4vw, 42px) 18px;
   overflow-y: auto;
 }
 
@@ -7023,6 +7026,9 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 }
 
 .story-history-back {
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
   border: 1px solid var(--story-border, #cfd8dc);
   background: transparent;
   border-radius: 8px;
@@ -7099,6 +7105,7 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
+  margin-bottom: 14px;
 }
 
 .story-history-detail-summary {
@@ -7120,7 +7127,7 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 }
 
 @media (max-width: 860px) {
-  .story-history-detail-columns { grid-template-columns: 1fr; }
+  .story-history-detail-columns { grid-template-columns: minmax(0, 1fr); }
 }
 
 .story-history-detail-columns h3 {
@@ -7168,13 +7175,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   content: '';
   display: block;
   height: 24px;
-}
-
-.story-history-map {
-  width: 100%;
-  min-width: 520px;
-  height: auto;
-  display: block;
 }
 
 /* 三幕地图纵向堆叠容器（2026-10-23）：此前容器是单个 <svg>，分隔线/标签/
@@ -7267,9 +7267,10 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 }
 
 .story-history-map-svg {
-  width: 100%;
+  display: block;
+  width: min(100%, 560px);
   height: auto;
-  max-height: 340px;
+  margin-inline: auto;
 }
 
 /* 合作模式按钮：图标按钮是 46px 方块，纯文字按钮需要更宽 */
