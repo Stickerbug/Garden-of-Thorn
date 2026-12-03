@@ -150,7 +150,7 @@
     function drawPlain(target, context, text, style, size, width, height) {
         const { host, kind } = target;
         const title = kind === 'main' || kind === 'sub';
-        const leftAligned = title || kind === 'footer';
+        const outlined = title || kind === 'footer';
         const spacing = kind === 'main' ? -.025 : kind === 'sub' ? .12 : 0;
         selectFont(context, style, size, spacing * size + (kind === 'xp' ? .2 : 0));
         if (title) {
@@ -158,9 +158,6 @@
             const fitted = Math.min(size, size * Math.max(1, width - 4) / Math.max(1, measured));
             selectFont(context, style, fitted, spacing * fitted);
             titleBounds.set(host, Math.ceil(context.measureText(text).width) + 3);
-            context.strokeStyle = '#423022';
-            context.lineWidth = 2;
-            context.lineJoin = 'round';
             context.shadowColor = '#392719';
             context.shadowBlur = 4;
             context.shadowOffsetY = 3;
@@ -172,12 +169,17 @@
             context.shadowBlur = kind === 'xp' ? 2 : 0;
         }
         context.fillStyle = style.color;
-        context.textAlign = leftAligned ? 'left' : 'center';
+        context.textAlign = outlined ? 'left' : 'center';
         context.textBaseline = 'middle';
-        const x = leftAligned ? 1 : width / 2;
-        if (title) context.strokeText(text, x, height / 2);
+        const x = outlined ? 1 : width / 2;
         if (kind === 'reward' || kind === 'footer' || kind === 'status') {
             text = compactText(context, text, width - 2);
+        }
+        if (outlined) {
+            context.strokeStyle = '#423022';
+            context.lineWidth = title ? 2 : 1.2;
+            context.lineJoin = 'round';
+            context.strokeText(text, x, height / 2);
         }
         context.fillText(text, x, height / 2);
     }
@@ -186,7 +188,12 @@
         const result = [];
         const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (node.textContent) result.push({ ...styleFor(node.parentElement), text: node.textContent });
+            if (!node.textContent) continue;
+            result.push({
+                ...styleFor(node.parentElement),
+                text: node.textContent,
+                nickname: !!node.parentElement.closest('.player-name-value'),
+            });
         }
         return result;
     }
@@ -196,37 +203,71 @@
         return context.measureText(text).width + (run.badge ? size * .7 : 0);
     }
 
-    function nameLines(context, runs, size, width, height) {
-        if (runs.reduce((sum, run) => sum + richWidth(context, run, run.text, size), 0) <= width) {
-            return { size, lines: [runs] };
-        }
-        size = Math.min(size, height / 2.32);
+    const nameLineHeight = 1.16;
+    const nameSegmenter = typeof Intl.Segmenter === 'function'
+        ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+    function wrapName(context, runs, size, width, limit, keepSegments) {
         const lines = [[]];
-        let rest = width;
+        let remaining = width;
         for (const run of runs) {
-            const parts = Array.from(run.text);
+            const fullWidth = richWidth(context, run, run.text, size);
+            if (fullWidth <= remaining || (fullWidth <= width && (keepSegments || run.badge))) {
+                // Keep paint segments and badges intact whenever they fit on a line.
+                if (fullWidth > remaining) {
+                    if (lines.length === limit) return null;
+                    lines.push([]);
+                    remaining = width;
+                }
+                lines.at(-1).push(run);
+                remaining -= fullWidth;
+                continue;
+            }
+            if (run.badge) return null;
+            const glyphs = nameSegmenter
+                ? Array.from(nameSegmenter.segment(run.text), ({ segment }) => segment)
+                : Array.from(run.text);
             let part = '';
-            for (const glyph of parts) {
-                if (richWidth(context, run, part + glyph, size) > rest) {
-                    if (lines.length === 2) {
-                        selectFont(context, run, size);
-                        const ellipsis = compactText(context, `${part}${glyph}…`, Math.max(1, rest));
-                        if (rest > context.measureText('…').width) lines.at(-1).push({ ...run, text: ellipsis });
-                        return { size, lines };
-                    }
+            for (const glyph of glyphs) {
+                if (context.measureText(part + glyph).width > remaining) {
+                    if (lines.length === limit || context.measureText(glyph).width > width) return null;
                     if (part) lines.at(-1).push({ ...run, text: part });
                     lines.push([]);
-                    rest = width;
+                    remaining = width;
                     part = '';
                 }
                 part += glyph;
             }
             if (part) {
                 lines.at(-1).push({ ...run, text: part });
-                rest -= richWidth(context, run, part, size);
+                remaining -= context.measureText(part).width;
             }
         }
-        return { size, lines };
+        return lines;
+    }
+
+    function nameLines(context, runs, size, width, height) {
+        const minimum = Math.min(size, 11);
+        const fit = (parts) => {
+            for (let font = size; ; font = Math.max(minimum, font - .5)) {
+                const limit = Math.max(1, Math.min(3, Math.floor((height - 3) / (font * nameLineHeight))));
+                const lines = wrapName(context, parts, font, width, limit, true)
+                    || wrapName(context, parts, font, width, limit, false);
+                if (lines) return { size: font, lines };
+                if (font === minimum) return null;
+            }
+        };
+        const full = fit(runs);
+        if (full) return full;
+
+        // The real button keeps the whole decorated name. If the frame cannot
+        // fit every title at a readable size, give the nickname the space.
+        const identity = runs.some((run) => run.nickname) ? runs.filter((run) => run.nickname || run.badge) : runs;
+        const shortened = fit(identity);
+        if (shortened) return shortened;
+
+        const identityWidth = identity.reduce((sum, run) => sum + richWidth(context, run, run.text, minimum), 0);
+        return { size: minimum * Math.min(1, width / Math.max(1, identityWidth)), lines: [identity] };
     }
 
     function nameColor(context, run, left, center, width, size) {
@@ -249,7 +290,7 @@
     function drawName(context, runs, size, width, height) {
         const layout = nameLines(context, runs, size, Math.max(1, width - 10), height);
         const lineSize = layout.size;
-        const lineHeight = lineSize * 1.16;
+        const lineHeight = lineSize * nameLineHeight;
         context.textBaseline = 'middle';
         for (const [index, line] of layout.lines.entries()) {
             const widths = line.map((run) => richWidth(context, run, run.text, lineSize));

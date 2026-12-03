@@ -294,20 +294,6 @@ html[data-ui-shell="experimental"] #view-login #btn-solo-training {
     border-left-color: var(--xui-primary-dark);
 }
 
-html[data-ui-shell="experimental"] #view-login .home-footer {
-    color: #d8cfb4;
-    font-size: 13.5px;
-}
-
-html[data-ui-shell="experimental"] #view-login .home-footer .home-copyright,
-html[data-ui-shell="experimental"] #view-login .home-footer .home-icp {
-    color: #d8cfb4;
-    -webkit-text-fill-color: #d8cfb4;
-    -webkit-text-stroke: 0;
-    text-shadow: none;
-    font-size: 13.5px;
-}
-
 /* ---------- 多人大厅：身份 | 名单与对局 | 聊天 ---------- */
 html[data-ui-shell="experimental"] #view-lobby .lobby-container {
     width: min(1240px, calc(100% - 24px));
@@ -831,20 +817,6 @@ html[data-ui-shell="experimental"] #view-login #btn-minigame-2048:hover {
     background-image: none;
 }
 
-html[data-ui-shell="experimental"] #view-login .home-footer,
-html[data-ui-shell="experimental"] #view-login .home-footer * {
-    color: rgba(36, 60, 52, .72);
-    -webkit-text-fill-color: rgba(36, 60, 52, .72);
-    -webkit-text-stroke: 0;
-    text-shadow: none;
-}
-
-html[data-ui-shell="experimental"] #view-login .home-footer a:hover,
-html[data-ui-shell="experimental"] #view-login .home-icp:hover {
-    color: var(--xui-ink);
-    -webkit-text-fill-color: var(--xui-ink);
-}
-
 /* 提示条：浅底深字（外层是 #gtn-tips，里面才是 .gtn-tips-panel） */
 html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) {
     bottom: 42px;
@@ -889,17 +861,6 @@ html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-
 html[data-ui-shell="experimental"] #gtn-tips:not([data-view="view-login"]) .gtn-tips-text .gtn-tips-link {
     color: var(--xui-primary);
     text-decoration-color: rgba(77, 117, 81, .5);
-}
-
-html[data-ui-shell="experimental"] #view-login .home-footer,
-html[data-ui-shell="experimental"] #view-login .home-footer *,
-html[data-ui-shell="experimental"] #view-login .home-copyright,
-html[data-ui-shell="experimental"] #view-login .home-icp {
-    color: #4a5c50 !important;
-    -webkit-text-fill-color: #4a5c50 !important;
-    -webkit-text-stroke: 0 !important;
-    text-shadow: none !important;
-    font-size: 12.5px;
 }
 
 /* ---------- 第二批：顶栏图标、商店、大厅聊天、其余页面 ---------- */

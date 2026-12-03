@@ -46,7 +46,6 @@
     const toolbar = root.querySelector('#app > .top-action-buttons');
     const pass = document.getElementById('btn-pass-top');
     const title = view.querySelector('.title-main');
-    const tip = document.getElementById('gtn-tips');
     let wallet;
     const obstacles = Array.from(view.querySelectorAll(
         '.title-main, .title-sub, .beta-mode-badge, ' +
@@ -275,22 +274,6 @@
         return faces;
     }
 
-    function spacePortraitTip(portrait, height, localBounds, active) {
-        if (!portrait || tip?.dataset.view !== view.id || !tip.getClientRects().length) return;
-        const previous = Number.parseFloat(root.style.getPropertyValue('--entry-tip-lift')) || 0;
-        const current = localBounds(tip.getBoundingClientRect());
-        const original = { ...current, top: current.top + previous, bottom: current.bottom + previous };
-        const buttons = active.map(({ button }) => localBounds(button.getBoundingClientRect()))
-            .sort((first, second) => second.bottom - first.bottom);
-        let lift = 0;
-        for (const rect of buttons) {
-            const shifted = { ...original, top: original.top - lift, bottom: original.bottom - lift };
-            if (overlaps(shifted, rect, 8)) lift = original.bottom - rect.top + 8;
-        }
-        const next = original.top - lift >= height * .48 ? pixels(lift) : '0px';
-        if (root.style.getPropertyValue('--entry-tip-lift') !== next) root.style.setProperty('--entry-tip-lift', next);
-    }
-
     let frame = 0;
     function update() {
         frame = 0;
@@ -466,7 +449,6 @@
         }
         scene.dataset.entryLayout = faces.length === active.length ? 'projected' : faces.length ? 'mixed' : 'shelf';
         for (const control of active) paintCaption(control, mounted.get(control.row), compact, width, height);
-        spacePortraitTip(portrait, height, localBounds, active);
     }
 
     function schedule() {
@@ -485,7 +467,6 @@
         sizes.observe(scene);
         sizes.observe(profile);
         if (toolbar) sizes.observe(toolbar);
-        if (tip) sizes.observe(tip);
         obstacles.forEach((element) => sizes.observe(element));
         controls.forEach(({ button }) => sizes.observe(button));
     }

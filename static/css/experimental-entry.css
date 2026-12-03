@@ -389,9 +389,10 @@ html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar #statu
 }
 
 html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
-    left: 24px;
+    top: auto;
+    left: max(24px, env(safe-area-inset-left) + 12px);
     right: auto;
-    bottom: calc(max(44px, env(safe-area-inset-bottom) + 38px) + var(--gtn-chat-lift, 0px));
+    bottom: max(44px, env(safe-area-inset-bottom) + 38px);
     max-width: min(460px, calc(42 * var(--entry-vw, 1vw)));
 }
 
@@ -424,8 +425,8 @@ html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-l
 
 @container garden-viewport (max-width: 720px) {
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
-        left: 12px;
-        right: 12px;
+        left: max(12px, env(safe-area-inset-left) + 8px);
+        right: max(12px, env(safe-area-inset-right) + 8px);
         max-width: none;
     }
 
@@ -785,6 +786,10 @@ html[data-ui-shell="experimental"] #view-login .home-id-name {
     text-align: center;
 }
 
+html[data-ui-shell="experimental"] #view-login[data-entry-scene="wide"] .home-id-name {
+    --entry-name-size: clamp(16px, calc(1.42 * var(--entry-vw, 1vw)), 18px);
+}
+
 html[data-ui-shell="experimental"] #view-login .home-id-name > label {
     position: absolute;
     width: 1px;
@@ -864,7 +869,7 @@ html[data-ui-shell="experimental"] #view-login #login-error:empty {
 }
 
 html[data-ui-shell="experimental"] #view-login .home-footer {
-    --entry-footer-size: 9px;
+    --entry-footer-size: 10px;
     align-items: flex-start;
     bottom: max(32px, env(safe-area-inset-bottom));
     left: var(--entry-edge);
@@ -872,20 +877,22 @@ html[data-ui-shell="experimental"] #view-login .home-footer {
     margin: 0;
     padding: 0;
     text-align: start;
-    color: #ddc699;
+    color: #fff3cd;
     pointer-events: none;
 }
 
 html[data-ui-shell="experimental"] #view-login .home-footer .home-icp {
+    flex-shrink: 0;
     pointer-events: auto;
 }
 
 html[data-ui-shell="experimental"] #view-login .home-footer :is(.home-copyright, .home-icp) {
-    color: #ddc699 !important;
-    -webkit-text-fill-color: currentColor !important;
-    text-shadow: 0 1px 3px #2e2117 !important;
-    font-size: .72rem;
-    line-height: 1.15;
+    color: inherit;
+    -webkit-text-fill-color: currentColor;
+    text-shadow: -.6px -.6px #423022, .6px -.6px #423022, -.6px .6px #423022, .6px .6px #423022;
+    font-size: var(--entry-footer-size);
+    font-weight: 700;
+    line-height: 1.3;
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-compact]:not(.hidden) {
@@ -934,7 +941,7 @@ html[data-ui-shell="experimental"] #view-login .home-copyright {
         inline-size: var(--entry-ink-width);
         min-inline-size: 0;
         max-inline-size: 100%;
-        block-size: 11px;
+        block-size: calc(var(--entry-footer-size) + 4px);
     }
 
     html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar #status-text[data-garden-text-painted] {
@@ -972,7 +979,13 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .hom
 }
 
 html[data-ui-shell="experimental"] body:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) #gtn-tips[data-view="view-login"] {
-    bottom: calc(max(86px, env(safe-area-inset-bottom) + 81px) + var(--gtn-chat-lift, 0px) + var(--entry-tip-lift, 0px));
+    bottom: max(86px, env(safe-area-inset-bottom) + 81px);
+}
+
+@container garden-viewport (max-height: 800px) and (orientation: portrait) {
+    html[data-ui-shell="experimental"] body:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) #gtn-tips[data-view="view-login"] {
+        bottom: max(78px, env(safe-area-inset-bottom) + 73px);
+    }
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .login-container {
@@ -1056,6 +1069,7 @@ html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-tight]:not(.h
     }
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact]:has(#garden-entry-scene[data-entry-layout="shelf"]) .home-footer {
+        --entry-footer-size: 8.5px;
         max-width: calc(50% - 2 * var(--entry-edge));
     }
 
@@ -1071,7 +1085,7 @@ html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-tight]:not(.h
 
 @container garden-viewport (min-height: 621px) and (orientation: landscape) {
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
-        left: max(196px, env(safe-area-inset-left));
+        left: max(214px, env(safe-area-inset-left) + 12px);
     }
 
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
@@ -1087,30 +1101,14 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
 
 @container garden-viewport (max-height: 620px) and (orientation: landscape) {
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
-        top: clamp(191px, calc(43 * var(--entry-vh, 1vh)), 255px);
-        bottom: auto;
-        max-width: min(390px, calc(38 * var(--entry-vw, 1vw)));
-    }
-
-    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
-        -webkit-line-clamp: 2;
-    }
-}
-
-@container garden-viewport (max-height: 620px) and (min-aspect-ratio: 12 / 5) {
-    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
-        top: clamp(227px, calc(49 * var(--entry-vh, 1vh)), 275px);
-        max-width: min(292px, calc(19 * var(--entry-vw, 1vw)));
+        left: max(min(326px, 42cqw), env(safe-area-inset-left) + 12px);
+        right: max(12px, env(safe-area-inset-right) + 8px);
+        bottom: max(34px, env(safe-area-inset-bottom) + 32px);
+        max-width: min(280px, 35cqw);
     }
 
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
         -webkit-line-clamp: 1;
-    }
-}
-
-@container garden-viewport (max-height: 430px) and (orientation: landscape) {
-    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
-        display: none;
     }
 }
 
@@ -1120,8 +1118,7 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
     }
 
     html[data-ui-shell="experimental"].aspect-ratio-locked #gtn-tips[data-view="view-login"] {
-        top: calc(50% + 28.125cqw + 14px);
-        bottom: auto;
+        bottom: max(14px, env(safe-area-inset-bottom) + 8px);
     }
 }
 
