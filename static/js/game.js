@@ -5392,7 +5392,8 @@ function choiceRequestSignature(data = {}) {
     });
     return JSON.stringify([
         data.choice_type || '',
-        data.player_id ?? '',
+        // Direct choice requests go to the choosing seat and can omit player_id.
+        data.player_id ?? gameState?.your_id ?? playerId ?? '',
         data.target_player_id ?? '',
         card.instance_id ?? '',
         card.def_id || '',
@@ -5805,6 +5806,22 @@ function clearTargetPickUi() {
         el.classList.remove('target-pickable', 'target-picked');
     });
     document.querySelectorAll('.target-pick-board-hint').forEach(el => el.remove());
+}
+
+function syncTargetPickerFromState(state) {
+    if (targetPickCleanup && choicePending && choiceData.choice_type === 'choose_target') {
+        const pending = state.pending_choice;
+        const ownId = normalizePlayerId(state.your_id);
+        if (
+            !state.spectating && pending && ownId != null
+            && normalizePlayerId(pending.player_id) === ownId
+            && choiceRequestSignature(pending) === choiceData._choice_signature
+        ) {
+            return;
+        }
+        invalidateChoiceRequest();
+    }
+    clearTargetPickUi();
 }
 
 function gameAlert(title, message, buttons, options = {}) {
@@ -17028,7 +17045,7 @@ function connectSocket(serverUrl, options = {}) {
         data = mergeIncomingBattleLog(data);
         rememberTurnTimerSnapshot(data);
         prepareRuntimeForBattleEntry(previousPhase, data.phase);
-        clearTargetPickUi();
+        syncTargetPickerFromState(data);
         soloMode = !!data.solo;
         syncBattleLogMatch(data || {});
         syncRoomChatHistory(data || {});
@@ -17109,7 +17126,7 @@ function connectSocket(serverUrl, options = {}) {
         if (data && data.ai_test) rememberActiveMatchRoute(data, 'solo_state');
         rememberTurnTimerSnapshot(data);
         prepareRuntimeForBattleEntry(previousPhase, data.phase);
-        clearTargetPickUi();
+        syncTargetPickerFromState(data);
         soloMode = true;
         tutorialMode = !!data.tutorial || tutorialMode;
         isSpectating = false;
