@@ -6376,7 +6376,7 @@ function applyTheme(theme) {
                 stripSkinInkFromCard(cardEl);
                 cardEl.querySelectorAll('.skin-ink[data-ink-base]').forEach(node => node.removeAttribute('data-ink-base'));
             });
-            if (typeof scheduleVisibleCardEffectFits === 'function') scheduleVisibleCardEffectFits();
+            if (typeof scheduleVisibleCardTextFits === 'function') scheduleVisibleCardTextFits();
         }
     } catch (_) {}
     try {
@@ -12947,8 +12947,8 @@ function getCardEffectTextForInstance(cardDict, cardDef) {
     return text;
 }
 
-const pendingCardEffectFits = new Set();
-let pendingCardEffectFitFrame = 0;
+const pendingCardTextFits = new Set();
+let pendingCardTextFitFrame = 0;
 
 // ===== 皮肤卡文字对比度自适应（2026-09-29） =====
 // 自动采样皮肤图在文字区域的底色亮度，向对比度更大的方向偏移：
@@ -13478,19 +13478,18 @@ function applySkinTextContrast(cardEl) {
 }
 
 function fitCardText(textEl) {
-    if (!textEl) return 1;
     const property = '--card-text-fit';
     textEl.style.removeProperty(property);
-    if (!textEl.clientWidth || !textEl.clientHeight) return 1;
+    if (!textEl.clientWidth || !textEl.clientHeight) return;
 
     const overflows = () => textEl.scrollHeight > textEl.clientHeight + 1
         || textEl.scrollWidth > textEl.clientWidth + 1;
-    if (!overflows()) return 1;
+    if (!overflows()) return;
 
     let lower = 0.65;
     let upper = 1;
     textEl.style.setProperty(property, lower);
-    if (overflows()) return lower;
+    if (overflows()) return;
     for (let pass = 0; pass < 6; pass++) {
         const scale = (lower + upper) / 2;
         textEl.style.setProperty(property, scale);
@@ -13498,36 +13497,34 @@ function fitCardText(textEl) {
         else lower = scale;
     }
     textEl.style.setProperty(property, lower);
-    return lower;
 }
 
-function fitCardEffectText(cardEl) {
+function fitCardFaceText(cardEl) {
     if (!cardEl.isConnected || cardEl.classList.contains('card-facedown') || cardEl.clientWidth < 20) return;
-    fitCardText(cardEl.querySelector(':scope > .card-costs > .card-name'));
-    fitCardText(cardEl.querySelector(':scope > .card-english-name'));
-    const scale = fitCardText(cardEl.querySelector(':scope > .card-effect'));
-    cardEl.dataset.effectFitScale = scale.toFixed(3);
+    cardEl.querySelectorAll(
+        ':scope > .card-costs > .card-name, :scope > .card-english-name, :scope > .card-effect'
+    ).forEach(fitCardText);
 }
 
-function scheduleCardEffectFit(cardEl) {
+function scheduleCardTextFit(cardEl) {
     if (!cardEl) return;
-    pendingCardEffectFits.add(cardEl);
-    if (pendingCardEffectFitFrame) return;
-    pendingCardEffectFitFrame = requestAnimationFrame(() => {
-        pendingCardEffectFitFrame = 0;
-        const cards = Array.from(pendingCardEffectFits);
-        pendingCardEffectFits.clear();
-        cards.forEach(fitCardEffectText);
+    pendingCardTextFits.add(cardEl);
+    if (pendingCardTextFitFrame) return;
+    pendingCardTextFitFrame = requestAnimationFrame(() => {
+        pendingCardTextFitFrame = 0;
+        const cards = Array.from(pendingCardTextFits);
+        pendingCardTextFits.clear();
+        cards.forEach(fitCardFaceText);
         // 字号/布局已定型，随后做皮肤文字对比度采样（异步，不阻塞本帧）
         cards.forEach(applySkinTextContrast);
     });
 }
 
-function scheduleVisibleCardEffectFits() {
-    document.querySelectorAll('.card:not(.card-facedown)').forEach(scheduleCardEffectFit);
+function scheduleVisibleCardTextFits() {
+    document.querySelectorAll('.card:not(.card-facedown)').forEach(scheduleCardTextFit);
 }
 
-document.fonts?.addEventListener('loadingdone', scheduleVisibleCardEffectFits);
+document.fonts?.addEventListener('loadingdone', scheduleVisibleCardTextFits);
 
 function compactVisibleTextLength(value) {
     return Array.from(String(value || '').replace(/\s+/g, '')).length;
@@ -13542,11 +13539,11 @@ function tileNameHtml(displayName) {
     return `<span>${escapeHtml(chars.slice(0, splitAt).join(''))}</span><span>${escapeHtml(chars.slice(splitAt).join(''))}</span>`;
 }
 
-let cardEffectFitResizeTimer = 0;
+let cardTextFitResizeTimer = 0;
 window.addEventListener('resize', () => {
-    clearTimeout(cardEffectFitResizeTimer);
-    cardEffectFitResizeTimer = window.setTimeout(() => {
-        scheduleVisibleCardEffectFits();
+    clearTimeout(cardTextFitResizeTimer);
+    cardTextFitResizeTimer = window.setTimeout(() => {
+        scheduleVisibleCardTextFits();
         refreshSpectateControlsPlacement();
     }, 80);
 }, { passive: true });
@@ -13762,7 +13759,7 @@ function createCardElement(cardDict, options = {}, battleCard = null) {
             options: predictionContextOptions,
         };
     }
-    scheduleCardEffectFit(el);
+    scheduleCardTextFit(el);
     if (draggable) {
         el.classList.add('card-draggable');
         el.addEventListener('mousedown', (e) => startCardDrag(e, el));
@@ -14834,7 +14831,7 @@ function refreshVisiblePlayPredictions() {
         const html = getCardPlayEffectPredictionHtml(ctx.cardDict, ctx.options);
         if (holder.innerHTML === html) return;
         holder.innerHTML = html;
-        scheduleCardEffectFit(cardEl);
+        scheduleCardTextFit(cardEl);
     });
 }
 

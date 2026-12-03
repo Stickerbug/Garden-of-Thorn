@@ -12534,22 +12534,6 @@ body.spectate-disconnect-modal-active #classic-leave-spectate:not(.hidden) {
   }
 }
 
-[lang="en"] .card-name,
-[lang="fr"] .card-name,
-[lang="pt"] .card-name,
-[lang="en"] .card-costs .card-name,
-[lang="fr"] .card-costs .card-name,
-[lang="pt"] .card-costs .card-name,
-[lang="ja"] .card-name,
-[lang="ja"] .card-costs .card-name {
-  font-size: 8.5cqi;
-}
-
-[lang="zh"] .card-name,
-[lang="zh"] .card-costs .card-name {
-  font-size: 10.5cqi;
-}
-
 .card-type-label {
   letter-spacing: 0;
   white-space: nowrap;
@@ -14801,6 +14785,9 @@ button:not(:disabled):active,
   --card-cost-font: 9cqi;
   --card-name-font-scale: 9.5cqi;
   --card-name-height: 18cqi;
+  --card-english-font: 5.55cqi;
+  --card-english-margin-top: -1.55cqi;
+  --card-english-padding-x: 1.45cqi;
   --card-art-height: 25cqi;
   --card-type-font-scale: 6.5cqi;
   --card-effect-font-scale: 9cqi;
@@ -14808,6 +14795,12 @@ button:not(:disabled):active,
   --card-effect-padding-x: 2.5cqi;
   --card-flag-font-scale: 6cqi;
   --card-flag-radius: 2cqi;
+  aspect-ratio: 63 / 88;
+  container-type: inline-size;
+}
+
+[lang="zh"] .card {
+  --card-name-font-scale: 10.5cqi;
 }
 
 [lang="en"] .card,
@@ -14851,7 +14844,6 @@ button:not(:disabled):active,
 .card.card-small .card-costs .card-name,
 .teammate-hand-row .card .card-costs .card-name,
 .game-container.mode-spectate .card .card-costs .card-name {
-  font-size: calc(var(--card-name-font-scale) * var(--card-text-fit, 1));
   height: var(--card-name-height);
   min-height: var(--card-name-height);
   line-height: 1.08;
@@ -14862,7 +14854,7 @@ button:not(:disabled):active,
 .card.card-small .card-name,
 .teammate-hand-row .card .card-name,
 .game-container.mode-spectate .card .card-name {
-  font-size: calc(var(--card-name-font-scale) * var(--card-text-fit, 1));
+  font-size: calc(var(--card-name-font-scale) * var(--card-name-multiplier, 1) * var(--card-text-fit, 1));
 }
 
 .card .card-type-label,
@@ -14874,14 +14866,12 @@ button:not(:disabled):active,
   border-radius: 2cqi;
 }
 
-.card .card-english-name,
-.card.card-small .card-english-name,
-.teammate-hand-row .card .card-english-name,
-.game-container.mode-spectate .card .card-english-name {
-  font-size: var(--card-english-font);
+.card .card-english-name {
+  font-size: calc(var(--card-english-font) * var(--card-text-fit, 1));
   margin-top: var(--card-english-margin-top);
-  margin-bottom: 0.2cqi;
-  padding: 0 var(--card-english-padding-x) 0.9cqi;
+  min-height: 0;
+  flex-shrink: 0;
+  transform: translateZ(0);
 }
 
 .card-art {
@@ -14921,14 +14911,6 @@ button:not(:disabled):active,
 
 .card.card-has-art.card-no-english .card-type-label-wrap {
   margin-top: -0.9cqi;
-}
-
-.card {
-  --card-english-font: 5.75cqi;
-}
-
-.card .card-english-name {
-  font-size: var(--card-english-font);
 }
 
 .card .card-effect,
@@ -18249,14 +18231,9 @@ button.armor-meter:focus-visible {
   }
 }
 
-/* Mobile browser normalization.
-   Some Android browsers aggressively enlarge small text. Cards must stay
-   proportional to the desktop 63:88 design, so their internals are explicitly
-   excluded from text autosizing and re-declared after legacy mobile rules. */
+/* Android text autosizing must preserve the proportions of cards and chips. */
 .card,
 .card *,
-.card-facedown,
-.card-facedown *,
 .choice-card-token,
 .choice-card-token *,
 .teammate-hand-chip,
@@ -18265,57 +18242,9 @@ button.armor-meter:focus-visible {
   text-size-adjust: none;
 }
 
-.card {
-  --card-english-font: 5.55cqi;
-  --card-english-margin-top: -1.55cqi;
-  --card-english-padding-x: 1.45cqi;
-  --card-name-font-scale: 9.5cqi;
-  --card-name-height: 18cqi;
-  --card-type-font-scale: 6.5cqi;
-  --card-effect-font-scale: 9cqi;
-  --card-flag-font-scale: 6cqi;
-  aspect-ratio: 63 / 88;
-  container-type: inline-size;
-}
-
-[lang="zh"] .card {
-  --card-name-font-scale: 10.5cqi;
-}
-
-[lang="en"] .card,
-[lang="fr"] .card,
-[lang="ja"] .card {
-  --card-name-font-scale: 8.5cqi;
-}
-
-.card .card-english-name,
-.card.card-small .card-english-name,
-.teammate-hand-row .card .card-english-name,
-.game-container.mode-spectate .card .card-english-name {
-  font-size: calc(var(--card-english-font) * var(--card-text-fit, 1)) !important;
-  line-height: 1.2;
-  min-height: 0;
-  flex-shrink: 0;
-  transform: translateZ(0);
-}
-
-/* Fitting measures each size immediately, including in reduced-motion mode. */
+/* Measure the settled font size immediately, including in reduced-motion mode. */
 .card :is(.card-name, .card-english-name, .card-effect, .card-effect *) {
   transition-property: none;
-}
-
-.card .card-costs .cost-e,
-.card .card-costs .cost-m,
-.card .card-costs .card-name,
-.card .card-name,
-.card .card-type-label,
-.card .card-effect,
-.card .card-flag,
-.card .card-prediction,
-.card .card-prediction-label,
-.card .card-prediction-part {
-  -webkit-text-size-adjust: none;
-  text-size-adjust: none;
 }
 
 @media (max-width: 768px), (hover: none) and (pointer: coarse) {
@@ -20564,9 +20493,7 @@ html[data-ui-style="minimal"] .card.card-skin-no-corner::before,
      描边用八向硬投影而不是 -webkit-text-stroke：后者会把字形内缩，
      小字号（手牌 ~8px）下笔画会被啃细。八向偏移用 em，随字号缩放。 */
   color: #fff !important;
-  /* 卡名略缩一号（按各语言 --card-name-font-scale 的 90%），
-     描边用 em 会跟着等比变细 */
-  font-size: calc(var(--card-name-font-scale) * 0.9 * var(--card-text-fit, 1));
+  --card-name-multiplier: 0.9;
   text-shadow:
     0.075em 0 0 #8f2a16, -0.075em 0 0 #8f2a16,
     0 0.075em 0 #8f2a16, 0 -0.075em 0 #8f2a16,

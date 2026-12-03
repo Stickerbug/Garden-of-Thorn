@@ -193,7 +193,7 @@ class TowerCurseAssetTests(unittest.TestCase):
         _head, _sep, tail = css.rpartition('.card.card-mana-on-star .card-costs .card-name {')
         rule = tail.split('}', 1)[0]
         self.assertIn('color: #fff !important', rule)
-        self.assertIn('font-size: calc(var(--card-name-font-scale) * 0.9 * var(--card-text-fit, 1))', rule)
+        self.assertIn('--card-name-multiplier: 0.9', rule)
         self.assertIn('text-shadow', rule)
         self.assertIn('#8f2a16', rule)
         self.assertIn('transform: translateY(-1.6cqi)', rule)
