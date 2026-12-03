@@ -249,6 +249,91 @@
     return Math.atan2(y, x) * 180 / Math.PI + offset;
   }
 
+  const tabletopAvatars = new WeakMap();
+  const tabletopOutlines = new Map();
+
+  function tabletopOutline(texture) {
+    const key = texture.src;
+    if (tabletopOutlines.has(key)) return tabletopOutlines.get(key);
+    const edge = 48;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = edge;
+    const context = canvas.getContext('2d');
+    if (!context) return [];
+    const scale = edge / Math.max(texture.naturalWidth, texture.naturalHeight);
+    const width = texture.naturalWidth * scale;
+    const height = texture.naturalHeight * scale;
+    context.drawImage(texture, (edge - width) / 2, (edge - height) / 2, width, height);
+    let pixels;
+    try {
+      pixels = context.getImageData(0, 0, edge, edge).data;
+    } catch {
+      return [];
+    }
+    const points = [];
+    for (let y = 0; y < edge; y += 1) {
+      let left = 0;
+      let right = edge - 1;
+      while (left <= right && pixels[(y * edge + left) * 4 + 3] < 20) left += 1;
+      if (left > right) continue;
+      while (pixels[(y * edge + right) * 4 + 3] < 20) right -= 1;
+      // Only the ends of each opaque row can be the lowest point after rotation.
+      const fy = (y + .5) / edge - .5;
+      points.push([(left + .5) / edge - .5, fy], [(right + .5) / edge - .5, fy]);
+    }
+    tabletopOutlines.set(key, points);
+    return points;
+  }
+
+  function syncTabletopShadow(avatar) {
+    const state = tabletopAvatars.get(avatar);
+    if (!state?.texture) return;
+    const { shadow, texture } = state;
+    const turn = avatar.classList.contains('skin-hide-eyes')
+      ? parseFloat(avatar.style.getPropertyValue('--skin-look-rotate')) || 0 : 0;
+    const tilt = parseFloat(texture.style.getPropertyValue('--skin-texture-rotate')) || 0;
+    const angle = turn + tilt;
+    if (state.angle === angle) return;
+    state.angle = angle;
+    const radians = angle * Math.PI / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    let contact = state.points.length ? -Infinity : .5;
+    for (const [x, y] of state.points) contact = Math.max(contact, x * sin + y * cos);
+    shadow.style.setProperty('--skin-shadow-angle', `${angle}deg`);
+    shadow.style.setProperty('--skin-shadow-contact', contact.toFixed(4));
+  }
+
+  function mountTabletopShadow(avatar) {
+    if (!avatar || tabletopAvatars.has(avatar)) return;
+    const texture = avatar.classList.contains('skin-has-body-art') ? avatar.querySelector('.skin-texture-layer') : null;
+    const shadow = document.createElement('span');
+    shadow.className = 'skin-tabletop-shadow';
+    shadow.setAttribute('aria-hidden', 'true');
+    avatar.before(shadow);
+    const state = { texture, shadow, points: [], angle: null };
+    tabletopAvatars.set(avatar, state);
+    if (!texture) {
+      avatar.classList.add('skin-tabletop-round');
+      return;
+    }
+
+    shadow.classList.add('skin-tabletop-art-shadow');
+    const mask = `url(${JSON.stringify(texture.src)})`;
+    shadow.style.setProperty('--skin-tabletop-image', mask);
+    avatar.style.setProperty('--skin-tabletop-image', mask);
+    avatar.style.setProperty('--skin-tabletop-texture-angle', texture.style.getPropertyValue('--skin-texture-rotate') || '0deg');
+    syncTabletopShadow(avatar);
+    const ready = () => {
+      if (!texture.naturalWidth || !texture.naturalHeight) return;
+      state.points = tabletopOutline(texture);
+      state.angle = null;
+      syncTabletopShadow(avatar);
+    };
+    if (texture.complete) ready();
+    else texture.addEventListener('load', ready, { once: true });
+  }
+
   window.GTNPlayerSkins = Object.freeze({
     definitions: Object.freeze(definitions),
     normalize,
@@ -258,5 +343,7 @@
     layerClass,
     faceStyle,
     lookRotation,
+    mountTabletopShadow,
+    syncTabletopShadow,
   });
 })();

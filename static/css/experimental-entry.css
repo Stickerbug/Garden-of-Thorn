@@ -92,7 +92,7 @@ html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons {
-    --entry-nav-size: clamp(54px, calc(4.5 * var(--entry-vw, 1vw)), 68px);
+    --entry-nav-size: clamp(48px, calc(4.5 * var(--entry-vw, 1vw)), 68px);
     --entry-pass-width: clamp(138px, calc(12.6 * var(--entry-vw, 1vw)), 204px);
     --entry-pro-pass-width: clamp(178px, calc(16.8 * var(--entry-vw, 1vw)), 268px);
     left: max(12px, env(safe-area-inset-left));
@@ -101,16 +101,18 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
     justify-content: flex-start;
     flex-wrap: nowrap;
     gap: 5px;
-    max-width: 54%;
-    overflow-x: auto;
+    width: min(49%, 680px);
+    max-width: none;
+    overflow: visible;
     padding: 5px;
-    overscroll-behavior-inline: contain;
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
-    flex: 0 0 auto;
+    flex: 0 1 var(--entry-nav-size);
     width: var(--entry-nav-size);
-    height: var(--entry-nav-size);
+    min-width: 0;
+    height: auto;
+    aspect-ratio: 1;
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -118,8 +120,8 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn)::before {
-    width: calc(var(--entry-nav-size) - 4px);
-    height: calc(var(--entry-nav-size) - 4px);
+    width: calc(100% - 4px);
+    height: calc(100% - 4px);
     border-radius: 0;
     filter: drop-shadow(0 2px 3px #2425194d);
     opacity: 1;
@@ -148,9 +150,8 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
     --entry-pass-level-size: 39px;
     --entry-pass-reward-size: 10px;
     --entry-pass-xp-size: 9px;
-    position: relative;
-    inset: auto;
-    flex: 0 0 auto;
+    position: absolute;
+    inset: calc(100% + 9px) 5px auto auto;
     width: var(--entry-pass-width) !important;
 }
 
@@ -200,7 +201,7 @@ html[data-ui-shell="experimental"] #view-login:not(.hidden) {
     --entry-safe-top: env(safe-area-inset-top, 0px);
     --entry-safe-bottom: env(safe-area-inset-bottom, 0px);
     --entry-edge: max(18px, env(safe-area-inset-left));
-    --entry-title-top: max(146px, calc(env(safe-area-inset-top) + 134px));
+    --entry-title-top: max(124px, calc(env(safe-area-inset-top) + 112px));
     --entry-title-size: clamp(40px, calc(5.1 * var(--entry-vw, 1vw)), 86px);
     --entry-title-column: min(47%, 760px);
     display: block;
@@ -214,7 +215,7 @@ html[data-ui-shell="experimental"] #view-login:not(.hidden) {
 
 html[data-ui-shell="experimental"] #view-login .login-container {
     display: grid;
-    grid-template-columns: var(--entry-title-column) minmax(0, 1fr);
+    grid-template-columns: min(var(--entry-title-column), var(--entry-title-lane, 100%)) minmax(0, 1fr);
     align-content: start;
     align-items: start;
     justify-content: stretch;
@@ -254,7 +255,7 @@ html[data-ui-shell="experimental"] #view-login :is(.title-main, .title-main .tit
 html[data-ui-shell="experimental"] #view-login .beta-mode-badge:not(.hidden) {
     --entry-beta-size: 13px;
     position: absolute;
-    top: max(env(safe-area-inset-top), calc(var(--entry-title-start) - 24px));
+    top: max(env(safe-area-inset-top), calc(var(--entry-title-start) - 32px));
     left: var(--entry-edge);
     right: auto;
     z-index: 2;
@@ -462,7 +463,7 @@ html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .inline-car
 }
 
 html[data-ui-shell="experimental"] #view-login .login-container {
-    --entry-scene-art: url('/static/assets/entry/garden-perspective-wide.svg?v=81c2eaef');
+    --entry-scene-art: url('/static/assets/entry/garden-perspective-wide.svg?v=aada4e0a');
     --scene-layout: wide;
     --scene-ratio: 1.7777778;
     --scene-align-x: .68;
@@ -474,7 +475,6 @@ html[data-ui-shell="experimental"] #view-login .login-container {
     --flower-width: .135;
     --flower-x: .278;
     --flower-y: .596;
-    --flower-ground: .716;
     --flower-left: calc(var(--entry-crop-x, var(--scene-x)) + var(--entry-picture-width, var(--scene-w)) * var(--flower-x));
     --flower-top: calc(var(--entry-crop-y, var(--scene-y)) + var(--entry-picture-height, var(--scene-h)) * var(--flower-y));
     --flower-size: calc(var(--entry-picture-width, var(--scene-w)) * var(--flower-width));
@@ -510,22 +510,6 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene {
     background-size: var(--entry-picture-width, var(--scene-w)) var(--entry-picture-height, var(--scene-h));
     background-repeat: no-repeat;
     pointer-events: none;
-}
-
-html[data-ui-shell="experimental"] #view-login #garden-entry-scene::before {
-    content: '';
-    position: absolute;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-}
-
-html[data-ui-shell="experimental"] #view-login #garden-entry-scene::before {
-    top: var(--entry-profile-ground, calc(var(--entry-crop-y, var(--scene-y)) + var(--entry-picture-height, var(--scene-h)) * var(--flower-ground)));
-    left: calc(var(--entry-profile-left, var(--home-profile-center)) + var(--home-avatar-size) * .14);
-    width: calc(var(--home-avatar-size) * .86);
-    height: calc(var(--home-avatar-size) * .12);
-    border-radius: 50%;
-    background: #431f164d;
 }
 
 html[data-ui-shell="experimental"] #view-login #garden-entry-scene:not([data-entry-layout="projected"]) {
@@ -901,7 +885,7 @@ html[data-ui-shell="experimental"] #view-login .home-footer :is(.home-copyright,
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-compact]:not(.hidden) {
-    --entry-title-top: max(131px, calc(env(safe-area-inset-top) + 120px));
+    --entry-title-top: max(108px, calc(env(safe-area-inset-top) + 97px));
     --entry-title-size: clamp(35px, calc(4.7 * var(--entry-vw, 1vw)), 66px);
 }
 
@@ -960,25 +944,17 @@ html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portra
     --entry-nav-size: clamp(44px, calc((calc(100 * var(--entry-vw, 1vw)) - 52px) / 6), 58px);
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
-    max-width: none;
-    flex-wrap: wrap;
-}
-
-html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) > .top-action-buttons::after {
-    content: '';
-    flex: 0 0 100%;
-    order: 1;
+    width: auto;
+    padding-inline-end: max(5px, var(--entry-wallet-space, 0px));
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) > .top-action-buttons .pass-top-btn {
-    order: 2;
-    margin-inline-start: auto;
     max-width: 56%;
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"]:not(.hidden) {
     --entry-edge: max(14px, env(safe-area-inset-left));
-    --entry-title-top: max(139px, calc(env(safe-area-inset-top) + 126px));
+    --entry-title-top: max(118px, calc(env(safe-area-inset-top) + 107px));
     --entry-title-size: clamp(39px, calc(8.5 * var(--entry-vw, 1vw)), 69px);
     --entry-title-column: 67%;
 }
@@ -992,11 +968,11 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .hom
 }
 
 html[data-ui-shell="experimental"] body:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) #gtn-tips[data-view="view-login"] {
-    bottom: calc(max(94px, env(safe-area-inset-bottom) + 89px) + var(--gtn-chat-lift, 0px));
+    bottom: calc(max(86px, env(safe-area-inset-bottom) + 81px) + var(--gtn-chat-lift, 0px) + var(--entry-tip-lift, 0px));
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .login-container {
-    --entry-scene-art: url('/static/assets/entry/garden-perspective-portrait.svg?v=c4eb910d');
+    --entry-scene-art: url('/static/assets/entry/garden-perspective-portrait.svg?v=532e5ddc');
     --scene-layout: portrait;
     --scene-ratio: .75;
     --scene-align-x: .52;
@@ -1004,7 +980,6 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .log
     --flower-width: .18;
     --flower-x: .322;
     --flower-y: .413;
-    --flower-ground: .487;
     --home-card-width: clamp(46px, calc(var(--home-avatar-size) * .60), 90px);
 }
 
@@ -1036,9 +1011,28 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="wide"][data-ent
     padding-bottom: var(--entry-shelf-bottom, 44px);
 }
 
+html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-tight]:not(.hidden)) > .top-action-buttons {
+    --entry-nav-size: 48px;
+    --entry-pass-width: 120px;
+    --entry-pro-pass-width: 146px;
+    width: min(58%, 520px);
+}
+
+html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-tight]:not(.hidden)) > .top-action-buttons .pass-top-btn {
+    right: -19%;
+}
+
+@container (max-width: 900px) {
+    html[data-ui-shell="experimental"] #view-login[data-entry-compact]:not([data-entry-tight]) #garden-entry-tools .login-utility-row {
+        display: grid;
+        justify-items: start;
+        gap: 5px;
+    }
+}
+
 @container (max-height: 380px) {
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] .login-container {
-        --entry-title-start: max(103px, calc(var(--entry-toolbar-title-top, 0px) - 17px));
+        --entry-title-top: max(92px, calc(env(safe-area-inset-top) + 81px));
         --entry-title-size: clamp(24px, 5.1cqw, 33px);
         --home-card-width: clamp(44px, calc(var(--home-avatar-size) * .67), 64px);
     }
@@ -1111,6 +1105,17 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
 @container garden-viewport (max-height: 430px) and (orientation: landscape) {
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
         display: none;
+    }
+}
+
+@container garden-viewport (orientation: portrait) {
+    html[data-ui-shell="experimental"].aspect-ratio-locked body:has(#view-login:not(.hidden)) #dew-hud {
+        top: calc(50% - 28.125cqw - var(--entry-dew-height) - 12px);
+    }
+
+    html[data-ui-shell="experimental"].aspect-ratio-locked #gtn-tips[data-view="view-login"] {
+        top: calc(50% + 28.125cqw + 14px);
+        bottom: auto;
     }
 }
 

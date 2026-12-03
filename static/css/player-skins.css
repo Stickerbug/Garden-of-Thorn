@@ -77,6 +77,77 @@
   --skin-pupil: #111;
 }
 
+/* The garden light comes from the upper left. Flatten the selected skin's
+   outline toward the front right, with the loaded artwork still touching it. */
+html[data-ui-shell="experimental"] #home-id-avatar {
+  --skin-tabletop-border: 7.5cqi;
+  position: relative;
+  isolation: isolate;
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-shadow {
+  --skin-tabletop-inset: 0px;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: .28;
+  pointer-events: none;
+  transform-origin: 50% calc(50% + var(--skin-shadow-contact, .5) * (100% - 2 * var(--skin-tabletop-inset)));
+  transform: matrix(1, 0, -.34, -.16, 0, 0);
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-shadow::before {
+  content: '';
+  position: absolute;
+  inset: var(--skin-tabletop-inset);
+  border-radius: 50%;
+  background: #5e311b;
+  filter: blur(1.4cqi);
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-art-shadow {
+  --skin-tabletop-inset: var(--skin-tabletop-border);
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-art-shadow::before {
+  border-radius: 0;
+  -webkit-mask: var(--skin-tabletop-image) center / contain no-repeat;
+  mask: var(--skin-tabletop-image) center / contain no-repeat;
+  transform: rotate(var(--skin-shadow-angle, 0deg));
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar {
+  --skin-border-width: var(--skin-tabletop-border);
+  z-index: 1;
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-tabletop-round {
+  border-top-color: color-mix(in srgb, var(--skin-border) 83%, #fff3bd);
+  border-bottom-color: color-mix(in srgb, var(--skin-border) 77%, #7a3c22);
+  box-shadow: inset 3cqi 3cqi 8cqi #fff3bd6b, inset -4cqi -4cqi 10cqi #7a3c2245;
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-art {
+  --skin-light-angle: var(--skin-tabletop-texture-angle, 0deg);
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-art.skin-hide-eyes {
+  --skin-light-angle: calc(var(--skin-look-rotate, 0deg) + var(--skin-tabletop-texture-angle, 0deg));
+}
+
+html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-art::after {
+  z-index: 1;
+  padding: 0;
+  border-radius: 0;
+  background: linear-gradient(calc(135deg - var(--skin-light-angle)), #fff1bc8a, #fff1bc00 46%, #692f2261);
+  -webkit-mask: var(--skin-tabletop-image) center / contain no-repeat;
+  mask: var(--skin-tabletop-image) center / contain no-repeat;
+  transform: rotate(var(--skin-tabletop-texture-angle, 0deg));
+  mix-blend-mode: soft-light;
+  opacity: .55;
+  transition: none;
+}
+
 /* 外观 → 形象：款式选择。 */
 .skin-preset-section {
   display: grid;

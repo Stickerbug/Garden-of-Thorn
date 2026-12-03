@@ -21143,6 +21143,7 @@ function applySkinLookVarsToAvatar(avatar, look) {
     avatar.style.setProperty('--skin-eye-art-y', `${(normalized.y * eyeLook.y).toFixed(3)}%`);
     const rotation = window.GTNPlayerSkins?.lookRotation({ x: lookX, y: normalized.y }, skinIdFromAvatarElement(avatar)) || 0;
     avatar.style.setProperty('--skin-look-rotate', `${rotation.toFixed(2)}deg`);
+    if (avatar.parentElement?.id === 'home-id-avatar') window.GTNPlayerSkins?.syncTabletopShadow(avatar);
 }
 
 function applySkinLookToRenderedAvatars(id, look) {
@@ -21603,7 +21604,9 @@ function renderHomeIdentity() {
     }
 
     if (experiment && activeViewId === 'view-login') {
-        renderLocalSkinPreview($('home-id-avatar'), getCurrentSkinConfig());
+        const homeAvatar = $('home-id-avatar');
+        renderLocalSkinPreview(homeAvatar, getCurrentSkinConfig());
+        window.GTNPlayerSkins?.mountTabletopShadow(homeAvatar.querySelector('.skin-avatar'));
         const skinId = myEquippedCardSkin();
         const defaultBack = cardSkinBackUrl('初始');
         const back = cardSkinBackUrl(skinId) || defaultBack;

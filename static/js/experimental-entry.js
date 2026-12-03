@@ -3,7 +3,7 @@
     'use strict';
 
     // BEGIN generated scene geometry
-    const geometry = {"wide":{"width":960,"height":540,"controls":{"multiplayer":[[567.67,90.14],[895.72,92.56],[887.93,167.9],[566.07,163.72]],"story":[[700.96,230.45],[838.97,224.85],[854.56,338.75],[707.46,343.21]],"training":[[444.39,411.11],[624.46,416.92],[622.59,464.78],[444.85,458.4]],"leisure":[[744.23,406.46],[918.38,411.89],[920.23,480.99],[744.47,474.61]]},"avatar":{"x":287,"y":351.52,"ground":409,"width":121}},"portrait":{"width":600,"height":800,"controls":{"multiplayer":[[136.49,596.19],[466.08,589.39],[460.16,655.39],[142.39,662.78]],"story":[[352.71,226.95],[451.58,220.8],[458.22,309.02],[356.35,315.48]],"training":[[133.65,456.79],[278.11,454.6],[278.65,503.61],[137.77,506.03]],"leisure":[[340.92,447.13],[475.09,445.13],[476.06,500.59],[341.73,502.89]]},"avatar":{"x":148,"y":318.6,"ground":368,"width":104}}};
+    const geometry = {"wide":{"width":960,"height":540,"controls":{"multiplayer":[[533.18,90.14],[860.36,92.56],[853.24,167.9],[532.21,163.72]],"story":[[700.96,230.45],[838.97,224.85],[854.56,338.75],[707.46,343.21]],"training":[[444.39,411.11],[624.46,416.92],[622.59,464.78],[444.85,458.4]],"leisure":[[744.23,406.46],[918.39,411.89],[920.24,481.0],[744.47,474.61]]},"avatar":{"x":287,"y":351.52,"ground":409,"width":121}},"portrait":{"width":600,"height":800,"controls":{"multiplayer":[[107.1,597.03],[437.58,590.21],[432.67,656.28],[114.07,663.7]],"story":[[352.71,226.95],[451.58,220.8],[458.22,309.02],[356.35,315.48]],"training":[[128.05,485.77],[283.21,483.24],[283.65,535.02],[132.62,537.79]],"leisure":[[340.92,447.14],[475.09,445.13],[476.06,500.59],[341.73,502.89]]},"avatar":{"x":148,"y":296.6,"ground":346,"width":104}}};
     // END generated scene geometry
 
     const root = document.documentElement;
@@ -44,8 +44,12 @@
         row, button: row.querySelector('button'), key: controlKey[row.id],
     })).filter(({ button, key }) => button && key);
     const toolbar = root.querySelector('#app > .top-action-buttons');
+    const pass = document.getElementById('btn-pass-top');
+    const title = view.querySelector('.title-main');
+    const tip = document.getElementById('gtn-tips');
+    let wallet;
     const obstacles = Array.from(view.querySelectorAll(
-        '.title-main, .title-sub, ' +
+        '.title-main, .title-sub, .beta-mode-badge, ' +
         '#account-warning-banner, #login-error, #garden-entry-tools button, #garden-entry-tools a, .home-copyright, .home-icp',
     ));
     if (toolbar) obstacles.push(...toolbar.querySelectorAll('.top-icon-btn'));
@@ -271,6 +275,22 @@
         return faces;
     }
 
+    function spacePortraitTip(portrait, height, localBounds, active) {
+        if (!portrait || tip?.dataset.view !== view.id || !tip.getClientRects().length) return;
+        const previous = Number.parseFloat(root.style.getPropertyValue('--entry-tip-lift')) || 0;
+        const current = localBounds(tip.getBoundingClientRect());
+        const original = { ...current, top: current.top + previous, bottom: current.bottom + previous };
+        const buttons = active.map(({ button }) => localBounds(button.getBoundingClientRect()))
+            .sort((first, second) => second.bottom - first.bottom);
+        let lift = 0;
+        for (const rect of buttons) {
+            const shifted = { ...original, top: original.top - lift, bottom: original.bottom - lift };
+            if (overlaps(shifted, rect, 8)) lift = original.bottom - rect.top + 8;
+        }
+        const next = original.top - lift >= height * .48 ? pixels(lift) : '0px';
+        if (root.style.getPropertyValue('--entry-tip-lift') !== next) root.style.setProperty('--entry-tip-lift', next);
+    }
+
     let frame = 0;
     function update() {
         frame = 0;
@@ -288,6 +308,7 @@
         const cover = Math.max(fillX, fillY);
         if (view.dataset.entryScene !== composition) view.dataset.entryScene = composition;
         view.toggleAttribute('data-entry-compact', compact);
+        view.toggleAttribute('data-entry-tight', compact && height <= 380);
         const profileSize = Math.min(avatar.width * cover * (compact ? .8 : 1), width * .34);
         container.style.setProperty('--entry-profile-size', pixels(profileSize));
         const clip = scene.getBoundingClientRect();
@@ -298,13 +319,33 @@
             top: (r.top - clip.top) * height / clip.height,
             bottom: (r.bottom - clip.top) * height / clip.height,
         });
+        if (!wallet) {
+            wallet = document.getElementById('dew-hud');
+            if (wallet) sizes?.observe(wallet);
+        }
+        const walletBounds = wallet?.getClientRects().length ? localBounds(wallet.getBoundingClientRect()) : null;
+        if (toolbar) {
+            const walletSpace = portrait && walletBounds ? clamp(width - walletBounds.left + 4, 0, width * .37) : 0;
+            toolbar.style.setProperty('--entry-wallet-space', pixels(walletSpace));
+        }
         const toolbarClip = toolbar?.getClientRects().length ? toolbar.getBoundingClientRect() : null;
-        const toolbarBottom = toolbarClip ? localBounds(toolbarClip).bottom + 26 : 0;
+        const toolbarBottom = toolbarClip ? localBounds(toolbarClip).bottom + 36 : 0;
         container.style.setProperty('--entry-toolbar-title-top', pixels(toolbarBottom));
+        const passBounds = pass?.getClientRects().length ? localBounds(pass.getBoundingClientRect()) : null;
+        let titleLane = width;
+        if (passBounds && title && passBounds.bottom + 12 > localBounds(title.getBoundingClientRect()).top) {
+            const leftPadding = Number.parseFloat(getComputedStyle(container).paddingLeft) || 0;
+            titleLane = passBounds.left - leftPadding - 14;
+            if (titleLane < 140) {
+                titleLane = width;
+                container.style.setProperty('--entry-toolbar-title-top', pixels(Math.max(toolbarBottom, passBounds.bottom + 34)));
+            }
+        }
+        container.style.setProperty('--entry-title-lane', pixels(titleLane));
         textPainter?.sync();
         const fixedObstacles = obstacles.flatMap((element) => {
             if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') return [];
-            if (toolbarClip && element.parentElement === toolbar) {
+            if (toolbarClip && element.parentElement === toolbar && element !== pass) {
                 const { left, right, top, bottom } = element.getBoundingClientRect();
                 const visibleLeft = Math.max(left, toolbarClip.left);
                 const visibleRight = Math.min(right, toolbarClip.right);
@@ -319,6 +360,7 @@
             text.selectNodeContents(element);
             return Array.from(text.getClientRects(), localBounds);
         });
+        if (walletBounds) fixedObstacles.push(walletBounds);
         const statusTop = status?.getClientRects().length
             ? localBounds(status.getBoundingClientRect()).top - 4
             : height;
@@ -404,7 +446,6 @@
 
         container.style.setProperty('--entry-profile-left', pixels(profileX));
         container.style.setProperty('--entry-profile-top', pixels(profileTop));
-        container.style.setProperty('--entry-profile-ground', pixels(profileTop + avatarHeight));
 
         const mounted = new Map(faces.map((face) => [face.row, face]));
         for (const { row } of controls) row.toggleAttribute('data-entry-face', mounted.has(row));
@@ -419,6 +460,7 @@
         }
         scene.dataset.entryLayout = faces.length === active.length ? 'projected' : faces.length ? 'mixed' : 'shelf';
         for (const control of active) paintCaption(control, mounted.get(control.row), compact, width, height);
+        spacePortraitTip(portrait, height, localBounds, active);
     }
 
     function schedule() {
@@ -432,11 +474,12 @@
     mobilePointer.addEventListener?.('change', schedule);
     window.screen.orientation?.addEventListener?.('change', schedule);
     highContrast.addEventListener?.('change', schedule);
-    toolbar?.addEventListener('scroll', schedule, { passive: true });
-    if (window.ResizeObserver) {
-        const sizes = new ResizeObserver(schedule);
+    const sizes = window.ResizeObserver ? new ResizeObserver(schedule) : null;
+    if (sizes) {
         sizes.observe(scene);
         sizes.observe(profile);
+        if (toolbar) sizes.observe(toolbar);
+        if (tip) sizes.observe(tip);
         obstacles.forEach((element) => sizes.observe(element));
         controls.forEach(({ button }) => sizes.observe(button));
     }

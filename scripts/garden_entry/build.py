@@ -184,7 +184,7 @@ def draw_vine(root, name):
         daisy(vine, 575, 80, .68)
 
 
-def draw_planter(fragment, geometry, name):
+def draw_planter(fragment, geometry):
     anchor = geometry.get('planter')
     growth = fragment.find(".//*[@id='planter-growth']")
     if not anchor or growth is None:
@@ -192,28 +192,29 @@ def draw_planter(fragment, geometry, name):
     x, y = anchor['soil']
     hx, hy = anchor['canopy']
     w = anchor['width']
-    if name == 'wide':
-        # The left side of this plant borders the story page.
-        spread = [(0,.08),(.13,-.02),(.24,-.08),(.39,-.12),(.53,.01)]
-        angles = [(28,43,58),(61,22,77),(19,54,105)]
-    else:
-        hy += 15
-        spread = [(-.48,.11),(-.27,-.04),(0,-.1),(.3,-.07),(.49,.09)]
-        angles = [(-75,-49,19,57,90),(64,45,-64,-54,-37),(-87,-82,51,82,104)]
-    for i, (dx, dy) in enumerate(spread):
-        tx, ty = hx+dx*w, hy+dy*w
-        cx, cy = x+dx*w*.23, ty+.32*w
+    # Keep the same five stems and three blooms from either camera. Attach all
+    # leaves and flowers to the stems and size them against the projected pot.
+    stems = (
+        (-.31,.08,(-61,54,-96),True), (-.14,-.035,(-34,-49,63),False),
+        (.065,-.105,(32,55,-54),True), (.24,-.04,(48,-61,72),True),
+        (.29,.075,(66,76,-46),False),
+    )
+    flowers = []
+    for i, (dx, dy, angles, flower) in enumerate(stems):
+        tx, ty = hx+(dx+.09)*w, hy+(dy+.1)*w
+        cx, cy = x+dx*w*.29, ty+.31*w
         add(growth, 'path', d=f'M{x:.2f} {y:.2f}Q{cx:.2f} {cy:.2f} {tx:.2f} {ty:.2f}',
             fill='none', stroke='#59712c', stroke_width=2.15, stroke_linecap='round')
-        branch_angles = [row[i % len(row)] for row in angles]
-        for t, angle, size, shade in zip((1,.72,.51), branch_angles,
-                                          (.33+w*.0044,.28+w*.0041,.27+w*.004),
-                                          ((i+1)%5,(i+3)%5,(i+4)%5)):
+        nodes = zip((1,.73,.52), angles, (.34+w*.0037,.28+w*.0034,.25+w*.0032))
+        for j, (t, angle, size) in enumerate(nodes):
+            if t == 1 and flower:
+                continue
             a, b, c = (1-t)**2, 2*t*(1-t), t*t
-            leaf(growth,a*x+b*cx+c*tx,a*y+b*cy+c*ty,angle,size,PALETTE[shade])
-    if name == 'portrait':
-        for dx, dy in [(-.3,.05),(.02,-.055),(.29,.03)]:
-            daisy(growth, hx+dx*w, hy+dy*w, max(.59, w*.009))
+            leaf(growth, a*x+b*cx+c*tx, a*y+b*cy+c*ty, angle, size, PALETTE[(i+2*j+1)%len(PALETTE)])
+        if flower:
+            flowers.append((tx, ty))
+    for tx, ty in flowers:
+        daisy(growth, tx, ty, max(.6,w*.0085))
 
 
 def build(name, geometry, fragment, landscape):
@@ -234,7 +235,7 @@ def build(name, geometry, fragment, landscape):
     masonry(svg, name)
     draw_arbor(svg, name)
     draw_vine(svg, name)
-    draw_planter(fragment, geometry, name)
+    draw_planter(fragment, geometry)
     svg.append(fragment)
     return ET.ElementTree(svg)
 

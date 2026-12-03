@@ -75,18 +75,18 @@ SETUPS = {
         'desk_rear': 303, 'desk_front': 505, 'desk_left': -2.18, 'desk_right': 1.82,
         'book_xy': (695, 386), 'book_size': (.95, .51), 'book_tilt': 45,
         'case_xy': (533, 473), 'case_size': (.58, .25, .38),
-        'planter_xy': (854, 459), 'pot_radius': .145, 'pot_height': .29, 'plaque_width': .43, 'plaque_offset': (-.108, -.22),
-        'sign_xy': (716, 310), 'sign_width': 1.41, 'sign_bottom': .439, 'sign_height': .426,
+        'planter_xy': (869, 459), 'leisure_xy': (830.97, 499.75), 'plaque_width': .43,
+        'sign_xy': (683, 310), 'sign_width': 1.41, 'sign_bottom': .439, 'sign_height': .426,
         'avatar_xy': (287, 409), 'avatar_width': 121,
     },
     'portrait': {
         'camera': Camera(600, 800, 825, 1.16, 22, 2.0),
         'desk_rear': 296, 'desk_front': 562, 'desk_left': -1.16, 'desk_right': 1.18,
         'book_xy': (348, 346), 'book_size': (1.043, .57), 'book_tilt': 53,
-        'case_xy': (209, 514), 'case_size': (.55, .292, .36),
-        'planter_xy': (436, 465), 'pot_radius': .135, 'pot_height': .25, 'plaque_width': .414, 'plaque_offset': (-.138, -.33),
-        'sign_width': 1.07, 'sign_bottom': -.335, 'sign_height': .314,
-        'avatar_xy': (148, 368), 'avatar_width': 104,
+        'case_xy': (209, 546), 'case_size': (.55, .292, .36),
+        'planter_xy': (436, 465), 'leisure_xy': (408.78, 519.18), 'plaque_width': .414,
+        'sign_x': 273, 'sign_width': 1.07, 'sign_bottom': -.335, 'sign_height': .314,
+        'avatar_xy': (148, 346), 'avatar_width': 104,
     },
 }
 
@@ -96,6 +96,7 @@ CASE = {'top': '#498e96', 'front': '#2d7581', 'side': '#215866', 'deep': '#1d4a5
         'line': '#203f4a', 'shine': '#95b9a9', 'brass': '#eeb443', 'goldline': '#875426'}
 CLAY = {'rim': '#e58958', 'front': '#d67548', 'shade': '#aa5538', 'line': '#703d2d',
         'soil': '#64412e', 'ivory': '#f9e1b6', 'back': '#c3a27b', 'highlight': '#fff0d0'}
+PLANTER_SIZE = (.14, .27)
 SVG = 'http://www.w3.org/2000/svg'
 
 
@@ -234,6 +235,21 @@ def trim_face(stage, group, x0,x1,y0,y1,z, main_color, rim_color, inset=.014):
     return mid
 
 
+def multiplayer_board(stage, group, x, z, width, bottom, height, label_inset):
+    trim_face(stage, group, x-width/2, x+width/2, bottom, bottom+height,
+              z, '#964d2c', '#794129', height*.045)
+    for side in (-.418, .418):
+        for level in (.15, .85):
+            radius = height*.033
+            stage.disk(group, (x+width*side, bottom+height*level, z-.002),
+                       radius, radius, False, '#d29750', '#724621', 1)
+    for start, length, level in ((-.43,.078,.27),(.34,.064,.33),(-.40,.046,.79),(.30,.063,.77)):
+        y = bottom+height*level
+        stage.curve(group, [(x+width*start,y,z-.002), (x+width*(start+length),y,z-.002)], '#ad663c', 1.12)
+    stage.store('multiplayer', axis_plane(x-width*.39, x+width*.39,
+                bottom+height*label_inset, bottom+height*(1-label_inset), z-.002))
+
+
 def table_mesh(stage):
     setup, camera = stage.setup, stage.camera
     rear = xy_at(camera, camera.width/2, setup['desk_rear'])[1]
@@ -267,16 +283,10 @@ def table_mesh(stage):
     stage.polygon(fascia, axis_plane(x0, x1, -.072, -.014, front-.001), '#d18848')
     stage.curve(fascia, [top[3], top[2]], WOOD['pale'], 2)
     if stage.name == 'portrait':
-        center = xy_at(camera, 302, setup['desk_front'])[0]
-        w = setup['sign_width']
-        b = setup['sign_bottom']
-        h = setup['sign_height']
+        center = xy_at(camera, setup['sign_x'], setup['desk_front'])[0]
         multiplayer = stage.prop('table-multiplayer-sign')
-        trim_face(stage,multiplayer,center-w/2,center+w/2,b,b+h,front-.025,'#8c432c','#773e2c')
-        for x in (center-w/2+.046,center+w/2-.046):
-            for y in (b+.045,b+h-.045):
-                stage.disk(multiplayer, (x,y,front-.026), .012,.012,False,'#e3a95c','#784921',1)
-        stage.store('multiplayer', axis_plane(center-w*.39, center+w*.39, b+h*.17, b+h*.83, front-.026))
+        multiplayer_board(stage, multiplayer, center, front-.025, setup['sign_width'],
+                          setup['sign_bottom'], setup['sign_height'], .17)
     return front,rear
 
 
@@ -291,16 +301,7 @@ def sign_mesh(stage):
                             (px+.055,.18,z-.010), (px-.06,.18,z-.010)])
         stage.cuboid(group, px-.055,px+.055,0,b+h+.08,z-.107,z+.005,WOOD,WOOD['line'])
         stage.cuboid(group, px-.082,px+.082,0,.043,z-.152,z+.014,WOOD,WOOD['line'])
-    trim_face(stage,group,x-w/2,x+w/2,b,b+h,z,'#964d2c','#794129',.019)
-    for frac in (.09,.9):
-        px=x-w/2+w*frac
-        for py in (b+.064,b+h-.064):
-            stage.disk(group,(px,py,z-.002),.014,.014,False,'#d29750','#724621',1)
-    for motif in ((-.43,.11,.27),(.34,.09,.33),(-.40,.065,.79),(.30,.089,.77)):
-        xf,d,yf=motif
-        stage.curve(group,[(x+w*xf,b+h*yf,z-.002),(x+w*xf+d,b+h*yf,z-.002)],
-                    '#ad663c',1.12)
-    stage.store('multiplayer',axis_plane(x-w*.39,x+w*.39,b+h*.20,b+h*.80,z-.002))
+    multiplayer_board(stage, group, x, z, w, b, h, .20)
 
 
 def case_mesh(stage):
@@ -372,7 +373,7 @@ def book_mesh(stage):
 def planter_mesh(stage):
     s,c=stage.setup,stage.camera
     x,z=xy_at(c,*s['planter_xy'])
-    r,h=s['pot_radius'],s['pot_height']
+    r,h=PLANTER_SIZE
     group=stage.prop('herb-planter')
     stage.shad(group, [(x-r,0,z-r*.6),(x+r,0,z-r*.8),(x+r,h,z-r*.3),
                        (x+r,h,z+r*.9),(x-r,h,z+r),(x-r,0,z+r*.5)], '#af633b')
@@ -405,9 +406,7 @@ def planter_mesh(stage):
 
 def leisure_mesh(stage):
     s,c=stage.setup,stage.camera
-    x,z=xy_at(c,*s['planter_xy'])
-    dx,dz=s['plaque_offset']
-    x,z=x+dx,z+dz
+    x,z=xy_at(c,*s['leisure_xy'])
     w=s['plaque_width']
     group=stage.prop('leisure-plaque')
     front, back=z,z+.08
