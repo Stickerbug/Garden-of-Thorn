@@ -857,6 +857,25 @@ button.fc-account-popover-link:focus-visible {
   margin: 9px 0;
 }
 
+.fc-link-results:not(:empty) {
+  display: grid;
+  gap: 4px;
+}
+
+.fc-link-results .fc-button {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fc-staff-tags {
+  margin: 12px 0;
+}
+
+.fc-staff-tags summary {
+  cursor: pointer;
+}
+
 .fc-private .fc-comment {
   border-bottom-color: #eee2c2;
 }

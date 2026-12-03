@@ -14,7 +14,7 @@
       fb_admin_prefix: '管理员', fb_request_failed: '请求失败',
       feedback_center: '反馈中心', bug_tab: '漏洞', suggestion_tab: '建议', internal_tab: '不公开', internal_kind: '不公开反馈', project_subtitle: '漏洞与建议',
       project_copy: '报告漏洞，或为未来的更新提出建议。登录后可投票与讨论。',
-      status: '状态', all_status: '全部状态', sort: '排序',
+      status: '状态', all_status: '全部状态', sort: '排序', search_label: '搜索', search_hint: '编号、标题或正文', saved: '已保存',
       results: '共 {0} 条',
       sort_priority: '优先级', sort_recent: '最新', sort_votes: '票数', sort_updated: '最近更新',
       prev: '上一页', next: '下一页', empty: '还没有公开反馈。', loading: '加载中…',
@@ -24,7 +24,7 @@
       comment_placeholder: '写下你的评论…', send: '发送', edit: '编辑', delete: '删除',
       save: '保存', cancel: '取消', private_title: '私密补充（仅作者与 Staff 可见）',
       private_placeholder: '补充不公开的信息…', staff_zone: 'Staff 管理', reason: '公开原因',
-      priority: '优先级', pin: '置顶', unpin: '取消置顶', hide_issue: '隐藏反馈',
+      priority: '优先级', save_priority: '保存优先级', pin: '置顶', unpin: '取消置顶', hide_issue: '隐藏反馈',
       unhide_issue: '恢复反馈', hide_comment: '隐藏评论', unhide_comment: '恢复评论',
       internal_note: '内部备注', history: '状态历史', deleted_player: '已注销玩家',
       author: '发布者', updated: '更新于 {0}', login: '去登录', account_label: '账号',
@@ -63,7 +63,7 @@
       fb_admin_prefix: 'Admin', fb_request_failed: 'Request failed',
       feedback_center: 'Feedback Center', bug_tab: 'Bugs', suggestion_tab: 'Suggestions', internal_tab: 'Internal', internal_kind: 'Internal feedback', project_subtitle: 'Bugs & suggestions',
       project_copy: 'Report bugs or propose updates. Sign in to vote and discuss.',
-      status: 'Status', all_status: 'All statuses', sort: 'Sort',
+      status: 'Status', all_status: 'All statuses', sort: 'Sort', search_label: 'Search', search_hint: 'Issue number, title or description', saved: 'Saved',
       results: '{0} results',
       sort_priority: 'Priority', sort_recent: 'Newest', sort_votes: 'Votes', sort_updated: 'Recently updated',
       prev: 'Previous', next: 'Next', empty: 'No reports yet.', loading: 'Loading…',
@@ -74,7 +74,7 @@
       comment_placeholder: 'Write a comment…', send: 'Send', edit: 'Edit', delete: 'Delete',
       save: 'Save', cancel: 'Cancel', private_title: 'Private supplement (author & staff)',
       private_placeholder: 'Private information…', staff_zone: 'Staff controls', reason: 'Public reason',
-      priority: 'Priority', pin: 'Pin', unpin: 'Unpin', hide_issue: 'Hide report',
+      priority: 'Priority', save_priority: 'Save priority', pin: 'Pin', unpin: 'Unpin', hide_issue: 'Hide report',
       unhide_issue: 'Restore report', hide_comment: 'Hide comment', unhide_comment: 'Restore comment',
       internal_note: 'Internal note', history: 'Status history', deleted_player: 'Deleted Player',
       author: 'Reported by', updated: 'Updated {0}', login: 'Sign in', account_label: 'Account',
@@ -113,7 +113,7 @@
       fb_admin_prefix: 'Admin', fb_request_failed: 'Échec de la requête',
       feedback_center: 'Centre de signalements', bug_tab: 'Bugs', suggestion_tab: 'Suggestions', internal_tab: 'Interne', internal_kind: 'Signalement interne', project_subtitle: 'Bugs et suggestions',
       project_copy: 'Signalez un bug ou proposez une amélioration. Connectez-vous pour voter.',
-      status: 'Statut', all_status: 'Tous', sort: 'Trier', sort_priority: 'Priorité',
+      status: 'Statut', all_status: 'Tous', sort: 'Trier', search_label: 'Rechercher', search_hint: 'Numéro, titre ou description', saved: 'Enregistré', sort_priority: 'Priorité',
       results: '{0} résultats',
       sort_recent: 'Récents', sort_votes: 'Votes', sort_updated: 'Mises à jour',
       prev: 'Précédent', next: 'Suivant', empty: 'Aucun signalement.', loading: 'Chargement…',
@@ -125,7 +125,7 @@
       comment_placeholder: 'Commentaire…', send: 'Envoyer', edit: 'Modifier', delete: 'Supprimer',
       save: 'Enregistrer', cancel: 'Annuler', private_title: 'Complément privé (auteur et Staff)',
       private_placeholder: 'Informations privées…', staff_zone: 'Contrôles Staff', reason: 'Raison publique',
-      priority: 'Priorité', pin: 'Épingler', unpin: 'Désépingler', hide_issue: 'Masquer',
+      priority: 'Priorité', save_priority: 'Enregistrer la priorité', pin: 'Épingler', unpin: 'Désépingler', hide_issue: 'Masquer',
       unhide_issue: 'Restaurer', hide_comment: 'Masquer le commentaire', unhide_comment: 'Restaurer',
       internal_note: 'Note interne', history: 'Historique', deleted_player: 'Joueur supprimé',
       author: 'Auteur', updated: 'Mis à jour {0}', login: 'Connexion', account_label: 'Compte',
@@ -160,7 +160,7 @@
       fb_admin_prefix: '管理者', fb_request_failed: 'リクエスト失敗',
       feedback_center: 'フィードバックセンター', bug_tab: 'バグ', suggestion_tab: '提案', internal_tab: '内部', internal_kind: '内部フィードバック', project_subtitle: 'バグと提案',
       project_copy: 'バグを報告したり、今後の更新を提案できます。',
-      status: '状態', all_status: 'すべて', sort: '並び替え', sort_priority: '優先度',
+      status: '状態', all_status: 'すべて', sort: '並び替え', search_label: '検索', search_hint: '番号・タイトル・本文', saved: '保存しました', sort_priority: '優先度',
       results: '{0} 件',
       sort_recent: '新しい順', sort_votes: '投票順', sort_updated: '更新順',
       prev: '前へ', next: '次へ', empty: '報告はまだありません。', loading: '読み込み中…',
@@ -172,7 +172,7 @@
       comment_placeholder: 'コメント…', send: '送信', edit: '編集', delete: '削除',
       save: '保存', cancel: 'キャンセル', private_title: '非公開補足（投稿者とスタッフのみ）',
       private_placeholder: '非公開情報…', staff_zone: 'スタッフ管理', reason: '公開理由',
-      priority: '優先度', pin: '固定', unpin: '固定解除', hide_issue: '非表示',
+      priority: '優先度', save_priority: '優先度を保存', pin: '固定', unpin: '固定解除', hide_issue: '非表示',
       unhide_issue: '復元', hide_comment: 'コメント非表示', unhide_comment: 'コメント復元',
       internal_note: '内部メモ', history: '履歴', deleted_player: '削除されたプレイヤー',
       author: '投稿者', updated: '更新 {0}', login: 'ログイン', account_label: 'アカウント',
@@ -545,8 +545,8 @@
     $('fc-create-title').textContent = langTable.new_report;
     $('fc-prev').textContent = langTable.prev;
     $('fc-next').textContent = langTable.next;
-    $('fc-search-label').textContent = '输入筛选';
-    $('fc-search').placeholder = '搜索标题与正文…';
+    $('fc-search-label').textContent = t('search_label');
+    $('fc-search').placeholder = t('search_hint');
     $('fc-status-filter').innerHTML = `<option value="">${esc(langTable.all_status)}</option>${statusOptions(state.kind, state.status)}`;
     $('fc-sort').innerHTML = [
       ['priority', langTable.sort_priority],
@@ -784,20 +784,26 @@
     }
   }
 
+  let listRequestId = 0;
+
   async function loadIssues({ reset = false } = {}) {
     if (reset) state.page = 1;
+    const requestId = ++listRequestId;
+    const { kind, search } = state;
+    const stillCurrent = () => requestId === listRequestId && kind === state.kind && search === state.search;
     const list = $('fc-issue-list');
     if (list) list.innerHTML = `<div class="fc-empty">${esc(t('loading'))}</div>`;
     try {
       const params = new URLSearchParams({
-        kind: state.kind, sort: state.sort, page: String(state.page), per_page: '20',
+        kind, sort: state.sort, page: String(state.page), per_page: '20',
       });
       if (state.status) params.set('status', state.status);
-      if (state.search) params.set('q', state.search);
+      if (search) params.set('q', search);
       // 修复（2026-10-25）：staff 列表也带 include_hidden——隐藏的不公开反馈
       // 出现在列表中可被重新打开（此前只能从通知点入且详情404）。
       if (state.isStaff) params.set('include_hidden', '1');
       const data = await api(`/api/public-feedback/issues?${params.toString()}`);
+      if (!stillCurrent()) return;
       state.issues = Array.isArray(data.items) ? data.items : [];
       state.pages = Math.max(1, Number(data.pages || 1));
       state.page = Math.max(1, Number(data.page || 1));
@@ -806,6 +812,7 @@
       $('fc-prev').disabled = state.page <= 1;
       $('fc-next').disabled = state.page >= state.pages;
     } catch (err) {
+      if (!stillCurrent()) return;
       const target = $('fc-issue-list');
       if (target) target.innerHTML = `<div class="fc-empty">${esc(err.message || t('empty'))}</div>`;
     }
@@ -1426,18 +1433,21 @@
         `<div class="fc-inline-actions"><button type="button" class="fc-button fc-button-primary fc-button-small" data-action="admin-status">${esc(t('save'))}</button></div>` +
         `<label>${esc(t('priority'))}<select id="fc-admin-priority">${[0, 1, 2, 3, 4, 5].map((v) => `<option value="${v}"${Number(detail.priority) === v ? ' selected' : ''}>${v === 0 ? '—' : v}</option>`).join('')}</select></label>` +
         `<div class="fc-inline-actions">` +
-        `<button type="button" class="fc-button fc-button-secondary fc-button-small" data-action="admin-priority" data-pinned="${detail.pinned ? '1' : '0'}">${esc(detail.pinned ? t('unpin') : t('pin'))}</button>` +
+        `<button type="button" class="fc-button fc-button-primary fc-button-small" data-action="admin-priority">${esc(t('save_priority'))}</button>` +
+        `<button type="button" class="fc-button fc-button-secondary fc-button-small" data-action="admin-pin">${esc(detail.pinned ? t('unpin') : t('pin'))}</button>` +
         `<button type="button" class="fc-button fc-button-secondary fc-button-small" data-action="hide-issue" data-hidden="${detail.visible ? '0' : '1'}">${esc(detail.visible ? t('hide_issue') : t('unhide_issue'))}</button>` +
-        `</div><label>${esc(t('internal_note'))}<textarea id="fc-note-input" maxlength="2000"></textarea></label>` +
+        `<span id="fc-priority-result" class="fc-muted" role="status"></span></div><label>${esc(t('internal_note'))}<textarea id="fc-note-input" maxlength="2000"></textarea></label>` +
         `<div class="fc-inline-actions"><button type="button" class="fc-button fc-button-primary fc-button-small" data-action="note-add">${esc(t('send'))}</button></div>` +
         `<label>修复版本<input id="fc-admin-fix" maxlength="80" value="${esc(detail.fix_version || '')}"></label>` +
         `<div class="fc-inline-actions"><button type="button" class="fc-button fc-button-primary fc-button-small" data-action="admin-fix">保存修复版本</button></div>` +
-        `<label>标签（空格分隔）<input id="fc-admin-tags" maxlength="400" value="${esc((detail.tags || []).join(' '))}"></label>` +
-        `<label>关联问题（如 GS-2）<input id="fc-admin-link-target" maxlength="80"></label>` +
+        `<label>关联问题<input id="fc-admin-link-target" type="search" maxlength="160" autocomplete="off" placeholder="搜索编号或关键词"></label>` +
+        `<div id="fc-admin-link-results" class="fc-link-results" role="status"></div>` +
         `<label>关联类型<select id="fc-admin-link-relation">` +
-        `<option value="related">相关</option><option value="duplicates">重复</option><option value="fix_caused">由修复引起</option></select></label>` +
-        `<div class="fc-inline-actions"><button type="button" class="fc-button fc-button-primary fc-button-small" data-action="admin-tags">保存标签</button>` +
-        `<button type="button" class="fc-button fc-button-primary fc-button-small" data-action="admin-link">添加关联</button></div>` +
+        `<option value="duplicates">重复</option><option value="related">相关</option><option value="fix_caused">由修复引起</option></select></label>` +
+        `<div class="fc-inline-actions"><button type="button" class="fc-button fc-button-primary fc-button-small" data-action="admin-link">添加关联</button></div>` +
+        `<details class="fc-staff-tags"><summary>管理标签</summary>` +
+        `<label>标签（空格分隔）<input id="fc-admin-tags" maxlength="400" value="${esc((detail.tags || []).join(' '))}"></label>` +
+        `<button type="button" class="fc-button fc-button-secondary fc-button-small" data-action="admin-tags">保存标签</button></details>` +
         (Array.isArray(detail.reopen_requests) && detail.reopen_requests.some((request) => request.status === 'pending')
           ? `<div class="fc-section"><h3>待复核“仍未修复”</h3>` +
             detail.reopen_requests.filter((request) => request.status === 'pending').map((request) =>
@@ -1697,15 +1707,29 @@
     } catch (err) { alert(err.message); }
   }
 
-  async function adminPriority(pinned) {
+  async function adminPriority(button, changes) {
     const detail = state.detail;
-    if (!detail) return;
+    const result = $('fc-priority-result');
+    if (!detail || !result || button.disabled) return;
+    button.disabled = true;
+    result.textContent = '';
     try {
-      await api(`/api/public-feedback/admin/issues/${detail.id}/priority`, {
-        method: 'POST', body: { priority: Number($('fc-admin-priority').value), pinned: !pinned },
+      const { issue } = await api(`/api/public-feedback/admin/issues/${detail.id}/priority`, {
+        method: 'POST', body: changes,
       });
-      await openIssue(detail.id);
-    } catch (err) { alert(err.message); }
+      if (state.detail !== detail) return;
+      if ('priority' in changes) detail.priority = issue.priority;
+      if ('pinned' in changes) {
+        detail.pinned = issue.pinned;
+        button.textContent = t(issue.pinned ? 'unpin' : 'pin');
+      }
+      result.textContent = t('saved');
+      void loadIssues();
+    } catch (err) {
+      result.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
   }
 
   async function hideIssue(hidden) {
@@ -1766,22 +1790,65 @@
     } catch (err) { alert(err.message); }
   }
 
-  async function adminLink() {
+  async function fetchLinkTargets(query, detail) {
+    const params = new URLSearchParams({ kind: 'all', include_hidden: '1', per_page: '8', q: query });
+    const data = await api(`/api/public-feedback/issues?${params}`);
+    return (data.items || []).filter(issue => issue.id !== detail.id);
+  }
+
+  let linkSearchTimer = null;
+  let linkSearchId = 0;
+  function searchLinkTargets(input) {
     const detail = state.detail;
-    if (!detail) return;
-    const raw = ($('fc-admin-link-target') || {}).value || '';
-    const parts = issueKeyParts(raw.trim());
-    if (!parts) { alert('请输入 GB-123 或 GS-123'); return; }
+    const results = $('fc-admin-link-results');
+    clearTimeout(linkSearchTimer);
+    const requestId = ++linkSearchId;
+    const query = input.value.trim();
+    if (!detail?.is_staff || !results) return;
+    results.replaceChildren();
+    if (!query) return;
+    const stillCurrent = () => input.isConnected && input.value.trim() === query && requestId === linkSearchId;
+    linkSearchTimer = setTimeout(async () => {
+      try {
+        const targets = await fetchLinkTargets(query, detail);
+        if (!stillCurrent()) return;
+        results.innerHTML = targets.map(target =>
+          `<button class="fc-button fc-button-secondary fc-button-small" type="button" data-link-target="${esc(target.key)}">${esc(target.key)} · ${esc(target.title)}</button>`
+        ).join('') || '<span class="fc-muted">没有匹配的问题</span>';
+      } catch (err) {
+        if (stillCurrent()) results.textContent = err.message;
+      }
+    }, 220);
+  }
+
+  async function adminLink(button) {
+    const detail = state.detail;
+    const input = $('fc-admin-link-target');
+    const query = input.value.trim();
+    const results = $('fc-admin-link-results');
+    if (!detail || button.disabled) return;
+    if (!/^(?:(?:GB|GS|GI)-|#)?[0-9]{1,19}$/i.test(query)) {
+      results.textContent = '请选择搜索结果，或输入完整编号。';
+      return;
+    }
+    const relation = $('fc-admin-link-relation').value;
+    button.disabled = true;
     try {
+      const [target] = await fetchLinkTargets(query, detail);
+      if (state.detail !== detail || input.value.trim() !== query) return;
+      if (!target) {
+        results.textContent = '找不到可关联的问题。';
+        return;
+      }
       await api(`/api/public-feedback/admin/issues/${detail.id}/links`, {
-        method: 'POST',
-        body: {
-          to_issue_id: parts.id,
-          relation: ($('fc-admin-link-relation') || {}).value || 'related',
-        },
+        method: 'POST', body: { to_issue_id: target.id, relation },
       });
-      await openIssue(detail.id);
-    } catch (err) { alert(err.message); }
+      if (state.detail === detail) await openIssue(detail.id);
+    } catch (err) {
+      results.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
   }
 
   async function adminUnlink(linkId) {
@@ -2077,13 +2144,33 @@
         openFeedbackThread(threadBtn.dataset.feedbackThread);
       }
     });
+    function submitListSearch() {
+      clearTimeout(searchTimer);
+      state.page = 1;
+      history.replaceState({}, '', canonicalListPath(state.kind) + listQueryString());
+      void loadIssues();
+    }
     $('fc-search').addEventListener('input', (event) => {
+      if (event.isComposing) return;
       state.search = event.target.value.trim();
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => {
-        history.replaceState({}, '', canonicalListPath(state.kind) + listQueryString());
-        loadIssues({ reset: true });
-      }, 280);
+      searchTimer = setTimeout(submitListSearch, 280);
+    });
+    $('fc-search').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      state.search = event.target.value.trim();
+      submitListSearch();
+    });
+    $('fc-detail').addEventListener('input', (event) => {
+      if (event.target.id === 'fc-admin-link-target' && !event.isComposing) searchLinkTargets(event.target);
+    });
+    $('fc-detail').addEventListener('click', (event) => {
+      const target = event.target.closest('[data-link-target]');
+      if (!target) return;
+      $('fc-admin-link-target').value = target.dataset.linkTarget;
+      $('fc-admin-link-results').replaceChildren();
+      linkSearchId += 1;
     });
     $('fc-status-filter').addEventListener('change', (event) => {
       state.status = event.target.value || '';
@@ -2153,7 +2240,8 @@
       }
       if (action === 'private-send') privateSend();
       if (action === 'admin-status') adminStatus();
-      if (action === 'admin-priority') adminPriority(event.target.closest('[data-action]').dataset.pinned === '1');
+      if (action === 'admin-priority') adminPriority(event.target.closest('[data-action]'), { priority: Number($('fc-admin-priority').value) });
+      if (action === 'admin-pin') adminPriority(event.target.closest('[data-action]'), { pinned: !state.detail?.pinned });
       if (action === 'hide-issue') hideIssue(event.target.closest('[data-action]').dataset.hidden === '1');
       if (action === 'note-add') noteAdd();
       if (action === 'watch') watch();
@@ -2163,7 +2251,7 @@
         reviewReopen(Number(target.dataset.request), target.dataset.actionKind || 'accept');
       }
       if (action === 'admin-tags') adminTags();
-      if (action === 'admin-link') adminLink();
+      if (action === 'admin-link') adminLink(event.target.closest('[data-action]'));
       if (action === 'admin-unlink') adminUnlink(Number(event.target.closest('[data-action]').dataset.link));
       if (action === 'admin-fix') adminFixVersion();
       if (action === 'report-issue') {

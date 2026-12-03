@@ -7,7 +7,7 @@
   <title>反馈中心 · 荆棘花园</title>
   <link rel="icon" href="/static/assets/icons/favicon.ico" sizes="any">
   <link rel="icon" href="/static/assets/icons/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/feedback_center.css?v={{ static_version|default('dev')|urlencode }}">
+  <link rel="stylesheet" href="/static/css/feedback_center.css?v={{ static_version|default('dev')|urlencode }}-feedback-search-1">
   <link rel="stylesheet" href="/static/css/motion_policy.css?v={{ static_version|default('dev')|urlencode }}">
 </head>
 <body>
@@ -43,7 +43,7 @@
     <div class="fc-toolbar-left">
       <label class="fc-search">
           <span id="fc-search-label">输入筛选</span>
-        <input id="fc-search" type="search" placeholder="搜索标题与正文" autocomplete="off">
+        <input id="fc-search" type="search" placeholder="编号、标题或正文" maxlength="160" autocomplete="off">
       </label>
       <label class="fc-field-inline">
         <span id="fc-status-label">状态</span>
@@ -189,6 +189,6 @@
   </footer>
 
   <script src="/static/js/motion_policy.js?v={{ static_version|default('dev')|urlencode }}"></script>
-  <script src="/static/js/feedback_center.js?v={{ static_version|default('dev')|urlencode }}"></script>
+  <script src="/static/js/feedback_center.js?v={{ static_version|default('dev')|urlencode }}-feedback-search-1"></script>
 </body>
 </html>

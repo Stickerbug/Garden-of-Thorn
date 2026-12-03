@@ -915,16 +915,19 @@ def list_public_issues(
                 raise PublicFeedbackError('INVALID_STATUS', '状态无效')
             where.append('p.status = ?')
             params.append(status_key)
-        search_text = str(search or '').strip()
-        if search_text:
-            escaped = (
-                search_text
-                .replace('!', '!!')
-                .replace('%', '!%')
-                .replace('_', '!_')
-            )
-            where.append("(p.title LIKE ? ESCAPE '!' OR p.body LIKE ? ESCAPE '!')")
-            params.extend([f'%{escaped}%', f'%{escaped}%'])
+        search_text = str(search or '').strip()[:160]
+        number = re.fullmatch(r'(?:(GB|GS|GI)\s*-\s*|#)?([0-9]{1,19})', search_text.upper())
+        if number:
+            where.append('p.id = ?')
+            params.append(number[2])
+            if number[1]:
+                where.append('p.kind = ?')
+                params.append(next(kind for kind, prefix in ISSUE_KEY_PREFIXES.items() if prefix == number[1]))
+        else:
+            for word in search_text.split(maxsplit=5):
+                escaped = word.replace('!', '!!').replace('%', '!%').replace('_', '!_')
+                where.append("(p.title LIKE ? ESCAPE '!' OR p.body LIKE ? ESCAPE '!')")
+                params.extend([f'%{escaped}%', f'%{escaped}%'])
         where_sql = f"WHERE {' AND '.join(where)}" if where else ''
         order_sql = _sort_sql(sort)
         total_row = conn.execute(

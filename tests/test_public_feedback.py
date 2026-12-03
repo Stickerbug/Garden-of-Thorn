@@ -384,13 +384,17 @@ def test_deprecated_old_feedback_categories_are_hidden_and_rejected(accounts):
 
 
 def test_list_search_matches_title_or_body(accounts):
-    feedback.create_public_issue(1, kind='bug', title='SearchNeedleTitle', body='普通正文')
-    feedback.create_public_issue(1, kind='bug', title='另一个标题', body='SearchNeedleBody')
-    by_title = feedback.list_public_issues(None, search='SearchNeedleTitle')
-    by_body = feedback.list_public_issues(None, search='SearchNeedleBody')
-    assert by_title['total'] == 1
-    assert by_body['total'] == 1
-    assert [item['id'] for item in by_title['items']] != [item['id'] for item in by_body['items']]
+    bug = create_issue(title='故事模式 50% 音量', body='手机设置在刷新后恢复')
+    create_issue(title='故事模式敌人', body='频繁刷新')
+    internal = create_issue(author=10, kind='internal', title='Internal test report')
+    for search in (bug['key'].lower(), f"#{bug['id']}", str(bug['id']), '音量 手机', '50% 手机'):
+        result = feedback.list_public_issues(None, search=search)
+        assert [item['id'] for item in result['items']] == [bug['id']]
+    assert feedback.list_public_issues(None, search=f"GS-{bug['id']}")['total'] == 0
+    assert feedback.list_public_issues(None, search='50_', kind='bug')['total'] == 0
+    assert feedback.list_public_issues(None, search=internal['key'])['total'] == 0
+    result = feedback.list_public_issues(10, search=internal['key'], include_hidden=True)
+    assert [item['id'] for item in result['items']] == [internal['id']]
 
 
 def test_issue_key_version_tags_links_watchers_and_release_finalize(accounts):
