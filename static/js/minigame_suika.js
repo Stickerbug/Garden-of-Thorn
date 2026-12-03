@@ -45,9 +45,9 @@ const CLASSIC_SKIN = {
   eyeY: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-height')) || 1,
   mouthX: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-width')) || 1,
   mouthY: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-depth')) || 1,
+  mouthTop: Number.parseFloat(skinPresentation.getPropertyValue('--gtn-classic-mouth-top')) / 100,
   mouthStroke: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-stroke')),
-  highlight: skinPresentation.getPropertyValue('--gtn-classic-highlight').trim(),
-  shade: skinPresentation.getPropertyValue('--gtn-classic-shade').trim(),
+  flatBody: document.documentElement.dataset.uiShell === 'experimental',
 };
 
 const SKIN_FEATURES = Object.freeze({
@@ -439,12 +439,13 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
 
   if (showMouth) {
     /* 嘴：与游戏 .skin-mouth 同位同形（viewBox 100×56 的同一条曲线 M20,18 C36,32 64,32 80,18）。 */
+    const stockMouth = classic && playerSkin.mouth === 'original';
+    const top = (stockMouth && CLASSIC_SKIN.mouthTop) || SKIN_FEATURES.mouth.top;
     const mouthScale = radius * 2 * SKIN_FEATURES.mouth.h / 56;
-    const mouthTop = y - radius + radius * 2 * SKIN_FEATURES.mouth.top;
+    const mouthTop = y - radius + radius * 2 * top;
     if (playerMouthArt) {
       target.drawImage(playerMouthArt, x - 50 * mouthScale, mouthTop, 100 * mouthScale, 56 * mouthScale);
     } else {
-      const stockMouth = classic && playerSkin.mouth === 'original';
       const width = stockMouth ? CLASSIC_SKIN.mouthX : 1;
       const depth = stockMouth ? CLASSIC_SKIN.mouthY : 1;
       const stroke = (stockMouth && CLASSIC_SKIN.mouthStroke) || SKIN_FEATURES.mouth.stroke;
@@ -495,19 +496,17 @@ function drawPlayerBall(target, x, y, radius) {
       target.arc(x, y, radius - borderWidth / 2, 0, Math.PI * 2);
       target.stroke();
     }
-    /* 实验性默认皮肤从左上打光，过渡只画在描边内侧。 */
-    const classicLight = playerSkin.id === 'classic' && playerSkin.kind !== 'phelren' && CLASSIC_SKIN.highlight;
-    const innerRadius = radius - borderWidth;
-    const gradientRadius = classicLight ? innerRadius : radius;
-    const offsetX = classicLight ? gradientRadius : 0;
-    const highlight = target.createLinearGradient(x - offsetX, y - gradientRadius, x + offsetX, y + gradientRadius);
-    highlight.addColorStop(0, classicLight || 'rgba(255, 255, 255, 0.18)');
-    highlight.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
-    highlight.addColorStop(1, classicLight ? CLASSIC_SKIN.shade : 'rgba(0, 0, 0, 0.08)');
-    target.fillStyle = highlight;
-    target.beginPath();
-    target.arc(x, y, classicLight ? innerRadius : radius - borderWidth / 2, 0, Math.PI * 2);
-    target.fill();
+    const flatBody = CLASSIC_SKIN.flatBody && playerSkin.id === 'classic' && playerSkin.kind !== 'phelren';
+    if (!flatBody) {
+      const highlight = target.createLinearGradient(x, y - radius, x, y + radius);
+      highlight.addColorStop(0, 'rgba(255, 255, 255, 0.18)');
+      highlight.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+      highlight.addColorStop(1, 'rgba(0, 0, 0, 0.08)');
+      target.fillStyle = highlight;
+      target.beginPath();
+      target.arc(x, y, radius - borderWidth / 2, 0, Math.PI * 2);
+      target.fill();
+    }
   }
 
   if (playerSkin.kind === 'phelren' && phelrenFrame) {
