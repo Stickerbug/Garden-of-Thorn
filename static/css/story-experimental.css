@@ -224,6 +224,19 @@ html[data-ui-shell='experimental'] body[data-story-biome='garden'] #story-combat
   background: var(--story-exp-clearing) center / cover no-repeat;
 }
 
+html[data-ui-shell='experimental'] body[data-story-biome='garden'] #story-enemy-group.is-compact {
+  --story-hud-clearance: max(68px, calc(env(safe-area-inset-top) + 60px));
+  --story-enemy-inset: clamp(0px, calc(var(--story-enemy-height) - 116px), var(--story-hud-clearance));
+  top: calc(var(--story-enemy-top-offset, 0px) + var(--story-enemy-inset));
+  max-height: calc(var(--story-enemy-height) - var(--story-enemy-inset));
+}
+
+@media (max-width: 720px) {
+  html[data-ui-shell='experimental'] body[data-story-biome='garden'] #story-enemy-group.is-compact {
+    --story-hud-clearance: max(112px, calc(env(safe-area-inset-top) + 104px));
+  }
+}
+
 html[data-ui-shell='experimental'] body[data-story-biome='garden'] #story-combat .story-portrait::before {
   position: absolute;
   inset: auto 14% -3% 14%;
