@@ -6,7 +6,8 @@
 
     function paint(canvas, width, height, key, draw) {
         if (!(width > 0 && height > 0)) return false;
-        const scale = Math.min(window.devicePixelRatio || 1, 2);
+        const stageScale = Number(document.documentElement.style.getPropertyValue('--entry-stage-scale')) || 1;
+        const scale = Math.max(1, Math.min((window.devicePixelRatio || 1) * stageScale, 2));
         const previous = frames.get(canvas);
         if (previous && previous.key === key && previous.width === width && previous.height === height && previous.scale === scale) {
             return true;
@@ -39,6 +40,16 @@
     const contrast = window.matchMedia('(forced-colors: active)');
     const nickname = document.getElementById('account-nickname-display');
     const hud = document.getElementById('pass-hud');
+    const guestInput = document.getElementById('input-nickname');
+    const nameSlot = document.getElementById('home-id-name');
+    const tips = document.getElementById('gtn-tips');
+    const notices = [document.getElementById('login-error'), document.getElementById('account-warning-banner')].filter(Boolean);
+    const badgeButtons = Array.from(document.querySelectorAll('.top-action-buttons :is(.friends-top-btn, .changelog-top-btn)'));
+    const nativeText = [
+        guestInput, tips?.querySelector('.gtn-tips-panel'), tips?.querySelector('.gtn-tips-author'),
+        ...notices,
+    ].filter(Boolean).map((element) => ({ element }));
+    nativeText.push(...badgeButtons.map((element) => ({ element, pseudo: '::after' })));
     const targets = [
         ['.title-main', '--entry-title-size', 'main'],
         ['.title-sub', '--entry-title-sub-size', 'sub'],
@@ -61,6 +72,37 @@
         element.setAttribute('aria-hidden', 'true');
         return element;
     };
+
+    const guestRuler = makeLayer('span');
+    guestRuler.style.cssText = 'position:absolute;inset:0 auto auto 0;visibility:hidden;width:var(--entry-name-size);height:0';
+    let currencyValues = [];
+
+    function syncNativeText(enabled) {
+        if (!CSS.supports('zoom', '1')) return;
+        if (enabled && !currencyValues.length) {
+            currencyValues = Array.from(document.querySelectorAll('#dew-hud [data-dew-hud-value]'), (element) => ({ element }));
+        }
+        // Preserve native text input and links while compensating for the browser's rendered font size.
+        for (const { element, pseudo } of [...nativeText, ...currencyValues]) {
+            const active = enabled && (!pseudo || element.classList.contains('has-badge')) && element.getClientRects().length
+                && (!tips?.contains(element) || tips.dataset.view === view.id);
+            if (!active) {
+                element.style.removeProperty('--entry-font-zoom');
+                continue;
+            }
+            const style = getComputedStyle(element, pseudo);
+            let size = parseFloat(style.getPropertyValue('--entry-native-text-size'));
+            if (element === guestInput && nameSlot?.contains(guestInput)) {
+                if (!guestRuler.parentNode) nameSlot.appendChild(guestRuler);
+                size = parseFloat(getComputedStyle(guestRuler).width);
+            }
+            const actual = parseFloat(style.fontSize);
+            const zoom = size > 0 && actual > 0 ? String(Math.round(size / actual * 1e5) / 1e5) : '';
+            if (element.style.getPropertyValue('--entry-font-zoom') !== zoom) {
+                element.style.setProperty('--entry-font-zoom', zoom);
+            }
+        }
+    }
 
     function prepare(target) {
         const { host, kind, size } = target;
@@ -239,6 +281,7 @@
             if (enabled) observeText();
             else changes.disconnect();
         }
+        syncNativeText(enabled);
         for (const target of targets) {
             const { host, kind } = target;
             const visible = enabled && host.getClientRects().length && (kind !== 'name' || nickname?.parentNode === host);
@@ -306,16 +349,29 @@
         for (const { host } of targets) changes.observe(host, content);
         if (hud) changes.observe(hud, { attributes: true, attributeFilter: ['hidden'] });
         for (const reward of hud?.querySelectorAll('.pass-hud-next, .pass-hud-golden') ?? []) changes.observe(reward, content);
+        if (guestInput) changes.observe(guestInput, { attributes: true, attributeFilter: ['class'] });
+        for (const element of notices) changes.observe(element, content);
+        for (const element of badgeButtons) changes.observe(element, { attributes: true, attributeFilter: ['class', 'data-badge'] });
     }
 
     const shell = new MutationObserver(schedule);
     shell.observe(root, { attributes: true, attributeFilter: ['data-ui-shell', 'data-theme', 'lang', 'class'] });
     shell.observe(view, { attributes: true, attributeFilter: ['class'] });
+    if (tips) shell.observe(tips, { attributes: true, attributeFilter: ['class', 'data-view'] });
     if (window.ResizeObserver) {
         const sizes = new ResizeObserver(schedule);
         for (const { host } of targets) sizes.observe(host);
+        const fontRuler = makeLayer('span');
+        fontRuler.textContent = 'MMMM';
+        fontRuler.style.cssText = 'position:absolute;inset:0 auto auto 0;visibility:hidden;pointer-events:none;width:max-content;white-space:nowrap;font:10px/1 Arial';
+        view.appendChild(fontRuler);
+        sizes.observe(fontRuler);
     }
     window.addEventListener('resize', schedule);
+    window.addEventListener('focus', schedule);
+    window.addEventListener('pageshow', schedule);
+    document.addEventListener('DOMContentLoaded', schedule, { once: true });
+    document.addEventListener('visibilitychange', schedule);
     contrast.addEventListener?.('change', schedule);
     document.fonts?.addEventListener?.('loadingdone', () => { fontVersion += 1; schedule(); });
     document.fonts?.ready.then(() => { fontVersion += 1; schedule(); });

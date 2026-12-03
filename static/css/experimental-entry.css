@@ -4,6 +4,63 @@
     display: contents;
 }
 
+html[data-ui-shell="experimental"] body:has(> #app #view-login:not(.hidden)) {
+    --entry-vw: calc(1vw / var(--entry-stage-scale, 1));
+    --entry-vh: calc(1vh / var(--entry-stage-scale, 1));
+    min-height: 0;
+    zoom: var(--entry-stage-scale, 1);
+    container: garden-viewport / size;
+}
+
+html[data-ui-shell="experimental"].aspect-ratio-locked #app:has(#view-login:not(.hidden)) {
+    width: min(100cqw, calc(100cqh * 16 / 9)) !important;
+    height: min(100cqh, calc(100cqw * 9 / 16)) !important;
+}
+
+html[data-ui-shell="experimental"] body:has(#view-login:not(.hidden)) #dew-hud {
+    --entry-dew-gap: 6px;
+    --entry-dew-top: 8px;
+    --entry-dew-right: 10px;
+    --entry-dew-height: 28px;
+    --entry-dew-padding: 3px 8px;
+    --entry-dew-item-gap: 5px;
+    --entry-dew-icon-size: 17px;
+    --entry-native-text-size: 12px;
+    top: max(var(--entry-dew-top), env(safe-area-inset-top));
+    right: max(var(--entry-dew-right), env(safe-area-inset-right));
+    gap: var(--entry-dew-gap);
+}
+
+html[data-ui-shell="experimental"] body:has(#view-login:not(.hidden)) #dew-hud .dew-hud-item {
+    min-height: var(--entry-dew-height);
+    padding: var(--entry-dew-padding);
+    gap: var(--entry-dew-item-gap);
+    font-size: var(--entry-native-text-size);
+}
+
+html[data-ui-shell="experimental"] body:has(#view-login:not(.hidden)) #dew-hud img {
+    width: var(--entry-dew-icon-size);
+    height: var(--entry-dew-icon-size);
+}
+
+html[data-ui-shell="experimental"] body:has(#view-login:not(.hidden)) #dew-hud [data-dew-hud-value] {
+    zoom: var(--entry-font-zoom, 1);
+    transform: translateY(calc(-.5px / var(--entry-font-zoom, 1)));
+}
+
+@container garden-viewport (max-width: 620px) {
+    html[data-ui-shell="experimental"] body:has(#view-login:not(.hidden)) #dew-hud {
+        --entry-dew-gap: 4px;
+        --entry-dew-top: 6px;
+        --entry-dew-right: 6px;
+        --entry-dew-height: 24px;
+        --entry-dew-padding: 2px 6px;
+        --entry-dew-item-gap: 3px;
+        --entry-dew-icon-size: 14px;
+        --entry-native-text-size: 11px;
+    }
+}
+
 .garden-painted-layer {
     display: none;
 }
@@ -35,9 +92,9 @@ html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons {
-    --entry-nav-size: clamp(54px, 4.5vw, 68px);
-    --entry-pass-width: clamp(138px, 12.6vw, 204px);
-    --entry-pro-pass-width: clamp(178px, 16.8vw, 268px);
+    --entry-nav-size: clamp(54px, calc(4.5 * var(--entry-vw, 1vw)), 68px);
+    --entry-pass-width: clamp(138px, calc(12.6 * var(--entry-vw, 1vw)), 204px);
+    --entry-pro-pass-width: clamp(178px, calc(16.8 * var(--entry-vw, 1vw)), 268px);
     left: max(12px, env(safe-area-inset-left));
     right: auto;
     top: max(12px, env(safe-area-inset-top));
@@ -73,6 +130,20 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
     outline-offset: 1px;
 }
 
+html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons :is(.friends-top-btn, .changelog-top-btn).has-badge::after {
+    --entry-native-text-size: 11px;
+    --entry-text-zoom: var(--entry-font-zoom, 1);
+    top: calc(-7px / var(--entry-text-zoom));
+    right: calc(-9px / var(--entry-text-zoom));
+    min-width: calc(18px / var(--entry-text-zoom));
+    height: calc(18px / var(--entry-text-zoom));
+    padding-inline: calc(5px / var(--entry-text-zoom));
+    border-width: calc(2px / var(--entry-text-zoom));
+    font-size: var(--entry-native-text-size);
+    line-height: calc(18px / var(--entry-text-zoom));
+    zoom: var(--entry-text-zoom);
+}
+
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn {
     --entry-pass-level-size: 39px;
     --entry-pass-reward-size: 10px;
@@ -89,7 +160,7 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
     width: var(--entry-pro-pass-width) !important;
 }
 
-@media (max-width: 700px) {
+@container garden-viewport (max-width: 700px) {
     html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
         --entry-pass-level-size: 26px;
     }
@@ -122,15 +193,15 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-
 }
 
 html[data-ui-shell="experimental"] #view-login:not(.hidden) {
-    --entry-viewport-w: 100vw;
-    --entry-viewport-h: 100vh;
+    --entry-viewport-w: calc(100 * var(--entry-vw, 1vw));
+    --entry-viewport-h: calc(100 * var(--entry-vh, 1vh));
     --entry-safe-left: env(safe-area-inset-left, 0px);
     --entry-safe-right: env(safe-area-inset-right, 0px);
     --entry-safe-top: env(safe-area-inset-top, 0px);
     --entry-safe-bottom: env(safe-area-inset-bottom, 0px);
     --entry-edge: max(18px, env(safe-area-inset-left));
     --entry-title-top: max(146px, calc(env(safe-area-inset-top) + 134px));
-    --entry-title-size: clamp(40px, 5.1vw, 86px);
+    --entry-title-size: clamp(40px, calc(5.1 * var(--entry-vw, 1vw)), 86px);
     --entry-title-column: min(47%, 760px);
     display: block;
     position: relative;
@@ -220,7 +291,7 @@ html[data-ui-shell="experimental"] #view-login .title-main .title-word {
 }
 
 html[data-ui-shell="experimental"] #view-login .title-sub {
-    --entry-title-sub-size: clamp(23px, 2.5vw, 34px);
+    --entry-title-sub-size: clamp(23px, calc(2.5 * var(--entry-vw, 1vw)), 34px);
     display: block;
     font: 700 var(--entry-title-sub-size) / 1.2 var(--font-card);
     letter-spacing: .12em;
@@ -289,8 +360,15 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-tools :is(button, a
 }
 
 html[data-ui-shell="experimental"] #view-login .account-warning-banner {
-    top: max(111px, calc(env(safe-area-inset-top) + 98px));
-    right: max(18px, env(safe-area-inset-right));
+    --entry-native-text-size: 14px;
+    --entry-text-zoom: var(--entry-font-zoom, 1);
+    top: calc(max(111px, env(safe-area-inset-top) + 98px) / var(--entry-text-zoom));
+    right: calc(max(18px, env(safe-area-inset-right)) / var(--entry-text-zoom));
+    max-inline-size: calc(min(520px, calc(100 * var(--entry-vw, 1vw)) - 36px) / var(--entry-text-zoom));
+    padding: calc(10px / var(--entry-text-zoom)) calc(12px / var(--entry-text-zoom));
+    margin-block-start: calc(12px / var(--entry-text-zoom));
+    font-size: var(--entry-native-text-size);
+    zoom: var(--entry-text-zoom);
     z-index: 3;
 }
 
@@ -310,11 +388,53 @@ html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar #statu
 }
 
 html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
+    left: 24px;
+    right: auto;
     bottom: calc(max(44px, env(safe-area-inset-bottom) + 38px) + var(--gtn-chat-lift, 0px));
+    max-width: min(460px, calc(42 * var(--entry-vw, 1vw)));
 }
 
 html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-panel {
+    --entry-native-text-size: 17.5px;
+    gap: calc(8px / var(--entry-font-zoom, 1));
+    font-size: var(--entry-native-text-size);
     line-height: 1.2;
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] :is(.gtn-tips-panel, .gtn-tips-author) {
+    zoom: var(--entry-font-zoom, 1);
+    text-shadow: none;
+    -webkit-text-stroke: calc(1.6px / var(--entry-font-zoom, 1)) #211f1a;
+    paint-order: stroke fill;
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-author {
+    --entry-native-text-size: 15px;
+    bottom: calc(100% + 2px / var(--entry-font-zoom, 1));
+    font-size: var(--entry-native-text-size);
+    letter-spacing: calc(.3px / var(--entry-font-zoom, 1));
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-label {
+    font-size: inherit;
+    letter-spacing: calc(.32px / var(--entry-font-zoom, 1));
+    text-shadow: none;
+}
+
+@container garden-viewport (max-width: 720px) {
+    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
+        left: 12px;
+        right: 12px;
+        max-width: none;
+    }
+
+    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-panel {
+        --entry-native-text-size: 16px;
+    }
+
+    html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
+        -webkit-line-clamp: 2;
+    }
 }
 
 html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
@@ -324,6 +444,21 @@ html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-t
 
 html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] :is(.gtn-tips-link, .inline-card-chip) {
     pointer-events: auto;
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-link {
+    text-underline-offset: calc(3px / var(--entry-font-zoom, 1));
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .inline-card-chip {
+    --chip-scale: calc(.86 / var(--entry-font-zoom, 1));
+    --chip-border-width: calc(1px / var(--entry-font-zoom, 1));
+    font-size: inherit;
+    -webkit-text-stroke: 0;
+}
+
+html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .inline-card-chip-compact .choice-card-name {
+    --chip-max-width: calc(min(150px, 34 * var(--entry-vw, 1vw)) / var(--entry-font-zoom, 1));
 }
 
 html[data-ui-shell="experimental"] #view-login .login-container {
@@ -345,8 +480,8 @@ html[data-ui-shell="experimental"] #view-login .login-container {
     --flower-size: calc(var(--entry-picture-width, var(--scene-w)) * var(--flower-width));
     --home-avatar-size: var(--entry-profile-size, var(--flower-size));
     --home-card-width: clamp(50px, calc(var(--home-avatar-size) * .67), 100px);
-    --home-identity-gap: clamp(5px, .6vw, 9px);
-    --home-name-width: clamp(172px, 44vw, 258px);
+    --home-identity-gap: clamp(5px, calc(.6 * var(--entry-vw, 1vw)), 9px);
+    --home-name-width: clamp(172px, calc(44 * var(--entry-vw, 1vw)), 258px);
     --home-identity-width: max(
       var(--home-name-width),
       calc(var(--home-avatar-size) + (var(--home-card-width) + var(--home-identity-gap)) * 2)
@@ -441,7 +576,7 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene .form-row > :
     -webkit-text-stroke: 0;
     text-shadow: none;
     box-shadow: 0 2px #523318;
-    font: 700 clamp(21px, 2.45vw, 32px) / 1.1 var(--font-card);
+    font: 700 clamp(21px, calc(2.45 * var(--entry-vw, 1vw)), 32px) / 1.1 var(--font-card);
     letter-spacing: normal;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -536,7 +671,7 @@ html[data-ui-shell="experimental"] #view-login .login-form .login-utility-row {
 }
 
 html[data-ui-shell="experimental"] #view-login .login-form .login-utility-row :is(button, a) {
-    --entry-tool-size: clamp(16px, 1.35vw, 20px);
+    --entry-tool-size: clamp(16px, calc(1.35 * var(--entry-vw, 1vw)), 20px);
     display: inline-flex;
     align-items: center;
     gap: .35em;
@@ -611,7 +746,7 @@ html[data-ui-shell="experimental"] #view-login .home-id-card {
     align-self: end;
     width: 100%;
     aspect-ratio: 5 / 7;
-    margin-bottom: clamp(9px, 1.3vw, 15px);
+    margin-bottom: clamp(9px, calc(1.3 * var(--entry-vw, 1vw)), 15px);
     padding: 0;
     border: 0;
     background: transparent;
@@ -647,7 +782,7 @@ html[data-ui-shell="experimental"] #view-login .home-id-card > img {
 html[data-ui-shell="experimental"] #view-login .home-id-name {
     --text-primary: #29241d;
     --text-muted: #3f382e;
-    --entry-name-size: clamp(19px, 2.1vw, 24px);
+    --entry-name-size: clamp(19px, calc(2.1 * var(--entry-vw, 1vw)), 24px);
     --entry-name-control-height: 52px;
     position: relative;
     grid-row: 2;
@@ -690,6 +825,14 @@ html[data-ui-shell="experimental"] #view-login .home-id-name :is(#input-nickname
     pointer-events: auto;
 }
 
+html[data-ui-shell="experimental"] #view-login .home-id-name #input-nickname {
+    display: block;
+    block-size: calc(var(--entry-name-control-height) / var(--entry-font-zoom, 1));
+    min-block-size: 0;
+    padding-inline: calc(4px / var(--entry-font-zoom, 1));
+    zoom: var(--entry-font-zoom, 1);
+}
+
 html[data-ui-shell="experimental"] #view-login .home-id-name :is(#input-nickname, #home-id-titles):focus-visible {
     outline: 2px solid var(--magic);
     outline-offset: 1px;
@@ -720,6 +863,9 @@ html[data-ui-shell="experimental"] #view-login .home-id-name .title-paint-theme 
 }
 
 html[data-ui-shell="experimental"] #view-login #login-error {
+    --entry-native-text-size: 15px;
+    font-size: var(--entry-native-text-size);
+    zoom: var(--entry-font-zoom, 1);
     color: #ffd0a8;
     -webkit-text-fill-color: currentColor;
     text-shadow: 0 1px 3px #2e211b;
@@ -756,11 +902,11 @@ html[data-ui-shell="experimental"] #view-login .home-footer :is(.home-copyright,
 
 html[data-ui-shell="experimental"] #view-login[data-entry-compact]:not(.hidden) {
     --entry-title-top: max(131px, calc(env(safe-area-inset-top) + 120px));
-    --entry-title-size: clamp(35px, 4.7vw, 66px);
+    --entry-title-size: clamp(35px, calc(4.7 * var(--entry-vw, 1vw)), 66px);
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-compact] .login-container {
-    --home-name-width: clamp(164px, 18vw, 248px);
+    --home-name-width: clamp(164px, calc(18 * var(--entry-vw, 1vw)), 248px);
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-compact] .home-footer {
@@ -811,7 +957,7 @@ html[data-ui-shell="experimental"] #view-login .home-copyright {
 }
 
 html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) > .top-action-buttons {
-    --entry-nav-size: clamp(44px, calc((100vw - 52px) / 6), 58px);
+    --entry-nav-size: clamp(44px, calc((calc(100 * var(--entry-vw, 1vw)) - 52px) / 6), 58px);
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
     max-width: none;
@@ -833,7 +979,7 @@ html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portra
 html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"]:not(.hidden) {
     --entry-edge: max(14px, env(safe-area-inset-left));
     --entry-title-top: max(139px, calc(env(safe-area-inset-top) + 126px));
-    --entry-title-size: clamp(39px, 8.5vw, 69px);
+    --entry-title-size: clamp(39px, calc(8.5 * var(--entry-vw, 1vw)), 69px);
     --entry-title-column: 67%;
 }
 
@@ -862,13 +1008,13 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .log
     --home-card-width: clamp(46px, calc(var(--home-avatar-size) * .60), 90px);
 }
 
-@media (min-width: 650px) and (orientation: landscape) {
+@container garden-viewport (min-width: 650px) and (orientation: landscape) {
     html[data-ui-shell="experimental"] #view-login #garden-entry-scene:not([data-entry-layout="projected"]) {
         grid-template-columns: repeat(4, minmax(0, 210px));
     }
 }
 
-@media (min-width: 600px) and (max-height: 650px) and (orientation: landscape) {
+@container garden-viewport (min-width: 600px) and (max-height: 650px) and (orientation: landscape) {
     html[data-ui-shell="experimental"] #view-login #garden-entry-scene:not([data-entry-layout="projected"]) {
         grid-template-columns: repeat(2, minmax(0, 236px));
         justify-content: end;
@@ -923,7 +1069,7 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="wide"][data-ent
     }
 }
 
-@media (min-height: 621px) and (orientation: landscape) {
+@container garden-viewport (min-height: 621px) and (orientation: landscape) {
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
         left: max(196px, env(safe-area-inset-left));
     }
@@ -939,11 +1085,11 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
     padding-left: max(16px, env(safe-area-inset-left));
 }
 
-@media (max-height: 620px) and (orientation: landscape) {
+@container garden-viewport (max-height: 620px) and (orientation: landscape) {
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
-        top: clamp(191px, 43vh, 255px);
+        top: clamp(191px, calc(43 * var(--entry-vh, 1vh)), 255px);
         bottom: auto;
-        max-width: min(390px, 38vw);
+        max-width: min(390px, calc(38 * var(--entry-vw, 1vw)));
     }
 
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
@@ -951,10 +1097,10 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
     }
 }
 
-@media (max-height: 620px) and (min-aspect-ratio: 12 / 5) {
+@container garden-viewport (max-height: 620px) and (min-aspect-ratio: 12 / 5) {
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
-        top: clamp(227px, 49vh, 275px);
-        max-width: min(292px, 19vw);
+        top: clamp(227px, calc(49 * var(--entry-vh, 1vh)), 275px);
+        max-width: min(292px, calc(19 * var(--entry-vw, 1vw)));
     }
 
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .gtn-tips-text {
@@ -962,7 +1108,7 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
     }
 }
 
-@media (max-height: 430px) and (orientation: landscape) {
+@container garden-viewport (max-height: 430px) and (orientation: landscape) {
     html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
         display: none;
     }

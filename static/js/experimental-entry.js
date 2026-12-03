@@ -10,6 +10,24 @@
     const view = document.getElementById('view-login');
     const scene = document.getElementById('garden-entry-scene');
     if (!view || !scene) return;
+    const mobilePointer = window.matchMedia('(pointer: coarse)');
+    const initialScale = Number(document.querySelector('meta[name="viewport"]')?.content.match(/initial-scale=([\d.]+)/)?.[1]) || 1;
+    const stageScaleProperty = '--entry-stage-scale';
+    let stageScale = 1;
+
+    function syncStageScale() {
+        // Keep the stage in the phone's original viewport units even when browser zoom changes the layout viewport.
+        // Pinch zoom only changes the visual viewport and stays independent of the scene layout.
+        const scale = mobilePointer.matches && CSS.supports('zoom', '1') && window.screen.width > 0
+            ? window.innerWidth * initialScale / window.screen.width : 1;
+        stageScale = Math.abs(scale - 1) < .005 || scale <= 0 ? 1 : scale;
+        const value = String(stageScale);
+        if (root.style.getPropertyValue(stageScaleProperty) !== value) {
+            root.style.setProperty(stageScaleProperty, value);
+            return true;
+        }
+        return false;
+    }
 
     const container = view.querySelector('.login-container');
     const profile = document.getElementById('home-identity-widget');
@@ -180,7 +198,7 @@
         const height = face?.height ?? button.offsetHeight;
         const fallbackSize = compact && stageHeight <= 380
             ? clamp(stageWidth * .033, 17, 21)
-            : clamp(window.innerWidth * .0245, 21, 32);
+            : clamp(window.innerWidth / stageScale * .0245, 21, 32);
         const { font, lines, spinnerWidth, inkWidth } = face?.caption
             ?? captionLayout(control, width, height, fallbackSize);
         const { fontFamily, fill } = control;
@@ -256,7 +274,8 @@
     let frame = 0;
     function update() {
         frame = 0;
-        if (root.dataset.uiShell !== 'experimental') return;
+        if (root.dataset.uiShell !== 'experimental' || view.classList.contains('hidden')) return;
+        if (syncStageScale()) schedule();
         const width = scene.clientWidth;
         const height = scene.clientHeight;
         if (!width || !height || !context) return;
@@ -407,6 +426,11 @@
     }
 
     window.addEventListener('resize', schedule);
+    window.addEventListener('focus', schedule);
+    window.addEventListener('pageshow', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    mobilePointer.addEventListener?.('change', schedule);
+    window.screen.orientation?.addEventListener?.('change', schedule);
     highContrast.addEventListener?.('change', schedule);
     toolbar?.addEventListener('scroll', schedule, { passive: true });
     if (window.ResizeObserver) {
@@ -418,6 +442,7 @@
     }
     const changes = new MutationObserver(schedule);
     changes.observe(root, { attributes: true, attributeFilter: ['data-ui-shell', 'class', 'lang'] });
+    changes.observe(view, { attributes: true, attributeFilter: ['class'] });
     changes.observe(scene, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] });
     const onFontsUpdated = () => {
         fontRevision += 1;
