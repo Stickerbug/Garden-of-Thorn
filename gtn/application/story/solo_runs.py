@@ -130,6 +130,14 @@ class SoloStoryRuns:
         self, user_id: int, run_id: str, action_id: str, action_type: str,
         payload: _Payload, expected_version: int,
     ) -> SoloRunReply:
+        return self._ports.get_run_off_event_loop()(
+            self._act, user_id, run_id, action_id, action_type, payload, expected_version,
+        )
+
+    def _act(
+        self, user_id: int, run_id: str, action_id: str, action_type: str,
+        payload: _Payload, expected_version: int,
+    ) -> SoloRunReply:
         ports = self._ports
         if ports.get_story_run_action(user_id, run_id, action_id):
             # An old receipt wins before current-run existence, compatibility and version checks.
@@ -175,31 +183,24 @@ class SoloStoryRuns:
         if action_type.startswith('dev_') and not run_state.get('dev_mode'):
             return SoloRunRejection('DEV_TOOLS_DISABLED')
 
-        def _apply_and_commit() -> tuple[list[_Payload], _Run | None, _CommitOutcome]:
-            # Keep both engine work and the write-lock wait off the event loop.
-            state = dict(run_state)
-            bank_before = None
-            if not run_state.get('dev_mode'):
-                bank_before = ports.get_story_bank(user_id)
-                state['event_bank'] = bank_before
-            next_state, events = ports.apply_story_action(
-                state, action_type, payload, run.get('seed') or '',
-            )
-            bank_deposit = None
-            if bank_before is not None and not next_state.get('dev_mode'):
-                # A withdrawal can clear the bank; only a missing value falls back.
-                bank_value = next_state.get('event_bank')
-                if bank_value is None:
-                    bank_value = bank_before
-                next_state['event_bank'] = max(0, int(bank_value or 0))
-                if next_state['event_bank'] != bank_before:
-                    bank_deposit = next_state['event_bank']
-            updated, outcome = ports.commit_story_run_action(
-                user_id, run_id, expected_version, action_id, action_type, payload, next_state, bank_deposit,
-            )
-            return events, updated, outcome
-
-        events, updated, outcome = ports.get_run_off_event_loop()(_apply_and_commit)
+        state = dict(run_state)
+        bank_before = None
+        if not run_state.get('dev_mode'):
+            bank_before = ports.get_story_bank(user_id)
+            state['event_bank'] = bank_before
+        next_state, events = ports.apply_story_action(state, action_type, payload, run.get('seed') or '')
+        bank_deposit = None
+        if bank_before is not None and not next_state.get('dev_mode'):
+            # A withdrawal can clear the bank; only a missing value falls back.
+            bank_value = next_state.get('event_bank')
+            if bank_value is None:
+                bank_value = bank_before
+            next_state['event_bank'] = max(0, int(bank_value or 0))
+            if next_state['event_bank'] != bank_before:
+                bank_deposit = next_state['event_bank']
+        updated, outcome = ports.commit_story_run_action(
+            user_id, run_id, expected_version, action_id, action_type, payload, next_state, bank_deposit,
+        )
         if outcome == 'not_found':
             return SoloRunRejection('RUN_NOT_FOUND')
         if outcome == 'version':
@@ -222,4 +223,5 @@ class SoloStoryRuns:
 
     def action_error_run(self, user_id: int) -> _Run | None:
         # Error recovery reads the raw active-run store, not the current-run hook.
-        return self._ports.run_with_compatibility(self._ports.get_active_story_run(user_id))
+        run = self._ports.get_run_off_event_loop()(self._ports.get_active_story_run, user_id)
+        return self._ports.run_with_compatibility(run)

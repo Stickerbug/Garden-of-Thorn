@@ -18,6 +18,8 @@ _ServiceResult = tuple[_Payload | None, str | None]
 
 class _Account(TypedDict, total=False):
     id: _AccountId
+    thorn_dew_total: int
+    golden_dew: int
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,12 @@ def install_thorn_dew_api(app: Flask, *, ports: ThornDewHttpPorts) -> None:
     @app.route('/api/thorn-dew')
     @requires_dew_account
     def api_thorn_dew(user: _Account) -> ResponseReturnValue:
+        if request.args.get('view') == 'hud':
+            return jsonify({
+                'success': True,
+                'balance': {'total': int(user.get('thorn_dew_total') or 0)},
+                'golden_balance': int(user.get('golden_dew') or 0),
+            })
         try:
             center = ports.get_user_thorn_dew_center(user.get('id'))
             return jsonify({'success': True, **center})

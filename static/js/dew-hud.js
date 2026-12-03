@@ -60,7 +60,7 @@
     if (inFlight) return;
     inFlight = true;
     try {
-      const response = await fetch('/api/thorn-dew', { credentials: 'same-origin', cache: 'no-store' });
+      const response = await fetch('/api/thorn-dew?view=hud', { credentials: 'same-origin', cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
       const hud = ensureRoot();
       if (!response.ok || !data.success || !data.balance) {

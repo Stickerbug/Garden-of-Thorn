@@ -33,6 +33,7 @@ def init_db_schema(
     db_path: str,
     get_connection: Callable[[], ContextManager[sqlite3.Connection]],
     ensure_minigame_schema: Callable[[sqlite3.Connection], None],
+    ensure_reward_schema: Callable[[sqlite3.Connection], None],
     utc_now: Callable[[], str],
     current_gr_season: Callable[[], dict[str, str]],
     assign_missing_player_ids: Callable[[sqlite3.Connection], None],
@@ -2391,9 +2392,5 @@ def init_db_schema(
             story_rules_version,
         )
         migrate_paid_thorn_dew_to_golden_conn(conn)
-        # Battle Pass still creates its ledger lazily on new databases.
-        if conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'battle_pass_xp_ledger'"
-        ).fetchone() is not None:
-            conn.execute(STORY_XP_HISTORY_INDEX_SQL)
+        ensure_reward_schema(conn)
         conn.commit()

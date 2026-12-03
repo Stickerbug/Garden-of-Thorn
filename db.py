@@ -202,7 +202,6 @@ def set_signin_modifiers(additive, multiplicative, final_additive):
 
 def _apply_signin_modifiers_conn(conn, base):
     """应用签到修正公式：(基础 + 加算) × 乘算 + 最终加算。下限 0。"""
-    ensure_signin_mod_table(conn)
     row = conn.execute('SELECT * FROM daily_checkin_modifiers WHERE id = 1').fetchone()
     if row is None:
         return max(0, int(base))
@@ -265,7 +264,6 @@ def set_dew_gain_modifiers(multiplicative):
 def dew_gain_multiplier_conn(conn):
     """当前荆露获取倍率（带 conn 读取，事务内一致）。"""
     try:
-        ensure_dew_gain_mod_table(conn)
         row = conn.execute('SELECT multiplicative FROM dew_gain_modifiers WHERE id = 1').fetchone()
         if row is not None:
             return float(row['multiplicative'] or 1.0)
@@ -871,6 +869,7 @@ def init_db(
         db_path=DB_PATH,
         get_connection=get_db_connection,
         ensure_minigame_schema=_ensure_minigame_2048_schema,
+        ensure_reward_schema=_ensure_reward_schema,
         utc_now=utc_now,
         current_gr_season=current_gr_season,
         assign_missing_player_ids=_assign_missing_player_ids,
@@ -892,6 +891,18 @@ def init_db(
 def _ensure_minigame_2048_schema(conn):
     from gtn.minigames import minigame_2048_service
     minigame_2048_service.ensure_schema(conn)
+
+
+def _ensure_reward_schema(conn):
+    from gtn.application import battle_pass
+    from gtn.minigames import leisure_ticket
+    from gtn.storage.cosmetics import card_skins
+
+    ensure_signin_mod_table(conn)
+    ensure_dew_gain_mod_table(conn)
+    battle_pass.ensure_pass_schema(conn)
+    leisure_ticket.ensure_ticket_columns(conn)
+    card_skins.ensure_card_skin_schema(conn)
 
 
 def _story_run_payload(row):

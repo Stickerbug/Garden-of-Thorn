@@ -152,7 +152,6 @@ def get_equipped_card_skin(conn, user_id):
 
 def list_owned_card_skins(conn, user_id):
     """已拥有的皮肤 id 集合（ purchases 表与称号的 user_titles 同构）。"""
-    ensure_card_skin_schema(conn)
     rows = conn.execute(
         'SELECT skin_id FROM user_card_skins WHERE user_id = ?',
         (int(user_id),),

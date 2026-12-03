@@ -10,7 +10,7 @@ import app
 
 
 def _reset_activity():
-    app._CURRENT_ACTIVITY.update({'label': '', 'started': 0.0, 'depth': 0})
+    app._CURRENT_ACTIVITIES.clear()
     app._ACTIVITY_RECENT.clear()
 
 
@@ -18,28 +18,34 @@ def test_activity_scope_labels_nested_work_and_restores_state():
     _reset_activity()
     with app.activity_scope('socket:play_card'):
         assert app.current_activity_snapshot()['label'] == 'socket:play_card'
-        started = app._CURRENT_ACTIVITY['started']
+        current = app._CURRENT_ACTIVITIES[app.threading.get_ident()]
+        started = current['started']
         with app.activity_scope('inner:step'):
             # 内层不再重置起点，保持「这一段整体跑了多久」
-            assert app._CURRENT_ACTIVITY['started'] == started
-            assert app._CURRENT_ACTIVITY['depth'] == 2
-        assert app._CURRENT_ACTIVITY['depth'] == 1
+            assert current['started'] == started
+            assert current['depth'] == 2
+        assert current['depth'] == 1
         assert app.current_activity_snapshot()['label'] == 'socket:play_card'
     snapshot = app.current_activity_snapshot()
     assert snapshot['label'] == 'idle'
     assert snapshot['running_ms'] == 0.0
-    assert app._CURRENT_ACTIVITY['depth'] == 0
+    assert not app._CURRENT_ACTIVITIES
 
 
-def test_slow_activity_is_recorded_for_the_watchdog():
+def test_slow_activity_is_recorded_even_if_another_request_has_not_finished(monkeypatch):
     _reset_activity()
-    with app.activity_scope('http:POST /api/story/run/action'):
-        time.sleep(0.05)
-        app._ACTIVITY_SLOW_MS = 1.0
-    recent = app.current_activity_snapshot()['recent_slow']
-    assert recent and recent[-1]['label'] == 'http:POST /api/story/run/action'
-    assert recent[-1]['ms'] >= 1.0
-    app._ACTIVITY_SLOW_MS = 300
+    monkeypatch.setattr(app, '_ACTIVITY_SLOW_MS', 0)
+
+    def story_action():
+        with app.activity_scope('http:POST /api/story/run/action'):
+            time.sleep(0.005)
+
+    with app.activity_scope('http:GET /api/social/friends'):
+        app.eventlet.spawn(story_action).wait()
+        snapshot = app.current_activity_snapshot()
+        assert snapshot['label'] == 'http:GET /api/social/friends'
+        assert snapshot['recent_slow'][-1]['label'] == 'http:POST /api/story/run/action'
+        assert snapshot['recent_slow'][-1]['ms'] >= 1
 
 
 def test_loop_lag_health_payload_reports_samples_and_last_warning():
@@ -65,10 +71,14 @@ def test_socket_and_http_work_is_attributed():
     # socket 动作带标签
     assert "with activity_scope(f'socket:{event_name}'):" in text
     # HTTP 请求带标签，并在 teardown 释放
-    assert "scope = activity_scope(f'http:{request.method} {request.path}')" in text
+    assert "scope = activity_scope(f'http:{request.method} {route}')" in text
     assert 'def end_request_activity_scope(_exc=None):' in text
     # 看门狗告警带归因，且 kind 会落进 journal
     assert "'suspicious'," in text
     assert 'suspicious' in app.ADMIN_EVENT_DURABLE_KINDS
-    assert 'loop_lag_health_payload()' in text
-    assert "'current_activity': current_activity_snapshot()," in text
+    response = app.app.test_client().get(
+        '/api/health/full', environ_overrides={'REMOTE_ADDR': '127.0.0.1'},
+    )
+    assert response.status_code == 200
+    assert 'loop_lag' in response.json
+    assert 'current_activity' in response.json

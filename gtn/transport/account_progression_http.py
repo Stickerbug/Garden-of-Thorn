@@ -42,6 +42,7 @@ class AccountProgressionHttpPorts:
     sqlite_operational_error: Callable[[], type[OperationalError]]
     db_module: Callable[[], Any]
     get_db_connection: Callable[[], Any]
+    run_off_event_loop: Callable[..., _Payload]
     leisure_ticket: Callable[[], Any]
     card_skins: Callable[[], Any]
     battle_pass: Callable[[], Any]
@@ -146,9 +147,11 @@ def install_account_progression_api(
         except (TypeError, ValueError):
             return jsonify({'success': False, 'error': '奖励游标无效'}), 400
         try:
-            return jsonify(build_reward_status_payload(
-                reward_ports, user, after_id=after_id, xp_after_id=xp_after_id,
-            ))
+            payload = ports.run_off_event_loop(
+                build_reward_status_payload, reward_ports, user,
+                after_id=after_id, xp_after_id=xp_after_id,
+            )
+            return jsonify(payload)
         except Exception as exc:
             ports.admin_event('error', f'reward status failed: {exc}')
             return jsonify({'success': False, 'error': '奖励信息加载失败'}), 500

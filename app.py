@@ -2654,7 +2654,8 @@ def _same_origin_mutation_allowed():
 def begin_request_activity_scope():
     """事件循环归因：HTTP 请求也打上标签（静态资源由 nginx 直出，不走这里）。"""
     try:
-        scope = activity_scope(f'http:{request.method} {request.path}')
+        route = request.url_rule.rule if request.url_rule is not None else '<unmatched>'
+        scope = activity_scope(f'http:{request.method} {route}')
         scope.__enter__()
         g._gtn_activity_scope = scope
     except Exception:
@@ -6591,7 +6592,7 @@ def record_event_loop_lag(lag_ms):
 # 单进程 eventlet 里所有请求共用一条事件循环：任何一个「在循环里跑的慢活」都会让
 # 别人的 socket 动作排队、客户端 6 秒超时弹「服务器没有响应」。这里记录「此刻在跑
 # 什么、跑了多久」，看门狗超时时就能直接说出原因，而不是只报一个 lag 数字。
-_CURRENT_ACTIVITY = {'label': '', 'started': 0.0, 'depth': 0}
+_CURRENT_ACTIVITIES = {}
 _ACTIVITY_RECENT = deque(maxlen=40)
 _ACTIVITY_SLOW_MS = _env_float('GTN_ACTIVITY_SLOW_MS', 300)
 _LAST_LOOP_LAG_EVENT = {}
@@ -6600,44 +6601,51 @@ _LAST_LOOP_LAG_EVENT = {}
 class activity_scope:
     """with activity_scope('socket:play_card'): ... —— 给当前这段工作打标签。"""
 
-    __slots__ = ('label',)
+    __slots__ = ('label', '_owner')
 
     def __init__(self, label):
         self.label = str(label or '')
 
     def __enter__(self):
-        if int(_CURRENT_ACTIVITY.get('depth') or 0) <= 0:
-            _CURRENT_ACTIVITY['label'] = self.label
-            _CURRENT_ACTIVITY['started'] = time.perf_counter()
-        _CURRENT_ACTIVITY['depth'] = int(_CURRENT_ACTIVITY.get('depth') or 0) + 1
+        # Eventlet patches get_ident to identify the current greenlet. Another
+        # request that runs while this one yields owns a separate scope.
+        self._owner = threading.get_ident()
+        current = _CURRENT_ACTIVITIES.get(self._owner)
+        if current is None:
+            current = {'label': self.label, 'started': time.monotonic(), 'depth': 0}
+            _CURRENT_ACTIVITIES[self._owner] = current
+        current['depth'] += 1
         return self
 
     def __exit__(self, *_exc):
-        depth = max(0, int(_CURRENT_ACTIVITY.get('depth') or 0) - 1)
-        _CURRENT_ACTIVITY['depth'] = depth
-        if depth == 0:
-            started = float(_CURRENT_ACTIVITY.get('started') or 0.0)
-            elapsed_ms = (time.perf_counter() - started) * 1000.0 if started else 0.0
+        current = _CURRENT_ACTIVITIES[self._owner]
+        current['depth'] -= 1
+        if current['depth'] == 0:
+            _CURRENT_ACTIVITIES.pop(self._owner)
+            finished = time.monotonic()
+            elapsed_ms = (finished - current['started']) * 1000.0
             if elapsed_ms >= _ACTIVITY_SLOW_MS:
                 _ACTIVITY_RECENT.append({
                     'ts': iso_now(),
-                    'label': self.label or str(_CURRENT_ACTIVITY.get('label') or ''),
+                    'label': current['label'],
                     'ms': round(elapsed_ms, 1),
+                    '_finished_at': finished,
                 })
-            _CURRENT_ACTIVITY['label'] = ''
-            _CURRENT_ACTIVITY['started'] = 0.0
         return False
 
 
 def current_activity_snapshot():
     """返回当前活动与最近几条慢活动，供看门狗和 /api/health/full 使用。"""
-    label = str(_CURRENT_ACTIVITY.get('label') or '')
-    started = float(_CURRENT_ACTIVITY.get('started') or 0.0)
-    running_ms = round((time.perf_counter() - started) * 1000.0, 1) if label and started else 0.0
+    current = next(iter(_CURRENT_ACTIVITIES.values()), None)
+    label = current['label'] if current is not None else ''
+    running_ms = round((time.monotonic() - current['started']) * 1000.0, 1) if current is not None else 0.0
     return {
         'label': label or 'idle',
         'running_ms': running_ms,
-        'recent_slow': [dict(item) for item in list(_ACTIVITY_RECENT)[-5:]],
+        'recent_slow': [
+            {key: value for key, value in item.items() if key != '_finished_at'}
+            for item in list(_ACTIVITY_RECENT)[-5:]
+        ],
     }
 
 
@@ -6687,16 +6695,23 @@ def _event_loop_watchdog_worker():
                 detail = str(activity.get('label') or 'idle')
                 if activity.get('running_ms'):
                     detail = f"{detail} running={activity['running_ms']:.0f}ms"
+                recent = [
+                    f"{item['label']} {item['ms']:.0f}ms"
+                    for item in reversed(_ACTIVITY_RECENT)
+                    if expected <= item['_finished_at'] <= now
+                ][:3]
                 _LAST_LOOP_LAG_EVENT.update({
                     'ts': iso_now(),
                     'lag_ms': round(lag_ms, 1),
                     'activity': detail,
+                    'recent_slow': recent,
                 })
                 admin_event(
                     'suspicious',
                     f'event loop lag {lag_ms:.0f}ms (during {detail}); Socket.IO may disconnect clients',
                     activity=detail,
                     lag_ms=round(lag_ms, 1),
+                    recent_slow=' | '.join(recent),
                 )
             if now - last_ai_reap >= 30.0:
                 last_ai_reap = now
@@ -11672,6 +11687,7 @@ install_account_progression_api(
         sqlite_operational_error=lambda: sqlite3.OperationalError,
         db_module=lambda: db_module,
         get_db_connection=lambda: get_db_connection(),
+        run_off_event_loop=lambda *args, **kwargs: run_off_event_loop(*args, **kwargs),
         leisure_ticket=lambda: leisure_ticket,
         card_skins=lambda: card_skins,
         battle_pass=lambda: battle_pass,
@@ -11689,7 +11705,7 @@ install_thorn_dew_api(
         db_available=lambda: DB_AVAILABLE,
         db_init_error=lambda: DB_INIT_ERROR,
         current_account_user=lambda: _current_account_user(),
-        get_user_thorn_dew_center=lambda user_id: get_user_thorn_dew_center(user_id),
+        get_user_thorn_dew_center=lambda user_id: run_off_event_loop(get_user_thorn_dew_center, user_id),
         convert_user_dew=lambda user_id, direction, amount: db_module.convert_user_dew(user_id, direction, amount),
         claim_user_daily_checkin=lambda user_id: claim_user_daily_checkin(user_id),
         get_user_by_id=lambda user_id: get_user_by_id(user_id),
@@ -11874,7 +11890,9 @@ install_social_api(
         db_slow_log=lambda context, elapsed, detail: db_slow_log(context, elapsed, detail),
         perf_counter=lambda: time.perf_counter(),
         list_friends_off_loop=lambda user_id, mark_read: run_off_event_loop(list_friends, user_id, mark_read),
-        mark_friend_notifications_read_for_user=lambda user_id: mark_friend_notifications_read_for_user(user_id),
+        mark_friend_notifications_read_for_user=lambda user_id: run_off_event_loop(
+            mark_friend_notifications_read_for_user, user_id,
+        ),
         social_unread_counts_cached=lambda user_id: _social_unread_counts_cached(user_id),
         add_friend_request=lambda user_id, identifier: add_friend_request(user_id, identifier),
         respond_friend_request=lambda user_id, request_id, action: respond_friend_request(user_id, request_id, action),

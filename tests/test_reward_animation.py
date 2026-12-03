@@ -4,6 +4,7 @@
 import gc
 import json
 import os
+from contextlib import closing
 from pathlib import Path
 import shutil
 import subprocess
@@ -305,6 +306,35 @@ class RewardStatusApiTests(unittest.TestCase):
         gc.collect()
         self.temp_dir.cleanup()
 
+    def test_reward_polls_read_successfully_during_another_write(self):
+        connect = db.get_db_connection
+
+        def read_only_connection():
+            conn = connect()
+            conn.execute('PRAGMA query_only = ON')
+            return conn
+
+        with (
+            closing(connect()) as writer,
+            mock.patch.object(db, 'get_db_connection', read_only_connection),
+            mock.patch.object(app, 'get_db_connection', read_only_connection),
+            mock.patch.object(app, '_current_account_user', return_value=self.user),
+        ):
+            writer.execute('BEGIN IMMEDIATE')
+            for path in ('/api/rewards/status', '/api/thorn-dew', '/api/battle-pass?view=hud'):
+                with self.subTest(path=path):
+                    response = self.client.get(path)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertTrue(response.get_json()['success'])
+            with mock.patch.object(app, 'get_user_thorn_dew_center') as load_center:
+                response = self.client.get('/api/thorn-dew?view=hud')
+            load_center.assert_not_called()
+            self.assertEqual(response.get_json(), {
+                'success': True,
+                'balance': {'total': self.user['thorn_dew_total']},
+                'golden_balance': self.user['golden_dew'],
+            })
+
     def test_status_returns_new_dew_and_inventory_increments(self):
         with mock.patch.object(app, '_current_account_user', return_value=self.user):
             baseline = self.client.get('/api/rewards/status').get_json()
@@ -438,7 +468,7 @@ class RewardStatusApiTests(unittest.TestCase):
                              f'?v={card_skins.TOWER_CURSE_SKIN_ART_REVISION}',
             },
         ])
-        ensure.assert_called_once()
+        ensure.assert_not_called()
         load_equipped.assert_not_called()
 
     def test_status_baseline_never_replays_old_xp_rewards(self):

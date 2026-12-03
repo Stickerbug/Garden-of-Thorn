@@ -93,7 +93,6 @@ def is_free_entry_now(moment=None):
 
 
 def get_ticket_balance(conn, user_id):
-    ensure_ticket_columns(conn)
     row = conn.execute(
         'SELECT leisure_tickets FROM users WHERE id = ? AND deleted_at IS NULL',
         (int(user_id),),

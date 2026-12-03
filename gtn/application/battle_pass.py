@@ -492,15 +492,14 @@ def _ensure_progress(conn, user_id, now=None):
            VALUES (?, ?, 0, ?, ?)''',
         (int(user_id), sid, now_text, now_text),
     )
-    return conn.execute(
-        'SELECT * FROM battle_pass_progress WHERE user_id = ? AND season_id = ?',
-        (int(user_id), sid),
-    ).fetchone()
+    return progress_row(conn, user_id)
 
 
 def progress_row(conn, user_id):
-    ensure_pass_schema(conn)
-    return _ensure_progress(conn, user_id)
+    return conn.execute(
+        'SELECT * FROM battle_pass_progress WHERE user_id = ? AND season_id = ?',
+        (int(user_id), season_id()),
+    ).fetchone()
 
 
 def golden_active(conn, user_id):
@@ -1053,12 +1052,11 @@ def _track_reward_entry(level: int, track: str) -> dict[str, object]:
 
 
 def state_payload(conn, user_id, *, now=None, hud: bool = False):
-    ensure_pass_schema(conn)
     uid = int(user_id)
-    row = _ensure_progress(conn, uid, now)
-    total = int(row['xp_total'] or 0)
+    row = progress_row(conn, uid)
+    total = int(row['xp_total'] or 0) if row is not None else 0
     level = level_for_xp(total)
-    golden = bool(row['golden_unlocked_at'])
+    golden = bool(row is not None and row['golden_unlocked_at'])
     if hud:
         tracks = {}
         for track in TRACKS:
@@ -1278,7 +1276,6 @@ def xp_reward_updates(conn, user_id, after_id=0, limit=20):
     不回放历史记录。否则历史记录会在每批 20 条的翻页边界被当成新奖励，
     每次进主页都重播一遍动画。
     """
-    ensure_pass_schema(conn)
     if after_id is None:
         row = conn.execute(
             'SELECT COALESCE(MAX(id), 0) FROM battle_pass_xp_ledger '
