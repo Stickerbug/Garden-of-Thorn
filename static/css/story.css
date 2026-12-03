@@ -964,7 +964,7 @@ a { font: inherit; }
 .story-run {
   height: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 #story-gold-label,
@@ -2510,8 +2510,11 @@ button.story-settings-row:hover:not(:disabled) { border-color: var(--story-green
   min-height: var(--card-name-height);
   flex: 1;
   display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   justify-content: center;
+  text-align: center;
   overflow: hidden;
   padding: 0 .5cqi;
   font-family: var(--font-card);
@@ -2580,14 +2583,15 @@ button.story-settings-row:hover:not(:disabled) { border-color: var(--story-green
 .story-card.card-has-art.card-no-english .card-art { margin-bottom: -1.15cqi; }
 
 .story-card .card-type-label-wrap {
-  display: flex;
-  justify-content: center;
   padding: 0 2cqi;
+  line-height: 0;
+  text-align: center;
 }
 .story-card.card-has-art.card-no-english { --card-effect-padding-y: 2.9cqi; }
 .story-card.card-has-art.card-no-english .card-type-label-wrap { margin-top: -.9cqi; }
 .story-card .card-type-label {
   display: inline-block;
+  vertical-align: top;
   padding: .5cqi 3cqi;
   border-radius: var(--card-flag-radius);
   font-size: var(--card-type-font-scale);
