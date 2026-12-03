@@ -26,6 +26,31 @@ class _RunOffEventLoop(Protocol):
     def __call__(self, fn: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs) -> _T: ...
 
 
+def _stamp_dew(state: _State, balance: int) -> None:
+    """把账户荆露余额写进局内存档，供「操控现实」在商店里消费。"""
+    player = state.get('player')
+    if isinstance(player, dict):
+        player['dew'] = max(0, int(balance or 0))
+
+
+def _settle_dew(ports: SoloRunPorts, user_id: int, run_id: str, before: int, state: _State) -> None:
+    """行动提交后按局内余额差额扣账户荆露；扣款失败只记录，不回滚对局。"""
+    player = state.get('player') or {}
+    try:
+        after = int(player.get('dew') or 0)
+    except (TypeError, ValueError):
+        return
+    spent = int(before) - after
+    if spent <= 0:
+        return
+    try:
+        ports.apply_dew_spend(user_id, spent, run_id)
+    except Exception as exc:  # noqa: BLE001 - 钱包是外部副作用，不能打断已提交的行动
+        ports.get_logger().warning(
+            'story dew settle failed user=%s run=%s amount=%s: %s', user_id, run_id, spent, exc,
+        )
+
+
 @dataclass(frozen=True)
 class SoloRunRejection:
     code: _RejectionCode
@@ -53,6 +78,8 @@ class SoloRunPorts:
     content_version: Callable[[], str]
     get_story_bank: Callable[[int], int]
     get_set_story_bank: Callable[[], Callable[[int, int], int]]
+    dew_balance: Callable[[int], int]
+    apply_dew_spend: Callable[[int, int, str], None]
     create_story_run: Callable[[int, str, str, _State], tuple[_Run | None, bool]]
     record_story_play: Callable[[int, str], bool]
     sync_story_discoveries: Callable[[int, _Run | None], list[_Payload]]
@@ -110,6 +137,7 @@ class SoloStoryRuns:
         state = ports.build_initial_state(seed, character_id)
         state['dev_mode'] = dev_mode
         state['event_bank'] = 0 if dev_mode else ports.get_story_bank(user_id)
+        _stamp_dew(state, ports.dew_balance(user_id))
         run, created = ports.create_story_run(user_id, seed, ports.content_version(), state)
         if created and not dev_mode:
             # Starting a journey counts toward unlocking the next character.
@@ -183,6 +211,11 @@ class SoloStoryRuns:
             state = dict(run_state)
             if not run_state.get('dev_mode'):
                 state['event_bank'] = ports.get_story_bank(user_id)
+            dew_before = 0
+            if not run_state.get('dev_mode'):
+                # 「操控现实」按账户余额消费，每次行动前重新盖章。
+                dew_before = ports.dew_balance(user_id)
+                _stamp_dew(state, dew_before)
             next_state, events = ports.apply_story_action(
                 state, action_type, payload, run.get('seed') or '',
             )
@@ -195,6 +228,8 @@ class SoloStoryRuns:
             updated, outcome = ports.commit_story_run_action(
                 user_id, run_id, expected_version, action_id, action_type, payload, next_state,
             )
+            if outcome == 'committed' and dew_before:
+                _settle_dew(ports, user_id, run_id, dew_before, next_state)
             return next_state, events, updated, outcome
 
         next_state, events, updated, outcome = ports.get_run_off_event_loop()(_apply_and_commit)

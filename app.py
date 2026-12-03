@@ -11307,6 +11307,10 @@ _story_run_ports = SoloRunPorts(
     content_version=lambda: STORY_CONTENT_VERSION,
     get_story_bank=lambda user_id: get_story_bank(user_id),
     get_set_story_bank=lambda: set_story_bank,
+    dew_balance=lambda user_id: int((get_user_thorn_dew(user_id) or {}).get('total') or 0),
+    apply_dew_spend=lambda user_id, amount, run_id: spend_user_thorn_dew(
+        user_id, amount, reason='操控现实', source_type='story_reality_control', source_id=run_id,
+    ),
     create_story_run=lambda user_id, seed, version, state: create_story_run(user_id, seed, version, state),
     record_story_play=lambda user_id, character_id: record_story_play(user_id, character_id),
     sync_story_discoveries=lambda user_id, run: _sync_story_discoveries(user_id, run),

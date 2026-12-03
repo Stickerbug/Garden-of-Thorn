@@ -4590,6 +4590,9 @@ def initial_story_player(character_id='common_flower'):
         'magic': STORY_RULES['starting_magic'],
         'max_magic': STORY_RULES['max_magic'],
         'gold': 99,
+        # 荆露镜像：由应用层在开局与每次行动前写入账户余额，
+        # 供「操控现实」在商店里按 10:1 兑换金币、200 荆露刷新货架。
+        'dew': 0,
         'deck': deck,
         'relics': starter_relics,
         'blessing': None,

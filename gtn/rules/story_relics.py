@@ -627,6 +627,10 @@ def _enchanter(state, params, events=None, **_):
         _engine()._heal_player(state, amount, events, source="enchanter")
 
 
+# 「操控现实」的效果全在商店结算里（见 story_engine._pay_shop_price 与刷新分支），
+# 没有回合钩子，因此单独登记为已实现。
+HANDLED.add("reality_control")
+
 # 已经接上钩子的条目不再算待办。
 for _relic_id in list(HANDLED):
     PENDING.pop(_relic_id, None)

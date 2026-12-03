@@ -10517,7 +10517,7 @@ def _make_shop(state, seed):
     ]
     if not _has_relic(state, 'grab_every_card'):
         options.insert(2, 'remove_card')
-    if _has_relic(state, 'shop_refresh'):
+    if _has_relic(state, 'shop_refresh') or _has_relic(state, 'reality_control'):
         options.insert(0, 'refresh')
     return {
         'type': 'shop',
@@ -10537,6 +10537,12 @@ def _make_shop(state, seed):
         )),
         'service_used': False,
         'refresh_price': 25 if _has_relic(state, 'shop_refresh') else None,
+        # 「操控现实」用荆露刷新货架；金额固定，不随刷新次数递增。
+        'refresh_price_dew': (
+            max(1, int(relic_effects.params_for('reality_control').get('refresh_cost') or 200))
+            if _has_relic(state, 'reality_control')
+            else None
+        ),
     }
 
 
@@ -12742,7 +12748,7 @@ def _resolve_room(state, payload, seed, events):
             item = next((item for item in room['cards'] if item['id'] == payload.get('item_id') and not item.get('sold')), None)
             if not item:
                 _fail('INVALID_SHOP_CARD', '商店中没有这张牌')
-            _pay_gold(player, item['price'])
+            _pay_shop_price(state, player, item['price'], events)
             _gain_deck_card(state, item['card_id'], events, source='shop')
             item['sold'] = True
             _restock_shop_item(state, item, seed, events, 'card')
@@ -12750,7 +12756,7 @@ def _resolve_room(state, payload, seed, events):
             item = next((item for item in room['relics'] if item['id'] == payload.get('item_id') and not item.get('sold')), None)
             if not item:
                 _fail('INVALID_SHOP_RELIC', '商店中没有该遗物')
-            _pay_gold(player, item['price'])
+            _pay_shop_price(state, player, item['price'], events)
             purchased_relic_id = item['relic_id']
             _gain_relic(state, purchased_relic_id, seed, events)
             item['sold'] = True
@@ -12771,7 +12777,7 @@ def _resolve_room(state, payload, seed, events):
                 and _book_instance(state, replacement_id) is None
             ):
                 _fail('ENCHANTMENT_BOOK_SLOTS_FULL', '附魔书槽已满，请选择要丢弃的附魔书')
-            _pay_gold(player, item['price'])
+            _pay_shop_price(state, player, item['price'], events)
             _gain_enchantment_book(
                 state,
                 item['book_id'],
@@ -12786,7 +12792,7 @@ def _resolve_room(state, payload, seed, events):
             price_key = 'remove_price' if option == 'remove_card' else 'upgrade_price'
             if option == 'remove_card' and _has_relic(state, 'grab_every_card'):
                 _fail('CARD_REMOVAL_DISABLED', '见牌就抓使你无法删除牌')
-            _pay_gold(player, int(room[price_key]))
+            _pay_shop_price(state, player, int(room[price_key]), events)
             card = _deck_card(player, payload)
             if option == 'remove_card':
                 _ensure_card_removable(card)
@@ -12801,16 +12807,35 @@ def _resolve_room(state, payload, seed, events):
             room['service_used'] = True
         elif option == 'refresh':
             price = max(0, int(room.get('refresh_price') or 25))
-            _pay_gold(player, price)
-            refreshed = _make_shop(state, seed)
-            refreshed['refresh_price'] = price + 25
-            state['room'] = refreshed
-            room = refreshed
-            events.append({
-                'type': 'shop_refreshed',
-                'price': price,
-                'next_price': price + 25,
-            })
+            dew_price = max(0, int(room.get('refresh_price_dew') or 0))
+            use_dew = (
+                dew_price > 0
+                and _has_relic(state, 'reality_control')
+                and (not _has_relic(state, 'shop_refresh') or int(player.get('gold') or 0) < price)
+            )
+            if use_dew:
+                _spend_dew(player, dew_price, events, source='refresh')
+                refreshed = _make_shop(state, seed)
+                refreshed['refresh_price_dew'] = dew_price
+                state['room'] = refreshed
+                room = refreshed
+                events.append({
+                    'type': 'shop_refreshed',
+                    'price': 0,
+                    'dew_price': dew_price,
+                    'next_price': price,
+                })
+            else:
+                _pay_gold(player, price)
+                refreshed = _make_shop(state, seed)
+                refreshed['refresh_price'] = price + 25
+                state['room'] = refreshed
+                room = refreshed
+                events.append({
+                    'type': 'shop_refreshed',
+                    'price': price,
+                    'next_price': price + 25,
+                })
             complete = False
     if state.get('room') is not None and state['room'].pop('keep_open', False):
         complete = False
@@ -12834,6 +12859,42 @@ def _pay_gold(player, price):
     if int(player.get('gold') or 0) < int(price):
         _fail('NOT_ENOUGH_GOLD', '金币不足')
     player['gold'] -= int(price)
+
+
+def _spend_dew(player, amount, events, source='reality_control'):
+    """扣除随身携带的荆露镜像；真正的账户扣款由应用层结算。"""
+    import math
+
+    cost = max(0, int(math.ceil(float(amount or 0))))
+    if cost <= 0:
+        return 0
+    if int(player.get('dew') or 0) < cost:
+        _fail('NOT_ENOUGH_DEW', '荆露不足')
+    player['dew'] = int(player.get('dew') or 0) - cost
+    events.append({'type': 'dew_spent', 'amount': cost, 'source': source})
+    return cost
+
+
+def _pay_shop_price(state, player, price, events):
+    """商店结账：金币优先；持有「操控现实」且金币不足时按 10:1 用荆露补差额。"""
+    price = max(0, int(price))
+    gold = int(player.get('gold') or 0)
+    if gold >= price:
+        player['gold'] = gold - price
+        return
+    if not _has_relic(state, 'reality_control'):
+        _fail('NOT_ENOUGH_GOLD', '金币不足')
+    params = relic_effects.params_for('reality_control')
+    per_gold = max(1, int(params.get('dew_per_gold') or 10))
+    shortfall = price - gold
+    dew_cost = shortfall * per_gold
+    _spend_dew(player, dew_cost, events, source='exchange')
+    player['gold'] = gold + shortfall - price
+    events.append({
+        'type': 'dew_exchanged',
+        'dew': dew_cost,
+        'gold': shortfall,
+    })
 
 
 def _choose_reward(state, payload, seed, events):

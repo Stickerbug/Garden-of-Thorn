@@ -97,8 +97,8 @@ def test_every_catalog_entry_has_a_handler_or_an_engine_branch():
         if legacy and legacy in referenced:
             continue
         missing.append(relic_id)
-    # 现实操控需要账户荆露钱包回调，留给应用层，先单独登记。
-    assert missing == ["reality_control"]
+    # 72 条天赋现在全部有着落：钩子处理器、引擎旧分支，或「操控现实」的商店结算。
+    assert missing == []
 
 
 def test_new_relics_can_be_gained(story_state):
