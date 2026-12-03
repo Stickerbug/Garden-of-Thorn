@@ -3421,6 +3421,7 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   box-shadow: none;
 }
 .story-avatar-stack {
+  --story-equipment-radius: calc(var(--story-avatar-width) * .68);
   position: relative;
   z-index: 4;
   width: var(--story-avatar-width);
@@ -4349,7 +4350,6 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 
 .story-equipment {
   --story-equipment-angle: 0deg;
-  --story-equipment-radius: calc(var(--story-avatar-width) * .68);
   position: absolute;
   left: 0;
   top: 0;
@@ -6794,6 +6794,11 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
    控制 rotate），无连续公转；花瓣卡图直接显示，右下角耐久角标；
    到位触发（is-at-trigger）→ 效果 →（归零）is-expiring 消散。 */
 .story-orbit-track {
+  --story-orbit-petal-size: clamp(32px, calc(var(--story-avatar-width) * .38), 42px);
+  --story-orbit-petal-radius: max(
+    calc(var(--story-avatar-width) * 1.06),
+    calc(var(--story-equipment-radius) + 23px + var(--story-orbit-petal-size) / 2)
+  );
   position: absolute;
   left: 50%;
   top: 50%;
@@ -6803,23 +6808,35 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   pointer-events: none;
 }
 
+.story-orbit-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(2 * var(--story-orbit-petal-radius));
+  height: calc(2 * var(--story-orbit-petal-radius));
+  transform: translate(-50%, -50%);
+  border: 1px dashed #b4834b;
+  border-radius: 50%;
+}
+
 .story-orbit-ring {
   position: absolute;
   left: 0;
   top: 0;
   width: 0;
   height: 0;
+  transform: rotate(var(--story-orbit-rotation, 0deg));
   transform-origin: center;
 }
 
 .story-orbit-petal {
   --story-orbit-angle: 0deg;
-  --story-orbit-petal-radius: calc(var(--story-avatar-width) * 1.06);
   position: absolute;
   left: 0;
   top: 0;
-  width: 48px;
-  height: 48px;
+  width: var(--story-orbit-petal-size);
+  height: var(--story-orbit-petal-size);
   border: 0;
   background: transparent;
   box-sizing: border-box;
@@ -6881,9 +6898,20 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   transform-origin: center;
 }
 
+.story-orbit-petal-visual {
+  transform: rotate(calc(-1 * var(--story-orbit-rotation, 0deg)));
+}
+
+.story-orbit-petal-icon {
+  box-sizing: border-box;
+  border: 1px solid #b4834b;
+  border-radius: 50%;
+  background: #fff7e6;
+}
+
 .story-orbit-petal-image {
-  width: 46px;
-  height: 46px;
+  width: 80%;
+  height: 80%;
   object-fit: contain;
 }
 

@@ -701,7 +701,7 @@
             journeyFailedCopy: '本次路线止步于此，下一张地图仍在等待。', newJourney: '开始新旅程',
             requestFailed: '故事记录暂时不可用', stateUpdated: '状态已同步', upgraded: '已升级',
             networkResync: '网络不稳，正在同步最新进度（刚才的操作可能已生效）',
-            shield: '护盾', power: '力量', weak: '虚弱', vulnerable: '易损', floor: (value) => `第 ${value} 层`,
+            shield: '护盾', power: '力量', weak: '虚弱', vulnerable: '易伤', floor: (value) => `第 ${value} 层`,
             summon: '召唤', defeated: '阵亡', allies: '全体生物', playerSide: '玩家方', self: '自己', addCard: '加入卡牌', consume: '吞噬',
             developerMode: '开发人员模式', devJump: '关卡跳转', devFloor: '层数', devRoom: '房间',
             devValues: '数值设置', devApply: '应用数值', devJumpButton: '跳转',
@@ -4879,7 +4879,7 @@
             },
             en: {
                 shield: ['Shields'],
-                fragile: ['Vulnerable', 'Vulnerability'],
+                vulnerable: ['Vulnerability'],
                 weak: ['Weakness'],
                 poison: ['Poisoned'],
                 fire: ['Burn'],
@@ -4888,7 +4888,7 @@
             },
             fr: {
                 shield: ['Boucliers'],
-                fragile: ['Vulnérable'],
+                vulnerable: ['Vulnérable'],
                 weak: ['Faiblesse'],
                 poison: ['Toxique'],
                 fire: ['Brûlure'],
@@ -10590,7 +10590,7 @@
     }
 
     function applyStoryOrbitMotion(ring, motion) {
-        ring.style.transform = `rotate(${Number(motion.angle || 0).toFixed(3)}deg)`;
+        ring.style.setProperty('--story-orbit-rotation', `${Number(motion.angle || 0).toFixed(3)}deg`);
     }
 
     function animateStoryOrbitRotation(ring, motion, targetAngle, duration) {
@@ -10665,7 +10665,6 @@
         const total = Math.max(1, items.length);
         items.forEach((item, index) => {
             const angle = 360 / total * index;
-            item.style.setProperty('--story-orbit-index', String(index));
             item.style.setProperty('--story-orbit-angle', `${angle}deg`);
         });
         return items;

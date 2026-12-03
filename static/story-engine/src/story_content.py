@@ -2635,14 +2635,14 @@ STORY_CARDS.update({
     ),
     'uranium': _card(
         'Uranium', '铀', 'Uranium', 2, 'bloom', 'rare',
-        '对所有敌人施加1层虚弱和1层易损',
+        '对所有敌人施加1层虚弱和1层易伤',
         description_en='Apply 1 Weak and 1 Vulnerable to all enemies',
         owner='orbiter', orbit=2, tags=('wide',),
         effects=(
             _effect('status', 1, status='weak'),
             _effect('status', 1, status='vulnerable'),
         ),
-        upgrade={'description': {'zh': '对所有敌人施加1层虚弱和1层易损；获得固有，花费-1', 'en': 'Apply 1 Weak and 1 Vulnerable to all enemies; Innate, costs 1 less'}, 'cost_e': 1, 'tags': ('wide', 'innate')},
+        upgrade={'description': {'zh': '对所有敌人施加1层虚弱和1层易伤；获得固有，花费-1', 'en': 'Apply 1 Weak and 1 Vulnerable to all enemies; Innate, costs 1 less'}, 'cost_e': 1, 'tags': ('wide', 'innate')},
     ),
     # 表15 红标：齿轮（轨道使）更名为暗物质，升级改为获得保留。
     # id 保留 'gear' 以兼容已有旅程/存档中的卡牌实例；
