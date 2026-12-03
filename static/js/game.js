@@ -7378,7 +7378,7 @@ function isMatchTransitionGuardActive() {
 
 function shouldIgnoreLobbyUpdateWhileInMatch() {
     if (replayMode || activeViewId === 'view-solo' || isOrdinarySoloBattle()) return true;
-    if (soloMode) return false;
+    if (soloMode && !gameState?.ai_test && !draftState?.ai_test && !eventSelectData?.ai_test) return false;
     if (isMatchTransitionGuardActive()) return true;
     if (isNetworkMatchPhase(phase)) return true;
     return [
@@ -16449,7 +16449,7 @@ function connectSocket(serverUrl, options = {}) {
         });
         nextData.mode_counts = counts;
         lastLobbyUpdateData = nextData;
-        if (!replayMode) renderLobby(nextData);
+        if (!shouldIgnoreLobbyUpdateWhileInMatch()) renderLobby(nextData);
     });
     bindSocketEvent('lobby_chat_history', (data) => {
         renderLobbyChatHistory(data || {});
