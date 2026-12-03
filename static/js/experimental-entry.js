@@ -3,7 +3,7 @@
     'use strict';
 
     // BEGIN generated scene geometry
-    const geometry = {"wide":{"width":960,"height":540,"controls":{"multiplayer":[[533.18,90.14],[860.36,92.56],[853.24,167.9],[532.21,163.72]],"story":[[700.96,230.45],[838.97,224.85],[854.56,338.75],[707.46,343.21]],"training":[[444.39,411.11],[624.46,416.92],[622.59,464.78],[444.85,458.4]],"leisure":[[744.23,406.46],[918.39,411.89],[920.24,481.0],[744.47,474.61]]},"avatar":{"x":287,"y":351.52,"ground":409,"width":121,"shadow":[-0.5987,0.1281]}},"portrait":{"width":600,"height":800,"controls":{"multiplayer":[[107.1,597.03],[437.58,590.21],[432.67,656.28],[114.07,663.7]],"story":[[352.71,226.95],[451.58,220.8],[458.22,309.02],[356.35,315.48]],"training":[[128.05,485.77],[283.21,483.24],[283.65,535.02],[132.62,537.79]],"leisure":[[340.92,447.14],[475.09,445.13],[476.06,500.59],[341.73,502.89]]},"avatar":{"x":148,"y":296.6,"ground":346,"width":104,"shadow":[-0.5568,0.117]}}};
+    const geometry = {"wide":{"width":960,"height":540,"controls":{"multiplayer":[[533.18,90.14],[860.36,92.56],[853.24,167.9],[532.21,163.72]],"story":[[718.74,230.45],[856.97,224.85],[873.74,338.75],[726.39,343.21]],"training":[[444.39,411.11],[624.46,416.92],[622.59,464.78],[444.85,458.4]],"leisure":[[744.23,406.46],[918.39,411.89],[920.24,481.0],[744.47,474.61]]},"avatar":{"x":273,"y":351.52,"ground":409,"width":121,"shadow":[-0.6067,0.128]}},"portrait":{"width":600,"height":800,"controls":{"multiplayer":[[107.1,597.03],[437.58,590.21],[432.67,656.28],[114.07,663.7]],"story":[[369.23,226.95],[468.08,220.8],[475.22,309.02],[373.38,315.48]],"training":[[128.05,485.77],[283.21,483.24],[283.65,535.02],[132.62,537.79]],"leisure":[[340.92,447.14],[475.09,445.13],[476.06,500.59],[341.73,502.89]]},"avatar":{"x":134,"y":296.6,"ground":346,"width":104,"shadow":[-0.5686,0.1171]}}};
     // END generated scene geometry
 
     const root = document.documentElement;
@@ -93,9 +93,9 @@
         return [...new Set([clamp(preferred, earliest, latest), earliest, latest, (earliest + latest) / 2])];
     }
 
-    function artScales(cover, minimum, contentSize, artSpan) {
+    function artScales(cover, minimum, contentSize, artSpan, preferFramed = false) {
         const framed = clamp((contentSize - 14) / artSpan, minimum, (cover + minimum) / 2);
-        return [...new Set([cover, framed, minimum])];
+        return [...new Set(preferFramed ? [framed, cover, minimum] : [cover, framed, minimum])];
     }
 
     function projectivePlane(points) {
@@ -302,13 +302,14 @@
         const portrait = width <= height;
         const composition = portrait ? 'portrait' : 'wide';
         const compact = !portrait && (height <= 650 || width / height >= 2.2);
+        const tight = compact && height <= 380;
         const { width: artWidth, height: artHeight, controls: props, avatar } = geometry[composition];
         const fillX = width / artWidth;
         const fillY = height / artHeight;
         const cover = Math.max(fillX, fillY);
         if (view.dataset.entryScene !== composition) view.dataset.entryScene = composition;
         view.toggleAttribute('data-entry-compact', compact);
-        view.toggleAttribute('data-entry-tight', compact && height <= 380);
+        view.toggleAttribute('data-entry-tight', tight);
         const profileSize = Math.min(avatar.width * cover * (compact ? .88 : 1.09), width * .37);
         container.style.setProperty('--entry-profile-size', pixels(profileSize));
         const clip = scene.getBoundingClientRect();
@@ -387,13 +388,14 @@
         const alignmentX = Number(style.getPropertyValue('--scene-align-x'));
         const alignmentY = Number(style.getPropertyValue('--scene-align-y'));
         const targetSize = clamp(Math.min(width, height) * .08, 34, 44);
+        const preferFramed = portrait && cover > fillX * 1.55;
         const scales = fillX < fillY
-            ? artScales(cover, fillX, viewBounds.right - viewBounds.left, extent.right - extent.left).map((sx) => [sx, cover])
+            ? artScales(cover, fillX, viewBounds.right - viewBounds.left, extent.right - extent.left, preferFramed).map((sx) => [sx, cover])
             : artScales(cover, fillY, viewBounds.bottom - viewBounds.top, extent.bottom - extent.top).map((sy) => [cover, sy]);
+        const profileBottom = viewBounds.bottom - (tight ? 6 : 0);
         const dockRight = 18 + Math.min(width * .34, 240);
         let placement;
-        // Keep the original cover composition when it fits. On extreme ratios,
-        // compress only the cropped axis and map the buttons using the same image scale.
+        // On tall screens leave more of the table in frame. The buttons always follow the art scale.
         search: for (const [sx, sy] of scales) {
             const imageWidth = sx * artWidth;
             const imageHeight = sy * artHeight;
@@ -412,7 +414,7 @@
                     const avatarX = compact ? avatar.x - avatar.width * .17 : avatar.x;
                     const profileX = clamp(x + avatarX * sx, leftEdge, rightEdge);
                     const profileTop = clamp(y + avatar.ground * sy - avatarHeight,
-                        viewBounds.top, Math.max(viewBounds.top, viewBounds.bottom - profileHeight));
+                        viewBounds.top, Math.max(viewBounds.top, profileBottom - profileHeight));
                     const dx = profileX - profileWidth / 2 - profileBounds.left;
                     const dy = profileTop - profileBounds.top;
                     const blocked = fixedObstacles.concat(profileObstacles.map((rect) => ({

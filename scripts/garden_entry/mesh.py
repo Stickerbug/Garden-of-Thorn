@@ -73,20 +73,20 @@ SETUPS = {
     'wide': {
         'camera': Camera(960, 540, 1030, 1.10, 15, -4.7),
         'desk_rear': 303, 'desk_front': 505, 'desk_left': -2.18, 'desk_right': 1.82,
-        'book_xy': (695, 386), 'book_size': (.95, .51), 'book_tilt': 45,
+        'book_xy': (714, 386), 'book_size': (.95, .51), 'book_tilt': 45,
         'case_xy': (533, 473), 'case_size': (.58, .25, .38),
         'planter_xy': (869, 459), 'leisure_xy': (830.97, 499.75), 'plaque_width': .43,
         'sign_xy': (683, 310), 'sign_width': 1.41, 'sign_bottom': .439, 'sign_height': .426,
-        'avatar_xy': (287, 409), 'avatar_width': 121,
+        'avatar_xy': (273, 409), 'avatar_width': 121,
     },
     'portrait': {
         'camera': Camera(600, 800, 825, 1.16, 22, 2.0),
         'desk_rear': 296, 'desk_front': 562, 'desk_left': -1.16, 'desk_right': 1.18,
-        'book_xy': (348, 346), 'book_size': (1.043, .57), 'book_tilt': 53,
+        'book_xy': (365, 346), 'book_size': (1.043, .57), 'book_tilt': 53,
         'case_xy': (209, 546), 'case_size': (.55, .292, .36),
         'planter_xy': (436, 465), 'leisure_xy': (408.78, 519.18), 'plaque_width': .414,
         'sign_x': 273, 'sign_width': 1.07, 'sign_bottom': -.335, 'sign_height': .314,
-        'avatar_xy': (148, 346), 'avatar_width': 104,
+        'avatar_xy': (134, 346), 'avatar_width': 104,
     },
 }
 
