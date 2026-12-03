@@ -7,6 +7,7 @@ projected again from mesh.py, with no runtime dependency on the generator.
 from copy import deepcopy
 import hashlib
 import json
+from math import cos, radians, sin
 from pathlib import Path
 import re
 from xml.etree import ElementTree as ET
@@ -115,6 +116,61 @@ def masonry(svg, name):
             add(wall,'polygon',points=points(camera,paths),fill=shades[(13*i+7*j)%len(shades)])
 
 
+def draw_garden_arch(layer):
+    arch = layer.find("./*[@id='garden-arch']")
+    if arch is not None:
+        layer.remove(arch)
+    arch = add(layer, 'g', id='garden-arch')
+
+    # Both piers sit on the same rising trail. Continue its near edge through
+    # the opening before laying the stone and its contact shadow over it.
+    add(arch, 'path', d='M183 225Q198 224 207 222L291 195L298 199L211 229Q200 230 185 232Z', fill='#b78f57')
+    add(arch, 'path', d='M181 225Q197 221 207 219L287 193Q291 192 295 194L297 197L209 225Q197 226 185 230Z', fill='#e8c18a')
+    add(arch, 'path', d='M187 225Q198 223 207 222L288 196', fill='none', stroke='#f0d29c', stroke_width=.9, stroke_linecap='round')
+
+    def ground(x):
+        return 224 - (x-215)*.32
+
+    # These contact marks are parallel to the ground edge rather than level.
+    for left, right in ((211, 232), (263, 283)):
+        add(arch, 'path', d=f'M{left} {ground(left)+.9:.1f}L{right} {ground(right)+.9:.1f} '
+            f'L{right-1} {ground(right)+3.4:.1f}L{left-1} {ground(left)+2.5:.1f}Z', fill='#74694d')
+
+    face = (f'M215 {ground(215):.1f}V163A32 33 0 0 1 279 163V{ground(279):.1f} '
+            f'L268 {ground(268):.1f}V163A21 22 0 0 0 226 163V{ground(226):.1f}Z')
+    add(arch, 'path', d=face, transform='translate(4 -1.3)', fill='#59665c', stroke='#4f5e51', stroke_width=1.1, stroke_linejoin='round')
+    add(arch, 'path', d=face, fill='#848779', stroke='#536151', stroke_width=1.3, stroke_linejoin='round')
+    add(arch, 'path', d='M216.5 160A30.5 31.5 0 0 1 246.3 131.6', fill='none', stroke='#a6a78e', stroke_width=1.1, stroke_linecap='round')
+    joints = add(arch, 'g', stroke='#596659', stroke_width=1.1, stroke_linecap='round')
+    for angle in (198, 220, 242, 264, 286, 308, 330, 350):
+        ux, uy = cos(radians(angle)), sin(radians(angle))
+        add(joints, 'line', x1=f'{247+21.4*ux:.2f}', y1=f'{163+22.4*uy:.2f}',
+            x2=f'{247+31.6*ux:.2f}', y2=f'{163+32.6*uy:.2f}')
+    for y in (174, 186, 198, 210):
+        add(joints, 'line', x1=216, y1=y, x2=225, y2=y)
+        if y < ground(278):
+            add(joints, 'line', x1=269, y1=y, x2=278, y2=y)
+
+
+def stepping_stones(layer):
+    # The far flagstone has lower relief and a flatter profile than the slab
+    # at the bottom of the frame. All faces share their adjoining edges.
+    stones = (
+        (306, 732, 1.36, .76, -3, '#a2a28a'),
+        (199, 767, 1.10, .83, -12, '#929982'),
+        (342, 792, 1.34, 1.16, 8, '#a3a389'),
+    )
+    for x, y, width, height, angle, color in stones:
+        stone = add(layer, 'g', transform=f'translate({x} {y}) rotate({angle}) scale({width} {height})')
+        add(stone, 'path', d='M-54 0Q-40 -9 12 -10L50 -1Q57 10 46 17Q7 25 -26 17L-50 10Z', fill='#435334', opacity=.66)
+        add(stone, 'path', d='M-49 1L-33 -10L-9 -15L29 -13L46 -6L49 2L44 11L16 16L-21 14L-45 8Z',
+            fill='#747c64', stroke='#54634e', stroke_width=1.2, stroke_linejoin='round')
+        add(stone, 'path', d='M-49 1L-33 -10L-9 -15L29 -13L46 -6L49 2L15 9L-19 7L-42 4Z', fill=color)
+        add(stone, 'path', d='M-33 -10L-9 -15L17 -12L10 -6L-17 -4L-42 4L-49 1Z', fill='#b4b397', opacity=.67)
+        add(stone, 'path', d='M-42 4L-19 7L15 9L49 2M-7 -7L7 -6L16 -9',
+            fill='none', stroke='#687661', stroke_width=.8, stroke_linecap='round', stroke_linejoin='round')
+
+
 def join_scenery(svg, name):
     layer = add(svg, 'g', id='scenery-edges')
     if name == 'wide':
@@ -129,12 +185,7 @@ def join_scenery(svg, name):
         ]:
             add(layer,'path',d=d,fill=fill)
     else:
-        for fill, d in [
-            ('#879077','M143 774Q171 751 236 748Q257 752 256 768Q215 784 180 784Q161 782 143 774Z'),
-            ('#969a81','M234 733Q265 712 322 714Q365 711 379 733Q367 751 309 753Q256 755 234 733Z'),
-            ('#8d927c','M278 781Q318 753 367 757Q393 759 410 779L401 799H267Z'),
-        ]:
-            add(layer,'path',d=d,fill=fill,stroke='#5f6952',stroke_width=1.4)
+        stepping_stones(layer)
 
 VINES = {
     'wide': (
@@ -231,6 +282,8 @@ def build(name, geometry, fragment, landscape):
     add(mask, 'path', d=WINDOW[name])
     layer = add(svg, 'g', clip_path='url(#landscape-only)', id='landscape')
     layer.extend(deepcopy(list(landscape)))
+    if name == 'portrait':
+        draw_garden_arch(layer)
     join_scenery(svg, name)
     masonry(svg, name)
     draw_arbor(svg, name)

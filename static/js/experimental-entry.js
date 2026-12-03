@@ -3,7 +3,7 @@
     'use strict';
 
     // BEGIN generated scene geometry
-    const geometry = {"wide":{"width":960,"height":540,"controls":{"multiplayer":[[533.18,90.14],[860.36,92.56],[853.24,167.9],[532.21,163.72]],"story":[[700.96,230.45],[838.97,224.85],[854.56,338.75],[707.46,343.21]],"training":[[444.39,411.11],[624.46,416.92],[622.59,464.78],[444.85,458.4]],"leisure":[[744.23,406.46],[918.39,411.89],[920.24,481.0],[744.47,474.61]]},"avatar":{"x":287,"y":351.52,"ground":409,"width":121}},"portrait":{"width":600,"height":800,"controls":{"multiplayer":[[107.1,597.03],[437.58,590.21],[432.67,656.28],[114.07,663.7]],"story":[[352.71,226.95],[451.58,220.8],[458.22,309.02],[356.35,315.48]],"training":[[128.05,485.77],[283.21,483.24],[283.65,535.02],[132.62,537.79]],"leisure":[[340.92,447.14],[475.09,445.13],[476.06,500.59],[341.73,502.89]]},"avatar":{"x":148,"y":296.6,"ground":346,"width":104}}};
+    const geometry = {"wide":{"width":960,"height":540,"controls":{"multiplayer":[[533.18,90.14],[860.36,92.56],[853.24,167.9],[532.21,163.72]],"story":[[700.96,230.45],[838.97,224.85],[854.56,338.75],[707.46,343.21]],"training":[[444.39,411.11],[624.46,416.92],[622.59,464.78],[444.85,458.4]],"leisure":[[744.23,406.46],[918.39,411.89],[920.24,481.0],[744.47,474.61]]},"avatar":{"x":287,"y":351.52,"ground":409,"width":121,"shadow":[-0.5987,0.1281]}},"portrait":{"width":600,"height":800,"controls":{"multiplayer":[[107.1,597.03],[437.58,590.21],[432.67,656.28],[114.07,663.7]],"story":[[352.71,226.95],[451.58,220.8],[458.22,309.02],[356.35,315.48]],"training":[[128.05,485.77],[283.21,483.24],[283.65,535.02],[132.62,537.79]],"leisure":[[340.92,447.14],[475.09,445.13],[476.06,500.59],[341.73,502.89]]},"avatar":{"x":148,"y":296.6,"ground":346,"width":104,"shadow":[-0.5568,0.117]}}};
     // END generated scene geometry
 
     const root = document.documentElement;
@@ -446,6 +446,10 @@
 
         container.style.setProperty('--entry-profile-left', pixels(profileX));
         container.style.setProperty('--entry-profile-top', pixels(profileTop));
+        const [shadowX, shadowY] = avatar.shadow;
+        const cropAspect = (imageWidth / artWidth) / (imageHeight / artHeight);
+        container.style.setProperty('--entry-shadow-shear', (shadowX * cropAspect).toFixed(4));
+        container.style.setProperty('--entry-shadow-depth', shadowY);
 
         const mounted = new Map(faces.map((face) => [face.row, face]));
         for (const { row } of controls) row.toggleAttribute('data-entry-face', mounted.has(row));

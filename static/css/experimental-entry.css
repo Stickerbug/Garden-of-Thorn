@@ -463,7 +463,7 @@ html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .inline-car
 }
 
 html[data-ui-shell="experimental"] #view-login .login-container {
-    --entry-scene-art: url('/static/assets/entry/garden-perspective-wide.svg?v=aada4e0a');
+    --entry-scene-art: url('/static/assets/entry/garden-perspective-wide.svg?v=f24e3704');
     --scene-layout: wide;
     --scene-ratio: 1.7777778;
     --scene-align-x: .68;
@@ -479,8 +479,8 @@ html[data-ui-shell="experimental"] #view-login .login-container {
     --flower-top: calc(var(--entry-crop-y, var(--scene-y)) + var(--entry-picture-height, var(--scene-h)) * var(--flower-y));
     --flower-size: calc(var(--entry-picture-width, var(--scene-w)) * var(--flower-width));
     --home-avatar-size: var(--entry-profile-size, var(--flower-size));
-    --home-card-width: clamp(50px, calc(var(--home-avatar-size) * .67), 100px);
-    --home-identity-gap: clamp(5px, calc(.6 * var(--entry-vw, 1vw)), 9px);
+    --home-card-width: clamp(55px, calc(var(--home-avatar-size) * .73), 110px);
+    --home-identity-gap: clamp(6px, calc(.7 * var(--entry-vw, 1vw)), 10px);
     --home-name-width: clamp(172px, calc(44 * var(--entry-vw, 1vw)), 258px);
     --home-identity-width: max(
       var(--home-name-width),
@@ -730,7 +730,7 @@ html[data-ui-shell="experimental"] #view-login .home-id-card {
     align-self: end;
     width: 100%;
     aspect-ratio: 5 / 7;
-    margin-bottom: clamp(9px, calc(1.3 * var(--entry-vw, 1vw)), 15px);
+    margin-bottom: 0;
     padding: 0;
     border: 0;
     background: transparent;
@@ -972,7 +972,7 @@ html[data-ui-shell="experimental"] body:has(#view-login[data-entry-scene="portra
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .login-container {
-    --entry-scene-art: url('/static/assets/entry/garden-perspective-portrait.svg?v=532e5ddc');
+    --entry-scene-art: url('/static/assets/entry/garden-perspective-portrait.svg?v=526f5738');
     --scene-layout: portrait;
     --scene-ratio: .75;
     --scene-align-x: .52;
@@ -980,7 +980,14 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .log
     --flower-width: .18;
     --flower-x: .322;
     --flower-y: .413;
-    --home-card-width: clamp(46px, calc(var(--home-avatar-size) * .60), 90px);
+    --home-card-width: clamp(50px, calc(var(--home-avatar-size) * .68), 98px);
+}
+
+@container (max-width: 500px) {
+    html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .login-container {
+        --home-card-width: clamp(50px, calc(var(--home-avatar-size) * .64), 98px);
+        --home-identity-gap: 5px;
+    }
 }
 
 @container garden-viewport (min-width: 650px) and (orientation: landscape) {
@@ -1034,7 +1041,7 @@ html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-tight]:not(.h
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] .login-container {
         --entry-title-top: max(92px, calc(env(safe-area-inset-top) + 81px));
         --entry-title-size: clamp(24px, 5.1cqw, 33px);
-        --home-card-width: clamp(44px, calc(var(--home-avatar-size) * .67), 64px);
+        --home-card-width: clamp(48px, calc(var(--home-avatar-size) * .73), 70px);
     }
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] .title-sub {
@@ -1046,7 +1053,7 @@ html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-tight]:not(.h
     }
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact] .home-id-card {
-        margin-bottom: 4px;
+        margin-bottom: -2px;
     }
 
     html[data-ui-shell="experimental"] #view-login[data-entry-compact]:has(#garden-entry-scene[data-entry-layout="shelf"]) .home-footer {

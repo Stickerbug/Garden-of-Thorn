@@ -4,7 +4,7 @@ X is across the desk, Y is vertical, and Z runs towards the back of the garden.
 Y=0 is the finished desk surface. Wear and trim are inset in the actual faces.
 """
 from dataclasses import dataclass
-from math import ceil, cos, pi, radians, sin, sqrt
+from math import acos, atan2, ceil, cos, hypot, pi, radians, sin, sqrt
 from xml.etree import ElementTree as ET
 
 
@@ -118,6 +118,27 @@ def xy_at(camera, px, py):
     return x, z
 
 
+def tabletop_shadow(point):
+    x, y, z = point
+    return x + .46 * y, .0002, z + .37 * y
+
+
+def avatar_geometry(stage):
+    c, setup = stage.camera, stage.setup
+    x, ground = setup['avatar_xy']
+    width = setup['avatar_width']
+    _, _, foot_z = c.unproject(x, ground)
+    ray_x, _, ray_z = c.unproject(x, ground - width)
+    # Intersect the ray through the top of the avatar with the foot's depth plane.
+    fraction = foot_z / ray_z
+    top = (ray_x * fraction, c.eye_height * (1 - fraction), foot_z)
+    shadow_x, shadow_y = c.project(tabletop_shadow(top))
+    return {
+        'x': x, 'y': round(ground - width * .475, 2), 'ground': ground, 'width': width,
+        'shadow': [round((x - shadow_x) / width, 4), round((ground - shadow_y) / width, 4)],
+    }
+
+
 def axis_plane(x0, x1, y0, y1, z):
     return [(x0, y1, z), (x1, y1, z), (x1, y0, z), (x0, y0, z)]
 
@@ -194,7 +215,7 @@ class Stage:
         return points
 
     def shad(self, group, points, fill='#b46a3b'):
-        self.polygon(group, [(x + .46 * y, .0002, z + .37 * y) for x, y, z in points], fill)
+        self.polygon(group, [tabletop_shadow(point) for point in points], fill)
 
     def disk(self, group, center, ru, rv, in_xz, fill, stroke=None, width=None):
         # Project an actual planar circle. Four cubic arcs take their handles from the projected tangents.
@@ -380,23 +401,38 @@ def planter_mesh(stage):
     stage.disk(group,(x,.014,z),r*1.01,r*1.01,True,'#b47951',CLAY['line'])
     stage.disk(group,(x,.029,z),r*.94,r*.94,True,'#e19a66',CLAY['line'],1.25)
     stage.disk(group,(x,.030,z),r*.79,r*.79,True,'#ae673e')
-    rb=r*.66
-    high, low=(x,h-.052,z),(x,.033,z)
-    upper = stage.ring_path(high,r*.94,r*.94,True,pi,2*pi)
-    lower = stage.ring_path(low,rb,rb,True,0,-pi,move=False)
-    edge_low = fmt([c.project((x+rb,.033,z))])
-    stage.path_points(group,upper+'L'+edge_low+lower+'Z',CLAY['front'],CLAY['line'])
-    side = [c.project((x+r*.75,h-.059,z-r*.53)), c.project((x+r*.60,.035,z-r*.26)),
-            c.project((x+r*.33,.033,z-r*.56)), c.project((x+r*.49,h-.055,z-r*.70))]
-    ET.SubElement(group,'polygon',{'points':fmt(side),'fill':CLAY['shade']})
+
+    def visible_arc(low, high):
+        low_y, low_radius = low
+        high_y, high_radius = high
+        taper = (high_radius - low_radius) / (high_y - low_y)
+        # Where the viewing ray is tangent to the tapered circular wall.
+        edge = (high_radius + taper * (c.eye_height - high_y)) / hypot(x, z)
+        half_angle = acos(max(-1, min(1, edge)))
+        facing = atan2(-z, -x)
+        return facing - half_angle, facing + half_angle
+
+    def wall(low, high, angles, fill, stroke=None):
+        low_y, low_radius = low
+        high_y, high_radius = high
+        start, end = angles
+        top = stage.ring_path((x,high_y,z),high_radius,high_radius,True,start,end)
+        join = c.project((x + low_radius * cos(end), low_y, z + low_radius * sin(end)))
+        bottom = stage.ring_path((x,low_y,z),low_radius,low_radius,True,end,start,move=False)
+        stage.path_points(group,top+'L'+fmt([join])+bottom+'Z',fill,stroke)
+
+    base, neck, rim = (.033,r*.66), (h-.052,r*.94), (h,r)
+    body_start, body_end = visible_arc(base, neck)
+    wall(base, neck, (body_start, body_end), CLAY['front'], CLAY['line'])
+    wall(base, neck, (body_end-.52, body_end-.09), CLAY['shade'])
     stage.disk(group,(x,h,z),r,r,True,CLAY['rim'],CLAY['line'])
     stage.disk(group,(x,h-.004,z),r*.843,r*.843,True,CLAY['soil'])
     stage.prop('planter-growth',group)
-    upper = stage.ring_path((x,h,z),r,r,True,pi,2*pi)
-    lower = stage.ring_path((x,h-.052,z),r*.94,r*.94,True,0,-pi,move=False)
-    edge_low = fmt([c.project((x+r*.94,h-.052,z))])
-    stage.path_points(group,upper+'L'+edge_low+lower+'Z',CLAY['rim'],CLAY['line'])
-    stage.path_points(group,stage.ring_path((x,h-.024,z),r*.987,r*.987,True,pi,2*pi),'none','#f4aa70',1.13)
+    rim_start, rim_end = visible_arc(neck, rim)
+    wall(neck, rim, (rim_start, rim_end), CLAY['rim'], CLAY['line'])
+    band_radius = r * (1 - .06 * .024 / .052)
+    band = stage.ring_path((x,h-.024,z),band_radius,band_radius,True,rim_start+.06,rim_end-.06)
+    stage.path_points(group,band,'none','#f4aa70',1.13)
     stage.meta['planter'] = {
         'soil': [round(k,2) for k in c.project((x,h-.003,z))],
         'canopy': [round(k,2) for k in c.project((x,h+.19,z+.014))],
@@ -435,14 +471,12 @@ def render(stage):
     for _,fn in mesh_order:
         fn(stage)
     leisure_mesh(stage)
-    x,ground = stage.setup['avatar_xy']
-    w=stage.setup['avatar_width']
     def vp(direction):
         p=c.vanishing_point(direction)
         return [round(k,2) for k in p] if p else None
     return {
         'width': c.width, 'height': c.height, 'controls': stage.controls,
-        'avatar': {'x':x,'y':round(ground-w*.475,2),'ground':ground,'width':w},
+        'avatar': avatar_geometry(stage),
         'vanishingPoints': {'width':vp((1,0,0)),'depth':vp((0,0,1)),'vertical':vp((0,1,0))},
         'camera': {'focalLength':c.focal_length,'eyeHeight':c.eye_height,'pitch':c.pitch,'yaw':c.yaw},
         **stage.meta,

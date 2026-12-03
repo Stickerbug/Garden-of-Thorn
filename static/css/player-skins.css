@@ -77,8 +77,8 @@
   --skin-pupil: #111;
 }
 
-/* The garden light comes from the upper left. Flatten the selected skin's
-   outline toward the front right, with the loaded artwork still touching it. */
+/* Use the furniture's front-left light to cast the skin's outline away from
+   the viewer. Keep the lowest point fixed on the tabletop. */
 html[data-ui-shell="experimental"] #home-id-avatar {
   --skin-tabletop-border: 7.5cqi;
   position: relative;
@@ -93,7 +93,7 @@ html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-shadow {
   opacity: .28;
   pointer-events: none;
   transform-origin: 50% calc(50% + var(--skin-shadow-contact, .5) * (100% - 2 * var(--skin-tabletop-inset)));
-  transform: matrix(1, 0, -.34, -.16, 0, 0);
+  transform: matrix(1, 0, var(--entry-shadow-shear, -.58), var(--entry-shadow-depth, .12), 0, 0);
 }
 
 html[data-ui-shell="experimental"] #home-id-avatar .skin-tabletop-shadow::before {
@@ -139,7 +139,7 @@ html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-ar
   z-index: 1;
   padding: 0;
   border-radius: 0;
-  background: linear-gradient(calc(135deg - var(--skin-light-angle)), #fff1bc8a, #fff1bc00 46%, #692f2261);
+  background: linear-gradient(calc(145deg - var(--skin-light-angle)), #fff1bc8a, #fff1bc00 46%, #692f2261);
   -webkit-mask: var(--skin-tabletop-image) center / contain no-repeat;
   mask: var(--skin-tabletop-image) center / contain no-repeat;
   transform: rotate(var(--skin-tabletop-texture-angle, 0deg));
