@@ -288,8 +288,8 @@ html[data-ui-shell='experimental'] {
   --gtn-classic-eye-inset: 31.5%;
   --gtn-classic-mouth-width: 0.95;
   --gtn-classic-mouth-depth: 0.92;
-  --gtn-classic-mouth-top: 66%;
-  --gtn-classic-mouth-stroke: 6.05;
+  --gtn-classic-mouth-top: 64.5%;
+  --gtn-classic-mouth-stroke: 6.6;
 }
 
 html[data-ui-shell='experimental'] .skin-avatar.skin-preset-classic:not(.is-corrupted, .skin-hit-poison, .skin-hit-fire) {
