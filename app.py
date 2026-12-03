@@ -410,7 +410,6 @@ from db import (
     set_user_mute,
     clear_user_mute,
     list_reputation_ledger_entries,
-    set_story_bank,
     spend_user_thorn_dew,
     set_user_equipped_titles,
     set_user_title_name_style,
@@ -10996,18 +10995,18 @@ _story_run_ports = SoloRunPorts(
     build_initial_state=lambda seed, character_id: build_initial_story_state(seed, character_id=character_id),
     content_version=lambda: STORY_CONTENT_VERSION,
     get_story_bank=lambda user_id: get_story_bank(user_id),
-    get_set_story_bank=lambda: set_story_bank,
     create_story_run=lambda user_id, seed, version, state: create_story_run(user_id, seed, version, state),
     record_story_play=lambda user_id, character_id: record_story_play(user_id, character_id),
     sync_story_discoveries=lambda user_id, run: _sync_story_discoveries(user_id, run),
     list_story_discoveries=lambda user_id: _list_story_discoveries_without_blocking(user_id),
     get_story_run_action=lambda user_id, run_id, action_id: get_story_run_action(user_id, run_id, action_id),
     apply_story_action=lambda state, action_type, payload, seed: apply_story_action(state, action_type, payload, seed),
-    commit_story_run_action=lambda user_id, run_id, version, action_id, action_type, payload, state: (
-        commit_story_run_action(user_id, run_id, version, action_id, action_type, payload, state)
+    commit_story_run_action=lambda user_id, run_id, version, action_id, action_type, payload, state, bank_deposit: (
+        commit_story_run_action(
+            user_id, run_id, version, action_id, action_type, payload, state, bank_deposit=bank_deposit,
+        )
     ),
     get_run_off_event_loop=lambda: run_off_event_loop,
-    get_logger=lambda: app.logger,
 )
 _story_run_http_ports = StoryRunHttpPorts(
     require_account_json=lambda: _require_account_json(),

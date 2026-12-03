@@ -256,7 +256,7 @@ def _restore_floor_entry_checkpoint(state, events):
     snapshot = checkpoint.get('state') if isinstance(checkpoint, dict) else None
     if not isinstance(snapshot, dict):
         _fail('NO_FLOOR_ENTRY_CHECKPOINT', '当前层没有可重新开始的检查点')
-    bank_before = int(checkpoint.get('_bank_before_restore') or 0) if isinstance(checkpoint, dict) else 0
+    bank_before = max(0, int(state.get('event_bank') or 0))
     event_counter = int(state.get('presentation_event_counter') or 0)
     restored = _copy_story_state(snapshot)
     state.clear()

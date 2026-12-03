@@ -4,7 +4,6 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from logging import Logger
 from typing import Any, Literal, ParamSpec, Protocol, TypeVar
 
 
@@ -52,7 +51,6 @@ class SoloRunPorts:
     build_initial_state: Callable[[str, str], _State]
     content_version: Callable[[], str]
     get_story_bank: Callable[[int], int]
-    get_set_story_bank: Callable[[], Callable[[int, int], int]]
     create_story_run: Callable[[int, str, str, _State], tuple[_Run | None, bool]]
     record_story_play: Callable[[int, str], bool]
     sync_story_discoveries: Callable[[int, _Run | None], list[_Payload]]
@@ -60,10 +58,9 @@ class SoloRunPorts:
     get_story_run_action: Callable[[int, str, str], _Payload | None]
     apply_story_action: Callable[[_State, str, _Payload, str], tuple[_State, list[_Payload]]]
     commit_story_run_action: Callable[
-        [int, str, int, str, str, _Payload, _State], tuple[_Run | None, _CommitOutcome],
+        [int, str, int, str, str, _Payload, _State, int | None], tuple[_Run | None, _CommitOutcome],
     ]
     get_run_off_event_loop: Callable[[], _RunOffEventLoop]
-    get_logger: Callable[[], Logger]
 
 
 class SoloStoryRuns:
@@ -178,26 +175,31 @@ class SoloStoryRuns:
         if action_type.startswith('dev_') and not run_state.get('dev_mode'):
             return SoloRunRejection('DEV_TOOLS_DISABLED')
 
-        def _apply_and_commit() -> tuple[_State, list[_Payload], _Run | None, _CommitOutcome]:
+        def _apply_and_commit() -> tuple[list[_Payload], _Run | None, _CommitOutcome]:
             # Keep both engine work and the write-lock wait off the event loop.
             state = dict(run_state)
+            bank_before = None
             if not run_state.get('dev_mode'):
-                state['event_bank'] = ports.get_story_bank(user_id)
+                bank_before = ports.get_story_bank(user_id)
+                state['event_bank'] = bank_before
             next_state, events = ports.apply_story_action(
                 state, action_type, payload, run.get('seed') or '',
             )
-            if not next_state.get('dev_mode'):
+            bank_deposit = None
+            if bank_before is not None and not next_state.get('dev_mode'):
                 # A withdrawal can clear the bank; only a missing value falls back.
                 bank_value = next_state.get('event_bank')
                 if bank_value is None:
-                    bank_value = ports.get_story_bank(user_id)
+                    bank_value = bank_before
                 next_state['event_bank'] = max(0, int(bank_value or 0))
+                if next_state['event_bank'] != bank_before:
+                    bank_deposit = next_state['event_bank']
             updated, outcome = ports.commit_story_run_action(
-                user_id, run_id, expected_version, action_id, action_type, payload, next_state,
+                user_id, run_id, expected_version, action_id, action_type, payload, next_state, bank_deposit,
             )
-            return next_state, events, updated, outcome
+            return events, updated, outcome
 
-        next_state, events, updated, outcome = ports.get_run_off_event_loop()(_apply_and_commit)
+        events, updated, outcome = ports.get_run_off_event_loop()(_apply_and_commit)
         if outcome == 'not_found':
             return SoloRunRejection('RUN_NOT_FOUND')
         if outcome == 'version':
@@ -206,13 +208,6 @@ class SoloStoryRuns:
             return SoloRunRejection('STORY_CONTENT_VERSION_OLD', {'run': ports.run_with_compatibility(updated)})
         if outcome == 'invalid_state':
             return SoloRunRejection('INVALID_STORY_STATE', {'run': ports.run_with_compatibility(updated)})
-        if outcome == 'committed' and not next_state.get('dev_mode'):
-            try:
-                ports.get_run_off_event_loop()(
-                    ports.get_set_story_bank(), user_id, int(next_state.get('event_bank') or 0),
-                )
-            except Exception as exc:
-                ports.get_logger().warning('story bank persist deferred user=%s: %s', user_id, exc)
         updated = ports.run_with_compatibility(updated)
         new_discoveries = [] if outcome == 'duplicate' else ports.sync_story_discoveries(user_id, updated)
         return {

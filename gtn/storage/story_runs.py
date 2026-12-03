@@ -445,6 +445,7 @@ def commit_story_run_action(
     action_payload: object,
     next_state: _StoryState | None,
     *,
+    bank_deposit: int | None = None,
     open_connection: _OpenConnection,
     utc_now_iso: Callable[[], str],
     payload_from_row: _PayloadFromRow,
@@ -537,6 +538,9 @@ def commit_story_run_action(
                WHERE id = ? AND user_id = ? AND status = 'active' ''',
             (state_json, now, run_id, user_id),
         )
+        if bank_deposit is not None and not dev_run:
+            # The account and the run commit together. Victory can then clear the account.
+            _set_story_bank_conn(conn, user_id, bank_deposit, now)
         if (
             not already_complete
             and not dev_run
@@ -620,17 +624,21 @@ def set_story_bank(
     except (TypeError, ValueError):
         return 0
     with get_db_connection() as conn:
-        conn.execute(
-            '''
-            INSERT INTO story_bank_accounts (user_id, deposit, updated_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET
-                deposit = excluded.deposit,
-                updated_at = excluded.updated_at
-            ''',
-            (user_id, deposit, utc_now()),
-        )
+        _set_story_bank_conn(conn, user_id, deposit, utc_now())
     return deposit
+
+
+def _set_story_bank_conn(conn: Connection, user_id: int, deposit: int, updated_at: str) -> None:
+    conn.execute(
+        '''
+        INSERT INTO story_bank_accounts (user_id, deposit, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            deposit = excluded.deposit,
+            updated_at = excluded.updated_at
+        ''',
+        (user_id, deposit, updated_at),
+    )
 
 
 def create_story_run(

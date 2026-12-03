@@ -1459,6 +1459,7 @@ def test_restart_floor_restores_the_immutable_node_entry_state_even_after_death(
         if item['status'] == 'available'
     )
     node['type'] = 'combat'
+    state['event_bank'] = 20
     state, _ = apply_story_action(
         state,
         'enter_node',
@@ -1482,7 +1483,7 @@ def test_restart_floor_restores_the_immutable_node_entry_state_even_after_death(
         result['last_events'] = []
         return result
 
-    assert gameplay_state(state) == gameplay_state(entry)
+    assert gameplay_state(state) == {**gameplay_state(entry), 'sl_used': True}
     assert state['phase'] == 'combat'
     assert state['floor_entry_checkpoint']['node_id'] == node['id']
     assert state['recovery_checkpoint']['kind'] == 'combat_entry'
