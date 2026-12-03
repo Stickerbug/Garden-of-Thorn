@@ -13616,6 +13616,8 @@ def on_mulligan_submit(data):
         if getattr(engine, 'phase', None) != 'mulligan':
             soft_reject(sid, 'mulligan_submit', 'MULLIGAN_NOT_ACTIVE', room=room, pidx=pidx, send_state=True)
             return
+    if reject_stale_room_event_context(sid, 'mulligan_submit', data, room, pidx):
+        return
     busy_lock = _try_acquire_room_action(room, sid, 'mulligan_submit', pidx)
     if busy_lock is None:
         return
@@ -13640,17 +13642,25 @@ def on_mulligan_submit(data):
             {'instance_ids': instance_ids},
         )
         if result.get('resolved'):
-            room._mulligan_deadline = None
-            record_room_replay_keyframe(room, 'mulligan_done')
-            _stamp_pending_interactions(room)
+            _complete_room_mulligan(room)
     finally:
         busy_lock.release()
+    if getattr(room, 'ai_match', False):
+        send_solo_state_with_pending(sid, pidx)
+        return
     with _lock:
         _sync_room_action_timer_after_state_change(room)
     if result.get('resolved'):
         emit_turn_timer_update(room)
         emit_initial_pending_interaction(room)
     broadcast_game_state(room)
+
+
+def _complete_room_mulligan(room: GameRoom) -> None:
+    room._mulligan_deadline = None
+    _clear_mulligan_deadline_pause(room)
+    record_room_replay_keyframe(room, 'mulligan_done')
+    _stamp_pending_interactions(room)
 
 
 @socketio.on('confirm_opening_reveal')
@@ -14540,9 +14550,14 @@ def _tick_ai_test_match_timer(sid, now=None):
             room.engine = engine
             if getattr(engine, 'game_over', False):
                 return {'stop': True}
+            phase = str(getattr(engine, 'phase', '') or '')
+            if phase == 'mulligan':
+                if not _mulligan_force_due_locked(room, now) or not engine.force_finish_mulligan():
+                    return {'kind': 'mulligan', 'resolved': False}
+                _complete_room_mulligan(room)
+                return {'kind': 'mulligan', 'resolved': True}
             if _room_has_blocking_disconnect(room):
                 return {'kind': 'paused_disconnect'}
-            phase = str(getattr(engine, 'phase', '') or '')
             if phase in ('event_select', 'event_reveal', 'draft'):
                 human_player_id = int(meta.get('human_player_id', 0))
                 status = engine.get_player_status(human_player_id)
@@ -14683,6 +14698,8 @@ def _run_ai_test_match_timer(sid):
                         schedule_ai_test_pregame(sid)
                 else:
                     _emit_ai_test_pregame_timer_update(sid)
+            elif tick.get('kind') == 'mulligan' and tick.get('resolved'):
+                send_solo_state_with_pending(sid)
             elif tick.get('kind') == 'action':
                 if tick.get('expired'):
                     _expire_ai_test_action_turn(sid)
@@ -14728,18 +14745,24 @@ def _ai_test_start_game_if_ready(engine, meta):
         engine.log = []
     if hasattr(engine, '_log_compaction_floor'):
         engine._log_compaction_floor = 0
-    if engine.start_game(mulligan=False) is False:
+    if engine.start_game() is False:
         return False, '引擎拒绝开始对局'
+    ai_player_id = int(meta.get('ai_player_id', 1))
+    if engine.phase == 'mulligan':
+        # The live policy protocol has no mulligan decision. Keep Phelren's hand.
+        engine.submit_mulligan(ai_player_id, [])
     human_player_id = int(meta.get('human_player_id', 0))
     meta['diagnostic_metadata'].update({
         'opening_events': list(engine.opening_event_picks),
         'human_draft': list(engine.draft_picks[human_player_id]),
-        'ai_draft': list(engine.draft_picks[int(meta.get('ai_player_id', 1))]),
+        'ai_draft': list(engine.draft_picks[ai_player_id]),
     })
     meta['pregame_complete'] = True
     room = meta.get('replay_room')
     if isinstance(room, GameRoom):
         room.engine = engine
+        if engine.phase == 'mulligan':
+            room._mulligan_deadline = time.time() + 60.0
         room.started_at = time.time()
         _sync_room_action_timer_after_state_change(room)
         record_room_replay_keyframe(room, 'game_start')
@@ -15597,6 +15620,8 @@ def schedule_ai_test_turn(sid):
         if not meta or engine is None or meta.get('thinking'):
             return False
         if _phelren_native_completion_pending(meta):
+            return False
+        if getattr(engine, 'phase', None) == 'mulligan':
             return False
         if getattr(engine, 'game_over', False):
             _maybe_finish_ai_test_session(sid, engine)

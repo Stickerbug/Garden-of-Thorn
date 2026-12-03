@@ -17120,6 +17120,7 @@ function connectSocket(serverUrl, options = {}) {
         phase = data.phase || phase;
         maybeRefreshCardDefsForPayload(data, 'solo_state');
         playerId = data.your_id;
+        if (data.ai_test) syncMulliganPanel(data);
         if (data.pending_response == null && !responsePending) {
             pendingPlayCard = null;
         }
@@ -17228,6 +17229,10 @@ function connectSocket(serverUrl, options = {}) {
         removeFloatingCardPreview();
         const rejectCode = data && (data.code || data.error_code || data.reason);
         const rejectMessage = (data && data.message) || UI.operation_failed;
+        if (data?.event === 'mulligan_submit' && mulliganSubmittedLocal) {
+            mulliganSubmittedLocal = false;
+            syncMulliganPanel(gameState);
+        }
         if (rejectCode === 'NO_PENDING_CHOICE' || rejectMessage === UI.error_no_pending_choice || rejectMessage === '没有待选择操作') {
             debugLog('[client] ignored stale no-pending-choice rejection');
             return;
@@ -37459,7 +37464,7 @@ function hideMulliganPanel() {
 }
 
 function submitMulligan(instanceIds) {
-    if (soloMode || replayMode || isSpectating || !socket) return;
+    if ((soloMode && !gameState?.ai_test) || replayMode || isSpectating || !socket) return;
     if (mulliganTimerId) { clearInterval(mulliganTimerId); mulliganTimerId = null; }
     mulliganSubmittedLocal = true;
     socket.emit('mulligan_submit', {
@@ -37509,7 +37514,7 @@ function renderMulliganWaiting() {
 function syncMulliganPanel(data) {
     const panel = $('mulligan-panel');
     const m = data && data.mulligan;
-    if (!panel || !m || !m.active || data.spectating || soloMode || replayMode) {
+    if (!panel || !m || !m.active || data.spectating || (soloMode && !data.ai_test) || replayMode) {
         if (!m || !m.active) mulliganSubmittedLocal = false;
         hideMulliganPanel();
         return;

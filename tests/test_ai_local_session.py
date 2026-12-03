@@ -4,6 +4,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 import app as gtn
 
 
@@ -1352,7 +1354,8 @@ def test_ai_game_over_rematch_queues_a_fresh_session():
         client.disconnect()
 
 
-def test_ai_match_runs_formal_event_and_card_draft_before_combat():
+@pytest.mark.parametrize("mulligan_times_out", [False, True])
+def test_ai_match_runs_formal_event_and_card_draft_before_combat(mulligan_times_out):
     http_client = gtn.app.test_client()
     with http_client.session_transaction() as session:
         session["user_id"] = 105
@@ -1471,7 +1474,30 @@ def test_ai_match_runs_formal_event_and_card_draft_before_combat():
                 names = [event["name"] for event in final_events]
             assert "solo_state" in names
             state = next(event["args"][0] for event in final_events if event["name"] == "solo_state")
+            assert state["phase"] == "mulligan"
+            assert state["mulligan"]["submitted"][ai_player_id] is True
+            assert state["mulligan"]["submitted"][human_player_id] is False
+            assert not meta.get("thinking")
+            room = meta["replay_room"]
+            if mulligan_times_out:
+                selected = []
+                deadline = room._mulligan_deadline
+                assert not gtn._tick_ai_test_match_timer(sid, now=deadline - 1)["resolved"]
+                assert gtn._tick_ai_test_match_timer(sid, now=deadline)["resolved"]
+                client.emit("request_game_state", {})
+            else:
+                selected = [state["you"]["hand"][0]["instance_id"]]
+                client.emit("mulligan_submit", {
+                    "instance_ids": selected,
+                    "room_id": state["room_id"],
+                    "match_key": state["match_key"],
+                })
+            state = next(
+                event["args"][0] for event in client.get_received() if event["name"] == "solo_state"
+            )
             assert state["phase"] == "action"
+            assert state["mulligan"]["your_pick"] == selected
+            assert room._mulligan_deadline is None
             assert state["solo"] is True
             assert state["ai_test"] is True
             assert state["your_name"] == "Draft Human"
@@ -1490,6 +1516,9 @@ def test_ai_match_runs_formal_event_and_card_draft_before_combat():
             )
             assert refreshed_state["match_key"] == state["match_key"]
     finally:
+        room = gtn._ai_test_replay_room(sid)
+        if room is not None:
+            gtn.rooms.pop(room.room_id, None)
         gtn.solo_sessions.pop(sid, None)
         gtn.ai_test_sessions.pop(sid, None)
         gtn._SOLO_ACTION_LOCKS.pop(sid, None)
