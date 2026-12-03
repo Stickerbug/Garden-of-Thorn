@@ -1,0 +1,31 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" id="_图层_1" data-name="图层_1" version="1.1" viewBox="0 0 283.46 283.46">
+  
+  <defs>
+    <style>
+      .st0 {
+        fill: #d3d3d4;
+      }
+
+      .st0, .st1 {
+        stroke: #d3d3d4;
+        stroke-miterlimit: 10;
+        stroke-width: 10px;
+      }
+
+      .st1 {
+        fill: none;
+      }
+    </style>
+  </defs>
+  <g transform="translate(-0.000000 -0.000000) scale(0.999859)"><circle class="st0" cx="141.7" cy="141.7" r="14.2" />
+  <line class="st1" x1="103" y1="103" x2="37.4" y2="37.4" />
+  <path class="st1" d="M60.9,176.2" />
+  <polyline class="st1" points="104.4 76 104.4 104.4 76 104.4" />
+  <path class="st1" d="M171.2,100.8" />
+  <path class="st1" d="M141.7,242.3" />
+  <path class="st1" d="M141.7,149.6" />
+  <path class="st1" d="M141.7,147.6" />
+  <line class="st1" x1="180.5" y1="180.5" x2="246.1" y2="246.1" />
+  <polyline class="st1" points="179.1 207.5 179.1 179.1 207.5 179.1" />
+</g></svg>

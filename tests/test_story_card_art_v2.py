@@ -1,4 +1,4 @@
-"""新卡表（v2）复用旧卡美术的守门测试。"""
+"""新卡表（v2）卡面复用的守门测试。"""
 
 import pathlib
 import unittest
@@ -6,34 +6,26 @@ import unittest
 from gtn.content.story import card_catalog_v2, card_runtime_v2
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ART_DIR = ROOT / "static" / "assets" / "story-card-art"
+ART_DIR = ROOT / "static" / "assets" / "story-card-art-v2"
 
-EXPECTED = {
-    "enchanted_amulet": "enchanted-amulet.svg",
-    "shell": "shell.svg",
-    "magic_shell": "magic-shell.svg",
-    "magic_acid": "magic-acid.svg",
-    "moon_rock": "moon-rock.svg",
-    "soul_splitter": "soul-splitter.svg",
-    "magic_feather": "magic-feather.svg",
-    "magic_assembler": "magic-assembler.svg",
-    "rmb": "rmb.svg",
-}
+# 丝线是唯一还没有卡面的新卡；补图后把这里改成空集合即可。
+MISSING_ART = {"silk_thread"}
 
 
 class CardArtReuseTests(unittest.TestCase):
-    def test_only_the_reused_cards_carry_art(self):
+    def test_every_card_maps_to_an_existing_file(self):
         cards = card_runtime_v2.build_cards()
         with_art = {card_id for card_id, card in cards.items() if card.get("image_url")}
-        self.assertEqual(with_art, set(EXPECTED))
-
-    def test_reused_urls_point_at_real_files(self):
-        cards = card_runtime_v2.build_cards()
-        for card_id, filename in EXPECTED.items():
+        self.assertEqual(with_art, set(cards) - MISSING_ART)
+        for card_id in with_art:
             url = cards[card_id]["image_url"]
-            self.assertEqual(url, f"/static/assets/story-card-art/{filename}")
-            # URL 指向的文件必须真实存在，避免收益图变成 404。
-            self.assertTrue((ART_DIR / filename).is_file(), url)
+            self.assertEqual(url, f"/static/assets/story-card-art-v2/{card_id}.svg")
+            self.assertTrue((ART_DIR / f"{card_id}.svg").is_file(), url)
+
+    def test_art_directory_has_no_orphans(self):
+        cards = card_runtime_v2.build_cards()
+        on_disk = {path.stem for path in ART_DIR.glob("*.svg")}
+        self.assertEqual(on_disk, set(cards) - MISSING_ART)
 
     def test_catalog_ids_stay_complete(self):
         cards = card_runtime_v2.build_cards()
