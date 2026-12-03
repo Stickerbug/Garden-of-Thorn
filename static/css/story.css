@@ -1054,8 +1054,9 @@ a { font: inherit; }
 }
 
 .story-map-edge {
-  stroke: var(--story-line-soft);
+  stroke: var(--story-line);
   stroke-width: 3;
+  stroke-linecap: round;
   vector-effect: non-scaling-stroke;
 }
 

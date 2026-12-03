@@ -5390,49 +5390,29 @@ let socketCreateSeq = 0;
 let manualDisconnect = false;
 let transientMatchRecovery = null;
 
-/* 从休闲花园（2048）接受邀请跳过来的标记：小游戏页会用当前会话先接受邀请、
-   建好这一局，然后带 `?from_minigame_invite=1` 跳到主页面。这里读到标记后：
-   1) 立刻从地址栏抹掉（避免以后误触发）；2) 收到这一局的重连邀请时直接接上，
-   不用玩家再点一次"是否重连到上一局对战"。 */
-const minigameInviteHandoff = (() => {
-    try {
-        const params = new URLSearchParams(window.location.search || '');
-        if (!params.has('from_minigame_invite')) return false;
+// A Leisure link or accepted invite can open the lobby once. A bookmark or
+// history entry containing an old handoff query should open the home screen.
+const { invite: minigameInviteHandoff, lobby: enterLobbyHandoff } = (() => {
+    const params = new URLSearchParams(window.location.search);
+    const invite = params.has('from_minigame_invite');
+    const lobby = params.has('enter_lobby');
+    if (invite || lobby) {
         params.delete('from_minigame_invite');
-        const query = params.toString();
-        window.history.replaceState(
-            null,
-            '',
-            `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash || ''}`,
-        );
-        return true;
-    } catch (_) {
-        return false;
-    }
-})();
-/* 从多人大厅进休闲花园时带的是 `?from=lobby`，返回链接会带 `?enter_lobby=1` 回来：
-   这里读到标记后 1) 立刻从地址栏抹掉；2) 自动帮玩家点一次"进入大厅"，
-   于是返回的落点是大厅本身，而不是停在主页登录界面。
-   用户反馈（2026-09-25）：回到大厅后再点「返回主页」有时意外又回到大厅——
-   BFCache/刷新会重新触发本标记。用 sessionStorage 一次性消费：同一浏览器
-   会话只在第一次到达时自动进大厅，后续从大厅主动回主页不再被劫持。 */
-const enterLobbyHandoff = (() => {
-    try {
-        const params = new URLSearchParams(window.location.search || '');
-        if (!params.has('enter_lobby')) return false;
         params.delete('enter_lobby');
         const query = params.toString();
-        window.history.replaceState(
-            null,
-            '',
-            `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash || ''}`,
-        );
-        if (sessionStorage.getItem('gtn_enter_lobby_consumed') === '1') return false;
-        sessionStorage.setItem('gtn_enter_lobby_consumed', '1');
-        return true;
-    } catch (_) {
-        return true; // sessionStorage 不可用时保守行为：照旧自动进大厅
+        try {
+            window.history.replaceState(
+                window.history.state, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash,
+            );
+            const source = new URL(document.referrer);
+            if (source.origin === window.location.origin && /^\/minigame(?:\/|$)/.test(source.pathname)) {
+                return { invite, lobby };
+            }
+        } catch (_) {
+            // The player can still enter the lobby from the home screen.
+        }
     }
+    return { invite: false, lobby: false };
 })();
 
 /* 自动入厅是一次性交接，而不是 20 秒内反复点击进入。等待登录视图就绪时
@@ -42580,7 +42560,6 @@ async function init() {
         cancelLobbyEntryHandoff();
         phase = 'login';
         manualDisconnect = true;
-        try { sessionStorage.removeItem('gtn_enter_lobby_consumed'); } catch (_) {}
         if (socket) {
             try { socket.removeAllListeners(); } catch (_) {}
             socket.disconnect();

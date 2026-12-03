@@ -512,7 +512,7 @@ class AllCardsBalance14Tests(unittest.TestCase):
             card for card in pearl_spec["registries"]["cards"]
             if card["id"] == "ocean:magic_pearl"
         )
-        self.assertIn("若目标可选中", pearl["effect_text"])
+        self.assertIn("若目标可选且付得起花费", pearl["effect_text"])
         self.assertNotIn("每打出过", pearl["effect_text"])
 
         queue_step = None

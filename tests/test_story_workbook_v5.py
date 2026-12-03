@@ -13,6 +13,7 @@ from gtn.rules.story_engine import (
     _enemy_intent,
     _new_card,
     _next_enemy_move,
+    _orbit_new_petal,
     _start_combat,
     _turn_boundary,
     apply_story_action,
@@ -34,6 +35,33 @@ def _combat(seed, enemy_id):
         encounter_override=[{'def_id': enemy_id}],
     )
     return state, state['combat']['enemies'][0]
+
+
+def test_extra_turn_draw_settles_a_lethal_orbit_without_another_card():
+    seed = 'extra-turn-draw-orbit'
+    state = build_initial_story_state(seed, character_id='orbiter')
+    node = state['map']['floors'][1]['nodes'][0]
+    state['current_node_id'] = node['id']
+    _start_combat(state, node, seed, [], encounter_override=[{'def_id': 'soldier_ant'}])
+    combat = state['combat']
+    state['player']['relics'] = []
+    combat['opening_redraw_pending'] = False
+    combat['elixir'] = 5
+    combat['equipment'] = [_new_card(state, 'magic_faster')]
+    nitro = _new_card(state, 'nitro')
+    combat['hand'] = [nitro]
+    combat['draw_pile'] = [_new_card(state, 'rose') for _ in range(7)]
+    enemy = combat['enemies'][0]
+    enemy.update(health=15, shield=0)
+    _orbit_new_petal(state, combat, 'basic', STORY_CARDS['basic'], 1, [], source='fixture')
+
+    settled, events = apply_story_action(
+        state, 'play_card', {'card_instance_id': nitro['instance_id'], 'target_id': enemy['id']}, seed,
+    )
+
+    assert settled['phase'] == 'reward'
+    assert sum(event['type'] == 'combat_victory' for event in events) == 1
+    assert any(event['type'] == 'orbit_rotate' and event.get('source') == 'orbit_on_draw' for event in events)
 
 
 def test_latest_workbook_card_changes_are_encoded_in_card_data():

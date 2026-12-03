@@ -8368,9 +8368,10 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
         turn_draw += _relic_amount(state, 'easy_tiger')
     turn_draw += int(combat.pop('next_turn_draw_delta', 0) or 0)
     _draw_cards(state, turn_draw, seed, events)
-    if state.get('combat') is not combat:
-        # 2026-11-14：这一抽可能已经结束战斗（就绪牌自动打出），别再用旧的
-        # combat 继续设置抽牌阶段标记 / 遗物效果。
+    if state.get('phase') != 'combat' or state.get('combat') is not combat:
+        return
+    # A draw-triggered orbit can kill the last enemy without playing another card.
+    if orbit_state['rotations_this_turn'] and _check_combat_end(state, seed, events):
         return
     if _has_relic(state, 'nimble') and combat.get('turn_kind') != 'extra':
         count = min(_relic_amount(state, 'nimble'), len(combat.get('hand', [])))

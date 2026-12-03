@@ -38,7 +38,7 @@
     const $ = (id) => document.getElementById(id);
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const STORY_MAP_NODE_RADIUS = 25;
-    const STORY_MAP_EDGE_INSET = STORY_MAP_NODE_RADIUS + 4;
+    const STORY_MAP_EDGE_INSET = STORY_MAP_NODE_RADIUS + 1;
     const STORY_MAP_ROOM_ICON_URLS = Object.freeze({
         blessing: '/static/assets/story-room-icons/blessing.svg',
         combat: '/static/assets/story-room-icons/combat.svg',

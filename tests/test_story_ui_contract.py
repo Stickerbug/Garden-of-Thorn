@@ -1158,7 +1158,7 @@ def test_story_map_distinguishes_traversed_and_next_edges():
 
 def test_story_map_edges_stop_outside_translucent_nodes():
     assert 'const STORY_MAP_NODE_RADIUS = 25;' in STORY_JS
-    assert 'const STORY_MAP_EDGE_INSET = STORY_MAP_NODE_RADIUS + 4;' in STORY_JS
+    assert 'const STORY_MAP_EDGE_INSET = STORY_MAP_NODE_RADIUS + 1;' in STORY_JS
     assert 'function mapEdgeSegment(start, end)' in STORY_JS
     assert 'const distance = Math.hypot(dx, dy);' in STORY_JS
     assert 'distance <= STORY_MAP_EDGE_INSET * 2' in STORY_JS
