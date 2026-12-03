@@ -19,7 +19,9 @@ class FusionChoiceOrderTests(unittest.TestCase):
         cls.mod_cards = {card.id: card for card in mod.cards}
 
     def setUp(self):
-        self.previous_defs = {card_id: CARD_DEFS.get(card_id) for card_id in ("Fusion", "Basic", "Bone")}
+        self.previous_defs = {
+            card_id: CARD_DEFS.get(card_id) for card_id in ("Fusion", "Fission", "Basic", "Bone", "MagicNazar")
+        }
         for card_id in self.previous_defs:
             CARD_DEFS[card_id] = self.mod_cards[card_id].to_card_def()
 
@@ -97,6 +99,19 @@ class FusionChoiceOrderTests(unittest.TestCase):
 
         self.assertTrue(result.get("needs_choice"), result)
         self.assertIn(fusion, engine.players[0].hand)
+
+    def test_fission_default_chooses_an_attack_from_the_hand(self):
+        fission = CardInstance("Fission")
+        guard = CardInstance("MagicNazar")
+        attack = CardInstance("Basic")
+        engine = self.engine_with_cards(guard, fission, attack)
+
+        result = engine.play_card(0, fission.instance_id)
+        self.assertTrue(result.get("needs_choice"), result)
+        selection = engine._default_choice_for_pending(engine.pending_choice)
+        self.assertEqual(selection["target_instance_ids"], [attack.instance_id])
+        self.assertTrue(engine.resolve_choice(0, selection).get("success"))
+        self.assertEqual((guard.fission_level, attack.fission_level), (1, 2))
 
     def test_client_preserves_order(self):
         game_js = (ROOT / "static" / "js" / "game.js").read_text(encoding="utf-8")

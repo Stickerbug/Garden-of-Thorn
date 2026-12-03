@@ -234,6 +234,29 @@ def request_card_play_input(
     return None
 
 
+def typed_hand_choice_matches(
+    engine: GameEngine, player_id: int, owner_id: int | None, card: CardInstance,
+    params: dict, choice: dict,
+) -> bool:
+    if not isinstance(choice, dict):
+        return False
+    selection = choice_card_instance_ids(choice)
+    minimum = max(0, engine._eval_int(player_id, params.get('min_count', 1), card, 1))
+    maximum = max(minimum, engine._eval_int(player_id, params.get('max_count', minimum), card, minimum))
+    if not minimum <= len(selection) <= maximum:
+        return False
+    try:
+        selected_ids = {int(instance_id) for instance_id in selection}
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if len(selected_ids) != len(selection):
+        return False
+    candidates = engine._choice_request_candidate_cards(
+        'choose_cards_from_hand', params, player_id, card, owner_id,
+    )
+    return selected_ids.issubset(candidate.instance_id for candidate in candidates)
+
+
 def choice_request_satisfied(
     self: GameEngine, effect: dict | None, choice: dict | None, card: CardInstance | None = None,
 ) -> bool:
@@ -268,6 +291,13 @@ def choice_request_satisfied(
         return False
     if choice.get('cancelled') and params.get('continue_on_cancel'):
         return True
+    if choice_type == 'choose_cards_from_hand' and params.get('card_type') not in (None, '', 'any'):
+        player_id, _, _ = self._find_card_location(card)
+        if player_id is None:
+            player_id = self.current_player
+        owner_id = self._choice_target_id_for_request(player_id, effect)
+        if not typed_hand_choice_matches(self, player_id, owner_id, card, params, choice):
+            return False
     request_kind = self._request_kind_of(effect)
     if request_kind == 'target' or choice_type == 'choose_target':
         return self._choice_target_from_choice(choice) >= 0

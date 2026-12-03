@@ -88,7 +88,7 @@ from gtn.rules.card_play import (
     card_local_id_values, cards_played_this_turn_count, choice_is_cancelled, choice_request_satisfied,
     commit_unpaid_choice_play, extra_elixir_cost, finish_negated_card_play,
     legacy_play_rule, play_from_hand, play_legacy_card_effect, request_deck_reorder,
-    resolve_deck_reorder, settle_played_card_destination,
+    resolve_deck_reorder, settle_played_card_destination, typed_hand_choice_matches,
 )
 from gtn.rules.counter_resolution import (
     DEFERRED_COUNTER_FLAGS,
@@ -4924,21 +4924,39 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _choice_request_candidate_cards(self, choice_type: str, params, player_id: int,
                                         card: Optional[CardInstance],
                                         target_id: Optional[int]) -> List[CardInstance]:
-        """Cards offered by a ``request(type:"card")`` step (``filter`` aware)."""
+        """Cards offered by a card request, in their zone's order."""
         filter_spec = params.get('filter') if isinstance(params, dict) else None
         default_owner_id = target_id if self._valid_player_id(target_id) else None
-        if isinstance(filter_spec, dict) and filter_spec:
-            return self._filter_candidates(
-                filter_spec, player_id, source_card=card, default_owner_id=default_owner_id
-            )
-        if choice_type == 'choose_ocean_sapphire':
-            return self._ocean_sapphire_selectable_attacks(player_id, card)
-        if choice_type == 'choose_arctic_ruby':
-            return self._arctic_ruby_selectable_attacks(player_id, card)
         owner_id = default_owner_id if default_owner_id is not None else player_id
         if not self._valid_player_id(owner_id):
             return []
-        return list(self.players[owner_id].hand)
+        if choice_type in ('choose_equipment', 'choose_enemy_equipment'):
+            destroys_equipment = card is not None and self._would_destroy_equipment(card)
+            return [
+                item.card_instance for item in self.players[owner_id].equipment
+                if item.card_instance is not None and (
+                    not destroys_equipment or 'indestructible' not in self._effective_card_flags(item.card_instance)
+                )
+            ]
+        if isinstance(filter_spec, dict) and filter_spec:
+            candidates = self._filter_candidates(
+                filter_spec, player_id, source_card=card, default_owner_id=default_owner_id
+            )
+        elif choice_type == 'choose_ocean_sapphire':
+            return self._ocean_sapphire_selectable_attacks(player_id, card)
+        elif choice_type == 'choose_arctic_ruby':
+            return self._arctic_ruby_selectable_attacks(player_id, card)
+        else:
+            candidates = list(self.players[owner_id].hand)
+        if choice_type in ('choose_cards_from_hand', 'choose_same_attacks_from_hand'):
+            wanted_type = 'thorn' if choice_type == 'choose_same_attacks_from_hand' else params.get('card_type')
+            source_id = getattr(card, 'instance_id', None)
+            return [
+                candidate for candidate in candidates
+                if candidate.instance_id != source_id and self._card_selectable_by_action(candidate)
+                and (wanted_type in (None, '', 'any') or candidate.card_type == wanted_type)
+            ]
+        return candidates
 
     def _default_auto_target_choice(self, player_id: int, allow_self: bool = True) -> int:
         enemy_id = self._first_auto_attack_target(player_id)
@@ -5020,14 +5038,11 @@ class GameEngine(reality_events.RealityEngineMixin):
             selected = next(iter(self._arctic_ruby_selectable_attacks(player_id, card)), None)
             return {'target_instance_id': getattr(selected, 'instance_id', None)} if selected else None
         if choice_type in ('choose_cards_from_hand', 'choose_same_attacks_from_hand'):
-            owner_id = player_id
-            current_iid = getattr(card, 'instance_id', None)
             max_count = max(1, self._eval_int(player_id, params.get('max_count', params.get('count', 1)), card, 1))
-            if choice_type == 'choose_same_attacks_from_hand':
-                cards = [c for c in self.players[owner_id].hand if getattr(c, 'instance_id', None) != current_iid and getattr(c, 'card_type', '') == 'thorn' and self._card_selectable_by_action(c)]
-            else:
-                cards = [c for c in self.players[owner_id].hand if getattr(c, 'instance_id', None) != current_iid and self._card_selectable_by_action(c)]
-            ids = [getattr(c, 'instance_id', None) for c in cards[:max_count] if getattr(c, 'instance_id', None) is not None]
+            cards = self._choice_request_candidate_cards(
+                choice_type, params, player_id, card, pending.get('target_player_id'),
+            )
+            ids = [c.instance_id for c in cards[:max_count]]
             return {'target_instance_ids': ids, **choice}
         if choice_type == 'choose_cards_from_discard':
             max_count = max(0, self._eval_int(
@@ -5062,23 +5077,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                 selected = next((c for c in self.players[owner_id].hand if getattr(c, 'card_type', '') == 'thorn' and self._card_selectable_by_action(c)), None)
             return {'target_instance_id': getattr(selected, 'instance_id', None), **choice} if selected else None
         if choice_type in ('choose_equipment', 'choose_enemy_equipment'):
-            # P-30291/GB-386 复发：原版污水的选装备窗口是 choose_equipment 且
-            # 目标是"卡的目标"（待选窗口带 target_player_id=对方）。AI 默认答案
-            # 之前对 choose_equipment 一律取自己的装备 → 答案指向自己的装备实例，
-            # 摧毁步在对方装备区找不到 → "没有可摧毁的装备"。窗口有目标时就
-            # 从目标装备区取第一件符合效果条件的装备。
-            owner_id = target_id if self._valid_player_id(target_id) else player_id
-            if not self._valid_player_id(owner_id):
-                return None
-            destroys_equipment = card is not None and self._would_destroy_equipment(card)
-            for equipment in self.players[owner_id].equipment:
-                candidate = getattr(equipment, 'card_instance', None)
-                if candidate is None:
-                    continue
-                if destroys_equipment and 'indestructible' in self._effective_card_flags(candidate):
-                    continue
-                return {'target_instance_id': candidate.instance_id, **choice}
-            return None
+            selected = next(iter(self._choice_request_candidate_cards(choice_type, params, player_id, card, target_id)), None)
+            return {'target_instance_id': selected.instance_id, **choice} if selected is not None else None
         return choice or None
 
     def _queue_card_choice(self, player_id: int, card: CardInstance, choice: Optional[dict] = None,
@@ -5359,6 +5359,12 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return {'success': False, 'error': reason}
             card = live_card
         pending_params = pending.get('choice_params') if isinstance(pending.get('choice_params'), dict) else {}
+        if (
+            not choice_cancelled and choice_type == 'choose_cards_from_hand'
+            and pending_params.get('card_type') not in (None, '', 'any')
+            and not typed_hand_choice_matches(self, player_id, pending.get('target_player_id'), card, pending_params, choice)
+        ):
+            return {'success': False, 'error': '所选牌已失效，请重新选择'}
         pending_filter = pending_params.get('filter')
         if isinstance(pending_filter, dict) and pending_filter and not choice_cancelled:
             # Data driven picker: the submitted card must still match the very
