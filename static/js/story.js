@@ -15907,7 +15907,7 @@
     window.addEventListener('pointerup', unlockStoryMusic, { passive: true });
     window.addEventListener('keydown', unlockStoryMusic);
 
-    let storyCardTables = { legacy: null, next: null };
+    let storyCardTables = { legacy: null, next: null, booksLegacy: null, booksNext: null };
 
     function rememberStoryCardTables(payload) {
         const content = payload?.content;
@@ -15916,6 +15916,10 @@
             legacy: content.cards || {},
             next: content.cards_v2 && Object.keys(content.cards_v2).length
                 ? content.cards_v2
+                : null,
+            booksLegacy: content.enchantment_books || {},
+            booksNext: content.enchantment_books_v2 && Object.keys(content.enchantment_books_v2).length
+                ? content.enchantment_books_v2
                 : null,
         };
     }
@@ -15927,6 +15931,12 @@
         storyContent.cards = useNext
             ? Object.assign({}, storyCardTables.legacy, storyCardTables.next)
             : storyCardTables.legacy;
+        // 附魔书同名 id 只改数值与措辞，同样按版本切换。
+        if (storyCardTables.booksLegacy) {
+            storyContent.enchantment_books = useNext && storyCardTables.booksNext
+                ? storyCardTables.booksNext
+                : storyCardTables.booksLegacy;
+        }
     }
 
     function renderRun(run) {

@@ -31,10 +31,13 @@ from gtn.content.story.story_content import (
 )
 from gtn.content.story import story_events_12 as events12
 from gtn.content.story import card_registry as _card_registry
+from gtn.content.story import enchant_registry as _enchant_registry
 from gtn.content.story import relic_registry as _relic_registry
 
 # 天赋表按 `card_rules_version` 切换（v1 只有旧表，v2 是「旧表 ∪ 新表」的合并视图）。
 STORY_RELICS = _relic_registry.STORY_RELICS
+# 附魔书表同理：v2 是数值改版后的 29 本，id 与旧表一致。
+STORY_ENCHANTMENT_BOOKS = _enchant_registry.BOOKS
 from gtn.rules.story_cards import (
     _STORY_SHIELD_EFFECT_TYPES as _STORY_SHIELD_EFFECT_TYPES,
     _card_def,
@@ -528,12 +531,13 @@ def _use_enchantment_book(state, payload, seed, events):
             modifiers['force_void'] = True
         elif script == 'dense':
             modifiers['damage_bonus'] = int(modifiers.get('damage_bonus') or 0) + amount
-            # 致密给的 30 层威力同样是卡牌威力，打出后清除。
+            # 致密给的威力是卡牌威力，打出后清除；改版把沉重提到 2 层。
             modifiers['enchantment_power'] = (
                 int(modifiers.get('enchantment_power') or 0) + amount
             )
-            modifiers['cost_e_delta'] = int(modifiers.get('cost_e_delta') or 0) + 1
-            modifiers['temporary_heavy'] = int(modifiers.get('temporary_heavy') or 0) + 1
+            heavy = max(0, int(definition.get('heavy') or 1))
+            modifiers['cost_e_delta'] = int(modifiers.get('cost_e_delta') or 0) + heavy
+            modifiers['temporary_heavy'] = int(modifiers.get('temporary_heavy') or 0) + heavy
         elif script == 'health_cost':
             values = _card_values(card)
             if values.get('cost_e') != 'X' and int(values.get('cost_e') or 0) > 0:
@@ -13341,9 +13345,11 @@ def apply_story_action(source_state, action_type, payload, seed):
     version = (source_state or {}).get("card_rules_version")
     card_token = _card_registry.activate(version)
     relic_token = _relic_registry.activate(version)
+    enchant_token = _enchant_registry.activate(version)
     try:
         return _apply_story_action(source_state, action_type, payload, seed)
     finally:
+        _enchant_registry.deactivate(enchant_token)
         _relic_registry.deactivate(relic_token)
         _card_registry.deactivate(card_token)
 

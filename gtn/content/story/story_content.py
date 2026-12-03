@@ -4750,6 +4750,12 @@ def story_content_payload(card_defs=None, asset_version=''):
         _redesigned_cards = deepcopy(dict(_card_registry.redesigned_cards()))
     except Exception:  # pragma: no cover - 旧表环境下模块缺失时保持原行为
         _redesigned_cards = {}
+    # 附魔书改版：同样下发两张表，由前端按 run 的 card_rules_version 切换。
+    try:
+        from gtn.content.story import enchant_catalog_v2 as _enchant_catalog_v2
+        _redesigned_books = deepcopy(dict(_enchant_catalog_v2.BOOKS))
+    except Exception:  # pragma: no cover
+        _redesigned_books = {}
     payload = {
         'rules': deepcopy(STORY_RULES),
         'characters': deepcopy(STORY_CHARACTERS),
@@ -4774,6 +4780,7 @@ def story_content_payload(card_defs=None, asset_version=''):
         'easy_relic_ids': list(STORY_EASY_RELIC_IDS),
         'enemies': deepcopy(STORY_ENEMIES),
         'enchantment_books': deepcopy(STORY_ENCHANTMENT_BOOKS),
+        'enchantment_books_v2': _redesigned_books,
         'summons': deepcopy(STORY_SUMMONS),
     }
     _append_story_asset_versions(payload, asset_version)

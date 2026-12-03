@@ -1,0 +1,30 @@
+id	名称	英文名	稀有度	脚本	数值	改版	作用目标	效果
+sharp	锋利	Sharpness	common	damage_bonus	25	amount 15→25；措辞	attack_card	选择一张手中的攻击牌，使其获得25层[[tag:power]]；该牌打出一次后失去这些威力。
+protection	保护	Protection	common	shield_bonus_once	12	amount 8→12；措辞	skill_card	选择一张手中的技能牌，使其在本场战斗中获得12层[[tag:firmness]]；使用后清空。
+durability	耐久	Durability	ultra	remove_exile	0	—	exile_card	选择一张手中的[[tag:exile]]牌，使其在本场战斗中失去[[tag:exile]]。
+efficiency	效率	Efficiency	rare	swift	2	amount 1→2；措辞	card	选择一张手中的牌，使其在本场战斗中获得[[tag:swift]]2。
+underwater_rapid_digging	水下速掘	Underwater Rapid Digging	rare	temporary_swift	5	amount 3→5；措辞	card	选择一张手中的牌，使其在本回合获得[[tag:temporary_swift]]5。
+sweeping_blade	横扫之刃	Sweeping Blade	rare	wide	0	—	attack_card	选择一张手中的攻击牌，使其在本场战斗中获得[[tag:wide]]。
+armor_break	破甲	Armor Break	rare	armor_break	0	—	attack_card	选择一张手中的攻击牌，使其在本场战斗中获得[[tag:armor_break]]：使用时先清除目标护盾，再结算后续效果。
+attract_lightning	引雷	Attract Lightning	common	electric_damage	25	amount 15→25；措辞	attack_card	选择一张手中的攻击牌，使其在本场战斗中获得25层[[tag:electric_power]]。仅限魔法师。
+binding_curse	绑定诅咒	Binding Curse	rare	retain	0	—	three_cards	选择3张手中的牌，使其在本场战斗中获得[[tag:retain]]。
+vanishing_curse	消失诅咒	Vanishing Curse	rare	exile_void	0	—	any_cards	选择任意张手中的牌，使其在本场战斗中获得[[tag:exile]]与[[tag:void]]。
+dense	致密	Dense	rare	dense	40	amount 30→40；heavy None→2；措辞	attack_card	选择一张手中的攻击牌，使其在本回合获得[[tag:temporary_heavy]]2，并获得40层[[tag:power]]；该牌打出一次后失去这些威力。
+charge	突进	Charge	rare	draw_to_full_once	0	—	card	选择一张手中的牌，使其下一次使用时抽牌至手牌满。
+magic_yggdrasil	魔法世界树之叶	Magic Yggdrasil Leaf	ultra	lethal_guard	8	—	none	受到致命伤害时自动消耗：免疫该次伤害，获得1层[[status:invincible]]并获得8层[[status:regeneration]]。
+fall_cushioning	摔落缓冲	Fall Cushioning	common	disc_once	1	—	card	选择一张手中的牌，使其下一次使用时获得1层[[status:disc]]。
+flame_bonus	火焰附加	Flame Bonus	rare	fire_on_hit_once	13	amount 8→13；措辞	attack_card	选择一张手中的攻击牌，使其下一次命中时施加13层[[status:fire]]。
+fire_protection	火焰保护	Fire Protection	rare	immunity_once	3	—	card	选择一张手中的牌，使其下一次使用时获得3层[[status:negative_status_immunity]]。
+puncture	穿刺	Puncture	rare	repeat_on_kill	0	—	attack_card	选择一张手中的攻击牌，使其在本场战斗中击杀敌人时随机对另一名敌人再使用一次。
+unlimited	无限	Unlimited	ultra	copy_book	0	—	book	选择一本你持有的附魔书，获得它的复制。
+repel	击退	Repel	rare	weak_once	4	—	card	选择一张手中的牌，使其下一次使用时对目标施加4层[[status:weak]]。
+snatch	抢夺	Snatch	ultra	double_reward_on_kill	0	—	attack_card	选择一张手中的攻击牌，使其在本场战斗中击杀敌人时令战斗结束后的卡牌奖励翻倍。
+loyalty	忠诚	Loyalty	ultra	rebound	0	—	cost_card	选择一张手中的非0E0M牌，使其在本场战斗中获得[[tag:rebound]]。
+experience_patch	经验修补	Experience Patch	rare	health_cost	1	—	cost_card	选择一张手中的牌，使其在本场战斗中改为用1H支付一点花费。
+multiple_shots	多重射击	Multiple Shots	ultra	repeat_once	1	—	card	选择一张手中的牌，使其下一次使用时再使用一次。
+strength	力量	Strength	rare	power_once	4	amount 3→4；措辞	card	选择一张手中的牌，使其下一次使用时获得4层[[status:power]]。
+impact	冲击	Impact	rare	impact_once	2	—	card	选择一张手中的牌，使其下一次使用时对目标施加2层[[status:weak]]和2层[[status:vulnerable]]。
+rapids	激流	Rapids	rare	retrieve_once	0	—	card	选择一张手中的牌，使其下一次使用时从抽牌堆和弃牌堆分别选择1张牌加入手中。
+thorns	荆棘	Thorns	rare	reflection_once	5	amount 3→5；措辞	card	选择一张手中的牌，使其下一次使用时获得5层[[status:reflection]]。
+wind_blast	风爆	Wind Blast	rare	vulnerable_once	4	—	card	选择一张手中的牌，使其下一次使用时对目标施加4层[[status:vulnerable]]。
+warp	传送器	Warp	rare	escape	10	—	none	逃离一场非首领战斗，失去10H且不获得奖励。
