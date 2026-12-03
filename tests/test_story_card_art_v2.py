@@ -8,8 +8,8 @@ from gtn.content.story import card_catalog_v2, card_runtime_v2
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ART_DIR = ROOT / "static" / "assets" / "story-card-art-v2"
 
-# 丝线是唯一还没有卡面的新卡；补图后把这里改成空集合即可。
-MISSING_ART = {"silk_thread"}
+# 全部 96 张新卡都有卡面；若将来有卡暂时缺图，把 id 加到这里并说明原因。
+MISSING_ART = set()
 
 
 class CardArtReuseTests(unittest.TestCase):

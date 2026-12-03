@@ -583,6 +583,7 @@ ART: Dict[str, str] = {
     "seed": "/static/assets/story-card-art-v2/seed.svg",
     "sewage": "/static/assets/story-card-art-v2/sewage.svg",
     "shell": "/static/assets/story-card-art-v2/shell.svg",
+    "silk_thread": "/static/assets/story-card-art-v2/silk_thread.svg",
     "soul_splitter": "/static/assets/story-card-art-v2/soul_splitter.svg",
     "sponge": "/static/assets/story-card-art-v2/sponge.svg",
     "stinger": "/static/assets/story-card-art-v2/stinger.svg",
