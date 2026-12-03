@@ -496,6 +496,22 @@ def _tags(entry) -> List[str]:
     return tags
 
 
+LEGACY_ART: Dict[str, str] = {
+    # 复用重置前已有的卡面（`static/assets/story-card-art/`）。
+    # 只收录中文名、英文名或 slug 与新表完全一致的九张；
+    # 其余 87 张在重置后的仓库里没有任何可复用美术。
+    "enchanted_amulet": "/static/assets/story-card-art/enchanted-amulet.svg",
+    "shell": "/static/assets/story-card-art/shell.svg",
+    "magic_shell": "/static/assets/story-card-art/magic-shell.svg",
+    "magic_acid": "/static/assets/story-card-art/magic-acid.svg",
+    "moon_rock": "/static/assets/story-card-art/moon-rock.svg",
+    "soul_splitter": "/static/assets/story-card-art/soul-splitter.svg",
+    "magic_feather": "/static/assets/story-card-art/magic-feather.svg",
+    "magic_assembler": "/static/assets/story-card-art/magic-assembler.svg",
+    "rmb": "/static/assets/story-card-art/rmb.svg",
+}
+
+
 def build_cards() -> Dict[str, Dict[str, Any]]:
     """把目录（人类可读）与 RUNTIME（机器可读）拼成 STORY_CARDS 同形状的卡表。
 
@@ -533,6 +549,9 @@ def build_cards() -> Dict[str, Dict[str, Any]]:
             "target": runtime.get("target") or "none",
             "upgrade": upgrade,
         }
+        art = LEGACY_ART.get(card_id)
+        if art:
+            cards[card_id]["image_url"] = art
     return cards
 
 
