@@ -314,55 +314,50 @@ VINE_BLOOMS = {
     'portrait': ((0,.40,-3,15,.78),(1,.61,6,-12,.66)),
 }
 
-# Silhouette, shaded half, a broken light patch and the midrib. The upper edges
-# are deliberately asymmetric, as are the two sides of each blade.
+# Loose silhouettes and smaller marks at the canopy edge. These read as groups
+# of paint strokes at scene scale, with color variation between the leaves.
 LEAF_FORMS = (
     (
-        'M0 1C-3-3 -11-5 -15-12Q-18-16 -17-20L-13-19Q-16-24 -11-29Q-6-34 1-39Q6-34 9-29L8-25Q15-24 13-17Q15-11 8-7Q3-4 0 1Z',
-        'M0 1C-3-3 -11-5 -15-12Q-18-16 -17-20L-13-19Q-16-24 -11-29Q-6-34 1-39Q-2-26 -1-21Q-4-11 0 1Z',
-        'M3-32Q7-29 7.5-26Q5-24 6-22Q11-20 10-17Q9-14 6.5-15Q3.5-16 4-20Q4.6-22 2.5-24Q2-26 3-32Z',
-        'M0-1Q-4-13 -1-22Q0-30 1-35M-1-20Q-6-19 -10-23M-2-14Q3-14 8-19',
+        'M0 2C-8-3-16-7-16-16Q-16-22-11-22Q-14-32-2-35L4-39Q6-31 11-29Q17-25 12-18Q17-11 8-6Z',
+        'M-7-19Q-11-27-4-30Q0-31 3-35Q7-25 4-22Q0-18-7-19Z',
     ),
     (
-        'M0 1C-8-3 -14-11 -11-19Q-11-26 -4-30Q1-33 8-38Q9-29 12-24Q15-16 9-9Q5-5 0 1Z',
-        'M0 1C-8-3 -14-11 -11-19Q-11-26 -4-30Q1-33 8-38Q2-28 2-21Q-3-9 0 1Z',
-        'M7-32Q7-26 10-23Q12-18 8-15Q6-14 5.2-17Q5-19 6.3-21Q6-23 4.5-24Q5-27 7-32Z',
-        'M0-1Q-3-10 2-21Q3-28 7-33M0-15Q4-16 8-19M2-23Q-3-23 -7-25',
+        'M0 2Q-12-3-12-15Q-13-26-2-30Q6-33 10-38Q9-29 12-22Q16-13 8-7Z',
+        'M2-19Q-2-22 2-27Q5-29 8-33Q9-27 8-22Q7-18 2-19Z',
     ),
     (
-        'M0 1C-5-4 -12-7 -14-16L-11-15Q-14-20 -11-26L-8-25Q-8-31 -3-35Q1-37 3-40Q4-34 9-29L6-29Q13-24 12-20L9-21Q15-15 11-10Q8-5 0 1Z',
-        'M0 1C-5-4 -12-7 -14-16L-11-15Q-14-20 -11-26L-8-25Q-8-31 -3-35Q1-37 3-40Q0-28 1-23Q-3-12 0 1Z',
-        'M3-32Q4.5-28 7-25Q8-23 6.8-21Q10-19 9.1-15Q8.3-12 7-12Q4-14 4.5-18Q5.2-21 2-23Q1.2-25 3-32Z',
-        'M0-1Q-3-11 0-22Q1-29 2-35M0-13Q4-14 7-17M0-22Q-5-22 -8-25',
+        'M0 2Q-8-4-11-12Q-17-21-9-23Q-12-31-4-33L1-39Q5-33 8-29Q14-26 10-20Q16-15 11-9Q7-4 0 2Z',
+        'M-9-16Q-12-19-8-22Q-5-25-1-23Q2-18-2-16Q-5-14-9-16Z',
     ),
 )
 
 PALETTE = (
-    ('#648d47','#3b6e44','#93a957','#bdba75'),
-    ('#82a048','#537944','#acc052','#d3ce87'),
-    ('#4d8252','#346649','#74995d','#a1ad72'),
-    ('#789a46','#4c7943','#a4ac55','#c7c57c'),
-    ('#5b8b49','#3a6f43','#8eaa58','#b5bc78'),
+    ('#688d46','#91a953'),
+    ('#869e45','#afba5d'),
+    ('#42784c','#759b55'),
+    ('#758f46','#9ca64f'),
+    ('#5c8249','#8aa454'),
 )
 
 
-def leaf(parent, x, y, angle, size, color, form):
-    midtone, shade, highlight, rib = color
-    silhouette, shadow, light, vein = LEAF_FORMS[form]
+def leaf(parent, x, y, angle, size, color, form, accent=False):
+    base, fleck = color
+    silhouette, mark = LEAF_FORMS[form]
     group = add(parent, 'g', transform=f'translate({x:.2f} {y:.2f}) rotate({angle:.1f}) scale({size:.2f})')
-    add(group, 'path', d='M0 4Q-.5 1 0-3', fill='none', stroke='#526f39', stroke_width=1.35, stroke_linecap='round')
-    add(group, 'path', d=silhouette, fill=midtone)
-    add(group, 'path', d=shadow, fill=shade)
-    add(group, 'path', d=light, fill=highlight)
-    add(group, 'path', d=vein, fill='none', stroke=rib, stroke_width=.65, stroke_opacity=.58, stroke_linecap='round')
+    if accent:
+        add(group, 'path', d=LEAF_FORMS[(form+1)%len(LEAF_FORMS)][0],
+            fill='#527b42', transform='translate(-1 -7) rotate(-39) scale(.58)')
+    add(group, 'path', d=silhouette, fill=base)
+    if accent:
+        add(group, 'path', d=mark, fill=fleck, opacity=.59)
 
 
 def daisy(parent, x, y, size):
     group = add(parent, 'g', transform=f'translate({x:.2f} {y:.2f}) scale({size:.2f})')
     add(group, 'path', d='M-3-4C-12-11-4-17 0-12L2-5C7-14 15-10 12-4L6 0C15 0 14 10 8 10L2 4C5 13-5 16-8 9L-5 3C-15 6-17-4-10-5Z',
-        fill='#fff2d6', stroke='#ad8547', stroke_width=.8, stroke_linejoin='round')
-    add(group, 'path', d='M-11-3Q-8-6 -4-3L-3 0Q-8 1 -11-3ZM6 3Q10 2 12 5L9 7Z', fill='#e6cc9c')
-    add(group, 'circle', r=3.8, fill='#eeb336', stroke='#ab7525', stroke_width=.8)
+        fill='#f8e7c2')
+    add(group, 'path', d='M-8-3Q-6-7-3-3L-2 0Q-6 2-8-3ZM6 3Q10 2 12 5L9 7Z', fill='#fff4dc')
+    add(group, 'ellipse', rx=4, ry=3.45, fill='#dba83e')
 
 
 def shoot_point(curve, t):
@@ -377,8 +372,7 @@ def draw_vine(root, name):
     for curve, width, _ in shoots:
         start, first, second, end = (f'{x} {y}' for x, y in curve)
         d = f'M{start}C{first} {second} {end}'
-        add(vine, 'path', d=d, fill='none', stroke='#5d5b34', stroke_width=width, stroke_linecap='round')
-        add(vine, 'path', d=d, fill='none', stroke='#897349', stroke_width=width*.33, stroke_linecap='round')
+        add(vine, 'path', d=d, fill='none', stroke='#756941', stroke_width=width, stroke_linecap='round')
 
     flowers = []
     for shoot, t, dx, dy, size in VINE_BLOOMS[name]:
@@ -388,12 +382,14 @@ def draw_vine(root, name):
             fill='none', stroke='#687b42', stroke_width=1.25, stroke_linecap='round')
         flowers.append((tx, ty, size))
 
+    canopy = add(vine, 'g', filter='url(#foliage-softness)')
     for i, (curve, _, leaves) in enumerate(shoots):
         for j, (t, angle, size) in enumerate(leaves):
             x, y = shoot_point(curve, t)
-            leaf(vine, x, y, angle, size, PALETTE[(i+2*j)%len(PALETTE)], (2*i+j)%len(LEAF_FORMS))
+            leaf(canopy, x, y, angle, size, PALETTE[(i+2*j)%len(PALETTE)],
+                 (2*i+j)%len(LEAF_FORMS), accent=(i+2*j)%4 == 0)
     for x, y, size in flowers:
-        daisy(vine, x, y, size)
+        daisy(canopy, x, y, size)
 
 
 def draw_planter(fragment, geometry):
@@ -411,23 +407,26 @@ def draw_planter(fragment, geometry):
         (.065,-.105,(32,55,-54),True), (.24,-.04,(48,-61,72),True),
         (.29,.075,(66,76,-46),False),
     )
-    flowers = []
+    leaves, flowers = [], []
     for i, (dx, dy, angles, flower) in enumerate(stems):
         tx, ty = hx+(dx+.09)*w, hy+(dy+.1)*w
         cx, cy = x+dx*w*.29, ty+.31*w
         add(growth, 'path', d=f'M{x:.2f} {y:.2f}Q{cx:.2f} {cy:.2f} {tx:.2f} {ty:.2f}',
-            fill='none', stroke='#59712c', stroke_width=2.15, stroke_linecap='round')
+            fill='none', stroke='#687e40', stroke_width=1.85, stroke_linecap='round')
         nodes = zip((1,.73,.52), angles, (.34+w*.0037,.28+w*.0034,.25+w*.0032))
         for j, (t, angle, size) in enumerate(nodes):
             if t == 1 and flower:
                 continue
             a, b, c = (1-t)**2, 2*t*(1-t), t*t
-            leaf(growth, a*x+b*cx+c*tx, a*y+b*cy+c*ty, angle, size,
-                 PALETTE[(i+2*j+1)%len(PALETTE)], (i+j)%len(LEAF_FORMS))
+            leaves.append((a*x+b*cx+c*tx, a*y+b*cy+c*ty, angle, size,
+                PALETTE[(i+2*j+1)%len(PALETTE)], (i+j)%len(LEAF_FORMS), (2*i+j)%4 == 0))
         if flower:
             flowers.append((tx, ty))
+    canopy = add(growth, 'g', filter='url(#foliage-softness)')
+    for entry in leaves:
+        leaf(canopy, *entry)
     for tx, ty in flowers:
-        daisy(growth, tx, ty, max(.6,w*.0085))
+        daisy(canopy, tx, ty, max(.6,w*.0085))
 
 
 def build(name, geometry, fragment, landscape):
@@ -443,6 +442,8 @@ def build(name, geometry, fragment, landscape):
     defs = add(svg, 'defs')
     mask = add(defs, 'clipPath', id='landscape-only')
     add(mask, 'path', d=WINDOW[name])
+    softness = add(defs, 'filter', id='foliage-softness', color_interpolation_filters='sRGB')
+    add(softness, 'feGaussianBlur', stdDeviation=.83)
     layer = add(svg, 'g', clip_path='url(#landscape-only)', id='landscape')
     layer.extend(deepcopy(list(landscape)))
     if name == 'portrait':
