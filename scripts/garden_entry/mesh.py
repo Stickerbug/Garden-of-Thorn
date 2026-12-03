@@ -4,7 +4,7 @@ X is across the desk, Y is vertical, and Z runs towards the back of the garden.
 Y=0 is the finished desk surface. Wear and trim are inset in the actual faces.
 """
 from dataclasses import dataclass
-from math import acos, atan2, ceil, cos, hypot, pi, radians, sin, sqrt
+from math import cos, hypot, pi, radians, sin
 from xml.etree import ElementTree as ET
 
 
@@ -75,7 +75,7 @@ SETUPS = {
         'desk_rear': 303, 'desk_front': 505, 'desk_left': -2.18, 'desk_right': 1.82,
         'book_xy': (714, 386), 'book_size': (.95, .51), 'book_tilt': 45,
         'case_xy': (533, 473), 'case_size': (.58, .25, .38),
-        'planter_xy': (869, 459), 'leisure_xy': (830.97, 499.75), 'plaque_width': .43,
+        'leisure_xy': (830.97, 499.75), 'plaque_width': .43,
         'sign_xy': (683, 310), 'sign_width': 1.41, 'sign_bottom': .439, 'sign_height': .426,
         'avatar_xy': (273, 409), 'avatar_width': 121,
     },
@@ -84,7 +84,7 @@ SETUPS = {
         'desk_rear': 296, 'desk_front': 562, 'desk_left': -1.16, 'desk_right': 1.18,
         'book_xy': (365, 346), 'book_size': (1.043, .57), 'book_tilt': 53,
         'case_xy': (209, 546), 'case_size': (.55, .292, .36),
-        'planter_xy': (436, 465), 'leisure_xy': (408.78, 519.18), 'plaque_width': .414,
+        'leisure_xy': (408.78, 519.18), 'plaque_width': .414,
         'sign_x': 273, 'sign_width': 1.07, 'sign_bottom': -.335, 'sign_height': .314,
         'avatar_xy': (134, 346), 'avatar_width': 104,
     },
@@ -94,9 +94,7 @@ WOOD = {'top': '#ed963f', 'front': '#b3632e', 'side': '#9b4d26',
         'pale': '#f8af56', 'detail': '#c77838', 'deep': '#743f26', 'line': '#653b28'}
 CASE = {'top': '#498e96', 'front': '#2d7581', 'side': '#215866', 'deep': '#1d4a56',
         'line': '#203f4a', 'shine': '#95b9a9', 'brass': '#eeb443', 'goldline': '#875426'}
-CLAY = {'rim': '#e58958', 'front': '#d67548', 'shade': '#aa5538', 'line': '#703d2d',
-        'soil': '#64412e', 'ivory': '#f9e1b6', 'back': '#c3a27b', 'highlight': '#fff0d0'}
-PLANTER_SIZE = (.14, .27)
+PLAQUE = {'line': '#703d2d', 'ivory': '#f9e1b6', 'back': '#c3a27b', 'highlight': '#fff0d0'}
 SVG = 'http://www.w3.org/2000/svg'
 
 
@@ -219,13 +217,8 @@ class Stage:
 
     def disk(self, group, center, ru, rv, in_xz, fill, stroke=None, width=None):
         # Project an actual planar circle. Four cubic arcs take their handles from the projected tangents.
-        points = self.ring_path(center, ru, rv, in_xz, 0, 2*pi)
-        self.path_points(group, points + 'Z', fill, stroke, width)
-
-    def ring_path(self, center, ru, rv, in_xz, start, end, move=True):
-        pieces = []
-        steps = max(1, ceil(abs(start-end)/(pi/2)))
-        span = (end-start)/steps
+        span = pi / 2
+        k = 4/3 * sin(span/2) / (1+cos(span/2))
 
         def point(theta):
             return add(center, (ru*cos(theta), 0, rv*sin(theta)) if in_xz else (ru*cos(theta), rv*sin(theta), 0))
@@ -233,17 +226,15 @@ class Stage:
         def tangent(theta):
             return (-ru*sin(theta), 0, rv*cos(theta)) if in_xz else (-ru*sin(theta), rv*cos(theta), 0)
 
-        for i in range(steps):
-            a, b = start+i*span, start+(i+1)*span
+        pieces = ['M' + fmt([self.camera.project(point(0))])]
+        for i in range(4):
+            a, b = i*span, (i+1)*span
             p0, p1 = point(a), point(b)
-            k = 4/3 * sin(span/2) / (1+cos(span/2))
             c0 = add(p0, scale(tangent(a), k))
             c1 = add(p1, scale(tangent(b), -k))
-            if not pieces and move:
-                pieces.append('M' + fmt([self.camera.project(p0)]))
             curve = fmt(map(self.camera.project, (c0, c1, p1)))
             pieces.append('C' + curve)
-        return ''.join(pieces)
+        self.path_points(group, ''.join(pieces) + 'Z', fill, stroke, width)
 
 
 def trim_face(stage, group, x0,x1,y0,y1,z, main_color, rim_color, inset=.014):
@@ -446,55 +437,6 @@ def book_mesh(stage):
     stage.store('story',[on_page(.037,.891),on_page(.475,.891),on_page(.475,.129),on_page(.037,.129)])
 
 
-def planter_mesh(stage):
-    s,c=stage.setup,stage.camera
-    x,z=xy_at(c,*s['planter_xy'])
-    r,h=PLANTER_SIZE
-    group=stage.prop('herb-planter')
-    stage.shad(group, [(x-r,0,z-r*.6),(x+r,0,z-r*.8),(x+r,h,z-r*.3),
-                       (x+r,h,z+r*.9),(x-r,h,z+r),(x-r,0,z+r*.5)], '#af633b')
-    stage.disk(group,(x,.014,z),r*1.01,r*1.01,True,'#b47951',CLAY['line'])
-    stage.disk(group,(x,.029,z),r*.94,r*.94,True,'#e19a66',CLAY['line'],1.25)
-    stage.disk(group,(x,.030,z),r*.79,r*.79,True,'#ae673e')
-
-    def visible_arc(low, high):
-        low_y, low_radius = low
-        high_y, high_radius = high
-        taper = (high_radius - low_radius) / (high_y - low_y)
-        # Where the viewing ray is tangent to the tapered circular wall.
-        edge = (high_radius + taper * (c.eye_height - high_y)) / hypot(x, z)
-        half_angle = acos(max(-1, min(1, edge)))
-        facing = atan2(-z, -x)
-        return facing - half_angle, facing + half_angle
-
-    def wall(low, high, angles, fill, stroke=None):
-        low_y, low_radius = low
-        high_y, high_radius = high
-        start, end = angles
-        top = stage.ring_path((x,high_y,z),high_radius,high_radius,True,start,end)
-        join = c.project((x + low_radius * cos(end), low_y, z + low_radius * sin(end)))
-        bottom = stage.ring_path((x,low_y,z),low_radius,low_radius,True,end,start,move=False)
-        stage.path_points(group,top+'L'+fmt([join])+bottom+'Z',fill,stroke)
-
-    base, neck, rim = (.033,r*.66), (h-.052,r*.94), (h,r)
-    body_start, body_end = visible_arc(base, neck)
-    wall(base, neck, (body_start, body_end), CLAY['front'], CLAY['line'])
-    wall(base, neck, (body_end-.52, body_end-.09), CLAY['shade'])
-    stage.disk(group,(x,h,z),r,r,True,CLAY['rim'],CLAY['line'])
-    stage.disk(group,(x,h-.004,z),r*.843,r*.843,True,CLAY['soil'])
-    stage.prop('planter-growth',group)
-    rim_start, rim_end = visible_arc(neck, rim)
-    wall(neck, rim, (rim_start, rim_end), CLAY['rim'], CLAY['line'])
-    band_radius = r * (1 - .06 * .024 / .052)
-    band = stage.ring_path((x,h-.024,z),band_radius,band_radius,True,rim_start+.06,rim_end-.06)
-    stage.path_points(group,band,'none','#f4aa70',1.13)
-    stage.meta['planter'] = {
-        'soil': [round(k,2) for k in c.project((x,h-.003,z))],
-        'canopy': [round(k,2) for k in c.project((x,h+.19,z+.014))],
-        'width': round(c.project((x+r*.98,h,z))[0] - c.project((x-r*.98,h,z))[0],2),
-    }
-
-
 def leisure_mesh(stage):
     s,c=stage.setup,stage.camera
     x,z=xy_at(c,*s['leisure_xy'])
@@ -507,12 +449,12 @@ def leisure_mesh(stage):
     f=(face(-.5,1),face(.5,1),face(.5,0),face(-.5,0))
     foot=z+.157
     stage.shad(group,[(x-w/2,0,z),(x+w/2,0,z),(x+w/2,.213,back),(x+w/2,0,foot)],'#ae6639')
-    stage.polygon(group,[(x-w/2,0,foot),(x+w/2,0,foot),f[1],f[0]],CLAY['back'],CLAY['line'])
-    stage.polygon(group,[(x+w/2,0,foot),f[1],f[2]],'#b59b78',CLAY['line'])
+    stage.polygon(group,[(x-w/2,0,foot),(x+w/2,0,foot),f[1],f[0]],PLAQUE['back'],PLAQUE['line'])
+    stage.polygon(group,[(x+w/2,0,foot),f[1],f[2]],'#b59b78',PLAQUE['line'])
     stage.polygon(group,[(x-w/2-.012,.001,z-.015),(x+w/2+.012,.001,z-.015),
-                         (x+w/2+.012,.001,z+.027),(x-w/2-.012,.001,z+.027)], '#cb8d4d',CLAY['line'])
-    stage.polygon(group, chamfered(f,.052), CLAY['ivory'], '#815b3f')
-    stage.curve(group,[face(-.437,.943),face(.437,.943)],CLAY['highlight'],1.21)
+                         (x+w/2+.012,.001,z+.027),(x-w/2-.012,.001,z+.027)], '#cb8d4d',PLAQUE['line'])
+    stage.polygon(group, chamfered(f,.052), PLAQUE['ivory'], '#815b3f')
+    stage.curve(group,[face(-.437,.943),face(.437,.943)],PLAQUE['highlight'],1.21)
     stage.store('leisure',[face(-.449,.877),face(.449,.877),face(.449,.128),face(-.449,.128)])
 
 
@@ -522,9 +464,7 @@ def render(stage):
     if stage.name == 'wide':
         sign_mesh(stage)
     book_mesh(stage)
-    mesh_order = sorted((('case',case_mesh),('planter',planter_mesh)), key=lambda obj: -xy_at(c,*stage.setup[obj[0]+'_xy'])[1])
-    for _,fn in mesh_order:
-        fn(stage)
+    case_mesh(stage)
     leisure_mesh(stage)
     def vp(direction):
         p=c.vanishing_point(direction)

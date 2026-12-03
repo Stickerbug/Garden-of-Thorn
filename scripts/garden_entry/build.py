@@ -33,7 +33,7 @@ def add(parent, tag, **attributes):
 # The clip keeps the landscape window and excludes the old desk, frames and signs.
 WINDOW = {
     'wide': 'M463 0H870V51H544L528 49L485 48L463 78L468 92L469 176L459 215L488 224V301H250V137L323 40Z',
-    'portrait': 'M0 0H214L283 14L315 66V221L288 246L297 293H57L0 341Z',
+    'portrait': 'M0 0H214L283 14L315 66V221L288 246L297 305H86Q77 300 63 296Q52 294 43 302Q28 308 18 315Q8 315 0 325Z',
 }
 
 HILLS = {
@@ -228,16 +228,11 @@ def paint_garden_floor(svg, name):
     ground = add(svg, 'g', id='garden-floor')
     if name == 'portrait':
         banks = (
-            ('#3e6949', 'M0 315Q20 303 48 305Q50 295 68 297Q88 285 106 291Q124 285 137 294L149 367H0Z'),
-            ('#5f8245', 'M0 325Q13 312 35 318Q56 305 76 311Q99 292 119 299Q127 294 144 309L149 366H0Z'),
-            ('#866e45', 'M0 341Q19 327 39 328Q64 317 88 323Q103 322 115 335Q73 327 38 347L0 370Z'),
-            ('#af925a', 'M0 347Q28 327 57 329Q83 318 102 327Q67 331 40 347Q16 351 0 368Z'),
             ('#4b7043', 'M451 289Q479 277 509 286Q537 279 550 290Q577 279 600 286V463H507Z'),
             ('#729041', 'M494 309Q510 298 531 305Q554 292 569 305Q586 297 600 301V408H531Z'),
             ('#809b49', 'M533 331Q549 313 567 319L578 314Q591 304 600 309V341Q567 348 533 331Z'),
         )
-        tufts = ((1,348,.93,1),(16,335,.72,0),(30,323,.53,0),(50,315,.42,1),
-                 (517,314,.55,1),(555,334,.9,0),(587,320,.63,1),(581,360,1.14,0))
+        tufts = ((517,314,.55,1),(555,334,.9,0),(587,320,.63,1),(581,360,1.14,0))
     else:
         banks = (
             ('#3d7155', 'M0 222Q16 217 32 219Q48 210 62 218Q78 212 98 223Q118 219 138 230Q158 221 175 233Q179 219 193 226Q211 214 224 233Q242 228 264 245L276 310H0Z'),
@@ -278,6 +273,22 @@ def join_scenery(svg, name):
         ]:
             add(layer,'path',d=d,fill=fill)
     else:
+        # Bridge the old window to the current table with the contours of
+        # the flower bed. The traced paths stop behind these overlapping
+        # leaves, so their boundary never becomes an edge in the painting.
+        for fill, d in (
+            ('#3d683c','M0 320Q7 313 15 318Q18 309 25 310Q28 302 34 304Q38 294 45 295Q48 288 56 292Q61 290 66 296Q71 290 80 292Q92 286 99 293Q110 289 119 295Q129 291 143 296L147 367H0Z'),
+            ('#2e5539','M0 320Q7 314 14 318Q15 310 23 310Q26 304 33 307Q43 303 47 306Q40 311 40 315Q33 316 30 324Q24 326 20 333Q10 334 0 345Z'),
+            ('#557b3d','M0 333Q8 328 14 332Q17 322 25 324Q27 316 36 319Q39 310 47 312Q50 306 56 307Q63 301 72 303Q68 309 60 312Q57 320 47 321Q44 326 33 330Q29 337 17 339Q8 347 0 348Z'),
+            ('#80964b','M3 342Q12 333 20 335Q22 328 31 328Q35 321 42 323Q39 331 30 333Q24 341 15 340Q11 347 3 346Z'),
+            ('#718653','M0 354Q10 344 21 346Q26 339 39 339L41 345Q29 347 19 353Q9 351 0 360Z'),
+            ('#99937b','M4 346Q9 342 14 342L22 345L17 350L8 351Z'),
+            ('#bbb090','M4 346Q9 342 14 342L22 345L12 348Z'),
+            ('#8da048','M58 298Q65 290 72 295Q79 290 86 294Q79 298 74 297Q66 301 58 298Z'),
+            ('#6b8a41','M106 296Q123 289 134 294Q148 289 162 295Q172 289 186 292Q201 289 219 296L222 304H106Z'),
+            ('#c1ad7b','M150 296Q167 290 182 294Q201 291 216 296Q221 299 223 304L154 304Q148 301 150 296Z'),
+        ):
+            add(layer, 'path', d=d, fill=fill)
         stepping_stones(layer)
 
 VINES = {
@@ -392,44 +403,6 @@ def draw_vine(root, name):
         daisy(vine, x, y, size, angle)
 
 
-def draw_planter(fragment, geometry):
-    anchor = geometry.get('planter')
-    growth = fragment.find(".//*[@id='planter-growth']")
-    if not anchor or growth is None:
-        return
-    x, y = anchor['soil']
-    hx, hy = anchor['canopy']
-    w = anchor['width']
-    # Plant shape is shared by both cameras. Each leaf joins the curve of its
-    # stem; the lower leaves fill the gap above the soil.
-    stems = (
-        (-.31,.08,(-61,54,-96,-72),(1.02,-21)), (-.14,-.035,(-34,-49,63,-102),None),
-        (.065,-.105,(32,55,-54,32),(.9,12)), (.24,-.04,(48,-61,72,92),(1.06,-6)),
-        (.29,.075,(66,76,-46,114),None),
-    )
-    leaves, flowers = [], []
-    for i, (dx, dy, angles, flower) in enumerate(stems):
-        tx, ty = hx+(dx+.09)*w, hy+(dy+.1)*w
-        cx, cy = x+dx*w*.29, ty+.31*w
-        add(growth, 'path', d=f'M{x:.2f} {y:.2f}Q{cx:.2f} {cy:.2f} {tx:.2f} {ty:.2f}',
-            fill='none', stroke='#687e40', stroke_width=1.85, stroke_linecap='round')
-        nodes = zip((1,.73,.52,.38), angles,
-                    (.34+w*.0037,.33+w*.0039,.29+w*.0034,.23+w*.0029))
-        for j, (t, angle, size) in enumerate(nodes):
-            if t == 1 and flower:
-                continue
-            a, b, c = (1-t)**2, 2*t*(1-t), t*t
-            leaves.append((a*x+b*cx+c*tx, a*y+b*cy+c*ty, angle, size,
-                PALETTE[(i+2*j+1)%len(PALETTE)], (i+j)%len(LEAF_FORMS), (2*i+j)%4 == 0, j<3))
-        if flower:
-            scale, angle = flower
-            flowers.append((tx, ty, max(.6,w*.0085)*scale, angle))
-    for entry in leaves:
-        leaf(growth, *entry)
-    for tx, ty, size, angle in flowers:
-        daisy(growth, tx, ty, size, angle)
-
-
 def build(name, geometry, fragment, landscape):
     w, h = geometry['width'], geometry['height']
     svg = ET.Element(q('svg'), {
@@ -451,7 +424,6 @@ def build(name, geometry, fragment, landscape):
     masonry(svg, name)
     draw_arbor(svg, name)
     draw_vine(svg, name)
-    draw_planter(fragment, geometry)
     svg.append(fragment)
     return ET.ElementTree(svg)
 

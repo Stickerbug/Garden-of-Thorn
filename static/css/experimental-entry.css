@@ -463,7 +463,7 @@ html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] .inline-car
 }
 
 html[data-ui-shell="experimental"] #view-login .login-container {
-    --entry-scene-art: url('/static/assets/entry/garden-perspective-wide.svg?v=f2b60168');
+    --entry-scene-art: url('/static/assets/entry/garden-perspective-wide.svg?v=98578165');
     --scene-layout: wide;
     --scene-ratio: 1.7777778;
     --scene-align-x: .68;
@@ -976,7 +976,7 @@ html[data-ui-shell="experimental"] body:has(#view-login[data-entry-scene="portra
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"] .login-container {
-    --entry-scene-art: url('/static/assets/entry/garden-perspective-portrait.svg?v=25cac536');
+    --entry-scene-art: url('/static/assets/entry/garden-perspective-portrait.svg?v=c65f1545');
     --scene-layout: portrait;
     --scene-ratio: .75;
     --scene-align-x: .18;
