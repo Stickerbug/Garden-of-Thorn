@@ -5442,8 +5442,10 @@
 
     function applyStoryCardEffectScale(effect, cardElement, baseMetrics, scale) {
         resetStoryCardEffectFit(effect);
-        if (scale < 0.999) {
+        if (baseMetrics.correctFontSize || scale < 0.999) {
             effect.style.fontSize = `${baseMetrics.fontSize * scale}px`;
+        }
+        if (scale < 0.999) {
             effect.style.paddingTop = `${baseMetrics.padding.top * scale}px`;
             effect.style.paddingRight = `${baseMetrics.padding.right * scale}px`;
             effect.style.paddingBottom = `${baseMetrics.padding.bottom * scale}px`;
@@ -5463,7 +5465,8 @@
         if (!cardElement?.isConnected) return;
         const effect = cardElement.querySelector(':scope > .card-effect');
         if (!effect) return;
-        if (cardElement.offsetWidth < 20 || cardElement.offsetHeight < 20 || effect.getClientRects().length === 0) return;
+        const cardWidth = cardElement.clientWidth;
+        if (cardWidth < 20 || cardElement.offsetHeight < 20 || effect.getClientRects().length === 0) return;
 
         const inputKey = storyCardEffectFitInputKey(cardElement, effect);
         const previousFit = storyCardEffectFitState.get(cardElement);
@@ -5474,8 +5477,13 @@
 
         resetStoryCardEffectFit(effect);
         const baseStyle = getComputedStyle(effect);
+        const computedFontSize = parseFloat(baseStyle.fontSize);
+        // Container units can fall back to viewport units when card containment fails.
+        const expectedFontSize = cardWidth * (cardElement.classList.contains('card-blinded') ? 0.12 : 0.09);
+        const correctFontSize = !Number.isFinite(computedFontSize) || computedFontSize > expectedFontSize + 0.5;
         const baseMetrics = {
-            fontSize: parseFloat(baseStyle.fontSize) || 1,
+            fontSize: correctFontSize ? expectedFontSize : computedFontSize,
+            correctFontSize,
             lineHeight: parseFloat(baseStyle.lineHeight) || 1,
             padding: {
                 top: parseFloat(baseStyle.paddingTop) || 0,
@@ -5499,6 +5507,7 @@
             return;
         }
 
+        if (correctFontSize) effect.style.fontSize = `${baseMetrics.fontSize}px`;
         const minimumReadableScale = 0.82;
         const effectOverflows = () => effect.scrollHeight > effect.clientHeight + 0.75;
         let scale = 1;

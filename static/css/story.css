@@ -2464,6 +2464,13 @@ button.story-settings-row:hover:not(:disabled) { border-color: var(--story-green
 }
 .story-card.card:disabled { cursor: default; opacity: .5; }
 
+.story-card .card-costs,
+.story-card .card-english-name,
+.story-card:not(.card-blinded) .card-type-label-wrap,
+.story-card .card-effect {
+  width: 100%;
+}
+
 .story-card .card-costs {
   min-height: 20cqi;
   display: flex;
