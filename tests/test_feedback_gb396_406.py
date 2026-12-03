@@ -166,7 +166,7 @@ class Gb404MagicRelativityTests(unittest.TestCase):
 
 
 class Gb400StandReadySoloTests(unittest.TestCase):
-    def test_solo_engine_fires_stand_ready_missile(self):
+    def _missile_response(self, elixir, counter_names):
         import app  # noqa: F401  装载模组 CARD_DEFS（garden:missile）
         from game_engine import CardInstance, GameEngine
 
@@ -181,19 +181,34 @@ class Gb400StandReadySoloTests(unittest.TestCase):
             player.hand = []
             player.deck = []
             player.discard = []
-        missile = CardInstance('Missile')
-        engine.players[1].hand = [missile]
+        responder = engine.players[1]
+        responder.elixir = elixir
+        responder.hand = [CardInstance(name) for name in counter_names]
         attack = CardInstance('Light')
         engine.players[0].hand = [attack]
         engine.play_card(0, attack.instance_id, {'target_player': 1, 'target_player_id': 1, 'target_id': 1})
         self.assertIsNotNone(getattr(engine, 'pending_response', None))
+        return engine
+
+    def test_solo_engine_fires_stand_ready_missile(self):
+        import app
+
+        engine = self._missile_response(20, ['Missile'])
         fired = app._fire_stand_ready_counters_for_engine(engine, mode='1v1')
         self.assertTrue(fired)
         self.assertIsNone(getattr(engine, 'pending_response', None))
-        self.assertTrue(
-            all(c.instance_id != missile.instance_id for c in engine.players[1].hand),
-            '导弹应已自动打出',
-        )
+        self.assertFalse(engine.players[1].hand, '导弹应已自动打出')
+
+    def test_unpayable_missile_leaves_the_payable_counter_window_open(self):
+        import app
+
+        engine = self._missile_response(1, ['Missile', 'Dung'])
+        missile, dung = engine.players[1].hand
+        self.assertFalse(app._fire_stand_ready_counters_for_engine(engine))
+        self.assertIsNotNone(engine.pending_response)
+        self.assertTrue(engine.handle_response(1, dung.instance_id)['success'])
+        self.assertIsNone(engine.pending_response)
+        self.assertEqual(engine.players[1].hand, [missile])
 
     def test_one_vs_one_autofire_stops_at_first_candidate(self):
         import app
@@ -203,6 +218,7 @@ class Gb400StandReadySoloTests(unittest.TestCase):
         engine = SimpleNamespace(
             pending_response={'player_id': 0, 'card': played},
             get_counter_cards=Mock(return_value=cards),
+            _can_pay_counter_card=Mock(return_value=True),
             handle_response=Mock(return_value={'success': False}),
         )
 

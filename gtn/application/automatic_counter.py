@@ -34,6 +34,9 @@ def find_stand_ready_counter(
         return None
     played_card = pending.get('card') or {}
     for counter_card in iter_response_counter_cards(engine, responder_id, played_card):
-        if 'stand_ready' in (getattr(counter_card.card_def, 'flags', set()) or set()):
+        if (
+            'stand_ready' in (getattr(counter_card.card_def, 'flags', set()) or set())
+            and engine._can_pay_counter_card(responder_id, counter_card)
+        ):
             return responder_id, counter_card.instance_id
     return None
