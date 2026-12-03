@@ -191,6 +191,7 @@ class AppSessionSocketPorts:
     validated_match_allowed_card_ids: Callable[[], Any]
 
 _PORTS = None
+_duel_invite_timers: dict[str, threading.Timer] = {}
 
 _PHELREN_RECONNECT_ACCEPT_RESERVATION_GRACE_SECONDS = 2.0
 _PHELREN_RECONNECT_ACCEPT_WAIT_SECONDS = 35.0
@@ -793,10 +794,7 @@ def on_update_mod_settings(data):
                         player['match_type'] = 'casual'
                         player['match_mode'] = _PORTS.normalize_pvp_match_mode()(f"casual_{player.get('mode', '1v1')}")
                         ranked_downgraded = True
-                _PORTS.invites().pop(sid, None)
-                for inviter_sid, target_sid in list(_PORTS.invites().items()):
-                    if target_sid == sid:
-                        del _PORTS.invites()[inviter_sid]
+                clear_duel_invites_for_sids_locked((sid,))
                 if sid in _PORTS.teams() and (old_hash != loadout['loadout_hash'] or ranked_downgraded):
                     team = _PORTS.teams()[sid]
                     leader = team['leader']
@@ -972,9 +970,7 @@ def on_disconnect():
                 player['spectating_room'] = None
                 player['spectate_perspective'] = 0
                 pending_emits.append(('broadcast_lobby', None, None))
-            for inv_sid, target_sid in list(_PORTS.invites().items()):
-                if inv_sid == sid or target_sid == sid:
-                    del _PORTS.invites()[inv_sid]
+            clear_duel_invites_for_sids_locked((sid,))
             if sid in _PORTS.players():
                 del _PORTS.players()[sid]
     except Exception as exc:
@@ -1510,6 +1506,21 @@ def resolve_invite_target_for(current_sid, inviter_sid, same_account):
     return current_sid
 
 
+def _remove_duel_invite_locked(inviter_sid: str) -> dict[str, bool]:
+    _PORTS.invites().pop(inviter_sid, None)
+    timer = _duel_invite_timers.pop(inviter_sid, None)
+    if timer is not None:
+        timer.cancel()
+    return _PORTS.invite_special_modes().pop(inviter_sid, None) or {}
+
+
+def clear_duel_invites_for_sids_locked(sids: Iterable[str]) -> None:
+    participant_sids = set(sids)
+    for inviter_sid, target_sid in list(_PORTS.invites().items()):
+        if inviter_sid in participant_sids or target_sid in participant_sids:
+            _remove_duel_invite_locked(inviter_sid)
+
+
 def clear_pending_match_invites_for_sids_locked(sids):
     participant_sids = {sid for sid in (sids or []) if sid}
     if not participant_sids:
@@ -1519,10 +1530,7 @@ def clear_pending_match_invites_for_sids_locked(sids):
         team = _PORTS.teams().get(sid)
         if team and team.get('leader'):
             team_leaders.add(team['leader'])
-    for inviter_sid, target_sid in list(_PORTS.invites().items()):
-        if inviter_sid in participant_sids or target_sid in participant_sids:
-            del _PORTS.invites()[inviter_sid]
-            _PORTS.invite_special_modes().pop(inviter_sid, None)
+    clear_duel_invites_for_sids_locked(participant_sids)
     for match_key in list(_PORTS.pending_team_matches()):
         if any(leader_sid in team_leaders for leader_sid in match_key):
             del _PORTS.pending_team_matches()[match_key]
@@ -1692,6 +1700,25 @@ def on_invite(data):
         _PORTS.broadcast_lobby()()
         return
 
+    def expire_invite() -> None:
+        with _PORTS._lock():
+            # A queued callback may still run after cancellation.
+            if _duel_invite_timers.get(sid) is not timer:
+                return
+            timed_out_target = _PORTS.invites().get(sid)
+            _remove_duel_invite_locked(sid)
+            if timed_out_target is None:
+                return
+            _PORTS.socketio().emit('invite_expired', {
+                'inviter_sid': sid,
+                'message': '邀请已超时，请让邀请方重新发起',
+            }, room=timed_out_target)
+            _PORTS.socketio().emit('invite_expired', {
+                'target_sid': timed_out_target,
+                'message': '对方没有及时回应，邀请已超时',
+            }, room=sid)
+        _PORTS.broadcast_lobby()()
+
     with _PORTS._lock():
         if sid not in _PORTS.players() or target_sid not in _PORTS.players():
             _PORTS.emit()('server_error', {'message': '目标玩家不存在'})
@@ -1740,7 +1767,11 @@ def on_invite(data):
         if not _PORTS.same_match_mod_preference()(inviter_match_mode, [inviter, target]):
             _PORTS.emit()('server_error', {'message': '模组组合不一致，无法开始对局', 'reason': 'mod_mismatch'})
             return
+        timer = threading.Timer(30.0, expire_invite)
+        timer.daemon = True
+        _duel_invite_timers[sid] = timer
         _PORTS.invites()[sid] = target_sid
+        invite_flags = _PORTS.invite_special_modes().get(sid) or {}
         inviter_name = inviter.get('nickname', inviter_name)
 
     _PORTS.broadcast_lobby()()
@@ -1754,36 +1785,10 @@ def on_invite(data):
         'gr_preview': target_gr_preview,
         'mode': inviter_mode,
         'match_mode': inviter_match_mode,
-        'reality': bool((_PORTS.invite_special_modes().get(sid) or {}).get('reality')),
-        'fancy': bool((_PORTS.invite_special_modes().get(sid) or {}).get('fancy')),
-        'ordered': bool((_PORTS.invite_special_modes().get(sid) or {}).get('ordered')),
+        'reality': bool(invite_flags.get('reality')),
+        'fancy': bool(invite_flags.get('fancy')),
+        'ordered': bool(invite_flags.get('ordered')),
     }, room=target_sid)
-
-    def _invite_timeout(inviter_sid):
-        changed = False
-        with _PORTS._lock():
-            timed_out_target = _PORTS.invites().get(inviter_sid)
-            if inviter_sid in _PORTS.invites():
-                del _PORTS.invites()[inviter_sid]
-                changed = True
-            if _PORTS.invite_special_modes().pop(inviter_sid, None) is not None:
-                changed = True
-        if changed:
-            _PORTS.broadcast_lobby()()
-            # 2026-11-18：邀请超时以前只清状态、不给任何一方提示，被邀请方留在弹窗里
-            # 点「接受」会落到 accept_invite 的静默分支，看起来像「接受无效」。
-            if timed_out_target:
-                _PORTS.socketio().emit('invite_expired', {
-                    'inviter_sid': inviter_sid,
-                    'message': '邀请已超时，请让邀请方重新发起',
-                }, room=timed_out_target)
-            _PORTS.socketio().emit('invite_expired', {
-                'target_sid': timed_out_target,
-                'message': '对方没有及时回应，邀请已超时',
-            }, room=inviter_sid)
-
-    timer = threading.Timer(30.0, _invite_timeout, args=[sid])
-    timer.daemon = True
     timer.start()
 
 
@@ -1864,7 +1869,7 @@ def on_accept_invite(data):
             # 邀请不存在或已超过 30 秒自动作废：必须给接受方一个提示。
             _PORTS.emit()('server_error', {'message': '邀请已失效，请让邀请方重新发起', 'reason': 'invite_expired'})
             return
-        del _PORTS.invites()[inviter_sid]
+        invite_flags = _remove_duel_invite_locked(inviter_sid)
         inviter = _PORTS.players()[inviter_sid]
         accepter = _PORTS.players()[sid]
         if not _PORTS.player_is_lobby_match_available()(inviter_sid) or not _PORTS.player_is_lobby_match_available()(sid):
@@ -1922,8 +1927,6 @@ def on_accept_invite(data):
             )
             if not valid_pool:
                 return
-        # 操纵现实：必须在 clear_pending 之前读取旗标（清理会顺带删除旗标）。
-        invite_flags = dict(_PORTS.invite_special_modes().get(inviter_sid) or {})
         room_reality_mode = bool(invite_flags.get('reality')) and canonical_match_mode == 'casual_1v1'
         room_fancy_mode = bool(invite_flags.get('fancy')) and canonical_match_mode == 'casual_1v1'
         room_ordered_mode = bool(invite_flags.get('ordered')) and canonical_match_mode == 'casual_1v1'
@@ -1996,8 +1999,7 @@ def on_decline_invite(data):
     with _PORTS._lock():
         # 同账号的另一个标签页也可以拒绝（与接受同一条规则）。
         if _PORTS.resolve_pending_invite_for_sid()(inviter_sid) is not None:
-            del _PORTS.invites()[inviter_sid]
-            _PORTS.invite_special_modes().pop(inviter_sid, None)
+            _remove_duel_invite_locked(inviter_sid)
             changed = True
             if inviter_sid in _PORTS.players():
                 _PORTS.socketio().emit('invite_declined', {'target_sid': sid}, room=inviter_sid)

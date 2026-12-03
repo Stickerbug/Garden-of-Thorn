@@ -133,7 +133,49 @@ def test_invite_timeout_notifies_both_sides(monkeypatch):
         _teardown(sids, clients)
 
 
+def test_timeout_from_declined_invite_keeps_a_new_invite_from_same_sender(monkeypatch):
+    timers = []
+
+    class ManualTimer:
+        def __init__(self, interval, callback, args=()):
+            self.callback = callback
+            self.args = args
+            self.cancelled = False
+
+        def start(self):
+            timers.append(self)
+
+        def cancel(self):
+            self.cancelled = True
+
+        def fire(self):
+            self.callback(*self.args)
+
+    monkeypatch.setattr(gtn.threading, 'Timer', ManualTimer)
+    clients, sids = _setup(monkeypatch, inviter_accepts=False)
+    inviter, invitee = clients
+    sid, target_sid = sids
+    try:
+        inviter.emit('invite', {'target_sid': target_sid, 'confirmed': True})
+        assert _events(invitee, 'invite_received')
+        invitee.emit('decline_invite', {'inviter_sid': sid})
+        assert _events(inviter, 'invite_declined')
+        assert timers[0].cancelled
+        inviter.emit('invite', {'target_sid': target_sid, 'confirmed': True})
+        assert _events(invitee, 'invite_received')
+
+        timers[0].fire()  # Simulate a callback that was already queued before cancellation.
+        assert gtn.invites.get(sid) == target_sid
+        assert not _events(invitee, 'invite_expired')
+
+        invitee.emit('accept_invite', {'inviter_sid': sid})
+        assert _events(invitee, 'game_phase')
+    finally:
+        _teardown(sids, clients)
+
+
 def test_client_closes_the_invite_modal_when_the_invite_expires():
     source = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
     assert "bindSocketEvent('invite_expired'" in source
-    assert "if ($('invite-accept')) hideModal();" in source
+    assert "acceptButton.dataset.inviterSid = data.inviter_sid;" in source
+    assert "if (data.inviter_sid && $('invite-accept')?.dataset.inviterSid === data.inviter_sid) hideModal();" in source

@@ -16518,10 +16518,11 @@ function connectSocket(serverUrl, options = {}) {
                 <button class="btn btn-danger" id="invite-decline">${UI.decline}</button>
             </div>
         `);
-        $('invite-accept').onclick = async () => {
+        const acceptButton = $('invite-accept');
+        acceptButton.dataset.inviterSid = data.inviter_sid;
+        acceptButton.onclick = () => {
             debugLog('[client] accept_invite inviter_sid=', data.inviter_sid);
             hideModal();
-            await syncModSelectionBeforeInviteAccept();
             socket.emit('accept_invite', { inviter_sid: data.inviter_sid, ...getModLoginPayload() });
         };
         $('invite-decline').onclick = () => {
@@ -16536,7 +16537,7 @@ function connectSocket(serverUrl, options = {}) {
     // 2026-11-18：邀请 30 秒后自动作废（或对方会话已断开）时服务端会主动通知，
     // 否则弹窗一直挂着，点「接受」只会静默失败。
     bindSocketEvent('invite_expired', (data = {}) => {
-        if ($('invite-accept')) hideModal();
+        if (data.inviter_sid && $('invite-accept')?.dataset.inviterSid === data.inviter_sid) hideModal();
         const message = data.message || (currentLang === 'zh' ? '邀请已失效' : 'Invite expired');
         flashStatus(message, 3200, 'neutral');
     });
@@ -16569,9 +16570,8 @@ function connectSocket(serverUrl, options = {}) {
                 <button class="btn btn-danger" id="team-decline">${UI.decline}</button>
             </div>
         `);
-        $('team-accept').onclick = async () => {
+        $('team-accept').onclick = () => {
             hideModal();
-            await syncModSelectionBeforeInviteAccept();
             socket.emit('accept_team', { from_sid: data.from_sid, ...getModLoginPayload() });
         };
         $('team-decline').onclick = () => {
@@ -40134,17 +40134,6 @@ function syncCurrentSettingsModSelectionToLocal() {
         showActionToast(tf('mod_selection_force_vanilla'), 2800, 'error');
     }
     return writeDisabledModsPreference(disabled);
-}
-
-async function syncModSelectionBeforeInviteAccept() {
-    try {
-        await fetchCardDefs({ useCache: false });
-        await fetchOpeningEvents({ useCache: false });
-        loadSoloDecks(false);
-        renderSoloBuilder();
-    } catch (e) {
-        console.warn('Failed to refresh card data before accepting invite:', e);
-    }
 }
 
 function buildModQueryString() {

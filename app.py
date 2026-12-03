@@ -477,6 +477,7 @@ from gtn.transport.app_session_socket import (
     _reserve_phelren_reconnect_accept_locked as _reserve_phelren_reconnect_accept_locked,
     _wait_for_phelren_staging_handoff as _wait_for_phelren_staging_handoff,
     AppSessionSocketPorts,
+    clear_duel_invites_for_sids_locked,
     clear_pending_match_invites_for_sids_locked,
     disband_team_for_sid_locked,
     install_app_session_socket as _install_app_session_socket,
@@ -6096,9 +6097,7 @@ def _take_over_online_session_locked(old_sid, reason='login_reconnect'):
             room.spectators.remove(old_sid)
     if not (takeover_info['prepared_reconnect'] and _preserve_ai_test_session_for_reconnect_locked(old_sid)):
         _drop_solo_session_locked(old_sid)
-    for inv_sid, target_sid in list(invites.items()):
-        if inv_sid == old_sid or target_sid == old_sid:
-            del invites[inv_sid]
+    clear_duel_invites_for_sids_locked((old_sid,))
     if old_sid in teams:
         team = teams[old_sid]
         for member_sid in list(team.get('members', [])):
@@ -7498,9 +7497,7 @@ def remove_player_by_admin(sid):
         room = rooms[spectating_room]
         if sid in room.spectators:
             room.spectators.remove(sid)
-    for inv_sid, target_sid in list(invites.items()):
-        if inv_sid == sid or target_sid == sid:
-            del invites[inv_sid]
+    clear_duel_invites_for_sids_locked((sid,))
     if sid in teams:
         team = teams[sid]
         for member_sid in list(team.get('members', [])):
