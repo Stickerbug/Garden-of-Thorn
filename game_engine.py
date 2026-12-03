@@ -27,7 +27,7 @@ from gtn.rules.card_declarations import (
     builtin_play_requirement_failure, card_has_flag, card_has_mark, card_is_sublime, card_mark_flag,
     card_play_requirements, card_selectable_by_action, chromosome_selectable_discard_exists,
     declared_card_value, fission_selectable_attacks_exist,
-    fusion_same_name_pair_exists, mimic_copyable_target_exists, satisfies_play_requirements,
+    fusion_same_name_pair_exists, mimic_copyable_target_exists, registered_card_runtime_id, satisfies_play_requirements,
     sewage_destroyable_target_exists,
 )
 from gtn.rules.card_events import dispatch_card_event
@@ -8063,19 +8063,28 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _resolve_card_id_ref(self, player_id, card_ref, current_card=None):
         if isinstance(card_ref, str):
-            return card_ref
-        if isinstance(card_ref, dict) and card_ref.get('ref') == 'card_by_id':
-            return str(card_ref.get('id', ''))
-        if isinstance(card_ref, dict) and card_ref.get('ref') in ('var', 'list_item'):
-            raw = self._var_store_for_target(player_id, card_ref.get('target', 'self')).get(str(card_ref.get('name', 'var'))) if card_ref.get('ref') == 'var' else self._list_item_raw(player_id, card_ref, current_card)
+            card_id = card_ref
+        elif isinstance(card_ref, dict) and card_ref.get('ref') == 'card_by_id':
+            card_id = str(card_ref.get('id', ''))
+        elif isinstance(card_ref, dict) and card_ref.get('ref') in ('var', 'list_item'):
+            if card_ref['ref'] == 'var':
+                store = self._var_store_for_target(player_id, card_ref.get('target', 'self'))
+                raw = store.get(str(card_ref.get('name', 'var')))
+            else:
+                raw = self._list_item_raw(player_id, card_ref, current_card)
             if isinstance(raw, list):
                 raw = raw[0] if raw else ''
             if isinstance(raw, str):
-                return raw
-            card_obj = self._resolve_card_ref(player_id, raw, current_card)
-            return getattr(card_obj, 'def_id', '') if card_obj is not None else ''
-        card_obj = self._resolve_card_ref(player_id, card_ref, current_card)
-        return getattr(card_obj, 'def_id', '') if card_obj is not None else ''
+                card_id = raw
+            else:
+                card_obj = self._resolve_card_ref(player_id, raw, current_card)
+                card_id = getattr(card_obj, 'def_id', '')
+        else:
+            card_obj = self._resolve_card_ref(player_id, card_ref, current_card)
+            card_id = getattr(card_obj, 'def_id', '')
+        if ':' in card_id and card_id not in CARD_DEFS:
+            return registered_card_runtime_id(card_id, getattr(self, 'v2_loadout', None)) or card_id
+        return card_id
 
     def _get_card_definition(self, player_id, card_ref, current_card=None):
         card_id = self._resolve_card_id_ref(player_id, card_ref, current_card)
@@ -12478,18 +12487,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         text = str(raw_id or '').strip()
         if not text:
             return None
-        if text in CARD_DEFS:
-            return text
-        for def_id, card_def in CARD_DEFS.items():
-            resource = getattr(card_def, 'v2_resource', {}) or {}
-            known = {
-                str(resource.get('id', '') or ''),
-                str(resource.get('legacy_id', '') or ''),
-                str(resource.get('runtime_id', '') or ''),
-                str(getattr(card_def, 'id', '') or ''),
-            }
-            if text in known:
-                return def_id
+        registered = registered_card_runtime_id(text, getattr(self, 'v2_loadout', None))
+        if registered is not None:
+            return registered
         path = text.split(':', 1)[1] if ':' in text else text
         pascal = ''.join(part.capitalize() for part in path.replace('-', '_').split('_') if part)
         return pascal if pascal in CARD_DEFS else None

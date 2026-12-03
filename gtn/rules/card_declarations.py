@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import MethodType
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
-from cards import CardInstance
+from cards import CARD_DEFS, CardInstance
 from gtn.rules.card_flags import card_flags_include, card_flags_include_any, effective_card_flags, normalize_card_flags
 from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
@@ -75,6 +75,24 @@ def card_runtime_id(card_or_def: Any) -> str:
         return runtime_id
     card_def = getattr(card_or_def, "card_def", card_or_def)
     return str(getattr(card_def, "id", "") or "")
+
+
+def registered_card_runtime_id(resource_id: str, loadout: Any = None) -> str | None:
+    """Resolve an exact resource or legacy ID to its registered definition key."""
+    if resource_id in CARD_DEFS:
+        return resource_id
+    registry = (getattr(loadout, 'registries', None) or {}).get('cards', {})
+    resource = registry.get(resource_id)
+    if isinstance(resource, dict):
+        runtime_id = str(resource.get('legacy_id') or resource.get('runtime_id') or resource_id)
+        definition = CARD_DEFS.get(runtime_id)
+        if definition is not None and (definition.v2_resource or {}).get('id') == resource_id:
+            return runtime_id
+    for runtime_id, definition in CARD_DEFS.items():
+        resource = getattr(definition, 'v2_resource', None) or {}
+        if resource_id in (resource.get('id'), resource.get('legacy_id'), resource.get('runtime_id'), definition.id):
+            return runtime_id
+    return None
 
 
 def builtin_legacy_marks(key: str) -> Tuple[str, ...]:

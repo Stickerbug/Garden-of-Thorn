@@ -1,4 +1,4 @@
-"""反馈 #168：暗物质打「没有手牌/牌堆」的目标时不该卡在空选择里。"""
+"""Dark Matter uses a valid choice and replaces the selected card."""
 
 import unittest
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
 from mod_loader import load_mod
+from mod_loadout_v2 import build_v2_loadout
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,9 @@ class DarkMatterGuardTests(unittest.TestCase):
         if mod.errors:
             raise AssertionError(mod.errors)
         cls.card_defs = {card.id: card.to_card_def() for card in mod.cards}
+        cls.loadout = build_v2_loadout([mod])
+        if not cls.loadout.ok:
+            raise AssertionError(cls.loadout.errors)
 
     def setUp(self):
         self.previous = {cid: CARD_DEFS.get(cid) for cid in CARD_IDS}
@@ -102,6 +106,27 @@ class DarkMatterGuardTests(unittest.TestCase):
 
         self.assertTrue(result.get('success'), result)
         self.assertIsNone(self._pending(engine))
+
+    def test_dark_matter_replaces_the_selected_card_with_itself(self):
+        cases = (('DarkMatter', 'hand'), ('MagicDarkMatter', 'deck'))
+        for card_id, zone in cases:
+            with self.subTest(card_id=card_id):
+                engine = self._engine()
+                engine.v2_loadout = self.loadout
+                engine.allowed_card_ids = {card_id, 'Basic'}
+                target = engine.players[1]
+                victim = CardInstance('Basic')
+                getattr(target, zone).append(victim)
+                played = self._play(engine, card_id)
+                self.assertTrue(played.get('success'), played)
+
+                result = engine.resolve_choice(0, {
+                    'target_instance_id': victim.instance_id,
+                    'target_player': 1,
+                })
+                self.assertTrue(result.get('success'), result)
+                self.assertEqual([card.instance_id for card in target.exile], [victim.instance_id])
+                self.assertEqual([card.def_id for card in getattr(target, zone)], [card_id])
 
 
 if __name__ == '__main__':
