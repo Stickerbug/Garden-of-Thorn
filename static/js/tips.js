@@ -9,6 +9,7 @@
     var VIEWS = ['view-login', 'view-lobby', 'view-draft', 'view-event-select'];
     var STATE_KEY = 'gtn_tips_state_v1';
     var MIN_INTERVAL_MS = 30000;
+    var LOAD_RETRY_MS = 1500;
     var ROTATE_MS = 15000;
     var FADE_MS = 160;
     var MAX_RECENT = 50;
@@ -25,7 +26,9 @@
     var loading = false;
     var current = null;
     var lastDrawAt = 0;
-    var pendingView = null;
+    var activeView = null;
+    var loadRetryTimer = 0;
+    var loadRetried = false;
     var authorTimer = 0;
     var authorHideTimer = 0;
     var rotateTimer = 0;
@@ -34,6 +37,10 @@
 
     function $(id) {
         return document.getElementById(id);
+    }
+
+    function viewShowsTips() {
+        return VIEWS.indexOf(activeView) >= 0;
     }
 
     function lang() {
@@ -201,7 +208,7 @@
 
     // animate=true 时先淡出再换内容，避免 15 秒轮换时文字硬切。
     function render(tip, animate) {
-        if (!box) return;
+        if (!box || !viewShowsTips()) return;
         if (fadeTimer) {
             window.clearTimeout(fadeTimer);
             fadeTimer = 0;
@@ -243,7 +250,7 @@
 
     function startRotate() {
         stopRotate();
-        if (!(ROTATE_MS > 0)) return;
+        if (!(ROTATE_MS > 0) || !viewShowsTips() || !loaded || !tips.length) return;
         rotateTimer = window.setInterval(function () {
             if (document.hidden) return;
             if (fadeTimer) return;
@@ -371,7 +378,7 @@
     }
 
     function load() {
-        if (loaded || loading) return;
+        if (loaded || loading || loadRetryTimer || !viewShowsTips()) return;
         loading = true;
         var version = (box && box.getAttribute('data-version')) || document.documentElement.getAttribute('data-static-version') || '';
         var url = '/static/data/tips.json' + (version ? '?v=' + encodeURIComponent(version) : '');
@@ -384,15 +391,16 @@
                 tips = normalize(raw);
                 loaded = true;
                 loading = false;
-                if (!tips.length) return;
-                if (pendingView && VIEWS.indexOf(pendingView) >= 0) {
-                    pendingView = null;
-                    onView(document.querySelector('.view:not(.hidden)') ? document.querySelector('.view:not(.hidden)').id : 'view-login', true);
-                }
+                if (viewShowsTips()) onView(activeView, true);
             })
             .catch(function () {
                 loading = false;
-                hide();
+                if (!viewShowsTips() || loadRetried) return;
+                loadRetried = true;
+                loadRetryTimer = window.setTimeout(function () {
+                    loadRetryTimer = 0;
+                    load();
+                }, LOAD_RETRY_MS);
             });
     }
 
@@ -400,20 +408,25 @@
 
     function onView(viewId, force) {
         if (!box) return;
-        if (VIEWS.indexOf(viewId) < 0) {
+        var viewChanged = viewId !== activeView;
+        activeView = viewId;
+        if (!viewShowsTips()) {
+            if (loadRetryTimer) window.clearTimeout(loadRetryTimer);
+            loadRetryTimer = 0;
+            loadRetried = false;
             hide();
             return;
         }
         box.setAttribute('data-view', viewId);
         if (!loaded) {
-            pendingView = viewId;
-            load();
+            if (viewChanged) load();
             return;
         }
         if (!tips.length) {
             hide();
             return;
         }
+        if (!force && !viewChanged && !box.classList.contains('hidden')) return;
         var now = Date.now();
         if (!current || force || now - lastDrawAt >= MIN_INTERVAL_MS) {
             draw();
@@ -423,12 +436,10 @@
         startRotate();
     }
 
-    function onLang() {
-        if (current) render(current);
-    }
-
-    function onCardsReady() {
-        if (current) render(current);
+    function refreshCurrentTip() {
+        try {
+            if (current) render(current);
+        } catch (e) { /* ignore */ }
     }
 
     function init() {
@@ -441,7 +452,9 @@
         window.addEventListener('resize', syncChatLift);
         // 切回标签页时重新起算 15 秒，避免一回来就立刻换一条。
         document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) startRotate();
+            if (document.hidden) stopRotate();
+            else if (loaded) startRotate();
+            else load();
         });
         if (window.ResizeObserver) {
             var panel = document.getElementById('phase-chat-panel');
@@ -451,7 +464,6 @@
                 } catch (e) { /* 观察不到就只在切视图时校正 */ }
             }
         }
-        load();
         var visible = document.querySelector('.view:not(.hidden)');
         if (visible && visible.id) onView(visible.id);
     }
@@ -460,12 +472,8 @@
         onView: function (viewId) {
             try { onView(viewId); } catch (e) { /* 展示模块绝不能影响视图切换 */ }
         },
-        onLang: function () {
-            try { onLang(); } catch (e) { /* ignore */ }
-        },
-        onCardsReady: function () {
-            try { onCardsReady(); } catch (e) { /* ignore */ }
-        }
+        onLang: refreshCurrentTip,
+        onCardsReady: refreshCurrentTip
     };
 
     if (document.readyState === 'loading') {
