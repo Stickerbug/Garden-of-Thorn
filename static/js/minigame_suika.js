@@ -40,10 +40,14 @@ const SKIN_LOOK_OFFSET = Object.freeze({ x: 0.38, y: 0.56 });
    （盒内 SVG viewBox 100×56、线宽 5.6 个单位）。菱形眼 12%×22% @ 31%/32%，
    菱形/六边形瞳孔 62%×62%。drawPlayerBall（canvas）与 DOM 预览共用同一几何。 */
 const skinPresentation = getComputedStyle(document.documentElement);
-const CLASSIC_FACE_SCALE = {
-  eye: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-scale')) || 1,
+const CLASSIC_SKIN = {
+  eyeX: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-width')) || 1,
+  eyeY: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-height')) || 1,
   mouthX: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-width')) || 1,
   mouthY: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-depth')) || 1,
+  mouthStroke: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-stroke')),
+  highlight: skinPresentation.getPropertyValue('--gtn-classic-highlight').trim(),
+  shade: skinPresentation.getPropertyValue('--gtn-classic-shade').trim(),
 };
 
 const SKIN_FEATURES = Object.freeze({
@@ -367,7 +371,9 @@ function eyePath(target, shape, cx, cy, w, h) {
 function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true, showMouth = true) {
   const shape = playerSkin.shape || 'oval';
   const classic = playerSkin.id === 'classic' && playerSkin.kind !== 'phelren';
-  const eyeScale = classic && shape === 'oval' ? CLASSIC_FACE_SCALE.eye : 1;
+  const stockEyes = classic && shape === 'oval';
+  const eyeScaleX = stockEyes ? CLASSIC_SKIN.eyeX : 1;
+  const eyeScaleY = stockEyes ? CLASSIC_SKIN.eyeY : 1;
   const { eye, pupil } = skinFeatureGeometry(shape);
   const eyeW = radius * 2 * eye.w;
   const eyeH = radius * 2 * eye.h;
@@ -375,10 +381,10 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
   const leftX = x - radius + radius * 2 * eye.inset + eyeW / 2;
   const rightX = x + radius - radius * 2 * eye.inset - eyeW / 2;
 
-  const offsetX = PLAYER_LOOK.x * SKIN_LOOK_OFFSET.x * pupil.w * eyeScale;
-  const offsetY = PLAYER_LOOK.y * SKIN_LOOK_OFFSET.y * pupil.h * eyeScale;
-  const pupilW = eyeW * pupil.w * eyeScale;
-  const pupilH = eyeH * pupil.h * eyeScale;
+  const offsetX = PLAYER_LOOK.x * SKIN_LOOK_OFFSET.x * pupil.w * eyeScaleX;
+  const offsetY = PLAYER_LOOK.y * SKIN_LOOK_OFFSET.y * pupil.h * eyeScaleY;
+  const pupilW = eyeW * pupil.w * eyeScaleX;
+  const pupilH = eyeH * pupil.h * eyeScaleY;
   const roundPupil = shape !== 'diamond' && shape !== 'hexagon';
 
   const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
@@ -404,7 +410,7 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
   } else if (showEyes) {
     target.fillStyle = feature;
     [leftX, rightX].forEach((eyeX) => {
-      eyePath(target, shape, eyeX, eyeY, eyeW * eyeScale, eyeH * eyeScale);
+      eyePath(target, shape, eyeX, eyeY, eyeW * eyeScaleX, eyeH * eyeScaleY);
       target.fill();
     });
     target.fillStyle = pupilColor;
@@ -439,14 +445,15 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
       target.drawImage(playerMouthArt, x - 50 * mouthScale, mouthTop, 100 * mouthScale, 56 * mouthScale);
     } else {
       const stockMouth = classic && playerSkin.mouth === 'original';
-      const width = stockMouth ? CLASSIC_FACE_SCALE.mouthX : 1;
-      const depth = stockMouth ? CLASSIC_FACE_SCALE.mouthY : 1;
+      const width = stockMouth ? CLASSIC_SKIN.mouthX : 1;
+      const depth = stockMouth ? CLASSIC_SKIN.mouthY : 1;
+      const stroke = (stockMouth && CLASSIC_SKIN.mouthStroke) || SKIN_FEATURES.mouth.stroke;
       const px = (v) => x + (v - 50) * mouthScale * width;
       const py = (v) => mouthTop + (18 + (v - 18) * depth) * mouthScale;
       target.beginPath();
       target.moveTo(px(20), py(18));
       target.bezierCurveTo(px(36), py(32), px(64), py(32), px(80), py(18));
-      target.lineWidth = Math.max(1.2, SKIN_FEATURES.mouth.stroke * mouthScale);
+      target.lineWidth = Math.max(1.2, stroke * mouthScale);
       target.strokeStyle = feature;
       target.lineCap = 'round';
       target.lineJoin = 'round';
@@ -488,14 +495,18 @@ function drawPlayerBall(target, x, y, radius) {
       target.arc(x, y, radius - borderWidth / 2, 0, Math.PI * 2);
       target.stroke();
     }
-    /* 内侧高光/阴影：对应游戏 inset box-shadow（顶部白 18%、底部黑 8%）。 */
-    const highlight = target.createLinearGradient(x, y - radius, x, y + radius);
-    highlight.addColorStop(0, 'rgba(255, 255, 255, 0.18)');
+    /* 实验性默认皮肤从左上打光，过渡只画在描边内侧。 */
+    const classicLight = playerSkin.id === 'classic' && playerSkin.kind !== 'phelren' && CLASSIC_SKIN.highlight;
+    const innerRadius = radius - borderWidth;
+    const gradientRadius = classicLight ? innerRadius : radius;
+    const offsetX = classicLight ? gradientRadius : 0;
+    const highlight = target.createLinearGradient(x - offsetX, y - gradientRadius, x + offsetX, y + gradientRadius);
+    highlight.addColorStop(0, classicLight || 'rgba(255, 255, 255, 0.18)');
     highlight.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
-    highlight.addColorStop(1, 'rgba(0, 0, 0, 0.08)');
+    highlight.addColorStop(1, classicLight ? CLASSIC_SKIN.shade : 'rgba(0, 0, 0, 0.08)');
     target.fillStyle = highlight;
     target.beginPath();
-    target.arc(x, y, radius - (borderWidth > 0 ? borderWidth / 2 : 0), 0, Math.PI * 2);
+    target.arc(x, y, classicLight ? innerRadius : radius - borderWidth / 2, 0, Math.PI * 2);
     target.fill();
   }
 
