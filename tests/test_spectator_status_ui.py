@@ -43,7 +43,7 @@ def test_game_view_status_is_derived_from_latest_game_state():
 
 def test_classic_player_names_do_not_collapse_to_ellipsis():
     block = STYLE_CSS.split(
-        '.classic-fighter-name {',
+        '\n.classic-fighter-name {',
         1,
     )[1].split(
         '}',

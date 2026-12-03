@@ -65,6 +65,9 @@ class SpectatorPresenceTests(unittest.TestCase):
         frame = app._build_spectate_frame_for_send(room)
 
         with patch.dict(app.players, {sid: viewer}), patch.object(app.socketio, 'emit') as emit:
+            app._send_spectate_state_internal(sid, room)
+            legacy_direct = emit.call_args.args[1]
+            self.assertNotIn('compact_spectator_seats', legacy_direct)
             app.send_spectate_state_to(room, sid, prebuilt_base=frame)
             legacy = emit.call_args.args[1]
             self.assertNotIn('compact_spectator_seats', legacy)
@@ -78,6 +81,14 @@ class SpectatorPresenceTests(unittest.TestCase):
             self.assertEqual(compact['compact_spectator_decks'], [1])
             self.assertEqual(compact['spectate_players'][1]['deck'][1], [0, 'Basic', 101])
             self.assertEqual(frame['spectate_players'][1]['deck'][1]['instance_id'], 101)
+
+            app._send_spectate_state_internal(sid, room)
+            compact_direct = emit.call_args.args[1]
+            self.assertIs(compact_direct['compact_spectator_seats'], True)
+            self.assertEqual((compact_direct['you'], compact_direct['opponent']), (1, 0))
+            self.assertEqual(compact_direct['log'], legacy_direct['log'])
+            self.assertEqual(compact_direct['player2_special'], legacy_direct['player2_special'])
+            self.assertEqual(compact_direct['spectate_players'][1]['deck'][1], [0, 'Basic', 101])
 
             app.send_spectate_state_to(room, sid, force_full_log=True, prebuilt_base=frame)
             recovered = emit.call_args.args[1]

@@ -10503,6 +10503,21 @@ def _defer_phelren_spectate_state(room, *, action_lock_held=False):
     return True
 
 
+def _pack_spectator_state_for_viewer(room, state, viewer):
+    if (
+        _build_spectate_frame is _DEFAULT_SPECTATE_FRAME
+        and (
+            (room.mode == '2v2' and viewer.get('_compact_spectator_seats') is True)
+            or (room.mode == '1v1' and viewer.get('_compact_duel_spectator_seats') is True)
+        )
+        and state.get('phase') in ('action', 'draw', 'playing', 'response', 'choice', 'game_over')
+        and socketio.server.packet_class is SocketPacket
+    ):
+        pack_spectator_seat_refs(
+            state, pack_decks=viewer.get('_compact_spectator_decks') is True,
+        )
+
+
 def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=False, prebuilt_base=None):
     if not room_spectator_session_is_current(room, sid):
         return
@@ -10526,20 +10541,8 @@ def send_spectate_state_to(room, sid, *, action_lock_held=False, force_full_log=
         state[f'player{i + 1}_name'] = room_player_nickname(room, psid, '?')
     if type(prebuilt_base) is BroadcastUpdate:
         state = BroadcastUpdate(state, prebuilt_base.snapshot)
-    viewer = players.get(sid, {})
-    if (
-        prebuilt_base is not None and not force_full_log
-        and _build_spectate_frame is _DEFAULT_SPECTATE_FRAME
-        and (
-            (room.mode == '2v2' and viewer.get('_compact_spectator_seats') is True)
-            or (room.mode == '1v1' and viewer.get('_compact_duel_spectator_seats') is True)
-        )
-        and state.get('phase') in ('action', 'draw', 'playing', 'response', 'choice', 'game_over')
-        and socketio.server.packet_class is SocketPacket
-    ):
-        pack_spectator_seat_refs(
-            state, pack_decks=viewer.get('_compact_spectator_decks') is True,
-        )
+    if prebuilt_base is not None and not force_full_log:
+        _pack_spectator_state_for_viewer(room, state, players.get(sid, {}))
     socketio.emit('state_update', state, room=sid)
     return True
 
@@ -17229,6 +17232,8 @@ def _send_spectate_state_internal(spid, room):
         state[f'player{i + 1}_name'] = room_player_nickname(room, psid, '?')
         state[f'player{i + 1}_is_admin_player'] = player_is_admin(psid, room)
         state[f'player{i + 1}_special'] = player_special_fields(psid, room)
+    if build_spectate_state is _DEFAULT_SPECTATE_PROJECTION:
+        _pack_spectator_state_for_viewer(room, state, players.get(spid, {}))
     socketio.emit('state_update', state, room=spid)
     return True
 

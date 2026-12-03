@@ -32094,7 +32094,7 @@ function renderGame(data) {
     renderStatusTags('opp-status', opp);
     renderStatusTags('you-status', you);
     const deferMinimalHands = classicContainer && gameContainer?.classList.contains('classic-battle-hidden')
-        && !isSpectating && !gs.spectating && !replayExportPlayerView && !replayMode && !gs.replay_mode
+        && !replayExportPlayerView && !replayMode && !gs.replay_mode
         && !gs.solo && !gs.ai_test && !gs.tutorial && !tutorialMode && shouldUseClassicBattle(gs);
     if (deferMinimalHands) {
         removeFloatingCardPreview();
