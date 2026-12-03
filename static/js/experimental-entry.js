@@ -507,7 +507,7 @@
         container.style.setProperty('--entry-crop-y', pixels(y));
         container.style.setProperty('--entry-controls-bottom', pixels(height - bottom + 10));
 
-        const leftShift = Math.min(clamp(avatar.width * imageWidth / artWidth * .075, 4, 12),
+        const leftShift = Math.min(clamp(avatar.width * imageWidth / artWidth * .12, 6, 18),
             Math.max(0, profileX - profileWidth / 2 - safe('left', 4)));
         container.style.setProperty('--entry-profile-left', pixels(profileX - leftShift));
         container.style.setProperty('--entry-profile-top', pixels(profileTop));
