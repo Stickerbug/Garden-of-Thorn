@@ -6,7 +6,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from functools import wraps
-from typing import Protocol, TypedDict
+from typing import Any, Protocol, TypedDict
 
 from flask import Flask, jsonify, request, send_file, session
 from flask.typing import ResponseReturnValue
@@ -62,6 +62,60 @@ class ReplayHttpPorts:
     replay_download_limit_response: ReplayDownloadLimit
     build_replay_download_off_loop: Callable[[int], ReplayDownload | None]
     admin_event: Callable[[str, str], None]
+
+
+_PLAYBACK_CARD_ZONES = ('hand', 'deck', 'equipment', 'discard', 'exile')
+
+
+def _playback_players(frame: dict[str, Any]) -> list[object]:
+    state = frame.get('state')
+    perspectives = state.get('perspectives') if isinstance(state, dict) else None
+    if isinstance(perspectives, list) and len(perspectives) == 1 and isinstance(perspectives[0], dict):
+        players = perspectives[0].get('spectate_players')
+        if isinstance(players, list):
+            return players
+    return []
+
+
+def _share_playback_card_zones(
+    frame: dict[str, Any], players: list[object], previous: list[object],
+) -> dict[str, Any]:
+    replacements = None
+    shared_zones = []
+    for seat, (player, prior) in enumerate(zip(players, previous)):
+        if not isinstance(player, dict) or not isinstance(prior, dict):
+            continue
+        zones = []
+        for zone in _PLAYBACK_CARD_ZONES:
+            cards = player.get(zone)
+            if isinstance(cards, list) and cards and cards is prior.get(zone):
+                zones.append(zone)
+        if zones:
+            if replacements is None:
+                replacements = players.copy()
+            replacements[seat] = {**player, **dict.fromkeys(zones)}
+            shared_zones.extend((seat, zone) for zone in zones)
+    if replacements is None:
+        return frame
+    state = frame['state']
+    view = {**state['perspectives'][0], 'spectate_players': replacements}
+    return {**frame, 'state': {**state, 'perspectives': [view]}, 'shared_card_zones': shared_zones}
+
+
+def _playback_timeline(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Use the preceding frame in this page for unchanged card zones."""
+    result = []
+    previous = []
+    for frame in frames:
+        action = frame.get('action')
+        if isinstance(action, dict) and 'state' in action:
+            action = action.copy()
+            del action['state']
+            frame = {**frame, 'action': action}
+        players = _playback_players(frame)
+        result.append(_share_playback_card_zones(frame, players, previous))
+        previous = players
+    return result
 
 
 def install_replay_api(app: Flask, *, ports: ReplayHttpPorts) -> None:
@@ -179,4 +233,7 @@ def install_replay_api(app: Flask, *, ports: ReplayHttpPorts) -> None:
                 return jsonify({'success': False, 'error': '请稍后重试'}), 500
         if not data:
             return jsonify({'success': False, 'error': '回放不存在'}), 404
+        timeline = data.get('timeline')
+        if has_slice_args and request.args.get('view') == 'playback' and isinstance(timeline, list):
+            data = {**data, 'timeline': _playback_timeline(timeline)}
         return jsonify({'success': True, **data})

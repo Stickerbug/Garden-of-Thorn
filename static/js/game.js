@@ -22747,19 +22747,49 @@ function accountReplayPageSize(offset) {
     return offset === ACCOUNT_REPLAY_OPENING_FRAMES ? ACCOUNT_REPLAY_BUFFER_FRAMES : ACCOUNT_REPLAY_PAGE_FRAMES;
 }
 
+function findAccountReplayMissingEnd(start, end) {
+    while (start < end && !accountReplayTimeline[start]) start += 1;
+    return start;
+}
+
+const REPLAY_SHARED_CARD_ZONES = new Set(['hand', 'deck', 'equipment', 'discard', 'exile']);
+
+function unpackAccountReplayCardZones(frames) {
+    if (!Array.isArray(frames)) return;
+    let previous;
+    for (const frame of frames) {
+        const players = frame?.state?.perspectives?.[0]?.spectate_players;
+        const sharedZones = frame?.shared_card_zones;
+        if (sharedZones !== undefined) {
+            for (const [seat, zone] of sharedZones) {
+                const cards = previous?.[seat]?.[zone];
+                if (!Number.isInteger(seat) || !REPLAY_SHARED_CARD_ZONES.has(zone)
+                    || !Array.isArray(cards) || players?.[seat]?.[zone] !== null) {
+                    throw new Error('Invalid replay card zone reference');
+                }
+                players[seat][zone] = clonePacketData(cards);
+            }
+            delete frame.shared_card_zones;
+        }
+        previous = players;
+    }
+}
+
 function fetchAccountReplayFrames(replayId, offset, token, limit = accountReplayPageSize(offset)) {
     const key = `${token}:${offset}:${limit}`;
     if (!accountReplayFrameFetches.has(key)) {
         if (!accountReplayFrameController && typeof AbortController === 'function') {
             accountReplayFrameController = new AbortController();
         }
-        const url = `/api/replays/${encodeURIComponent(replayId)}/timeline?offset=${offset}&limit=${limit}`;
+        const url = `/api/replays/${encodeURIComponent(replayId)}/timeline?offset=${offset}&limit=${limit}&view=playback`;
         const request = authRequest(url, undefined, { signal: accountReplayFrameController?.signal })
             .then(data => {
                 if (token !== accountReplayLoadToken) return;
+                const frames = data.timeline || [];
+                unpackAccountReplayCardZones(frames);
                 if (data.replay) accountReplayData = data.replay;
                 accountReplayTotalFrames = Math.max(0, Number(data.total_frames || data.timeline_total || 0) || 0);
-                mergeAccountReplayFrames(data.timeline || [], data.offset ?? offset);
+                mergeAccountReplayFrames(frames, data.offset ?? offset);
             })
             .finally(() => accountReplayFrameFetches.delete(key));
         accountReplayFrameFetches.set(key, request);
@@ -22781,7 +22811,11 @@ async function ensureAccountReplayFrame(index, { seek = false } = {}) {
     if (seek) {
         // Explicit jumps only need a small window, even while a full page is arriving.
         offset = safeIndex - ((safeIndex - offset) % ACCOUNT_REPLAY_SEEK_FRAMES);
-        limit = Math.min(limit, ACCOUNT_REPLAY_SEEK_FRAMES);
+        const end = offset + Math.min(limit, ACCOUNT_REPLAY_SEEK_FRAMES);
+        let start = safeIndex;
+        while (start > offset && !accountReplayTimeline[start - 1]) start -= 1;
+        offset = start;
+        limit = findAccountReplayMissingEnd(safeIndex, end) - start;
     }
     const token = accountReplayLoadToken;
     try {
@@ -22801,14 +22835,24 @@ async function continueAccountReplayLoading(replayId, token) {
             token === accountReplayLoadToken && offset < accountReplayTotalFrames;
             offset += accountReplayPageSize(offset)) {
             const end = Math.min(offset + accountReplayPageSize(offset), accountReplayTotalFrames);
-            let nextMissing = offset;
-            while (nextMissing < end && accountReplayTimeline[nextMissing]) nextMissing += 1;
-            if (nextMissing === end) continue;
-            await fetchAccountReplayFrames(replayId, offset, token);
-            if (token !== accountReplayLoadToken) return;
-            renderAccountReplayPlaybackBar();
-            if (!accountReplayTimeline[accountReplayFrameIndex]) renderAccountReplayFrame();
-            await new Promise(resolve => setTimeout(resolve, 0));
+            let start = offset;
+            while (start < end && token === accountReplayLoadToken) {
+                const requests = [];
+                // A loaded seek window often leaves one gap on each side.
+                while (start < end && requests.length < 2) {
+                    while (start < end && accountReplayTimeline[start]) start += 1;
+                    if (start === end) break;
+                    const missingEnd = findAccountReplayMissingEnd(start, end);
+                    requests.push(fetchAccountReplayFrames(replayId, start, token, missingEnd - start));
+                    start = missingEnd;
+                }
+                if (!requests.length) break;
+                await Promise.all(requests);
+                if (token !== accountReplayLoadToken) return;
+                renderAccountReplayPlaybackBar();
+                if (!accountReplayTimeline[accountReplayFrameIndex]) renderAccountReplayFrame();
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
         }
     } catch (err) {
         if (token === accountReplayLoadToken) console.warn('[replay] background frame loading stopped', err);

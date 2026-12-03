@@ -315,6 +315,44 @@ def test_replay_api_accepts_phelren_prefixed_references():
     get_timeline.assert_called_once_with(offset=None, limit=None)
 
 
+def test_playback_page_shares_unchanged_zones_without_changing_the_cached_timeline():
+    client = gtn.app.test_client()
+    with client.session_transaction() as session:
+        session['user_id'] = 4242
+    deck = [{'def_id': 'Rose', 'instance_id': 31}]
+    timeline = {'timeline': [
+        {
+            'i': 6,
+            'state': {'perspectives': [{'spectate_players': [{'deck': deck, 'hand': deck.copy()}]}]},
+        },
+        {
+            'i': 7,
+            'state': {'perspectives': [{'spectate_players': [{'deck': deck, 'hand': deck.copy()}]}]},
+            'action': {
+                'type': 'end_turn', 'actor': 1, 'payload': {'auto': False},
+                'state': {'delta': True, 'patch': {'$dict': {'round_num': {'$set': 2}}}},
+            },
+        },
+    ]}
+    url = '/api/replays/P-81/timeline'
+    with (
+        mock.patch.object(gtn, 'DB_AVAILABLE', True),
+        mock.patch.object(gtn, 'replay_api_allowed', return_value=True),
+        mock.patch.object(gtn, 'open_replay_timeline', return_value=nullcontext(lambda **_: timeline)) as open_timeline,
+    ):
+        playback_url = url + '?offset=6&limit=2&view=playback'
+        assert gtn.app.test_client().get(playback_url).status_code == 401
+        open_timeline.assert_not_called()
+        first, second = client.get(playback_url).get_json()['timeline']
+        assert first == timeline['timeline'][0]
+        assert second['state']['perspectives'][0]['spectate_players'] == [{'deck': None, 'hand': deck}]
+        assert second['shared_card_zones'] == [[0, 'deck']]
+        assert second['action'] == {'type': 'end_turn', 'actor': 1, 'payload': {'auto': False}}
+        for query in ('?offset=6&limit=2', '?view=playback'):
+            assert client.get(url + query).get_json()['timeline'] == timeline['timeline']
+    assert 'state' in timeline['timeline'][1]['action']
+
+
 def test_replay_api_public_scope_and_id_search_use_31_day_window():
     client = gtn.app.test_client()
     with client.session_transaction() as session:
