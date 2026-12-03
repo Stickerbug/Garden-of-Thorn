@@ -309,7 +309,7 @@
         if (view.dataset.entryScene !== composition) view.dataset.entryScene = composition;
         view.toggleAttribute('data-entry-compact', compact);
         view.toggleAttribute('data-entry-tight', compact && height <= 380);
-        const profileSize = Math.min(avatar.width * cover * (compact ? .8 : 1), width * .34);
+        const profileSize = Math.min(avatar.width * cover * (compact ? .88 : 1.09), width * .37);
         container.style.setProperty('--entry-profile-size', pixels(profileSize));
         const clip = scene.getBoundingClientRect();
         if (!clip.width || !clip.height) return;
