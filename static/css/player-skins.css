@@ -285,6 +285,7 @@ html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-ar
 html[data-ui-shell='experimental'] {
   --gtn-classic-eye-width: 1.31;
   --gtn-classic-eye-height: 1.23;
+  --gtn-classic-eye-inset: 31.5%;
   --gtn-classic-mouth-width: 0.95;
   --gtn-classic-mouth-depth: 0.92;
   --gtn-classic-mouth-top: 66%;
@@ -298,6 +299,14 @@ html[data-ui-shell='experimental'] .skin-avatar.skin-preset-classic:not(.is-corr
 
 html[data-ui-shell='experimental'] .skin-preset-classic.skin-eye-shape-oval:not(.is-corrupted) .skin-eye {
   scale: var(--gtn-classic-eye-width) var(--gtn-classic-eye-height);
+}
+
+html[data-ui-shell='experimental'] .skin-preset-classic.skin-eye-shape-oval:not(.is-corrupted) .skin-eye-left {
+  left: var(--gtn-classic-eye-inset);
+}
+
+html[data-ui-shell='experimental'] .skin-preset-classic.skin-eye-shape-oval:not(.is-corrupted) .skin-eye-right {
+  right: var(--gtn-classic-eye-inset);
 }
 
 html[data-ui-shell='experimental'] .skin-preset-classic.skin-mouth-shape-original:not(.is-corrupted) .skin-mouth {

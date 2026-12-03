@@ -43,6 +43,7 @@ const skinPresentation = getComputedStyle(document.documentElement);
 const CLASSIC_SKIN = {
   eyeX: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-width')) || 1,
   eyeY: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-height')) || 1,
+  eyeInset: Number.parseFloat(skinPresentation.getPropertyValue('--gtn-classic-eye-inset')) / 100,
   mouthX: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-width')) || 1,
   mouthY: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-depth')) || 1,
   mouthTop: Number.parseFloat(skinPresentation.getPropertyValue('--gtn-classic-mouth-top')) / 100,
@@ -375,11 +376,12 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
   const eyeScaleX = stockEyes ? CLASSIC_SKIN.eyeX : 1;
   const eyeScaleY = stockEyes ? CLASSIC_SKIN.eyeY : 1;
   const { eye, pupil } = skinFeatureGeometry(shape);
+  const eyeInset = (stockEyes && CLASSIC_SKIN.eyeInset) || eye.inset;
   const eyeW = radius * 2 * eye.w;
   const eyeH = radius * 2 * eye.h;
   const eyeY = y - radius + radius * 2 * eye.top + eyeH / 2;
-  const leftX = x - radius + radius * 2 * eye.inset + eyeW / 2;
-  const rightX = x + radius - radius * 2 * eye.inset - eyeW / 2;
+  const leftX = x - radius + radius * 2 * eyeInset + eyeW / 2;
+  const rightX = x + radius - radius * 2 * eyeInset - eyeW / 2;
 
   const offsetX = PLAYER_LOOK.x * SKIN_LOOK_OFFSET.x * pupil.w * eyeScaleX;
   const offsetY = PLAYER_LOOK.y * SKIN_LOOK_OFFSET.y * pupil.h * eyeScaleY;
