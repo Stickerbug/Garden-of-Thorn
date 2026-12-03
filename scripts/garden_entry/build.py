@@ -218,7 +218,9 @@ def draw_planter(fragment, geometry, name):
 
 def build(name, geometry, fragment, landscape):
     w, h = geometry['width'], geometry['height']
-    svg = ET.Element(q('svg'), {'viewBox': f'0 0 {w} {h}', 'width': str(w), 'height': str(h)})
+    svg = ET.Element(q('svg'), {
+        'viewBox': f'0 0 {w} {h}', 'width': str(w), 'height': str(h), 'preserveAspectRatio': 'none',
+    })
     add(svg, 'title').text = '荆棘花园 · ' + ('横屏' if name =='wide' else '竖屏')
     add(svg, 'rect', width=w, height=h, fill='#76bce4')
     for color, d in HILLS[name]:

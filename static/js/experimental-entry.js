@@ -12,6 +12,10 @@
     if (!view || !scene) return;
 
     const container = view.querySelector('.login-container');
+    const profile = document.getElementById('home-identity-widget');
+    const avatarButton = document.getElementById('home-id-avatar');
+    if (!profile || !avatarButton) return;
+    const profileParts = Array.from(profile.querySelectorAll('.home-id-card, .home-id-avatar, .home-id-name'));
     const controlKey = {
         'garden-entry-multiplayer': 'multiplayer',
         'story-mode-entry-row': 'story',
@@ -23,14 +27,13 @@
     })).filter(({ button, key }) => button && key);
     const toolbar = root.querySelector('#app > .top-action-buttons');
     const obstacles = Array.from(view.querySelectorAll(
-        '.title-main, .title-sub, #home-identity-widget button, #input-nickname, ' +
+        '.title-main, .title-sub, ' +
         '#account-warning-banner, #login-error, #garden-entry-tools button, #garden-entry-tools a, .home-copyright, .home-icp',
     ));
     if (toolbar) obstacles.push(...toolbar.querySelectorAll('.top-icon-btn'));
     const status = document.querySelector('#app > .status-bar');
     if (status) obstacles.push(status);
     const context = document.createElement('canvas').getContext('2d');
-    const touch = window.matchMedia('(pointer: coarse)');
     const highContrast = window.matchMedia('(forced-colors: active)');
     const maxFont = { multiplayer: 76, story: 45, training: 42, leisure: 38 };
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -63,7 +66,12 @@
         const earliest = Math.max(-overflow, leading - min);
         const latest = Math.min(0, canvas - trailing - max);
         if (earliest > latest) return [...new Set([preferred, -overflow, 0])];
-        return [...new Set([clamp(preferred, earliest, latest), earliest, latest])];
+        return [...new Set([clamp(preferred, earliest, latest), earliest, latest, (earliest + latest) / 2])];
+    }
+
+    function artScales(cover, minimum, contentSize, artSpan) {
+        const framed = clamp((contentSize - 14) / artSpan, minimum, (cover + minimum) / 2);
+        return [...new Set([cover, framed, minimum])];
     }
 
     function projectivePlane(points) {
@@ -99,7 +107,26 @@
         };
     }
 
-    function measureFace(control, points) {
+    function measureLabel(control) {
+        const text = control.button.textContent.trim();
+        context.font = `700 32px ${getComputedStyle(control.button).fontFamily}`;
+        const textWidth = Math.max(1, context.measureText(text).width);
+        const words = text.split(/\s+/u);
+        const pieces = words.length === 1 && /[\u3000-\u9fff]/u.test(text) ? Array.from(text) : words;
+        const joiner = words.length === 1 ? '' : ' ';
+        let twoLineWidth = textWidth;
+        for (let i = 1; i < pieces.length; i += 1) {
+            const first = context.measureText(pieces.slice(0, i).join(joiner)).width;
+            const second = context.measureText(pieces.slice(i).join(joiner)).width;
+            twoLineWidth = Math.min(twoLineWidth, Math.max(first, second));
+        }
+        return {
+            ...control, textWidth, twoLineWidth, hasWordBreaks: words.length > 1,
+            spinnerWidth: control.button.classList.contains('is-loading') ? 26 : 0,
+        };
+    }
+
+    function measureFace(control, points, targetSize) {
         const [tl, tr, br, bl] = points;
         const top = distance(tl, tr);
         const bottom = distance(bl, br);
@@ -112,23 +139,21 @@
             (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]),
         ) / distance(a, b);
         const hitHeight = Math.min(perpendicular(tl, tr, bl), perpendicular(bl, br, tr));
-        if (Math.min(top, bottom, hitHeight) < 44) return null;
+        if (Math.min(top, bottom, hitHeight) < targetSize) return null;
         const plane = projectivePlane(points);
         if (!plane) return null;
 
-        const text = control.button.textContent.trim();
-        context.font = `700 32px ${getComputedStyle(control.button).fontFamily}`;
-        const textWidth = Math.max(1, context.measureText(text).width);
-        const spinnerWidth = control.button.classList.contains('is-loading') ? 26 : 0;
-        const font = Math.floor(Math.min(
-            maxFont[control.key], hitHeight * .69, 32 * (width - spinnerWidth) * .87 / textWidth,
-        ));
+        const available = Math.max(1, (width - control.spinnerWidth) * .85);
+        const singleLine = Math.min(maxFont[control.key], hitHeight * .69, 32 * available / control.textWidth);
+        const twoLine = Math.min(maxFont[control.key], hitHeight * .42, 32 * available / control.twoLineWidth);
+        const wrap = twoLine >= singleLine + 3 && (control.hasWordBreaks || singleLine < 22);
+        const font = Math.floor(wrap ? twoLine : singleLine);
         const readability = font * Math.min(top, bottom) / width;
-        if (readability < (touch.matches ? 21 : 17)) return null;
-        return { ...control, bounds: bounds(points), width, height, font, transform: plane.transform(width, height), origin: tl };
+        if (readability < 15) return null;
+        return { row: control.row, bounds: bounds(points), width, height, font, wrap, transform: plane.transform(width, height), origin: tl };
     }
 
-    function visibleFace(control, x, y, viewBounds, blocked) {
+    function visibleFace(control, x, y, viewBounds, blocked, targetSize) {
         const points = control.points.map(([px, py]) => [px + x, py + y]);
         const plane = projectivePlane(points);
         if (!plane) return null;
@@ -146,7 +171,7 @@
             ];
             const footprint = bounds(corners);
             if (!fits(footprint, viewBounds) || blocked.some((block) => overlaps(footprint, block))) continue;
-            const face = measureFace(control, corners);
+            const face = measureFace(control, corners, targetSize);
             if (face) return face;
         }
         return null;
@@ -176,14 +201,20 @@
         if (root.dataset.uiShell !== 'experimental') return;
         const width = scene.clientWidth;
         const height = scene.clientHeight;
-        if (!width || !height) return;
-        const style = getComputedStyle(scene);
-        const sceneGeometry = geometry[style.getPropertyValue('--scene-layout').trim()];
-        if (!sceneGeometry || !context) return;
-        const scale = Math.max(width / sceneGeometry.width, height / sceneGeometry.height);
-        const imageWidth = sceneGeometry.width * scale;
-        const imageHeight = sceneGeometry.height * scale;
+        if (!width || !height || !context) return;
+        const portrait = width <= height;
+        const composition = portrait ? 'portrait' : 'wide';
+        const compact = !portrait && (height <= 650 || width / height >= 2.2);
+        const { width: artWidth, height: artHeight, controls: props, avatar } = geometry[composition];
+        const fillX = width / artWidth;
+        const fillY = height / artHeight;
+        const cover = Math.max(fillX, fillY);
+        if (view.dataset.entryScene !== composition) view.dataset.entryScene = composition;
+        view.toggleAttribute('data-entry-compact', compact);
+        const profileSize = Math.min(avatar.width * cover * (compact ? .8 : 1), width * .34);
+        container.style.setProperty('--entry-profile-size', pixels(profileSize));
         const clip = scene.getBoundingClientRect();
+        if (!clip.width || !clip.height) return;
         const localBounds = (r) => ({
             left: (r.left - clip.left) * width / clip.width,
             right: (r.right - clip.left) * width / clip.width,
@@ -193,7 +224,7 @@
         const toolbarClip = toolbar?.getClientRects().length ? toolbar.getBoundingClientRect() : null;
         const toolbarBottom = toolbarClip ? localBounds(toolbarClip).bottom + 26 : 0;
         container.style.setProperty('--entry-toolbar-title-top', pixels(toolbarBottom));
-        const blocked = obstacles.flatMap((element) => {
+        const fixedObstacles = obstacles.flatMap((element) => {
             if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') return [];
             if (toolbarClip && element.parentElement === toolbar) {
                 const { left, right, top, bottom } = element.getBoundingClientRect();
@@ -208,61 +239,97 @@
             text.selectNodeContents(element);
             return Array.from(text.getClientRects(), localBounds);
         });
-        const bottom = Math.min(height - 76, ...blocked.filter((rect) => rect.top > height * .58).map((rect) => rect.top));
         const statusTop = status?.getClientRects().length
             ? localBounds(status.getBoundingClientRect()).top - 4
             : height;
-        const viewBounds = { left: 8, top: 6, right: width - 8, bottom: Math.min(height - 6, statusTop) };
+        const style = getComputedStyle(scene);
+        const safe = (edge, minimum) => Math.max(
+            minimum, Number.parseFloat(style.getPropertyValue(`--entry-safe-${edge}`)) || 0,
+        );
+        const viewBounds = {
+            left: safe('left', 8), top: safe('top', 6), right: width - safe('right', 8),
+            bottom: Math.min(height - safe('bottom', 6), statusTop),
+        };
+        container.style.setProperty('--entry-shelf-bottom', pixels(height - viewBounds.bottom + 8));
         const active = controls.filter(({ button }) => button.getClientRects().length)
-            .map((control) => ({
-                ...control, points: sceneGeometry.controls[control.key].map(([x, y]) => [x * scale, y * scale]),
-            }));
+            .map(measureLabel);
         if (!active.length) return;
-        const extent = bounds(active.flatMap(({ points }) => points));
+        const profileBounds = localBounds(profile.getBoundingClientRect());
+        const profileWidth = profileBounds.right - profileBounds.left;
+        const profileHeight = profileBounds.bottom - profileBounds.top;
+        const avatarBounds = localBounds(avatarButton.getBoundingClientRect());
+        const avatarHeight = avatarBounds.bottom - avatarBounds.top;
+        const profileObstacles = profileParts.filter((element) => element.getClientRects().length)
+            .map((element) => localBounds(element.getBoundingClientRect()));
+        const extent = bounds(active.flatMap(({ key }) => props[key]));
         const alignmentX = Number(style.getPropertyValue('--scene-align-x'));
         const alignmentY = Number(style.getPropertyValue('--scene-align-y'));
-        const cropX = cropOffsets(width, imageWidth, extent.left, extent.right, viewBounds.left, width - viewBounds.right, alignmentX);
-        const cropY = cropOffsets(height, imageHeight, extent.top, extent.bottom, viewBounds.top, height - viewBounds.bottom, alignmentY);
-        let placement = { x: cropX[0], y: cropY[0], faces: [] };
-        if (!highContrast.matches) {
+        const targetSize = clamp(Math.min(width, height) * .08, 34, 44);
+        const scales = fillX < fillY
+            ? artScales(cover, fillX, viewBounds.right - viewBounds.left, extent.right - extent.left).map((sx) => [sx, cover])
+            : artScales(cover, fillY, viewBounds.bottom - viewBounds.top, extent.bottom - extent.top).map((sy) => [cover, sy]);
+        const dockRight = 18 + Math.min(width * .34, 240);
+        let placement;
+        // Keep the original cover composition when it fits. On extreme ratios,
+        // compress only the cropped axis and map the buttons using the same image scale.
+        search: for (const [sx, sy] of scales) {
+            const imageWidth = sx * artWidth;
+            const imageHeight = sy * artHeight;
+            const cropX = cropOffsets(width, imageWidth, extent.left * sx, extent.right * sx,
+                viewBounds.left, width - viewBounds.right, alignmentX);
+            const cropY = cropOffsets(height, imageHeight, extent.top * sy, extent.bottom * sy,
+                viewBounds.top, height - viewBounds.bottom, alignmentY);
+            const projected = active.map((control) => ({
+                ...control, points: props[control.key].map(([x, y]) => [x * sx, y * sy]),
+            }));
             for (const x of cropX) {
                 for (const y of cropY) {
+                    const inset = profileWidth / 2 + (compact ? 4 : 10);
+                    const leftEdge = Math.min(width / 2, viewBounds.left + inset);
+                    const rightEdge = Math.max(width / 2, viewBounds.right - inset);
+                    const avatarX = compact ? avatar.x - avatar.width * .17 : avatar.x;
+                    const profileX = clamp(x + avatarX * sx, leftEdge, rightEdge);
+                    const profileTop = clamp(y + avatar.ground * sy - avatarHeight,
+                        viewBounds.top, Math.max(viewBounds.top, viewBounds.bottom - profileHeight));
+                    const dx = profileX - profileWidth / 2 - profileBounds.left;
+                    const dy = profileTop - profileBounds.top;
+                    const blocked = fixedObstacles.concat(profileObstacles.map((rect) => ({
+                        left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy,
+                    })));
+                    const bottom = Math.min(height - 76, ...blocked
+                        .filter((rect) => rect.top > height * .58 && rect.left < dockRight)
+                        .map((rect) => rect.top));
                     const faces = [];
-                    for (const control of active) {
-                        const face = visibleFace(control, x, y, viewBounds, blocked);
-                        if (face && !faces.some((placed) => overlaps(face.bounds, placed.bounds, 0))) faces.push(face);
+                    if (!highContrast.matches) {
+                        for (const control of projected) {
+                            const face = visibleFace(control, x, y, viewBounds, blocked, targetSize);
+                            if (face && !faces.some((placed) => overlaps(face.bounds, placed.bounds, 0))) faces.push(face);
+                        }
                     }
                     const clear = reserveFallbackSpace(faces, active.length, width, bottom, blocked);
-                    if (clear.length > placement.faces.length) placement = { x, y, faces: clear };
-                    if (placement.faces.length === active.length) break;
+                    if (!placement || clear.length > placement.faces.length) {
+                        placement = { x, y, imageWidth, imageHeight, profileX, profileTop, bottom, faces: clear };
+                    }
+                    if (highContrast.matches || clear.length === active.length) break search;
                 }
-                if (placement.faces.length === active.length) break;
             }
         }
 
-        const { x, y, faces } = placement;
+        const { x, y, imageWidth, imageHeight, profileX, profileTop, bottom, faces } = placement;
         container.style.setProperty('--entry-picture-width', pixels(imageWidth));
         container.style.setProperty('--entry-picture-height', pixels(imageHeight));
         container.style.setProperty('--entry-crop-x', pixels(x));
         container.style.setProperty('--entry-crop-y', pixels(y));
         container.style.setProperty('--entry-controls-bottom', pixels(height - bottom + 10));
 
-        const { avatar } = sceneGeometry;
-        const compactAvatar = style.getPropertyValue('--entry-compact-table-avatar').trim() === '1';
-        const baseAvatarWidth = avatar.width || sceneGeometry.width * .12;
-        const avatarWidth = compactAvatar ? baseAvatarWidth * .55 : baseAvatarWidth;
-        const tabletopPosition = compactAvatar ? avatar.x + baseAvatarWidth * .64 : avatar.x;
-        const avatarY = compactAvatar ? avatar.ground - avatarWidth * .48 : avatar.y;
-        const avatarInset = Math.min(width * .5, avatarWidth * scale * .5 + 9);
-        const avatarX = clamp(tabletopPosition, (avatarInset - x) / scale, (width - avatarInset - x) / scale);
-        container.style.setProperty('--flower-x', avatarX / sceneGeometry.width);
-        container.style.setProperty('--flower-y', avatarY / sceneGeometry.height);
-        container.style.setProperty('--flower-ground', avatar.ground / sceneGeometry.height);
-        container.style.setProperty('--flower-width', avatarWidth / sceneGeometry.width);
+        container.style.setProperty('--entry-profile-left', pixels(profileX));
+        container.style.setProperty('--entry-profile-top', pixels(profileTop));
+        container.style.setProperty('--entry-profile-ground', pixels(profileTop + avatarHeight));
 
         const mounted = new Set(faces.map(({ row }) => row));
         for (const { row } of controls) row.toggleAttribute('data-entry-face', mounted.has(row));
         for (const face of faces) {
+            face.row.toggleAttribute('data-entry-face-wrap', face.wrap);
             face.row.style.setProperty('--entry-label-x', pixels(face.origin[0]));
             face.row.style.setProperty('--entry-label-y', pixels(face.origin[1]));
             face.row.style.setProperty('--entry-label-width', pixels(face.width));
@@ -278,10 +345,12 @@
     }
 
     window.addEventListener('resize', schedule);
+    highContrast.addEventListener?.('change', schedule);
     toolbar?.addEventListener('scroll', schedule, { passive: true });
     if (window.ResizeObserver) {
         const sizes = new ResizeObserver(schedule);
         sizes.observe(scene);
+        sizes.observe(profile);
         obstacles.forEach((element) => sizes.observe(element));
     }
     const changes = new MutationObserver(schedule);
