@@ -61,13 +61,43 @@ def _iter_log_templates(node):
             yield from _iter_log_templates(value)
 
 
-class MagicLeafSelfTargetTests(unittest.TestCase):
+class VanillaLeafTriggerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.mod = load_mod(str(VANILLA_PACKAGE))
         if cls.mod.errors:
             raise AssertionError(cls.mod.errors)
         cls.card_defs = {card.id: card.to_card_def() for card in cls.mod.cards}
+
+    def test_golden_leaf_draws_to_the_chosen_players_hand_limit(self):
+        with patch.dict(CARD_DEFS, {'GoldenLeaf': self.card_defs['GoldenLeaf']}):
+            for engine_type, other_seat in ((GameEngine, 1), (GameEngine2v2, 2)):
+                for target_id in (0, other_seat):
+                    with self.subTest(engine=engine_type.__name__, target_id=target_id):
+                        engine = engine_type()
+                        engine.current_player = 0
+                        owner, target = engine.players[0], engine.players[target_id]
+                        owner.hand = [CardInstance('Basic')]
+                        target.hand = [CardInstance('Basic') for _ in range(3)]
+                        target.deck = [CardInstance('Basic') for _ in range(12)]
+                        if target_id != 0:
+                            bonus_leaf = CardInstance('GoldenLeaf')
+                            target.equipment = [EquipmentInstance(bonus_leaf, target_id)]
+                        leaf = CardInstance('GoldenLeaf')
+                        equipment = EquipmentInstance(leaf, 0)
+                        equipment.turns_equipped = 1
+                        equipment.effect_target = other_seat if target_id == 0 else 0
+                        owner.equipment = [equipment]
+
+                        result = engine.use_trigger(0, leaf.instance_id, target_player_id=target_id)
+
+                        self.assertTrue(result['success'], result)
+                        self.assertEqual(owner.equipment, [])
+                        self.assertEqual(len(target.hand), target.hand_limit())
+                        self.assertEqual(len(target.deck), 12 - (target.hand_limit() - 3))
+                        if target_id != 0:
+                            self.assertEqual(len(owner.hand), 1)
+                            self.assertEqual(target.hand_limit(), owner.hand_limit() + 1)
 
     def test_equipment_trigger_allows_self_target(self):
         """反馈 #146：魔法叶牌面写「选择一个目标」，就不能只允许敌方。"""
