@@ -300,7 +300,7 @@ def install_public_feedback_api(app: Flask, *, ports: PublicFeedbackPorts) -> No
                 normalized_body=normalized_body,
                 risk_level=risk_level,
             )
-            # #235：挂上反馈图片附件（严格限制：≤300KB/张、≤3张、上传时已校验）。
+            # #235：关联上传时已校验大小和格式的配图，每条反馈最多关联 3 张。
             attachment_ids = data.get('attachment_ids') or []
             if isinstance(attachment_ids, list) and attachment_ids:
                 try:

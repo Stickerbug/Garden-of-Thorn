@@ -1751,7 +1751,7 @@
     }
   }
 
-  /* #235：配图上传（≤3 张，每张 ≤300KB，客户端先拦截超限）。 */
+  /* #235：逐张上传配图，客户端预先检查单张大小。 */
   const createImageIds = [];
 
   function renderCreateImagePreview() {
@@ -1785,6 +1785,7 @@
   function bindCreateImageUpload() {
     const inputs = $('fc-create-images');
     if (!inputs) return;
+    const maxSizeKb = Number(inputs.dataset.maxKb);
     inputs.addEventListener('change', async () => {
       const errorEl = $('fc-create-error');
       if (errorEl) errorEl.textContent = '';
@@ -1795,8 +1796,8 @@
           if (errorEl) errorEl.textContent = '最多 3 张配图';
           break;
         }
-        if (file.size > 300 * 1024) {
-          if (errorEl) errorEl.textContent = `${file.name} 超过 300KB，请压缩后再上传`;
+        if (file.size > maxSizeKb * 1024) {
+          if (errorEl) errorEl.textContent = `${file.name} 超过 ${maxSizeKb} KB，请压缩后再上传`;
           continue;
         }
         const form = new FormData();

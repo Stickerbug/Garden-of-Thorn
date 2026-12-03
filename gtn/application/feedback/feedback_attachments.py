@@ -2,7 +2,7 @@
 """#235 反馈中心图片附件（严格限制版，设计确认 2026-09-27）：
 
 - 仅登录用户可上传；仅 PNG/JPEG/WebP/GIF
-- 单张 ≤ 300KB；每条反馈 ≤ 3 张；每条评论 ≤ 1 张
+- 每条反馈 ≤ 3 张；每条评论 ≤ 1 张；单张大小由 ATTACHMENT_MAX_BYTES 限制
 - 存储为独立文件（static 外部目录 /var/lib/gtn/feedback-attachments/），
   DB 只记元数据；文件名 = 随机 token，无法枚举
 - 通过 /feedback-attachments/<token> 提供访问，Content-Disposition: inline，
@@ -17,7 +17,7 @@ from contextlib import closing
 
 import db
 
-ATTACHMENT_MAX_BYTES = 300 * 1024
+ATTACHMENT_MAX_BYTES = 800 * 1024
 ATTACHMENT_MAX_PER_ISSUE = 3
 ATTACHMENT_MAX_PER_COMMENT = 1
 ATTACHMENT_ALLOWED_TYPES = {
@@ -70,7 +70,7 @@ def save_attachment(author_user_id, data, *, declared_name=''):
     if mime is None:
         raise PublicFeedbackError(
             'ATTACHMENT_TYPE_INVALID',
-            '仅支持 PNG/JPEG/WebP/GIF 图片（且 ≤300KB）',
+            '仅支持 PNG/JPEG/WebP/GIF 图片',
         )
     ext = ATTACHMENT_ALLOWED_TYPES[mime]
     token = secrets.token_urlsafe(16).replace('-', '_').replace('_', 'a')

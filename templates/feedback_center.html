@@ -151,8 +151,8 @@
         <input id="fc-create-replay" type="text" maxlength="40" placeholder="R-12345 或 P-12345" autocomplete="off">
       </label>
       <div class="fc-field">
-        <span>配图（可选，最多 3 张，每张 ≤300KB，PNG/JPG/WebP/GIF）</span>
-        <input id="fc-create-images" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+        <span>配图（可选，最多 3 张，每张 ≤{{ feedback_attachment_max_kb }} KB，PNG/JPG/WebP/GIF）</span>
+        <input id="fc-create-images" type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-max-kb="{{ feedback_attachment_max_kb }}" multiple>
         <div id="fc-create-images-preview" class="fc-attach-preview"></div>
       </div>
       <p id="fc-create-error" class="fc-error" role="alert" tabindex="-1"></p>
@@ -197,6 +197,6 @@
   <script src="/static/js/eye-styles.js?v={{ static_version|default('dev')|urlencode }}-identity-1"></script>
   <script src="/static/js/mouth-styles.js?v={{ static_version|default('dev')|urlencode }}-identity-1"></script>
   <script src="/static/js/player-identity.js?v={{ static_version|default('dev')|urlencode }}-identity-1"></script>
-  <script src="/static/js/feedback_center.js?v={{ static_version|default('dev')|urlencode }}-feedback-search-1-identity-1"></script>
+  <script src="/static/js/feedback_center.js?v={{ static_version|default('dev')|urlencode }}-feedback-search-1-identity-1-attachment-limit-1"></script>
 </body>
 </html>

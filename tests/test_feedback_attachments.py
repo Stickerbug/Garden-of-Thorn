@@ -28,7 +28,9 @@ class FeedbackAttachmentTests(unittest.TestCase):
         webp = b'RIFF\x00\x00\x00\x00WEBP' + b'\x00' * 10
         self.assertEqual(self.fa.sniff_image_type(webp), 'image/webp')
         self.assertIsNone(self.fa.sniff_image_type(b'<script>evil</script>'))
-        self.assertIsNone(self.fa.sniff_image_type(b'\x89PNG\r\n\x1a\n' + b'\x00' * (300 * 1024)))
+        at_limit = png.ljust(800 * 1024, b'\x00')
+        self.assertEqual(self.fa.sniff_image_type(at_limit), 'image/png')
+        self.assertIsNone(self.fa.sniff_image_type(at_limit + b'\x00'))
 
     def test_save_and_serve_token(self):
         png = b'\x89PNG\r\n\x1a\n' + b'\x00' * 200

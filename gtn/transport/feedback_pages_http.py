@@ -50,7 +50,7 @@ def install_feedback_pages(
 ) -> None:
     @app.route('/api/feedback/attachments', methods=['POST'])
     def api_feedback_attachment_upload() -> ResponseReturnValue:
-        """上传一张反馈配图：仅登录；PNG/JPEG/WebP/GIF；≤300KB。返回 {id, url}。"""
+        """登录后上传一张 PNG/JPEG/WebP/GIF 配图。返回 {id, url}。"""
         if not db_available():
             return jsonify({'success': False, 'error': db_init_error()}), 503
         user = pages.current_account_user()

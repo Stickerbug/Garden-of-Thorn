@@ -11150,7 +11150,9 @@ _feedback_page_ports = FeedbackPagePorts(
     current_account_user=lambda: _current_account_user(),
     feedback_is_staff=lambda user_id: feedback_is_staff(user_id),
     static_version=lambda: GTN_STATIC_VERSION,
-    render_template=lambda template, **context: render_template(template, **context),
+    render_template=lambda template, **context: render_template(
+        template, feedback_attachment_max_kb=feedback_attachments.ATTACHMENT_MAX_BYTES // 1024, **context,
+    ),
     redirect=lambda location: redirect(location),
 )
 install_feedback_pages(
