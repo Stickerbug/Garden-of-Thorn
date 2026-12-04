@@ -6,6 +6,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
 from cards import CARD_DEFS, CardInstance
+from gtn.content.card_record_ids import card_record_id
 from gtn.rules.card_flags import card_flags_include, card_flags_include_any, normalize_card_flags
 from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
@@ -57,11 +58,12 @@ def card_runtime_id(card_or_def: Any) -> str:
     if runtime_id:
         return runtime_id
     card_def = getattr(card_or_def, "card_def", card_or_def)
-    return str(getattr(card_def, "id", "") or "")
+    return card_record_id(str(getattr(card_def, "id", "") or ""))
 
 
 def card_resource_id(card_or_def: Any) -> str:
-    identifier = declared_card_value(card_or_def, 'id')
+    definition = getattr(card_or_def, 'card_def', card_or_def)
+    identifier = getattr(definition, 'id', '')
     return identifier if is_namespaced_id(identifier) else ''
 
 
@@ -69,21 +71,18 @@ def card_identity(card_or_def: Any) -> str:
     return card_resource_id(card_or_def) or card_runtime_id(card_or_def)
 
 
-def registered_card_runtime_id(resource_id: str, loadout: Any = None) -> str | None:
-    """Resolve namespaced IDs against the card's declared identity."""
+def registered_card_record_id(resource_id: str) -> str | None:
+    """Resolve a full resource ID to its key in the live card catalogue."""
     if not is_namespaced_id(resource_id):
         return None
-    direct = CARD_DEFS.get(resource_id)
-    if direct is not None and card_resource_id(direct) == resource_id:
-        return resource_id
-    registry = (getattr(loadout, 'registries', None) or {}).get('cards', {})
-    resource = registry.get(resource_id)
-    if isinstance(resource, dict):
-        runtime_id = str(resource.get('legacy_id') or resource_id)
-        definition = CARD_DEFS.get(runtime_id)
-        if definition is not None and card_resource_id(definition) == resource_id:
-            return runtime_id
-    return next((key for key, definition in CARD_DEFS.items() if card_resource_id(definition) == resource_id), None)
+    definition = CARD_DEFS.get(resource_id)
+    if definition is not None:
+        return resource_id if definition.id == resource_id else None
+    record_id = card_record_id(resource_id)
+    if record_id == resource_id:
+        return None
+    definition = CARD_DEFS.get(record_id)
+    return record_id if definition is not None and definition.id == resource_id else None
 
 
 def builtin_legacy_marks(key: str) -> Tuple[str, ...]:

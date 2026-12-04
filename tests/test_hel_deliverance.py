@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
+from gtn.content.card_record_ids import card_record_id
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
@@ -86,7 +87,7 @@ class HelDeliveranceTests(unittest.TestCase):
             deliverance = next(
                 card
                 for card in spec["registries"]["cards"]
-                if card.get("legacy_id") == CARD_ID
+                if card_record_id(card["id"]) == CARD_ID
             )
             self.assertEqual(deliverance["tags"], [])
             self.assertEqual(deliverance["flags"], ["precision", "stealth"])

@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 from gtn.content.card_definition import CardDef
+from gtn.content.card_record_ids import card_record_id
 
 if TYPE_CHECKING:
     from mod_loader import Mod, V2Mod
@@ -457,8 +458,9 @@ class ModLoadoutRuntime:
         registered = []
         for resource in v2_loadout.registries.get('cards', {}).values():
             card_def = CardDef.from_resource(resource)
-            definitions[card_def.id] = card_def
-            registered.append(card_def.id)
+            record_id = card_record_id(card_def.id)
+            definitions[record_id] = card_def
+            registered.append(record_id)
         if registered:
             self._ports.apply_card_i18n_defaults(definitions)
         return registered

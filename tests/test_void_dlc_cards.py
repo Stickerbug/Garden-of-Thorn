@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from gtn.content.card_record_ids import card_record_id
 from cards import CARD_DEFS, CardInstance
 from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
@@ -105,7 +106,7 @@ class VoidDlcCardTests(unittest.TestCase):
                 for card in spec["registries"]["cards"]:
                     image = (card.get("assets") or {}).get("image")
                     self.assertIn(image, members)
-                    if card.get("legacy_id") in PREEXISTING_DLC_CARD_IDS:
+                    if card_record_id(card["id"]) in PREEXISTING_DLC_CARD_IDS:
                         continue
                     root = ET.fromstring(archive.read(image))
                     self.assertEqual(root.attrib.get("viewBox"), CANONICAL_ART_VIEW_BOX, image)

@@ -12,7 +12,7 @@ from game_engine import GameEngine
 ROOT = Path(__file__).resolve().parents[1]
 BIO_PACKAGE = ROOT / "mods" / "Bio Cards Addition.gtnmod"
 DIAMOND_CHIP = (
-    "[[card:Diamond|flag=wide_strike|flag=self_target|flag=exile|fission=3|swift=2]]"
+    "[[card:bio:diamond|flag=wide_strike|flag=self_target|flag=exile|fission=3|swift=2]]"
 )
 
 
@@ -22,7 +22,7 @@ def _diamond_events():
     with zipfile.ZipFile(package) as archive:
         spec = json.loads(archive.read("mod.json"))
     for card in (spec.get("registries") or {}).get("cards") or []:
-        if card.get("id") == "bio:diamond" or card.get("legacy_id") == "Diamond":
+        if card.get("id") == "bio:diamond":
             return card.get("events")
     return None
 

@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
+from gtn.content.card_record_ids import card_record_id
 from cards import CARD_DEFS
 
 
@@ -44,7 +45,7 @@ class VanillaSelfDestroyDescriptionTests(unittest.TestCase):
 
     def test_every_self_destroying_trigger_discloses_the_destruction(self):
         self_destroying_cards = {
-            card["legacy_id"]: card
+            card_record_id(card["id"]): card
             for card in self.mod_data["registries"]["cards"]
             if _contains_self_destroy_step(card.get("events", {}))
         }
@@ -58,8 +59,8 @@ class VanillaSelfDestroyDescriptionTests(unittest.TestCase):
                 self.assertIn(SELF_DESTROY_WORDING, card["effect_text"])
 
     def test_mark_and_magic_leaf_sources_and_locales_stay_in_sync(self):
-        cards_by_legacy_id = {
-            card["legacy_id"]: card
+        cards_by_record_id = {
+            card_record_id(card["id"]): card
             for card in self.mod_data["registries"]["cards"]
         }
         for card_id, locale_id in (
@@ -67,7 +68,7 @@ class VanillaSelfDestroyDescriptionTests(unittest.TestCase):
             ("Mark", "vanilla:mark"),
         ):
             with self.subTest(card_id=card_id):
-                packaged = cards_by_legacy_id[card_id]
+                packaged = cards_by_record_id[card_id]
                 fallback = CARD_DEFS[card_id]
                 zh = self.locales["zh"]["cards"][locale_id]
                 self.assertIn(SELF_DESTROY_WORDING, packaged["effect_text"])

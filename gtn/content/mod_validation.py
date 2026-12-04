@@ -529,6 +529,8 @@ def _ui_button_checks(component: Dict[str, Any], label: str, warnings: List[str]
 
 def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str,
                              errors: List[str], warnings: List[str]) -> None:
+    if "legacy_id" in resource:
+        errors.append(f"{label}.legacy_id 已移除，请使用完整资源 id")
     if registry == "ui_components":
         comp_type = resource.get("type")
         if comp_type not in VALID_UI_COMPONENT_TYPES:
@@ -566,8 +568,9 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
     if registry == "cards":
         if "engine_effect" in resource:
             errors.append(f"{label}.engine_effect 已移除，请在 events 中声明结算规则")
-        if "runtime_id" in resource:
-            errors.append(f"{label}.runtime_id 已移除，请使用完整卡牌 id")
+        for field in ("def_id", "runtime_id"):
+            if field in resource:
+                errors.append(f"{label}.{field} 已移除，请使用完整卡牌 id")
         if isinstance(events, dict) and "on_fatal_set_health_exile" in events:
             errors.append(f"{label}.events.on_fatal_set_health_exile 已移除，请用 on_fatal")
         if "play_requires" in resource:

@@ -19,13 +19,13 @@ from mod_runtime_v2 import run_v2_event
 
 ROOT = Path(__file__).resolve().parents[1]
 UNIQUE_ID = 'test:unique_rule_card'
-VOID_ID = 'test:unique_rule_void'
+VOID_ID = 'Void'
 NORMAL_ID = 'test:unique_rule_normal'
 
 
-def make_def(def_id, *, flags=(), legacy_id='', count=4):
-    card_def = CardDef(
-        def_id,
+def make_def(def_id, *, flags=(), count=4):
+    return CardDef(
+        'void:void' if def_id == VOID_ID else def_id,
         def_id,
         def_id,
         1,
@@ -37,12 +37,6 @@ def make_def(def_id, *, flags=(), legacy_id='', count=4):
         '',
         flags=set(flags),
     )
-    card_def.legacy_id = legacy_id
-    card_def.v2_resource = {
-        'id': 'void:void' if def_id == VOID_ID else def_id,
-        'legacy_id': legacy_id,
-    }
-    return card_def
 
 
 class UniqueCardRuleTests(unittest.TestCase):
@@ -52,7 +46,6 @@ class UniqueCardRuleTests(unittest.TestCase):
             VOID_ID: make_def(
                 VOID_ID,
                 flags={'self_only'},
-                legacy_id='Void',
                 count=0,
             ),
             NORMAL_ID: make_def(NORMAL_ID),

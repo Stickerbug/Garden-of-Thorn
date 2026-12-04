@@ -225,7 +225,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             image_url = str(getattr(card_def, 'image_url', '') or getattr(card_def, 'image', '') or '')
             upgraded_image_url = str(getattr(card_def, 'upgraded_image_url', '') or getattr(card_def, 'upgraded_image', '') or '')
             card_payload = {
-                'id': card_def.id,
+                'id': def_id,
                 'visible_in_current_loadout': def_id in allowed_card_ids,
                 'temporarily_disabled': bool(card_disable_rows),
                 'temporary_disable_reason': next((row.get('reason') for _, row in card_disable_rows if row.get('reason')), ''),
@@ -284,9 +284,8 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
                 'response_content_i18n': getattr(card_def, 'response_content_i18n', {}) or {},
             }
             resource = getattr(card_def, 'v2_resource', {}) or {}
-            resource_id = resource.get('id')
-            if resource_id and resource_id != def_id:
-                card_payload['resource_id'] = resource_id
+            if card_def.id != def_id:
+                card_payload['resource_id'] = card_def.id
             if getattr(card_def, 'v2_mod_id', ''):
                 card_payload['v2_mod_id'] = getattr(card_def, 'v2_mod_id', '')
                 card_payload['v2_resource'] = resource
@@ -361,7 +360,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
         for mod in mods:
             shared_cards = mod.cards if use_card_models else mod.to_dict(include_validation=False).get('cards', []) or []
             for card in shared_cards:
-                card_id = card.id if use_card_models else str(card.get('legacy_id') or card.get('id') or '')
+                card_id = card.id if use_card_models else str(card.get('id') or '')
                 if card_id in ports.ALL_MOD_SHARED_CARD_IDS() and card_id not in shared_payloads:
                     shared_payloads[card_id] = copy.deepcopy(card.to_dict() if use_card_models else card)
         result = []
@@ -381,7 +380,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             d['temporary_disable_until'] = next((row.get('expires_at') for row in runtime_disable if row.get('expires_at')), None)
             d['temporary_disable_scopes'] = sorted({str(row.get('scope_mode') or 'all') for row in runtime_disable})
             cards = list(d.get('cards') or [])
-            existing_ids = {str(card.get('legacy_id') or card.get('id') or '') for card in cards}
+            existing_ids = {str(card.get('id') or '') for card in cards}
             shared_ids = []
             for card_id in ports.ALL_MOD_SHARED_CARD_IDS():
                 if card_id not in existing_ids and card_id in shared_payloads:

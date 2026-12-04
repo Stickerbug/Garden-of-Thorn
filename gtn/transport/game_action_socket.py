@@ -950,10 +950,10 @@ def on_use_trigger(data):
         replay_def_id = ''
         try:
             equipment = next((eq for eq in getattr(engine.players[pidx], 'equipment', []) if str(getattr(getattr(eq, 'card_instance', None), 'instance_id', '')) == str(equipment_instance_id)), None)
-            replay_def_id = getattr(getattr(equipment, 'card_instance', None), 'def_id', '') or getattr(getattr(equipment, 'card_def', None), 'id', '') or ''
             if equipment is None:
                 _PORTS.soft_reject()(sid, 'use_trigger', 'STATE_VERSION_OLD', room=room, pidx=pidx, send_state=True)
                 return
+            replay_def_id = equipment.card_instance.def_id
         except Exception:
             replay_def_id = ''
         capture_payload = {'equipment_instance_id': equipment_instance_id}

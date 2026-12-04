@@ -315,8 +315,9 @@ def _card_defs_snapshot(card_defs):
     cards = []
     for card_id in sorted((card_defs or {}).keys()):
         cd = card_defs[card_id]
-        cards.append({
-            'id': getattr(cd, 'id', card_id),
+        resource_id = getattr(cd, 'id', card_id)
+        card = {
+            'id': card_id,
             'name_en': getattr(cd, 'name_en', ''),
             'name_cn': getattr(cd, 'name_cn', ''),
             'cost_e': getattr(cd, 'cost_e', 0),
@@ -336,7 +337,10 @@ def _card_defs_snapshot(card_defs):
             'response_title': getattr(cd, 'response_title', ''),
             'response_content': getattr(cd, 'response_content', ''),
             'ui_effect_size': getattr(cd, 'ui_effect_size', ''),
-        })
+        }
+        if resource_id != card_id:
+            card['resource_id'] = resource_id
+        cards.append(card)
     return {'cards': cards}
 
 

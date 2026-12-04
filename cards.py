@@ -5,6 +5,7 @@ import copy
 import copyreg
 
 from gtn.content.card_definition import CardDef
+from gtn.content.card_record_ids import card_record_id
 from gtn.rules.card_flags import CARD_FLAG_ALIASES, normalize_card_flag, normalize_card_flags
 from gtn.rules.card_state_copy import copy_plain_attributes
 from gtn.rules.draft_options import (
@@ -145,6 +146,9 @@ class CardInstance:
             self.fission_base = 1 if self.fission_base is None else clamp_card_layer(self.fission_base)
             self.fusion_base = 1 if self.fusion_base is None else clamp_card_layer(self.fusion_base)
             return
+        record_id = card_record_id(self.def_id)
+        if record_id != self.def_id and self.def_id not in CARD_DEFS:
+            self.def_id = record_id
         self.fission_level = clamp_card_layer(self.fission_level)
         self.fusion_level = clamp_card_layer(self.fusion_level)
         card_def = None

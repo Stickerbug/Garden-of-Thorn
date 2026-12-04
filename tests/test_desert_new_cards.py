@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from gtn.content.card_record_ids import card_record_id
 from cards import CARD_DEFS, CardInstance
 from game_engine import EquipmentInstance, GameEngine, reset_card_after_play
 from game_engine_2v2 import GameEngine2v2
@@ -91,9 +92,9 @@ class DesertNewCardsTests(unittest.TestCase):
             package_files = set(archive.namelist())
             spec = json.loads(archive.read("mod.json"))
             cards = {
-                card["legacy_id"]: card
+                card_record_id(card["id"]): card
                 for card in spec["registries"]["cards"]
-                if card.get("legacy_id") in expected_art
+                if card_record_id(card["id"]) in expected_art
             }
             self.assertEqual(set(cards), set(expected_art))
             for card_id, image_path in expected_art.items():

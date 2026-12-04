@@ -264,7 +264,7 @@ def install_card_exporter_api(app: Flask, *, ports: CardExporterHttpPorts) -> No
             image_url = str(getattr(card_def, 'image_url', '') or getattr(card_def, 'image', '') or '')
             upgraded_image_url = str(getattr(card_def, 'upgraded_image_url', '') or getattr(card_def, 'upgraded_image', '') or '')
             payload = {
-                'id': card_def.id,
+                'id': def_id,
                 'name_en': card_def.name_en,
                 'name_cn': card_def.name_cn,
                 'source_mod_filename': source.get('filename', ''),
@@ -301,6 +301,8 @@ def install_card_exporter_api(app: Flask, *, ports: CardExporterHttpPorts) -> No
                 'response_title_i18n': getattr(card_def, 'response_title_i18n', {}) or {},
                 'response_content_i18n': getattr(card_def, 'response_content_i18n', {}) or {},
             }
+            if card_def.id != def_id:
+                payload['resource_id'] = card_def.id
             payload.update(ports.card_text(def_id, payload))
             cards.append(payload)
         cards.sort(key=lambda c: (

@@ -148,7 +148,7 @@ class VanillaLeafTriggerTests(unittest.TestCase):
             data = json.loads(archive.read('mod.json').decode('utf-8'))
         leaf = next(
             card for card in (data.get('registries') or {}).get('cards') or []
-            if str(card.get('legacy_id')) == 'MagicLeaf'
+            if card['id'] == 'vanilla:magicleaf'
         )
         text = str(leaf.get('effect_text_en') or '')
         self.assertIn('8D', text)

@@ -26,7 +26,7 @@ from gtn.rules.card_declarations import (
     _get_choice_request, _would_heal,
     card_has_flag, card_has_mark, card_identity, card_is_sublime, card_mark_flag,
     card_play_requirements, card_selectable_by_action, declared_card_value,
-    registered_card_runtime_id, satisfies_play_requirements,
+    registered_card_record_id, satisfies_play_requirements,
 )
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include, effective_card_flags
@@ -7458,7 +7458,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             card_obj = self._resolve_card_ref(player_id, card_ref, current_card)
             card_id = getattr(card_obj, 'def_id', '')
         if ':' in card_id and card_id not in CARD_DEFS:
-            return registered_card_runtime_id(card_id, getattr(self, 'v2_loadout', None)) or card_id
+            return registered_card_record_id(card_id) or card_id
         return card_id
 
     def _get_card_definition(self, player_id, card_ref, current_card=None):
@@ -9420,7 +9420,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         # ``add_equipment_to_zone``：凭空造一张装备卡并挂到目标装备区）。
         card_id = self._resolve_card_id_ref(player_id, params.get('card', self.SETUP_CARD_LEAF), card)
         card_def = CARD_DEFS.get(card_id)
-        if card_def is not None and not self._card_allowed(card_def.id):
+        if card_def is not None and not self._card_allowed(card_id):
             return
         owner_ids = self._resolve_targets(player_id, params.get('target', params.get('owner', 'self')))
         if not owner_ids:
@@ -9439,7 +9439,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         for owner_id in owner_ids:
             if owner_id < 0 or owner_id >= len(self.players):
                 continue
-            new_card = CardInstance(def_id=card_def.id)
+            new_card = CardInstance(def_id=card_id)
             self._apply_setup_modifiers_to_card(owner_id, new_card)
             initialize_equipment_durability(new_card)
             eq = EquipmentInstance(new_card, owner_id)
@@ -11571,7 +11571,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         )
 
     def _void_resolve_card_def_id(self, resource_id: str) -> Optional[str]:
-        return registered_card_runtime_id(resource_id, getattr(self, 'v2_loadout', None))
+        return registered_card_record_id(resource_id)
 
     def _restore_prop_snapshot_store(self, target_id: int, store_name: str) -> None:
         """Restore every card property remembered under ``store_name``."""

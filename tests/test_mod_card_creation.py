@@ -129,9 +129,9 @@ def test_mod_validation_reports_unsupported_creation_fields():
 
 
 def test_creation_and_count_resolve_namespaced_ids_by_the_declared_resource(vanilla, monkeypatch):
-    monkeypatch.setitem(CARD_DEFS, 'fixture:alias', replace(
-        CARD_DEFS['ManaOrb'], id='fixture:alias', v2_resource={'id': 'fixture:orb'},
-    ))
+    definition = replace(CARD_DEFS['ManaOrb'], id='fixture:orb', v2_resource={'id': 'fixture:orb'})
+    monkeypatch.setitem(CARD_DEFS, 'fixture:alias', definition)
+    monkeypatch.setitem(CARD_DEFS, 'fixture:orb', definition)
     engine = GameEngine()
     errors = []
     monkeypatch.setattr(engine, '_log_mod_runtime_error', lambda _, error, *args: errors.append(str(error)))
@@ -141,11 +141,29 @@ def test_creation_and_count_resolve_namespaced_ids_by_the_declared_resource(vani
         run_v2_steps(engine, ctx, [{'op': 'create_card', 'zone': 'hand',
                                     'card': {'op': 'const', 'value': reference}}])
 
-    assert [card.def_id for card in engine.players[0].hand] == ['fixture:alias']
+    assert [card.def_id for card in engine.players[0].hand] == ['fixture:orb']
     wanted = {'op': 'zone_count', 'zone': 'hand', 'filter': {'def_id': 'fixture:orb'}}
     assert eval_v2_value(engine, ctx, wanted) == 1
     assert eval_v2_value(engine, ctx, {**wanted, 'filter': {'def_id': 'fixture:alias'}}) == 0
     assert len(errors) == 2 and all(ref in err for ref, err in zip(('ManaOrb', 'fixture:alias'), errors))
+
+
+@pytest.mark.parametrize('alias', ['legacy_id', 'def_id', 'runtime_id'])
+def test_card_resource_rejects_alternate_definition_ids(alias):
+    report = validate_mod_v2({
+        'format_version': 2,
+        'manifest': {'id': 'test', 'version': '1.0.0', 'name': 'Test'},
+        'registries': {'cards': [{'id': 'test:maker', alias: 'Maker'}]},
+    })
+    assert any(f'registries.cards[0].{alias}' in error for error in report.errors)
+
+
+def test_card_definition_id_and_snapshot_id_are_usable(vanilla):
+    definition = CARD_DEFS['ManaOrb']
+    assert definition.id == 'vanilla:manaorb'
+    snapshot = CardInstance(definition.id).to_dict()
+    assert snapshot['def_id'] == 'ManaOrb'
+    assert CardInstance.from_dict(snapshot).card_def is definition
 
 
 @pytest.mark.parametrize('engine_type, enemy', [(GameEngine, 1), (GameEngine2v2, 2)])

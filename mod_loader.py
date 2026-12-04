@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, fields
 from typing import Dict, Iterator, List, Optional, Any
 
 from gtn.content.card_definition import CardDef
+from gtn.content.card_record_ids import card_record_id
 from gtn.content.mod_archive import (
     GTNMOD_ASSET_DIRS,
     GTNMOD_ASSET_EXTS,
@@ -294,7 +295,8 @@ _CARD_DEF_FIELDS = tuple(item.name for item in fields(CardDef))
 
 @dataclass
 class ModCard(CardDef):
-    # Published alongside the card definition for catalogue consumers.
+    """Catalogue row using the ID already published to game clients."""
+
     heal: int = 0
     draw: int = 0
     gain_e: int = 0
@@ -308,6 +310,7 @@ class ModCard(CardDef):
     @classmethod
     def from_resource(cls, resource: dict[str, Any]) -> 'ModCard':
         card = super().from_resource(resource)
+        card.id = card_record_id(card.id)
         for key in ('heal', 'draw', 'gain_e', 'gain_m', 'armor', 'dodge', 'poison', 'burn'):
             setattr(card, key, resource.get(key, 0))
         card.v2_events = copy.deepcopy(card.v2_events)
@@ -320,6 +323,7 @@ class ModCard(CardDef):
     def to_card_def(self) -> CardDef:
         # Installed packages are cached. Each definition owns its mutable data.
         definition = {key: getattr(self, key) for key in _CARD_DEF_FIELDS}
+        definition['id'] = self.v2_resource.get('id', self.id)
         return CardDef(**copy.deepcopy(definition))
 
 
@@ -553,7 +557,7 @@ def load_v2_mod_from_data(data: dict, source: str = "memory", allow_reserved_nam
         event_data = resource.to_dict()
         effects = _v2_event_steps((event_data.get('events') or {}).get('on_apply') if isinstance(event_data.get('events'), dict) else [])
         mod.events.append(ModEvent({
-            'id': event_data.get('legacy_id', event_data.get('id', '')),
+            'id': resource.id,
             'name_cn': event_data.get('name_cn', event_data.get('name', '')),
             'name_en': event_data.get('name_en', event_data.get('name', '')),
             'desc': event_data.get('desc', event_data.get('description', '')),

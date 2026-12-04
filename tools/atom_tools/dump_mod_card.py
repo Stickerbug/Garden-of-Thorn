@@ -16,7 +16,7 @@ for package in sorted(MODS.glob("*.gtnmod")):
     for card in (spec.get("registries") or {}).get("cards") or []:
         if not isinstance(card, dict):
             continue
-        ids = "%s %s %s" % (card.get("id", ""), card.get("legacy_id", ""), card.get("name_cn", ""))
+        ids = "%s %s" % (card.get("id", ""), card.get("name_cn", ""))
         if needle.lower() in ids.lower():
-            print("#", package.name, card.get("id"), card.get("legacy_id"))
+            print("#", package.name, card.get("id"))
             print(json.dumps(card, ensure_ascii=False, indent=1))

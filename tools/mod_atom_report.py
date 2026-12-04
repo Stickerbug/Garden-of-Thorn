@@ -984,10 +984,9 @@ def card_text_reference_consistency(mods_dir: pathlib.Path) -> dict:
         for card in (payload.get("registries") or {}).get("cards") or []:
             if not isinstance(card, dict):
                 continue
-            for key in ("id", "legacy_id"):
-                value = str(card.get(key) or "").strip()
-                if value:
-                    known_cards.add(value)
+            value = str(card.get("id") or "").strip()
+            if value:
+                known_cards.add(value)
     checked_cards = 0
     checked_icons = 0
     unknown_cards = []

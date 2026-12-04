@@ -5,6 +5,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from gtn.content.card_record_ids import card_record_id
 from cards import CARD_DEFS, CardInstance, normalize_card_flag
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
@@ -143,12 +144,12 @@ class GardenNewCardsTests(unittest.TestCase):
             spec = json.loads(archive.read("mod.json"))
             new_specs = [
                 card for card in spec["registries"]["cards"]
-                if card.get("legacy_id") in NEW_CARD_IDS
+                if card_record_id(card["id"]) in NEW_CARD_IDS
             ]
             self.assertEqual(len(new_specs), len(NEW_CARD_IDS))
             magic_pollen_spec = next(
                 card for card in new_specs
-                if card.get("legacy_id") == "MagicPollen"
+                if card_record_id(card["id"]) == "MagicPollen"
             )
             self.assertEqual(
                 magic_pollen_spec["assets"]["upgraded_image"],

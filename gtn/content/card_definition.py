@@ -69,7 +69,6 @@ class CardDef:
     def from_resource(cls, resource: dict[str, Any]) -> CardDef:
         """Compile a validated package or a patched loadout card."""
         resource_id = str(resource.get('id') or '')
-        runtime_id = str(resource.get('legacy_id') or resource_id).strip()
         name_en = str(resource.get('name_en') or resource.get('name') or '')
         if not name_en:
             path = resource_id.rsplit(':', 1)[-1].replace('/', '_')
@@ -93,7 +92,7 @@ class CardDef:
         image = str(resource.get('image') or '')
         upgraded_image = str(resource.get('upgraded_image') or '')
         return cls(
-            id=runtime_id,
+            id=resource_id,
             name_en=name_en,
             name_cn=name_cn,
             cost_e=number('cost_e', _integer(cost.get('e'), 0)),

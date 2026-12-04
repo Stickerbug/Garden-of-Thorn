@@ -37,7 +37,7 @@ def main():
                 entries = list(items.items())
             elif isinstance(items, list):
                 entries = [
-                    (str(item.get("id") or item.get("legacy_id") or index), item)
+                    (str(item.get("id") or index), item)
                     for index, item in enumerate(items)
                     if isinstance(item, dict)
                 ]

@@ -2,6 +2,7 @@ import json
 import zipfile
 from pathlib import Path
 
+from gtn.content.card_record_ids import card_record_id
 from mod_loader import OFFICIAL_MOD_DISPLAY_ORDER, load_mod, mod_category
 from mod_loadout_v2 import build_v2_loadout
 from gtn.content.mod_validation import validate_mod_v2
@@ -119,8 +120,8 @@ def test_selected_dlc_cards_are_merged_into_parent_packages():
 
         spec, members = read_spec(parent_path)
         cards = spec["registries"]["cards"]
-        merged_cards = [card for card in cards if card.get("legacy_id") in expected_cards]
-        assert {card["legacy_id"] for card in merged_cards} == expected_cards
+        merged_cards = [card for card in cards if card_record_id(card["id"]) in expected_cards]
+        assert {card_record_id(card["id"]) for card in merged_cards} == expected_cards
         assert all(card["id"].startswith(f"{namespace}:") for card in merged_cards)
         assert expected_assets <= members
         with zipfile.ZipFile(parent_path) as archive:
@@ -165,7 +166,7 @@ def test_unmerged_dlc_packages_keep_card_ids_locales_and_assets_intact():
         path = MODS / f"{family} Cards DLC.gtnmod"
         spec, members = read_spec(path)
         cards = spec["registries"]["cards"]
-        assert {card["legacy_id"] for card in cards} == expected_cards
+        assert {card_record_id(card["id"]) for card in cards} == expected_cards
         assert all(card["id"].startswith(f"{namespace}:") for card in cards)
         for card in cards:
             image = (card.get("assets") or {}).get("image")

@@ -41,11 +41,7 @@ from gtn.rules import official_statuses  # noqa: E402
 
 
 def extract_card_index() -> dict:
-    """官方包里的卡牌索引：id / legacy_id / 名称 / 类型。
-
-    效果文字里的 ``[[card:DefId]]`` 标记要靠它查出卡名和类型色——编辑器本来也需要
-    这份索引来做选牌器和校验。
-    """
+    """收录官方卡牌的完整 ID、名称和类型。"""
 
     index = {}
     for path in sorted(glob.glob(str(MODS / "*.gtnmod"))):
@@ -60,17 +56,12 @@ def extract_card_index() -> dict:
             full_id = str(card.get("id") or "")
             if not full_id:
                 continue
-            entry = {
+            index[full_id] = {
                 "id": full_id,
-                "short": full_id.split(":")[-1],
-                "legacy_id": str(card.get("legacy_id") or ""),
                 "name_cn": str(card.get("name_cn") or ""),
                 "name_en": str(card.get("name_en") or ""),
                 "type": str(card.get("card_type") or ""),
             }
-            for key in (entry["legacy_id"], entry["short"], full_id):
-                if key:
-                    index.setdefault(key, entry)
     return index
 
 
@@ -100,7 +91,6 @@ def extract_demo_cards(limit: int = 14) -> list:
                 continue
             entry = {
                 "id": full_id,
-                "legacy_id": str(card.get("legacy_id") or ""),
                 "type": str(card.get("card_type") or ""),
                 "cost_e": int(card.get("cost_e") or 0),
                 "cost_m": int(card.get("cost_m") or 0),

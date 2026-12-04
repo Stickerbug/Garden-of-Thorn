@@ -98,7 +98,7 @@ class RealStatusStackDamageTests(unittest.TestCase):
             data = json.loads(archive.read('mod.json').decode('utf-8'))
         berry = next(
             card for card in (data.get('registries') or {}).get('cards') or []
-            if str(card.get('legacy_id')) == 'PrivetBerry'
+            if card['id'] == 'desert_cards_addition:privet_berry'
         )
         blob = json.dumps(berry, ensure_ascii=False)
         self.assertIn('"ignore_immunity": true', blob)
@@ -125,7 +125,7 @@ class RealStatusStackDamageTests(unittest.TestCase):
             with zipfile.ZipFile(package) as archive:
                 data = json.loads(archive.read('mod.json').decode('utf-8'))
             for card in (data.get('registries') or {}).get('cards') or []:
-                walk(card, f"{package.name}:{card.get('legacy_id') or card.get('id')}")
+                walk(card, f"{package.name}:{card['id']}")
         self.assertEqual(missing, [])
 
 

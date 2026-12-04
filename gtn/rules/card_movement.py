@@ -6,7 +6,7 @@ import random
 from typing import Any, TYPE_CHECKING
 
 from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_extra_hits, clamp_card_layer, clamp_card_power
-from gtn.rules.card_declarations import registered_card_runtime_id
+from gtn.rules.card_declarations import registered_card_record_id
 from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 from gtn.rules.game_engine_state import fresh_card_copy_from_dict, reset_card_after_play, reset_card_for_discard
@@ -770,7 +770,7 @@ def create_cards(
     reference = self._step_text_value(player_id, card, params['card'])
     if not is_namespaced_id(reference):
         raise ValueError(f'造牌必须使用完整卡牌 ID: {reference!r}')
-    def_id = registered_card_runtime_id(reference, getattr(self, 'v2_loadout', None))
+    def_id = registered_card_record_id(reference)
     if def_id is None or def_id == ERROR_CARD_ID:
         raise ValueError(f'找不到卡牌定义: {reference!r}')
     if isinstance(context, dict):

@@ -3,6 +3,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from gtn.content.card_record_ids import card_record_id
 from cards import CARD_DEFS, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
@@ -85,9 +86,9 @@ class JungleNewCards20260729Tests(unittest.TestCase):
             files = set(archive.namelist())
             spec = json.loads(archive.read("mod.json"))
             card_specs = {
-                card["legacy_id"]: card
+                card_record_id(card["id"]): card
                 for card in spec["registries"]["cards"]
-                if card.get("legacy_id") in NEW_CARD_IDS
+                if card_record_id(card["id"]) in NEW_CARD_IDS
             }
             self.assertEqual(set(card_specs), NEW_CARD_IDS)
             for card_id, image_path in expected_assets.items():
@@ -158,7 +159,7 @@ class JungleNewCards20260729Tests(unittest.TestCase):
         self.assertEqual(engine.players[1].health, 995)
         self.assertEqual(len(engine.players[0].hand), 1)
         generated = engine.players[0].hand[0]
-        self.assertEqual(generated.card_def.id, "Maple")
+        self.assertEqual(generated.card_def.id, "jungle:maple")
         self.assertNotEqual(generated.instance_id, maple.instance_id)
         self.assertTrue({"symbiosis", "exile", "void"} <= generated.instance_flags)
         self.assertIn("on_play", generated.card_def.v2_events)
