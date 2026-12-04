@@ -126,6 +126,40 @@ def test_lab_rejects_nested_step_params_in_a_damage_callback():
     assert any('on_play.steps[0].on_hit[0].params' in error for error in report['errors'])
 
 
+@pytest.mark.parametrize('op, retired, field', [
+    ('for_each', 'steps', 'body'),
+    ('on_event', 'effects', 'body'),
+    ('status_op', 'after', 'body'),
+    ('move_card', 'on_card', 'per_card'),
+    ('move_card', 'after_each', 'per_card'),
+])
+def test_lab_rejects_retired_body_fields(op, retired, field):
+    report = run_lab('1v1', steps=[{'op': op, retired: [{'op': 'log', 'message': '旧步骤'}]}])
+
+    assert not report['success']
+    assert any(f'on_play.steps[0].{retired} 已移除' in error and f'写入 {field}' in error
+               for error in report['errors'])
+
+
+def test_lab_runs_nested_bodies_and_dispatches_each_schedule_in_order():
+    report = run_lab('2v2', turns=1, steps=[
+        {'op': 'for_each', 'source': 'self', 'body': [
+            {'op': 'log', 'message': '循环体'},
+        ]},
+        {'op': 'repeat', 'times': 2, 'body': [
+            {'op': 'schedule', 'event': 'target_turn_end', 'target': 'self', 'body': [
+                {'op': 'log', 'message': '延迟结算'},
+            ]},
+        ]},
+    ])
+
+    assert report['success'], report['errors']
+    assert [line for line in report['log'] if line in {'循环体', '延迟结算'}] == [
+        '循环体', '延迟结算', '延迟结算',
+    ]
+    assert not report['scheduled']
+
+
 def test_lab_validates_event_patch_steps_before_applying_them():
     patch = {'op': 'prepend_event_steps', 'target_type': 'card', 'target': 'lab:maker'}
     original = {'op': 'log', 'message': '本体'}

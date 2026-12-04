@@ -955,12 +955,25 @@ def damage_pipeline_hint(op: str, param: str) -> str:
 
 
 STEP_BODY_FIELDS = (
-    "steps", "body", "then", "else", "on_cancel", "on_hit", "on_hit_once",
-    "on_crit", "on_kill", "per_card", "on_card", "after_each", "effects",
+    "body", "then", "else", "on_cancel", "on_hit", "on_hit_once",
+    "on_crit", "on_kill", "per_card",
 )
 
-# These fields can also be ordinary values (for example, schedule.after).
-STEP_BODY_WHEN_LIST = ("after", "a", "b")
+STEP_BODY_WHEN_LIST = ("a", "b")
+RETIRED_STEP_BODY_FIELDS = {
+    "steps": "body",
+    "effects": "body",
+    "after": "body",
+    "on_card": "per_card",
+    "after_each": "per_card",
+}
+
+
+def retired_step_body_fields(step: dict):
+    for field, replacement in RETIRED_STEP_BODY_FIELDS.items():
+        # schedule.after counts occurrences. on_event.after can be a boolean.
+        if field in step and (field != "after" or isinstance(step[field], list)):
+            yield field, replacement
 
 
 def iter_step_dicts(node: Any):

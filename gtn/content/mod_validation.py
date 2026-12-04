@@ -45,6 +45,7 @@ from mod_spec_v2 import (
     is_namespace,
     is_namespaced_id,
     normalize_resource_id,
+    retired_step_body_fields,
     retired_step_message,
     sha256_json,
     split_resource_id,
@@ -943,6 +944,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         return 1
     if "params" in step:
         errors.append(f"{label}.params 已移除，请把参数直接写在步骤对象内")
+    for field, replacement in retired_step_body_fields(step):
+        errors.append(f"{label}.{field} 已移除，请把子步骤写入 {replacement}")
     op = step.get("op")
     if not isinstance(op, str) or not op:
         errors.append(f"{label}.op 必须是步骤名")

@@ -52,10 +52,9 @@ from mod_runtime_v2 import (
     normalize_zone_name,
     normalize_zone_names,
     normalize_zone_position,
-    listener_body_from_params,
     listener_condition_from_params,
     listener_trigger_is_supported,
-    loop_body_from_params,
+    step_body,
     loop_condition,
     normalize_compare_operators,
     normalize_listener_trigger,
@@ -6141,7 +6140,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             times = 64
         else:
             times = max(0, int(self._eval_expr(player_id, params.get('times', 1), card)))
-        body = loop_body_from_params(params) or params.get('body', [])
+        body = step_body(params)
         base_context = self._engine_loop_context(player_id, context)
         condition = loop_condition(params)
         var_name = str(params.get('as') or params.get('var') or '')
@@ -6180,7 +6179,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         """
 
         base_context = self._engine_loop_context(player_id, context)
-        body = loop_body_from_params(params)
+        body = step_body(params)
         bind_mode = str(params.get('bind') or params.get('binding') or 'var').strip().lower()
         if bind_mode in ('selected_card', 'selected_cards', 'chosen_card', 'card'):
             return self._for_each_selected_cards(player_id, card, params, choice, context)
@@ -6259,7 +6258,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not isinstance(ids, list):
             ids = [active_choice.get('target_instance_id')] if active_choice.get('target_instance_id') is not None else []
         base_context = self._engine_loop_context(player_id, context)
-        body = loop_body_from_params(params)
+        body = step_body(params)
         items, var_name, _limit = plan_loop(
             self, base_context, params, op='for_each', items_override=list(ids),
             limit_resolver=self._engine_loop_limit,
@@ -6943,7 +6942,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if isinstance(params, dict):
             return params
         # Round 53 / 批次 AQ：扁平写法（``{"op":…, "body":[…]}`）里的容器键
-        # （``body``/``steps``/``then``/``else``/``condition``）**也要**传给原子。
+        # （``body``/``then``/``else``/``condition``）**也要**传给原子。
         # 以前它们在这里被丢掉，于是引擎原生路径（``_register_timed_effect`` 的
         # effects、``defer_game_over`` 的 body、测试里手写的步骤列表）中的
         # ``for_each`` / ``schedule`` / ``if_else`` 会**静默不执行**；
@@ -9165,7 +9164,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ``destroy_equipment``；内部再选 ``pick``=choice/random/all/self 与
         ``filter``/``record_count``）、``seal``（旧 ``seal_equipment``）、
         ``unprotect``（旧 ``remove_equip_protection``）、``each``（旧
-        ``for_each_equipment``，收 ``body``/``steps`` 子步骤）。七段实现体与
+        ``for_each_equipment``，子步骤写入 ``body``）。七段实现体与
         合并前逐字一致。
         """
 
@@ -9546,15 +9545,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         mid-loop, but the death (and Yggdrasil revival) is only resolved after the
         whole body finished.
 
-        Round 38 / 批次 AD-3（参数命名对齐）：body 键改走监听/循环族共用的
-        ``listener_body_from_params``（``body`` → ``steps`` → ``effects``），与
-        ``on_event`` / ``for_each`` 同一口径；此前是本方法
-        自己写的 ``body`` → ``effects`` → ``steps``。官方包只用 ``body``（2 步），
-        两个键同时出现的步骤 0 处，所以顺序差异不影响任何既有数据。
         """
-        body = listener_body_from_params(params)
-        if not isinstance(body, list):
-            body = []
+        body = step_body(params)
         alive_before = getattr(self, '_deferred_card_alive_before', None)
         if not isinstance(alive_before, list):
             alive_before = [player.health > 0 for player in self.players]
@@ -9958,7 +9950,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
         ``fill_from`` can name another status that supplies the settled status when
         it is empty (``{"status": "jungle:toxic_poison", "when_empty": true}``);
-        ``after`` runs data steps once the settlement finished.
+        ``body`` runs once the settlement finishes.
 
         Round 31 / 批次 Z：``reduce``（别名 ``reduce_amount`` / ``decay_amount``）
         走"结算一次 + 只减 N 层"的分支，吸收旧 ``resolve_status_once``（默认
@@ -9974,7 +9966,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         decay = params.get('decay', True) is not False
         fill_from = params.get('fill_from') if isinstance(params.get('fill_from'), dict) else None
         source_label = str(params.get('source_label') or params.get('source') or '')
-        after = params.get('after', params.get('body', params.get('effects')))
+        body = step_body(params)
         results = []
         for target_id in self._list_effect_targets(player_id, card, params.get('target', 'target'), context):
             if not self._valid_player_id(target_id):
@@ -9983,10 +9975,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                 player_id, target_id, status, decay=decay, fill_from=fill_from, source_label=source_label,
             )
             results.append((target_id, int(dealt or 0)))
-        if isinstance(after, list) and after:
+        if body:
             child_context = dict(context or {})
             child_context['last_damage'] = sum(dealt for _, dealt in results)
-            self._run_effect_list(player_id, card, after, choice, child_context)
+            self._run_effect_list(player_id, card, body, choice, child_context)
         if params.get('silent') or log is False:
             return
         if log:
@@ -11595,7 +11587,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._this_play_once_effect(player_id, card, params, log, choice, context)
             return
         if trigger == 'after_all':
-            body = listener_body_from_params(params)
+            body = step_body(params)
             if body:
                 self._run_effect_list(player_id, card, body, choice, context)
             return
@@ -11617,7 +11609,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     #   内部的 :meth:`_consume_absorb_attack_damage` 在**伤害落地前**消费，
     #   ``body`` 拿到 ``absorbed_damage``。参数：``scope``（``responded_card`` /
     #   ``any``）、``target``、``once``（默认 true）、``duration``、``condition``、
-    #   ``body``（别名 ``effects``/``steps``）与 ``log``。
+    #   ``body`` 与 ``log``。
     #
     #   ``response:"reflect"`` —— 受伤时的付费反弹窗口（魔法盐）。参数：
     #   ``ratio``（反弹比例）、``cost_m``（确认时扣的魔力）、``damage_kind`` /
@@ -11683,7 +11675,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             'owner_id': player_id,
             'target_id': target_id,
             'source_card': card.to_dict() if card is not None else None,
-            'effects': listener_body_from_params(params),
+            'effects': step_body(params),
             'once': params.get('once', True) is not False,
             'duration': str(params.get('duration', params.get('turns', 'turn')) or 'turn'),
             'condition': listener_condition_from_params(params),
@@ -11839,7 +11831,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         put back into the context, so ``deal_damage`` keeps applying the card's
         own power/fusion modifiers exactly like the legacy snowball atom did.
         Round 16 shares the listener contract: ``trigger`` (``play``),
-        ``duration`` (alias ``turns``), ``body`` (aliases ``effects``/``steps``),
+        ``duration`` (alias ``turns``), ``body``,
         an optional fire-time ``condition`` and an optional ``once``.
         """
         target_id = self._resolve_target(player_id, params.get('target', 'target'))
@@ -11849,7 +11841,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not isinstance(entries, list):
             entries = []
             self.players[player_id].custom_vars[PLAY_LISTENERS_KEY] = entries
-        body = listener_body_from_params(params)
+        body = step_body(params)
         entries.append({
             'owner_id': player_id,
             'target_id': target_id,
@@ -11881,7 +11873,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         key = str(params.get('name') or params.get('key') or 'effect')
         if self._once_per_play_used(card, key):
             return
-        body = listener_body_from_params(params)
+        body = step_body(params)
         condition = listener_condition_from_params(params)
         if not self._loop_iteration_allows(player_id, card, condition, context):
             return
@@ -12847,7 +12839,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _equipment_op_each_payload(self, player_id, card, params, log, choice, context):
         # Round 33 / 批次 AC：``equipment_op(mode:"each")`` 的实现体（旧
         # ``for_each_equipment``：逐件装备跑 ``body`` 子步骤）。
-        body = params.get('body', []) or []
+        body = step_body(params)
         targets = self._resolve_targets(player_id, params.get('target', 'self'))
         previous_selected = (context or {}).get('selected_equipment_instance_id') if isinstance(context, dict) else None
         loop_items = []

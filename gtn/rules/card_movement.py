@@ -1006,7 +1006,7 @@ def _move_card_random_payload(
             picked.disabled_flags.discard(tag)
         target.add_to_hand(picked)
         moved += 1
-        per_card = params.get('per_card') or params.get('on_card') or params.get('after_each')
+        per_card = params.get('per_card')
         if isinstance(per_card, list) and per_card:
             # Blood chromosome deals 2 damage to itself after every random
             # card it pulls out of the discard pile.

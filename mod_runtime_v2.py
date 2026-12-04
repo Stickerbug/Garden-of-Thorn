@@ -735,9 +735,7 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
             if delegated is not None:
                 return delegated
             raise V2RuntimeError(f"unsupported v2 op: {op}")
-        body = loop_body_from_params(step)
-        if not body:
-            body = loop_body_from_params(params)
+        body = step_body(params)
         items, var_name, _limit = plan_loop(engine, context, params, op="for_each")
         condition = loop_condition(params)
         bind_mode = str(params.get("bind") or params.get("binding") or "var").strip().lower()
@@ -1003,7 +1001,7 @@ def _narrow_wide_targets(context: Dict[str, Any], vars_dict: Dict[str, Any], tar
 #                                          disables the cap)
 #   condition/cond                      -> re-checked before every iteration;
 #                                          a false condition skips that one
-#   body/steps/effects                  -> the steps run per iteration
+#   body                                -> the steps run per iteration
 #   bind                                -> ``var`` (default) or ``target``
 #                                          (rebinds ``target`` to the current
 #                                          iterated player; the old
@@ -1024,8 +1022,6 @@ class LoopContinue(Exception):
 
 LOOP_LIMIT_ALL = ("all", "全部", "unlimited", "no_limit", "none", "inf", "∞")
 LOOP_SOURCE_KEYS = ("source", "items", "targets", "list", "collection", "values")
-LOOP_BODY_KEYS = ("body", "steps", "effects")
-
 # Round 48 / 批次 AL：``for_each`` 认的**集合选择器**（复数写法）。
 # 单数 ``zone_card`` 仍然是"按规格挑一张"，不在这个名单里——老数据的行为不变。
 COLLECTION_LOOP_SELECTORS = (
@@ -1047,15 +1043,9 @@ def _is_collection_loop_source(source: Any) -> bool:
     return False
 
 
-def loop_body_from_params(params: Any) -> List[Any]:
-    """Return the loop's per-iteration step list (``body``/``steps``/``effects``)."""
-    if not isinstance(params, dict):
-        return []
-    for key in LOOP_BODY_KEYS:
-        value = params.get(key)
-        if isinstance(value, list):
-            return value
-    return []
+def step_body(params: dict) -> list:
+    body = params.get("body")
+    return body if isinstance(body, list) else []
 
 
 def loop_limit_from_params(engine, context: Dict[str, Any], raw: Any, *, op: str = "for_each"):
@@ -1182,11 +1172,6 @@ def run_loop_driver(engine, items: Iterable[Any], *, run_body, check_condition=N
     finally:
         if unbind is not None:
             unbind(paused)
-
-
-def listener_body_from_params(params: Any) -> List[Any]:
-    """Unified ``body``/``effects``/``steps`` lookup for the listener family."""
-    return loop_body_from_params(params)
 
 
 def listener_condition_from_params(params: Any) -> Any:
@@ -4125,7 +4110,7 @@ def _try_run_engine_atomic_op(engine, context: Dict[str, Any], op: str, params: 
     return {"success": True}
 
 
-_ENGINE_STEP_FIELDS = frozenset({"op", "log", "then", "else", "steps", "body", "condition", "cond"})
+_ENGINE_STEP_FIELDS = frozenset({"op", "log", "then", "else", "body", "condition", "cond"})
 
 
 def _engine_effect_from_step(
@@ -4155,10 +4140,9 @@ def _engine_effect_from_step(
         params["then"] = [_engine_effect_from_step(engine, context, child, defer_values=True) for child in step.get("then", []) if isinstance(child, dict)]
     if isinstance(step.get("else"), list):
         params["else"] = [_engine_effect_from_step(engine, context, child, defer_values=True) for child in step.get("else", []) if isinstance(child, dict)]
-    body = step.get("body", step.get("steps"))
+    body = step.get("body")
     if isinstance(body, list):
         params["body"] = [_engine_effect_from_step(engine, context, child, defer_values=True) for child in body if isinstance(child, dict)]
-        params.setdefault("effects", params["body"])
     if not defer_values:
         for target_key in ("target", "targets", "owner", "effect_target", "target_player"):
             if target_key in params:

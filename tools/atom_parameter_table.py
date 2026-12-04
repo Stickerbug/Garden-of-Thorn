@@ -626,7 +626,7 @@ def engine_source_index(sources) -> tuple[dict, set[str]]:
 
 
 def runtime_function_index(source) -> dict:
-    """``mod_runtime_v2`` 的模块级函数（``listener_body_from_params`` 这类助手）。"""
+    """``mod_runtime_v2`` 的模块级函数（``step_body`` 这类助手）。"""
 
     tree, lines = source
     index: dict[str, dict] = {}
@@ -1269,8 +1269,7 @@ def render_extensions(model: dict, op: str, params: dict, paths: dict) -> str:
     if re.search(r"_resolve_targets\(|_resolve_step_targets\(|_as_player_list\(|_list_effect_targets\(|"
                  r"_wide_strike_target_ids\(|resolve_v2_target\(", source):
         flags.append("多目标（选择器按集合解析）")
-    if re.search(r"params\.get\('(body|steps|effects)'|_run_effect_list\(|run_v2_steps\(|"
-                 r"listener_body_from_params\(|loop_body_from_params\(", source):
+    if re.search(r"params\.get\('body'|_run_effect_list\(|run_v2_steps\(|step_body\(", source):
         flags.append("`body` 子步骤")
     hooks = [key for key in ("on_hit", "on_hit_once", "on_crit") if key in params]
     if hooks:

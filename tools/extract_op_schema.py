@@ -103,6 +103,7 @@ def main(argv=None) -> int:
         "stepOps": sorted(mod_spec_v2.VALID_STEP_OPS),
         "stepBodyFields": list(mod_spec_v2.STEP_BODY_FIELDS),
         "stepBodiesWhenList": list(mod_spec_v2.STEP_BODY_WHEN_LIST),
+        "retiredStepBodyFields": mod_spec_v2.RETIRED_STEP_BODY_FIELDS,
         "blockOps": len(blocks),
         "ops": dict(sorted(blocks.items())),
         "runtimeOnly": runtime_only,

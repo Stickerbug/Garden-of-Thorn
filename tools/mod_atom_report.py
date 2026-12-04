@@ -91,7 +91,8 @@ def walk_steps(steps, visit) -> None:
         if params is not step:
             containers.append(params)
         for container in containers:
-            for key in (*mod_spec_v2.STEP_BODY_FIELDS, *mod_spec_v2.STEP_BODY_WHEN_LIST):
+            retired = (key for key, _ in mod_spec_v2.retired_step_body_fields(container))
+            for key in (*mod_spec_v2.STEP_BODY_FIELDS, *mod_spec_v2.STEP_BODY_WHEN_LIST, *retired):
                 child = container.get(key)
                 if isinstance(child, list):
                     walk_steps(child, visit)
@@ -228,7 +229,9 @@ def scan_builtin_statuses(report) -> None:
 
 
 def is_legacy_encoding(step) -> bool:
-    return isinstance(step, dict) and ("op" not in step or "params" in step)
+    return isinstance(step, dict) and (
+        "op" not in step or "params" in step or any(mod_spec_v2.retired_step_body_fields(step))
+    )
 
 
 def collect(mods_dir: pathlib.Path, *, only: str = "") -> dict:
@@ -553,6 +556,7 @@ def step_catalog_consistency(editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
                 "stepOps": sorted(mod_spec_v2.VALID_STEP_OPS),
                 "stepBodyFields": list(mod_spec_v2.STEP_BODY_FIELDS),
                 "stepBodiesWhenList": list(mod_spec_v2.STEP_BODY_WHEN_LIST),
+                "retiredStepBodyFields": mod_spec_v2.RETIRED_STEP_BODY_FIELDS,
             }
             if any(schema.get(key) != value for key, value in expected.items()):
                 problems.append(f"编辑器步骤词表需要更新：{schema_path}")
