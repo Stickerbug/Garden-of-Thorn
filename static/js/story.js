@@ -1522,6 +1522,34 @@
         }
     }
 
+    function gardenStoryEnabled() {
+        return document.documentElement.dataset.uiShell === 'experimental';
+    }
+
+    function gardenStoryAvatar(className) {
+        const avatar = document.createElement('div');
+        avatar.className = className;
+        avatar.setAttribute('aria-hidden', 'true');
+        avatar.innerHTML = renderSkinAvatarMarkup(normalizeSkinConfig(window.__STORY_ACCOUNT__?.skin));
+        return avatar;
+    }
+
+    function gardenStoryCharacterIcon(characterId, definition, unlocked) {
+        if (!unlocked || definition?.implementation_status !== 'playable') {
+            const lock = document.createElement('img');
+            lock.src = '/static/assets/story-status-icons/locked.svg';
+            lock.className = 'garden-story-character-lock';
+            lock.alt = '';
+            return lock;
+        }
+        const avatar = gardenStoryAvatar('garden-story-portrait');
+        if (characterId !== 'common_flower') {
+            const talent = createStoryRelicIcon(definition?.starter_relics?.[0], 'garden-story-character-emblem');
+            if (talent) avatar.append(talent);
+        }
+        return avatar;
+    }
+
     function renderStoryCharacterOptions() {
         const container = $('story-character-options');
         if (!container) return;
@@ -1530,6 +1558,7 @@
         if (!characters[selectedStoryCharacterId]) {
             selectedStoryCharacterId = Object.keys(characters)[0] || 'common_flower';
         }
+        const garden = gardenStoryEnabled();
         Object.entries(characters).forEach(([characterId, definition]) => {
             const status = String(definition?.implementation_status || 'planned');
             const playable = status === 'playable';
@@ -1543,6 +1572,10 @@
             button.classList.toggle('is-locked', playable && !unlocked);
             button.dataset.characterId = characterId;
             button.setAttribute('role', 'listitem');
+            if (garden) {
+                button.setAttribute('aria-current', String(characterId === selectedStoryCharacterId));
+                button.append(gardenStoryCharacterIcon(characterId, definition, unlocked));
+            }
             const name = document.createElement('strong');
             name.textContent = localize(definition?.name) || characterId;
             const statusText = document.createElement('small');
@@ -1577,18 +1610,20 @@
             container.append(button);
         });
         const selected = characters[selectedStoryCharacterId];
-        if (document.documentElement.dataset.uiShell === 'experimental') {
+        if (garden) {
             let preview = $('garden-story-character');
             if (!preview) {
                 preview = document.createElement('div');
                 preview.id = 'garden-story-character';
                 preview.setAttribute('aria-hidden', 'true');
-                const avatar = document.createElement('div');
-                avatar.className = 'garden-story-portrait';
-                avatar.innerHTML = renderSkinAvatarMarkup(normalizeSkinConfig(window.__STORY_ACCOUNT__?.skin));
-                preview.appendChild(avatar);
                 container.before(preview);
             }
+            const portrait = gardenStoryAvatar('garden-story-portrait');
+            if (selectedStoryCharacterId !== 'common_flower' && selected?.implementation_status === 'playable') {
+                const talent = createStoryRelicIcon(selected.starter_relics?.[0], 'garden-story-character-emblem');
+                if (talent) portrait.append(talent);
+            }
+            preview.replaceChildren(portrait);
         }
         setText('story-character-detail-name', localize(selected?.name) || selectedStoryCharacterId);
         setText('story-character-detail-design', String(selected?.design || ''));
@@ -1601,7 +1636,7 @@
         setText('story-character-deck-label', lang === 'zh' ? '初始牌组' : 'Starter deck');
         setText('story-character-talent-label', lang === 'zh' ? '初始天赋' : 'Starting talent');
 
-        const renderDetailItems = (containerId, items, resolveLabel) => {
+        const renderDetailItems = (containerId, items, renderItem) => {
             const detailContainer = $(containerId);
             if (!detailContainer) return;
             detailContainer.replaceChildren();
@@ -1613,21 +1648,42 @@
                 return;
             }
             items.forEach((item) => {
+                const content = renderItem(item);
+                if (typeof content !== 'string') {
+                    detailContainer.append(content);
+                    return;
+                }
                 const chip = document.createElement('span');
                 chip.className = 'story-character-detail-item';
-                chip.textContent = resolveLabel(item);
+                chip.textContent = content;
                 detailContainer.append(chip);
             });
         };
+        const starterDeck = Array.isArray(selected?.starter_deck) ? selected.starter_deck : [];
+        if (garden && starterDeck.length) {
+            const total = starterDeck.reduce((sum, item) => sum + Math.max(1, Number(item?.count) || 1), 0);
+            setText('story-character-deck-label', lang === 'zh' ? `初始牌组 · ${total} 张` : `Starter deck · ${total}`);
+        }
         renderDetailItems(
             'story-character-deck',
-            Array.isArray(selected?.starter_deck) ? selected.starter_deck : [],
+            starterDeck,
             (item) => {
                 const card = item?.character_card_id
                     ? storyContent?.character_cards?.[item.character_card_id]
                     : storyContent?.cards?.[item?.card_id];
                 const name = localize(card?.name) || item?.character_card_id || item?.card_id || '?';
-                return `${name} × ${Math.max(1, Number(item?.count) || 1)}`;
+                const count = Math.max(1, Number(item?.count) || 1);
+                if (!garden || !card) return `${name} × ${count}`;
+                const entry = document.createElement('div');
+                entry.className = 'garden-starter-card';
+                const quantity = document.createElement('strong');
+                quantity.textContent = `×${count}`;
+                entry.append(createStoryCard(
+                    { def_id: item.character_card_id || item.card_id },
+                    { compact: true, interactive: false },
+                    card,
+                ), quantity);
+                return entry;
             },
         );
         renderDetailItems(
@@ -1639,6 +1695,20 @@
                 const name = localize(relic?.name) || relicId;
                 const description = localize(relic?.description)
                     || String(relic?.effect_text || '');
+                if (garden && relic) {
+                    const entry = document.createElement('div');
+                    entry.className = 'garden-starting-talent';
+                    const icon = createStoryRelicIcon(relicId);
+                    if (icon) entry.append(icon);
+                    const copy = document.createElement('div');
+                    const title = document.createElement('strong');
+                    const effect = document.createElement('p');
+                    title.textContent = name;
+                    appendStoryRichText(effect, description);
+                    copy.append(title, effect);
+                    entry.append(copy);
+                    return entry;
+                }
                 return description ? `${name}：${description}` : name;
             },
         );
@@ -3235,10 +3305,76 @@
         }
     }
 
+    function mountGardenStoryShell(app) {
+        const header = document.createElement('header');
+        header.className = 'garden-story-header';
+        const title = document.createElement('strong');
+        title.id = 'garden-story-title';
+        title.textContent = t.title;
+        const tools = document.createElement('div');
+        tools.className = 'garden-story-tools';
+        tools.append(...[$('story-history-open'), $('story-chat-toggle')].filter(Boolean));
+        header.append($('story-back'), title, tools, $('story-persistent-hud'));
+        app.prepend(header);
+
+        const deck = $('story-hud-deck');
+        if (deck) {
+            const count = document.createElement('b');
+            count.id = 'garden-story-deck-count';
+            deck.append(count);
+        }
+    }
+
+    function renderGardenStoryRoom(name) {
+        if (!['story-room', 'story-blessing', 'story-reward'].includes(name)) return;
+        const view = $(name);
+        let stage = view.querySelector('.garden-story-room-stage');
+        if (!stage) {
+            stage = document.createElement('div');
+            stage.className = 'garden-story-room-stage';
+            stage.setAttribute('aria-hidden', 'true');
+            const image = document.createElement('img');
+            image.alt = '';
+            image.hidden = true;
+            const mark = document.createElement('span');
+            mark.className = 'garden-story-room-mark';
+            stage.append(gardenStoryAvatar('garden-story-portrait'), image, mark);
+            const page = document.createElement('section');
+            page.className = 'garden-story-room-page';
+            page.dataset.storyScrollKey = name + '-page';
+            page.append(...view.children);
+            view.append(stage, page);
+            view.classList.add('garden-story-room');
+        }
+        const state = activeRun?.state;
+        const room = state?.room || {};
+        const node = currentNode(state);
+        const scene = room.type === 'event' ? room.scene : null;
+        const kind = name === 'story-blessing' ? 'blessing' : (room.type || node?.type);
+        const image = stage.querySelector(':scope > img');
+        const art = scene?.image_url || (!scene?.mark && STORY_MAP_ROOM_ICON_URLS[kind]);
+        if (art) image.src = art;
+        image.hidden = !art;
+        stage.querySelector('.garden-story-room-mark').textContent = art ? '' : String(scene?.mark || '');
+    }
+
     function showView(name) {
         if (name !== 'story-combat') removeStoryEquipmentPreview();
         removeStoryCardHoverPreview();
         VIEWS.forEach((id) => $(id)?.classList.toggle('hidden', id !== name));
+        if (gardenStoryEnabled()) {
+            const app = $('story-app');
+            if (!app.dataset.gardenView) mountGardenStoryShell(app);
+            app.dataset.gardenView = name;
+            $('story-history-open')?.classList.toggle('hidden', name !== 'story-empty');
+            const biome = activeRun?.state?.biome;
+            const region = localize(storyContent?.biomes?.[biome]?.name) || biome;
+            setText('garden-story-title', name === 'story-run' ? region || t.garden : t.title);
+            if (Array.isArray(activeRun?.state?.player?.deck)) {
+                setText('garden-story-deck-count', activeRun.state.player.deck.length);
+            }
+            renderGardenStoryRoom(name);
+        }
         const runDeck = $('story-run-deck');
         const runDeckUnavailable = !activeRun?.state;
         runDeck?.classList.toggle('hidden', runDeckUnavailable);
@@ -4359,7 +4495,15 @@
             dot.dataset.roomType = type;
             const label = document.createElement('span');
             label.textContent = t.rooms[type];
-            item.append(dot, label);
+            const icon = gardenStoryEnabled() && STORY_MAP_ROOM_ICON_URLS[type];
+            if (icon) {
+                const image = document.createElement('img');
+                image.src = icon;
+                image.alt = '';
+                item.append(image, label);
+            } else {
+                item.append(dot, label);
+            }
             legend.append(item);
         });
     }
@@ -4425,6 +4569,18 @@
         const floorBounds = storyMapFloorBounds(map);
         const nodes = new Map();
         map.floors.forEach((floor) => floor.nodes.forEach((node) => nodes.set(node.id, node)));
+        if (options.garden) {
+            const labels = svgElement('g', { class: 'garden-map-floors', 'aria-hidden': 'true' });
+            map.floors.forEach((floor) => {
+                const node = floor.nodes[0];
+                if (!node) return;
+                const point = mapPoint(node, floorBounds);
+                const label = svgElement('text', { x: 16, y: point.y, 'dominant-baseline': 'central' });
+                label.textContent = String(node.floor);
+                labels.append(label);
+            });
+            svg.append(labels);
+        }
         const edgeGroup = svgElement('g', { 'aria-hidden': 'true' });
         (map.edges || []).forEach((edge) => {
             const from = nodes.get(edge.from);
@@ -4540,11 +4696,9 @@
                 }));
             }
             if (actionable) {
-                const choose = () => storyAction('enter_node', { node_id: node.id });
-                if (options.inspect) {
-                    group.addEventListener('pointerenter', () => options.inspect(node));
-                    group.addEventListener('focus', () => options.inspect(node));
-                }
+                const choose = options.inspect
+                    ? () => options.inspect(node)
+                    : () => storyAction('enter_node', { node_id: node.id });
                 group.addEventListener('click', choose);
                 group.addEventListener('keydown', (event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -9890,6 +10044,7 @@
 
     function renderJourneySetup(state) {
         const room = state.room || {};
+        if (gardenStoryEnabled()) renderStoryRoomContext(state, room);
         const container = $('story-room-options');
         const tabs = $('story-room-tabs');
         const footer = $('story-room-footer');
@@ -10154,57 +10309,68 @@
         });
     }
 
-    function renderGardenNextStop(state, combatPreview) {
+    function renderGardenNextStop(state, readOnly) {
         const panel = document.querySelector('#story-run .story-map-panel');
-        if (!panel) return null;
+        if (!panel || !gardenStoryEnabled()) return null;
         let next = panel.querySelector('.garden-map-next');
-        const enabled = document.documentElement.dataset.uiShell === 'experimental'
-            && !combatPreview && state.phase === 'map';
-        const available = enabled
-            ? (state.map?.floors || []).flatMap(floor => floor.nodes).filter(node => node.status === 'available')
-            : [];
-        if (!available.length) {
-            if (next) next.hidden = true;
-            return null;
-        }
+        const available = (state.map?.floors || []).flatMap(floor => floor.nodes).filter(node => node.status === 'available');
+        const canEnter = !readOnly && state.phase === 'map' && available.length > 0;
         if (!next) {
             next = document.createElement('aside');
             next.className = 'garden-map-next';
-            next.innerHTML = '<h3></h3><img alt="" hidden><select></select><button type="button" class="story-command story-command-primary"></button>';
+            next.innerHTML = '<h3></h3><div class="garden-map-room"><img alt="" hidden><div><strong></strong><small></small></div></div>'
+                + '<select></select><button type="button" class="story-command story-command-primary"></button><details><summary></summary></details>';
+            const details = next.querySelector('details');
+            const wide = window.matchMedia('(min-width: 760px) and (orientation: landscape)');
+            details.open = wide.matches;
+            wide.addEventListener?.('change', () => { details.open = wide.matches; });
+            const legend = $('story-map-legend');
+            if (legend) details.append(legend);
             panel.appendChild(next);
         }
-        next.hidden = false;
         const copy = {
-            zh: ['下一站', '前往所选房间'],
-            en: ['Next stop', 'Enter selected room'],
-            fr: ['Prochaine étape', 'Entrer dans la salle'],
-            ja: ['次の目的地', '選んだ部屋へ'],
-        }[lang] || ['Next stop', 'Enter selected room'];
-        next.querySelector('h3').textContent = copy[0];
+            zh: ['下一站', '前往', '当前房间', '路线图例'],
+            en: ['Next stop', 'Enter', 'Current room', 'Map key'],
+            fr: ['Prochaine étape', 'Entrer', 'Salle actuelle', 'Légende'],
+            ja: ['次の目的地', '移動', '現在の部屋', '凡例'],
+        }[lang];
+        next.querySelector('h3').textContent = canEnter ? copy[0] : copy[2];
+        next.querySelector('summary').textContent = copy[3];
         const icon = next.querySelector('img');
         const picker = next.querySelector('select');
+        picker.hidden = !canEnter || available.length < 2;
         picker.setAttribute('aria-label', copy[0]);
         const go = next.querySelector('button');
-        go.textContent = copy[1];
-        function roomLabel(node) {
-            const boss = node.type === 'boss' ? storyContent?.enemies?.[String(node.boss_def_id || '')] : null;
-            return [t.floor(node.floor), t.rooms[node.type] || node.type, localize(boss?.name)].filter(Boolean).join(' · ');
+        go.hidden = !canEnter;
+        const name = next.querySelector('strong');
+        const floor = next.querySelector('small');
+        function roomName(node) {
+            const boss = storyContent?.enemies?.[String(node?.boss_def_id || '')];
+            return localize(boss?.name) || t.rooms[node?.type] || node?.type || '';
         }
         const supported = new Map(available.map(node => [String(node.id), node]));
-        const initial = supported.get(picker.value) || available[0];
-        picker.replaceChildren(...available.map(node => new Option(roomLabel(node), String(node.id))));
+        const initial = canEnter ? (supported.get(picker.value) || available[0]) : currentNode(state);
+        picker.replaceChildren(...available.map(node => new Option(
+            `${t.floor(node.floor)} · ${roomName(node)}`, String(node.id),
+        )));
         function inspect(node) {
-            if (!node || !supported.has(String(node.id))) return;
-            picker.value = String(node.id);
-            const boss = node.type === 'boss' ? storyContent?.enemies?.[String(node.boss_def_id || '')] : null;
-            const art = boss?.image_url || STORY_MAP_ROOM_ICON_URLS[node.type];
+            picker.value = String(node?.id || '');
+            const boss = storyContent?.enemies?.[String(node?.boss_def_id || '')];
+            const art = boss?.image_url || STORY_MAP_ROOM_ICON_URLS[node?.type];
             icon.hidden = !art;
             if (art) icon.src = art;
-            go.onclick = () => storyAction('enter_node', { node_id: node.id });
+            name.textContent = roomName(node);
+            floor.textContent = node ? t.floor(node.floor) : '';
+            if (canEnter) {
+                go.textContent = `${copy[1]}${lang === 'zh' ? '' : ' '}${name.textContent}`;
+                go.onclick = () => storyAction('enter_node', { node_id: node.id });
+            }
+            $('story-map')?.querySelectorAll('.story-map-node.is-actionable').forEach((element) => {
+                element.setAttribute('aria-pressed', String(element.dataset.nodeId === picker.value));
+            });
         }
         picker.onchange = () => inspect(supported.get(picker.value));
-        inspect(initial);
-        return inspect;
+        return { initial, inspect, canEnter };
     }
 
     function renderMapView(state, options = {}) {
@@ -10234,12 +10400,15 @@
         const coopVotes = (STORY_COOP_DEMO
             && state.phase === 'map'
             && activeRun?.coopCoord?.votes) || {};
+        const next = renderGardenNextStop(state, combatPreview);
         renderMap(state.map, state.current_node_id, {
             readOnly: combatPreview,
-            inspect: renderGardenNextStop(state, combatPreview),
+            garden: Boolean(next),
+            inspect: next?.canEnter ? next.inspect : null,
             votes: coopVotes,
             mySeat: STORY_COOP_DEMO ? storyCoopDemoSeat() : undefined,
         });
+        next?.inspect(next.initial);
         showView('story-run');
     }
 
@@ -10286,10 +10455,15 @@
         setText('story-hud-elixir', stateValue(combat.elixir ?? player.elixir ?? player.max_elixir));
         setText('story-hud-magic', stateValue(combat.magic ?? player.magic));
         setText('story-hud-gold', stateValue(player.gold ?? 0));
-        setText(
-            'story-hud-location',
-            `${t.stage} ${stateValue(state.stage || 1)} · ${t.floor(state.current_floor || currentNode(state)?.floor || 1)}`,
-        );
+        const location = [
+            `${t.stage} ${stateValue(state.stage || 1)}`,
+            t.floor(state.current_floor || currentNode(state)?.floor || 1),
+        ];
+        if (gardenStoryEnabled() && state.phase !== 'map' && !storyMapPreviewOpen) {
+            const region = localize(storyContent?.biomes?.[state.biome]?.name);
+            if (region) location.unshift(region);
+        }
+        setText('story-hud-location', location.join(' · '));
         const mapButton = $('story-hud-map');
         const deckButton = $('story-hud-deck');
         const settingsButton = $('story-hud-settings');

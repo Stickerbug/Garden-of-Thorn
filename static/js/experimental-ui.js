@@ -36,6 +36,14 @@
     const viewportOptions = (originalViewport || '').split(',').map(option => option.trim()).filter(option =>
         option && !/^(width|initial-scale|minimum-scale|maximum-scale|user-scalable)\s*=/i.test(option),
     );
+    const changedText = new Set();
+    const adjustedStyles = new WeakMap();
+    let fontProbes;
+    let fontProbeObserver;
+    let textObserver;
+    let fontFrame = 0;
+    let fontMinimum = 1;
+    let fontScale = 1;
 
     const storage = window.GTNClientStorage.create({ beta: !!window.__GTN_BETA_MODE__ });
     window.GTN_STORAGE ||= storage;
@@ -59,6 +67,109 @@
 
     function isEnabled() {
         return readShell() === SHELL_EXPERIMENTAL;
+    }
+
+    function fontAdjustment(style) {
+        const intended = parseFloat(style.getPropertyValue('--gtn-designed-font-size'));
+        if (!Number.isFinite(intended) || intended < 0) return '';
+        const enlarged = Math.max(intended * fontScale, fontMinimum);
+        if (Math.abs(intended - enlarged) < .01) return '';
+        return `${(100 * intended / enlarged).toFixed(5)}%`;
+    }
+
+    function applyTextMetrics() {
+        fontFrame = 0;
+        const roots = Array.from(changedText);
+        changedText.clear();
+        const measurements = [];
+        for (const scope of roots) {
+            if (!scope.isConnected || roots.some(other => other !== scope && other.contains(scope))) continue;
+            for (const element of [scope, ...scope.querySelectorAll('*')]) {
+                if (!element.style || element.matches('head, head *, script, style, img, canvas, [data-gtn-font-probe]')) continue;
+                if (element.ownerSVGElement && !element.matches('text, tspan')) continue;
+                const metrics = [['--gtn-font-adjust', fontAdjustment(getComputedStyle(element))]];
+                for (const side of ['before', 'after']) {
+                    const style = getComputedStyle(element, '::' + side);
+                    const text = /^["']\s*[^"'\s]/.test(style.content);
+                    metrics.push([`--gtn-font-${side}`, text ? fontAdjustment(style) : '']);
+                }
+                if (element.matches('input[placeholder], textarea[placeholder]')) {
+                    metrics.push(['--gtn-font-placeholder', fontAdjustment(getComputedStyle(element, '::placeholder'))]);
+                }
+                measurements.push([element, metrics]);
+            }
+        }
+        // Measure the rendered tree first so text updates do not cause one reflow per label.
+        for (const [element, metrics] of measurements) {
+            let changed = false;
+            for (const [property, ratio] of metrics) {
+                if (element.style.getPropertyValue(property) === ratio) continue;
+                if (ratio) element.style.setProperty(property, ratio);
+                else element.style.removeProperty(property);
+                changed = true;
+            }
+            if (changed) adjustedStyles.set(element, element.getAttribute('style'));
+        }
+    }
+
+    function scheduleTextMetrics(scope) {
+        if (!(scope instanceof Element) || changedText.has(root)) return;
+        if (scope === root) changedText.clear();
+        changedText.add(scope);
+        if (!fontFrame) fontFrame = requestAnimationFrame(applyTextMetrics);
+    }
+
+    function onTextChanged(mutations) {
+        for (const mutation of mutations) {
+            const element = mutation.target;
+            if (mutation.type === 'attributes' && mutation.attributeName === 'style'
+                && adjustedStyles.get(element) === element.getAttribute('style')) continue;
+            scheduleTextMetrics(element);
+        }
+    }
+
+    function syncBrowserTextMetrics() {
+        if (!document.body || root.dataset.uiShell !== SHELL_EXPERIMENTAL) {
+            textObserver?.disconnect();
+            fontProbeObserver?.disconnect();
+            fontProbes?.forEach(probe => probe.remove());
+            fontProbes = null;
+            if (fontFrame) cancelAnimationFrame(fontFrame);
+            fontFrame = 0;
+            changedText.clear();
+            return;
+        }
+        if (!fontProbes) {
+            fontProbes = [1, 100].map(size => {
+                const probe = document.createElement('span');
+                probe.dataset.gtnFontProbe = '';
+                probe.setAttribute('aria-hidden', 'true');
+                probe.style.cssText = 'position:fixed;left:-200px;top:0;visibility:hidden;pointer-events:none;white-space:nowrap;'
+                    + `font:${size}px/1 Arial !important;-webkit-text-size-adjust:none !important;text-size-adjust:none !important;`;
+                probe.textContent = 'M';
+                document.body.append(probe);
+                return probe;
+            });
+            if (window.ResizeObserver) {
+                fontProbeObserver = new ResizeObserver(syncBrowserTextMetrics);
+                fontProbes.forEach(probe => fontProbeObserver.observe(probe));
+            }
+        }
+        const [minimum, sample] = fontProbes.map(probe => parseFloat(getComputedStyle(probe).fontSize));
+        const wasAdjusted = fontMinimum > 1.01 || Math.abs(fontScale - 1) > .001;
+        fontMinimum = minimum || 1;
+        fontScale = sample ? sample / 100 : 1;
+        const needsAdjustment = fontMinimum > 1.01 || Math.abs(fontScale - 1) > .001;
+        if (needsAdjustment || wasAdjusted) scheduleTextMetrics(root);
+        if (needsAdjustment) {
+            if (!textObserver && window.MutationObserver) textObserver = new MutationObserver(onTextChanged);
+            textObserver?.observe(root, {
+                subtree: true, childList: true, attributes: true,
+                attributeFilter: ['class', 'style', 'hidden', 'open', 'placeholder', 'lang', 'data-theme', 'data-ui-style'],
+            });
+        } else {
+            textObserver?.disconnect();
+        }
     }
 
     function syncViewport() {
@@ -92,6 +203,7 @@
     function apply() {
         root.setAttribute('data-ui-shell', isEnabled() ? SHELL_EXPERIMENTAL : SHELL_STANDARD);
         syncViewport();
+        syncBrowserTextMetrics();
     }
 
     function setEnabled(enabled) {
@@ -142,8 +254,16 @@
     touchViewport.addEventListener?.('change', syncViewport);
     portraitViewport.addEventListener?.('change', syncViewport);
     window.addEventListener('orientationchange', syncViewport);
-    window.addEventListener('resize', syncViewport);
-    window.addEventListener('pageshow', syncViewport);
+    function syncPresentation() {
+        syncViewport();
+        syncBrowserTextMetrics();
+    }
+
+    window.addEventListener('resize', syncPresentation);
+    window.addEventListener('pageshow', syncPresentation);
+    viewportStyle.addEventListener?.('load', syncBrowserTextMetrics);
+    document.addEventListener('DOMContentLoaded', syncBrowserTextMetrics);
+    window.addEventListener('focus', syncBrowserTextMetrics);
     document.addEventListener('change', onToggle, true);
 
     window.GtnExperimentalUi = {

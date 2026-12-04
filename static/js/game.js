@@ -7347,6 +7347,7 @@ function showView(viewId) {
         updatePhaseChatPanelVisibility(viewId);
     }
     updateClassicMobileCanvas();
+    syncGardenLobbyLayout(viewId === 'view-lobby' && isExperimentalUiEnabled());
     updateTopActionButtons(viewId);
     if (viewId === 'view-login') renderHomeIdentity();
     scheduleBackgroundMusicUpdate();
@@ -28710,6 +28711,81 @@ function renderModDrawState(data = {}) {
 }
 
 let gardenLobbyTargetSid = null;
+let restoreGardenLobby = null;
+
+function syncGardenLobbyLayout(enabled) {
+    if (!enabled) {
+        restoreGardenLobby?.();
+        restoreGardenLobby = null;
+        return;
+    }
+    if (restoreGardenLobby) return;
+    const view = $('view-lobby');
+    const header = view.querySelector('.lobby-header');
+    const footer = view.querySelector('.lobby-footer');
+    const headline = header.querySelector('h2');
+    const back = $('btn-lobby-back');
+    const online = $('lobby-online-count');
+    const toolbar = document.querySelector('#app > .top-action-buttons');
+    const playerPanel = $('lobby-players').parentElement;
+    const tabs = $('lobby-mode-tabs');
+    const originalModes = [...tabs.children];
+    const wallet = $('dew-hud');
+    const heading = document.createElement('div');
+    heading.className = 'garden-lobby-heading';
+    const counters = document.createElement('div');
+    counters.className = 'garden-lobby-counts';
+    const matches = document.createElement('span');
+    matches.id = 'garden-lobby-match-count';
+    const nav = document.createElement('nav');
+    nav.className = 'garden-lobby-nav';
+    nav.setAttribute('aria-label', lt({ zh: '大厅分区', en: 'Lobby sections', fr: 'Sections du salon', ja: 'ロビーの表示' }));
+    const buttons = [
+        ['players', UI.online_players],
+        ['games', UI.ongoing_games],
+        ['chat', UI.chat_title],
+    ].map(([pane, label]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.dataset.pane = pane;
+        button.onclick = () => {
+            view.dataset.gardenPane = pane;
+            buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+            if (pane === 'chat') {
+                const log = $('lobby-chat-log');
+                log.scrollTop = log.scrollHeight;
+            }
+        };
+        nav.append(button);
+        return button;
+    });
+    buttons[0].setAttribute('aria-pressed', 'true');
+    buttons.slice(1).forEach(button => button.setAttribute('aria-pressed', 'false'));
+    view.dataset.gardenPane = 'players';
+    view.classList.add('garden-lobby-layout');
+    heading.append(back, headline);
+    if (wallet) heading.append(wallet);
+    counters.append(online, matches);
+    header.prepend(heading);
+    tabs.append(...originalModes.filter(mode => mode.dataset.mode?.startsWith('ranked_')));
+    tabs.after(counters);
+    footer.prepend(nav);
+    if (toolbar) footer.append(toolbar);
+    restoreGardenLobby = () => {
+        if (toolbar) $('boot-loader')?.after(toolbar);
+        footer.prepend(back);
+        header.prepend(headline);
+        playerPanel.append(online);
+        if (wallet) document.body.append(wallet);
+        tabs.append(...originalModes);
+        heading.remove();
+        counters.remove();
+        nav.remove();
+        delete view.dataset.gardenPane;
+        view.classList.remove('garden-lobby-layout');
+    };
+}
 
 function renderGardenLobbyInvitation(list, localPlayer, choices, enabled) {
     const body = list.closest('.lobby-body');
@@ -28890,7 +28966,12 @@ function renderLobby(data) {
 
     const list = $('lobby-players');
     if (!list) return;
-    const gardenInvites = isExperimentalUiEnabled() && !isTwoVsTwoMatchMode(currentMode);
+    const gardenLayout = isExperimentalUiEnabled();
+    const gardenInvites = gardenLayout && !isTwoVsTwoMatchMode(currentMode);
+    if (gardenLayout) {
+        const title = document.querySelector('.garden-lobby-heading h2');
+        if (title) title.textContent = lt({ zh: '多人大厅', en: 'Multiplayer lobby', fr: 'Salon multijoueur', ja: 'マルチプレイ' });
+    }
     const inviteChoices = new Map();
     list.innerHTML = '';
     const renderPlayerRow = (p, buttonMode) => {
@@ -28957,18 +29038,32 @@ function renderLobby(data) {
                 updateStatus(UI.invite_sent);
             };
             actions.appendChild(btn);
-            if (gardenInvites) {
-                const pick = document.createElement('button');
-                pick.type = 'button';
-                pick.className = 'garden-player-select';
-                pick.setAttribute('aria-label', `${UI.invite} · ${getPlayerBaseName(p)}`);
-                const icon = document.createElement('span');
-                icon.className = 'garden-lobby-avatar';
-                icon.innerHTML = renderSkinAvatar(p.skin || DEFAULT_SKIN_CONFIG, { look: DEFAULT_SKIN_LOOK });
-                pick.append(icon, nameSpan);
-                row.prepend(pick);
-                inviteChoices.set(p.sid, { player: p, pick, button: btn });
+            if (gardenInvites) inviteChoices.set(p.sid, { player: p, button: btn });
+        }
+        if (gardenLayout) {
+            const choice = inviteChoices.get(p.sid);
+            const profile = document.createElement(choice ? 'button' : 'div');
+            profile.className = 'garden-player-select';
+            if (choice) {
+                profile.type = 'button';
+                profile.setAttribute('aria-label', `${UI.invite} · ${getPlayerBaseName(p)}`);
+                choice.pick = profile;
             }
+            const icon = document.createElement('span');
+            icon.className = 'garden-lobby-avatar';
+            icon.innerHTML = renderSkinAvatar(p.skin || DEFAULT_SKIN_CONFIG, { look: DEFAULT_SKIN_LOOK });
+            const identity = document.createElement('span');
+            identity.className = 'garden-player-identity';
+            identity.append(nameSpan);
+            if (!isSpectatingPlayer && !isMinigamePlayer) {
+                const availability = document.createElement('small');
+                availability.textContent = isMe
+                    ? lt({ zh: '你', en: 'You', fr: 'Vous', ja: 'あなた' })
+                    : lt({ zh: '空闲', en: 'Available', fr: 'Disponible', ja: '待機中' });
+                identity.append(availability);
+            }
+            profile.append(icon, identity);
+            row.prepend(profile);
         }
         if (!isMe) {
             actions.appendChild(createReportButton({
@@ -29048,6 +29143,11 @@ function renderLobby(data) {
     if (gamesList) {
         gamesList.innerHTML = '';
         const visibleGames = games.filter(g => !g.both_disconnected);
+        const matchCount = $('garden-lobby-match-count');
+        if (matchCount) matchCount.textContent = lt({
+            zh: `${visibleGames.length} 场对局`, en: `${visibleGames.length} matches`,
+            fr: `${visibleGames.length} parties`, ja: `${visibleGames.length} 試合`,
+        });
         if (visibleGames.length > 0) {
             visibleGames.forEach(g => {
                 const row = document.createElement('div');
@@ -29069,7 +29169,32 @@ function renderLobby(data) {
                 } else {
                     gameLabel = `${g.player1} vs ${g.player2} (${phaseLabel})`;
                 }
-                row.innerHTML = `<span>${gameLabel}</span>`;
+                if (gardenLayout) {
+                    const matchup = document.createElement('strong');
+                    matchup.className = 'garden-matchup';
+                    const matchNames = g.mode === '2v2'
+                        ? [`${g.player1} & ${g.player2}`, `${g.player3 || '?'} & ${g.player4 || '?'}`]
+                        : [g.player1, g.player2];
+                    matchNames.forEach((name, index) => {
+                        if (index) {
+                            const versus = document.createElement('span');
+                            versus.className = 'garden-match-versus';
+                            versus.textContent = 'vs';
+                            matchup.append(versus);
+                        }
+                        const player = document.createElement('span');
+                        player.textContent = name || '?';
+                        matchup.append(player);
+                    });
+                    const status = document.createElement('small');
+                    status.className = 'garden-match-meta';
+                    status.textContent = `${modeLabel} · ${phaseLabel}`;
+                    row.append(matchup, status);
+                } else {
+                    const text = document.createElement('span');
+                    text.textContent = gameLabel;
+                    row.append(text);
+                }
                 const gameMatchKey = normalizeMatchModeKey(g.match_mode || g.mode);
                 const isRanked = ['ranked_1v1', 'ranked_2v2'].includes(gameMatchKey);
                 const viewerCanSpectateRanked = isRanked
@@ -29096,6 +29221,119 @@ function renderLobby(data) {
         }
     }
     updateStatus(UI.lobby_status.replace('{0}', nickname));
+}
+
+let gardenDraftBoard = null;
+
+function syncGardenDraftBoard(enabled) {
+    if (!enabled) {
+        gardenDraftBoard?.restore();
+        gardenDraftBoard = null;
+        return null;
+    }
+    if (gardenDraftBoard) return gardenDraftBoard;
+
+    const board = document.querySelector('#view-draft .draft-container');
+    const phaseTitle = board.querySelector('h2');
+    const timer = $('draft-timer');
+    const options = $('draft-options');
+    const picks = $('draft-picks');
+    const info = $('draft-info');
+    const events = $('draft-selected-events');
+    const reroll = $('btn-draft-reroll');
+    const chat = $('phase-chat-panel');
+    const header = document.createElement('header');
+    header.className = 'garden-prep-heading';
+    const title = document.createElement('h2');
+    title.textContent = lt({ zh: '对战准备', en: 'Match preparation', fr: 'Préparation', ja: '対戦準備' });
+    header.append(title);
+    const clock = document.createElement('div');
+    clock.className = 'garden-draft-clock';
+    const timeBar = document.createElement('progress');
+    timeBar.id = 'garden-draft-clock-progress';
+    timeBar.setAttribute('aria-label', lt({ zh: '剩余时间', en: 'Time left', fr: 'Temps restant', ja: '残り時間' }));
+    clock.append(phaseTitle, timer, timeBar);
+
+    const candidates = document.createElement('section');
+    candidates.className = 'garden-draft-candidates';
+    const offersHeading = document.createElement('h3');
+    offersHeading.textContent = lt({ zh: '本轮候选', en: 'Available cards', fr: 'Cartes proposées', ja: '今回の候補' });
+    const review = document.createElement('section');
+    review.className = 'garden-draft-review';
+    review.hidden = true;
+    const reviewTitle = document.createElement('h3');
+    const reviewType = document.createElement('small');
+    const reviewBody = document.createElement('div');
+    reviewBody.className = 'garden-draft-effect';
+    const choose = document.createElement('button');
+    choose.type = 'button';
+    choose.className = 'btn btn-primary garden-draft-choose';
+    choose.textContent = lt({ zh: '选择此牌', en: 'Choose card', fr: 'Choisir cette carte', ja: 'このカードを選ぶ' });
+    review.append(reviewTitle, reviewType, reviewBody, choose);
+    candidates.append(offersHeading, options, review);
+
+    const sidebar = document.createElement('aside');
+    sidebar.className = 'garden-draft-info';
+    const matchHeading = document.createElement('h3');
+    matchHeading.textContent = lt({ zh: '本局信息', en: 'Match info', fr: 'Infos du match', ja: '対戦情報' });
+    const chatToggle = document.createElement('button');
+    chatToggle.type = 'button';
+    chatToggle.className = 'btn btn-secondary garden-draft-chat-toggle';
+    chatToggle.textContent = lt({ zh: '对局聊天', en: 'Match chat', fr: 'Discussion', ja: '対戦チャット' });
+    chatToggle.setAttribute('aria-controls', chat.id);
+    chatToggle.setAttribute('aria-expanded', 'false');
+    chatToggle.onclick = () => {
+        const open = chat.classList.toggle('is-garden-chat-open');
+        chatToggle.setAttribute('aria-expanded', String(open));
+        if (open) {
+            const log = $('phase-chat-log');
+            log.scrollTop = log.scrollHeight;
+        }
+    };
+    sidebar.append(matchHeading, info, events, reroll, chatToggle);
+
+    const deck = document.createElement('section');
+    deck.className = 'garden-draft-deck';
+    const stats = document.createElement('dl');
+    stats.className = 'garden-draft-counts';
+    deck.append(picks, stats);
+    board.append(header, clock, candidates, sidebar, deck);
+    board.classList.add('garden-draft-board');
+    gardenDraftBoard = {
+        review, reviewTitle, reviewType, reviewBody, choose, stats,
+        restore() {
+            const teammate = $('draft-teammate-picks');
+            const progress = $('garden-draft-progress');
+            board.append(phaseTitle, timer, events, info, options, picks, reroll);
+            progress?.remove();
+            if (teammate) info.after(teammate);
+            [header, clock, candidates, sidebar, deck].forEach(node => node.remove());
+            board.classList.remove('garden-draft-board');
+            chat.classList.remove('is-garden-chat-open');
+        },
+    };
+    return gardenDraftBoard;
+}
+
+function renderGardenDraftCounts(host, cards) {
+    const counts = new Map(['thorn', 'bloom', 'root', 'guard'].map(type => [type, 0]));
+    for (const card of cards) {
+        const type = getCardDef(card?.def_id)?.card_type;
+        if (type) counts.set(type, (counts.get(type) || 0) + 1);
+    }
+    host.replaceChildren(...Array.from(counts, ([type, count]) => {
+        const stat = document.createElement('div');
+        stat.style.setProperty('--draft-type-color', CARD_TYPE_COLORS[type] || 'currentColor');
+        const label = document.createElement('dt');
+        const typeName = currentLang === 'zh'
+            ? { thorn: '攻击', bloom: '技能', root: '装备', guard: '反制' }[type]
+            : '';
+        label.textContent = typeName || getCardTypeLabel(type);
+        const value = document.createElement('dd');
+        value.textContent = count;
+        stat.append(label, value);
+        return stat;
+    }));
 }
 
 function updateDraftInfo(data) {
@@ -29423,6 +29661,17 @@ function pregameTimerDisplayTarget(data, fallback = '') {
 function updatePregameTimerDisplay(data, target = '') {
     const text = formatPregameTimerText(data);
     const draftTimer = $('draft-timer');
+    const timeBar = $('garden-draft-clock-progress');
+    if (timeBar) {
+        const effective = effectivePregameTimerData(data);
+        const total = Number(effective?.pregame_timer_total);
+        const remaining = getDisplayedPregameTimerRemaining(effective);
+        timeBar.hidden = !(total > 0 && Number.isFinite(remaining) && remaining >= 0);
+        if (!timeBar.hidden) {
+            timeBar.max = total;
+            timeBar.value = remaining;
+        }
+    }
     const eventTimer = $('event-timer');
     const status = data && data.pregame_timer_status;
     const resolvedTarget = target || pregameTimerDisplayTarget(data);
@@ -29564,6 +29813,7 @@ function renderClassicRealityEvents(gs = {}) {
 
 function renderDraft(data, isReroll, previousDraftState = null) {
     showView('view-draft');
+    const garden = syncGardenDraftBoard(isExperimentalUiEnabled());
     syncPhaseChatMatch(data || {});
     updatePhaseChatChannelOptions(data || {});
     const picks = data.picks || [];
@@ -29592,12 +29842,14 @@ function renderDraft(data, isReroll, previousDraftState = null) {
             match: phaseContextMatchKey(data),
             lang: currentLang,
             ui: currentUiStyle,
+            garden: Boolean(garden),
             waiting: picks.length >= totalRounds,
             options: optionIds,
         });
         if (optionsSignature !== lastDraftOptionsSignature) {
             lastDraftOptionsSignature = optionsSignature;
             optionsEl.innerHTML = '';
+            if (garden) garden.review.hidden = true;
             if (picks.length >= totalRounds) {
                 const myStatus = phase === 'event_sub_choice' ? 'sub_choice' : 'ready';
                 const hintText = myStatus === 'sub_choice'
@@ -29606,9 +29858,39 @@ function renderDraft(data, isReroll, previousDraftState = null) {
                 optionsEl.innerHTML = `<div class="empty-hint">${hintText}</div>`;
             } else {
                 options.forEach((opt, i) => {
-                    const card = createCardElement(opt, {});
+                    const offer = typeof opt === 'string' ? { def_id: opt } : opt;
+                    const card = createCardElement(offer, {});
                     card.style.cursor = 'pointer';
-                    card.onclick = () => socket.emit('draft_pick', { def_id: opt.def_id });
+                    const chooseCard = () => socket?.emit('draft_pick', { def_id: offer.def_id });
+                    if (garden) {
+                        const definition = getCardDef(offer.def_id);
+                        card.tabIndex = 0;
+                        card.setAttribute('role', 'button');
+                        card.setAttribute('aria-pressed', 'false');
+                        const preview = () => {
+                            optionsEl.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+                            card.setAttribute('aria-pressed', 'true');
+                            garden.review.hidden = false;
+                            garden.reviewTitle.textContent = definition ? getCardName(definition) : offer.def_id;
+                            garden.reviewType.textContent = getCardTypeLabel(definition?.card_type) || '';
+                            garden.reviewBody.innerHTML = buildCardIntroSummaryHtml(definition);
+                            if (!garden.reviewBody.textContent.trim()) {
+                                garden.reviewBody.textContent = card.querySelector('.card-effect')?.textContent || '';
+                            }
+                            bindInlineCardChips(garden.reviewBody, { interactive: true });
+                            garden.choose.onclick = chooseCard;
+                        };
+                        card.onclick = preview;
+                        card.addEventListener('keydown', event => {
+                            if (event.key !== 'Enter' && event.key !== ' ') return;
+                            event.preventDefault();
+                            if (card.getAttribute('aria-pressed') === 'true') garden.choose.click();
+                            else preview();
+                        });
+                        if (i === 0) preview();
+                    } else {
+                        card.onclick = chooseCard;
+                    }
                     if (shouldAnimate) {
                         card.style.opacity = '0';
                         card.style.transform = 'scale(0.6)';
@@ -29637,6 +29919,7 @@ function renderDraft(data, isReroll, previousDraftState = null) {
             match: phaseContextMatchKey(data),
             lang: currentLang,
             ui: currentUiStyle,
+            garden: Boolean(garden),
             picks,
             setupPreviewCards,
         });
@@ -29644,7 +29927,14 @@ function renderDraft(data, isReroll, previousDraftState = null) {
             lastDraftPicksSignature = picksSignature;
             picksEl.innerHTML = '';
             const chipCards = setupPreviewCards || picks.map(defId => ({ def_id: defId }));
+            if (garden) renderGardenDraftCounts(garden.stats, chipCards);
             chipCards.forEach(cardDict => {
+                if (garden) {
+                    const card = createCardElement(cardDict, { small: true });
+                    card.classList.add('garden-draft-pick');
+                    picksEl.append(card);
+                    return;
+                }
                 const defId = cardDict && cardDict.def_id;
                 const cardDef = getCardDef(defId);
                 const tag = createCardChoiceChip(cardDict, { includeLayers: false, includeTomato: false });

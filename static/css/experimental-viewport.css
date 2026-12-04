@@ -1,11 +1,38 @@
+/* Blink resolves 1em from the authored font size even when its minimum inflates the glyphs. */
+@property --gtn-designed-font-size {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
 /* Use the same text metrics for the game, native controls, and generated badges. */
 html[data-ui-shell="experimental"],
-html[data-ui-shell="experimental"] :where(body, body *),
-html[data-ui-shell="experimental"] :where(body, body *)::before,
-html[data-ui-shell="experimental"] :where(body, body *)::after,
+html[data-ui-shell="experimental"] :where(body, body *) {
+    --gtn-designed-font-size: 1em;
+    --gtn-font-adjust: none;
+    --gtn-font-before: none;
+    --gtn-font-after: none;
+    --gtn-font-placeholder: none;
+    -webkit-text-size-adjust: var(--gtn-font-adjust) !important;
+    text-size-adjust: var(--gtn-font-adjust) !important;
+}
+
+html[data-ui-shell="experimental"] :where(body, body *)::before {
+    --gtn-designed-font-size: 1em;
+    -webkit-text-size-adjust: var(--gtn-font-before) !important;
+    text-size-adjust: var(--gtn-font-before) !important;
+}
+
+html[data-ui-shell="experimental"] :where(body, body *)::after {
+    --gtn-designed-font-size: 1em;
+    -webkit-text-size-adjust: var(--gtn-font-after) !important;
+    text-size-adjust: var(--gtn-font-after) !important;
+}
+
 html[data-ui-shell="experimental"] :where(input, textarea)::placeholder {
-    -webkit-text-size-adjust: none !important;
-    text-size-adjust: none !important;
+    --gtn-designed-font-size: 1em;
+    -webkit-text-size-adjust: var(--gtn-font-placeholder) !important;
+    text-size-adjust: var(--gtn-font-placeholder) !important;
 }
 
 /* Keep screen sizing independent of the default font-size browser preference. */

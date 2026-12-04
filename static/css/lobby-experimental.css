@@ -41,118 +41,11 @@ html[data-ui-shell='experimental'] :is(#view-lobby, #view-reality-ban, #view-mod
     var(--pavilion-image) center / cover no-repeat #584634;
 }
 
-/* The lobby toolbar takes its own row, including the existing Pass badge. */
-html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) > .top-action-buttons {
-  position: relative;
-  inset: auto;
-  max-width: none;
-  padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
-  gap: 5px;
-  background: linear-gradient(#402b22, #5d3e2a);
-  box-shadow: inset 0 -2px #b78352;
-}
-
-html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
-  width: 42px;
-  height: 42px;
-  border: 1px solid var(--pavilion-bead);
-  border-radius: 9px;
-  background: var(--pavilion-enamel);
-  box-shadow: inset 0 0 0 2px #ffffff20, 0 2px #2b2019;
-}
-
-html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn)::before {
-  width: 29px;
-  height: 29px;
-}
-
-html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) button.pass-top-btn {
-  position: relative;
-  inset: auto;
-  width: 94px !important;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-container {
-  width: min(1120px, 100%);
-  height: 100%;
-  margin: 0 auto;
-  padding: clamp(12px, 3vh, 27px) clamp(12px, 2.8vw, 32px) 12px;
-  gap: 11px;
-  color: var(--pavilion-ink);
-  background: transparent;
-  scrollbar-color: var(--pavilion-edge) transparent;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-header {
-  width: 100%;
-  flex: 0 0 auto;
-  padding: 11px clamp(11px, 2vw, 20px) 14px;
-  gap: 10px;
-  border: 2px solid var(--pavilion-wood-dark);
-  border-radius: 14px;
-  background: radial-gradient(circle at 12px 12px, #f1c677 2px, #714323 3px, transparent 4px),
-    radial-gradient(circle at calc(100% - 12px) 12px, #f1c677 2px, #714323 3px, transparent 4px),
-    linear-gradient(178deg, #956243, var(--pavilion-wood) 52%, #573a29);
-  box-shadow: inset 0 0 0 2px #d4a15b75, var(--pavilion-shadow);
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-header h2 {
-  margin: 0;
-  font-size: clamp(25px, 4vw, 41px);
-  line-height: 1.12;
-  letter-spacing: .06em;
-  color: var(--pavilion-enamel-ink);
-  -webkit-text-fill-color: currentColor;
-  text-shadow: 0 2px 1px #2d2016;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-header :is(#season-countdown, #ranked-availability, .ai-1v1-test-health) {
-  color: var(--pavilion-enamel-ink);
-  -webkit-text-fill-color: currentColor;
-  text-shadow: none;
-}
-
-html[data-ui-shell='experimental'] #view-lobby #lobby-mode-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  width: min(730px, 100%);
-  min-width: 0;
-  padding: 2px;
-  gap: 6px;
-  overflow: visible;
-  border: 0;
-  background: transparent;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .mode-tab {
-  min-width: 0;
-  min-height: 43px;
-  padding: 5px 8px;
-  border: 1px solid var(--pavilion-wood-dark);
-  border-radius: 8px;
-  color: var(--pavilion-ink);
-  background: var(--pavilion-paper);
-  box-shadow: inset 0 0 0 1px var(--pavilion-edge), 0 2px #36261b;
-  font-size: clamp(12px, 1.6vw, 15px);
-  white-space: normal;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .mode-tab-label {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .mode-tab.active {
-  color: var(--pavilion-enamel-ink);
-  background: var(--pavilion-enamel);
-  box-shadow: inset 0 0 0 2px var(--pavilion-bead), 0 2px #36261b;
-}
-
 html[data-ui-shell='experimental'] #view-lobby .mode-tab:not(.active):hover {
   background: var(--pavilion-page);
 }
 
-html[data-ui-shell='experimental'] #view-lobby :is(.lobby-section, .lobby-rank-cards, .team-info, .lobby-team-row),
+html[data-ui-shell='experimental'] #view-lobby :is(.lobby-rank-cards, .team-info, .lobby-team-row),
 html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel:not(.hidden) {
   color: var(--pavilion-ink);
   border: 1px solid var(--pavilion-edge);
@@ -186,63 +79,10 @@ html[data-ui-shell='experimental'] #view-lobby .team-waiting {
   background: var(--pavilion-page);
 }
 
-html[data-ui-shell='experimental'] #view-lobby .lobby-body {
-  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
-  align-items: stretch;
-  width: 100%;
-  margin: 0;
-  min-height: min(300px, 58vh);
-  overflow: visible;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-left {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  padding: 0 4px 5px 0;
-  scrollbar-color: var(--pavilion-edge) var(--pavilion-page);
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-left > .lobby-section {
-  flex: 2 1 92px;
-  min-height: 90px;
-  margin: 0;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-left > .lobby-section:first-child {
-  flex: 3 1 140px;
-  min-height: 124px;
-}
-
-html[data-ui-shell='experimental'] #view-lobby :is(#lobby-players, #lobby-games) {
-  min-height: 0;
-  overflow-y: auto;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-right {
-  grid-column: 2;
-  height: auto;
-  min-height: 0;
-  margin: 0;
-  overflow: visible;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-section {
-  padding: 12px clamp(9px, 1.8vw, 17px);
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-section h3,
 html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel .phase-chat-title {
   color: var(--pavilion-ink);
   font-size: clamp(15px, 2vw, 20px);
   border-bottom: 1px solid var(--pavilion-edge);
-}
-
-html[data-ui-shell='experimental'] #view-lobby :is(.lobby-player-row, .lobby-game-row) {
-  flex-wrap: wrap;
-  gap: 5px 8px;
-  padding: 7px 4px;
-  border-color: var(--pavilion-edge);
 }
 
 html[data-ui-shell='experimental'] #view-lobby .lobby-player-row .player-name:not(.account-name, .guest-name) {
@@ -263,20 +103,11 @@ html[data-ui-shell='experimental'] #view-lobby .lobby-player-gr {
   margin-inline-start: 0;
 }
 
-html[data-ui-shell='experimental'] #view-lobby .lobby-game-row {
-  padding-inline: 8px;
-  background: var(--pavilion-page);
-}
-
 html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) .gtn-lobby-chat-log {
   color: var(--pavilion-ink);
   border: 1px solid var(--pavilion-edge);
   background: var(--pavilion-page);
   scrollbar-color: var(--pavilion-edge) var(--pavilion-paper);
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-chat-log {
-  min-height: 120px;
 }
 
 html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) input.gtn-lobby-chat-input:not([type='checkbox']) {
@@ -305,38 +136,6 @@ html[data-ui-shell='experimental'] #view-lobby .lobby-player-actions .btn-primar
 html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) .gtn-lobby-chat-send:hover:not(:disabled),
 html[data-ui-shell='experimental'] #view-lobby .lobby-player-actions .btn-primary:hover:not(:disabled) {
   background: var(--pavilion-enamel-hover);
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-footer {
-  margin: 0;
-  padding: 3px 0;
-  border: 0;
-}
-
-/* The fixed Tip sits in its own band below the scrollable lobby controls. */
-html[data-ui-shell='experimental']:has(#gtn-tips[data-view='view-lobby']:not(.hidden)) #view-lobby:not(.hidden) {
-  margin-block-end: 74px;
-}
-
-html[data-ui-shell='experimental'] #gtn-tips[data-view='view-lobby'] {
-  left: max(10px, env(safe-area-inset-left));
-  right: auto;
-  bottom: 38px;
-  max-width: min(620px, calc(100% - 24px));
-}
-
-html[data-ui-shell='experimental'] #gtn-tips[data-view='view-lobby'] .gtn-tips-panel {
-  padding: 4px 8px;
-  font-size: 13px;
-  line-height: 1.25;
-}
-
-html[data-ui-shell='experimental'] #gtn-tips[data-view='view-lobby'] .gtn-tips-label {
-  font-size: inherit;
-}
-
-html[data-ui-shell='experimental'] #gtn-tips[data-view='view-lobby'] .gtn-tips-text {
-  -webkit-line-clamp: 2;
 }
 
 /* Opening choices sit on the same frame. Draft and deck cards retain their own art. */
@@ -486,47 +285,7 @@ html[data-ui-shell='experimental'] :is(#view-lobby, #view-reality-ban, #view-mod
   outline-offset: 2px;
 }
 
-@media (max-width: 720px) {
-  html[data-ui-shell='experimental'] #view-lobby .lobby-container {
-    padding: 10px 10px 12px;
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby .lobby-body {
-    grid-template-columns: minmax(0, 1fr);
-    flex: 0 0 auto;
-    min-height: 0;
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby :is(.lobby-right, .lobby-left) {
-    grid-column: 1;
-    padding: 0;
-    overflow: visible;
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby .lobby-left > .lobby-section {
-    flex: 0 0 auto;
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby :is(#lobby-players, #lobby-games) {
-    max-height: clamp(150px, 30vh, 250px);
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby .lobby-chat-log {
-    height: clamp(120px, 28vh, 210px);
-    max-height: 210px;
-  }
-
-  html[data-ui-shell='experimental'] #app:has(> #view-lobby:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
-    width: 37px;
-    height: 37px;
-  }
-}
-
 @media (max-width: 420px) {
-  html[data-ui-shell='experimental'] #view-lobby #lobby-mode-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   html[data-ui-shell='experimental'] :is(#view-lobby, #phase-chat-panel) input.gtn-lobby-chat-input:not([type='checkbox']) {
     font-size: 16px;
   }
@@ -538,285 +297,524 @@ html[data-ui-shell='experimental'] :is(#view-lobby, #view-reality-ban, #view-mod
   }
 }
 
-/* Keep the timer, available cards and deck on distinct parts of the draft table. */
-html[data-ui-shell='experimental'] #view-draft > .draft-container {
-    display: grid;
-    align-content: start;
-    align-items: center;
-    grid-template-columns: minmax(0, 1fr) clamp(130px, 24%, 210px);
-    grid-auto-rows: max-content;
-    grid-template-areas:
-        "title timer"
-        "reality reality"
-        "progress progress"
-        "offers events"
-        "deck reroll"
-        "team team";
-    gap: 6px 12px;
-    padding: clamp(9px, 2vh, 22px);
+/* Pavilion plan: challenge and roster above the live matches, with chat on its own side. */
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout {
+  background: var(--pavilion-paper);
 }
 
-html[data-ui-shell='experimental'] #view-draft .draft-container > * {
-    min-width: 0;
-    margin: 0;
-}
-
-html[data-ui-shell='experimental'] #view-draft .draft-container > h2 { grid-area: title; }
-html[data-ui-shell='experimental'] #view-draft #draft-timer { grid-area: timer; justify-self: end; }
-html[data-ui-shell='experimental'] #view-draft .reality-events-banner { grid-area: reality; }
-html[data-ui-shell='experimental'] #view-draft #draft-teammate-picks { grid-area: team; }
-html[data-ui-shell='experimental'] #view-draft #draft-info { grid-area: progress; text-align: start; }
-
-html[data-ui-shell='experimental'] #view-draft #draft-options {
-    grid-area: offers;
-    min-height: 0;
-    width: 100%;
-    --draft-offer-gap: clamp(5px, 1.3vw, 18px);
-    gap: var(--draft-offer-gap);
-    padding: clamp(7px, 2vh, 20px) 5px;
-    border: 1px solid var(--pavilion-edge);
-    border-radius: 6px;
-    background: var(--pavilion-paper-shade);
-}
-
-html[data-ui-shell='experimental'] #view-draft #draft-options > .card {
-    width: clamp(72px, min(calc((100% - 2 * var(--draft-offer-gap)) / 3), 25dvh), 178px);
-    min-width: 0;
-}
-
-html[data-ui-shell='experimental'] #view-draft #draft-selected-events {
-    grid-area: events;
-    padding: 9px;
-    color: var(--pavilion-ink);
-    background: var(--pavilion-page);
-    border-inline-start: 2px solid var(--pavilion-edge);
-    text-align: start;
-}
-
-html[data-ui-shell='experimental'] #view-draft #draft-picks {
-    grid-area: deck;
-    min-height: 38px;
-    justify-content: flex-start;
-    flex-wrap: nowrap;
-    padding: 5px 7px;
-    overflow-x: auto;
-    border: 1px solid var(--pavilion-edge);
-    background: var(--pavilion-page);
-}
-
-html[data-ui-shell='experimental'] #view-draft #draft-picks:empty {
-    background: transparent;
-    border-color: transparent;
-}
-
-html[data-ui-shell='experimental'] #view-draft #draft-picks > * {
-    flex-shrink: 0;
-}
-
-html[data-ui-shell='experimental'] #view-draft #btn-draft-reroll {
-    grid-area: reroll;
-    justify-self: end;
-    min-height: 38px;
-    padding: 5px 12px;
-    color: #fff3d8;
-    background: #305b52;
-    border: 1px solid var(--pavilion-edge);
-}
-
-html[data-ui-shell='experimental']:has(#gtn-tips[data-view='view-draft']:not(.hidden)) #view-draft {
-    padding-bottom: 44px;
-}
-
-html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] {
-    bottom: calc(42px + var(--gtn-chat-lift, 0px));
-}
-
-@media (max-aspect-ratio: 1/1) {
-    html[data-ui-shell='experimental'] #view-draft > .draft-container {
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas:
-            "title timer"
-            "reality reality"
-            "progress progress"
-            "offers offers"
-            "events events"
-            "deck reroll"
-            "team team";
-    }
-}
-
-@media (min-width: 900px) and (min-aspect-ratio: 5/3) {
-    html[data-ui-shell='experimental']:has(#gtn-tips[data-view='view-draft']:not(.hidden)) #view-draft {
-        padding-bottom: 0;
-    }
-
-    html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] {
-        right: auto;
-        bottom: 42px;
-        max-width: calc((100% - 590px) / 2 - 24px);
-    }
-
-    html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] .gtn-tips-text {
-        -webkit-line-clamp: 2;
-    }
-}
-
-/* Compact information strips around the invitation stage and draft table. */
-html[data-ui-shell='experimental'] #view-lobby .lobby-container {
-  width: min(1280px, 100%);
-  gap: 8px;
-  padding-block-start: 9px;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-header {
-  padding: 7px 11px;
-  gap: 6px;
-  border-radius: 6px;
-  background: var(--pavilion-wood);
-  box-shadow: inset 0 -2px var(--pavilion-bead);
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-header h2 {
-  font-size: clamp(20px, 3vw, 30px);
-  letter-spacing: 0;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .garden-invite-stage {
-  grid-area: invitation;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 11px 8px;
-  overflow: auto;
-  border: 2px solid var(--pavilion-wood);
-  background: var(--pavilion-page) var(--pavilion-image) center / cover no-repeat;
-  color: #35291f;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .garden-invite-stage h3 {
-  width: max-content;
-  max-width: 100%;
-  margin: 0;
-  padding: 3px 12px;
-  border: 1px solid #b5966b;
-  background: #fff1d3;
-  font-size: clamp(15px, 2vw, 21px);
-  line-height: 1.3;
-}
-
-html[data-ui-shell='experimental'] .garden-invite-seats {
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-container {
   width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: start;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+  color: var(--pavilion-ink);
 }
 
-html[data-ui-shell='experimental'] .garden-invite-seat {
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header {
   display: grid;
-  justify-items: center;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: none;
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--pavilion-edge);
+  border-radius: 0;
+  background: var(--pavilion-paper-shade);
+  box-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vw, 25px);
+  min-height: clamp(49px, 8.5dvh, 66px);
+  padding: 5px max(12px, env(safe-area-inset-left));
+  background: var(--pavilion-enamel);
+  color: var(--pavilion-enamel-ink);
+  border-bottom: 3px solid var(--pavilion-wood);
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header h2 {
+  width: auto;
+  margin: 0;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid #c5ae8570;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+  font-size: clamp(22px, 3vw, 34px);
+  line-height: 1.15;
+  text-shadow: none;
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-back {
+  min-width: max-content;
+  min-height: 34px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-mode-tabs {
+  grid-column: 1;
+  width: min(760px, 100%);
+  padding: 4px clamp(7px, 2vw, 24px);
   gap: 4px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-html[data-ui-shell='experimental'] .garden-invite-avatar {
-  width: min(100%, clamp(64px, min(12vw, 18dvh), 148px));
-  aspect-ratio: 1;
-  border-radius: 50%;
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-mode-tabs .mode-tab {
+  margin: 0;
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px 5px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--pavilion-ink);
+  box-shadow: none;
+  font-size: clamp(13px, 1.65vw, 19px);
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-mode-tabs .mode-tab.active {
+  background: var(--pavilion-enamel);
+  color: var(--pavilion-enamel-ink);
+  box-shadow: inset 0 -3px #d7aa62;
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-counts {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 9px;
+  padding: 4px 12px;
+  color: var(--pavilion-note);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-counts #lobby-online-count {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header > :is(#season-countdown, #ranked-availability, #ai-1v1-test-entry) {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 2px 9px;
+  color: var(--pavilion-ink);
+  -webkit-text-fill-color: currentColor;
+  text-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-team-section:not(:empty),
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-rank-cards:not(.hidden) {
+  margin: 0;
+  padding: 4px 12px;
+  max-height: min(15dvh, 105px);
+  overflow: auto;
+  border-radius: 0;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body {
+  flex: 1 1 0;
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.41fr) minmax(0, .99fr) minmax(238px, .87fr);
+  grid-template-rows: minmax(0, 1fr) clamp(80px, 22dvh, 169px);
+  grid-template-areas: "invitation players chat" "games games chat";
+  gap: 0;
+  align-items: stretch;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--pavilion-paper);
+  box-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body:not(:has(.garden-invite-stage)) {
+  grid-template-areas: "players players chat" "games games chat";
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-left { display: contents; }
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-left > .lobby-section:first-child {
+  grid-area: players;
+  background: var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-left > .lobby-section:nth-child(2) {
+  grid-area: games;
+  border-top: 1px solid var(--pavilion-edge);
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-right {
+  grid-area: chat;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-section {
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 8px clamp(8px, 1.4vw, 19px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  border-inline-start: 1px solid var(--pavilion-edge);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-section h3 {
+  margin: 0;
+  padding: 0 0 5px;
+  border-bottom: 1px solid var(--pavilion-edge);
+  color: var(--pavilion-ink);
+  font-size: clamp(17px, 2.15vw, 25px);
+  line-height: 1.18;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-chat {
+  height: 100%;
+  background: color-mix(in srgb, #6c9a70 15%, var(--pavilion-page));
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-chat-log {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  padding-inline: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-players {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  gap: 0;
+  overscroll-behavior: contain;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-player-row {
+  padding: 6px 4px;
+  gap: 4px 7px;
+  min-height: 53px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--pavilion-edge) 45%, transparent);
+  border-radius: 0;
   background: transparent;
 }
 
-html[data-ui-shell='experimental'] .garden-invite-avatar.is-empty {
-  border: 2px dashed #805c3c;
-  background: #fff1d388;
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-player-row.is-garden-selected {
+  background: color-mix(in srgb, #6a8a62 27%, var(--pavilion-page));
+  box-shadow: inset 3px 0 #54805d;
 }
 
-html[data-ui-shell='experimental'] .garden-invite-seat > strong {
-  display: block;
-  max-width: 96%;
-  padding: 2px 6px;
-  background: #fff1d3;
-  font-size: clamp(12px, 1.45vw, 16px);
-  line-height: 1.2;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-html[data-ui-shell='experimental'] .garden-invite-vs {
-  width: clamp(22px, 4vw, 45px);
-  margin-block-start: clamp(16px, 4vh, 36px);
-}
-
-html[data-ui-shell='experimental'] #view-lobby .garden-invite-submit {
-  min-width: min(180px, 100%);
-  min-height: 34px;
-  margin: 0;
-  padding: 5px 12px;
-  color: #fff3d8;
-  border: 1px solid #b78d59;
-  background: #31594b;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .garden-invite-submit:disabled {
-  color: #3c3025;
-  background: #f4e5c3;
-  opacity: 1;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .garden-player-select {
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-player-select {
+  flex: 1 1 85px;
   min-width: 0;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: inherit;
-  cursor: pointer;
 }
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout button.garden-player-select { cursor: pointer; }
 
 html[data-ui-shell='experimental'] .garden-lobby-avatar {
-  width: 29px;
-  height: 29px;
-  flex: 0 0 29px;
+  width: 37px;
+  height: 37px;
+  flex: 0 0 37px;
 }
 
-html[data-ui-shell='experimental'] #view-lobby .lobby-player-row.is-garden-selected {
-  background: color-mix(in srgb, #6a8a62 27%, var(--pavilion-page));
-  box-shadow: inset 3px 0 #54805d;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) {
-  grid-template-columns: minmax(192px, 1.18fr) minmax(198px, 1fr) minmax(184px, .94fr);
-  grid-template-rows: minmax(154px, 1fr) clamp(96px, 18dvh, 150px);
-  grid-template-areas: "invitation players chat" "games games chat";
-  min-height: 0;
-  gap: 8px;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-left { display: contents; }
-html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-left > .lobby-section:first-child { grid-area: players; }
-html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-left > .lobby-section:nth-child(2) { grid-area: games; }
-html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-right { grid-area: chat; }
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-left > .lobby-section {
-  min-height: 0;
-  padding: 6px 9px;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) #lobby-games {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(196px, 100%), 1fr));
-  align-items: start;
-  gap: 4px;
-}
-
-html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-game-row {
+html[data-ui-shell='experimental'] .garden-player-identity {
   min-width: 0;
+  display: grid;
+  gap: 1px;
+  font-size: 15px;
+}
+
+html[data-ui-shell='experimental'] .garden-player-identity small {
+  color: var(--pavilion-note);
+  font-size: 12px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-games {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-auto-columns: minmax(min(100%, 224px), 1fr);
+  grid-auto-flow: column;
+  gap: 0;
+  align-items: stretch;
+  overflow: auto hidden;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-game-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "names names" "info watch";
+  align-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-inline-end: 1px solid var(--pavilion-edge);
+  border-radius: 0;
+  background: transparent;
+}
+
+html[data-ui-shell='experimental'] .garden-matchup {
+  grid-area: names;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   overflow-wrap: anywhere;
+}
+
+html[data-ui-shell='experimental'] .garden-matchup > span:not(.garden-match-versus) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+html[data-ui-shell='experimental'] .garden-match-versus,
+html[data-ui-shell='experimental'] .garden-match-meta { color: var(--pavilion-note); }
+html[data-ui-shell='experimental'] .garden-match-meta { grid-area: info; }
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-game-row .spectate-btn { grid-area: watch; }
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-stage {
+  grid-area: invitation;
+  position: relative;
+  display: grid;
+  align-content: safe center;
+  justify-items: center;
+  gap: clamp(5px, 1.4dvh, 12px);
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 8px;
+  overflow: auto;
+  border: solid var(--pavilion-wood);
+  border-width: 7px 3px 0;
+  background: var(--pavilion-image) center / cover no-repeat #c3cba1;
+  color: #35291f;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-stage h3 {
+  margin: 0;
+  padding: 3px 12px;
+  background: #fff1d3;
+  color: #29483b;
+  font-size: clamp(19px, 2.4vw, 29px);
+}
+
+html[data-ui-shell='experimental'] .garden-invite-seats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-seat {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  gap: 7px;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-avatar {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, clamp(54px, min(13vw, 16dvh), 156px));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: transparent;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-avatar::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto -11% -7%;
+  height: 16%;
+  border-radius: 50%;
+  background: #69543d65;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-avatar.is-empty {
+  border: 2px dashed #805c3c;
+  background: #fff1d35c;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-seat > strong {
+  max-width: 95%;
+  margin-block-start: 3px;
+  padding: 3px 7px;
+  background: #fff1d3;
+  font-size: clamp(13px, 1.7vw, 19px);
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-vs { width: clamp(24px, 4vw, 55px); }
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-submit {
+  min-width: min(196px, 95%);
+  min-height: 38px;
+  margin: 0;
+  padding: 5px 11px;
+  color: #fff3d8;
+  border: 1px solid #b78d59;
+  background: #31594b;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-submit:disabled {
+  color: #3c3025;
+  background: #f4e5c3;
+  opacity: 1;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
+  min-height: 44px;
+  width: 100%;
+  margin: 0;
+  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  border: 0;
+  border-top: 2px solid var(--pavilion-wood);
+  background: var(--pavilion-enamel);
+  color: var(--pavilion-enamel-ink);
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
+  position: static;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  margin-inline-start: auto;
+  padding: 0;
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  background: none;
+  box-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-icon-btn:not(.pass-top-btn) {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav { display: none; }
+
+@media (orientation: portrait), (max-width: 686px) {
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-counts {
+    grid-column: 1;
+    justify-content: start;
+    padding-block: 3px;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout[data-garden-pane='players'] :is(.lobby-left > .lobby-section:nth-child(2), .lobby-right),
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout[data-garden-pane='games'] :is(.garden-invite-stage, .lobby-left > .lobby-section:first-child, .lobby-right),
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout[data-garden-pane='chat'] :is(.garden-invite-stage, .lobby-left) { display: none; }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-stage {
+    flex: 0 0 min(34dvh, 320px);
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-avatar { width: min(24vw, 128px); }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-section,
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-right {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-games {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    overflow: auto;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-game-row {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--pavilion-edge);
+    min-height: 64px;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer { flex-wrap: wrap; }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  html[data-ui-shell='experimental'] .garden-lobby-nav button {
+    padding: 5px 2px;
+    min-height: 38px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+
+  html[data-ui-shell='experimental'] .garden-lobby-nav button[aria-pressed='true'] {
+    border-bottom-color: #e6c17c;
+    background: #ffffff15;
+    font-weight: 700;
+  }
 }
 
 html[data-ui-shell='experimental'] #view-draft #garden-draft-progress {
@@ -835,77 +833,356 @@ html[data-ui-shell='experimental'] #view-draft #garden-draft-progress progress {
   accent-color: #58866a;
 }
 
-html[data-ui-shell='experimental'] #view-draft .draft-container:has(#garden-draft-progress) {
-  grid-template-areas:
-    "title timer"
-    "reality reality"
-    "progress progress"
-    "offers events"
-    "deck-heading reroll"
-    "deck deck"
-    "team team";
-}
-
-@media (max-width: 860px) {
-  html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(175px, 1fr);
-    grid-template-areas: "invitation players" "games games" "chat chat";
-  }
-}
-
-@media (max-width: 600px), (orientation: portrait) {
-  html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto minmax(155px, 1fr);
-    grid-template-areas: "invitation" "players" "games" "chat";
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) #lobby-players {
-    max-height: min(31dvh, 205px);
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby .garden-invite-avatar { width: min(25vw, 111px); }
-}
-
-@media (max-aspect-ratio: 1/1) {
-  html[data-ui-shell='experimental'] #view-draft .draft-container:has(#garden-draft-progress) {
-    grid-template-areas:
-      "title timer"
-      "reality reality"
-      "progress progress"
-      "offers offers"
-      "events events"
-      "deck-heading reroll"
-      "deck deck"
-      "team team";
-  }
-}
-
 @media (orientation: portrait) {
-  html[data-ui-shell='experimental'] #view-draft:not(.hidden) {
-    display: flex;
-    justify-content: center;
-    padding-inline: 10px;
-  }
-
-  html[data-ui-shell='experimental'] #view-draft > .draft-container {
-    width: 100%;
-    max-height: 100%;
-    margin: 0;
-  }
-
-  html[data-ui-shell='experimental'] #view-draft #draft-options {
-    padding: 10px 5px;
-  }
-
-  html[data-ui-shell='experimental'] #view-draft #draft-picks {
-    min-height: 44px;
-    overscroll-behavior-inline: contain;
-  }
-
   html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel:not(.hidden) {
     width: calc(100% - 20px);
     height: clamp(95px, 17dvh, 137px);
   }
+}
+
+/* Match preparation keeps the deadline, offer details and selected cards in view. */
+html[data-ui-shell='experimental'] #view-draft:not(.hidden):has(.garden-draft-board) {
+  justify-content: flex-start;
+  padding: 0;
+  background: var(--pavilion-paper);
+}
+
+html[data-ui-shell='experimental'] #view-draft > .garden-draft-board {
+  height: 100%;
+  width: 100%;
+  max-height: none;
+  display: grid;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(175px, 22%);
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "heading heading" "clock clock" "reality reality" "candidates sidebar" "deck deck";
+  align-content: stretch;
+  align-items: stretch;
+  gap: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-draft-board > .reality-events-banner {
+  grid-area: reality;
+  margin: 0;
+}
+
+html[data-ui-shell='experimental'] .garden-prep-heading {
+  grid-area: heading;
+  min-height: 49px;
+  display: flex;
+  align-items: center;
+  padding: 6px clamp(12px, 3vw, 36px);
+  background: var(--pavilion-enamel);
+  color: var(--pavilion-enamel-ink);
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-prep-heading h2 {
+  color: inherit;
+  font-size: clamp(22px, 3vw, 34px);
+}
+
+html[data-ui-shell='experimental'] .garden-draft-clock {
+  grid-area: clock;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 40px;
+  padding: 5px clamp(9px, 2.7vw, 31px);
+  border-bottom: 1px solid var(--pavilion-edge);
+  background: var(--pavilion-paper-shade);
+  color: var(--pavilion-ink);
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-draft-clock h2 { font-size: clamp(15px, 2vw, 22px); }
+html[data-ui-shell='experimental'] #view-draft .garden-draft-clock #draft-timer {
+  grid-column: 3;
+  grid-row: 1;
+  color: var(--pavilion-ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-ui-shell='experimental'] #garden-draft-clock-progress {
+  grid-column: 2;
+  grid-row: 1;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--pavilion-enamel);
+}
+
+html[data-ui-shell='experimental'] .garden-draft-candidates {
+  grid-area: candidates;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 5px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 7px clamp(11px, 2.2vw, 25px);
+}
+
+html[data-ui-shell='experimental'] :is(.garden-draft-candidates, .garden-draft-info) > h3 {
+  margin: 0;
+  padding-block-end: 4px;
+  border-bottom: 1px solid var(--pavilion-edge);
+  font-size: clamp(18px, 2.1vw, 25px);
+  line-height: 1.2;
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-draft-board #draft-options {
+  min-height: 0;
+  display: flex;
+  gap: clamp(5px, 1.3vw, 18px);
+  justify-content: safe center;
+  align-content: center;
+  align-items: center;
+  flex-wrap: nowrap;
+  padding: 7px 5px;
+  border: 0;
+  background: transparent;
+  overflow: auto;
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-draft-board #draft-options > .card {
+  --card-w: clamp(74px, 18vw, 205px);
+  flex: 0 0 auto;
+  min-width: 0;
+  width: var(--card-w);
+}
+
+@media (orientation: landscape) {
+  html[data-ui-shell='experimental'] #view-draft .garden-draft-board #draft-options {
+    container-type: size;
+  }
+
+  html[data-ui-shell='experimental'] #view-draft .garden-draft-board #draft-options > .card {
+    --card-w: clamp(70px, min(19vw, calc(68cqh - 10px)), 215px);
+  }
+}
+
+html[data-ui-shell='experimental'] .garden-draft-board #draft-options > [aria-pressed='true'] {
+  outline: 3px solid #c6923e;
+  outline-offset: 3px;
+}
+
+html[data-ui-shell='experimental'] .garden-draft-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 3px 10px;
+  padding: 8px 10px;
+  border-inline-start: 4px solid var(--pavilion-enamel);
+  background: var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] .garden-draft-review h3 { margin: 0; font-size: clamp(17px, 2vw, 23px); }
+html[data-ui-shell='experimental'] .garden-draft-review small { grid-column: 2; color: var(--pavilion-note); }
+html[data-ui-shell='experimental'] .garden-draft-effect {
+  min-width: 0;
+  max-height: clamp(27px, 7.5dvh, 81px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell='experimental'] .garden-draft-review .term-intro-summary {
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  background: transparent;
+}
+
+html[data-ui-shell='experimental'] .garden-draft-review .garden-draft-choose {
+  min-height: 39px;
+  align-self: end;
+  background: var(--pavilion-enamel);
+}
+
+html[data-ui-shell='experimental'] .garden-draft-info {
+  grid-area: sidebar;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  overflow: auto;
+  padding: 9px 12px;
+  border-inline-start: 1px solid var(--pavilion-edge);
+  background: var(--pavilion-page);
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-draft-info #draft-info {
+  font-size: 14px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-draft-info #draft-selected-events {
+  padding: 5px 0;
+  border: 0;
+}
+html[data-ui-shell='experimental'] .garden-draft-info #draft-selected-events:empty { display: none; }
+
+html[data-ui-shell='experimental'] .garden-draft-deck {
+  grid-area: deck;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(110px, 13%) minmax(0, 1fr) minmax(188px, 32%);
+  grid-template-areas: "count cards stats";
+  align-items: center;
+  gap: 5px 12px;
+  padding: 7px clamp(9px, 2.4vw, 28px);
+  background: var(--pavilion-enamel);
+  color: var(--pavilion-enamel-ink);
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-draft-deck #garden-draft-progress {
+  grid-area: count;
+  display: grid;
+  gap: 4px;
+  color: inherit;
+  font-size: clamp(16px, 2vw, 20px);
+}
+
+html[data-ui-shell='experimental'] #view-draft .garden-draft-deck #draft-picks {
+  grid-area: cards;
+  min-width: 0;
+  min-height: 0;
+  flex-wrap: nowrap;
+  justify-content: start;
+  padding: 3px;
+  border: 0;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  background: transparent;
+}
+html[data-ui-shell='experimental'] .garden-draft-pick.card {
+  flex-shrink: 0;
+  --card-w: clamp(44px, min(6vw, 13dvh), 74px);
+  width: var(--card-w);
+  min-width: 0;
+}
+
+html[data-ui-shell='experimental'] .garden-draft-counts {
+  grid-area: stats;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+  align-content: center;
+  gap: 5px 8px;
+  margin: 0;
+}
+
+html[data-ui-shell='experimental'] .garden-draft-counts > div {
+  min-width: 0;
+  border-bottom: 3px solid var(--draft-type-color);
+}
+
+html[data-ui-shell='experimental'] .garden-draft-counts dt { font-size: 13px; }
+html[data-ui-shell='experimental'] .garden-draft-counts dd {
+  margin: 0;
+  font-size: clamp(18px, 3vw, 29px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-ui-shell='experimental'] #app:has(> #view-draft:not(.hidden) > .garden-draft-board) > #phase-chat-panel:not(.is-garden-chat-open) {
+  display: none;
+}
+
+html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] {
+  bottom: 1px;
+  max-width: min(31vw, 390px);
+}
+
+@media (orientation: portrait) {
+  html[data-ui-shell='experimental'] #view-draft > .garden-draft-board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "heading" "clock" "reality" "candidates" "sidebar" "deck";
+    grid-template-rows: auto auto auto auto auto minmax(min-content, 1fr);
+    align-content: start;
+    overflow-y: auto;
+  }
+
+  html[data-ui-shell='experimental'] #view-draft .garden-draft-board #draft-options > .card {
+    --card-w: clamp(76px, min(30vw, 25dvh), 171px);
+  }
+
+  html[data-ui-shell='experimental'] .garden-draft-candidates {
+    grid-template-rows: auto auto auto;
+    align-content: start;
+    overflow: auto;
+  }
+
+  html[data-ui-shell='experimental'] .garden-draft-info {
+    max-height: 22dvh;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 3px 8px;
+    padding-block: 5px;
+    align-items: center;
+    border-top: 1px solid var(--pavilion-edge);
+  }
+
+  html[data-ui-shell='experimental'] .garden-draft-info > h3 { grid-column: 1 / -1; }
+  html[data-ui-shell='experimental'] .garden-draft-info #draft-selected-events { grid-column: 1; }
+  html[data-ui-shell='experimental'] .garden-draft-deck {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "count" "cards" "stats";
+    align-content: start;
+  }
+
+  html[data-ui-shell='experimental'] #view-draft .garden-draft-deck #garden-draft-progress { display: flex; }
+  html[data-ui-shell='experimental'] .garden-draft-pick.card { --card-w: clamp(52px, 13vw, 77px); }
+
+  html[data-ui-shell='experimental'] .garden-draft-counts dd { font-size: 19px; }
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-heading .dew-hud {
+  position: static;
+  margin-inline-start: auto;
+  flex: 0 0 auto;
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-back {
+  font-size: 14px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .pass-top-btn {
+  position: relative;
+  inset: auto;
+  flex: 0 0 94px;
+  width: 94px !important;
+}
+
+html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-view='view-draft']) {
+  left: 9px;
+  right: auto;
+  bottom: 4px;
+  max-width: min(320px, 38vw);
+  pointer-events: none;
+}
+
+html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-view='view-draft']) .gtn-tips-panel {
+  padding: 0;
+  border: 0;
+  color: #fff9e4;
+  background: none;
+  box-shadow: none;
+  text-shadow: var(--gtn-ring-1);
+  font-size: 11px;
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  html[data-ui-shell='experimental'] .garden-draft-deck {
+    padding-block: 4px;
+    gap: 2px 8px;
+  }
+
+  html[data-ui-shell='experimental'] .garden-draft-review { padding: 4px 8px; }
+  html[data-ui-shell='experimental'] .garden-draft-review .garden-draft-choose { min-height: 34px; }
 }
