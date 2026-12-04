@@ -2161,3 +2161,13 @@ html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:ha
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+@container gtn-app (max-height: 260px) {
+    html[data-ui-shell="experimental"] #changelog-popover:not(.hidden) {
+        overflow: auto;
+    }
+
+    html[data-ui-shell="experimental"] .xui-ann-layout {
+        flex: 1 0 218px;
+    }
+}

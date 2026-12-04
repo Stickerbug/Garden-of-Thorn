@@ -42885,6 +42885,7 @@ if (window.__GTN_CARD_EXPORTER_RENDERER__) {
         battleMobileStableViewport = null;
         handleBattleViewportResize();
     }, 80));
+    if (isExperimentalUiEnabled()) handleBattleViewportResize();
     document.addEventListener('focusin', onBattleMobileInputFocusIn, true);
     document.addEventListener('focusout', onBattleMobileInputFocusOut, true);
     debugLog('[LOAD] game.js loaded, onEndTurn=', typeof onEndTurn);

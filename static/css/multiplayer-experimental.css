@@ -668,6 +668,36 @@ html:is(.classic-mobile-canvas, .minimal-mobile-canvas) #view-game.garden-match-
     }
 }
 
+@container gtn-app (orientation: landscape) and (max-height: 260px) {
+    html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic:not(.hidden) {
+        --arena-hud-row: 36px;
+        --arena-hand-row: clamp(74px, 37cqh, 106px);
+        --arena-hand-card-width: clamp(46px, 13cqw, 63px);
+        --arena-response-row: clamp(48px, 32cqh, 83px);
+    }
+
+    html:not(.classic-mobile-canvas) #view-game.garden-match-layout .classic-end-turn {
+        min-height: 32px;
+        padding-block: 4px;
+    }
+
+    html:not(.classic-mobile-canvas) #view-game.garden-match-layout .classic-command-panel .classic-piles-discard {
+        gap: 2px 6px;
+        padding-block: 0;
+    }
+
+    html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic > #response-panel {
+        margin: 3px;
+        padding: 4px;
+        gap: 3px;
+    }
+
+    html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic #pass-btn {
+        min-height: 32px;
+        padding-block: 3px;
+    }
+}
+
 @container gtn-app (max-aspect-ratio: 1/1) {
     html:not(.landscape-mode-enabled) #view-game.garden-match-layout .garden-battle-log-button {
         display: inline-flex;

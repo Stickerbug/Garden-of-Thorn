@@ -30,6 +30,7 @@
     }
 
     const container = view.querySelector('.login-container');
+    const app = view.closest('#app');
     const profile = document.getElementById('home-identity-widget');
     const avatarButton = document.getElementById('home-id-avatar');
     if (!profile || !avatarButton) return;
@@ -360,6 +361,7 @@
         if (!width || !height || !context) return;
         const portrait = width <= height;
         const composition = portrait ? 'portrait' : 'wide';
+        const scrollable = app && (app.clientWidth <= 380 || app.clientHeight <= 260);
         const compact = !portrait && (height <= 650 || width / height >= 2.2);
         const tight = compact && height <= 380;
         const art = geometry[composition];
@@ -405,6 +407,7 @@
         container.style.setProperty('--entry-title-lane', pixels(titleLane));
         textPainter?.sync();
         const fixedObstacles = obstacles.flatMap((element) => {
+            if (scrollable && (element === status || element.parentElement === toolbar)) return [];
             if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') return [];
             if (toolbarClip && element.parentElement === toolbar && element !== pass) {
                 const { left, right, top, bottom } = element.getBoundingClientRect();
@@ -422,7 +425,7 @@
             return Array.from(text.getClientRects(), localBounds);
         });
         if (walletBounds) fixedObstacles.push(walletBounds);
-        const statusTop = status?.getClientRects().length
+        const statusTop = !scrollable && status?.getClientRects().length
             ? localBounds(status.getBoundingClientRect()).top - 4
             : height;
         const style = getComputedStyle(scene);
