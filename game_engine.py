@@ -21,7 +21,8 @@ from cards import (
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from mod_spec_v2 import (
     EQUIPMENT_DESTROY_FILTERS, EQUIPMENT_DESTROY_SCOPES, EQUIPMENT_DISPOSAL_PICKS, EQUIPMENT_OP_MODES,
-    HEALTH_MODES, STATUS_ACTIONS, TURN_CONTROL_MODES, retired_step_message,
+    HEALTH_MODES, RESOURCE_AMOUNT_FIELDS, SNAPSHOT_ACTIONS, STATUS_ACTIONS, TURN_CONTROL_MODES,
+    VALUE_STEP_MODES, retired_step_message,
 )
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
 from gtn.rules import equipment_draw_damage, official_statuses, player_snapshots, timed_effects
@@ -41,7 +42,6 @@ from gtn.rules.draft_options import (
 from gtn.rules import reality_events
 from gtn.rules import prediction_outcome as _prediction_outcome
 from mod_runtime_v2 import (
-    apply_param_synonyms,
     FOR_EACH_LIMIT,
     LoopBreak,
     LoopContinue,
@@ -1671,11 +1671,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _draw_cards_with_v2_hooks = card_events.draw_cards_with_v2_hooks
 
-    def _set_equipment_property_value(self, player_id, current_card, params, value):
-        eq = self._resolve_equipment_ref(player_id, params.get('equipment', {'ref': 'current_equipment'}), current_card)
-        if eq is None:
-            return None
-        prop = str(params.get('property', 'turns_equipped'))
+    def _set_equipment_property_value(self, eq, prop, value):
         if prop in ('turns_equipped', 'equip_turns', 'equipped_turns'):
             eq.turns_equipped = max(0, int(value))
         elif prop in ('effect_target', 'target_player'):
@@ -1687,7 +1683,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         else:
             eq.custom_vars = getattr(eq, 'custom_vars', {}) or {}
             eq.custom_vars[prop] = int(value)
-        return eq
 
     _get_player_property_value = stat_events.read_player_property
 
@@ -5172,26 +5167,15 @@ class GameEngine(reality_events.RealityEngineMixin):
         逐条搬运到这里，所以行为等价（默认目标也沿用各族原来的默认值）。
         """
 
-        mode = str(params.get('mode', 'add') or 'add').strip().lower()
-        stat = str(params.get('stat', 'armor') or 'armor').strip().lower()
-        if stat in ('attack', 'shield'):
-            stat = 'armor'
-        if stat not in ('armor', 'dodge'):
-            # Round 73 / 批次 BP：``stat``/``mode`` 写错以前静默什么都不做或静默变 add。
-            self._reject_unknown_enum('player_stat_change', 'stat', stat,
-                                      {'armor', 'dodge'}, player_id, card)
-            return
-        if self._reject_unknown_enum(
-            'player_stat_change', 'mode', mode,
-            {'', 'add', 'gain', 'increase', 'remove', 'lose', 'set', 'set_to', 'assign', '='},
-            player_id, card,
-        ):
-            return
+        mode = params.get('mode', 'add')
+        stat = params.get('stat', 'armor')
+        if stat not in ('armor', 'dodge') or mode not in VALUE_STEP_MODES['player_stat_change']:
+            raise ValueError(f'Unsupported player stat change: {stat!r}, {mode!r}')
         default_target = 'enemy' if mode == 'remove' else 'self'
         target_id = self._resolve_target(player_id, params.get('target', default_target))
         if not self._valid_player_id(target_id):
             return
-        amount = self._eval_int(player_id, params.get('amount', 0 if mode == 'set' else 1), card, 0)
+        amount = self._eval_int(player_id, params.get('value', 0 if mode == 'set' else 1), card, 0)
         player_state = self.players[target_id]
         current = int(getattr(player_state, stat, 0) or 0)
         stat_label = '护甲' if stat == 'armor' else '闪避'
@@ -5486,82 +5470,31 @@ class GameEngine(reality_events.RealityEngineMixin):
         ))
 
     def _atomic_resource_op(self, player_id, card, params, log, choice, context):
-        """Round 32 / 批次 AA：资源族五合一。
-
-        覆盖 ``gain_e`` / ``gain_m``（引擎原子 + 运行时原生分支）/ ``spend_resource``
-        （Round 31 的 ``resource_spend`` 合并体）/ ``coffee_gain_e`` /
-        ``aura_enemy_elixir_recovery``。
-
-        参数：``resource`` 选 ``e``/``m``（也认 ``elixir``/``magic``），
-        ``delta``（旧 ``amount``）**可正可负**——正数是获得、负数是消耗；
-        也可以写 ``mode:"spend"`` + ``amount``，或用 ``all:true`` 花光当前值。
-
-        逐条保留的旧行为：
-
-        * 获得走 ``PlayerState.gain_elixir`` / ``gain_magic``（各自的上限截断与
-          成就/回调都在那里），默认战报仍播报**请求值** ``{target}获得{n}E``；
-          ``log_positive_only`` 在实际上限顶满（gained<=0）时静音。
-        * 负数（旧运行时分支的语义）在 ``0`` 处截断，不经过
-          ``_spend_resource`` 的事件派发——与旧运行时逐字一致。
-        * 消耗走 ``_spend_resource``（派发 ``resource_spent`` 与属性变化事件），
-          实际花掉的数值写进上下文变量 ``spent``（``context['spent']`` 与
-          ``context['vars']['spent']`` 都写，旧 ``spend_resource`` 的行为）；
-          不写 ``log`` 时保持安静。
-        * ``reset_coffee:true`` + ``card_heavy:N`` 是旧 ``coffee_gain_e`` 的两条
-          副作用（重置"咖啡首次使用"标记、给当前牌叠 ``heavy`` 层），默认战报
-          仍是"获得{n}E；本牌获得1层沉重"。
-        * ``mode:"aura_recovery"`` 是旧 ``aura_enemy_elixir_recovery`` 的声明写法：
-          原子本身什么都不做，数值由回合开始的 ``_declared_aura_elixir_bonus`` 读。
-        """
-
-        mode = str(params.get('mode') or '').strip().lower()
-        # Round 70 / 批次 BI：枚举参数写错**显式报错**。以前 ``mode`` 拼错会静默
-        # 走"获得"分支（把 ``"speat"`` 写成消耗，实际发钱），卡作者看不到提示。
-        if self._reject_unknown_enum(
-            'resource_op', 'mode', mode,
-            {'', 'gain', 'gain_e', 'gain_m', 'gain_elixir', 'gain_magic', 'add',
-             'spend', 'consume', 'pay', 'cost',
-             'transfer',
-             'aura', 'aura_recovery', 'aura_enemy_elixir_recovery'},
-            player_id, card,
-        ):
+        """Apply a signed resource change, spend resources, or transfer between seats."""
+        mode = params.get('mode', 'gain')
+        amount_field = RESOURCE_AMOUNT_FIELDS.get(mode) if isinstance(mode, str) else None
+        if amount_field is None:
+            raise ValueError(f'Unsupported resource mode: {mode!r}')
+        resource_id = params.get('resource', 'e')
+        if resource_id not in ('e', 'm'):
+            raise ValueError(f'Unsupported resource: {resource_id!r}')
+        if mode == 'aura_recovery':
             return
-        if mode in ('aura', 'aura_recovery', 'aura_enemy_elixir_recovery'):
-            return
-        resource = 'magic' if str(params.get('resource', 'elixir')).strip().lower() in (
-            'magic', 'm', 'mana', '魔力',
-        ) else 'elixir'
-        # Round 73 / 批次 BP：``resource`` 写错（例如 "mgaic"）以前静默当 E 用。
-        if self._reject_unknown_enum(
-            'resource_op', 'resource', str(params.get('resource', 'elixir')),
-            {'', 'elixir', 'e', 'energy', 'magic', 'm', 'mana', '魔力'},
-            player_id, card,
-        ):
-            return
+        resource = 'magic' if resource_id == 'm' else 'elixir'
         if mode == 'transfer':
             return stat_events.transfer_resource(self, player_id, card, params, resource, log, context)
-        label = 'M' if resource == 'magic' else 'E'
-        raw_delta = params.get('delta', params.get('amount', 1))
-        if isinstance(raw_delta, dict) and raw_delta.get('ref') in ('context_var', 'temp_var') and resource == 'elixir':
-            # 旧 ``_atomic_gain_e`` 的上下文变量读取（``context_var`` 优先于表达式）。
-            delta = int((context or {}).get(str(raw_delta.get('name', '')), 0) or 0)
-        else:
-            delta = self._eval_int(player_id, raw_delta, card, 1)
+        label = 'M' if resource_id == 'm' else 'E'
+        delta = self._eval_int(player_id, params.get(amount_field, 1), card, 1)
         targets = self._data_step_targets(player_id, card, params.get('target', 'self'), context)
-        spend_mode = mode in ('spend', 'consume', 'pay', 'cost')
         wants_all = bool(params.get('all'))
-        coffee = bool(params.get('reset_coffee'))
-        heavy = max(0, self._eval_int(player_id, params.get('card_heavy', 0), card, 0))
-        if coffee:
-            heavy = max(1, heavy)
         positive_only = bool(params.get('log_positive_only'))
-        silent = self._step_silent(params, log)
+        silent = log is False
 
         for target_id in targets:
             if not self._valid_player_id(target_id):
                 continue
             ps = self.players[target_id]
-            if spend_mode or wants_all:
+            if mode == 'spend' or wants_all:
                 # 旧 ``spend_resource``：实际花掉的数值进 ``spent``，不写 log 就安静。
                 amount = int(getattr(ps, resource, 0) or 0) if wants_all else abs(delta)
                 spent = self._spend_resource(target_id, resource, amount, card)
@@ -5585,32 +5518,13 @@ class GameEngine(reality_events.RealityEngineMixin):
                 ps.gain_elixir(delta)
             gained = int(getattr(ps, resource, 0) or 0) - before
             stat_events.notify_resource_changed(self, player_id, target_id, resource, gained)
-            if delta < 0:
-                if silent or (positive_only and gained >= 0):
-                    continue
-                self.log_msg(
-                    self._format_step_log(
-                        log, target=self.pn(target_id), source=self.pn(player_id),
-                        amount=delta, count=delta, gained=gained,
-                    ) or f"{self.pn(target_id)}获得{delta}{label}"
-                )
+            direction = -1 if delta < 0 else 1
+            if silent or (positive_only and gained * direction <= 0):
                 continue
-            if coffee:
-                ps.coffee_first_use = False
-                ps.custom_vars['咖啡首次使用'] = 0
-            if card is not None and heavy:
-                card.heavy_value = max(0, int(getattr(card, 'heavy_value', 0) or 0)) + heavy
-                card.instance_flags.add('heavy')
-                card.disabled_flags.discard('heavy')
-            if silent or (positive_only and gained <= 0):
-                continue
-            default_log = f"{self.pn(target_id)}获得{delta}{label}"
-            if coffee:
-                default_log += f"；本牌获得{heavy}层沉重"
             self.log_msg(self._format_step_log(
                 log, target=self.pn(target_id), source=self.pn(player_id),
                 amount=delta, count=delta, gained=gained,
-            ) or default_log)
+            ) or f"{self.pn(target_id)}获得{delta}{label}")
 
     # Round 42 / 批次 AF：``mark_self_damage_source`` 已删除——它写的
     # ``players[i].self_damage_next`` 全仓库只有一个写入点（就是它自己），
@@ -7454,9 +7368,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 if retired := retired_step_message(et):
                     self._log_mod_runtime_error(et, RuntimeError(retired), player_id, card)
                     continue
-                # Round 55 / 批次 AS：写值族的参数同义词（value/amount/delta/count、
-                # stat/property/…）在这里补齐，两条路径共用同一张表。
-                pm = apply_param_synonyms(et, pm)
                 # Round 13: the engine path honours the same step gate as the v2
                 # runtime (``condition``/``run_if`` must hold, ``unless`` must
                 # not) but evaluates it with the engine's own expression language.
@@ -8326,29 +8237,14 @@ class GameEngine(reality_events.RealityEngineMixin):
     _dispatch_player_stat_changes = stat_events.dispatch_player_stat_changes
 
     def _declared_aura_elixir_bonus(self, equipment, owner_id: int) -> int:
-        """Round 32 / 批次 AA：``aura_enemy_elixir_recovery`` 声明的合计数值。
-
-        旧声明写法是 ``{"type":"aura_enemy_elixir_recovery","params":{"amount":N}}``；
-        新写法是 ``{"op":"resource_op","mode":"aura_recovery","amount":N}``。
-        两种都读、逐条累加（旧实现就是累加），未声明时是 ``0``。
-        """
-
-        card_def = getattr(equipment, 'card_def', None)
-        card_instance = getattr(equipment, 'card_instance', None)
+        card_def = equipment.card_def
+        card_instance = equipment.card_instance
         total = 0
-        for effect in getattr(card_def, 'effects', None) or []:
-            if not isinstance(effect, dict):
-                continue
-            params = effect.get('params') if isinstance(effect.get('params'), dict) else {}
-            eff_type = effect.get('type')
-            if eff_type == 'aura_enemy_elixir_recovery':
-                total += self._eval_int(owner_id, params.get('amount', 0), card_instance)
-            elif eff_type == 'resource_op' and str(params.get('mode') or '').strip().lower() in (
-                'aura', 'aura_recovery', 'aura_enemy_elixir_recovery',
-            ):
-                total += self._eval_int(
-                    owner_id, params.get('amount', params.get('delta', 0)), card_instance,
-                )
+        for effect in card_def.effects or ():
+            if self._effect_type(effect) == 'resource_op':
+                params = self._effect_params(effect)
+                if params.get('mode') == 'aura_recovery':
+                    total += self._eval_int(owner_id, params.get('amount', 0), card_instance)
         return total
 
     def _spend_resource(self, player_id: int, resource: str, amount: int, source_card: Optional[CardInstance] = None) -> int:
@@ -9750,10 +9646,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         self.log_msg(log or f"{self.pn(player_id)}抽1张牌")
 
-    # Round 32 / 批次 AA：``coffee_gain_e`` 已并入
-    # ``resource_op(resource:"e", delta:N, reset_coffee:true, card_heavy:1)``
-    # （默认战报仍是"获得{n}E；本牌获得1层沉重"）。
-
     def _set_card_property_value(self, player_id, current_card, params, value):
         target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), current_card)
         if target_card is None:
@@ -9919,76 +9811,37 @@ class GameEngine(reality_events.RealityEngineMixin):
         return value
 
     def _atomic_card_prop_change(self, player_id, card, params, log, choice, context):
-        """Round 31 / 批次 Z：卡牌属性写值族三合一。
-
-        覆盖 ``card_prop_set``（``mode:"set"``，默认）/ ``card_prop_add``
-        （``mode:"add"``）/ ``card_prop_mul``（``mode:"mul"``）。参数与
-        ``player_prop_change`` 对齐：``mode`` + ``property``/``prop`` +
-        ``value``/``amount``（乘法也认 ``multiplier``），``card`` 缺省当前牌。
-
-        各属性使用自己的数值上下限。
-
-        * ``set`` 用 ``value``（默认 0），经 ``_set_card_property_value`` 钳位；
-        * ``add`` 用 ``amount``，缺省回落 ``value``，先读当前值再相加；
-        * ``mul`` 用 ``multiplier``，缺省回落 ``amount``/``value``（旧实现默认 1）。
-        """
-
-        mode = str(params.get('mode', 'set') or 'set').strip().lower()
-        mode = {'=': 'set', 'set_to': 'set', 'assign': 'set', 'add': 'add', '+': 'add', '+=': 'add',
-                'increase': 'add', 'mul': 'mul', 'multiply': 'mul', '*': 'mul', 'times': 'mul',
-                'x': 'mul'}.get(mode, mode)
-        if mode not in ('set', 'add', 'mul'):
-            # Round 70 / 批次 BI：写错 mode 以前静默什么都不做。
-            self._reject_unknown_enum('card_prop_change', 'mode', mode,
-                                      {'set', 'add', 'mul'}, player_id, card)
-            return
+        mode = params.get('mode', 'set')
+        if mode not in VALUE_STEP_MODES['card_prop_change']:
+            raise ValueError(f'Unsupported card property change: {mode!r}')
+        ref = params.get('card', {'ref': 'current_card'})
+        prop = params.get('property', 'fusion_level')
         if mode == 'set':
-            value = self._eval_int(player_id, params.get('value', 0), card)
-            target_card = self._set_card_property_value(player_id, card, params, value)
-            if target_card is not None and log:
-                self.log_msg(self._card_prop_change_log(log, player_id, target_card, params, value))
-            return
-        target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
-        if target_card is None:
-            return
-        prop = str(params.get('property', params.get('prop', 'fusion_level')))
-        if mode == 'mul':
-            current = self._get_card_property_numeric_value(target_card, prop)
-            multiplier = self._eval_int(
-                player_id, params.get('multiplier', params.get('amount', params.get('value', 1))), card, 1,
-            )
-            value = current * multiplier
+            operand = self._eval_int(player_id, params.get('value', 0), card)
+            target = self._resolve_card_ref(player_id, ref, card)
+            value = operand
         else:
-            current = self._get_card_property_numeric_value(target_card, prop)
-            amount = self._eval_int(player_id, params.get('amount', params.get('value', 0)), card)
-            value = current + amount
-        self._set_card_property_value(player_id, card, {'card': params.get('card', {'ref': 'current_card'}), 'property': prop}, value)
-        if log:
-            self.log_msg(self._card_prop_change_log(
-                log, player_id, target_card, params, multiplier if mode == 'mul' else amount, prop,
-            ))
+            target = self._resolve_card_ref(player_id, ref, card)
+            if target is None:
+                return
+            current = self._get_card_property_numeric_value(target, prop)
+            default = 1 if mode == 'mul' else 0
+            operand = self._eval_int(player_id, params.get('value', default), card, default)
+            value = current * operand if mode == 'mul' else current + operand
+        if target is not None:
+            self._apply_card_property_value(target, prop, value)
+            if log:
+                self.log_msg(self._card_prop_change_log(log, player_id, target, operand, prop))
 
-    def _card_prop_change_log(self, log, player_id, target_card, params, amount, prop=''):
-        """Round 46 / batch AJ：``card_prop_change`` 的 ``log`` 也走模板渲染。
-
-        模板里可以写 ``{target}``（被写那张牌的持有者）/``{source}``/``{name}``/
-        ``{amount}``/``{count}``/``{property}``；**没有花括号的字符串原样返回**，
-        所以历史数据的战报逐字不变（引擎两个写值分支共用这一处）。
-        """
+    def _card_prop_change_log(self, log, player_id, target_card, amount, prop):
         if not isinstance(log, str) or '{' not in log:
             return log
-        owner_id, _zone_name, _card_obj = self._find_card_location(target_card)
-        if not self._valid_player_id(owner_id):
-            owner_id = player_id
+        owner_id, _, _ = self._find_card_location(target_card)
+        name = target_card.name_cn or ''
         return self._format_step_log(
-            log,
-            target=self.pn(owner_id),
-            source=self.pn(player_id),
-            name=getattr(target_card, 'name_cn', '') or '',
-            card=getattr(target_card, 'name_cn', '') or '',
-            amount=amount,
-            count=amount,
-            property=str(prop or params.get('property', params.get('prop', '')) or ''),
+            log, target=self.pn(player_id if owner_id is None else owner_id),
+            source=self.pn(player_id), name=name, card=name,
+            amount=amount, count=amount, property=prop,
         )
 
     def _atomic_card_prop_add_to_zone(self, player_id, card, params, log, choice, context):
@@ -10094,137 +9947,52 @@ class GameEngine(reality_events.RealityEngineMixin):
     # Round 31 / 批次 Z：``clear_tags`` 已并入 ``add_tag(mode:"clear")``。
 
     def _atomic_equipment_prop_change(self, player_id, card, params, log, choice, context):
-        """Round 51 / 批次 AO：``equipment_prop_set`` / ``equipment_prop_add`` 合并。
-
-        ``mode`` 选 ``set``（默认，旧 ``equipment_prop_set``）或 ``add``
-        （旧 ``equipment_prop_add``），与 ``card_prop_change`` /
-        ``player_prop_change`` / ``player_stat_change`` 同形。两段实现逐条搬进来，
-        默认值、装备引用解析与战报口径**一个字没改**：
-
-        * ``set``：``value``（默认 0）走 ``_eval_int``，写入口
-          ``_set_equipment_property_value``；返回的装备不是 None 才播报；
-        * ``add``：先 ``_resolve_equipment_ref``（拿不到就整体不生效），
-          读当前属性值再加 ``amount``（默认 0），写回后播报。
-
-        ``equipment`` 默认 ``{"ref": "current_equipment"}``，``property`` 默认
-        ``turns_equipped``——都与旧实现一致。
-        """
-
-        mode = str(params.get('mode', params.get('op_mode', 'set')) or 'set').strip().lower()
-        mode = {
-            '=': 'set', 'assign': 'set', 'set_to': 'set', 'write': 'set',
-            '+': 'add', '+=': 'add', 'increase': 'add',
-        }.get(mode, mode)
-        if self._reject_unknown_enum('equipment_prop_change', 'mode', mode,
-                                     {'set', 'add'}, player_id, card):
-            return
-        if mode == 'add':
-            eq = self._resolve_equipment_ref(
-                player_id, params.get('equipment', {'ref': 'current_equipment'}), card
-            )
-            if eq is None:
+        mode = params.get('mode', 'set')
+        if mode not in VALUE_STEP_MODES['equipment_prop_change']:
+            raise ValueError(f'Unsupported equipment property change: {mode!r}')
+        prop = params.get('property', 'turns_equipped')
+        ref = params.get('equipment', {'ref': 'current_equipment'})
+        if mode == 'set':
+            value = self._eval_int(player_id, params.get('value', 0), card)
+            equipment = self._resolve_equipment_ref(player_id, ref, card)
+        else:
+            equipment = self._resolve_equipment_ref(player_id, ref, card)
+            if equipment is None:
                 return
-            prop = str(params.get('property', 'turns_equipped'))
-            current = self._get_equipment_property_value(eq, prop)
-            value = current + self._eval_int(player_id, params.get('amount', 0), card)
-            self._set_equipment_property_value(player_id, card, params, value)
+            current = self._get_equipment_property_value(equipment, prop)
+            value = current + self._eval_int(player_id, params.get('value', 0), card)
+        if equipment is not None:
+            self._set_equipment_property_value(equipment, prop, value)
             if log:
                 self.log_msg(log)
-            return
-        if mode != 'set':
-            return
-        value = self._eval_int(player_id, params.get('value', params.get('amount', 0)), card)
-        eq = self._set_equipment_property_value(player_id, card, params, value)
-        if eq is not None and log:
-            self.log_msg(log)
 
     def _atomic_player_prop_change(self, player_id, card, params, log, choice, context):
-        """Round 29 / 批次 X：玩家属性写值的"设为 / 增加"两条合并成一条。
-
-        ``mode`` 选 ``set``（默认）或 ``add``；``property``/``prop`` 选属性名，
-        ``value``/``amount`` 给数值。两段实现逐条搬过来，因此口径保持原样：
-
-        * ``set`` 用 ``value``（默认 0）经 ``_eval_int`` 求值后直接写入；
-        * ``add`` 用 ``amount``，缺省回落到 ``value``，读取时带
-          ``include_suppressed=True``（状态免疫期间照常累加，见
-          ``tests/test_status_immunity_application.py``），再写回。
-
-        ``target`` 默认 ``self``，与两条旧实现一致。
-        """
-        mode = str(params.get('mode', 'set') or 'set').strip().lower()
-        mode = {'=': 'set', 'set_to': 'set', 'assign': 'set',
-                '+': 'add', '+=': 'add', 'increase': 'add'}.get(mode, mode)
-        if mode not in ('set', 'add'):
-            # Round 70 / 批次 BI：写错 mode 以前静默什么都不做。
-            self._reject_unknown_enum('player_prop_change', 'mode', mode,
-                                      {'set', 'add'}, player_id, card)
-            return
-        prop = str(params.get('property') or params.get('prop', 'health'))
-        if mode == 'add':
-            amount = self._eval_int(player_id, params.get('amount') or params.get('value', 0), card)
-            for tid in self._resolve_targets(player_id, params.get('target', 'self')):
-                current = self._get_player_property_value(tid, prop, include_suppressed=True)
-                if self._set_player_property_value(tid, prop, current + amount) is not None and log:
-                    self.log_msg(log)
-            return
-        value = self._eval_int(player_id, params.get('value', 0), card)
-        for tid in self._resolve_targets(player_id, params.get('target', 'self')):
-            if self._set_player_property_value(tid, prop, value) is not None and log:
+        mode = params.get('mode', 'set')
+        if mode not in VALUE_STEP_MODES['player_prop_change']:
+            raise ValueError(f'Unsupported player property change: {mode!r}')
+        prop = params.get('property', 'health')
+        operand = self._eval_int(player_id, params.get('value', 0), card)
+        for target in self._resolve_targets(player_id, params.get('target', 'self')):
+            value = operand
+            if mode == 'add':
+                value += self._get_player_property_value(target, prop, include_suppressed=True)
+            if self._set_player_property_value(target, prop, value) is not None and log:
                 self.log_msg(log)
 
-    # Round 31 / 批次 Z：``player_prop_set`` / ``player_prop_add`` 两个兼容垫片
-    # 已删除（``player_prop_change(mode=...)`` 是唯一实现）。
-
-    # Round 40 / 批次 AE-4：``discard_hand_by_paid_e``（风的"按本牌实际花费 E
-    # 批量弃手牌"专用原子）已删除，能力下沉成通用批量移动 —— 数据写
-    # ``move_card(mode:"batch", source_zone:"hand", target_zone:"discard",
-    # filter:{max_cost_e:…, exclude_error:true}, count_as_active_discard:true)``
-    # （见 :meth:`_move_card_batch_zone_payload` 与
-    # ``mod_spec_v2.REMOVED_ATOMIC_OPS["discard_hand_by_paid_e"]``）。
-
     def _atomic_snapshot(self, player_id, card, params, log, choice, context):
-        """Round 33 / 批次 AB 的 ``snapshot`` 伞；**Round 52 / 批次 AP 把
-        ``restore`` 也并了进来**——现在同一张表里用 ``action`` 分存 / 取：
-
-        * ``action:"save"``（缺省，旧 ``snapshot``）：``card_props`` 一档，
-          把区域里每张牌的某个属性原值记进 ``store``
-          （``_snapshot_card_props_payload``）；
-        * ``action:"load"``（旧 ``restore``，三段实现逐字保留）：
-          ``card_props``（还原 ``save`` 记下的属性，参数 ``store``/``property``/
-          ``clear``）、``match_start``（``target``/``extra_self_e_loss``/
-          ``exclude_self``）、``turn_start``（同上）。
-
-        ``action`` 缺省时按 ``mode`` 推断：``match_start``/``turn_start`` 只有"取"
-        这一档（老 ``restore`` 数据不带 ``action``），其余按 ``save`` 处理——
-        老数据的参数面因此一个字没变。
-        """
-
-        mode = str(params.get('mode') or '').strip().lower()
-        action = str(params.get('action') or '').strip().lower()
-        if not action:
-            action = 'load' if mode in (
-                'match_start', 'match', 'match_start_stats',
-                'turn_start', 'turn', 'turn_start_stats',
-            ) else 'save'
-        action = {
-            'store': 'save', 'write': 'save', 'record': 'save', 'capture': 'save',
-            'read': 'load', 'apply': 'load', 'restore': 'load', 'recover': 'load',
-        }.get(action, action)
+        mode = params.get('mode', 'card_props')
+        action = params.get('action', 'save')
+        if action not in SNAPSHOT_ACTIONS or mode not in VALUE_STEP_MODES['snapshot']:
+            raise ValueError(f'Unsupported snapshot: {action!r}, {mode!r}')
         if action == 'save':
-            if mode in ('', 'card_props', 'card', 'props'):
-                return self._snapshot_card_props_payload(player_id, card, params, log, choice, context)
-            raise V2ZoneError(f"snapshot(action:'save') 只认 mode=card_props，收到 {mode!r}")
-        if action == 'load':
-            if mode in ('match_start', 'match', 'match_start_stats'):
-                return self._restore_match_start_payload(player_id, card, params, log, choice, context)
-            if mode in ('turn_start', 'turn', 'turn_start_stats'):
-                return self._restore_turn_start_payload(player_id, card, params, log, choice, context)
-            if mode in ('', 'card_props', 'card', 'props'):
-                return self._restore_card_props_payload(player_id, card, params, log, choice, context)
-            raise V2ZoneError(
-                f"snapshot(action:'load') 只认 mode=card_props/match_start/turn_start，收到 {mode!r}"
-            )
-        raise V2ZoneError(f"snapshot 只认 action=save/load，收到 {action!r}")
+            if mode != 'card_props':
+                raise ValueError('snapshot(action:"save") requires mode:"card_props"')
+            return self._snapshot_card_props_payload(player_id, card, params, log, choice, context)
+        if mode == 'card_props':
+            return self._restore_card_props_payload(player_id, card, params, log, choice, context)
+        if mode == 'turn_start':
+            return self._restore_turn_start_payload(player_id, card, params, log, choice, context)
+        return self._restore_match_start_payload(player_id, card, params, log, choice, context)
 
     def _restore_turn_start_payload(self, player_id, card, params, log, choice, context):
         # 安卡（平衡 2026-10-07）：H/E/M+状态回退到各自上个自己回合开始。
@@ -10505,7 +10273,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
 
         if mode == 'set':
-            amount = self._eval_int(player_id, params.get('amount', params.get('value', 60)), card, 60)
+            amount = self._eval_int(player_id, params.get('amount', 60), card, 60)
             for target_id in self._resolve_targets(player_id, params.get('target', 'self')):
                 if 0 <= target_id < len(self.players):
                     self.players[target_id].health = max(0, min(amount, self.players[target_id].max_health))
@@ -10521,8 +10289,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
 
         if mode == 'swap':
-            t1 = self._resolve_target(player_id, params.get('target1', 'self'))
-            t2 = self._resolve_target(player_id, params.get('target2', 'enemy'))
+            t1 = self._resolve_target(player_id, params.get('source', 'self'))
+            t2 = self._resolve_target(player_id, params.get('target', 'enemy'))
             if not (self._valid_player_id(t1) and self._valid_player_id(t2)):
                 return
             h1 = self.players[t1].health
@@ -10537,7 +10305,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         # ``mode`` 缺省 = 旧的 ``heal``。
         amount = self._eval_int(player_id, params.get('amount', 0), card)
         positive_only = bool(params.get('log_positive_only'))
-        silent = self._step_silent(params, log)
+        silent = log is False
         for target_id in self._data_step_targets(player_id, card, params.get('target', 'self'), context):
             before = self.players[target_id].health
             self.players[target_id].heal(amount)
@@ -10578,39 +10346,15 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.log_msg(default_line)
 
     def _atomic_draw(self, player_id, card, params, log, choice, context):
-        """Round 32 / 批次 AA：抽牌族四合一。
-
-        覆盖 ``draw``（引擎原子）/ ``draw_cards``（引擎原子 + 运行时原生分支）/
-        ``equip_reduce_draw``（抽牌修正），参数是 ``count``（旧 ``amount``，
-        默认 1）+ ``modifiers``。
-
-        * 抽牌本身：``hooks:false`` 时直接 ``PlayerState.draw_cards``（旧 ``draw``
-          的路径，不触发 ``before_draw``/``after_draw`` 事件）；默认
-          ``hooks:true`` 走 ``_draw_cards_with_v2_hooks``（旧 ``draw_cards``
-          的路径），两条路径的默认值都与各自旧实现一致。
-        * 战报数量：``log_amount`` 选 ``requested``（旧 ``draw``：播报请求值）
-          或 ``drawn``（默认，旧 ``draw_cards``：播报真正到手的张数）。
-          ``suppress_detail_logs``（卡面 ``on_play_summary`` 声明）在这一层
-          统一生效。
-        * ``modifiers`` 是抽牌修正列表（也接受单个 dict 或字符串）：目前支持
-          ``{"type":"sluggish"|"reduce_draw","amount":N,"target":sel,"log":...}``，
-          即旧 ``equip_reduce_draw`` 的"给目标叠迟缓"（默认战报"敌方获得N层迟缓"
-          逐字保留）。``count`` 为 0 时只结算修正、不抽牌也不播报抽牌。
-        """
-
+        """Draw cards and optionally bind the number that reached the hand."""
         targets = self._data_step_targets(player_id, card, params.get('target', 'self'), context)
         if not targets:
             targets = [player_id]
-        amount_expr = params.get('count', params.get('amount', 1))
-        amount = max(0, self._eval_int(player_id, amount_expr, card, 1))
-        use_hooks = params.get('hooks', params.get('use_hooks', True)) is not False
-        log_requested = str(params.get('log_amount') or '').strip().lower() in (
-            'requested', 'declared', 'intended', 'asked',
-        )
-        silent = self._step_silent(params, log)
+        amount = max(0, self._eval_int(player_id, params.get('amount', 1), card, 1))
+        use_hooks = params.get('hooks', True) is not False
+        log_requested = params.get('log_amount') == 'requested'
+        silent = log is False
         suppress = isinstance(context, dict) and bool(context.get('suppress_detail_logs'))
-        for modifier in self._draw_modifier_specs(params):
-            self._apply_draw_modifier(player_id, card, modifier, context)
         if amount <= 0:
             return
         drawn_total = 0
@@ -10636,51 +10380,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             )
         if binding := params.get('as'):
             context.setdefault('vars', {})[binding] = drawn_total
-
-    @staticmethod
-    def _draw_modifier_specs(params) -> list:
-        raw = params.get('modifiers', params.get('modifier'))
-        if raw is None:
-            return []
-        if isinstance(raw, (str, dict)):
-            return [raw]
-        if isinstance(raw, (list, tuple)):
-            return list(raw)
-        return []
-
-    def _apply_draw_modifier(self, player_id, card, modifier, context) -> None:
-        """结算一条 ``draw`` 修正（目前只有旧 ``equip_reduce_draw`` 的迟缓）。"""
-
-        if isinstance(modifier, str):
-            spec = {'type': modifier}
-        elif isinstance(modifier, dict):
-            spec = modifier
-        else:
-            return
-        kind = str(spec.get('type') or spec.get('kind') or spec.get('op') or '').strip().lower()
-        if kind not in ('sluggish', 'reduce_draw', 'draw_reduce', '迟缓'):
-            return
-        amount = self._eval_int(player_id, spec.get('amount', 1), card, 1)
-        target_ids = self._resolve_step_targets(
-            player_id, card, spec.get('target', 'enemy'), context,
-        )
-        for target_id in target_ids:
-            if not self._valid_player_id(target_id):
-                continue
-            self.players[target_id].sluggish += amount
-            self._note_achievement_status_peak(target_id)
-            if spec.get('log') is False:
-                continue
-            default = (
-                f"敌方获得{amount}层迟缓" if target_id != player_id
-                else f"{self.pn(target_id)}获得{amount}层迟缓"
-            )
-            self.log_msg(self._format_step_log(spec.get('log') or '', target=self.pn(target_id), amount=amount) or default)
-
-    # Round 26: ``draw_to_hand_limit`` 的公式（手牌上限 - 手牌数）搬进了卡数据
-    # ——``if(gap > 0)`` + ``draw_cards(amount: player_stat hand_limit - hand_count,
-    # log_amount: "requested")``。旧名写在数据里会拿到 REMOVED_ATOMIC_OPS 的
-    # 显式报错。
 
     # Round 32 / 批次 AA：``gain_e`` / ``gain_m`` 已并入
     # ``resource_op(resource:"e"/"m", delta:...)``（正数获得、负数消耗，
@@ -11405,66 +11104,25 @@ class GameEngine(reality_events.RealityEngineMixin):
                     pass
 
     def _atomic_card_var_change(self, player_id, card, params, log, choice, context):
-        """Round 29 / 批次 X：卡牌自定义变量的"设为 / 增加"两条合并成一条。
-
-        ``mode`` 选 ``set``（默认）或 ``add``；``card`` 选目标牌（默认当前牌），
-        ``name``/``var`` 选变量名。两段实现逐条搬过来，因此钳位口径保持原样：
-
-        * ``set`` 认 ``clamp``（0..clamp 之间）与 ``max``（取更小值）；
-        * ``add`` 认 ``maximum``/``max``（上限）与 ``minimum``/``min``（下限）。
-
-        日志沿用旧行为：只在 ``log`` 是真值且不是 ``false`` 时打印（默认静默）。
-        """
-        mode = str(params.get('mode', 'set') or 'set').strip().lower()
-        mode = {'=': 'set', 'set_to': 'set', 'assign': 'set',
-                '+': 'add', '+=': 'add', 'increase': 'add'}.get(mode, mode)
-        if mode not in ('set', 'add'):
-            # Round 70 / 批次 BI：写错 mode 以前静默什么都不做。
-            self._reject_unknown_enum('card_var_change', 'mode', mode,
-                                      {'set', 'add'}, player_id, card)
+        mode = params.get('mode', 'set')
+        if mode not in VALUE_STEP_MODES['card_var_change']:
+            raise ValueError(f'Unsupported card variable change: {mode!r}')
+        target = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
+        name = str(params.get('name') or '')
+        if target is None or not name:
             return
-        target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
-        if target_card is None:
-            return
-        name = str(params.get('name', params.get('var', '')) or '')
-        if not name:
-            return
-        store = getattr(target_card, 'custom_vars', None)
-        if not isinstance(store, dict):
-            store = {}
-            target_card.custom_vars = store
+        value = self._eval_int(player_id, params.get('value', 0), card, 0)
         if mode == 'add':
-            amount = self._eval_int(player_id, params.get('value', params.get('amount', 0)), card, 0)
-            value = int(store.get(name, 0) or 0) + amount
-            maximum = params.get('maximum', params.get('max'))
-            if maximum is not None:
-                try:
-                    value = min(int(self._eval_int(player_id, maximum, card, value)), value)
-                except (TypeError, ValueError):
-                    pass
-            if params.get('minimum', params.get('min')) is not None:
-                try:
-                    value = max(int(self._eval_int(player_id, params.get('minimum', params.get('min')), card, value)), value)
-                except (TypeError, ValueError):
-                    pass
-        else:
-            value = self._eval_int(player_id, params.get('value', 0), card, 0)
-            if params.get('clamp') is not None:
-                try:
-                    value = max(0, min(int(params.get('clamp') or 0), value))
-                except (TypeError, ValueError):
-                    pass
-            if params.get('max') is not None:
-                try:
-                    value = min(int(self._eval_int(player_id, params.get('max'), card, value)), value)
-                except (TypeError, ValueError):
-                    pass
-        store[name] = value
-        if log is not False and log:
+            value += int(target.custom_vars.get(name, 0) or 0)
+        maximum = params.get('maximum')
+        minimum = params.get('minimum')
+        if maximum is not None:
+            value = min(value, self._eval_int(player_id, maximum, card, value))
+        if minimum is not None:
+            value = max(value, self._eval_int(player_id, minimum, card, value))
+        target.custom_vars[name] = value
+        if log:
             self.log_msg(self._format_step_log(log, target=self.pn(player_id), amount=value))
-
-    # Round 31 / 批次 Z：``card_var_set`` / ``card_var_add`` 两个兼容垫片已删除
-    # （``card_var_change(mode=...)`` 是唯一实现）。
 
     _reveal_card_set_payload = reveal_card_set
 
@@ -11490,7 +11148,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _snapshot_filtered_cards(self, owner_id: int, zone: str, params: dict,
                                  player_id: int, card) -> List[CardInstance]:
         cards = self._card_zone_cards(owner_id, zone)
-        max_base = params.get('max_base', params.get('max_base_cost_e'))
+        max_base = params.get('max_base_cost_e')
         max_base_value = None
         if max_base is not None:
             max_base_value = max(0, self._eval_int(player_id, max_base, card, 0))
@@ -11509,16 +11167,16 @@ class GameEngine(reality_events.RealityEngineMixin):
         Generic counterpart of the Quantum equipment: the store lives in the
         owner's ``custom_vars`` under ``store`` and records the *original* value
         of ``property`` for every card of the zone that passes the optional
-        ``max_base`` (card definition ``cost_e``) filter.
+        ``max_base_cost_e`` (card definition ``cost_e``) filter.
         Round 33 / 批次 AB：本方法从公开原子降为 ``snapshot(mode:"card_props")``
         的实现体。
         """
-        owner_id = self._resolve_target(player_id, params.get('owner', params.get('target', 'self')))
+        owner_id = self._resolve_target(player_id, params.get('target', 'self'))
         if not self._valid_player_id(owner_id):
             return
         zone = str(params.get('zone', 'hand') or 'hand')
-        store_name = str(params.get('store', params.get('store_as', 'card_prop_snapshot')) or 'card_prop_snapshot')
-        prop = str(params.get('property', params.get('prop', 'cost_e_override')) or 'cost_e_override')
+        store_name = str(params.get('store', 'card_prop_snapshot') or 'card_prop_snapshot')
+        prop = str(params.get('property', 'cost_e_override') or 'cost_e_override')
         store = self._prop_snapshot_store(owner_id, store_name)
         for zone_card in self._snapshot_filtered_cards(owner_id, zone, params, player_id, card):
             key = str(getattr(zone_card, 'instance_id', '') or '')
@@ -11543,11 +11201,11 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _restore_card_props_payload(self, player_id, card, params, log, choice, context):
         """Restore the values remembered by :meth:`_snapshot_card_props_payload`."""
-        owner_id = self._resolve_target(player_id, params.get('owner', params.get('target', 'self')))
+        owner_id = self._resolve_target(player_id, params.get('target', 'self'))
         if not self._valid_player_id(owner_id):
             return
-        store_name = str(params.get('store', params.get('store_as', 'card_prop_snapshot')) or 'card_prop_snapshot')
-        prop = str(params.get('property', params.get('prop', '')) or '')
+        store_name = str(params.get('store', 'card_prop_snapshot') or 'card_prop_snapshot')
+        prop = str(params.get('property', '') or '')
         owner = self.players[owner_id]
         player_snapshots.restore_card_props_from_store(
             self, owner_id, store_name, default_property=prop or 'cost_e_override', require_owner=False,
@@ -12060,43 +11718,16 @@ class GameEngine(reality_events.RealityEngineMixin):
             ps.coffee_first_use = bool(value)
 
     def _atomic_player_var_change(self, player_id, card, params, log, choice, context):
-        """Round 29 / 批次 X：玩家自定义变量的五个同形原子合并成一条。
-
-        覆盖 ``var_set`` / ``var_add`` / ``var_sub`` / ``var_mul`` / ``var_div``：
-        ``mode`` 选 ``set`` / ``add`` / ``sub`` / ``mul`` / ``div``（也认
-        ``assign`` / ``=`` / ``+=`` / ``-=`` / ``*=`` / ``/=`` 这些符号写法）。
-        五段实现逐条搬到这里，因此默认值与边界都保持原样：
-
-        * ``set``：名字走 ``_step_text_value``（可写取值表达式），值走
-          ``_eval_var_assignment_value``（赋值口径，可写表达式）；
-        * ``add`` / ``sub``：值走 ``_eval_int``，默认 0；
-        * ``mul`` / ``div``：值走 ``_eval_int``，默认 1；
-        * ``div`` 除数为 0 时保持原值不变（旧 ``var_div`` 的保护）。
-
-        与 ``set_var`` / ``add_var``（运行时临时变量）的区别见《引擎原子与数据步骤
-        清单》§27：这三个名字写的是**玩家变量**（``custom_vars``），不是步骤临时变量。
-        """
-        mode = str(params.get('mode', params.get('op_mode', 'set')) or 'set').strip().lower()
-        mode = {
-            '=': 'set', 'assign': 'set', 'set_to': 'set', 'write': 'set',
-            '+': 'add', '+=': 'add',
-            '-': 'sub', '-=': 'sub',
-            '*': 'mul', '*=': 'mul',
-            '/': 'div', '/=': 'div',
-        }.get(mode, mode)
-        if mode not in ('set', 'add', 'sub', 'mul', 'div'):
-            # Round 70 / 批次 BI：写错 mode 以前静默什么都不做。
-            self._reject_unknown_enum('player_var_change', 'mode', mode,
-                                      {'set', 'add', 'sub', 'mul', 'div'}, player_id, card)
-            return
+        mode = params.get('mode', 'set')
+        if mode not in VALUE_STEP_MODES['player_var_change']:
+            raise ValueError(f'Unsupported player variable change: {mode!r}')
+        name_expr = params.get('name', 'var')
         for target_ref in self._var_target_refs(player_id, params.get('target', 'self')):
             store = self._var_store_for_target(player_id, target_ref)
             if mode == 'set':
-                name = str(self._step_text_value(
-                    player_id, card, params.get('name', params.get('var', 'var')),
-                ))
+                name = str(self._step_text_value(player_id, card, name_expr))
             else:
-                name = str(params.get('name', params.get('var', 'var')))
+                name = str(name_expr)
             with self._read_status_var_for_mutation(target_ref, name):
                 if mode == 'set':
                     value = self._eval_var_assignment_value(player_id, params.get('value', 0), card)

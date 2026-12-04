@@ -96,10 +96,10 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     # ---- 资源与生命 ----
     "resource_op": ("资源增减与转移", "resource",
                     {"resource": "e", "target": "self", "delta": 1},
-                    "resource 使用 e 或 m。mode 为 transfer 时填写 source、target、amount，可用 receive 指定到账量"),
+                    "resource 使用 e 或 m。增减用 delta，支付和转移用 amount。转移时填写 source 与 target，可用 receive 指定到账量。"),
     "health_op": ("生命操作", "resource", {"mode": "heal", "target": "self", "amount": 5},
                   "mode 为 heal / lose / set / swap / revive。复活成功触发该牌的 on_revive。"),
-    "draw": ("抽牌", "resource", {"target": "self", "count": 1}, "count 可写表达式，as 记录实际抽牌数"),
+    "draw": ("抽牌", "resource", {"target": "self", "amount": 1}, "amount 可写表达式，as 记录实际抽牌数"),
     "shuffle": ("洗牌", "resource", {"target": "self", "zone": "discard", "to": "deck"}, "把某个区域洗回牌堆"),
     # ---- 牌与区域 ----
     "create_card": ("生成卡牌", "card", {"card": "vanilla:basic", "zone": "hand", "target": "self", "amount": 1},
@@ -143,8 +143,8 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "player_prop_change": ("玩家属性", "stat", {"mode": "set", "target": "self", "property": "health", "value": 60},
                            "未登记的属性名会落 custom_vars"),
     "player_stat_change": ("玩家数值（护甲/闪避）", "stat",
-                           {"mode": "add", "target": "self", "stat": "armor", "amount": 3},
-                           "stat 认 armor / dodge 等"),
+                           {"mode": "add", "target": "self", "stat": "armor", "value": 3},
+                           "stat 使用 armor 或 dodge，value 指定增量、减量或设定值。"),
     # ---- 控制流与随机 ----
     "if_else": ("条件分支", "flow",
                 {"condition": {"op": "compare", "a": {"op": "last_damage"}, "operator": ">", "b": 0},

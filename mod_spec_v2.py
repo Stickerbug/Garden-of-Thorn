@@ -82,6 +82,36 @@ COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
 }
 SELECTION_PRICE_RESOURCES = ("elixir", "magic")
 HEALTH_MODES = ("heal", "lose", "set", "swap", "revive")
+RESOURCE_AMOUNT_FIELDS = {"gain": "delta", "spend": "amount", "transfer": "amount", "aura_recovery": "amount"}
+VALUE_STEP_MODES = {
+    "card_prop_change": ("set", "add", "mul"),
+    "equipment_prop_change": ("set", "add"),
+    "player_prop_change": ("set", "add"),
+    "player_stat_change": ("set", "add", "remove"),
+    "card_var_change": ("set", "add"),
+    "player_var_change": ("set", "add", "sub", "mul", "div"),
+    "health_op": HEALTH_MODES,
+    "snapshot": ("card_props", "turn_start", "match_start"),
+}
+_VALUE_STEP_FIELDS = {"op", "mode", "log", "condition", "run_if", "unless"}
+RESOURCE_TRANSFER_FIELDS = _VALUE_STEP_FIELDS | {"resource", "source", "target", "amount", "receive"}
+VALUE_STEP_FIELDS = {
+    "card_prop_change": _VALUE_STEP_FIELDS | {"card", "property", "value"},
+    "equipment_prop_change": _VALUE_STEP_FIELDS | {"equipment", "property", "value"},
+    "player_prop_change": _VALUE_STEP_FIELDS | {"target", "property", "value"},
+    "player_stat_change": _VALUE_STEP_FIELDS | {"target", "stat", "value"},
+    "card_var_change": _VALUE_STEP_FIELDS | {"card", "name", "value", "minimum", "maximum"},
+    "player_var_change": _VALUE_STEP_FIELDS | {"target", "name", "value"},
+    "health_op": _VALUE_STEP_FIELDS | {"target", "source", "source_text", "amount", "log_positive_only"},
+    "resource_op": _VALUE_STEP_FIELDS | {"resource", "target", "log_positive_only", "all"},
+    "draw": (_VALUE_STEP_FIELDS - {"mode"}) | {"target", "amount", "hooks", "log_amount", "reason", "as"},
+    "snapshot": _VALUE_STEP_FIELDS | {
+        "action", "target", "zone", "store", "property", "max_base_cost_e", "restore_on_destroy",
+        "clear", "extra_self_e_loss", "exclude_self",
+    },
+}
+SNAPSHOT_ACTIONS = ("save", "load")
+DRAW_LOG_AMOUNTS = ("drawn", "requested")
 STATUS_ACTIONS = ("add", "set", "remove", "clear", "settle")
 STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta", "count", "health", "num"})
 TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
@@ -431,7 +461,7 @@ _CORE_LOGIC_OPS = {
     # （``card_prop_change(mode=set|add|mul)``，参数与 ``player_prop_change`` 对齐）。
     "card_prop_change",
     # Round 41 / 批次 AE-5：``card_damage_multiply`` 已删除（=
-    # ``card_prop_change(mode:"mul", property:"fusion_level", multiplier:N)``）。
+    # ``card_prop_change(mode:"mul", property:"fusion_level", value:N)``）。
     # Round 51 / 批次 AO：装备属性写值族也收成一条
     # ``equipment_prop_change(mode="set"|"add")``，与 ``card_prop_change`` /
     # ``player_prop_change`` / ``player_stat_change`` 同形。
@@ -1139,12 +1169,12 @@ REMOVED_ATOMIC_OPS = {
     #   * 五条"写的字段已有既有写入口"的步骤（官方包里已有同样的数据写法）：
     "activate_corruption": '{"op":"equipment_prop_set","equipment":{"ref":"current_equipment"},"property":"corruption_active","value":1}'
                            '（vanilla:corruption 的卡数据就是这么写的）',
-    "counter_equip_protect": '{"op":"player_prop_change","mode":"add","property":"equipment_protection","target":"self","amount":1}',
-    "equip_protection": '{"op":"player_prop_change","mode":"add","property":"equipment_protection","target":"self","amount":1}'
+    "counter_equip_protect": '{"op":"player_prop_change","mode":"add","property":"equipment_protection","target":"self","value":1}',
+    "equip_protection": '{"op":"player_prop_change","mode":"add","property":"equipment_protection","target":"self","value":1}'
                         '（counter_equip_protect 的旧别名，与规范名一起退役）',
-    "card_counter": '{"op":"card_prop_change","mode":"add","property":"play_count","amount":1,"card":{"ref":"current_card"}}'
+    "card_counter": '{"op":"card_prop_change","mode":"add","property":"play_count","value":1,"card":{"ref":"current_card"}}'
                     '（equip_turns 同理换成 property:"equip_turns"；reset = 两条 mode:"set" value:0）',
-    "fission": '{"op":"card_prop_change","mode":"add","property":"fission_level","amount":1,"card":{"ref":"selected_card"}}'
+    "fission": '{"op":"card_prop_change","mode":"add","property":"fission_level","value":1,"card":{"ref":"selected_card"}}'
                '（clamp_card_layer 钳位与 fission_count 同步都在 _set_card_property_value 里；'
                '选牌窗口写 request(type:"card")）',
     #
@@ -1188,7 +1218,7 @@ REMOVED_ATOMIC_OPS = {
     #   * 卡牌聚变倍率 → card_prop_change(mode:"mul")
     "card_damage_multiply": (
         '{"op":"card_prop_change","mode":"mul","property":"fusion_level",'
-        '"multiplier":2,"card":{"ref":"current_card"}}'
+        '"value":2,"card":{"ref":"current_card"}}'
     ),
     #   * 倒计时 → "写初值 + 定时减一"两条通用步骤
     "countdown_var": (
@@ -1217,13 +1247,13 @@ REMOVED_ATOMIC_OPS = {
     "apply_burn": '{"op":"status_op","action":"add","status":"burn","target":"enemy","amount":1,"log":"{target}+{amount}灼烧"}',
     "apply_toxic": '{"op":"status_op","action":"add","status":"toxic","target":"enemy","amount":1,"log":"{target}+{amount}淬毒"}',
     #   * 护甲/闪避族 → player_stat_change（mode 选 add/remove/set，stat 选 armor/dodge）
-    "add_armor": '{"op":"player_stat_change","mode":"add","stat":"armor","target":"self","amount":2}',
-    "gain_armor": '{"op":"player_stat_change","mode":"add","stat":"armor","target":"self","amount":2}',
-    "remove_armor": '{"op":"player_stat_change","mode":"remove","stat":"armor","target":"enemy","amount":2}',
-    "set_armor": '{"op":"player_stat_change","mode":"set","stat":"armor","target":"self","amount":0}',
-    "dodge_permanent": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","amount":1}',
-    "gain_dodge": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","amount":1}',
-    "dodge_this": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","amount":1,"log":"{target}获得1层闪避（针对本次攻击）"}',
+    "add_armor": '{"op":"player_stat_change","mode":"add","stat":"armor","target":"self","value":2}',
+    "gain_armor": '{"op":"player_stat_change","mode":"add","stat":"armor","target":"self","value":2}',
+    "remove_armor": '{"op":"player_stat_change","mode":"remove","stat":"armor","target":"enemy","value":2}',
+    "set_armor": '{"op":"player_stat_change","mode":"set","stat":"armor","target":"self","value":0}',
+    "dodge_permanent": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","value":1}',
+    "gain_dodge": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","value":1}',
+    "dodge_this": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","value":1,"log":"{target}获得1层闪避（针对本次攻击）"}',
     #   * 清状态族 → clear_statuses(preset=...)
     "clear_buffs": '{"op":"status_op","action":"clear","preset":"buffs","target":"self"}',
     "clear_debuffs": '{"op":"status_op","action":"clear","preset":"debuffs","target":"self"}',
@@ -1248,8 +1278,8 @@ REMOVED_ATOMIC_OPS = {
     "tag_remove_named": '{"op":"tag_op","action":"remove","card":{"ref":"current_card"},"tag":"exile"}',
     #   * 装备减抽族 → draw 的 modifiers（Round 32 / 批次 AA：``equip_reduce_draw``
     #     本身也并进 ``draw`` 了）
-    "equip_reduce_own_draw": '{"op":"draw","count":0,"hooks":false,"target":"self","modifiers":[{"type":"sluggish","amount":1,"target":"self"}]}',
-    "equip_reduce_enemy_draw": '{"op":"draw","count":0,"hooks":false,"target":"self","modifiers":[{"type":"sluggish","amount":1,"target":"enemy"}]}',
+    "equip_reduce_own_draw": '{"op":"status_op","action":"add","status":"sluggish","target":"self","amount":1}',
+    "equip_reduce_enemy_draw": '{"op":"status_op","action":"add","status":"sluggish","target":"enemy","amount":1}',
     #   （Round 38 / 批次 AD-3 曾把它们并进 ``action_filter(mode:"block_type")``；
     #   Round 42 / 批次 AF 又把 ``action_filter`` 删了，这里同步成"玩家属性 +
     #   max 表达式"的最终写法——``attack_blocked`` 也是官方包 ``sewers:poo`` /
@@ -1262,14 +1292,14 @@ REMOVED_ATOMIC_OPS = {
         '{"op":"player_prop_change","mode":"set","property":"attack_blocked","target":"enemy",'
         '"value":{"op":"max","a":{"op":"player_property","property":"attack_blocked","target":"enemy"},"b":1}}'
     ),
-    "counter_dodge": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","amount":1}',
+    "counter_dodge": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","value":1}',
     "counter_nazar": '{"op":"status_op","action":"add","status":"nazar","target":"self","amount":2}',
     "counter_negate_skill": '{"op":"player_prop_change","mode":"set","property":"negate_next_skill","target":"self","value":1}',
     "counter_set_invincible_then_die": '{"op":"player_prop_change","mode":"set","property":"bandage_active","value":1}',
     "equip_add_toxic": '{"op":"status_op","action":"add","status":"toxic","target":"enemy","amount":1,"log":"{target}+{amount}淬毒"}',
     "equip_on_destroy_remove_poison_damage": None,
-    "equip_reduce_enemy_e": '{"op":"player_prop_change","mode":"add","property":"overload","target":"enemy","amount":1}',
-    "equip_reduce_own_e": '{"op":"player_prop_change","mode":"add","property":"overload","target":"self","amount":1}',
+    "equip_reduce_enemy_e": '{"op":"player_prop_change","mode":"add","property":"overload","target":"enemy","value":1}',
+    "equip_reduce_own_e": '{"op":"player_prop_change","mode":"add","property":"overload","target":"self","value":1}',
     "equip_set_health": '{"op":"health_op","mode":"set","target":"self","amount":60}',
     "equip_sponge": '{"op":"player_prop_change","mode":"set","property":"sponge_active","target":"target","value":1}',
     # Round 42 / 批次 AF：``action_filter`` 已删除，改成"玩家属性 + max 表达式"。
@@ -1374,7 +1404,7 @@ REMOVED_ATOMIC_OPS = {
         '[{"op":"set_var","name":"n","value":{"op":"zone_count","zone":"deck","target":"target"}},'
         '{"op":"move_card","mode":"batch","zone":"deck","target":"target","position":"bottom","log":false,'
         '"cards":{"selector":"zone_cards","zone":"hand","owner":"target","filter":{"require_selectable":false}}},'
-        '{"op":"draw","target":"target","count":{"op":"var","name":"n"}}]'
+        '{"op":"draw","target":"target","amount":{"op":"var","name":"n"}}]'
     ),
     "flower_burst": (
         '{"op":"if_else","condition":{"op":"compare","a":{"op":"equipment_prop",'
@@ -1386,7 +1416,7 @@ REMOVED_ATOMIC_OPS = {
         '{"op":"if_else","condition":{"op":"compare","a":{"op":"sub","values":'
         '[{"op":"player_stat","target":"self","stat":"hand_limit"},'
         '{"op":"zone_count","zone":"hand","target":"self"}]},"operator":">","b":0},'
-        '"then":[{"op":"draw","target":"self","count":...,"log_amount":"requested"}]}'
+        '"then":[{"op":"draw","target":"self","amount":...,"log_amount":"requested"}]}'
     ),
 
     # Round 27（丢弃族：公式/随机 + 尾部取牌 → 取值表达式 + 通用步骤）：这两个
@@ -1427,15 +1457,15 @@ REMOVED_ATOMIC_OPS = {
     "var_div": '{"op":"player_var_change","mode":"div","target":"self","name":"var","value":2}',
     #   * 玩家属性写值两条 → player_prop_change(mode=...)
     "player_prop_set": '{"op":"player_prop_change","mode":"set","target":"self","property":"health","value":0}',
-    "player_prop_add": '{"op":"player_prop_change","mode":"add","target":"self","property":"health","amount":1}',
+    "player_prop_add": '{"op":"player_prop_change","mode":"add","target":"self","property":"health","value":1}',
     #   * 卡牌自定义变量两条 → card_var_change(mode=...)
     "card_var_set": '{"op":"card_var_change","mode":"set","card":{"ref":"current_card"},"name":"var","value":0}',
     "card_var_add": '{"op":"card_var_change","mode":"add","card":{"ref":"current_card"},"name":"var","value":1}',
     #   * 卡内计数器三兄弟 → card_counter(mode=...)（Round 42 / 批次 AF 起
     #     ``card_counter`` 本身也删除，改由卡牌属性族写 ``play_count`` /
     #     ``equip_turns``；这两个字段随后补进了 card_prop_change 的属性白名单）
-    "record_play_count": '{"op":"card_prop_change","mode":"add","property":"play_count","amount":1,"card":{"ref":"current_card"}}',
-    "record_equip_turns": '{"op":"card_prop_change","mode":"add","property":"equip_turns","amount":1,"card":{"ref":"current_card"}}',
+    "record_play_count": '{"op":"card_prop_change","mode":"add","property":"play_count","value":1,"card":{"ref":"current_card"}}',
+    "record_equip_turns": '{"op":"card_prop_change","mode":"add","property":"equip_turns","value":1,"card":{"ref":"current_card"}}',
     "reset_counter": '{"op":"card_prop_change","mode":"set","property":"play_count","value":0,"card":{"ref":"current_card"}} + '
                      '{"op":"card_prop_change","mode":"set","property":"equip_turns","value":0,"card":{"ref":"current_card"}}',
     #   * 耐久三兄弟 → 卡牌属性族（property:"durability"，负 amount 即扣）
@@ -1487,7 +1517,7 @@ REMOVED_ATOMIC_OPS = {
     "move_to_hand": '{"op":"move_card","zone":"hand","card":{"ref":"selected_card"},"target":"self"}',
     "var_set": '{"op":"player_var_change","mode":"set","target":"self","name":"var","value":0}',
     "player_prop_set": '{"op":"player_prop_change","mode":"set","target":"self","property":"health","value":0}',
-    "player_prop_add": '{"op":"player_prop_change","mode":"add","target":"self","property":"health","amount":1}',
+    "player_prop_add": '{"op":"player_prop_change","mode":"add","target":"self","property":"health","value":1}',
     "card_var_set": '{"op":"card_var_change","mode":"set","card":{"ref":"current_card"},"name":"var","value":0}',
     "card_var_add": '{"op":"card_var_change","mode":"add","card":{"ref":"current_card"},"name":"var","value":1}',
     #   * 状态族：clear_status → status_remove_named(amount:"all")；
@@ -1513,7 +1543,7 @@ REMOVED_ATOMIC_OPS = {
     "destroy_equipment_choice_or_first": '{"op":"equipment_op","mode":"destroy","pick":"choice","target":"enemy"}',
     #   * 卡牌属性写值族 → card_prop_change(mode=set|add|mul)
     "card_prop_set": '{"op":"card_prop_change","mode":"set","card":{"ref":"current_card"},"property":"fusion_level","value":0}',
-    "card_prop_add": '{"op":"card_prop_change","mode":"add","card":{"ref":"current_card"},"property":"fusion_level","amount":1}',
+    "card_prop_add": '{"op":"card_prop_change","mode":"add","card":{"ref":"current_card"},"property":"fusion_level","value":1}',
     "card_prop_mul": '{"op":"card_prop_change","mode":"mul","card":{"ref":"current_card"},"property":"fusion_level","value":2}',
     #   * 标签族 → add_tag / add_tag_to_zone 的 mode（remove/clear/toggle）
     "remove_tag": '{"op":"tag_op","action":"remove","card":{"ref":"current_card"},"tag":"exile"}',
@@ -1532,14 +1562,14 @@ REMOVED_ATOMIC_OPS = {
     "heal": '{"op":"health_op","mode":"heal","target":"self","amount":5}',
     "lose_health": '{"op":"health_op","mode":"lose","target":"self","amount":3}',
     "set_health": '{"op":"health_op","mode":"set","target":"self","amount":60}',
-    "swap_health": '{"op":"health_op","mode":"swap","target1":"self","target2":"enemy"}',
+    "swap_health": '{"op":"health_op","mode":"swap","source":"self","target":"enemy"}',
     "on_fatal_set_health_exile": 'events.on_fatal 中用 health_op(mode:"revive") 和 move_card(zone:"exile")',
     "on_fatal_invincible_then_die": '用 player_prop_change 设置 bandage_active',
     #   * 资源族 → resource_op(resource=e|m, delta 正数获得 / 负数消耗)
     "gain_e": '{"op":"resource_op","resource":"e","delta":2,"target":"self"}',
     "gain_m": '{"op":"resource_op","resource":"m","delta":2,"target":"self"}',
     "spend_resource": '{"op":"resource_op","resource":"e","mode":"spend","amount":1,"target":"self","log":"{target}消耗{amount}E"}',
-    "coffee_gain_e": '{"op":"resource_op","resource":"e","delta":2,"target":"self","reset_coffee":true,"card_heavy":1,"log":"{target}获得{amount}E；本牌获得1层沉重"}',
+    "coffee_gain_e": "用 resource_op 变更能量，用 card_prop_change 调整沉重，用 player_var_change 记录使用次数",
     "aura_enemy_elixir_recovery": '{"op":"resource_op","mode":"aura_recovery","resource":"e","amount":1}',
     #   * 费用族 → modify_next_cost(delta 正数加费 / 负数减费)
     "increase_next_cost": '{"op":"card_prop_add_to_zone","target":"self","zone":"hand",'
@@ -1548,8 +1578,8 @@ REMOVED_ATOMIC_OPS = {
     "reduce_next_cost": '{"op":"card_prop_add_to_zone","target":"self","zone":"hand",'
                         '"property":"temp_swift_value","amount":N,"require_selectable":false,'
                         '"silent":true}（modify_next_cost 也在 Round 43 删除）',
-    #   * 抽牌修正 → draw 的 modifiers
-    "equip_reduce_draw": '{"op":"draw","count":0,"hooks":false,"target":"self","modifiers":[{"type":"sluggish","amount":1,"target":"enemy"}]}',
+    #   * 抽牌修正通过状态应用
+    "equip_reduce_draw": '{"op":"status_op","action":"add","status":"sluggish","target":"enemy","amount":1}',
     #   * 控制流 → repeat(until=...) / for_each(bind:"selected_card") / 列表写值
     #     （Round 48 起 ``list_modify`` 也已删除，写法见下面对应的五条）
     "repeat_until": '{"op":"repeat","until":<停止条件>,"body":[...],"limit":64}',
@@ -1597,8 +1627,8 @@ REMOVED_ATOMIC_OPS = {
     "shuffle_discard_into_deck": '{"op":"shuffle","zone":"discard"}',
     "shuffle_hand": '{"op":"shuffle","zone":"hand","target":"self"}',
     #   * 快照族 → snapshot / restore 的 mode
-    "snapshot_card_props": '{"op":"snapshot","mode":"card_props","owner":"self","zone":"hand","store":"card_prop_snapshot","property":"cost_e_override"}',
-    "restore_card_props": '{"op":"snapshot","action":"load","mode":"card_props","owner":"self",'
+    "snapshot_card_props": '{"op":"snapshot","mode":"card_props","target":"self","zone":"hand","store":"card_prop_snapshot","property":"cost_e_override"}',
+    "restore_card_props": '{"op":"snapshot","action":"load","mode":"card_props","target":"self",'
                           '"store":"card_prop_snapshot"}（Round 52 / 批次 AP：restore 并进 snapshot）',
     "restore_match_start_stats": '{"op":"snapshot","action":"load","mode":"match_start","target":"self"}',
     "restore_turn_start_stats": '{"op":"snapshot","action":"load","mode":"turn_start","target":"self"}',
@@ -1636,7 +1666,7 @@ REMOVED_ATOMIC_OPS = {
     "equipment_prop_set": '{"op":"equipment_prop_change","mode":"set","property":"<属性>",'
                           '"equipment":{"ref":"current_equipment"},"value":<表达式>}',
     "equipment_prop_add": '{"op":"equipment_prop_change","mode":"add","property":"<属性>",'
-                          '"equipment":{"ref":"current_equipment"},"amount":<表达式>}',
+                          '"equipment":{"ref":"current_equipment"},"value":<表达式>}',
 
     # Round 36 / 批次 AD-1（请求族四合一）：七个请求类 op 全部并进 ``request``，
     # ``type`` 选类别（target / card / confirm / zone / forced_target /
@@ -1699,7 +1729,7 @@ REMOVED_ATOMIC_OPS = {
     # Round 46 / batch AJ（"缺啥补啥"）：通用选择器 ``zone_card`` 落地后，
     # "按属性取极值的区域选牌"不再需要卡专用原子。
     "grant_temp_swift_highest_e": (
-        '[{"op":"card_prop_change","mode":"add","property":"temp_swift_value","amount":3,'
+        '[{"op":"card_prop_change","mode":"add","property":"temp_swift_value","value":3,'
         '"card":{"selector":"zone_card","zone":"hand","owner":"self",'
         '"filter":{"require_selectable":true},'
         '"pick":{"by":"cost_e","mode":"max","tie":"first"},'
@@ -1764,10 +1794,10 @@ REMOVED_ATOMIC_OPS = {
         '"source":{"selector":"zone_cards","zone":"hand","owner":"self",'
         '"filter":{"require_selectable":false}},'
         '"body":[{"op":"card_prop_change","mode":"add","property":"charge_value",'
-        '"amount":{"op":"div","values":[{"op":"var","name":"absorbed_damage"},'
+        '"value":{"op":"div","values":[{"op":"var","name":"absorbed_damage"},'
         '{"op":"collection_op","mode":"count","source":<同一只手牌>}],"round":"ceil"},'
         '"card":{"ref":"charge_hand_card"},"log":false,'
-        '"run_if":{"op":"compare","a":<同一个 amount>,"operator":">","b":0}}]},'
+        '"run_if":{"op":"compare","a":<同一个 value>,"operator":">","b":0}}]},'
         '{"op":"log","target":"self","total":{"op":"var","name":"absorbed_damage"},'
         '"amount":<同一个 amount>,'
         '"message":"{target}的铜棒吸收了{total}点伤害，使每张手牌获得{amount}层电荷"}'
@@ -1953,6 +1983,12 @@ AUTHOR_SCHEMA = {
     "moveCardZones": {mode: list(zones) for mode, zones in MOVE_CARD_ZONES.items()},
     "moveCardDestinationFields": MOVE_CARD_DESTINATION_FIELDS,
     "moveCardOverflow": list(MOVE_CARD_OVERFLOW),
+    "valueStepFields": {op: sorted(fields) for op, fields in VALUE_STEP_FIELDS.items()},
+    "valueStepModes": {op: list(modes) for op, modes in VALUE_STEP_MODES.items()},
+    "resourceAmountFields": RESOURCE_AMOUNT_FIELDS,
+    "resourceTransferFields": sorted(RESOURCE_TRANSFER_FIELDS),
+    "snapshotActions": list(SNAPSHOT_ACTIONS),
+    "drawLogAmounts": list(DRAW_LOG_AMOUNTS),
     "cardDuplicatePolicies": list(CREATE_CARD_DUPLICATE_POLICIES),
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,

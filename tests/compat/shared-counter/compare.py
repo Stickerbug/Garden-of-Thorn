@@ -283,7 +283,7 @@ def team_wide(trace, *, lethal):
 def fixture_defs(trace, stack):
     values = dict(count=0, quality='Common', description='', effect_text='')
     bloom_steps = [{'op': 'player_stat_change', 'mode': 'add', 'stat': 'armor',
-                    'amount': {'op': 'random', 'min': 3, 'max': 4}, 'target': 'self'}]
+                    'value': {'op': 'random', 'min': 3, 'max': 4}, 'target': 'self'}]
     spell = trace.cards.CardDef('CounterFixtureBloom', 'Fixture bloom', '夹具技能', 1, 1, 'bloom',
                                 **values, v2_events={'on_play': {'steps': bloom_steps}})
     counter = trace.cards.CardDef('CounterFixtureAfter', 'Fixture guard', '夹具反制', 2, 3, 'guard', **values,

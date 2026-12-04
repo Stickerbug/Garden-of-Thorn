@@ -70,14 +70,14 @@ class StatusImmunityApplicationTests(unittest.TestCase):
 
                 self.run_step(
                     engine, "add", card,
-                    {"target": "self", "property": "poison", "amount": 2},
+                    {"target": "self", "property": "poison", "value": 2},
                     "",
                     None,
                     "play",
                 )
                 self.run_step(
                     engine, "add", card,
-                    {"target": "self", "property": "dodge", "amount": 1},
+                    {"target": "self", "property": "dodge", "value": 1},
                     "",
                     None,
                     "play",

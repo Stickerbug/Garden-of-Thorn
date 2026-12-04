@@ -39,85 +39,6 @@ from mod_spec_v2 import (
 STEP_BUDGET = 1000
 FOR_EACH_LIMIT = 200
 
-# ---------------------------------------------------------------------------
-# Round 55 / 批次 AS：写值族的参数同义词（"记不住键名"的规范化）
-# ---------------------------------------------------------------------------
-# 同一件"写一个数"的事，各伞原子历史上用了不同键名：``health_op.amount``、
-# ``resource_op.delta``、``draw.count``、``card_prop_change`` 的 add 用
-# ``amount`` / set 用 ``value`` …… 写卡时要逐个查表。这里给**写值族**定一张
-# 同义词表：规范键缺失时用同义键补上（原键保留、行为不变），两条执行路径
-# 在分派前都会走 :func:`apply_param_synonyms`。
-#
-# 只对白名单里的 op 生效——像 ``card_prop_add_to_zone``（``count`` 是"几张牌"、
-# ``amount`` 是"属性增量"）和 ``move_card``（``count`` 是牌数）这类
-# 一个键两个含义的原子**不能**套用，避免把牌数当成数值。
-PARAM_SYNONYM_OPS = frozenset({
-    "health_op", "resource_op", "draw", "card_prop_change", "player_prop_change",
-    "player_stat_change", "equipment_prop_change", "card_var_change",
-    "player_var_change",
-})
-
-# 规范键 → 可接受的同义键（按优先级；只在规范键缺失且同义键存在时补写）
-PARAM_SYNONYMS = {
-    "value": ("amount", "delta", "count", "health", "num"),
-    "amount": ("value", "delta", "count", "health", "num"),
-    "delta": ("amount", "value"),
-    "count": ("amount", "value"),
-}
-
-# 少数"属性名"键：只在指名的 op 上互认（``player_stat_change`` 只认 ``stat``，
-# 装备/卡牌属性族只认 ``property``/``prop``）。
-PARAM_PROPERTY_SYNONYM_OPS = frozenset({
-    "player_stat_change", "equipment_prop_change", "card_prop_change",
-    "player_prop_change",
-})
-
-
-def apply_param_synonyms(op: Any, params: Any) -> Any:
-    """按同义词表补齐写值族的参数键（不改原键、不改变已有语义）。
-
-    ``snapshot`` 单独处理：它借的只有 ``max_base`` ↔ ``max_base_cost_e``
-    这一对（快照范围在快照本体与选牌规格表里各写了一个名字）。
-    """
-
-    if not isinstance(params, dict):
-        return params
-    name = str(op or "")
-    if name == "snapshot":
-        if params.get("max_base") is None and params.get("max_base_cost_e") is not None:
-            out = dict(params)
-            out["max_base"] = params.get("max_base_cost_e")
-            return out
-        return params
-    if name not in PARAM_SYNONYM_OPS and name not in PARAM_PROPERTY_SYNONYM_OPS:
-        return params
-    out = None
-    for canonical, aliases in PARAM_SYNONYMS.items():
-        if params.get(canonical) is not None:
-            continue
-        for alias in aliases:
-            if params.get(alias) is not None:
-                out = dict(params) if out is None else out
-                out.setdefault(canonical, params.get(alias))
-                break
-    if name in PARAM_PROPERTY_SYNONYM_OPS:
-        # ``stat`` 只给 ``player_stat_change`` 认（卡牌 / 装备属性写 `stat:`
-        # 不是同义写法，照旧走各自的默认属性，不在这里被"纠正"）。
-        if name == "player_stat_change" and params.get("stat") is None:
-            for alias in ("property", "prop", "field"):
-                if params.get(alias) is not None:
-                    out = dict(params) if out is None else out
-                    out.setdefault("stat", params.get(alias))
-                    break
-        if params.get("property") is None:
-            for alias in ("prop", "field"):
-                if params.get(alias) is not None:
-                    out = dict(params) if out is None else out
-                    out.setdefault("property", params.get(alias))
-                    break
-    return out if out is not None else params
-
-
 ADVANCED_ATOMIC_OPS = {
     # Round 30 / 批次 Y：本名单只保留仍在契约中的 op。26 条陈旧项（Round 20-29
     # 注销的 ``var_*`` / ``move_to_*`` / ``choose_from_*`` / ``destroy_*_equip`` /
@@ -4087,8 +4008,6 @@ def _engine_effect_from_step(
                     engine, context, params[target_key],
                     wide_ok=target_key in ("target", "targets"),
                 )
-    # Round 55 / 批次 AS：写值族的参数同义词（与引擎路径同一张表）。
-    params = apply_param_synonyms(resolved_effect_type, params)
     return {
         "type": resolved_effect_type,
         "params": params,

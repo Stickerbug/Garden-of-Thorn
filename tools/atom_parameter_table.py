@@ -1400,8 +1400,7 @@ SAMPLE_SPOT_CHECKS = (
     ("status_add_named", "`status`/`statuses`/`amount`/`stack`/`target`（共享 `_apply_status_add_family`）", "一致"),
     ("health_op", "`mode`（heal/lose/set/swap/revive）+ `amount`/`target`/`log`。"
                   "复活成功后触发该牌的 `on_revive`", "一致"),
-    ("draw", "`count` 回落 `amount`（默认 1）、`hooks`（默认 true）、`log_amount`（drawn/requested）、"
-             "`modifiers`（sluggish 修正）、`target`", "一致"),
+    ("draw", "`amount`（默认 1）、`target`、`hooks`、`log_amount`（drawn/requested）、`as`", "一致"),
     ("for_each", "`source/items/targets/list/collection/values`、`as/var/name`、`limit` 默认 200", "一致"),
     ("schedule", "`event`/`target`/`after`/`repeat`/`when`/`body`。`when` 在到期时检查", "一致"),
     ("auto_play", "`mode`（card/zone_top）；`card`/`actor`/`target`/`auto_choice`/`no_cost`/`source_name`", "一致"),
@@ -1411,10 +1410,9 @@ SAMPLE_SPOT_CHECKS = (
                  "`name`/`scope`/`duration`/`target`/`exclude_card_ids`/`effect`", "一致"),
     # Round 42 / 批次 AF：``emit_event`` 已删除（事件总线无订阅方，替代写法是一行
     # ``log``），本表不再登记它的参数。
-    ("player_var_change", "`mode`（set/add/sub/mul/div）+ `target`/`name`/`value`（`name` 回落 `var`）", "一致"),
+    ("player_var_change", "`mode`（set/add/sub/mul/div）+ `target`/`name`/`value`", "一致"),
     ("log", "`message` 回落 `text`/`msg`，`amount` 可写表达式", "一致"),
-    ("resource_op", "`resource`（e/m）+ `delta` 回落 `amount`（正获得/负消耗）+ `mode`（spend/aura_recovery）"
-                    "+ `all`/`target`/`log_positive_only`/`reset_coffee`/`card_heavy`", "一致"),
+    ("resource_op", "`resource`（e/m）、`mode`、`target`。增减用 `delta`，支付与转移用 `amount`。", "一致"),
     ("modify_next_cost", "`delta` 回落 `amount`（正加费/负减费）+ `mode`（increase/reduce 显式方向）+ `target`/`card_type`", "一致"),
     ("on_event(trigger:\"play\")", "`scope`/`duration`/`body`/`exclude_card_ids`"
                                    "（Round 37 前写作 register_play_listener）", "一致"),
@@ -1485,26 +1483,7 @@ def render(model: dict) -> str:
     lines.append(f"| **本表抽到的参数条目** | **{param_total}** | 源码里读到的参数键去重后求和 |")
     lines.append(f"| 没有实现的登记名（写了会报错） | {len([op for op in universe if not op_paths(model, op)['dispatchable']])} | 见 §{len(group_labels())} 与附录 A |")
     lines.append("")
-    # Round 55 / 批次 AS：写值族的参数同义词（写卡时不用再逐个查"这个 op 认
-    # 哪个键"）。表本身在 mod_runtime_v2，两条路径分派前都会补齐。
-    lines.append("**Round 55：写值族的参数同义词**（`mod_runtime_v2.PARAM_SYNONYMS`；")
-    lines.append("规范键缺失时按表补齐，两条执行路径分派前都会走 `apply_param_synonyms`）：")
-    lines.append("")
-    lines.append("| 规范键 | 可接受的同义键 | 适用 op |")
-    lines.append("|---|---|---|")
-    synonym_ops = "、".join(f"`{op}`" for op in sorted(mod_runtime_v2.PARAM_SYNONYM_OPS))
-    for canonical, aliases in mod_runtime_v2.PARAM_SYNONYMS.items():
-        shown = "、".join(f"`{alias}`" for alias in aliases)
-        lines.append(f"| `{canonical}` | {shown} | {synonym_ops} |")
-    lines.append(f"| `stat` | `property`、`prop`、`field` | 只 `player_stat_change` |")
-    lines.append(f"| `property` | `prop`、`field` | "
-                 + "、".join(f"`{op}`" for op in sorted(mod_runtime_v2.PARAM_PROPERTY_SYNONYM_OPS) if op != "player_stat_change")
-                 + " |")
-    lines.append(f"| `max_base` | `max_base_cost_e` | 只 `snapshot`（选牌规格表里两队名字同一个含义） |")
-    lines.append("")
-    lines.append("**不统一的键（有意为之）**：`owner` 是「牌的来源方」、`target` 是「接收方/作用对象」"
-                 "（`move_card` 的偷取/交换模式两者不同）；`actor` 是「自动打出的执行者」；"
-                 "`to` 是「目的区/观看者」。这些**不做别名**，写错了会走各自的默认值，别混用。")
+    lines.append("抽牌与生命使用 `amount`，属性与变量使用 `value`。资源增减用 `delta`，支付与转移用 `amount`。")
     lines.append("")
     lines.append("公开原子与内部处理器由 `mod_spec_v2` 定义。")
     lines.append("")

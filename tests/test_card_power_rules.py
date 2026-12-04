@@ -152,7 +152,7 @@ class CardPowerRuleTests(unittest.TestCase):
         engine._run_effect_list(
             0, card,
             [{'op': 'card_prop_change', 'mode': 'add', 'property': 'power_value',
-              'amount': 10, 'card': {'ref': 'current_card'}}],
+              'value': 10, 'card': {'ref': 'current_card'}}],
             None, {},
         )
 
@@ -167,7 +167,7 @@ class CardPowerRuleTests(unittest.TestCase):
         engine._run_effect_list(
             0, card,
             [{'op': 'card_prop_change', 'mode': 'add', 'property': 'power_value',
-              'amount': 10, 'card': {'ref': 'current_card'}}],
+              'value': 10, 'card': {'ref': 'current_card'}}],
             None, {},
         )
 

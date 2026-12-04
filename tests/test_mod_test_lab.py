@@ -122,6 +122,34 @@ def test_lab_rejects_ambiguous_and_retired_movement_fields():
             assert any(f'steps[{index}].{field}' in error for error in report['errors'])
 
 
+def test_lab_draws_and_changes_a_selected_card_with_canonical_values():
+    card = {'selector': 'zone_card', 'zone': 'hand', 'owner': 'self',
+            'filter': {'def_id': 'vanilla:basic'}}
+    report = run_lab('1v1', steps=[
+        {'op': 'draw', 'amount': 2, 'as': 'drawn'},
+        {'op': 'card_prop_change', 'mode': 'add', 'card': card,
+         'property': 'power_value', 'value': {'op': 'var', 'name': 'drawn'}},
+        {'op': 'card_prop_change', 'mode': 'mul', 'card': card, 'property': 'power_value', 'value': 2},
+    ], players=[{'deck': ['vanilla:basic', 'vanilla:rose']}])
+    assert report['success'], report['errors']
+    assert len(report['after'][0]['hand']) == 2
+    assert next(card for card in report['after'][0]['hand'] if card['def_id'] == 'Basic')['power_value'] == 4
+
+
+def test_lab_rejects_retired_numeric_step_parameters():
+    report = run_lab('1v1', steps=[
+        {'op': 'draw', 'count': 2, 'use_hooks': False},
+        {'op': 'card_prop_change', 'mode': 'add', 'prop': 'power_value', 'amount': 2},
+        {'op': 'resource_op', 'mode': 'spend', 'resource': 'magic', 'delta': 2},
+        {'op': 'snapshot', 'owner': 'self', 'max_base': 1},
+    ])
+    assert not report['success']
+    for index, fields in enumerate((('count', 'use_hooks'), ('prop', 'amount'), ('resource', 'delta'),
+                                    ('owner', 'max_base'))):
+        for field in fields:
+            assert any(f'steps[{index}].{field}' in error for error in report['errors'])
+
+
 def test_lab_activates_magic_corruption_before_removing_the_unique_duplicate():
     report = run_lab('1v1', card='void:magic_corruption', steps=[],
                      players=[{'magic': 10, 'hand': ['vanilla:corruption']}])
@@ -203,7 +231,7 @@ def test_lab_applies_armor_from_a_declared_status_and_keeps_spent_armor():
         {'op': 'create_card', 'zone': 'equipment', 'card': 'lab:conditional'},
         {'op': 'status_op', 'action': 'add', 'status': 'hel:luck', 'amount': 1},
         anchor,
-        {'op': 'player_stat_change', 'mode': 'set', 'stat': 'armor', 'amount': 1},
+        {'op': 'player_stat_change', 'mode': 'set', 'stat': 'armor', 'value': 1},
         anchor,
     ], extra_cards=[
         {'id': 'lab:conditional', 'card_type': 'root', 'events': {'on_equipment_projection': {
@@ -390,7 +418,7 @@ def test_lab_iterates_filtered_equipment_through_the_shared_card_query():
                                     'filter': {'id': 'vanilla:yucca', 'require_selectable': False}},
         'as': 'equipped_card', 'body': [
             {'op': 'equipment_prop_change', 'mode': 'add', 'equipment': {'ref': 'equipped_card'},
-             'property': 'turns_equipped', 'amount': 2},
+             'property': 'turns_equipped', 'value': 2},
         ],
     })
     report = run_lab('2v2', steps=steps)
@@ -634,8 +662,8 @@ def test_lab_traces_executed_branches_bindings_and_skipped_steps():
         {'op': 'set_var', 'name': 'gain', 'value': 3},
         {'op': 'if_else', 'condition': {'op': 'compare', 'a': {'op': 'var', 'name': 'gain'},
                                       'operator': '==', 'b': 3},
-         'then': [{'op': 'resource_op', 'mode': 'gain', 'resource': 'magic',
-                   'amount': {'op': 'var', 'name': 'gain'}}],
+         'then': [{'op': 'resource_op', 'mode': 'gain', 'resource': 'm',
+                   'delta': {'op': 'var', 'name': 'gain'}}],
          'else': [{'op': 'log', 'message': '没有执行'}]},
         {'op': 'log', 'run_if': {'op': 'compare', 'a': 0, 'operator': '==', 'b': 1},
          'message': '跳过的战报'},
@@ -677,7 +705,7 @@ def test_lab_traces_selection_price_and_copy_followup():
             {'op': 'request', 'type': 'card', 'target': 'self', 'zone': 'hand',
              'filter': {'zone': 'hand', 'exclude_self': True}},
             {'op': 'copy_card', 'card': {'ref': 'selected_card'}, 'pay_selection': True,
-             'then': [{'op': 'resource_op', 'mode': 'gain', 'resource': 'elixir', 'amount': 1}]},
+             'then': [{'op': 'resource_op', 'resource': 'e', 'delta': 1}]},
         ],
     )
     paused = run_lab('1v1', **scenario)

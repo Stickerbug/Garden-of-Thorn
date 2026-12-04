@@ -85,7 +85,7 @@ class VoidTransformAndNukeTests(unittest.TestCase):
                         {'op': 'request', 'type': 'target', 'allowed': 'any'},
                         {'op': 'move_card', 'zone': 'equipment', 'effect_target': 'target'},
                         {'op': 'player_stat_change', 'mode': 'add', 'stat': 'armor',
-                         'target': 'target', 'amount': 2},
+                         'target': 'target', 'value': 2},
                     ]
                 }
             },
@@ -154,7 +154,7 @@ class VoidTransformAndNukeTests(unittest.TestCase):
                                                'buttons': [{'id': 'ok', 'role': 'confirm'}]}},
             {'op': 'if_else', 'condition': True, 'then': [
                 {'op': 'move_card', 'zone': 'equipment', 'effect_target': 'self'},
-                {'op': 'player_stat_change', 'mode': 'add', 'stat': 'armor', 'target': 'target', 'amount': 2},
+                {'op': 'player_stat_change', 'mode': 'add', 'stat': 'armor', 'target': 'target', 'value': 2},
             ]},
         ]
         for engine_type, target_id in ((GameEngine, 1), (GameEngine2v2, 2)):

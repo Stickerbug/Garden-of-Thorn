@@ -17,6 +17,7 @@ from mod_spec_v2 import (
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
     DAMAGE_TYPES,
+    DRAW_LOG_AMOUNTS,
     EQUIPMENT_DESTROY_FILTERS,
     EQUIPMENT_DESTROY_SCOPES,
     EQUIPMENT_DISPOSAL_PICKS,
@@ -30,7 +31,6 @@ from mod_spec_v2 import (
     FORMAT_VERSION,
     FOR_EACH_BINDINGS,
     FOR_EACH_FIELDS,
-    HEALTH_MODES,
     INPUT_VALUE_TYPES,
     MOVE_CARD_DESTINATION_FIELDS,
     MOVE_CARD_FIELDS,
@@ -39,12 +39,15 @@ from mod_spec_v2 import (
     PILE_POSITIONS,
     PILE_ZONES,
     QUEUED_COPY_FIELDS,
-    RESERVED_NAMESPACES,
     REQUEST_UI_ON_INVALID_VALUES,
+    RESERVED_NAMESPACES,
+    RESOURCE_AMOUNT_FIELDS,
+    RESOURCE_TRANSFER_FIELDS,
     RESPONSE_REQUIRES_LETHAL,
     SCHEDULE_EVENTS,
     SCHEDULE_MAX_OCCURRENCES,
     SELECTION_PRICE_RESOURCES,
+    SNAPSHOT_ACTIONS,
     STATUS_ACTIONS,
     STATUS_OP_RETIRED_FIELDS,
     STEP_BODY_FIELDS,
@@ -62,6 +65,8 @@ from mod_spec_v2 import (
     TURN_EXCLUSION_FIELDS,
     TURN_EXCLUSION_SELECTORS,
     VALID_STEP_OPS,
+    VALUE_STEP_FIELDS,
+    VALUE_STEP_MODES,
     VALID_UI_CONTROL_TYPES,
     VALID_UI_COMPONENT_TYPES,
     WHILE_EQUIPPED_FIELDS,
@@ -1098,16 +1103,14 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
             ids = step["exclude_card_ids"]
             if not isinstance(ids, list) or not all(is_namespaced_id(item) for item in ids):
                 errors.append(f"{label}.exclude_card_ids 必须是完整卡牌 ID 的数组")
-    if op == "resource_op" and step.get("mode") == "transfer":
-        _validate_resource_transfer(step, label, errors)
+    if op in VALUE_STEP_FIELDS:
+        _validate_value_step(op, step, label, errors)
     if op == "turn_control":
         mode = step.get("mode", "end")
         if mode not in TURN_CONTROL_MODES:
             errors.append(f"{label}.mode 必须是 {' / '.join(TURN_CONTROL_MODES)}")
         elif mode == "exclude_targets":
             _validate_turn_exclusions(step, label, errors)
-    if op == "health_op" and step.get("mode", "heal") not in HEALTH_MODES:
-        errors.append(f"{label}.mode 必须是 {' / '.join(HEALTH_MODES)}")
     if op == "status_op":
         if step.get("action", "add") not in STATUS_ACTIONS:
             errors.append(f"{label}.action 必须是 {' / '.join(STATUS_ACTIONS)}")
@@ -1165,13 +1168,36 @@ def _player_selector(value: Any) -> bool:
                 or isinstance(value, dict) and value)
 
 
-def _validate_resource_transfer(step: dict, label: str, errors: list[str]) -> None:
-    fields = {"op", "mode", "resource", "source", "target", "amount", "receive", "log",
-              "condition", "run_if", "unless"}
+def _validate_value_step(op: str, step: dict, label: str, errors: list[str]) -> None:
+    fields = VALUE_STEP_FIELDS[op]
+    mode = step.get("mode", "gain")
+    modes = VALUE_STEP_MODES.get(op)
+    if op == "resource_op":
+        modes = tuple(RESOURCE_AMOUNT_FIELDS)
+        if mode == "transfer":
+            fields = RESOURCE_TRANSFER_FIELDS
+            _validate_resource_transfer(step, label, errors)
+        else:
+            value_field = RESOURCE_AMOUNT_FIELDS.get(mode) if isinstance(mode, str) else None
+            if value_field:
+                fields = fields | {value_field}
+        if step.get("resource", None if mode == "transfer" else "e") not in ("e", "m"):
+            errors.append(f"{label}.resource 必须是 e 或 m")
+    if modes and "mode" in step and mode not in modes:
+        errors.append(f"{label}.mode 必须是 {' / '.join(modes)}")
     for field in sorted(step.keys() - fields):
-        errors.append(f"{label}.{field} 不是资源转移参数")
-    if step.get("resource") not in ("e", "m"):
-        errors.append(f"{label}.resource 必须是 e 或 m")
+        errors.append(f"{label}.{field} 不是 {op} 参数")
+    if op == "snapshot":
+        action = step.get("action", "save")
+        if action not in SNAPSHOT_ACTIONS:
+            errors.append(f"{label}.action 必须是 {' / '.join(SNAPSHOT_ACTIONS)}")
+        elif action == "save" and step.get("mode", "card_props") != "card_props":
+            errors.append(f"{label}.action 必须用 load 才能取回回合或对局快照")
+    if op == "draw" and step.get("log_amount", "drawn") not in DRAW_LOG_AMOUNTS:
+        errors.append(f"{label}.log_amount 必须是 {' / '.join(DRAW_LOG_AMOUNTS)}")
+
+
+def _validate_resource_transfer(step: dict, label: str, errors: list[str]) -> None:
     for field in ("source", "target"):
         value = step.get(field)
         if not _player_selector(value):
