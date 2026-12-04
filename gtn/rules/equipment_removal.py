@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from gtn.rules.equipment_draw_damage import remove_draw_damage
 from gtn.rules.equipment_placement import sync_equipment_capacity
 
 if TYPE_CHECKING:
@@ -171,8 +172,7 @@ def cleanup_equipment_derived_effects(
     was_sealed_suspended = bool((getattr(eq, 'custom_vars', {}) or {}).get('_sewers_sealed_suspended'))
     non_stack_active = engine._non_stack_equipment_is_active(eq)
     sync_equipment_capacity(engine, owner_id, eq, inactive=True)
-    if engine._card_has_flag(getattr(eq, 'card_instance', None), 'electric_web_cleanup'):
-        engine._cleanup_electric_web_draw_damage(eq)
+    remove_draw_damage(engine, eq)
     from gtn.rules.declared_card_effects import apply_equipment_projection
     apply_equipment_projection(engine, owner_id, eq, 'cleanup',
                                run_destroy_event=run_destroy_event,

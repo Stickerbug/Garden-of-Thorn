@@ -124,8 +124,8 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "snapshot": ("快照存取", "card", {"action": "save", "target": "self", "store": "card_prop_snapshot"},
                  "action 认 save / load（旧 restore 已合并）"),
     # ---- 装备 ----
-    "equipment_op": ("装备操作", "equipment", {"mode": "choice", "target": "enemy"},
-                     "mode 认 destroy / armor / setup / choice 等"),
+    "equipment_op": ("装备操作", "equipment", {"mode": "destroy", "pick": "choice", "target": "enemy"},
+                     "mode 控制装备操作。arm_draw_damage 启用装备声明的抽牌伤害。"),
     "equipment_prop_change": ("装备属性写值", "equipment",
                               {"mode": "set", "property": "turns_equipped",
                                "equipment": {"ref": "current_equipment"}, "value": 1}, "mode 认 set / add"),

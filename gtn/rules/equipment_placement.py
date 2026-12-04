@@ -6,6 +6,7 @@ from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING
 
 from gtn.rules.card_declarations import equipment_projection_declaration
+from gtn.rules.equipment_draw_damage import arm_draw_damage
 from gtn.rules.game_engine_state import EquipmentInstance
 from mod_spec_v2 import EQUIPMENT_CAPACITY_STATS
 
@@ -65,12 +66,7 @@ def _announce_equipment_placement(
     log: str | None = None,
 ) -> None:
     engine.log_msg(log or f"{engine.pn(owner_id)}装备了{card.name_cn}")
-    if not engine._card_has_flag(card, 'electric_web_arm_on_place'):
-        return
-    target_id = int(getattr(equipment, 'effect_target', owner_id))
-    if not 0 <= target_id < len(engine.players):
-        target_id = owner_id
-    engine._apply_electric_web_arm(owner_id, equipment, target_id, 2)
+    arm_draw_damage(engine, equipment)
 
 
 def place_equipment(

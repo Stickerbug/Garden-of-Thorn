@@ -46,7 +46,7 @@ def add_var(name: str, target: str) -> dict:
 
 def fields(engine, seat: int) -> list:
     ps = engine.players[seat]
-    return [ps.untargetable, ps.custom_statuses.get('fragile'), ps.custom_vars.get('electric_web_draw_damage'),
+    return [ps.untargetable, ps.custom_statuses.get('fragile'), ps.to_dict()['custom_vars'].get('electric_web_draw_damage'),
             [ps.custom_vars.get('turn_probe_' + zone, 0) for zone in ZONE_NAMES],
             ps.custom_vars.get('turn_probe_due', 0), ps.health, ps.magic, ps.elixir,
             engine.game_over, bool(engine.pending_v2_ui)]
@@ -80,7 +80,9 @@ def run(scenarios: object) -> dict:
             for actor in (controlled, unaffected):
                 actor.untargetable = layers if actor is controlled else 7
                 actor.custom_statuses['fragile'] = 3
-                actor.custom_vars['electric_web_draw_damage'] = 4
+                seed = actor.to_dict()
+                seed['custom_vars']['electric_web_draw_damage'] = 4
+                actor.custom_vars = type(actor).from_dict(seed).custom_vars
                 for zone in ZONE_NAMES:
                     setattr(actor, zone, [trace.card(cards[zone])])
             if case == 'shovel':
@@ -121,6 +123,8 @@ def run(scenarios: object) -> dict:
                     attribute = name
                     if name == EQUIPMENT and hasattr(trace.duel, '_run_owner_turn_start_before_draw'):
                         attribute = '_run_owner_turn_start_before_draw'
+                    if name == JUNGLE and hasattr(trace.duel, '_expire_draw_damage'):
+                        attribute = '_expire_draw_damage'
                     orig = getattr(trace.duel, attribute)
                     wraps_stack.enter_context(patch.object(trace.duel, attribute, watch(name, orig)))
                 if case == 'end-turn':
@@ -153,7 +157,7 @@ def run(scenarios: object) -> dict:
             assert [entry['_timer_id'] for entry in engine.timed_effects] == ([1, 2] if stops_before_common else [2])
             assert unaffected.untargetable == 7 and unaffected.custom_statuses.get('fragile') == 3
             assert controlled.custom_statuses.get('fragile') == (3 if stops_before_common else None)
-            assert controlled.custom_vars.get('electric_web_draw_damage') == (4 if stops_before_common else 0)
+            assert fields(engine, seat)[2] == (4 if stops_before_common else 0)
             expected_layers = layers if stops_before_common else max(0, layers - 1)
             if mode == 'urf' and case == 'shovel':
                 assert controlled.untargetable is False

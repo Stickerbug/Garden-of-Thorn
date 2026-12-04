@@ -164,6 +164,46 @@ def test_lab_rejects_unsupported_equipment_turn_start_timing():
         assert any(f'.events.{event}.timing' in error for error in report['errors'])
 
 
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_stacks_authored_draw_damage_as_one_hit_per_draw(mode, enemy):
+    players = [{'hand': ['lab:trap']}, *[{} for _ in range(enemy - 1)]]
+    players.append({'health': 60, 'deck': ['vanilla:basic']})
+    report = run_lab(
+        mode, card='lab:trap', steps=[], players=players,
+        actions=[{'action': 'play', 'seat': 0, 'target': enemy, 'index': 0},
+                 {'action': 'end_turn', 'seat': 0}],
+        extra_cards=[{'id': 'lab:trap', 'name_cn': '测试藤蔓', 'card_type': 'root', 'events': {
+            'on_play': {'steps': [{'op': 'equipment_op', 'mode': 'place', 'effect_target': enemy}]},
+            'on_equipment_projection': {
+                'draw_damage': {'amount': 3, 'damage_tag': 'lab:vine'},
+            },
+            'on_owner_turn_start': {'timing': 'before_draw', 'steps': [
+                {'op': 'equipment_op', 'mode': 'arm_draw_damage'},
+            ]},
+        }}],
+    )
+    assert report['success'], report['errors']
+    assert report['after'][enemy]['health'] == 54
+    assert [line for line in report['log'] if '点测试藤蔓伤害' in line] == [
+        f'玩家{enemy + 1}受到6点测试藤蔓伤害（H=60→54）',
+    ]
+    assert [row['op'] for row in report['trace'] if row['event'] == 'on_owner_turn_start'] == [
+        'equipment_op', 'equipment_op',
+    ]
+
+
+def test_lab_validates_draw_damage_before_running_its_projection():
+    report = run_lab('1v1', 'vanilla:manaorb', extra_cards=[{
+        'id': 'lab:trap', 'card_type': 'root', 'events': {'on_equipment_projection': {
+            'draw_damage': {'amount': -1, 'damage_tag': 'vine', 'damage_type': 'electric',
+                            'source_text': '', 'unknown': True},
+        }},
+    }])
+    assert not report['success']
+    for field in ('amount', 'damage_tag', 'damage_type', 'source_text', 'unknown'):
+        assert any(f'on_equipment_projection.draw_damage.{field}' in error for error in report['errors'])
+
+
 def test_lab_applies_next_turn_target_exclusions_from_authored_selectors():
     report = run_lab('2v2', steps=[{
         'op': 'turn_control', 'mode': 'exclude_targets', 'target': 'all_enemies',

@@ -12,6 +12,7 @@ from gtn.rules.damage_types import (
     damage_type_tag, infer_damage_type,
 )
 from gtn.rules.effect_targets import CHOSEN_EVENT_TARGET, event_target_references
+from gtn.rules.equipment_draw_damage import settle_draw_damage
 from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 from gtn.rules.game_engine_state import apply_card_power_value
 from gtn.rules.timed_effects import run_scheduled_event
@@ -234,7 +235,7 @@ def draw_cards_with_v2_hooks(
 
 
 def handle_draw_callback(self: GameEngine, player_id: int, card: CardInstance | None) -> None:
-    """Run hand growth, the per-card draw hook and electric web damage in order."""
+    """Run hand growth, the per-card draw hook and its damage in order."""
     if not (0 <= player_id < len(getattr(self, 'players', []))):
         return
     for hand_card in list(getattr(self.players[player_id], 'hand', []) or []):
@@ -245,7 +246,7 @@ def handle_draw_callback(self: GameEngine, player_id: int, card: CardInstance | 
         'target_player': player_id,
         'vars': {'player_id': player_id, 'drawn_card': card.def_id if card else ''},
     })
-    self._apply_electric_web_draw_damage(player_id, 1)
+    settle_draw_damage(self, player_id)
 
 
 def _event_side_matches(engine: GameEngine, first_id: int, second_id: int, relation: str) -> bool:

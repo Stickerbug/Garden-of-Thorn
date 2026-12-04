@@ -103,7 +103,7 @@ def prepare_turn_start_draw(
         return None
 
     # These steps complete even when one of them opens a choice.
-    engine._apply_jungle_turn_start_statuses(player_id)
+    engine._expire_draw_damage(player_id)
     # Declared decay follows the earlier V2 and Jungle effects.
     engine._apply_declared_status_decay(player_id, 'turn_start')
     engine._run_zone_owner_turn_start_events(player_id)

@@ -21,7 +21,7 @@ from cards import (
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from mod_spec_v2 import HEALTH_MODES, STATUS_ACTIONS, TURN_CONTROL_MODES, retired_step_message
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
-from gtn.rules import official_statuses, player_snapshots, timed_effects
+from gtn.rules import equipment_draw_damage, official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
     _get_choice_request, _would_heal,
     card_has_flag, card_has_mark, card_identity, card_is_sublime, card_mark_flag,
@@ -3254,81 +3254,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             ps.custom_vars.pop('void_puppeteer_pending_turns', None)
 
 
-    def _apply_jungle_turn_start_statuses(self, player_id: int):
-        if not (0 <= player_id < len(self.players)):
-            return
-        ps = self.players[player_id]
-        ps.custom_vars['electric_web_draw_damage'] = 0
-        self._clear_electric_web_draw_records_for_target(player_id)
-        # 易损的「自己回合开始时清除」现在写在 official_statuses.py 的
-        # ``decay`` 声明里，由 ``_apply_declared_status_decay`` 统一结算；
-        # 护盾的半减同样改由 ``decay.condition``（向日葵例外）声明执行。
-
-    # Round 102 / 批次 CX：``_apply_jungle_turn_start_regen`` 已删除——「回合回复 / 魔力回合回复」
-    # 的每回合结算改由**状态自带的 on_turn_start 事件**执行（数据在 Jungle 包的
-    # registries.statuses 里，状态 id / 名字 / 描述 / 装等一律没动）。
-    # 于是"每回合造成伤害 / 回能量 / 抽牌"这类需求不用再写引擎函数，改状态事件即可。
-    def _apply_electric_web_draw_damage(self, player_id: int, drawn_count: int):
-        if not (0 <= player_id < len(self.players)):
-            return
-        per_card = int(self.players[player_id].custom_vars.get('electric_web_draw_damage', 0) or 0)
-        count = max(0, int(drawn_count or 0))
-        if per_card <= 0 or count <= 0:
-            return
-        total = per_card * count
-        self._deal_direct_damage(player_id, total, '电网', damage_type=DAMAGE_TYPE_MAGIC, damage_tag='factory:electric_web')
-
-    def _apply_electric_web_arm(self, player_id, eq, target_id, amount):
-        if eq is None:
-            return
-        try:
-            target_id = int(target_id)
-        except (TypeError, ValueError):
-            return
-        if not (0 <= target_id < len(self.players)):
-            return
-        amount = max(0, int(amount or 0))
-        if amount <= 0:
-            return
-        self.players[target_id].custom_vars['electric_web_draw_damage'] = (
-            int(self.players[target_id].custom_vars.get('electric_web_draw_damage', 0) or 0)
-            + amount
-        )
-        eq.custom_vars['electric_web_armed_target'] = target_id
-        eq.custom_vars['electric_web_armed_amount'] = (
-            int(eq.custom_vars.get('electric_web_armed_amount', 0) or 0) + amount
-        )
-
-    def _cleanup_electric_web_draw_damage(self, eq: EquipmentInstance) -> None:
-        if eq is None:
-            return
-        try:
-            target_id = int((getattr(eq, 'custom_vars', {}) or {}).get('electric_web_armed_target', -1))
-            amount = int((getattr(eq, 'custom_vars', {}) or {}).get('electric_web_armed_amount', 0) or 0)
-        except Exception:
-            target_id = -1
-            amount = 0
-        if amount > 0 and 0 <= target_id < len(self.players):
-            current = int(self.players[target_id].custom_vars.get('electric_web_draw_damage', 0) or 0)
-            self.players[target_id].custom_vars['electric_web_draw_damage'] = max(0, current - amount)
-        if hasattr(eq, 'custom_vars'):
-            eq.custom_vars['electric_web_armed_target'] = -1
-            eq.custom_vars['electric_web_armed_amount'] = 0
-
-    def _clear_electric_web_draw_records_for_target(self, target_id: int) -> None:
-        if not (0 <= target_id < len(self.players)):
-            return
-        for ps in self.players:
-            for eq in getattr(ps, 'equipment', []) or []:
-                if not self._card_has_flag(getattr(eq, 'card_instance', None), 'electric_web_cleanup'):
-                    continue
-                try:
-                    armed_target = int((getattr(eq, 'custom_vars', {}) or {}).get('electric_web_armed_target', -1))
-                except Exception:
-                    armed_target = -1
-                if armed_target == target_id:
-                    eq.custom_vars['electric_web_armed_target'] = -1
-                    eq.custom_vars['electric_web_armed_amount'] = 0
+    _expire_draw_damage = equipment_draw_damage.expire_draw_damage
 
     def _run_direct_damage_taken_equipment_events(
         self,
@@ -9012,6 +8938,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         """
 
         mode = str(params.get('mode') or params.get('action') or '').strip().lower()
+        if mode == 'arm_draw_damage':
+            equipment = self._resolve_equipment_ref(player_id, params.get('equipment'), card)
+            if equipment is not None:
+                equipment_draw_damage.arm_draw_damage(self, equipment)
+            return
         forwarded = dict(params)
         forwarded.pop('action', None)
         if mode in ('destroy', 'break', 'smash', '摧毁'):

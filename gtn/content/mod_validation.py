@@ -16,6 +16,8 @@ from mod_spec_v2 import (
     CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
+    DAMAGE_TYPES,
+    EQUIPMENT_DRAW_DAMAGE_FIELDS,
     EQUIPMENT_STATUS_ARMOR_FIELDS,
     EQUIPMENT_TURN_START_TIMINGS,
     EVENT_HOOK_OPS,
@@ -592,6 +594,11 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         _validate_selection_price(event_def["selection_price"], steps, event_path, errors)
                     else:
                         errors.append(f"{event_path}.selection_price 只能用于卡牌的 on_play")
+                if "draw_damage" in event_def:
+                    if registry == "cards" and event_name == "on_equipment_projection":
+                        _validate_equipment_draw_damage(event_def["draw_damage"], f"{event_path}.draw_damage", errors)
+                    else:
+                        errors.append(f"{event_path}.draw_damage 只能用于卡牌的 on_equipment_projection")
                 if registry == "cards" and event_name == "on_equipment_projection":
                     if "outgoing_damage" in event_def:
                         _validate_outgoing_damage(event_def["outgoing_damage"], f"{event_path}.outgoing_damage", errors)
@@ -671,6 +678,23 @@ def _validate_equipment_status_armor(value: Any, path: str, errors: list[str]) -
     for field, amount in (("present", value.get("present")), ("absent", value.get("absent", 0))):
         if type(amount) is not int or amount < 0:
             errors.append(f"{path}.{field} 必须是非负整数")
+
+
+def _validate_equipment_draw_damage(value: Any, path: str, errors: list[str]) -> None:
+    if not isinstance(value, dict):
+        errors.append(f"{path} 必须是对象")
+        return
+    for field in sorted(value.keys() - EQUIPMENT_DRAW_DAMAGE_FIELDS):
+        errors.append(f"{path}.{field} 不是抽牌伤害参数")
+    amount = value.get("amount")
+    if type(amount) is not int or amount <= 0:
+        errors.append(f"{path}.amount 必须是正整数")
+    if not is_namespaced_id(value.get("damage_tag")):
+        errors.append(f"{path}.damage_tag 必须是完整伤害标签 ID")
+    if "damage_type" in value and value["damage_type"] not in DAMAGE_TYPES:
+        errors.append(f"{path}.damage_type 必须是 {' / '.join(DAMAGE_TYPES)}")
+    if "source_text" in value and (not isinstance(value["source_text"], str) or not value["source_text"].strip()):
+        errors.append(f"{path}.source_text 必须是非空文本")
 
 
 def _validate_outgoing_damage(modifier: Any, path: str, errors: list[str]) -> None:

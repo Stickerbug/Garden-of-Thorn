@@ -4,6 +4,7 @@ import re
 from typing import Any, Dict, Tuple
 
 from gtn.rules.atomic_catalog import ENGINE_ATOM_NAMES as _ENGINE_ATOM_NAMES
+from gtn.rules.damage_types import DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL
 
 
 # Shared request UI fields used by both package validation and the runtime.
@@ -67,6 +68,8 @@ TURN_EXCLUSION_SELECTORS = ("target", "exclude")
 TURN_EXCLUSION_FIELDS = frozenset({"op", "mode", "condition", "run_if", "unless", *TURN_EXCLUSION_SELECTORS})
 EQUIPMENT_CAPACITY_STATS = ("max_health", "max_elixir", "max_magic")
 EQUIPMENT_STATUS_ARMOR_FIELDS = frozenset({"status", "present", "absent"})
+EQUIPMENT_DRAW_DAMAGE_FIELDS = frozenset({"amount", "damage_type", "damage_tag", "source_text"})
+DAMAGE_TYPES = (DAMAGE_TYPE_PHYSICAL, DAMAGE_TYPE_MAGIC)
 WHILE_EQUIPPED_FIELDS = {
     **dict.fromkeys(("armor", *EQUIPMENT_CAPACITY_STATS), "nonnegative_integer"),
     "armor_by_status": "status_armor",
@@ -438,11 +441,6 @@ _CORE_LOGIC_OPS = {
     # Round 43 / 批次 AG：``plank_immunity``（实现是 ``return None`` 的空步骤）已删除
     # ——木板的机制由装备标签 ``blocks_cheap_attacks`` 承载，卡数据里那一步直接删掉。
     # 装备主动效果写入 ``events.on_equipment_trigger.steps``。
-    # Round 44 / 批次 AH：``electric_web_arm`` 已删除——它写的三处状态
-    # （玩家 ``electric_web_draw_damage``、装备 ``electric_web_armed_target`` /
-    # ``electric_web_armed_amount``）本来就在 ``player_var_change`` 与
-    # ``equipment_prop_set`` / ``equipment_prop_add`` 的写入口里（未知属性名
-    # 直接落 ``custom_vars``），卡数据已迁到这三条通用步骤。
     # Round 47 / 批次 AK：``absorb_attack_damage`` / ``magic_salt_reflect``
     # 已删除——两条伤害响应窗口并进 ``on_event(response:"absorb"|"reflect",
     # …)`` 的数据参数（替代写法见 :data:`REMOVED_ATOMIC_OPS`）。
@@ -1064,12 +1062,8 @@ REMOVED_ATOMIC_OPS = {
     "bounce_attack": '见 ``ricochet_attack``：Round 22 的旧名，Round 44 随原子一起退役',
     "arctic_ricochet_attack": '见 ``ricochet_attack``：Round 25 的旧名，Round 44 随原子一起退役',
     "desert_marble_attack": '见 ``ricochet_attack``：Round 25 的旧名，Round 44 随原子一起退役',
-    "electric_web_arm": '[{"op":"player_var_change","mode":"add","target":"target",'
-                        '"name":"electric_web_draw_damage","value":2},'
-                        '{"op":"equipment_prop_change","mode":"set","property":"electric_web_armed_target",'
-                        '"value":{"op":"target_player","target":"target"}},'
-                        '{"op":"equipment_prop_change","mode":"add","property":"electric_web_armed_amount",'
-                        '"amount":2}]（在 on_owner_turn_start 中声明 timing:"before_draw"）',
+    "electric_web_arm": '请声明 on_equipment_projection.draw_damage，并用 '
+                        '{"op":"equipment_op","mode":"arm_draw_damage"} 启用',
     # Round 43 / 批次 AG（"能组合就删"续扫）：3 个原子逐个验证后删除，
     # 替代写法如下。判定证据与"迁移前 / 迁移后"对拍见 `.codex-tmp/round43/rd43.md`。
     #   * 空步骤：实现就是 ``return None``，机制由装备标签承载。
@@ -1957,6 +1951,8 @@ AUTHOR_SCHEMA = {
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
     "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
     "equipmentStatusArmorFields": sorted(EQUIPMENT_STATUS_ARMOR_FIELDS),
+    "equipmentDrawDamageFields": sorted(EQUIPMENT_DRAW_DAMAGE_FIELDS),
+    "damageTypes": list(DAMAGE_TYPES),
     "cardTransformFields": {op: sorted(fields) for op, fields in CARD_TRANSFORM_FIELDS.items()},
 }
 

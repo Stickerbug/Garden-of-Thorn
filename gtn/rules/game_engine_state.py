@@ -25,6 +25,8 @@ from cards import (
 )
 from gtn.rules.card_declarations import card_has_flag, card_identity, card_reset_properties
 from gtn.rules.card_flags import card_flags_include
+from gtn.rules import draw_damage_snapshot
+from gtn.rules.equipment_draw_damage import DRAW_DAMAGE_RECORD, DRAW_DAMAGE_TOTALS
 from mod_runtime_v2 import LoopBreak, LoopContinue
 
 if TYPE_CHECKING:
@@ -217,7 +219,7 @@ class EquipmentInstance:
         self.uses_this_turn: int = 0
         self.corruption_active: bool = False
         self.armor: int = 0
-        self.custom_vars: Dict[str, int] = {}
+        self.custom_vars: dict[str, object] = {}
 
     @property
     def def_id(self) -> str:
@@ -226,6 +228,15 @@ class EquipmentInstance:
     @property
     def card_def(self) -> CardDef:
         return self.card_instance.card_def
+
+    def __getstate__(self) -> dict:
+        if DRAW_DAMAGE_RECORD not in self.custom_vars:
+            return self.__dict__
+        return {**self.__dict__, 'custom_vars': draw_damage_snapshot.encode_equipment_vars(self.custom_vars)}
+
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+        draw_damage_snapshot.restore_equipment_vars(self.custom_vars)
 
     def to_dict(self) -> dict:
         return {
@@ -236,7 +247,7 @@ class EquipmentInstance:
             'uses_this_turn': self.uses_this_turn,
             'corruption_active': self.corruption_active,
             'armor': self.armor,
-            'custom_vars': dict(self.custom_vars),
+            'custom_vars': draw_damage_snapshot.encode_equipment_vars(self.custom_vars),
         }
 
     @staticmethod
@@ -251,6 +262,7 @@ class EquipmentInstance:
         ei.corruption_active = d.get('corruption_active', False)
         ei.armor = max(0, int(d.get('armor', 0) or 0))
         ei.custom_vars = dict(d.get('custom_vars', {}) or {})
+        draw_damage_snapshot.restore_equipment_vars(ei.custom_vars)
         return ei
 
 
@@ -541,6 +553,15 @@ class PlayerState:
         self._enter_hand_callback = None
         self._draw_callback = None
 
+    def __getstate__(self) -> dict:
+        if DRAW_DAMAGE_TOTALS not in self.custom_vars:
+            return self.__dict__
+        return {**self.__dict__, 'custom_vars': draw_damage_snapshot.encode_player_vars(self.custom_vars)}
+
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+        draw_damage_snapshot.restore_player_vars(self.custom_vars)
+
     def to_dict(self, include_private: bool = True) -> dict:
         d = {
             'player_id': self.player_id,
@@ -673,7 +694,7 @@ class PlayerState:
             d['exile'] = [card_dict_with_owner(c, self.player_id) for c in self.exile]
             d['cards_played_this_turn'] = dict(self.cards_played_this_turn)
             d['cards_played_this_turn_instance_ids'] = list(self.cards_played_this_turn_instance_ids)
-            d['custom_vars'] = dict(self.custom_vars)
+            d['custom_vars'] = draw_damage_snapshot.encode_player_vars(self.custom_vars)
         return d
 
     @staticmethod
@@ -833,7 +854,8 @@ class PlayerState:
             'magic': ps.magic,
         })
         if 'custom_vars' in d:
-            ps.custom_vars = d.get('custom_vars', {})
+            ps.custom_vars = dict(d.get('custom_vars') or {})
+            draw_damage_snapshot.restore_player_vars(ps.custom_vars)
         if 'custom_statuses' in d:
             ps.custom_statuses = d.get('custom_statuses', {})
         ps.custom_vars.setdefault('\u5496\u5561\u9996\u6b21\u4f7f\u7528', 1 if ps.coffee_first_use else 0)
@@ -1011,7 +1033,6 @@ class PlayerState:
                 else:
                     reset_card_for_discard(extra)
                     self.discard.append(extra)
-        # Electric Web callback: damage per card drawn
         draw_cb = getattr(self, '_draw_callback', None)
         if draw_cb and drawn:
             for c in drawn:

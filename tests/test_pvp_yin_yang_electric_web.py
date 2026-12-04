@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from cards import CARD_DEFS, CardInstance
-from game_engine import EquipmentInstance, GameEngine
+from game_engine import EquipmentInstance, GameEngine, PlayerState
 from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
 
@@ -68,8 +68,13 @@ def test_pvp_yin_yang_draws_trigger_electric_web(
     engine = _fresh_engine(engine_class)
     web = EquipmentInstance(CardInstance('ElectricWeb'), 0)
     web.effect_target = target_id
-    engine.players[0].equipment.append(web)
-    engine.players[target_id].custom_vars['electric_web_draw_damage'] = 2
+    checkpoint = web.to_dict()
+    checkpoint['custom_vars'] = {'electric_web_armed_target': target_id, 'electric_web_armed_amount': 2}
+    engine.players[0].equipment.append(EquipmentInstance.from_dict(checkpoint))
+    player_checkpoint = engine.players[target_id].to_dict()
+    player_checkpoint['custom_vars']['electric_web_draw_damage'] = 2
+    engine.players[target_id] = PlayerState.from_dict(player_checkpoint)
+    engine._bind_player_callbacks()
 
     yin = CardInstance('YinYang')
     engine.players[0].hand = [yin]
@@ -120,7 +125,7 @@ def test_electric_web_arms_immediately_when_equipped_before_yin_yang(
         target_choice,
     )
     assert result.get('success'), result
-    assert engine.players[1].custom_vars['electric_web_draw_damage'] == 2
+    assert engine.players[1].to_dict()['custom_vars']['electric_web_draw_damage'] == 2
 
     health_before = engine.players[1].health
     yin = engine.players[0].hand[0]
