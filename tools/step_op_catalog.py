@@ -151,8 +151,9 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
                  "then": [{"op": "log", "message": "条件成立"}], "else": []}, "旧名 if 已删除"),
     "repeat": ("重复执行", "flow", {"times": 2, "body": [{"op": "log", "message": "重复执行"}]},
                "times 可写表达式，或改用 until"),
-    "for_each": ("对集合循环", "flow", {"targets": "all_enemies", "body": [{"op": "log", "message": "对每个目标"}]},
-                 "targets 也可写区域集合"),
+    "for_each": ("对集合循环", "flow", {"source": "all_enemies", "bind": "target", "body": [
+        {"op": "log", "message": "对每个目标"},
+    ]}, "用 source 指定集合，as 指定循环变量。bind 为 selected_card 时依次处理已选牌"),
     "break": ("跳出循环", "flow", {}, "只写在循环体里"),
     "continue": ("跳过本次循环", "flow", {}, "只写在循环体里"),
     "random": ("随机数/随机取值", "flow", {"min": 1, "max": 3}, "作为步骤时按随机数用；也能当取值表达式"),

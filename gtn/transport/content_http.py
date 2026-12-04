@@ -602,6 +602,8 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
         from gtn.rules import official_statuses
         from mod_spec_v2 import (
             ENGINE_ATOM_OPS,
+            FOR_EACH_BINDINGS,
+            FOR_EACH_FIELDS,
             INTERNAL_HANDLERS,
             PUBLIC_ATOMS,
             RETIRED_STEP_BODY_FIELDS,
@@ -624,6 +626,8 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             'stepBodyFields': STEP_BODY_FIELDS,
             'stepBodiesWhenList': STEP_BODY_WHEN_LIST,
             'retiredStepBodyFields': RETIRED_STEP_BODY_FIELDS,
+            'forEachFields': sorted(FOR_EACH_FIELDS),
+            'forEachBindings': FOR_EACH_BINDINGS,
             'publicAtoms': sorted(PUBLIC_ATOMS or ()),
             'internalHandlers': sorted(INTERNAL_HANDLERS or ()),
             # 只登记在引擎里、没进策展清单的原子：编辑器不必暴露给玩家

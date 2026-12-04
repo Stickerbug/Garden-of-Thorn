@@ -160,6 +160,33 @@ def test_lab_runs_nested_bodies_and_dispatches_each_schedule_in_order():
     assert not report['scheduled']
 
 
+def test_lab_preserves_the_loop_condition_across_ui_responses():
+    report = run_lab('2v2', players=[{'elixir': 5}], components=[{
+        'id': 'lab:ask', 'type': 'confirm', 'title': '继续循环？',
+        'buttons': [{'id': 'done', 'role': 'confirm', 'text': '继续'}],
+    }], steps=[{
+        'op': 'for_each', 'source': 'all_players', 'as': 'seat',
+        'condition': {'op': 'compare', 'a': {'op': 'var', 'name': 'seat'}, 'operator': '!=', 'b': 1},
+        'body': [
+            {'op': 'request_ui', 'component': 'lab:ask'},
+            {'op': 'resource_op', 'resource': 'e', 'target': 'self', 'delta': 1},
+        ],
+    }], actions=[{'action': 'ui', 'seat': 0, 'input': {'button': 'done'}}] * 3)
+
+    assert report['success'] and not report['pending'], report['errors']
+    assert report['after'][0]['elixir'] == 6
+
+
+def test_lab_rejects_old_loop_source_and_binding_names():
+    report = run_lab('1v1', steps=[{
+        'op': 'for_each', 'items': 'self', 'var': 'who', 'binding': 'target', 'body': [],
+    }])
+
+    assert not report['success']
+    assert all(any(f'on_play.steps[0].{field} ' in error for error in report['errors'])
+               for field in ('items', 'var', 'binding'))
+
+
 @pytest.mark.parametrize('mode, donor_magic, balances', [
     ('2v2', 2, [5, 0]),
     ('2v2', 1, [2, 1]),

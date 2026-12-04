@@ -104,6 +104,8 @@ def main(argv=None) -> int:
         "stepBodyFields": list(mod_spec_v2.STEP_BODY_FIELDS),
         "stepBodiesWhenList": list(mod_spec_v2.STEP_BODY_WHEN_LIST),
         "retiredStepBodyFields": mod_spec_v2.RETIRED_STEP_BODY_FIELDS,
+        "forEachFields": sorted(mod_spec_v2.FOR_EACH_FIELDS),
+        "forEachBindings": list(mod_spec_v2.FOR_EACH_BINDINGS),
         "blockOps": len(blocks),
         "ops": dict(sorted(blocks.items())),
         "runtimeOnly": runtime_only,

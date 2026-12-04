@@ -557,6 +557,8 @@ def step_catalog_consistency(editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
                 "stepBodyFields": list(mod_spec_v2.STEP_BODY_FIELDS),
                 "stepBodiesWhenList": list(mod_spec_v2.STEP_BODY_WHEN_LIST),
                 "retiredStepBodyFields": mod_spec_v2.RETIRED_STEP_BODY_FIELDS,
+                "forEachFields": sorted(mod_spec_v2.FOR_EACH_FIELDS),
+                "forEachBindings": list(mod_spec_v2.FOR_EACH_BINDINGS),
             }
             if any(schema.get(key) != value for key, value in expected.items()):
                 problems.append(f"编辑器步骤词表需要更新：{schema_path}")

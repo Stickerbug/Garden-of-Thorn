@@ -708,27 +708,13 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
         return run_v2_steps(engine, context, branch or [])
 
     if op == "for_each":
-        # Round 16 / batch 4: the runtime branch and the engine atom share the
-        # same contract (source/items/targets, as/var/name, limit, condition,
-        # break/continue, target rebinding).  Only the body runner differs: the
-        # runtime entry point keeps executing v2 steps here, so a UI request
-        # inside the body can still pause and resume.
-        #
-        # Round 32 / 批次 AA：两个"引擎专属"预设在这里直接转交给引擎原子——
-        # ``bind:"selected_card"``（旧 ``for_each_selected_card``）与列表来源
-        # （``zone_list``/``list_var`` 这类旧 ``for_each_list`` 的来源，运行时
-        # 的 ``resolve_v2_target`` 不认识它们）。两个预设原本就走引擎路径，
-        # 转交后执行路径与批前逐字一致。
-        source_expr = None
-        for _key in LOOP_SOURCE_KEYS:
-            if isinstance(params, dict) and params.get(_key) is not None:
-                source_expr = params.get(_key)
-                break
+        source_expr = step.get("source")
         source_ref = ""
         if isinstance(source_expr, dict):
             source_ref = str(source_expr.get("ref") or source_expr.get("op") or source_expr.get("type") or "")
-        _bind_mode = str(params.get("bind") or params.get("binding") or "var").strip().lower()
-        if _bind_mode in ("selected_card", "selected_cards", "chosen_card", "card") or source_ref in (
+        bind_mode = step.get("bind", "var")
+        # Selected cards and engine list expressions use the engine's card resolver.
+        if bind_mode == "selected_card" or source_ref in (
             "zone_list", "list_var", "list_item", "card_def_tags",
         ):
             delegated = _try_run_engine_atomic_op(engine, context, op, params, step)
@@ -736,12 +722,11 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                 return delegated
             raise V2RuntimeError(f"unsupported v2 op: {op}")
         body = step_body(params)
-        items, var_name, _limit = plan_loop(engine, context, params, op="for_each")
-        condition = loop_condition(params)
-        bind_mode = str(params.get("bind") or params.get("binding") or "var").strip().lower()
-        bind_target = bind_mode in ("target", "player", "target_player")
-        restore_spec = step.get("_loop_restore") if isinstance(step, dict) else None
-        vars_dict = context.setdefault("vars", {}) if isinstance(context, dict) else {}
+        items, var_name = plan_loop(engine, context, params)
+        condition = step.get("condition")
+        bind_target = bind_mode == "target"
+        restore_spec = step.get("_loop_restore")
+        vars_dict = context.setdefault("vars", {})
         if isinstance(restore_spec, dict):
             had_old = bool(restore_spec.get("had"))
             old_value = restore_spec.get("value")
@@ -808,17 +793,16 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
             return run_v2_steps(engine, body_context, body)
 
         def _pause_tail(remaining, item, index):
-            tail = {
+            return {
                 "op": "for_each",
-                "items": list(remaining),
+                "source": list(remaining),
+                "limit": "all",
+                "as": var_name,
+                "bind": bind_mode,
+                "condition": condition,
                 "body": list(body),
                 "_loop_restore": {"had": had_old, "value": old_value},
             }
-            if var_name:
-                tail["as"] = var_name
-            if bind_target:
-                tail["bind"] = "target"
-            return tail
 
         return run_loop_driver(
             engine,
@@ -995,11 +979,11 @@ def _narrow_wide_targets(context: Dict[str, Any], vars_dict: Dict[str, Any], tar
 # the engine atom knew ``targets`` and bound a player id).  The loop family now
 # shares one contract:
 #
-#   source/items/targets/list/collection -> the iterated values
-#   as/var/name                         -> the loop variable (default ``item``)
+#   source                              -> the iterated values
+#   as                                  -> the loop variable (default ``item``)
 #   limit                               -> iteration cap (default 200, ``all``
 #                                          disables the cap)
-#   condition/cond                      -> re-checked before every iteration;
+#   condition                           -> re-checked before every iteration;
 #                                          a false condition skips that one
 #   body                                -> the steps run per iteration
 #   bind                                -> ``var`` (default) or ``target``
@@ -1021,7 +1005,6 @@ class LoopContinue(Exception):
 
 
 LOOP_LIMIT_ALL = ("all", "全部", "unlimited", "no_limit", "none", "inf", "∞")
-LOOP_SOURCE_KEYS = ("source", "items", "targets", "list", "collection", "values")
 # Round 48 / 批次 AL：``for_each`` 认的**集合选择器**（复数写法）。
 # 单数 ``zone_card`` 仍然是"按规格挑一张"，不在这个名单里——老数据的行为不变。
 COLLECTION_LOOP_SELECTORS = (
@@ -1061,22 +1044,10 @@ def loop_limit_from_params(engine, context: Dict[str, Any], raw: Any, *, op: str
     return max(0, value)
 
 
-def plan_loop(engine, context: Dict[str, Any], params: Any, *, op: str = "for_each",
-              default_source: Any = None, default_var: str = "item",
-              source_override: Any = None, items_override: Any = None,
+def plan_loop(engine, context: Dict[str, Any], params: dict, *, items_override: list | None = None,
               resolver=None, limit_resolver=None):
-    """Resolve the unified loop contract into ``(items, var_name, limit)``."""
-    if not isinstance(params, dict):
-        params = {}
-    source = source_override
-    if source is None:
-        for key in LOOP_SOURCE_KEYS:
-            value = params.get(key)
-            if value is not None:
-                source = value
-                break
-    if source is None:
-        source = default_source
+    """Resolve a collection and its variable before the loop starts."""
+    source = params.get("source")
     if items_override is not None:
         items = items_override
     elif source is None:
@@ -1092,27 +1063,16 @@ def plan_loop(engine, context: Dict[str, Any], params: Any, *, op: str = "for_ea
             items = (resolver or resolve_v2_target)(engine, context, source)
         except Exception:
             items = []
-    if isinstance(items, tuple):
-        items = list(items)
-    elif not isinstance(items, list):
+    if not isinstance(items, (list, tuple)):
         items = [] if items is None else [items]
-    else:
-        items = list(items)
-    raw_var = params.get("as")
-    if raw_var in (None, ""):
-        raw_var = params.get("var")
-    if raw_var in (None, ""):
-        raw_var = params.get("name")
-    if raw_var is None:
-        raw_var = default_var
-    var_name = str(raw_var or "")
+    var_name = params.get("as", "item")
     if limit_resolver is not None:
-        limit = limit_resolver(engine, context, params.get("limit"), op)
+        limit = limit_resolver(engine, context, params.get("limit"), "for_each")
     else:
-        limit = loop_limit_from_params(engine, context, params.get("limit"), op=op)
+        limit = loop_limit_from_params(engine, context, params.get("limit"), op="for_each")
     if limit is not None:
         items = items[:limit]
-    return items, var_name, limit
+    return items, var_name
 
 
 def loop_condition(params: Any) -> Any:
@@ -2736,7 +2696,7 @@ CONDITION_OWNED_OPS = {
     # Round 16 / batch 4: the loop family consumes ``condition`` as a
     # per-iteration filter (the whole loop is gated with ``run_if``/``unless``),
     # and the listener family consumes it as a fire-time check.
-    "for_each", "for_each_selected_card", "for_each_list",
+    "for_each",
     "on_event", "absorb_attack_damage",
 }
 

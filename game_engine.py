@@ -6168,34 +6168,23 @@ class GameEngine(reality_events.RealityEngineMixin):
     # （默认 64 轮上限、每轮开头判停、停时 ``LoopBreak``——与旧实现逐字一致）。
 
     def _atomic_for_each(self, player_id, card, params, log, choice, context):
-        """Round 16 / 批次 4 起是循环族唯一实现；Round 32 / 批次 AA 收编两条兄弟。
-
-        * ``source``/``items``/``targets``/``list``/``values`` 给迭代集合，
-          ``as``/``var``/``name`` 给循环变量；``bind:"target"`` 是旧的
-          ``for_each_target`` 预设。
-        * ``bind:"selected_card"`` 是旧 ``for_each_selected_card`` 的预设：
-          迭代当前选择窗口里的每张已选牌，逐张重绑 ``chosen_card``/
-          ``selected_card``/``selected_card_index``。
-        * 列表来源（旧的 ``for_each_list``）直接用 ``source: <列表表达式>``
-          表达——``_engine_loop_resolver`` 认 ``list_var``/``zone_list`` 等
-          引擎列表词表，默认变量名同样是 ``item``。
-        """
+        """Evaluate the collection and bind each entry before running the body."""
 
         base_context = self._engine_loop_context(player_id, context)
         body = step_body(params)
-        bind_mode = str(params.get('bind') or params.get('binding') or 'var').strip().lower()
-        if bind_mode in ('selected_card', 'selected_cards', 'chosen_card', 'card'):
+        bind_mode = params.get('bind', 'var')
+        if bind_mode == 'selected_card':
             return self._for_each_selected_cards(player_id, card, params, choice, context)
-        items, var_name, _limit = plan_loop(
-            self, base_context, params, op='for_each', default_source='friendly',
+        items, var_name = plan_loop(
+            self, base_context, params,
             resolver=self._engine_loop_resolver, limit_resolver=self._engine_loop_limit,
         )
-        condition = loop_condition(params)
+        condition = params.get('condition')
         saved = {'had': var_name in (base_context.get('vars') or {}), 'value': (base_context.get('vars') or {}).get(var_name)}
         store = self._var_store_for_target(player_id, 'self')
         store_had_old = var_name in store
         store_old_value = store.get(var_name)
-        bind_target = bind_mode in ('target', 'player', 'target_player')
+        bind_target = bind_mode == 'target'
 
         def bind(item, index):
             base_context['loop_player_id'] = item
@@ -6262,11 +6251,11 @@ class GameEngine(reality_events.RealityEngineMixin):
             ids = [active_choice.get('target_instance_id')] if active_choice.get('target_instance_id') is not None else []
         base_context = self._engine_loop_context(player_id, context)
         body = step_body(params)
-        items, var_name, _limit = plan_loop(
-            self, base_context, params, op='for_each', items_override=list(ids),
+        items, var_name = plan_loop(
+            self, base_context, params, items_override=ids,
             limit_resolver=self._engine_loop_limit,
         )
-        condition = loop_condition(params)
+        condition = params.get('condition')
         original_id = active_choice.get('target_instance_id')
         original_index = active_choice.get('_selected_card_index')
         original_snapshot = active_choice.get('_selected_card_ids_snapshot')

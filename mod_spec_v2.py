@@ -958,6 +958,11 @@ STEP_BODY_FIELDS = (
 )
 
 STEP_BODY_WHEN_LIST = ("a", "b")
+FOR_EACH_FIELDS = frozenset({
+    "op", "source", "as", "bind", "body", "limit", "condition", "run_if", "unless", "log",
+})
+FOR_EACH_BINDINGS = ("var", "target", "selected_card")
+
 RETIRED_STEP_BODY_FIELDS = {
     "steps": "body",
     "effects": "body",

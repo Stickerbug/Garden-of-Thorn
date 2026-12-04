@@ -18,6 +18,8 @@ from mod_spec_v2 import (
     EVENT_HOOK_OPS,
     EXPRESSION_OPS,
     FORMAT_VERSION,
+    FOR_EACH_BINDINGS,
+    FOR_EACH_FIELDS,
     HEALTH_MODES,
     INPUT_VALUE_TYPES,
     PILE_POSITIONS,
@@ -979,6 +981,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _validate_copy_card(step.get("copy"), f"{label}.copy", errors, fields=QUEUED_COPY_FIELDS)
     if op == "schedule":
         _validate_schedule(step, label, errors)
+    if op == "for_each":
+        _validate_for_each(step, label, errors)
     if op == "on_event":
         if step.get("trigger") in ("equipment_trigger", "on_equipment_trigger"):
             errors.append(f"{label}.trigger 已移除，请在 events.on_equipment_trigger.steps 中声明触发效果")
@@ -1003,6 +1007,21 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         elif child is not None and key in STEP_BODY_FIELDS:
             errors.append(f"{label}.{key} 必须是数组")
     return count
+
+
+def _validate_for_each(step: dict, label: str, errors: list[str]) -> None:
+    for field in sorted(step.keys() - FOR_EACH_FIELDS):
+        errors.append(f"{label}.{field} 不是 for_each 参数，请用 source、as、bind 和 body 声明循环")
+    binding = step.get("bind", "var")
+    if binding not in FOR_EACH_BINDINGS:
+        errors.append(f"{label}.bind 必须是 {' / '.join(FOR_EACH_BINDINGS)}")
+    if binding == "selected_card":
+        if "source" in step:
+            errors.append(f"{label}.source 请省略，selected_card 从当前选择结果取牌")
+    elif step.get("source") is None or step.get("source") == "":
+        errors.append(f"{label}.source 必须指定循环的集合")
+    if "as" in step and (not isinstance(step["as"], str) or not step["as"].strip()):
+        errors.append(f"{label}.as 必须是非空变量名")
 
 
 def _validate_resource_transfer(step: dict, label: str, errors: list[str]) -> None:
