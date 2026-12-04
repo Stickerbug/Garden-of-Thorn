@@ -2129,7 +2129,7 @@ def test_multiple_enemy_dodge_stacks_each_prevent_one_multihit_segment():
     assert [event['amount'] for event in damage] == [0, 0, 5]
 
 
-def test_precision_consumes_one_enemy_dodge_stack_and_halves_only_that_hit():
+def test_precision_ignores_enemy_dodge_entirely():
     state, _ = _begin_combat('story-enemy-precision-dodge')
     enemy = state['combat']['enemies'][0]
     enemy.update({
@@ -2154,10 +2154,11 @@ def test_precision_consumes_one_enemy_dodge_stack_and_halves_only_that_hit():
     )
 
     damage = [event for event in events if event.get('type') == 'enemy_damage']
-    assert dealt == 8
-    assert enemy['health'] == 92
-    assert enemy['evade'] == 0
-    assert [event['amount'] for event in damage] == [3, 5]
+    # 表5《卡牌》R3：精准攻击无法被闪避——既不消耗闪避层数，也不减免伤害。
+    assert dealt == 10
+    assert enemy['health'] == 90
+    assert enemy['evade'] == 1
+    assert [event['amount'] for event in damage] == [5, 5]
 
 
 def test_story_damage_prediction_consumes_dodge_per_hit():

@@ -1930,7 +1930,7 @@ STORY_CARDS = {
                          upgrade={'description': {'zh': '主动丢弃全部其他手牌，每丢弃1张获得7层护盾。', 'en': 'Actively discard your other hand; gain 7 Shield per card.'},
                                   'effects': (_effect('active_discard_all'), _effect('shield_selected', 7))}),
     'sponge': _card('Sponge', '海绵', 'Sponge', 1, 'root', 'rare',
-                    '目标受到伤害时，改为获得等同于伤害向下取整一半的中毒。',
+                    '受到攻击伤害时，改为获得等同于伤害 ÷3（向下取整）层的中毒。',
                     target='self', effects=(_effect('equipment', script='sponge'),),
                     upgrade={'cost_e': 0}),
     'mimic': _card('Mimic', '拟态', 'Mimic', 0, 'bloom', 'ultra',

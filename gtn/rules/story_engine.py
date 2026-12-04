@@ -1252,6 +1252,12 @@ def _status_count(unit):
 
 def _apply_status(state, target, status, amount, events, source='card'):
     amount = int(amount)
+    if status == 'stun':
+        # 表5《卡牌》R24 + 表20：眩晕不叠加，最多 1 层。
+        existing = int((target or {}).get('stun') or 0)
+        amount = max(0, 1 - existing)
+        if amount <= 0:
+            return
     if not status or not amount:
         return
     if _has_relic(state, 'story_pill') and not target.get('id'):
@@ -1878,7 +1884,8 @@ def _player_physical_hit(state, base_amount, attacker, events, source, victim_se
     amount -= blocked
     dealt, magic_blocked = _player_magic_shield(state, amount, events, source)
     if _equipment_effects(combat, 'sponge'):
-        poison = math.floor(dealt / 2)
+        # 表5《卡牌》R40：受到攻击伤害时，改为获得「伤害÷3（向下取整）」层中毒。
+        poison = math.floor(dealt / 3)
         if poison:
             _apply_status(state, combat, 'poison', poison, events, source='sponge')
         dealt = 0
@@ -1922,6 +1929,10 @@ def _player_raw_damage(state, amount, events, source, victim_seat=None):
 
     amount = max(0, int(amount))
     combat = state['combat']
+    if combat.get('disc_active'):
+        # 表5《卡牌》R29 圆盘 + 表20 R38：本回合受到的所有伤害减半（向下取整），
+        # 包括毒/烧/流血等非攻击来源。
+        amount = math.floor(amount / 2)
     amount, beeswax_blocked = _halve_damage_to_player_shield(combat, amount, events, source)
     shield = int(combat.get('shield') or 0)
     blocked = min(shield, amount)
@@ -2387,7 +2398,9 @@ def _enemy_raw_damage(
         return dealt
     _after_enemy_health_damage(state, enemy, dealt, events)
     if dealt and STORY_ENEMIES[enemy['def_id']].get('script') == 'swell':
-        enemy['temporary_power'] = int(enemy.get('temporary_power') or 0) + 1
+        # 表5《卡牌》R16：每受到 1 次攻击，获得等同于[胀大]层数的[暂时力量]。
+        swell = max(1, int(enemy.get('swell') or 1))
+        enemy['temporary_power'] = int(enemy.get('temporary_power') or 0) + swell
     if not propagate:
         _propagate_centipede_linked(state, enemy, dealt, events)
     return dealt
@@ -2758,9 +2771,13 @@ def _enemy_physical_damage(
             break
         hit_amount = first_hit_amount if hit_index == 1 else base_hit_amount
         evade = max(0, int(enemy.get('evade') or 0))
+        if precise:
+            # 表3《卡牌》R3 + STORY_TAGS.precise：精准攻击无法被闪避，
+            # 既不消耗闪避层数，也不减免伤害。
+            evade = 0
         if evade > 0:
             enemy['evade'] = evade - 1
-            if precise:
+            if False:
                 reduced = int(math.ceil(hit_amount / 2))
                 prevented = max(0, hit_amount - reduced)
                 hit_amount = reduced
@@ -2865,7 +2882,10 @@ def _enemy_physical_damage(
         return total
     definition = STORY_ENEMIES[enemy['def_id']]
     if 'swell' in definition.get('traits', ()):
-        enemy['temporary_power'] = int(enemy.get('temporary_power') or 0) + 1
+        # 表5《卡牌》R16：同上，按[胀大]层数叠加。
+        enemy['temporary_power'] = int(enemy.get('temporary_power') or 0) + max(
+            1, int(enemy.get('swell') or 1)
+        )
     if 'charged' in definition.get('traits', ()):
         charge = max(0, int(enemy.get('charged') or 0))
         if charge:
