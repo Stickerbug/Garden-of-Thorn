@@ -59,6 +59,8 @@ SELECTION_PRICE_RESOURCES = ("elixir", "magic")
 HEALTH_MODES = ("heal", "lose", "set", "swap", "revive")
 STATUS_ACTIONS = ("add", "set", "remove", "clear", "settle")
 STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta", "count", "health", "num"})
+TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
+TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
 EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
 TURN_CONTROL_MODES = ("end", "skip", "extra", "forced_action", "exclude_targets")
 TURN_EXCLUSION_SELECTORS = ("target", "exclude")
@@ -250,12 +252,6 @@ _CORE_LOGIC_OPS = {
     "status_op",
     "tag_op",
     "auto_play",
-    # Round 33 / 35：下面这几个旧名字已经退役（进 REMOVED_ATOMIC_OPS，写出来
-    # 是显式报错），但 ``add_tag`` / ``add_tag_to_zone`` 的处理器保留给直接调用者。
-    # 只有"退役 + 保留处理器"的名字才需要在这里额外登记，其余引擎原子
-    # ``_CORE_LOGIC_OPS`` 已经全覆盖。
-    "add_tag",
-    "add_tag_to_zone",
     "modify_event_value",
     "player_stat",
     "player_property",
@@ -428,9 +424,6 @@ _CORE_LOGIC_OPS = {
     "on_target_turn_start",
     "on_target_turn_before_draw",
     "on_owner_turn_end",
-    # Round 33 / 批次 AC + Round 35：``add_tag`` / ``add_tag_to_zone`` 并成
-    # ``tag_op``（``action`` 选 add/remove/toggle/clear，带 zone 即区域级）；
-    # 两个旧名的处理器保留给 tests 直呼（登记在上面），公开契约里已退役。
     # Round 41 / 批次 AE-5：``cogwheel_mark`` 半拆成"数据写标志位（``player_var_change``）
     # + 最小收牌例程"，例程原子改名 ``cogwheel_return``（旧名进 RENAMED_ATOMIC_OPS）；
     # ``goggles_enable`` 整个删除，视图权限改由装备标签 ``continuous_deck_reveal``
@@ -983,6 +976,10 @@ RETIRED_STEP_BODY_FIELDS = {
     "on_card": "per_card",
     "after_each": "per_card",
 }
+
+
+def tag_op_scope(step: dict) -> str:
+    return "card" if step.get("zones", step.get("zone")) in (None, "", [], {}) else "zone"
 
 
 def retired_step_body_fields(step: dict):
@@ -1694,7 +1691,7 @@ REMOVED_ATOMIC_OPS = {
         '"pick":{"by":"cost_e","mode":"max","tie":"first"},'
         '"as":"temp_swift_card"},'
         '"log":"{target}的一张手牌获得暂时迅捷:{amount}"},'
-        '{"op":"tag_op","mode":"add","tag":"temp_swift",'
+        '{"op":"tag_op","action":"add","tag":"temp_swift",'
         '"card":{"ref":"temp_swift_card"},"silent":true}]'
         '（原 ``target``/``amount`` 原样填进 ``owner``/``amount``；'
         '``require_selectable`` 就是旧实现的 ``_card_selectable_by_action`` 池，'
@@ -1955,6 +1952,8 @@ AUTHOR_SCHEMA = {
     "turnExclusionFields": sorted(TURN_EXCLUSION_FIELDS),
     "statusActions": list(STATUS_ACTIONS),
     "statusOpRetiredFields": sorted(STATUS_OP_RETIRED_FIELDS),
+    "tagOpActions": {scope: list(actions) for scope, actions in TAG_OP_ACTIONS.items()},
+    "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
     "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
     "equipmentStatusArmorFields": sorted(EQUIPMENT_STATUS_ARMOR_FIELDS),

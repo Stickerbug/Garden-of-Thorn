@@ -5,7 +5,7 @@ remain separate; adding a method does not implicitly publish a name.
 """
 
 ENGINE_ATOM_NAMES: tuple[str, ...] = (
-    'add_tag', 'add_tag_to_zone', 'auto_play', 'break', 'card_prop_add_to_zone',
+    'auto_play', 'break', 'card_prop_add_to_zone',
     'card_prop_change', 'card_var_change', 'charge_self_damage', 'cogwheel_return',
     'continue', 'copy_card', 'create_card',
     'crit_multiplier_add', 'deal_damage', 'defer_game_over',

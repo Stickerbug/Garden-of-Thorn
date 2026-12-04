@@ -8,13 +8,13 @@ ROOT = Path(__file__).resolve().parents[1]
 GAME_JS = (ROOT / 'static' / 'js' / 'game.js').read_text(encoding='utf-8')
 
 
-def test_add_tag_to_zone_log_uses_chinese_zone_and_tag_names():
+def test_zone_tag_op_log_uses_chinese_zone_and_tag_names():
     engine = GameEngine()
     engine.player_names = ['甲', '乙']
     source = CardInstance('Basic')
     engine.players[1].hand = [CardInstance('Basic'), CardInstance('Bone')]
 
-    engine._atomic_add_tag_to_zone(
+    engine._atomic_tag_op(
         0,
         source,
         {'target': 'enemy', 'zone': 'hand', 'tag': 'revealed'},
@@ -37,7 +37,7 @@ def test_generic_tag_logs_use_builtin_and_custom_chinese_names():
         },
     }
 
-    engine._atomic_add_tag(
+    engine._atomic_tag_op(
         0,
         card,
         {'tag': 'symbiosis', 'card': {'ref': 'current_card'}},
@@ -45,7 +45,7 @@ def test_generic_tag_logs_use_builtin_and_custom_chinese_names():
         None,
         {},
     )
-    engine._atomic_add_tag(
+    engine._atomic_tag_op(
         0,
         card,
         {'tag': 'test:custom_tag', 'card': {'ref': 'current_card'}},

@@ -182,7 +182,7 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
                         {"body": [{"op": "log", "message": "结算完再判定死亡"}]}, "把死亡判定推到这段效果之后"),
     # ---- 标签 ----
     "tag_op": ("标签操作", "tag", {"action": "add", "card": {"ref": "current_card"}, "tag": "marked"},
-               "action 认 add / remove / toggle / clear"),
+               "action 默认为 add。单卡支持 add / remove / clear，指定 zone 或 zones 时支持 add / remove / toggle。"),
 }
 
 def writable_ops() -> list:

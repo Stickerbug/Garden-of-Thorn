@@ -205,6 +205,16 @@ def test_lab_validates_only_the_status_action_and_amount_spellings():
         assert any(f'on_play.steps[0].{field}' in error for error in report['errors'])
 
 
+def test_lab_validates_tag_actions_by_the_selected_scope():
+    report = run_lab('1v1', steps=[
+        {'op': 'tag_op', 'action': 'toggle', 'tag': 'vanilla:exile', 'mode': 'add'},
+        {'op': 'tag_op', 'action': 'clear', 'zone': 'hand', 'summary_log': True},
+    ])
+    assert not report['success']
+    for path in ('steps[0].action', 'steps[0].mode', 'steps[1].action', 'steps[1].summary_log'):
+        assert any(path in error for error in report['errors'])
+
+
 @pytest.mark.parametrize('step, field', [
     ({'op': 'create_card', 'card': 'lab:missing', 'zone': 'deck'}, 'card'),
     ({'op': 'move_card', 'mode': 'transform', 'into': 'lab:missing'}, 'into'),

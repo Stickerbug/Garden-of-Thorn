@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Set
 from typing import TYPE_CHECKING, Any
 
+from mod_spec_v2 import TAG_OP_ACTIONS, tag_op_scope
+
 if TYPE_CHECKING:
     from cards import CardInstance
     from game_engine import GameEngine
@@ -165,38 +167,36 @@ def effective_card_flags(self: GameEngine, target_card: CardInstance | None) -> 
     return flags
 
 
-def _tag_op_card_payload(
+def tag_op(
     self: GameEngine, player_id: int, card: CardInstance | None, params: dict, log: str | bool | None,
-    choice: dict | None, context: dict | None, *, legacy: bool = False,
+    choice: dict | None, context: dict | None,
 ) -> None:
-    """Round 31 / 批次 Z：卡内标签族的单卡一半（``mode`` 选加/减/清空）。
+    """Modify the tags of one card or of the cards in the specified zones."""
+    action = params.get('action', 'add')
+    scope = tag_op_scope(params)
+    actions = TAG_OP_ACTIONS[scope]
+    if action not in actions:
+        raise ValueError(f"tag_op.action 必须是 {' / '.join(actions)}，收到 {action!r}")
+    if scope == 'zone':
+        _tag_op_zones(self, player_id, card, params, log, context, action)
+    else:
+        _tag_op_card(self, player_id, card, params, log, action)
 
-    覆盖 ``add_tag``（默认）/ ``remove_tag``（``mode:"remove"``）/
-    ``clear_tags``（``mode:"clear"``，把所有有效标签压进 ``disabled_flags``
-    再清空 ``instance_flags``）。默认模式与默认战报逐字保留。
-    """
 
-    mode = str(params.get('mode', 'add') or 'add').strip().lower()
-    mode = {'+': 'add', 'add_tag': 'add', 'remove_tag': 'remove', 'del': 'remove',
-            'delete': 'remove', 'unset': 'remove', 'clear_tags': 'clear',
-            'reset': 'clear', 'none': 'clear'}.get(mode, mode)
-    if not legacy and self._reject_unknown_enum(
-        'tag_op', 'mode', mode, {'add', 'remove', 'clear'}, player_id, card,
-    ):
-        return
+def _tag_op_card(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, action: str,
+) -> None:
     target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
     if target_card is None:
         return
-    if not legacy:
-        # Round 39 / 批次 AE: data-driven guards, so "apply tag X only when the
-        # card has/lacks tag Y" no longer needs its own atom.
-        when_tag = normalize_card_flag(params.get('when_tag', ''))
-        if when_tag and when_tag not in self._effective_card_flags(target_card):
-            return
-        unless_tag = normalize_card_flag(params.get('unless_tag', ''))
-        if unless_tag and unless_tag in self._effective_card_flags(target_card):
-            return
-    if mode == 'clear':
+    when_tag = normalize_card_flag(params.get('when_tag', ''))
+    if when_tag and when_tag not in self._effective_card_flags(target_card):
+        return
+    unless_tag = normalize_card_flag(params.get('unless_tag', ''))
+    if unless_tag and unless_tag in self._effective_card_flags(target_card):
+        return
+    if action == 'clear':
         all_flags = self._effective_card_flags(target_card)
         target_card.instance_flags = set()
         target_card.disabled_flags = set(getattr(target_card, 'disabled_flags', set()) or set())
@@ -207,9 +207,9 @@ def _tag_op_card_payload(
     tag = normalize_card_flag(params.get('tag', ''))
     if not tag:
         return
-    if mode == 'remove':
+    if action == 'remove':
         if hasattr(target_card, 'instance_flags'):
-            had_tag = not legacy and tag in (getattr(target_card, 'instance_flags', set()) or set())
+            had_tag = tag in (getattr(target_card, 'instance_flags', set()) or set())
             target_card.instance_flags.discard(tag)
             if had_tag and getattr(self, 'v2_event_hooks', None):
                 # Round 59 / 批次 AW：``on_tag_removed``（真实移除时触发一次）。
@@ -225,7 +225,7 @@ def _tag_op_card_payload(
         self.log_msg(log or f"{target_card.name_cn}移除{self._card_flag_log_text(tag)}")
         return
     target_card.instance_flags = getattr(target_card, 'instance_flags', set())
-    notify_add = not legacy and tag not in (target_card.instance_flags or set())
+    notify_add = tag not in (target_card.instance_flags or set())
     target_card.instance_flags.add(tag)
     if notify_add and getattr(self, 'v2_event_hooks', None):
         # Round 59 / 批次 AW：``on_tag_added``（真正加上新标签时触发一次）。
@@ -246,43 +246,23 @@ def _tag_op_card_payload(
     self.log_msg(log or f"{target_card.name_cn}获得{self._card_flag_log_text(tag)}")
 
 
-def _tag_op_zone_payload(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict, log: str | bool | None,
-    choice: dict | None, context: dict | None, *, legacy: bool = False,
+def _tag_op_zones(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, context: dict | None, action: str,
 ) -> None:
-    # Round 33 / 批次 AC：``tag_op`` 的区域段实现体（旧 ``add_tag_to_zone``：
-    # ``mode`` 选 add/remove/toggle，区域名走统一词表）。
-    """Add a tag to all cards in one or more zones, optionally filtered by card_type.
-
-    ``zone`` takes a single zone (hand/deck/discard/exile) and ``zones`` a list,
-    which may also contain ``equipment`` (the attached equipment cards).
-    ``summary`` collapses the per-zone reports into one combined battle-log
-    line, e.g. "玩家1使玩家2的12张攻击牌获得被揭示".
-
-    Round 14 / batch 2: 区域名走统一词表（见 mod_runtime_v2.ZONE_NAMES），
-    未知区域显式报错；``target`` 与 ``add_tag_to_zone`` 的其它同族 op 共用
-    ``first``/``exclude``/``relation``/``allow_self``/``filter`` 修饰键。
-    """
+    """Apply a tag to cards in zone order and report the counts by target."""
     targets = self._step_target_ids(
-        player_id, card, params, context, op='add_tag_to_zone', default='enemy',
+        player_id, card, params, context, op='tag_op', default='enemy',
     )
     if not targets:
         return
-    zone_names = self._step_zone_names(params, op='add_tag_to_zone', default='hand')
+    zone_names = self._step_zone_names(params, op='tag_op', default='hand')
     tag = str(params.get('tag', '')).strip()
     card_type_filter = str(params.get('card_type', '') or '').strip().lower()
     if not tag or not zone_names:
         return
     tag = normalize_card_flag(tag)
-    mode = str(params.get('mode', 'add') or 'add').strip().lower()
-    mode = {'+': 'add', 'add_tag': 'add', 'add': 'add',
-            'remove_tag': 'remove', 'remove': 'remove', 'del': 'remove', 'delete': 'remove',
-            'toggle': 'toggle', 'flip': 'toggle', 'toggle_tag': 'toggle'}.get(mode, mode)
-    if not legacy and self._reject_unknown_enum(
-        'tag_op', 'mode', mode, {'add', 'remove', 'toggle'}, player_id, card,
-    ):
-        return
-    if mode == 'toggle':
+    if action == 'toggle':
         # Round 31 / 批次 Z：旧 ``toggle_tag_in_zone`` 的逐张翻转。
         log_value = log
         for target_id in targets:
@@ -307,7 +287,7 @@ def _tag_op_zone_payload(
                 log_value, target=self.pn(target_id), count=changed, tag=tag,
             ))
         return
-    if mode == 'remove':
+    if action == 'remove':
         # Round 31 / 批次 Z：旧 ``remove_tag_from_zone`` 的"区域摘标签"。
         counts = {}
         for target_id in targets:
@@ -340,11 +320,7 @@ def _tag_op_zone_payload(
                 f"{counts.get(target_id, 0)}张牌失去{self._card_flag_log_text(tag)}"
             )
         return
-    summary = bool(
-        params.get('summary')
-        or params.get('summary_log')
-        or str(params.get('log_mode', '') or '').strip().lower() == 'summary'
-    )
+    summary = bool(params.get('summary'))
     counts = {}
     for target_id in targets:
         ps = self.players[target_id]

@@ -37,6 +37,8 @@ from mod_spec_v2 import (
     STATUS_OP_RETIRED_FIELDS,
     STEP_BODY_FIELDS,
     STEP_BODY_WHEN_LIST,
+    TAG_OP_ACTIONS,
+    TAG_OP_RETIRED_FIELDS,
     TEXT_INPUT_HARD_MAX_LENGTH,
     TEXT_INPUT_MODERATIONS,
     TEXT_INPUT_NORMALIZES,
@@ -60,6 +62,7 @@ from mod_spec_v2 import (
     retired_step_message,
     sha256_json,
     split_resource_id,
+    tag_op_scope,
 )
 from gtn.content.mod_i18n import locale_validation_warnings, normalize_locales, placeholder_mismatches
 from gtn.rules import official_statuses
@@ -1051,6 +1054,12 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         for field in sorted(step.keys() & STATUS_OP_RETIRED_FIELDS):
             replacement = "action" if field == "mode" else "amount"
             errors.append(f"{label}.{field} 已移除，请使用 {replacement}")
+    if op == "tag_op":
+        actions = TAG_OP_ACTIONS[tag_op_scope(step)]
+        if step.get("action", "add") not in actions:
+            errors.append(f"{label}.action 必须是 {' / '.join(actions)}")
+        for field in sorted(step.keys() & TAG_OP_RETIRED_FIELDS.keys()):
+            errors.append(f"{label}.{field} 已移除，请使用 {TAG_OP_RETIRED_FIELDS[field]}")
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):

@@ -5750,39 +5750,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # amount:1, require_selectable:false, silent:true)``（减费同理换
     # ``temp_swift_value``）。旧名与私有助手 ``_change_hand_card_costs`` 一起删除。
 
-    def _atomic_tag_op(self, player_id, card, params, log, choice, context):
-        """Round 33 / 批次 AC：``tag_op`` 伞（``add_tag`` / ``add_tag_to_zone`` 二合一）。
-
-        统一参数 ``op``（``add`` 缺省 / ``remove`` / ``toggle`` / ``clear``）与
-        ``zone``/``zones``：带区域就是区域级（旧 ``add_tag_to_zone``，支持
-        ``toggle``），不带就是单卡级（旧 ``add_tag``，支持 ``clear``）。两段实现体
-        与合并前逐字一致。
-        """
-
-        op = str(params.get('op', params.get('action', '')) or '').strip().lower()
-        forwarded = dict(params)
-        forwarded.pop('op', None)
-        forwarded.pop('action', None)
-        zone = forwarded.get('zones', forwarded.get('zone'))
-        if op in ('toggle', 'flip'):
-            forwarded['mode'] = 'toggle'
-        elif op in ('remove', 'strip', 'unset'):
-            forwarded['mode'] = 'remove'
-        elif op in ('clear', 'purge'):
-            forwarded['mode'] = 'clear'
-        elif op in ('', 'add', 'set', 'apply'):
-            forwarded['mode'] = forwarded.get('mode', 'add')
-        else:
-            self._log_mod_runtime_error(
-                'tag_op', RuntimeError(f'unsupported op: {op}'), player_id, card,
-            )
-            return
-        if zone not in (None, '', [], {}):
-            return self._tag_op_zone_payload(player_id, card, forwarded, log, choice, context)
-        return self._tag_op_card_payload(player_id, card, forwarded, log, choice, context)
-
-    _tag_op_card_payload = card_flags._tag_op_card_payload
-    _tag_op_zone_payload = card_flags._tag_op_zone_payload
+    _atomic_tag_op = card_flags.tag_op
 
     def _atomic_cogwheel_return(self, player_id, card, params, log, choice, context):
         """Round 41 / 批次 AE-5：齿轮「收牌例程」保留成的最小原子。
@@ -9029,12 +8997,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             ps.force_end_turn = False
             self._end_player_turn(player_id)
         return result
-
-    def _atomic_add_tag(self, player_id, card, params, log, choice, context):
-        return self._tag_op_card_payload(player_id, card, params, log, choice, context, legacy=True)
-
-    def _atomic_add_tag_to_zone(self, player_id, card, params, log, choice, context):
-        return self._tag_op_zone_payload(player_id, card, params, log, choice, context, legacy=True)
 
     def _atomic_equipment_op(self, player_id, card, params, log, choice, context):
         """Round 33 / 批次 AC：``equipment_op`` 伞（7 合 1）。

@@ -181,7 +181,6 @@ ADVANCED_ATOMIC_OPS = {
     # 已删除（前者的字段零读取方；裂变 = card_prop_change(fission_level)；
     # 聚变 = vanilla:fusion 的卡数据组合）。
     "multiply_next_damage",
-    "add_tag", "add_tag_to_zone",
     # Round 42 / 批次 AF：``transform_card`` / ``card_counter`` / ``emit_event`` /
     # ``modify_damage`` 已删除（见 ``REMOVED_ATOMIC_OPS`` 的替代写法）。
     "schedule",
