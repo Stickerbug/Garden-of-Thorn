@@ -2155,6 +2155,8 @@ def _apply_enemy_lethal_rules(state, enemy, before, dealt, events):
                 'enemy_id': enemy['id'],
                 'source': 'psionic_sustain',
             })
+            # 表5《怪物》R99：护巢本能——每有敌人触发[假死]时，白蚁丘获得 1 层狂暴。
+            _gain_nest_instinct_rage(state, enemy, events)
         return max(0, before - 1)
     if after > 0:
         enemy['health'] = after
@@ -2743,19 +2745,6 @@ def _trigger_enemy_attack_reactions(state, enemy, amount, events, source):
             'after': int(enemy['magic_reflection']),
             'source': 'magic_reflection',
         })
-    if _enemy_has_trait(enemy, 'nest_instinct'):
-        for ally in _living_enemies(combat):
-            before = int(ally.get('temporary_power') or 0)
-            ally['temporary_power'] = before + 1
-            events.append({
-                'type': 'enemy_gain',
-                'enemy_id': ally['id'],
-                'effect_kind': 'temporary_power',
-                'amount': 1,
-                'before': before,
-                'after': int(ally['temporary_power']),
-                'source': 'nest_instinct',
-            })
 
 
 def _enemy_physical_damage(
@@ -9995,7 +9984,6 @@ def _resolve_enemy_death_hooks(state, seed, events):
         defeat_group = f'enemy-defeat:{len(events)}' if len(newly_defeated) > 1 else None
         for enemy in newly_defeated:
             _emit_enemy_defeat(state, enemy, events, defeat_group)
-            _gain_nest_instinct_rage(state, enemy, events)
             poison = max(0, int(enemy.get('poison') or 0))
             if poison:
                 for mushroom in _living_enemies_with_trait(combat, 'toxic_conversion'):
