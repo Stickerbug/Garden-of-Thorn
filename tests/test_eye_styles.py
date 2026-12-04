@@ -266,7 +266,7 @@ const gameConfirm = () => new Promise(resolve => { confirmRefresh = resolve; });
         self.assertIn('renderSkinAvatarMarkup(skin', story)
         self.assertIn('renderSkinAvatarMarkup(seatSkin)', story)
         self.assertIn('renderSkinAvatarMarkup(playerSkin', suika)
-        self.assertIn('prepareCanvasArt(playerSkin.eye_shape,', suika)
+        self.assertIn('prepareCanvasArt?.(playerSkin.eye_shape, faceArtOptions)', suika)
         self.assertIn('target.drawImage(playerEyeArt,', suika)
         self.assertRegex(skin_render, r'<div class="skin-face">\s+\$\{eyeArt\}')
         eye_catalog = (ROOT / 'static/js/eye-styles.js').read_text(encoding='utf-8')

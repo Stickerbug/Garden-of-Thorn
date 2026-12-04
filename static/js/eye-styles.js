@@ -51,19 +51,12 @@
     return canvas;
   }
 
-  function tintMask(context, image, color, x = 0, y = 0) {
-    context.drawImage(image, x, y, ART_SIZE, ART_SIZE);
-    context.globalCompositeOperation = 'source-in';
-    context.fillStyle = color;
-    context.fillRect(0, 0, ART_SIZE, ART_SIZE);
-    context.globalCompositeOperation = 'source-over';
-  }
-
   // The merge game uses a fixed gaze. Compose the tinted art once when the
   // equipped skin loads, so rendering a ball only needs one drawImage call.
   async function prepareCanvasArt(value, { loadImage, look, feature, pupil }) {
     const definition = get(value);
     if (!definition) return null;
+    const { tintCanvasMask } = window.GTNPlayerSkins;
     const result = artCanvas();
     const context = result.getContext('2d');
     if (!context) return null;
@@ -78,14 +71,14 @@
       const overlay = artCanvas();
       const overlayContext = overlay.getContext('2d');
       if (!overlayContext) return null;
-      tintMask(context, socket, feature);
-      tintMask(overlayContext, highlight, pupil, x, y);
+      tintCanvasMask(context, socket, feature);
+      tintCanvasMask(overlayContext, highlight, pupil, x, y);
       overlayContext.globalCompositeOperation = 'destination-in';
       overlayContext.drawImage(socket, 0, 0, ART_SIZE, ART_SIZE);
       context.drawImage(overlay, 0, 0);
     } else {
       const image = await loadImage(url(value));
-      if (definition.tint) tintMask(context, image, feature, x, y);
+      if (definition.tint) tintCanvasMask(context, image, feature, x, y);
       else context.drawImage(image, x, y, ART_SIZE, ART_SIZE);
     }
     return result;

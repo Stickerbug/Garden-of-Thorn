@@ -21,8 +21,22 @@
   function render(value) {
     const id = normalize(value);
     const asset = url(id);
-    return asset ? `<img class="skin-mouth-art skin-mouth-art-${id}" src="${asset}" alt="" aria-hidden="true" draggable="false">` : '';
+    return asset ? `<span class="skin-mouth-art skin-mouth-art-${id}" aria-hidden="true" style="--skin-mouth-image:url('${asset}')"></span>` : '';
   }
 
-  window.GTNMouthStyles = Object.freeze({ definitions, normalize, get, url, render });
+  async function prepareCanvasArt(value, { loadImage, feature }) {
+    const asset = url(value);
+    if (!asset) return null;
+    const { MOUTH_VIEWBOX, tintCanvasMask } = window.GTNPlayerSkins;
+    const image = await loadImage(asset);
+    const canvas = document.createElement('canvas');
+    canvas.width = MOUTH_VIEWBOX.width * 4;
+    canvas.height = MOUTH_VIEWBOX.height * 4;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    tintCanvasMask(context, image, feature);
+    return canvas;
+  }
+
+  window.GTNMouthStyles = Object.freeze({ definitions, normalize, get, url, render, prepareCanvasArt });
 })();

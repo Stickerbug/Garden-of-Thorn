@@ -1284,13 +1284,13 @@ async function loadPlayerSkin() {
       feature: playerIsPhelren ? '#231815' : (inverted ? '#fff' : '#111'),
       pupil: inverted ? '#111' : '#fff',
     };
-    if (!playerIsPhelren && window.GTNEyeStyles?.prepareCanvasArt) {
-      playerEyeArt = await window.GTNEyeStyles.prepareCanvasArt(playerSkin.eye_shape, {
-        loadImage, look: PLAYER_LOOK, ...playerFaceColors,
-      }).catch(() => null);
+    if (!playerIsPhelren) {
+      const faceArtOptions = { loadImage, look: PLAYER_LOOK, ...playerFaceColors };
+      [playerEyeArt, playerMouthArt] = await Promise.all([
+        window.GTNEyeStyles?.prepareCanvasArt?.(playerSkin.eye_shape, faceArtOptions).catch(() => null),
+        window.GTNMouthStyles?.prepareCanvasArt?.(playerSkin.mouth_shape, faceArtOptions).catch(() => null),
+      ]);
     }
-    const mouthArtUrl = playerIsPhelren ? '' : window.GTNMouthStyles?.url(playerSkin.mouth_shape);
-    playerMouthArt = mouthArtUrl ? await loadImage(mouthArtUrl).catch(() => null) : null;
   } catch (error) {
     console.warn('[suika] 读取皮肤失败，用初始皮肤', error);
   }

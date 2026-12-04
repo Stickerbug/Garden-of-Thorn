@@ -2,7 +2,10 @@
 .skin-mouth-art {
   z-index: 2;
   display: block;
-  object-fit: contain;
+  background-color: var(--skin-feature);
+  -webkit-mask: var(--skin-mouth-image) center / contain no-repeat;
+  mask: var(--skin-mouth-image) center / contain no-repeat;
+  transition: background-color 3000ms ease;
   pointer-events: none;
   user-select: none;
 }

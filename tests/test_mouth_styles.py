@@ -207,6 +207,7 @@ class MouthStyleFrontendContractTests(unittest.TestCase):
         self.assertIn('renderSkinAvatarMarkup(seatSkin)', story)
         self.assertIn('renderSkinAvatarMarkup(playerSkin', suika)
         self.assertIn('playerMouthArt', suika)
+        self.assertIn('prepareCanvasArt?.(playerSkin.mouth_shape, faceArtOptions)', suika)
         self.assertIn('target.drawImage(playerMouthArt,', suika)
         self.assertRegex(skin_render, r'\$\{mouthArt\}\s+<svg class="skin-mouth"')
         mouth_catalog = (ROOT / 'static/js/mouth-styles.js').read_text(encoding='utf-8')
@@ -215,6 +216,8 @@ class MouthStyleFrontendContractTests(unittest.TestCase):
         self.assertIn("return byId.has(id) ? id : 'original'", mouth_catalog)
         css = (ROOT / 'static/css/mouth-styles.css').read_text(encoding='utf-8')
         self.assertIn('skin-mouth-art', css)
+        self.assertIn('background-color: var(--skin-feature)', css)
+        self.assertIn('mask: var(--skin-mouth-image)', css)
         self.assertIn(':not(.is-defeated) .skin-mouth', css)
         for marker in ('.skin-avatar.skin-mouth-hurt .skin-mouth-art', '.skin-avatar.is-defeated .skin-mouth-art', '.skin-avatar.skin-hide-mouth .skin-mouth-art', '.skin-avatar.phelren-avatar .skin-mouth-art'):
             self.assertIn(marker, css)

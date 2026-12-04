@@ -376,6 +376,16 @@
     return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
   }
 
+  function tintCanvasMask(context, image, color, x = 0, y = 0) {
+    const { width, height } = context.canvas;
+    context.save();
+    context.drawImage(image, x, y, width, height);
+    context.globalCompositeOperation = 'source-in';
+    context.fillStyle = color;
+    context.fillRect(0, 0, width, height);
+    context.restore();
+  }
+
   function normalizeSkinLook(raw) {
     if (!raw || typeof raw !== 'object') return { ...DEFAULT_SKIN_LOOK };
     let x = Number(raw.x || 0);
@@ -647,6 +657,7 @@
     normalizeSkinConfig,
     deriveSkinBorderColor,
     skinLuminance,
+    tintCanvasMask,
     normalizeSkinLook,
     skinMouthPathAt,
     renderSkinAvatarMarkup,
