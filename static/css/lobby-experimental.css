@@ -334,19 +334,23 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header
   box-shadow: none;
 }
 
+html[data-ui-shell='experimental'] .garden-lobby-top {
+  flex: 0 0 auto;
+  min-width: 0;
+  background: var(--pavilion-enamel);
+  color: var(--pavilion-enamel-ink);
+  border-bottom: 2px solid var(--pavilion-wood);
+}
+
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-heading {
-  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: clamp(8px, 2vw, 25px);
-  min-height: clamp(49px, 8.5dvh, 66px);
+  min-height: clamp(46px, 8cqh, 60px);
   padding: 5px max(12px, env(safe-area-inset-right)) 5px max(12px, env(safe-area-inset-left));
-  background: var(--pavilion-enamel);
-  color: var(--pavilion-enamel-ink);
-  border-bottom: 3px solid var(--pavilion-wood);
 }
 
-html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header h2 {
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-heading h2 {
   width: auto;
   margin: 0;
   padding-inline-start: 14px;
@@ -632,10 +636,10 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invit
   display: grid;
   align-content: safe center;
   justify-items: center;
-  gap: clamp(5px, 1.4dvh, 12px);
+  gap: clamp(4px, 1cqh, 9px);
   min-width: 0;
   min-height: 0;
-  padding: 14px 8px;
+  padding: 9px 8px;
   overflow: auto;
   border: solid var(--pavilion-wood);
   border-width: 7px 3px 0;
@@ -652,7 +656,7 @@ html[data-ui-shell='experimental'] .garden-invite-stage h3 {
 }
 
 html[data-ui-shell='experimental'] .garden-invite-seats {
-  width: 100%;
+  width: min(100%, 364px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -662,13 +666,13 @@ html[data-ui-shell='experimental'] .garden-invite-seat {
   display: grid;
   justify-items: center;
   min-width: 0;
-  gap: 7px;
+  gap: 4px;
 }
 
 html[data-ui-shell='experimental'] .garden-invite-avatar {
   position: relative;
   isolation: isolate;
-  width: min(100%, clamp(54px, min(13vw, 16dvh), 156px));
+  width: min(100%, clamp(48px, min(10cqw, 12cqh), 120px));
   aspect-ratio: 1;
   border-radius: 50%;
   background: transparent;
@@ -700,7 +704,7 @@ html[data-ui-shell='experimental'] .garden-invite-seat > strong {
   overflow-wrap: anywhere;
 }
 
-html[data-ui-shell='experimental'] .garden-invite-vs { width: clamp(24px, 4vw, 55px); }
+html[data-ui-shell='experimental'] .garden-invite-vs { width: clamp(22px, 3.5cqw, 44px); }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-submit {
   min-width: min(196px, 95%);
@@ -718,62 +722,72 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invit
   opacity: 1;
 }
 
-html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
-  --lobby-tool-size: 34px;
-  --lobby-pass-width: 88px;
-  min-height: 44px;
-  max-height: 100%;
-  width: 100%;
-  margin: 0;
-  padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
-  display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
-  grid-template-areas: "leisure toolbar";
+html[data-ui-shell='experimental'] .garden-lobby-tools {
+  --lobby-tool-size: clamp(33px, 6.67cqw, 44px);
+  --lobby-pass-width: clamp(72px, 14cqw, 94px);
+  display: flex;
   align-items: center;
-  align-content: start;
-  gap: 6px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 0;
-  border-top: 2px solid var(--pavilion-wood);
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  background: var(--pavilion-paper-shade);
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-tools #btn-lobby-leisure {
+  flex: 0 0 auto;
+  min-height: var(--lobby-tool-size);
+  padding: 4px 8px;
+  border: 1px solid var(--pavilion-edge);
+  border-radius: 4px;
   background: var(--pavilion-enamel);
   color: var(--pavilion-enamel-ink);
-}
-
-html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer #btn-lobby-leisure {
-  grid-area: leisure;
-  width: 100%;
-  min-width: 0;
-  padding: 5px 4px;
   font-size: 14px;
   line-height: 1.2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
-  grid-area: toolbar;
-  position: static;
-  width: auto;
-  min-width: 0;
-  max-width: 100%;
-  justify-self: end;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  overflow: visible;
-  background: none;
+  white-space: nowrap;
   box-shadow: none;
 }
 
-html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-icon-btn:not(.pass-top-btn) {
+html[data-ui-shell='experimental'] .garden-lobby-tools #btn-lobby-leisure:hover:not(:disabled) {
+  background: var(--pavilion-enamel-hover);
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-tools .top-action-buttons {
+  position: static;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  max-width: none;
+  margin-inline-start: auto;
+  padding: 0;
+  gap: clamp(4px, .8cqw, 9px);
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-tools .top-icon-btn:not(.pass-top-btn) {
   flex: 0 0 var(--lobby-tool-size);
   width: var(--lobby-tool-size);
   height: var(--lobby-tool-size);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-tools .top-icon-btn:not(.pass-top-btn)::before {
+  width: 100%;
+  height: 100%;
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-tools .top-icon-btn:focus-visible {
+  outline: 2px solid var(--pavilion-focus);
+  outline-offset: 1px;
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-tools .pass-top-btn {
+  position: relative;
+  inset: auto;
+  flex: 0 0 var(--lobby-pass-width);
+  width: var(--lobby-pass-width) !important;
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav { display: none; }
@@ -801,11 +815,11 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout[data-garden-pane='chat'] :is(.garden-invite-stage, .lobby-left) { display: none; }
 
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-stage {
-    flex: 0 0 clamp(160px, 32cqh, 320px);
+    flex: 0 0 auto;
   }
 
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-avatar {
-    width: min(24cqw, max(68px, 16cqh), 128px);
+    width: min(18cqw, max(52px, 11cqh), 94px);
   }
 
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-section,
@@ -828,43 +842,34 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby
     min-height: 64px;
   }
 
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
-    grid-template-areas: "nav nav" "leisure toolbar";
-  }
-
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav {
-    grid-area: nav;
+    grid-column: 1 / -1;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
+    gap: 8px;
+    padding: 3px 8px;
+    border-top: 1px solid var(--pavilion-edge);
+    background: var(--pavilion-page);
   }
 
   html[data-ui-shell='experimental'] .garden-lobby-nav button {
+    min-width: 0;
+    margin: 0;
     padding: 5px 2px;
-    min-height: 38px;
+    min-height: 34px;
     border: 0;
     border-bottom: 2px solid transparent;
     background: transparent;
-    color: inherit;
+    color: var(--pavilion-ink);
     font: inherit;
+    overflow-wrap: anywhere;
   }
 
   html[data-ui-shell='experimental'] .garden-lobby-nav button[aria-pressed='true'] {
     border-bottom-color: #e6c17c;
-    background: #ffffff15;
+    background: var(--pavilion-enamel);
+    color: var(--pavilion-enamel-ink);
     font-weight: 700;
-  }
-}
-
-@container gtn-app (max-width: 520px) {
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
-    grid-template-columns: minmax(0, 1fr) 86px;
-    grid-template-areas: 'nav leisure' 'toolbar toolbar';
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
-    justify-self: stretch;
-    justify-content: center;
   }
 }
 
@@ -1208,13 +1213,6 @@ html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-back {
   font-size: 14px;
 }
 
-html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .pass-top-btn {
-  position: relative;
-  inset: auto;
-  flex: 0 0 var(--lobby-pass-width);
-  width: var(--lobby-pass-width) !important;
-}
-
 html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-view='view-draft']) {
   left: 9px;
   right: auto;
@@ -1257,9 +1255,10 @@ html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-
 }
 
 @container gtn-app (max-height: 220px) {
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
-    --lobby-tool-size: 30px;
-    --lobby-pass-width: 62px;
+  html[data-ui-shell='experimental'] .garden-lobby-tools {
+    --lobby-tool-size: 32px;
+    --lobby-pass-width: 68px;
+    min-height: 38px;
   }
 
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout:not(.hidden) ~ .status-bar {
@@ -1269,43 +1268,20 @@ html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-
   }
 }
 
-@container gtn-app (max-height: 250px) and (max-width: 686px) {
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr) 76px;
-    grid-template-areas: 'nav leisure' 'toolbar toolbar';
-    gap: 2px 4px;
-    padding-block: 2px;
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav {
-    gap: 2px;
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
-  :is(.garden-lobby-nav button, #btn-lobby-leisure) {
-    min-width: 0;
-    min-height: 32px;
-    padding: 2px 3px;
-    font-size: 13px;
-    line-height: 1.15;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
-  }
-
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
-    justify-self: stretch;
-    justify-content: center;
-    gap: 3px;
-  }
-}
-
-@container gtn-app ((max-height: 150px) and (max-width: 212px)) or ((max-height: 110px) and (max-width: 686px)) {
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
+@container gtn-app (max-height: 160px) {
+  html[data-ui-shell='experimental'] .garden-lobby-top {
+    display: flex;
     overflow-x: auto;
+    overflow-y: hidden;
     overscroll-behavior-inline: contain;
+    white-space: nowrap;
+  }
+
+  html[data-ui-shell='experimental'] .garden-lobby-top > :is(.garden-lobby-heading, .garden-lobby-tools) {
+    flex: 0 0 auto;
+  }
+
+  html[data-ui-shell='experimental'] .garden-lobby-top .garden-lobby-tools {
+    overflow: visible;
   }
 }

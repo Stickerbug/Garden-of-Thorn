@@ -6842,7 +6842,7 @@ function updateStaticText() {
     if (settingsLabelServer) settingsLabelServer.textContent = UI.settings_server_addr;
     const serverInput = $('settings-server-input');
     if (serverInput) serverInput.placeholder = UI.server_placeholder;
-    const lobbyHeader = document.querySelector('#view-lobby .lobby-header h2');
+    const lobbyHeader = document.querySelector('#view-lobby :is(.lobby-header, .garden-lobby-heading) h2');
     if (lobbyHeader) lobbyHeader.textContent = UI.lobby_title;
     document.querySelectorAll('#lobby-mode-tabs .mode-tab').forEach(tab => {
         const tabMode = tab.getAttribute('data-mode') || '1v1';
@@ -26462,7 +26462,7 @@ function getGameShortcutContext() {
                 '#lobby-players .lobby-player-actions button:not(:disabled), '
                 + '#lobby-players .lobby-team-row button:not(:disabled), '
                 + '#lobby-games .spectate-btn:not(:disabled), '
-                + '#view-lobby .lobby-footer button:not(:disabled)'
+                + '#view-lobby :is(.lobby-footer, .garden-lobby-tools, .garden-lobby-nav) button:not(:disabled)'
             ),
         ];
         addShortcutNavigationActions(scene, controls, { id: 'lobby-controls' });
@@ -28747,8 +28747,8 @@ function syncGardenLobbyLayout(enabled) {
     if (restoreGardenLobby) return;
     const view = $('view-lobby');
     const header = view.querySelector('.lobby-header');
-    const footer = view.querySelector('.lobby-footer');
-    const container = footer.parentElement;
+    const tools = view.querySelector('.lobby-footer');
+    const container = tools.parentElement;
     const headline = header.querySelector('h2');
     const back = $('btn-lobby-back');
     const online = $('lobby-online-count');
@@ -28757,6 +28757,8 @@ function syncGardenLobbyLayout(enabled) {
     const tabs = $('lobby-mode-tabs');
     const originalModes = [...tabs.children];
     const wallet = $('dew-hud');
+    const top = document.createElement('header');
+    top.className = 'garden-lobby-top';
     const heading = document.createElement('div');
     heading.className = 'garden-lobby-heading';
     const counters = document.createElement('div');
@@ -28790,26 +28792,28 @@ function syncGardenLobbyLayout(enabled) {
     buttons.slice(1).forEach(button => button.setAttribute('aria-pressed', 'false'));
     view.dataset.gardenPane = 'players';
     view.classList.add('garden-lobby-layout');
-    view.append(footer);
+    tools.classList.replace('lobby-footer', 'garden-lobby-tools');
+    top.append(heading, tools);
+    view.prepend(top);
     heading.append(back, headline);
     if (wallet) heading.append(wallet);
     counters.append(online, matches);
-    header.prepend(heading);
     tabs.append(...originalModes.filter(mode => mode.dataset.mode?.startsWith('ranked_')));
     tabs.after(counters);
-    footer.prepend(nav);
-    if (toolbar) footer.append(toolbar);
+    header.append(nav);
+    if (toolbar) tools.append(toolbar);
     restoreGardenLobby = () => {
         if (toolbar) $('boot-loader')?.after(toolbar);
-        footer.prepend(back);
+        tools.prepend(back);
         header.prepend(headline);
         playerPanel.append(online);
         if (wallet) document.body.append(wallet);
         tabs.append(...originalModes);
-        heading.remove();
         counters.remove();
         nav.remove();
-        container.append(footer);
+        tools.classList.replace('garden-lobby-tools', 'lobby-footer');
+        container.append(tools);
+        top.remove();
         delete view.dataset.gardenPane;
         view.classList.remove('garden-lobby-layout');
     };
