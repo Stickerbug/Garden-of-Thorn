@@ -63,7 +63,7 @@ class StoryPresenceTests(unittest.TestCase):
         self.assertTrue(rows[0]['kickable'])
 
     def test_story_only_player_is_visible_but_not_kickable(self):
-        user = self.user()
+        user = {**self.user(), 'skin': {'skin_id': 'faceless'}}
         with mock.patch.object(gtn, 'is_beta_instance', return_value=False):
             gtn._touch_story_presence(user, 'story-client-one', '203.0.113.7')
             rows = gtn.build_admin_players(beta_mode=False)
@@ -73,6 +73,7 @@ class StoryPresenceTests(unittest.TestCase):
         self.assertEqual(rows[0]['mode'], 'story')
         self.assertFalse(rows[0]['kickable'])
         self.assertEqual(rows[0]['player_id'], user['player_id'])
+        self.assertEqual(rows[0]['skin'], user['skin'])
 
     def test_stale_story_presence_is_pruned(self):
         with gtn._STORY_PRESENCE_LOCK:

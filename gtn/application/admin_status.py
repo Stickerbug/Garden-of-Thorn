@@ -5,6 +5,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, ContextManager, Protocol, TypeVar
 
+from gtn.application.match_appearance import public_avatar_kind
+
 Snapshot = dict[str, Any]
 T = TypeVar('T')
 
@@ -153,6 +155,14 @@ def build_light_status(ports: AdminStatusPorts) -> Snapshot:
     }
 
 
+def _avatar_fields(source: Mapping[str, Any]) -> Snapshot:
+    skin = source.get('skin')
+    return {
+        'skin': dict(skin) if isinstance(skin, Mapping) else None,
+        'avatar_kind': public_avatar_kind(source.get('avatar_kind')),
+    }
+
+
 def _player_roster_row(sid: str, source: Snapshot, *, story_user_id: int | None = None) -> Snapshot:
     story_only = story_user_id is not None
     return {
@@ -169,6 +179,7 @@ def _player_roster_row(sid: str, source: Snapshot, *, story_user_id: int | None 
         'ip': source.get('ip') or '',
         'kickable': not story_only,
         'story_online': story_only,
+        **_avatar_fields(source),
     }
 
 
@@ -205,7 +216,7 @@ def build_admin_players(
 
 def build_admin_rooms(
     rooms: Mapping[int | str, Any], *, beta_mode: bool, player_is_online: Callable[[str], bool],
-    room_player_nickname: Callable[[Any, str, str], str],
+    room_player_profile: Callable[[Any, str], Mapping[str, Any]],
 ) -> list[Snapshot]:
     result = []
     for rid, room in rooms.items():
@@ -213,15 +224,19 @@ def build_admin_rooms(
             continue
         e = room.engine
         names = []
+        avatars = []
         disconnected = []
         for psid in room.player_sids:
-            names.append(room_player_nickname(room, psid, '?'))
+            profile = room_player_profile(room, psid)
+            names.append(profile.get('nickname') or '?')
+            avatars.append(_avatar_fields(profile))
             disconnected.append(not player_is_online(psid))
         result.append({
             'room_id': rid,
             'mode': room.mode,
             'beta_mode': bool(getattr(room, 'beta_mode', False)),
             'players': names,
+            'player_avatars': avatars,
             'player_sids': list(room.player_sids),
             'disconnected': disconnected,
             'phase': getattr(e, 'phase', ''),

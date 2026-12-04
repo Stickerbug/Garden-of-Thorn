@@ -212,6 +212,15 @@ function escapeHtml(value) {
 
 const { normalizeSkinConfig, renderSkinAvatarMarkup } = window.GTNPlayerSkins;
 
+function adminAvatarMarkup(player) {
+  const skin = normalizeSkinConfig(player?.skin);
+  return `<span class="user-avatar" aria-hidden="true">${renderSkinAvatarMarkup(skin, { phelren: player?.avatar_kind === 'phelren' })}</span>`;
+}
+
+function adminPlayerNameMarkup(name, player) {
+  return `<span class="admin-player-name">${adminAvatarMarkup(player)}${escapeHtml(name)}</span>`;
+}
+
 function gameChatChannelLabel(entry = {}) {
   const channel = entry.chat_channel || entry.channel || '';
   if (!channel || channel === 'public') return '';
@@ -557,7 +566,7 @@ function renderPlayers(players) {
       <tbody>
         ${players.map((p) => `
           <tr>
-            <td>${escapeHtml(p.nickname)}</td>
+            <td>${adminPlayerNameMarkup(p.nickname, p)}</td>
             <td><span class="muted">${escapeHtml(p.player_id || '-')}</span></td>
             <td>${escapeHtml(labelFrom(STATUS_LABELS, p.status))}</td>
             <td>${p.beta_mode ? '<span class="pill warn">内测</span>' : '<span class="muted">正式</span>'}</td>
@@ -955,7 +964,7 @@ function renderRegisteredUserCard(user) {
   return `
     <article class="registered-user-card ${expanded ? 'expanded' : ''}">
       <button class="registered-user-main" type="button" data-user-toggle="${escapeHtml(key)}">
-        <div class="user-avatar" aria-hidden="true">${renderSkinAvatarMarkup(normalizeSkinConfig(user.skin))}</div>
+        ${adminAvatarMarkup(user)}
         <div class="user-main-text">
           <div class="user-title-row">
             <strong>${escapeHtml(user.username)}</strong>
@@ -1090,7 +1099,9 @@ function renderRooms(rooms) {
             <td>${escapeHtml(r.mode)}</td>
             <td>${escapeHtml(labelFrom(PHASE_LABELS, r.phase))}</td>
             <td>${escapeHtml(r.round)}</td>
-            <td>${escapeHtml((r.players || []).join(' / '))}</td>
+            <td><div class="admin-room-players">${(r.players || []).map((name, seat) => (
+              adminPlayerNameMarkup(name, r.player_avatars?.[seat])
+            )).join('')}</div></td>
             <td>${escapeHtml(r.spectators)}</td>
             ${ADMIN_STATS_VIEW
               ? ''

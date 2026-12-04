@@ -6220,7 +6220,7 @@ def build_admin_rooms(beta_mode=None):
         beta_mode = is_beta_instance()
     return _admin_status.build_admin_rooms(
         rooms, beta_mode=beta_mode, player_is_online=lambda sid: sid in players,
-        room_player_nickname=lambda room, sid, fallback: room_player_nickname(room, sid, fallback),
+        room_player_profile=room_player_profile,
     )
 
 

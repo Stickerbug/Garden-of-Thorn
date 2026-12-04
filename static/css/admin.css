@@ -814,12 +814,26 @@ button {
 .user-avatar {
   container-type: inline-size;
   display: grid;
-  width: 42px;
-  height: 42px;
+  flex: none;
+  width: var(--admin-avatar-size, 42px);
+  height: var(--admin-avatar-size, 42px);
   place-items: center;
   border-radius: 50%;
   background: transparent;
   overflow: visible;
+}
+
+.admin-player-name {
+  --admin-avatar-size: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.admin-room-players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
 }
 
 .user-title-row,
@@ -1414,16 +1428,11 @@ button {
   }
 
   .registered-user-main {
+    --admin-avatar-size: 38px;
     grid-template-columns: 38px minmax(170px, 1fr) minmax(240px, auto) auto;
     gap: 10px;
     min-width: 720px;
     padding: 10px;
-  }
-
-  .user-avatar {
-    display: grid;
-    width: 38px;
-    height: 38px;
   }
 
   .user-score-row {

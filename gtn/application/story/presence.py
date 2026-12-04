@@ -81,6 +81,7 @@ class StoryPresence:
                 'user_id': user_id,
                 'nickname': str(user.get('display_name') or user.get('username') or '?'),
                 'account_player_id': str(user.get('player_id') or ''),
+                'skin': user.get('skin'),
                 'client_id': client_token,
                 'ip': str(ip or '').strip(),
                 'entered_at': float(previous.get('entered_at') or now),

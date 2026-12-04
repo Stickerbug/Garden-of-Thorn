@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import shlex
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -112,17 +113,28 @@ class AdminSurfaceAuthenticationTests(unittest.TestCase):
         admin_login = self.client.post('/api/admin/login', json={'password': 'shared-admin-password'})
         self.assertEqual(admin_login.status_code, 200)
 
+        ghost_skin = {'skin_id': 'ghost', 'eye_shape': 'diamond', 'mouth_shape': 'cat'}
         lobby_players = {
-            'release': {'status': 'lobby', 'user_id': 4},
+            'release': {'status': 'lobby', 'user_id': 4, 'skin': ghost_skin},
             'beta': {'status': 'spectating', 'user_id': 8, 'beta_mode': True},
         }
-        presences = [{'user_id': 4, 'last_seen': 100}, {'user_id': 99, 'last_seen': 99}]
+        presences = [
+            {'user_id': 4, 'last_seen': 100},
+            {'user_id': 99, 'last_seen': 99, 'skin': {'skin_id': 'right_angle'}},
+        ]
+        room_profiles = {
+            'release': {'nickname': 'Garden', 'skin': ghost_skin},
+            'offline': {'nickname': 'Thorn', 'skin': {'skin_id': 'nazar'}},
+        }
+        release_room = SimpleNamespace(
+            beta_mode=False, mode='1v1', engine=object(), spectators=[],
+            player_sids=list(room_profiles), get_player_profile=room_profiles.__getitem__,
+        )
         with (
             mock.patch.object(app, 'is_beta_instance', return_value=False),
             mock.patch.object(app, 'players', lobby_players),
-            mock.patch.object(app, 'rooms', {1: object(), 2: object()}),
+            mock.patch.object(app, 'rooms', {1: release_room, 2: SimpleNamespace(beta_mode=True)}),
             mock.patch.object(app, '_active_story_presences', return_value=presences),
-            mock.patch.object(app, 'build_admin_rooms', return_value=[{'room_id': 1}]),
             mock.patch.object(app, 'MATCH_HISTORY', [{'match_id': i} for i in range(85)]),
             mock.patch.object(app, 'ADMIN_EVENTS', [{'kind': 'fixture'}] * 125),
             mock.patch.object(app, 'recent_suspicious_events', return_value=[]),
@@ -140,6 +152,14 @@ class AdminSurfaceAuthenticationTests(unittest.TestCase):
         self.assertEqual(light['summary'], {**common, 'rooms': 2, 'spectators': 0, 'history_count': 85})
         self.assertEqual(set(light), {'success', 'light', 'instance', 'metrics', 'summary'})
         self.assertEqual([player['sid'] for player in full['players']], ['release', 'story:99'])
+        self.assertEqual([player['skin'] for player in full['players']], [ghost_skin, {'skin_id': 'right_angle'}])
+        room = full['rooms'][0]
+        self.assertEqual(room['players'], ['Garden', 'Thorn'])
+        self.assertEqual(room['disconnected'], [False, True])
+        self.assertEqual(room['player_avatars'], [
+            {'skin': ghost_skin, 'avatar_kind': ''},
+            {'skin': {'skin_id': 'nazar'}, 'avatar_kind': ''},
+        ])
         self.assertEqual(len(full['events']), 120)
 
     def test_status_caches_share_refresh_semantics_and_keep_returned_values_isolated(self):
