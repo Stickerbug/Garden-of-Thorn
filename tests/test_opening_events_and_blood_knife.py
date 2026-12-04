@@ -174,9 +174,11 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         source = CardInstance('Mimic')
         target = CardInstance('Mimic')
         target.instance_flags.add('symbiosis')
-        engine.players[0].hand = [target]
-
-        engine._effect_mimic(0, source, {'target_instance_id': target.instance_id})
+        engine.phase = 'action'
+        engine.current_player = 0
+        engine.players[0].hand = [source, target]
+        result = engine.play_card(0, source.instance_id, {'target_instance_id': target.instance_id})
+        self.assertTrue(result['success'], result)
 
         self.assertEqual(
             engine.players[0].custom_vars.get('achievement_creative_mode_mana_pool'),
@@ -189,9 +191,11 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         engine._apply_opening_event(0)
         source = CardInstance('Mimic')
         target = CardInstance('Mimic')
-        engine.players[0].hand = [target]
-
-        engine._effect_mimic(0, source, {'target_instance_id': target.instance_id})
+        engine.phase = 'action'
+        engine.current_player = 0
+        engine.players[0].hand = [source, target]
+        result = engine.play_card(0, source.instance_id, {'target_instance_id': target.instance_id})
+        self.assertTrue(result['success'], result)
 
         self.assertIsNone(
             engine.players[0].custom_vars.get('achievement_creative_mode_mana_pool')

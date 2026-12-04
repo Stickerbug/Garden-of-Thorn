@@ -105,7 +105,7 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "create_card": ("生成卡牌", "card", {"card": "vanilla:basic", "zone": "hand", "target": "self", "amount": 1},
                     "用完整卡牌 ID，可设置实例标签、属性和落点"),
     "copy_card": ("复制现有牌", "card", {"card": {"ref": "current_card"}, "zone": "hand"},
-                  "可用 basis 选择当前实例、卡面初值或打出前快照，位置参数与生成卡牌相同"),
+                  "basis 选择复制来源。scale 可指定哪些属性按比例向上取整。"),
     "move_card": ("移动牌", "card", {"zone": "discard", "card": {"ref": "current_card"}},
                   "移动已有实例，用 zone 指定目的区"),
     "reveal": ("展示牌", "card", {"mode": "enemy_hand", "target": "enemy"},

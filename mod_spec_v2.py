@@ -41,9 +41,12 @@ CREATE_CARD_PROPERTIES = frozenset({
 COPY_CARD_BASES = ("live", "printed", "before_play")
 COPY_CARD_FIELDS = frozenset({
     "card", "basis", "zone", "target", "position", "overflow", "on_duplicate",
-    "properties", "tags", "reset_after_play", "setup_modifiers", "apply_setup", "filter",
+    "properties", "scale", "tags", "reset_after_play", "setup_modifiers", "apply_setup", "filter",
 })
 QUEUED_COPY_FIELDS = COPY_CARD_FIELDS - {"card", "basis", "zone", "target", "position", "filter"}
+COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
+    "temp_swift_value", "temp_heavy_value", "temp_magic_heavy_value",
+}
 
 
 FORMAT_VERSION = 2

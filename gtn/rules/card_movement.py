@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from typing import Any, TYPE_CHECKING
 
-from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_layer
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_extra_hits, clamp_card_layer, clamp_card_power
 from gtn.rules.card_declarations import registered_card_runtime_id
 from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
@@ -14,7 +14,8 @@ from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, normalize_zone_name
 from mod_spec_v2 import (
-    COPY_CARD_BASES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW, CREATE_CARD_PROPERTIES,
+    COPY_CARD_BASES, COPY_SCALE_PROPERTIES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW,
+    CREATE_CARD_PROPERTIES,
     PILE_POSITIONS, PILE_ZONES, is_namespaced_id,
 )
 
@@ -104,6 +105,43 @@ def card_initial_properties(engine: GameEngine, player_id: int, card: CardInstan
     if invalid:
         raise ValueError(f'不能初始化的牌属性: {sorted(invalid)}')
     return {prop: engine._eval_int(player_id, value, card) for prop, value in properties.items()}
+
+
+_COPY_PROPERTY_TAGS = {
+    'charge_value': 'charge', 'power_value': 'power', 'swift_value': 'swift',
+    'magic_swift_value': 'magic_swift', 'heavy_value': 'heavy',
+    'temp_swift_value': 'temp_swift', 'temp_heavy_value': 'temp_heavy',
+    'temp_magic_heavy_value': 'temp_magic_heavy',
+}
+
+
+def scale_copy_properties(copied: CardInstance, source: CardInstance, scale: dict) -> None:
+    """Initialize selected copy properties with an upward-rounded ratio."""
+    multiply, divide = scale.get('multiply', 1), scale.get('divide', 1)
+    for prop in scale['properties']:
+        if prop not in COPY_SCALE_PROPERTIES:
+            raise ValueError(f'不能缩放的牌属性: {prop}')
+        try:
+            raw = int(getattr(source, prop, 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            raw = 0
+        value = -(-raw * multiply // divide)
+        if prop in ('fission_level', 'fusion_level'):
+            value = clamp_card_layer(value)
+            if scale.get('printed_layers'):
+                setattr(copied, prop.replace('_level', '_base'), clamp_card_layer(getattr(copied.card_def, prop)))
+        elif prop in ('power_base', 'power_value'):
+            value = clamp_card_power(value)
+        elif prop == 'extra_hits':
+            value = clamp_card_extra_hits(value)
+        else:
+            value = max(0, value)
+        setattr(copied, prop, value)
+        flag = _COPY_PROPERTY_TAGS.get(prop)
+        if flag and value:
+            copied.instance_flags.add(flag)
+    copied.fission_count = copied.fission_level - 1
+    copied.fusion_multiplier = float(copied.fusion_level)
 
 
 def _detach_for_destination(
@@ -776,15 +814,15 @@ def create_cards(
 def copy_cards(
     self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
     log: str | bool | None, choice: dict | None, context: dict | None,
-) -> None:
+) -> bool:
     source = self._resolve_card_ref(player_id, params.get('card') or {'ref': 'current_card'}, card)
     if source is None:
         if log is not False:
             self.log_msg(log or f"{self.pn(player_id)}未选择要复制的牌")
-        return
+        return False
     filters = params.get('filter')
     if filters is not None and not self._card_matches_filter(source, filters, player_id, card):
-        return
+        return False
     basis = params.get('basis', 'live')
     if basis not in COPY_CARD_BASES:
         raise ValueError(f'无效的牌复制来源: {basis!r}')
@@ -792,6 +830,7 @@ def copy_cards(
     destinations = _new_card_positions(self, player_id, card, params, context, op='copy_card', zone=zone)
     initial_values = card_initial_properties(self, player_id, card, params)
     tags = normalize_card_flags(params.get('tags'))
+    created = False
     for target, position in destinations:
         player = self.players[target]
         if zone == 'hand' and overflow == 'skip' and not player.can_add_to_hand():
@@ -806,6 +845,9 @@ def copy_cards(
             copied = source.copy()
         if params.get('reset_after_play'):
             reset_card_after_play(copied)
+        if scale := params.get('scale'):
+            value_source = source if basis == 'live' and not params.get('reset_after_play') else copied
+            scale_copy_properties(copied, value_source, scale)
         # A copy inherits the source's tags. Copy overrides change the stated
         # values, and only the explicit tags change the inherited tag set.
         added, disabled = copied.instance_flags.copy(), copied.disabled_flags.copy()
@@ -825,8 +867,10 @@ def copy_cards(
         if zone == 'discard' and copied in player.discard:
             self._note_achievement_enemy_card_total(player_id)
         self._remember_created_card(copied, context)
+        created = True
         if log:
             self.log_msg(self._format_step_log(log, target=self.pn(target), source=self.pn(player_id), count=1))
+    return created
 
 
 def _move_card_remove_payload(

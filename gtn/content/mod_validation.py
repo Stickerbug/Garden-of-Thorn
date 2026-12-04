@@ -11,6 +11,7 @@ from mod_spec_v2 import (
     CONDITION_OPS,
     COPY_CARD_BASES,
     COPY_CARD_FIELDS,
+    COPY_SCALE_PROPERTIES,
     CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
@@ -899,7 +900,25 @@ def _validate_copy_card(step: Any, label: str, errors: list[str], *, fields: fro
         errors.append(f"{label}.setup_modifiers 必须是字符串数组")
     if "filter" in step:
         _validate_card_filter(step["filter"], f"{label}.filter", errors)
+    if "scale" in step:
+        _validate_copy_scale(step["scale"], f"{label}.scale", errors)
     _validate_card_destination(step, label, errors, zone=step.get("zone", "hand"))
+
+
+def _validate_copy_scale(scale: Any, label: str, errors: list[str]) -> None:
+    if not isinstance(scale, dict) or scale.keys() - {"properties", "multiply", "divide", "printed_layers"}:
+        errors.append(f"{label} 必须指定 properties，可附带 multiply、divide 和 printed_layers")
+        return
+    properties = scale.get("properties")
+    if (not isinstance(properties, list) or not properties
+            or any(not isinstance(prop, str) or prop not in COPY_SCALE_PROPERTIES for prop in properties)):
+        errors.append(f"{label}.properties 必须是可缩放牌属性的非空数组")
+    for key, minimum in (("multiply", 0), ("divide", 1)):
+        value = scale.get(key, 1)
+        if type(value) is not int or value < minimum:
+            errors.append(f"{label}.{key} 必须是大于等于 {minimum} 的整数")
+    if "printed_layers" in scale and type(scale["printed_layers"]) is not bool:
+        errors.append(f"{label}.printed_layers 必须是布尔值")
 
 
 def _validate_card_destination(step: dict, label: str, errors: list[str], *, zone: Any) -> None:

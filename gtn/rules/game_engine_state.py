@@ -369,11 +369,6 @@ def reset_card_after_play(card: CardInstance):
         for reset_prop in card_reset_properties(card):
             if hasattr(card, reset_prop):
                 setattr(card, reset_prop, 0)
-    if getattr(card, '_mimic_copy', False):
-        try:
-            delattr(card, '_mimic_copy')
-        except Exception:
-            pass
 
 
 def reset_card_for_discard(card: CardInstance):

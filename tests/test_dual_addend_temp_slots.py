@@ -19,10 +19,18 @@ class DualSlotTempTests(unittest.TestCase):
 
     def test_mimic_copy_layers_are_temp(self):
         engine = GameEngine()
+        engine.phase = 'action'
+        engine.current_player = 0
+        source = CardInstance('Mimic')
         target = CardInstance('Stinger')
         apply_card_fission_level(target, 5)
         target.fusion_level = 4
-        copy_card = engine._make_mimic_copy_card(target)
+        player = engine.players[0]
+        player.elixir = 10
+        player.hand = [source, target]
+        result = engine.play_card(0, source.instance_id, {'target_instance_id': target.instance_id})
+        self.assertTrue(result['success'], result)
+        copy_card = next(card for card in player.hand if card is not target)
         # 减半层数记暂时位：level=ceil(5/2)=3，base 回落到卡面 1 → 显示 裂变:1+2
         self.assertEqual(copy_card.fission_level, 3)
         self.assertEqual(copy_card.fission_base, 1)

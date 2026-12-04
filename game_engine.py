@@ -4625,56 +4625,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._spend_resource(player_id, 'elixir', cost, source_card)
         return True
 
-    def _make_mimic_copy_card(self, target: CardInstance) -> CardInstance:
-        copy_card = target.copy()
-        copy_card._mimic_copy = True
-
-        def half_layer(value):
-            try:
-                layer = max(1, int(value or 1))
-            except Exception:
-                layer = 1
-            return max(1, int(math.ceil(layer / 2)))
-
-        copy_card.fusion_level = clamp_card_layer(half_layer(getattr(target, 'fusion_level', 1)))
-        copy_card.fusion_multiplier = float(copy_card.fusion_level)
-        copy_card.fission_level = clamp_card_layer(half_layer(getattr(target, 'fission_level', 1)))
-        copy_card.fission_count = max(0, copy_card.fission_level - 1)
-        # 双加数口径修正：复制件的减半层数记**暂时位**——留存位回落到复制件
-        # 卡面（打出后恢复卡面层数，与聚变/裂变「进弃牌堆恢复默认」规则一致），
-        # 显示为「裂变:卡面+N」。旧行为把减半值记进基线（打出不回落）。
-        copy_card.fission_base = clamp_card_layer(
-            getattr(getattr(copy_card, 'card_def', None), 'fission_level', 1) or 1
-        )
-        copy_card.fusion_base = clamp_card_layer(
-            getattr(getattr(copy_card, 'card_def', None), 'fusion_level', 1) or 1
-        )
-        copy_card.power_base = clamp_card_power(
-            int(math.ceil(int(getattr(target, 'power_base', 0) or 0) / 2))
-        )
-        for attr in ('swift_value', 'magic_swift_value', 'power_value', 'bonus_damage', 'temp_swift_value', 'temp_heavy_value', 'temp_magic_heavy_value'):
-            try:
-                source_value = int(getattr(target, attr, 0) or 0)
-                if attr == 'power_value':
-                    setattr(copy_card, attr, int(math.ceil(source_value / 2)))
-                else:
-                    setattr(copy_card, attr, int(math.ceil(max(0, source_value) / 2)))
-            except Exception:
-                setattr(copy_card, attr, 0)
-        if getattr(copy_card, 'swift_value', 0) > 0:
-            copy_card.instance_flags.add('swift')
-        if getattr(copy_card, 'magic_swift_value', 0) > 0:
-            copy_card.instance_flags.add('magic_swift')
-        if getattr(copy_card, 'power_value', 0) != 0:
-            copy_card.instance_flags.add('power')
-        if getattr(copy_card, 'temp_swift_value', 0) > 0:
-            copy_card.instance_flags.add('temp_swift')
-        if getattr(copy_card, 'temp_heavy_value', 0) > 0:
-            copy_card.instance_flags.add('temp_heavy')
-        if getattr(copy_card, 'temp_magic_heavy_value', 0) > 0:
-            copy_card.instance_flags.add('temp_magic_heavy')
-        return copy_card
-
     def _note_creative_mode_mana_pool(self, player_id: int, source_card: Optional[CardInstance], target: Optional[CardInstance]):
         if not (0 <= player_id < len(self.players)):
             return
@@ -5848,16 +5798,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return
             if not self._pay_mimic_special_cost(player_id, target, card):
                 return
-            new_card = self._make_mimic_copy_card(target)
-            self._add_forced_copy_to_hand(
-                player_id,
-                new_card,
-                source_owned=(target is card),
-            )
-            self._remember_created_card(new_card, context)
-            self._note_creative_mode_mana_pool(player_id, card, target)
-            if log:
-                self.log_msg(log)
+            if card_movement.copy_cards(self, player_id, card, params, log, choice, context):
+                self._note_creative_mode_mana_pool(player_id, card, target)
         elif not target:
             self.log_msg(log or f"{self.pn(player_id)}未选择要复制的牌")
 
@@ -7028,26 +6970,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         if destroyed_count > 0:
             self.players[player_id].gain_elixir(destroyed_count)
             self.log_msg(f"{self.pn(player_id)}回复{destroyed_count}E")
-
-    def _effect_mimic(self, player_id: int, card: CardInstance, choice=None):
-        ps = self.players[player_id]
-        if choice and 'target_instance_id' in choice:
-            target = ps.find_hand_card(choice['target_instance_id'])
-            if target:
-                # 设计 9.22：拟态无法复制带唯一 tag 的牌（不再复制后补虚空）。
-                if self._has_uniqueness_flag(target):
-                    self.log_msg(f"{self.pn(player_id)}的{card.name_cn}无法复制唯一牌{target.name_cn}")
-                    return
-                if not self._pay_mimic_special_cost(player_id, target, card):
-                    return
-                copy_card = self._make_mimic_copy_card(target)
-                copy_card.mimic_discount = 0
-                if ps.can_add_to_hand():
-                    self._add_forced_copy_to_hand(player_id, copy_card)
-                    self._note_creative_mode_mana_pool(player_id, card, target)
-                    self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}")
-                else:
-                    self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}，但手牌已满")
 
     def _effect_yggdrasil(self, player_id: int, card: CardInstance, choice=None):
         target_id = self._choice_target_from_choice(choice, player_id)
