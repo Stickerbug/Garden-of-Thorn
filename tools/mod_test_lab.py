@@ -1,8 +1,9 @@
-"""Run one Mod Studio hand play in an isolated game engine. JSON in, JSON out."""
+"""Run Mod Studio scenarios in an isolated game engine. JSON in, JSON out."""
 
 from __future__ import annotations
 
 import json
+from itertools import islice
 import os
 from pathlib import Path
 import random
@@ -21,14 +22,18 @@ from gtn.application.mod_loadout_runtime import ModLoadoutRuntime
 from gtn.content.card_i18n import apply_card_i18n_defaults
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from gtn.rules.battle_log import strip_card_log_markers
+from gtn.rules.card_declarations import card_resource_id
 import mod_loader
+import mod_runtime_v2
 from mod_loadout_v2 import build_v2_loadout
-from mod_spec_v2 import PILE_ZONES
+from mod_spec_v2 import ATOMIC_OP_MACROS, PILE_ZONES
 
 
 _MAX_INPUT_BYTES = 2 * 1024 * 1024
 _STATS = ('health', 'elixir', 'magic', 'armor', 'poison', 'fire', 'blind', 'foresight')
 _WAITING = ('pending_choice', 'pending_response', 'pending_ally_request', 'pending_v2_ui')
+_TRACE_MAX_ROWS = 200
+_TRACE_MAX_BYTES = 256 * 1024
 
 
 def _snapshot(engine: GameEngine) -> list[dict]:
@@ -39,6 +44,163 @@ def _snapshot(engine: GameEngine) -> list[dict]:
         'equipment': [equipment.card_instance.to_dict() for equipment in player.equipment],
         **{zone: [card.to_dict() for card in getattr(player, zone)] for zone in PILE_ZONES},
     } for player in engine.players]
+
+
+def _scheduled(engine: GameEngine) -> list[dict]:
+    return [
+        {'event': timer['trigger'], 'target': timer['target_id'],
+         'after': max(1, timer['wait']), 'repeat': timer['remaining']}
+        for timer in engine.timed_effects
+    ]
+
+
+def _trace_value(value, depth: int = 0):
+    if isinstance(value, CardInstance):
+        return {'id': card_resource_id(value) or value.def_id, 'instance': value.instance_id}
+    if isinstance(value, str):
+        return value[:500]
+    if value is None or isinstance(value, (int, float, bool)):
+        return value
+    if depth < 5:
+        if isinstance(value, dict):
+            return {str(key): _trace_value(item, depth + 1)
+                    for key, item in islice(value.items(), 50)}
+        if isinstance(value, (list, tuple)):
+            return [_trace_value(item, depth + 1) for item in value[:50]]
+        if isinstance(value, set):
+            return [_trace_value(item, depth + 1) for item in sorted(value, key=str)[:50]]
+    return f'<{type(value).__name__}>'
+
+
+def _trace_state(engine: GameEngine, context: dict, source: CardInstance | None) -> dict:
+    players, cards = {}, {}
+    for player in engine.players:
+        players[player.player_id] = {
+            **{key: value for key, value in vars(player).items()
+               if isinstance(value, (int, float, str, bool))
+               and not key.startswith(('_', 'achievement_'))},
+            'statuses': dict(player.custom_statuses),
+            'variables': _trace_value(player.custom_vars),
+        }
+        for zone in (*PILE_ZONES, 'equipment'):
+            for index, item in enumerate(getattr(player, zone)):
+                card = item.card_instance if zone == 'equipment' else item
+                state = {'seat': player.player_id, 'zone': zone, 'index': index,
+                         **_trace_card(card)}
+                if zone == 'equipment':
+                    equipment = item.to_dict()
+                    equipment.pop('card_instance')
+                    state['equipment'] = equipment
+                cards[card.instance_id] = state
+    if isinstance(source, CardInstance) and source.instance_id not in cards:
+        cards[source.instance_id] = {'zone': 'resolving', **_trace_card(source)}
+    return {'players': players, 'cards': cards,
+            'variables': {'local': _trace_value(context.get('vars', {})),
+                          'match': _trace_value(engine.custom_vars),
+                          'teams': _trace_value(engine.team_custom_vars)},
+            'scheduled': {'timers': _scheduled(engine)}}
+
+
+def _trace_card(card: CardInstance) -> dict:
+    state = card.to_dict()
+    for key in ('instance_flags', 'disabled_flags', 'setup_modifiers'):
+        state[key].sort()
+    state['custom_vars'] = _trace_value(state['custom_vars'])
+    state['id'] = card_resource_id(card) or card.def_id
+    return state
+
+
+def _fields_changed(before: dict, after: dict) -> dict:
+    changes = {}
+    for key in dict.fromkeys((*before, *after)):
+        previous, current = before.get(key), after.get(key)
+        if previous != current:
+            changes[key] = (_fields_changed(previous, current)
+                            if isinstance(previous, dict) and isinstance(current, dict)
+                            else {'before': previous, 'after': current})
+    return changes
+
+
+class RuleTrace:
+    def __init__(self, engine: GameEngine, errors: list[str]):
+        self.engine = engine
+        self.errors = errors
+        self.rows = []
+        self.stack = []
+        self.bytes_left = _TRACE_MAX_BYTES
+        self.truncated = False
+
+    def start(self, engine, op, context, card, seat, *, runtime=False):
+        if engine is not self.engine:
+            return None
+        if not runtime and self.stack:
+            parent, parent_context, delegated = self.stack[-1]
+            if not delegated and parent_context is context and parent['op'] == op:
+                # Runtime forwards an atom to the engine with the same context.
+                parent['seat'] = seat
+                self.stack[-1] = (parent, parent_context, True)
+                return None
+        if self.truncated or len(self.rows) >= _TRACE_MAX_ROWS:
+            self.truncated = True
+            return None
+
+        before = _trace_state(engine, context, card)
+        error_start = len(self.errors)
+        row = {'step': len(self.rows) + 1, 'depth': len(self.stack), 'op': op,
+               'event': context.get('current_event') or context.get('event') or context.get('context'),
+               'seat': seat, 'round': engine.round_num,
+               'card': _trace_value(card)}
+        self.rows.append(row)
+        self.stack.append((row, context, not runtime))
+
+        def finish(outcome='settled'):
+            self.stack.pop()
+            if len(self.errors) != error_start:
+                outcome = 'error'
+            row['outcome'] = outcome
+            after = _trace_state(engine, context, card)
+            delta = _fields_changed(before, after)
+            if delta:
+                size = len(json.dumps(delta, ensure_ascii=False).encode())
+                if size <= self.bytes_left:
+                    row['changes'] = delta
+                    self.bytes_left -= size
+                else:
+                    row['changes_truncated'] = self.truncated = True
+
+        return finish
+
+    def wrap(self, run):
+        def run_step(engine, context, step):
+            raw_op = (step.get('op') or step.get('type')) if isinstance(step, dict) else ''
+            op = ATOMIC_OP_MACROS.get(raw_op, raw_op) if isinstance(raw_op, str) else ''
+            finish = self.start(engine, op, context, context.get('card'),
+                                context.get('source_player'), runtime=True)
+            if finish is None:
+                return run(engine, context, step)
+            outcome = 'settled'
+            try:
+                result = run(engine, context, step)
+                if isinstance(result, dict):
+                    if result.get('success') is False:
+                        outcome = 'error'
+                    elif result.get('skipped'):
+                        outcome = 'skipped'
+                    elif result.get('needs_v2_ui'):
+                        outcome = 'waiting'
+                return result
+            except mod_runtime_v2.V2UIPause:
+                outcome = 'waiting'
+                raise
+            except (mod_runtime_v2.LoopBreak, mod_runtime_v2.LoopContinue):
+                raise
+            except Exception:
+                outcome = 'error'
+                raise
+            finally:
+                finish(outcome)
+
+        return run_step
 
 
 def _play(engine: GameEngine, card: CardInstance, target: int, choice: dict) -> dict:
@@ -93,7 +255,9 @@ def _run_play(request: dict, loadout, registered: list[str]) -> dict:
     engine.phase = 'action'
     random.seed(request.get('seed', 0))
     errors = []
+    trace = RuleTrace(engine, errors)
     engine._log_mod_runtime_error = lambda op, error, *_args: errors.append(f'{op}: {error}')
+    engine._trace_rule_step = trace.start
 
     def new_card(resource_id: str) -> CardInstance:
         resource = loadout.registries['cards'].get(resource_id) if isinstance(resource_id, str) else None
@@ -134,11 +298,12 @@ def _run_play(request: dict, loadout, registered: list[str]) -> dict:
     before = _snapshot(engine)
     engine._begin_action_work_budget(100_000)
     try:
-        result = _play(engine, card, target, choice)
-        for _ in range(turns):
-            if not result.get('success') or engine.game_over or any(getattr(engine, key, None) for key in _WAITING):
-                break
-            result = engine.end_turn(engine.current_player)
+        with patch.object(mod_runtime_v2, 'run_v2_step', trace.wrap(mod_runtime_v2.run_v2_step)):
+            result = _play(engine, card, target, choice)
+            for _ in range(turns):
+                if not result.get('success') or engine.game_over or any(getattr(engine, key, None) for key in _WAITING):
+                    break
+                result = engine.end_turn(engine.current_player)
     except ActionWorkBudgetExceeded:
         result = {'success': False, 'error': '结算超过测试步数上限'}
     finally:
@@ -148,11 +313,7 @@ def _run_play(request: dict, loadout, registered: list[str]) -> dict:
         errors.append(result['error'])
     return {'success': result.get('success', False) and not errors, 'errors': errors,
             'warnings': loadout.warnings, 'pending': pending, 'before': before, 'after': _snapshot(engine),
-            'scheduled': [
-                {'event': timer['trigger'], 'target': timer['target_id'],
-                 'after': max(1, timer['wait']), 'repeat': timer['remaining']}
-                for timer in engine.timed_effects
-            ],
+            'scheduled': _scheduled(engine), 'trace': trace.rows, 'trace_truncated': trace.truncated,
             'log': [strip_card_log_markers(line) for line in engine.log]}
 
 

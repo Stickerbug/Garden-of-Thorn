@@ -8487,6 +8487,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _run_effect_list(self, player_id, card, effects, choice, context):
         prev_context = getattr(self, '_active_effect_context', None)
         prev_choice = getattr(self, '_active_choice', None)
+        trace_step = getattr(self, '_trace_rule_step', None)
         context_dict = context if isinstance(context, dict) else ({'context': context} if context else {})
         self._active_effect_context = context_dict
         if isinstance(choice, dict):
@@ -8542,6 +8543,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 ):
                     break
                 fn = getattr(self, f'_atomic_{rt}', None)
+                finish_trace = trace_step(self, rt, context_dict, card, player_id) if trace_step else None
                 try:
                     tracks_stats = rt not in stat_events.CONTAINER_EFFECTS
                     before_stats = (
@@ -8562,6 +8564,9 @@ class GameEngine(reality_events.RealityEngineMixin):
                     raise
                 except Exception as exc:
                     self._log_mod_runtime_error(et, exc, player_id, card)
+                finally:
+                    if finish_trace is not None:
+                        finish_trace()
         finally:
             self._active_effect_context = prev_context
             self._active_choice = prev_choice
