@@ -303,22 +303,25 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout {
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-container {
+  flex: 1 1 0;
   width: 100%;
   max-width: none;
-  height: 100%;
+  height: auto;
+  min-height: 0;
   margin: 0;
   padding: 0;
   gap: 0;
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  overflow: hidden;
+  overflow-y: auto;
   color: var(--pavilion-ink);
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) min(29%, 196px);
+  flex: 0 0 auto;
   width: 100%;
   max-width: none;
   align-items: center;
@@ -367,14 +370,19 @@ html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-back {
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-mode-tabs {
+  display: grid;
   grid-column: 1;
   width: min(760px, 100%);
+  min-width: 0;
   padding: 4px clamp(7px, 2vw, 24px);
   gap: 4px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-mode-tabs .mode-tab {
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   margin: 0;
   min-width: 0;
   min-height: 38px;
@@ -396,13 +404,15 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-mode-t
 html[data-ui-shell='experimental'] .garden-lobby-counts {
   grid-column: 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: end;
   gap: 9px;
   padding: 4px 12px;
   color: var(--pavilion-note);
   font-size: 14px;
-  white-space: nowrap;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 html[data-ui-shell='experimental'] .garden-lobby-counts #lobby-online-count {
@@ -430,7 +440,8 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-rank-c
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body {
-  flex: 1 1 0;
+  --lobby-matches-row: clamp(106px, 22cqh, 169px);
+  flex: 1 0 calc(178px + var(--lobby-matches-row));
   width: 100%;
   max-width: none;
   min-height: 0;
@@ -438,7 +449,7 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body {
   padding: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.41fr) minmax(0, .99fr) minmax(238px, .87fr);
-  grid-template-rows: minmax(178px, 1fr) clamp(106px, 22cqh, 169px);
+  grid-template-rows: minmax(178px, 1fr) var(--lobby-matches-row);
   grid-template-areas: "invitation players chat" "games games chat";
   gap: 0;
   align-items: stretch;
@@ -708,15 +719,17 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invit
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
+  --lobby-tool-size: 34px;
+  --lobby-pass-width: 88px;
   min-height: 44px;
   width: 100%;
   margin: 0;
-  padding: 4px 10px;
+  padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: 86px minmax(0, 1fr);
   grid-template-areas: "leisure toolbar";
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   border: 0;
   border-top: 2px solid var(--pavilion-wood);
   background: var(--pavilion-enamel);
@@ -725,9 +738,13 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer #btn-lobby-leisure {
   grid-area: leisure;
-  width: auto;
+  width: 100%;
   min-width: 0;
-  padding: 5px 9px;
+  padding: 5px 4px;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
@@ -740,18 +757,19 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
   margin: 0;
   padding: 0;
   display: flex;
-  justify-content: flex-start;
-  flex-wrap: nowrap;
-  gap: 5px;
-  overflow-x: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  overflow: visible;
   background: none;
   box-shadow: none;
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-icon-btn:not(.pass-top-btn) {
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 var(--lobby-tool-size);
+  width: var(--lobby-tool-size);
+  height: var(--lobby-tool-size);
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav { display: none; }
@@ -770,6 +788,7 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body {
     display: flex;
     flex-direction: column;
+    flex-basis: 176px;
     overflow: auto;
   }
 
@@ -830,6 +849,18 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby
     border-bottom-color: #e6c17c;
     background: #ffffff15;
     font-weight: 700;
+  }
+}
+
+@container gtn-app (max-width: 520px) {
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
+    grid-template-columns: minmax(0, 1fr) 86px;
+    grid-template-areas: 'nav leisure' 'toolbar toolbar';
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
+    justify-self: stretch;
+    justify-content: center;
   }
 }
 
@@ -1176,8 +1207,8 @@ html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-back {
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .pass-top-btn {
   position: relative;
   inset: auto;
-  flex: 0 0 94px;
-  width: 94px !important;
+  flex: 0 0 var(--lobby-pass-width);
+  width: var(--lobby-pass-width) !important;
 }
 
 html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-view='view-draft']) {
@@ -1221,12 +1252,15 @@ html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-
   html[data-ui-shell='experimental'] .garden-draft-clock { min-height: 36px; }
 }
 
-@container gtn-app (max-height: 350px) {
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-container {
-    overflow-y: auto;
+@container gtn-app (max-height: 220px) {
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
+    --lobby-tool-size: 30px;
+    --lobby-pass-width: 62px;
   }
 
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body {
-    flex: 1 0 150px;
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout:not(.hidden) ~ .status-bar {
+    min-height: 20px;
+    height: 20px;
+    padding-block: 0;
   }
 }

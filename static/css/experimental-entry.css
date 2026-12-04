@@ -1153,10 +1153,8 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
     }
 }
 
-@media (pointer: coarse) {
-    html[data-ui-shell="experimental"] #view-login #garden-entry-scene .form-row:not([data-entry-face]) > .btn {
-        min-height: 64px;
-    }
+html[data-ui-shell="experimental"][data-ui-viewport] #view-login #garden-entry-scene .form-row:not([data-entry-face]) > .btn {
+    min-height: 64px;
 }
 
 @media (forced-colors: active) {

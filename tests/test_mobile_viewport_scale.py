@@ -65,6 +65,12 @@ const portraitStage = meta.content;
 assert.equal(portraitStage, 'width=540, initial-scale=0.722222, viewport-fit=cover');
 assert.equal(root.dataset.uiViewport, 'portrait');
 
+// Updating the browser font preference can temporarily drop the coarse pointer.
+coarse.matches = false;
+events.get('focus')();
+assert.equal(meta.content, portraitStage);
+assert.equal(root.dataset.uiViewport, 'portrait');
+
 window.visualViewport = { width: 195, scale: 2 };
 events.get('resize')();
 assert.equal(meta.content, portraitStage);

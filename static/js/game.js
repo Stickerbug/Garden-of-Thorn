@@ -6237,6 +6237,7 @@ function shouldUseBattleMobileCanvas() {
     if (!landscapeModeEnabled) return false;
     if (activeViewId !== 'view-game') return false;
     if (currentUiStyle !== 'classic' && currentUiStyle !== 'minimal') return false;
+    if (document.documentElement.dataset.uiViewport) return true;
     const coarse = !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
     return coarse;
 }
@@ -28728,6 +28729,7 @@ function syncGardenLobbyLayout(enabled) {
     const view = $('view-lobby');
     const header = view.querySelector('.lobby-header');
     const footer = view.querySelector('.lobby-footer');
+    const container = footer.parentElement;
     const headline = header.querySelector('h2');
     const back = $('btn-lobby-back');
     const online = $('lobby-online-count');
@@ -28769,6 +28771,7 @@ function syncGardenLobbyLayout(enabled) {
     buttons.slice(1).forEach(button => button.setAttribute('aria-pressed', 'false'));
     view.dataset.gardenPane = 'players';
     view.classList.add('garden-lobby-layout');
+    view.append(footer);
     heading.append(back, headline);
     if (wallet) heading.append(wallet);
     counters.append(online, matches);
@@ -28787,6 +28790,7 @@ function syncGardenLobbyLayout(enabled) {
         heading.remove();
         counters.remove();
         nav.remove();
+        container.append(footer);
         delete view.dataset.gardenPane;
         view.classList.remove('garden-lobby-layout');
     };

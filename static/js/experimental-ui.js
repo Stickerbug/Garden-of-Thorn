@@ -27,6 +27,7 @@
     const originalViewport = viewport?.content;
     const touchViewport = window.matchMedia('(pointer: coarse)');
     const portraitViewport = window.matchMedia('(orientation: portrait)');
+    let useTouchLayout = window.navigator?.userAgentData?.mobile === true || touchViewport.matches;
     const viewportStyle = document.createElement('link');
     const viewportStyleUrl = new URL(document.currentScript.src);
     viewportStyleUrl.pathname = '/static/css/experimental-viewport.css';
@@ -179,7 +180,11 @@
         if (!viewport) return;
 
         let content = originalViewport;
-        if (enabled && touchViewport.matches) {
+        // Font preferences and input devices can change the primary pointer during a session.
+        // Keep the original mobile stage once the browser has reported touch input.
+        const usesMobileViewport = window.navigator?.maxTouchPoints > 0 && window.visualViewport?.scale < 1;
+        useTouchLayout ||= touchViewport.matches || usesMobileViewport;
+        if (enabled && useTouchLayout) {
             const portrait = portraitViewport.matches;
             const width = portrait ? 540 : 1160;
             // Visual viewport width and scale change inversely during a pinch.
@@ -263,7 +268,7 @@
     window.addEventListener('pageshow', syncPresentation);
     viewportStyle.addEventListener?.('load', syncBrowserTextMetrics);
     document.addEventListener('DOMContentLoaded', syncBrowserTextMetrics);
-    window.addEventListener('focus', syncBrowserTextMetrics);
+    window.addEventListener('focus', syncPresentation);
     document.addEventListener('change', onToggle, true);
 
     window.GtnExperimentalUi = {
