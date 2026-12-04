@@ -4709,6 +4709,39 @@ def _append_story_asset_versions(value, asset_version):
             _append_story_asset_versions(item, asset_version)
 
 
+def _enemy_traits_v2():
+    try:
+        from gtn.content.story import enemy_registry as _enemy_registry
+        return {key: list(entry.get('traits') or ()) for key, entry in _enemy_registry.redesigned_enemies().items()}
+    except Exception:
+        return {}
+
+
+def _enemy_danger_traits():
+    try:
+        from gtn.content.story import enemy_danger as _enemy_danger
+    except Exception:
+        return {}
+    # 新版特性 id 与内容表的旧 id 对齐；对不上且内容表没有的特性没有图标可挂，直接跳过。
+    alias = {
+        'psionic_binding': 'psionic_sustain',
+        'recycle': 'recycling',
+        'reconstruct': 'reconstruction',
+        'summon_when_hurt': 'injured_summon',
+        'rage': 'frenzied',
+    }
+    payload = {}
+    for enemy_id, entry in _enemy_danger.DANGER.items():
+        traits = {}
+        for trait_id, level in (entry.get('traits') or {}).items():
+            content_id = alias.get(trait_id, trait_id)
+            if content_id in STORY_TRAITS:
+                traits[content_id] = level
+        if traits:
+            payload[enemy_id] = traits
+    return payload
+
+
 def story_content_payload(card_defs=None, asset_version=''):
     cards = deepcopy(STORY_CARDS)
     if card_defs:
@@ -4779,6 +4812,8 @@ def story_content_payload(card_defs=None, asset_version=''):
         'boss_relic_ids': list(STORY_BOSS_RELIC_IDS),
         'easy_relic_ids': list(STORY_EASY_RELIC_IDS),
         'enemies': deepcopy(STORY_ENEMIES),
+        'enemy_danger_traits': _enemy_danger_traits(),
+        'enemy_traits_v2': _enemy_traits_v2(),
         'enchantment_books': deepcopy(STORY_ENCHANTMENT_BOOKS),
         'enchantment_books_v2': _redesigned_books,
         'summons': deepcopy(STORY_SUMMONS),

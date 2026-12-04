@@ -9029,3 +9029,21 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
     height: 22px;
     display: block;
 }
+
+/* 特性级危险度：图标压在该特性图标的背景里。 */
+.story-codex-trait.has-danger img {
+    padding: 2px;
+    border-radius: 6px;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 100% 100%;
+    opacity: 0.96;
+}
+
+.story-codex-trait.has-danger.is-danger-light img {
+    background-image: url("/static/assets/story-intent/danger-light.svg");
+}
+
+.story-codex-trait.has-danger.is-danger-heavy img {
+    background-image: url("/static/assets/story-intent/danger-heavy.svg");
+}

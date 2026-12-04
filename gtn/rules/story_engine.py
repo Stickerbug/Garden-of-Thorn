@@ -6673,22 +6673,9 @@ def _enemy_intent(state, enemy):
                 'label': label,
             })
             parts.append(label['zh'])
-    # 危险度（表11 的（轻度/重度）危险）：行动级放在整行末尾，效果级挂在对应条目上。
+    # 危险度（表11 的（轻度/重度）危险）：意图里一律按行动级展示，图标追加在整行末尾。
     danger = _enemy_danger.move_danger(enemy['def_id'], move_index)
-    danger_level = str(danger.get('level') or '')
-    danger_scope = str(danger.get('scope') or '')
-    action_danger = danger_level if danger_scope == 'action' else ''
-    if danger_scope == 'effect' and danger_level:
-        wanted = set(danger.get('statuses') or ())
-        matched = False
-        for entry in entries:
-            key = str(entry.get('status') or entry.get('stat') or '')
-            if key and key in wanted:
-                entry['danger'] = danger_level
-                matched = True
-        if not matched:
-            # 表格把危险写在「击杀友方并回复」这类复合效果里，意图没有对应条目时退回整条行动。
-            action_danger = danger_level
+    action_danger = str(danger.get('level') or '')
     return {
         'move_index': move_index,
         'name': move['name'],

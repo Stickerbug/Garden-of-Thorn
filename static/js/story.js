@@ -10401,6 +10401,13 @@
         return `/static/assets/status-icons/${STORY_STATUS_ICONS[key] || key}.svg`;
     }
 
+    function storyTraitDangerLevel(enemyId, traitId) {
+        const table = storyContent?.enemy_danger_traits || {};
+        const entry = table[String(enemyId || '')];
+        if (!entry) return '';
+        return String(entry[String(traitId || '')] || '');
+    }
+
     function storyTraitDefinition(traitKey) {
         return storyContent?.traits?.[String(traitKey || '')] || null;
     }
@@ -12097,12 +12104,19 @@
         if ((definition.traits || []).length) {
             const traits = document.createElement('div');
             traits.className = 'story-codex-enemy-traits';
-            definition.traits.forEach((traitId) => {
+            const extraTraits = storyContent?.enemy_traits_v2?.[String(record.id || '')] || [];
+            const traitIds = [...new Set([...(definition.traits || []), ...extraTraits])];
+            traitIds.forEach((traitId) => {
                 const traitDefinition = storyTraitDefinition(traitId);
                 if (!traitDefinition) return;
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'story-codex-trait';
+                const traitDanger = storyTraitDangerLevel(record.id, traitId);
+                if (traitDanger) {
+                    button.classList.add('has-danger', `is-danger-${traitDanger}`);
+                    button.dataset.traitDanger = traitDanger;
+                }
                 const icon = document.createElement('img');
                 icon.src = storyTraitIconUrl(traitId);
                 icon.alt = '';
@@ -14386,12 +14400,6 @@
             strong.textContent = label;
             item.append(strong);
             item.title = label;
-            const danger = String(entry?.danger || '');
-            if (danger) {
-                item.classList.add('has-danger', `is-danger-${danger}`);
-                item.dataset.intentDanger = danger;
-                item.title = `${label} · ${danger === 'heavy' ? (lang === 'zh' ? '重度危险' : 'High danger') : (lang === 'zh' ? '轻度危险' : 'Mild danger')}`;
-            }
             head.append(item);
         });
         const actionDanger = String(options?.danger || '');

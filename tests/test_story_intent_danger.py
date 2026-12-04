@@ -1,4 +1,4 @@
-"""危险度：表格标注 → 引擎意图 → 前端渲染。"""
+"""危险度：表格标注 → 引擎意图（一律行动级）→ 前端（意图末尾图标 + 特性图标背景）。"""
 
 import io
 import sys
@@ -49,26 +49,31 @@ class DangerousIntentTests(unittest.TestCase):
         self.assertEqual(enemy_danger.move_danger('termite_overmind', 0)['scope'], 'effect')
         self.assertEqual(enemy_danger.move_danger('termite_overmind', 0)['statuses'], ['blockade'])
 
-    def test_action_danger_sits_on_the_whole_intent(self):
-        intent = _intent('spider_yoba', 2)
-        self.assertEqual(intent['danger'], 'heavy')
-        self.assertTrue(all(not entry.get('danger') for entry in intent['entries']))
-
-    def test_effect_danger_marks_only_that_status(self):
-        intent = _intent('termite_overmind', 0)
-        self.assertEqual(intent['danger'], '')
-        marked = [entry for entry in intent['entries'] if entry.get('danger')]
-        self.assertEqual([entry.get('status') for entry in marked], ['blockade'])
-        self.assertEqual(marked[0]['danger'], 'light')
-
-    def test_effect_danger_falls_back_to_the_action_when_no_entry_matches(self):
-        intent = _intent('ant_queen', 3)
-        self.assertEqual(intent['danger'], 'heavy')
+    def test_every_danger_is_rendered_as_an_action(self):
+        for enemy_id, index, level in (
+            ('spider_yoba', 2, 'heavy'),
+            ('termite_overmind', 0, 'light'),
+            ('ant_queen', 3, 'heavy'),
+            ('termite_soldier', 3, 'light'),
+        ):
+            intent = _intent(enemy_id, index)
+            self.assertEqual(intent['danger'], level, enemy_id)
+            self.assertTrue(all(not entry.get('danger') for entry in intent['entries']), enemy_id)
 
     def test_plain_moves_carry_no_danger(self):
         intent = _intent('centipede', 0)
         self.assertEqual(intent['danger'], '')
-        self.assertTrue(all(not entry.get('danger') for entry in intent['entries']))
+
+    def test_trait_danger_is_published_for_the_codex(self):
+        from gtn.content.story.story_content import story_content_payload
+
+        payload = story_content_payload(asset_version='test-1')
+        traits = payload.get('enemy_danger_traits') or {}
+        self.assertEqual(traits.get('hive', {}).get('frenzied'), 'heavy')
+        self.assertEqual(traits.get('hive', {}).get('nourish'), 'light')
+        self.assertEqual(traits.get('mechanical_flower', {}).get('mechanical_track'), 'heavy')
+        self.assertEqual(traits.get('centipede', {}).get('adjacent'), 'light')
+        self.assertEqual(payload.get('enemy_traits_v2', {}).get('hive'), ['angry_swarm', 'nourish'])
 
     def test_icons_exist_on_disk(self):
         for level in ('light', 'heavy'):
@@ -78,24 +83,25 @@ class DangerousIntentTests(unittest.TestCase):
             self.assertIn('<svg', text)
             self.assertGreater(len(text), 200)
 
-    def test_frontend_renders_both_placements(self):
+    def test_frontend_renders_action_and_trait_placements(self):
         js = io.open(STORY_JS, encoding='utf-8').read()
         needles = [
             'const STORY_DANGER_ICONS = {',
             'function storyDangerIconUrl(level) {',
+            'function storyTraitDangerLevel(enemyId, traitId) {',
             'function createStoryIntentHead(entries, options = {}) {',
-            'item.classList.add(\'has-danger\', `is-danger-${danger}`);',
             'story-intent-head-danger is-${actionDanger}',
             'createStoryIntentHead(structuredEntries, { danger: enemy.intent?.danger })',
+            'button.classList.add(\'has-danger\', `is-danger-${traitDanger}`);',
+            'storyContent?.enemy_danger_traits',
         ]
         missing = [needle for needle in needles if needle not in js]
         self.assertEqual(missing, [])
         css = io.open(STORY_CSS, encoding='utf-8').read()
         css_needles = [
-            '.story-intent-head-item.has-danger::after {',
-            '.story-intent-head-item.has-danger.is-danger-light::after {',
-            '.story-intent-head-item.has-danger.is-danger-heavy::after {',
             '.story-intent-head-danger img {',
+            '.story-codex-trait.has-danger.is-danger-light img {',
+            '.story-codex-trait.has-danger.is-danger-heavy img {',
         ]
         missing = [needle for needle in css_needles if needle not in css]
         self.assertEqual(missing, [])
