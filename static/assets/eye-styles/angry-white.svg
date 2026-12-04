@@ -1,7 +1,6 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 283.5 283.5">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <g fill="#fff">
-    <ellipse cx="175.7" cy="142.2" rx="11.1" ry="14"/>
-    <ellipse cx="107.7" cy="142.2" rx="11.1" ry="14"/>
+    <ellipse cx="35.1" cy="41.1" rx="5.4" ry="6.8"/>
+    <ellipse cx="64.9" cy="41.1" rx="5.4" ry="6.8"/>
   </g>
 </svg>

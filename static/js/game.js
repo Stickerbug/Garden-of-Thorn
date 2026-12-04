@@ -2543,8 +2543,8 @@ function isAdminPlayer(player) {
 }
 
 const {
-    DEFAULT_SKIN_CONFIG, DEFAULT_SKIN_LOOK, SKIN_LOOK_OFFSET_X_PERCENT, SKIN_LOOK_OFFSET_Y_PERCENT,
-    normalizeSkinConfig, normalizeSkinLook, skinMouthPathAt, renderSkinAvatarMarkup,
+    DEFAULT_SKIN_CONFIG, DEFAULT_SKIN_LOOK,
+    normalizeSkinConfig, normalizeSkinLook, skinMouthPathAt, renderSkinAvatarMarkup, setAvatarLook,
 } = window.GTNPlayerSkins;
 
 const {
@@ -20479,37 +20479,17 @@ function setSkinLookForPlayerId(id, look, { local = false } = {}) {
     return normalized;
 }
 
-function skinIdFromAvatarElement(avatar) {
-    if (!avatar || !avatar.classList) return '';
-    const preset = Array.from(avatar.classList).find(name => name.startsWith('skin-preset-'));
-    return preset ? preset.slice('skin-preset-'.length) : '';
-}
-
-function applySkinLookVarsToAvatar(avatar, look) {
-    if (!avatar || !avatar.style) return;
-    const normalized = normalizeSkinLook(look);
-    const lookX = avatar.dataset && avatar.dataset.mirrorLookX === '1' ? -normalized.x : normalized.x;
-    avatar.style.setProperty('--skin-look-x', `${(lookX * SKIN_LOOK_OFFSET_X_PERCENT).toFixed(1)}%`);
-    avatar.style.setProperty('--skin-look-y', `${(normalized.y * SKIN_LOOK_OFFSET_Y_PERCENT).toFixed(1)}%`);
-    const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
-    avatar.style.setProperty('--skin-eye-art-x', `${(lookX * eyeLook.x).toFixed(3)}%`);
-    avatar.style.setProperty('--skin-eye-art-y', `${(normalized.y * eyeLook.y).toFixed(3)}%`);
-    const rotation = window.GTNPlayerSkins?.lookRotation({ x: lookX, y: normalized.y }, skinIdFromAvatarElement(avatar)) || 0;
-    avatar.style.setProperty('--skin-look-rotate', `${rotation.toFixed(2)}deg`);
-    if (avatar.parentElement?.id === 'home-id-avatar') window.GTNPlayerSkins?.syncTabletopShadow(avatar);
-}
-
 function applySkinLookToRenderedAvatars(id, look) {
     const pid = normalizePlayerId(id);
     if (pid == null) return;
     document.querySelectorAll(`.skin-avatar[data-player-id="${pid}"]`).forEach(avatar => {
-        applySkinLookVarsToAvatar(avatar, look);
+        setAvatarLook(avatar, look);
     });
 }
 
 function applySkinLookToLocalPreview(look = localSkinLook) {
     document.querySelectorAll('.skin-avatar[data-look-owner="local"], #skin-preview-avatar .skin-avatar').forEach(avatar => {
-        applySkinLookVarsToAvatar(avatar, look);
+        setAvatarLook(avatar, look);
     });
 }
 

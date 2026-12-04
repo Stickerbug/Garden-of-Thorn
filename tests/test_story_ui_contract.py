@@ -519,8 +519,7 @@ def test_story_equipment_orbits_around_player_portrait():
 
 def test_story_player_eyes_follow_the_pointer():
     assert 'function updateStorySkinEyeTracking(clientX, clientY)' in STORY_JS
-    assert "'--skin-look-x'," in STORY_JS
-    assert "'--skin-look-y'," in STORY_JS
+    assert 'setAvatarLook(avatar, { x: dx, y: dy });' in STORY_JS
     assert 'updateStorySkinEyeTracking(event.clientX, event.clientY);' in STORY_JS
     assert 'transition: transform 300ms cubic-bezier(.22, .8, .24, 1)' in SKINS_CSS
 

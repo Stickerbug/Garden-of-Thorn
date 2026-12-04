@@ -15751,6 +15751,7 @@ html[data-ui-style="minimal"] .btn-end-turn {
   top: 28%;
   background: transparent;
   overflow: visible;
+  clip-path: none;
 }
 
 .skin-avatar.is-defeated .skin-eye::before,

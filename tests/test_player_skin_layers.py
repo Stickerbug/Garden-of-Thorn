@@ -232,7 +232,7 @@ assert.ok(skins.textureUrl('ghost').includes(encodeURIComponent('fill-opacity=".
         self.assertIn('if (!definition?.hideEyes || !definition?.hideMouth)', SUIKA_JS)
         self.assertIn('!definition?.hideEyes, !definition?.hideMouth', SUIKA_JS)
         self.assertIn('function lookRotation', PLAYER_SKINS_JS)
-        self.assertIn('window.GTNPlayerSkins?.lookRotation', STORY_JS)
+        self.assertIn('setAvatarLook(avatar, { x: dx, y: dy });', STORY_JS)
 
     def test_centipede_textures_are_calibrated_to_face_mouse(self):
         for skin_id in ('centipede_head', 'desert_centipede_head', 'evil_centipede_head'):
@@ -241,6 +241,56 @@ assert.ok(skins.textureUrl('ghost').includes(encodeURIComponent('fill-opacity=".
         self.assertIn('--skin-texture-rotate', PLAYER_SKINS_JS)
         self.assertIn('transform: rotate(var(--skin-texture-rotate', PLAYER_SKINS_CSS)
         self.assertIn('const textureRotate = Number(definition?.textureRotate)', SUIKA_JS)
+
+    @unittest.skipIf(NODE is None, 'Node is required for the avatar turn timing test')
+    def test_centipede_turn_eases_across_the_angle_wrap_and_respects_reduced_motion(self):
+        subprocess.run([NODE, '-'], cwd=ROOT, check=True, text=True, input=r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+let now = 0;
+let nextId = 0;
+let reduced = false;
+const frames = new Map();
+const window = { GTNMotion: { isReduced: () => reduced } };
+vm.runInNewContext(fs.readFileSync('static/js/player-skins.js','utf8'), {
+    window, performance: { now: () => now },
+    requestAnimationFrame: (fn) => { frames.set(++nextId, fn); return nextId; },
+    cancelAnimationFrame: (id) => frames.delete(id),
+});
+const skins = window.GTNPlayerSkins;
+const before = {x: -1, y: 0.017};
+const after = {x: -1, y: -0.017};
+for (const id of ['centipede_head', 'desert_centipede_head', 'evil_centipede_head']) {
+    const classes = skins.layerClass(id).trim().split(/\s+/);
+    classes.contains = (value) => classes.includes(value);
+    const initial = skins.lookRotation(before, id);
+    const style = new Map([['--skin-look-rotate', `${initial}deg`]]);
+    const avatar = { classList: classes, dataset: {}, isConnected: true, style: {
+        getPropertyValue: (name) => style.get(name),
+        setProperty: (name, value) => style.set(name, value),
+    } };
+    const angle = () => parseFloat(style.get('--skin-look-rotate'));
+    function advance(ms) {
+        now += ms;
+        const scheduled = Array.from(frames.values());
+        frames.clear();
+        for (const frame of scheduled) frame(now);
+    }
+    skins.setAvatarLook(avatar, after);
+    assert.equal(angle(), initial);
+    advance(60);
+    assert.ok(angle() > initial && angle() < 226);
+    advance(220);
+    assert.ok(Math.abs(angle() - (skins.lookRotation(after,id) + 360)) < 0.05);
+    assert.equal(frames.size, 0);
+    reduced = true;
+    skins.setAvatarLook(avatar, {x: 1, y: 0});
+    assert.equal(angle(), 45);
+    assert.equal(frames.size, 0);
+    reduced = false;
+}
+''')
 
     def test_corruption_only_recolors_the_worn_skin(self):
         # 腐化 = 只把可改色皮肤的主色换成腐化色；固定色皮肤不参与任何腐化表现。
@@ -309,8 +359,8 @@ assert.ok(skins.textureUrl('ghost').includes(encodeURIComponent('fill-opacity=".
         # 其余「藏眼睛」皮肤（无脸、邪眼）同样以正上方为 0°。
         for skin_id in ('faceless', 'nazar'):
             self.assertIn('lookRotateOffset: 90,', skin_block(skin_id))
-        self.assertIn('skinLookCssVars(look, mirrorX, skin.skin_id)', PLAYER_SKINS_JS)
-        self.assertIn('skinIdFromAvatarElement(avatar)', GAME_JS)
+        self.assertIn('skinLookCssVars(look, mirrorX, skin.skin_id, !!eyeArt)', PLAYER_SKINS_JS)
+        self.assertIn('setAvatarLook(avatar, look);', GAME_JS)
         self.assertIn('lookRotation(PLAYER_LOOK, playerSkin.skin_id)', SUIKA_JS)
 
 if __name__ == '__main__':

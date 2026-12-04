@@ -1,38 +1,95 @@
-/* 眼睛款式的共享目录与叠加贴图：主站、故事模式、合成小游戏共用。 */
+/* Shop catalog and shared overlays for the eye styles drawn from SVG. */
 (() => {
-  const ANGRY_SOCKET_PATHS = Object.freeze([
-    'M121.9,142.2c0,15.7-6.3,28.3-14.2,28.3s-14.2-12.7-14.2-28.3,8.6-33.9,14.2-28.3c14.5,14.4,14.2,12.7,14.2,28.3Z',
-    'M189.9,142.2c0,15.7-6.3,28.3-14.2,28.3s-14.2-12.7-14.2-28.3-.2-14,14.2-28.3c5.5-5.5,14.2,12.7,14.2,28.3Z',
-  ]);
+  const ART_REVISION = 2;
+  const ART_SIZE = 512;
   const definitions = Object.freeze([
     Object.freeze({
       id: 'angry', asset: '/static/assets/eye-styles/angry.svg',
       socketAsset: '/static/assets/eye-styles/angry-socket.svg',
       whiteAsset: '/static/assets/eye-styles/angry-white.svg',
-      clipPaths: ANGRY_SOCKET_PATHS, viewBox: 283.5,
       names: Object.freeze({ zh: '愤怒', en: 'Angry', fr: 'Colère', ja: '怒り' }),
     }),
-    Object.freeze({ id: 'coin', asset: '/static/assets/eye-styles/coin.svg', socketless: true, names: Object.freeze({ zh: '金币', en: 'Coin', fr: 'Pièce', ja: 'コイン' }) }),
-    Object.freeze({ id: 'dizzy', asset: '/static/assets/eye-styles/dizzy.svg', socketless: true, names: Object.freeze({ zh: '眩晕', en: 'Dizzy', fr: 'Vertige', ja: 'めまい' }) }),
+    Object.freeze({ id: 'coin', asset: '/static/assets/eye-styles/coin.svg', names: Object.freeze({ zh: '金币', en: 'Coin', fr: 'Pièce', ja: 'コイン' }) }),
+    Object.freeze({ id: 'dizzy', asset: '/static/assets/eye-styles/dizzy.svg', tint: true, names: Object.freeze({ zh: '眩晕', en: 'Dizzy', fr: 'Vertige', ja: 'めまい' }) }),
   ]);
   const byId = new Map(definitions.map(item => [item.id, item]));
-  /* 原眼睛 10%×20%、眼白 84%×54%，视线参数 38%×56% 的等效全头像位移。 */
-  const lookOffset = Object.freeze({ x: 3.192, y: 6.048 });
+  const lookOffset = Object.freeze({ x: 2.8, y: 3.6 });
 
   function normalize(value) {
     const id = String(value || '').trim().toLowerCase();
     return byId.has(id) ? id : 'oval';
   }
-  function get(value) { return byId.get(normalize(value)) || null; }
-  function url(value) { return get(value)?.asset || ''; }
+
+  function get(value) {
+    return byId.get(normalize(value)) || null;
+  }
+
+  function versioned(asset) {
+    return `${asset}?v=${ART_REVISION}`;
+  }
+
+  function url(value) {
+    const asset = get(value)?.asset;
+    return asset ? versioned(asset) : '';
+  }
+
   function render(value) {
     const definition = get(value);
     if (!definition) return '';
-    if (definition.socketAsset && definition.whiteAsset) {
-      return `<img class="skin-eye-art skin-eye-art-socket" src="${definition.socketAsset}" alt="" aria-hidden="true" draggable="false"><img class="skin-eye-art skin-eye-art-white" src="${definition.whiteAsset}" alt="" aria-hidden="true" draggable="false" style="--skin-eye-socket-image:url('${definition.socketAsset}')">`;
+    if (definition.socketAsset) {
+      return `<span class="skin-eye-art skin-eye-art-socket" aria-hidden="true" style="--skin-eye-socket-image:url('${versioned(definition.socketAsset)}')"><span class="skin-eye-art-white" style="--skin-eye-image:url('${versioned(definition.whiteAsset)}')"></span></span>`;
     }
-    return `<img class="skin-eye-art skin-eye-art-free" src="${definition.asset}" alt="" aria-hidden="true" draggable="false">`;
+    if (definition.tint) {
+      return `<span class="skin-eye-art skin-eye-art-free skin-eye-art-ink" aria-hidden="true" style="--skin-eye-image:url('${url(value)}')"></span>`;
+    }
+    return `<img class="skin-eye-art skin-eye-art-free" src="${url(value)}" alt="" aria-hidden="true" draggable="false">`;
   }
 
-  window.GTNEyeStyles = Object.freeze({ definitions, lookOffset, normalize, get, url, render });
+  function artCanvas() {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = ART_SIZE;
+    return canvas;
+  }
+
+  function tintMask(context, image, color, x = 0, y = 0) {
+    context.drawImage(image, x, y, ART_SIZE, ART_SIZE);
+    context.globalCompositeOperation = 'source-in';
+    context.fillStyle = color;
+    context.fillRect(0, 0, ART_SIZE, ART_SIZE);
+    context.globalCompositeOperation = 'source-over';
+  }
+
+  // The merge game uses a fixed gaze. Compose the tinted art once when the
+  // equipped skin loads, so rendering a ball only needs one drawImage call.
+  async function prepareCanvasArt(value, { loadImage, look, feature, pupil }) {
+    const definition = get(value);
+    if (!definition) return null;
+    const result = artCanvas();
+    const context = result.getContext('2d');
+    if (!context) return null;
+    const x = look.x * lookOffset.x * ART_SIZE / 100;
+    const y = look.y * lookOffset.y * ART_SIZE / 100;
+
+    if (definition.socketAsset) {
+      const [socket, highlight] = await Promise.all([
+        loadImage(versioned(definition.socketAsset)),
+        loadImage(versioned(definition.whiteAsset)),
+      ]);
+      const overlay = artCanvas();
+      const overlayContext = overlay.getContext('2d');
+      if (!overlayContext) return null;
+      tintMask(context, socket, feature);
+      tintMask(overlayContext, highlight, pupil, x, y);
+      overlayContext.globalCompositeOperation = 'destination-in';
+      overlayContext.drawImage(socket, 0, 0, ART_SIZE, ART_SIZE);
+      context.drawImage(overlay, 0, 0);
+    } else {
+      const image = await loadImage(url(value));
+      if (definition.tint) tintMask(context, image, feature, x, y);
+      else context.drawImage(image, x, y, ART_SIZE, ART_SIZE);
+    }
+    return result;
+  }
+
+  window.GTNEyeStyles = Object.freeze({ definitions, lookOffset, normalize, get, url, render, prepareCanvasArt });
 })();

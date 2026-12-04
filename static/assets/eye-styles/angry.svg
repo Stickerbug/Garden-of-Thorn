@@ -1,19 +1,7 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg id="_图层_1" data-name="图层_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 283.5 283.5">
-  <!-- Generator: Adobe Illustrator 29.0.0, SVG Export Plug-In . SVG Version: 2.1.0 Build 186)  -->
-  <defs>
-    <style>
-      .st0 {
-        fill: #fff;
-      }
-
-      .st1 {
-        fill: #1e1717;
-      }
-    </style>
-  </defs>
-  <path class="st1" d="M121.9,142.2c0,15.7-6.3,28.3-14.2,28.3s-14.2-12.7-14.2-28.3,8.6-33.9,14.2-28.3c14.5,14.4,14.2,12.7,14.2,28.3Z"/>
-  <path class="st1" d="M189.9,142.2c0,15.7-6.3,28.3-14.2,28.3s-14.2-12.7-14.2-28.3-.2-14,14.2-28.3c5.5-5.5,14.2,12.7,14.2,28.3Z"/>
-  <ellipse class="st0" cx="175.7" cy="142.2" rx="11.1" ry="14"/>
-  <ellipse class="st0" cx="107.7" cy="142.2" rx="11.1" ry="14"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <path fill="#111" d="M27.4 28.9 Q34 31.1 43.6 37.4 C43.9 45.8 40.1 51.8 35.2 51.8 C29.9 51.8 26.4 46.6 26.2 39.2 Q26 32.8 27.4 28.9 Z M72.6 28.9 Q66 31.1 56.4 37.4 C56.1 45.8 59.9 51.8 64.8 51.8 C70.1 51.8 73.6 46.6 73.8 39.2 Q74 32.8 72.6 28.9 Z"/>
+  <g fill="#fff">
+    <ellipse cx="35.1" cy="41.1" rx="5.4" ry="6.8"/>
+    <ellipse cx="64.9" cy="41.1" rx="5.4" ry="6.8"/>
+  </g>
 </svg>

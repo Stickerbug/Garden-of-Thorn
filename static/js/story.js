@@ -13,7 +13,7 @@
 
     const {
         normalizeSkinConfig, renderSkinAvatarMarkup, skinMouthPathAt, deriveSkinBorderColor,
-        SKIN_LOOK_OFFSET_X_PERCENT, SKIN_LOOK_OFFSET_Y_PERCENT,
+        setAvatarLook,
     } = window.GTNPlayerSkins;
 
     // 合作引擎演示通道（?coopdemo=1）：run 读写改走 /api/coop-demo/*。
@@ -1102,11 +1102,6 @@
         portrait.firstElementChild.dataset.skinMouthT = damageMood ? '1' : '0';
     }
 
-    function storySkinIdFromAvatar(avatar) {
-        const preset = Array.from(avatar?.classList || []).find(name => name.startsWith('skin-preset-'));
-        return preset ? preset.slice('skin-preset-'.length) : '';
-    }
-
     function updateStorySkinEyeTracking(clientX, clientY) {
         const avatar = $('story-player-portrait')?.querySelector('.skin-avatar');
         if (!avatar) return;
@@ -1116,23 +1111,7 @@
         const dy = Number(clientY) - (rect.top + rect.height / 2);
         const distance = Math.hypot(dx, dy);
         if (!Number.isFinite(distance) || distance < 1.5) return;
-        const lookX = Math.max(-1, Math.min(1, dx / distance));
-        const lookY = Math.max(-1, Math.min(1, dy / distance));
-        avatar.style.setProperty(
-            '--skin-look-x',
-            `${(lookX * SKIN_LOOK_OFFSET_X_PERCENT).toFixed(1)}%`,
-        );
-        avatar.style.setProperty(
-            '--skin-look-y',
-            `${(lookY * SKIN_LOOK_OFFSET_Y_PERCENT).toFixed(1)}%`,
-        );
-        const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
-        avatar.style.setProperty('--skin-eye-art-x', `${(lookX * eyeLook.x).toFixed(3)}%`);
-        avatar.style.setProperty('--skin-eye-art-y', `${(lookY * eyeLook.y).toFixed(3)}%`);
-        avatar.style.setProperty(
-            '--skin-look-rotate',
-            `${(window.GTNPlayerSkins?.lookRotation({ x: lookX, y: lookY }, storySkinIdFromAvatar(avatar)) || 0).toFixed(2)}deg`,
-        );
+        setAvatarLook(avatar, { x: dx, y: dy });
     }
 
     function applyText() {

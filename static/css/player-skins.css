@@ -60,35 +60,10 @@
   right: var(--skin-eye-inset);
 }
 
-.skin-eye-shape-oval .skin-eye,
-.skin-eye-shape-oval .skin-pupil {
-  border-radius: 50% / 50%;
-}
-
-.skin-eye-shape-rectangle .skin-eye {
-  border-radius: 2px;
-}
-
-.skin-eye-shape-rectangle .skin-pupil {
-  border-radius: 1px;
-}
-
-.skin-eye-shape-diamond .skin-eye {
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-
-.skin-eye-shape-diamond .skin-pupil {
-  border-radius: 0;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-
-.skin-eye-shape-hexagon .skin-eye {
-  clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%);
-}
-
-.skin-eye-shape-hexagon .skin-pupil {
-  border-radius: 0;
-  clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%);
+.skin-eye,
+.skin-pupil {
+  border-radius: var(--skin-eye-radius, 50%);
+  clip-path: var(--skin-eye-clip, none);
 }
 
 .skin-pupil {
@@ -97,7 +72,6 @@
   top: 50%;
   width: var(--skin-pupil-width);
   height: var(--skin-pupil-height);
-  border-radius: 50%;
   background: var(--skin-pupil);
   transform: translate(calc(-50% + var(--skin-look-x)), calc(-50% + var(--skin-look-y)));
   transition: transform 300ms cubic-bezier(.22, .8, .24, 1), background-color 3000ms ease, opacity 3000ms ease;

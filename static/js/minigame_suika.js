@@ -115,10 +115,7 @@ let playerSkinTexture = null;
 let playerSkinDecoration = null;
 let playerEyeArt = null;
 let playerMouthArt = null;
-let playerEyeSocketArt = null;
-let playerEyeWhiteArt = null;
-let playerEyeClipPath = null;
-let playerEyeViewBox = 283.5;
+let playerFaceColors = { feature: '#111', pupil: '#fff' };
 let game = null;
 let aimX = ARENA.width / 2;
 let dragging = false;
@@ -273,41 +270,31 @@ function drawSprite(target, sprite, x, y, radius, rotation = 0, alpha = 1) {
 
 /* ---------- 玩家档：把皮肤画成球 ---------- */
 
-function eyePath(target, shape, cx, cy, w, h) {
+function eyePath(target, eye, cx, cy, width, height) {
   target.beginPath();
-  const left = cx - w / 2;
-  const top = cy - h / 2;
-  if (shape === 'diamond') {
-    target.moveTo(cx, top);
-    target.lineTo(cx + w / 2, cy);
-    target.lineTo(cx, cy + h / 2);
-    target.lineTo(left, cy);
+  const left = cx - width / 2;
+  const top = cy - height / 2;
+  if (eye.points) {
+    const [first] = eye.points;
+    target.moveTo(left + first[0] * width / 100, top + first[1] * height / 100);
+    for (let index = 1; index < eye.points.length; index += 1) {
+      const [x, y] = eye.points[index];
+      target.lineTo(left + x * width / 100, top + y * height / 100);
+    }
     target.closePath();
-    return;
+  } else if (eye.corner) {
+    if (typeof target.roundRect === 'function') {
+      target.roundRect(left, top, width, height, { x: width * eye.corner / 100, y: height * eye.corner / 100 });
+    } else {
+      target.rect(left, top, width, height);
+    }
+  } else {
+    target.ellipse(cx, cy, width / 2, height / 2, 0, 0, Math.PI * 2);
   }
-  if (shape === 'hexagon') {
-    target.moveTo(left + w * 0.22, top);
-    target.lineTo(left + w * 0.78, top);
-    target.lineTo(left + w, cy);
-    target.lineTo(left + w * 0.78, top + h);
-    target.lineTo(left + w * 0.22, top + h);
-    target.lineTo(left, cy);
-    target.closePath();
-    return;
-  }
-  if (shape === 'rectangle') {
-    /* 游戏里矩形眼是 2px 圆角、瞳孔 1px 圆角：按球径折算，小圆角而不是直角 */
-    const radius = Math.min(w, h) * 0.16;
-    if (typeof target.roundRect === 'function') target.roundRect(left, top, w, h, radius);
-    else target.rect(left, top, w, h);
-    return;
-  }
-  target.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
 }
 
 /* 脸（眼睛+瞳孔+嘴），以球心 (x,y)、半径 radius 画。canvas 与 SVG 预览共用同一几何表。 */
 function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true, showMouth = true) {
-  const shape = playerIsPhelren ? 'oval' : playerSkin.eye_shape;
   const { eye, pupil, mouth } = playerFace;
   const unit = radius * 2 / 100;
   const eyeW = unit * eye.width;
@@ -321,34 +308,16 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
   const offsetX = PLAYER_LOOK.x * pupilW * SKIN_LOOK_OFFSET_X_PERCENT / 100;
   const offsetY = PLAYER_LOOK.y * pupilH * SKIN_LOOK_OFFSET_Y_PERCENT / 100;
 
-  const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
-  const artSize = radius * 2;
-  const artBaseX = x - radius;
-  const artBaseY = y - radius + (eyeY - y);
-  const artOffsetX = PLAYER_LOOK.x * artSize * eyeLook.x / 100;
-  const artOffsetY = PLAYER_LOOK.y * artSize * eyeLook.y / 100;
-  const hasSplitEyeArt = playerEyeSocketArt && playerEyeWhiteArt && playerEyeClipPath;
-  if (showEyes && hasSplitEyeArt) {
-    /* 眼眶固定；眼白按原版瞳孔位移，并用同一 SVG 路径裁切。 */
-    target.drawImage(playerEyeSocketArt, artBaseX, artBaseY, artSize, artSize);
-    target.save();
-    target.translate(artBaseX, artBaseY);
-    const artScale = artSize / playerEyeViewBox;
-    target.scale(artScale, artScale);
-    target.clip(playerEyeClipPath);
-    target.drawImage(playerEyeWhiteArt, artOffsetX / artScale, artOffsetY / artScale, playerEyeViewBox, playerEyeViewBox);
-    target.restore();
-  } else if (showEyes && playerEyeArt) {
-    /* 金币、眩晕为无眼眶眼睛，整体遵循眼白位移，不做眼眶裁切。 */
-    target.drawImage(playerEyeArt, artBaseX + artOffsetX, artBaseY + artOffsetY, artSize, artSize);
+  if (showEyes && playerEyeArt) {
+    target.drawImage(playerEyeArt, x - radius, y - radius, radius * 2, radius * 2);
   } else if (showEyes) {
     for (const eyeX of [leftX, rightX]) {
       target.save();
-      eyePath(target, shape, eyeX, eyeY, eyeW, eyeH);
+      eyePath(target, eye, eyeX, eyeY, eyeW, eyeH);
       target.fillStyle = feature;
       target.fill();
       target.clip();
-      eyePath(target, shape, eyeX + offsetX, eyeY + offsetY, pupilW, pupilH);
+      eyePath(target, eye, eyeX + offsetX, eyeY + offsetY, pupilW, pupilH);
       target.fillStyle = pupilColor;
       target.fill();
       target.restore();
@@ -384,9 +353,7 @@ function drawPlayerBall(target, x, y, radius) {
   const color = playerSkin.primary_color;
   const definition = playerIsPhelren ? null : window.GTNPlayerSkins.get(playerSkin.skin_id);
   const hasBodyArt = !!definition?.bodyArt;
-  const inverted = !playerIsPhelren && skinLuminance(color) < 0.22;
-  const feature = playerIsPhelren ? '#231815' : (inverted ? '#fff' : '#111');
-  const pupil = inverted ? '#111' : '#fff';
+  const { feature, pupil } = playerFaceColors;
   const diameter = radius * 2;
   const borderWidth = diameter * SKIN_RIM_PERCENT / 100;
 
@@ -1312,26 +1279,15 @@ async function loadPlayerSkin() {
         definition.decoration ? loadImage(definition.decoration).catch(() => null) : Promise.resolve(null),
       ]);
     }
-    const eyeDefinition = playerIsPhelren ? null : window.GTNEyeStyles?.get(playerSkin.eye_shape);
-    playerEyeArt = null;
-    playerEyeSocketArt = null;
-    playerEyeWhiteArt = null;
-    playerEyeClipPath = null;
-    if (eyeDefinition?.socketAsset && eyeDefinition?.whiteAsset && eyeDefinition.clipPaths?.length && typeof Path2D === 'function') {
-      const [socketImage, whiteImage] = await Promise.all([
-        loadImage(eyeDefinition.socketAsset).catch(() => null),
-        loadImage(eyeDefinition.whiteAsset).catch(() => null),
-      ]);
-      if (socketImage && whiteImage) {
-        playerEyeSocketArt = socketImage;
-        playerEyeWhiteArt = whiteImage;
-        playerEyeClipPath = new Path2D(eyeDefinition.clipPaths.join(' '));
-        playerEyeViewBox = Number(eyeDefinition.viewBox) || 283.5;
-      }
-    }
-    /* 分层资源不可用时保留整张眼睛贴图兜底。 */
-    if (!playerEyeSocketArt && eyeDefinition?.asset) {
-      playerEyeArt = await loadImage(eyeDefinition.asset).catch(() => null);
+    const inverted = !playerIsPhelren && skinLuminance(playerSkin.primary_color) < 0.22;
+    playerFaceColors = {
+      feature: playerIsPhelren ? '#231815' : (inverted ? '#fff' : '#111'),
+      pupil: inverted ? '#111' : '#fff',
+    };
+    if (!playerIsPhelren && window.GTNEyeStyles?.prepareCanvasArt) {
+      playerEyeArt = await window.GTNEyeStyles.prepareCanvasArt(playerSkin.eye_shape, {
+        loadImage, look: PLAYER_LOOK, ...playerFaceColors,
+      }).catch(() => null);
     }
     const mouthArtUrl = playerIsPhelren ? '' : window.GTNMouthStyles?.url(playerSkin.mouth_shape);
     playerMouthArt = mouthArtUrl ? await loadImage(mouthArtUrl).catch(() => null) : null;

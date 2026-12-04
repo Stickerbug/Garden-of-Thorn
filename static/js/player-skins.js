@@ -91,6 +91,7 @@
       names: { zh: '蜈蚣头', en: 'Centipede Head', fr: 'Tête de mille-pattes', ja: 'ムカデの頭' },
       texture: '/static/assets/player-avatars/centipede-head.svg',
       lookRotateOffset: 45,
+      smoothLook: true,
       decoration: '',
       bodyArt: true,
       fixedColor: true,
@@ -103,6 +104,7 @@
       names: { zh: '沙漠蜈蚣头', en: 'Desert Centipede Head', fr: 'Tête de mille-pattes du désert', ja: '砂漠ムカデの頭' },
       texture: '/static/assets/player-avatars/desert-centipede-head.svg',
       lookRotateOffset: 45,
+      smoothLook: true,
       decoration: '',
       bodyArt: true,
       fixedColor: true,
@@ -115,6 +117,7 @@
       names: { zh: '邪恶蜈蚣头', en: 'Evil Centipede Head', fr: 'Tête de mille-pattes maléfique', ja: '邪悪なムカデの頭' },
       texture: '/static/assets/player-avatars/evil-centipede-head.svg',
       lookRotateOffset: 45,
+      smoothLook: true,
       decoration: '',
       bodyArt: true,
       fixedColor: true,
@@ -230,6 +233,7 @@
     if (definition.fixedColor) classes.push('skin-fixed-color');
     if (definition.hideEyes) classes.push('skin-hide-eyes');
     if (definition.hideMouth) classes.push('skin-hide-mouth');
+    if (definition.smoothLook) classes.push('skin-smooth-look');
     classes.push(`skin-preset-${definition.id}`);
     return ` ${classes.join(' ')}`;
   }
@@ -272,13 +276,22 @@
   const SKIN_RIM_PERCENT = 7.5;
   const EYES = {
     oval: { width: 14.5, height: 27.2, top: 25.9, inset: 27.75 },
-    diamond: { width: 12, height: 22, top: 31, inset: 32 },
-    standard: { width: 10, height: 20, top: 32, inset: 33 },
+    rectangle: { width: 14.6, height: 24.4, top: 27.5, inset: 27.7, corner: 16 },
+    diamond: {
+      width: 18.2, height: 27, top: 26, inset: 25.9,
+      points: [[48, 0], [52, 0], [100, 47], [100, 53], [52, 100], [48, 100], [0, 53], [0, 47]],
+    },
+    hexagon: {
+      width: 16.6, height: 24, top: 27.5, inset: 26.7,
+      points: [[25, 0], [75, 0], [100, 50], [75, 100], [25, 100], [0, 50]],
+    },
     phelren: { width: 8.5, height: 17, top: 35, inset: 35 },
   };
   const PUPILS = {
     standard: { width: 84, height: 54 },
-    angular: { width: 62, height: 62 },
+    rectangle: { width: 75, height: 55 },
+    diamond: { width: 64, height: 62 },
+    hexagon: { width: 69, height: 58 },
   };
   const MOUTH_VIEWBOX = Object.freeze({ width: 100, height: 56 });
   const MOUTHS = {
@@ -292,18 +305,23 @@
 
   function faceGeometry(eyeShape, mouthShape, phelren = false) {
     if (phelren) return { eye: EYES.phelren, pupil: PUPILS.standard, mouth: MOUTHS.phelren };
-    const eye = eyeShape === 'oval' || eyeShape === 'diamond' ? EYES[eyeShape] : EYES.standard;
-    const pupil = eyeShape === 'diamond' || eyeShape === 'hexagon' ? PUPILS.angular : PUPILS.standard;
+    const shape = SKIN_EYE_SHAPES.has(eyeShape) ? eyeShape : 'oval';
+    const eye = EYES[shape] || EYES.oval;
+    const pupil = PUPILS[shape] || PUPILS.standard;
     const mouth = mouthShape === 'original' ? MOUTHS.original : MOUTHS.alternative;
     return { eye, pupil, mouth };
   }
 
   function faceGeometryStyle({ eye, pupil, mouth }) {
     const mouthPivotY = SKIN_MOUTH_NORMAL_POINTS[1] / MOUTH_VIEWBOX.height * 100;
+    const eyeOutline = eye.points
+      ? `--skin-eye-clip:polygon(${eye.points.map(([x, y]) => `${x}% ${y}%`).join(',')});--skin-eye-radius:0;`
+      : eye.corner ? `--skin-eye-radius:${eye.corner}%;` : '';
     return `--skin-rim:${SKIN_RIM_PERCENT};--skin-eye-width:${eye.width}%;--skin-eye-height:${eye.height}%;--skin-eye-top:${eye.top}%;--skin-eye-inset:${eye.inset}%;`
       + `--skin-pupil-width:${pupil.width}%;--skin-pupil-height:${pupil.height}%;`
       + `--skin-mouth-width:${mouth.width}%;--skin-mouth-height:${mouth.height}%;--skin-mouth-top:${mouth.top}%;`
-      + `--skin-mouth-stroke:${mouth.stroke};--skin-mouth-scale:${mouth.scaleX} ${mouth.scaleY};--skin-mouth-pivot-y:${mouthPivotY}%;`;
+      + `--skin-mouth-stroke:${mouth.stroke};--skin-mouth-scale:${mouth.scaleX} ${mouth.scaleY};--skin-mouth-pivot-y:${mouthPivotY}%;`
+      + eyeOutline;
   }
 
   function normalizeSkinConfig(raw) {
@@ -366,12 +384,94 @@
     };
   }
 
-  function skinLookCssVars(rawLook, mirrorX = false, skinId = '') {
+  function skinEyeLookVars({ x, y }, hasEyeArt) {
+    const style = {
+      '--skin-look-x': `${(x * SKIN_LOOK_OFFSET_X_PERCENT).toFixed(1)}%`,
+      '--skin-look-y': `${(y * SKIN_LOOK_OFFSET_Y_PERCENT).toFixed(1)}%`,
+    };
+    if (hasEyeArt && window.GTNEyeStyles) {
+      const offset = window.GTNEyeStyles.lookOffset;
+      style['--skin-eye-art-x'] = `${(x * offset.x).toFixed(3)}%`;
+      style['--skin-eye-art-y'] = `${(y * offset.y).toFixed(3)}%`;
+    }
+    return style;
+  }
+
+  function skinLookCssVars(rawLook, mirrorX, skinId, hasEyeArt) {
     const look = normalizeSkinLook(rawLook);
-    const lookX = mirrorX ? -look.x : look.x;
-    const rotation = lookRotation({ x: lookX, y: look.y }, skinId);
-    const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
-    return `--skin-look-x:${(lookX * SKIN_LOOK_OFFSET_X_PERCENT).toFixed(1)}%;--skin-look-y:${(look.y * SKIN_LOOK_OFFSET_Y_PERCENT).toFixed(1)}%;--skin-look-rotate:${rotation.toFixed(2)}deg;--skin-eye-art-x:${(lookX * eyeLook.x).toFixed(3)}%;--skin-eye-art-y:${(look.y * eyeLook.y).toFixed(3)}%`;
+    if (mirrorX) look.x = -look.x;
+    const style = skinEyeLookVars(look, hasEyeArt);
+    style['--skin-look-rotate'] = `${lookRotation(look, skinId).toFixed(2)}deg`;
+    return Object.entries(style).map(([key, value]) => `${key}:${value}`).join(';');
+  }
+
+  const HEAD_TURN_MS = 240;
+  const headTurns = new WeakMap();
+
+  function shortestTurn(from, to) {
+    return (((to - from + 180) % 360) + 360) % 360 - 180;
+  }
+
+  function easedTurnAngle(turn, now) {
+    const progress = Math.max(0, Math.min(1, (now - turn.start) / HEAD_TURN_MS));
+    return turn.from + (turn.to - turn.from) * (1 - (1 - progress) ** 3);
+  }
+
+  function paintSkinRotation(avatar, angle) {
+    avatar.style.setProperty('--skin-look-rotate', `${angle.toFixed(2)}deg`);
+    syncTabletopShadow(avatar);
+  }
+
+  function motionReduced() {
+    return window.GTNMotion?.isReduced?.() ?? window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  }
+
+  function turnSkinTowards(avatar, angle) {
+    const previous = headTurns.get(avatar);
+    const now = performance.now();
+    const from = previous ? easedTurnAngle(previous, now) : (parseFloat(avatar.style.getPropertyValue('--skin-look-rotate')) || 0);
+    const delta = shortestTurn(from, angle);
+    if (!avatar.classList.contains('skin-smooth-look') || !avatar.isConnected || motionReduced() || Math.abs(delta) < .01) {
+      if (previous) {
+        cancelAnimationFrame(previous.frame);
+        headTurns.delete(avatar);
+      }
+      paintSkinRotation(avatar, angle);
+      return;
+    }
+    if (previous) {
+      if (Math.abs(shortestTurn(previous.to, angle)) >= .01) {
+        Object.assign(previous, { from, to: from + delta, start: now });
+      }
+      return;
+    }
+    const turn = { from, to: from + delta, start: now, frame: 0 };
+    headTurns.set(avatar, turn);
+    const step = (time) => {
+      if (!avatar.isConnected) {
+        headTurns.delete(avatar);
+        return;
+      }
+      const done = time >= turn.start + HEAD_TURN_MS || motionReduced();
+      paintSkinRotation(avatar, done ? turn.to : easedTurnAngle(turn, time));
+      if (done) headTurns.delete(avatar);
+      else turn.frame = requestAnimationFrame(step);
+    };
+    turn.frame = requestAnimationFrame(step);
+  }
+
+  function setAvatarLook(avatar, rawLook) {
+    if (!avatar) return;
+    const look = normalizeSkinLook(rawLook);
+    if (avatar.dataset.mirrorLookX === '1') look.x = -look.x;
+    if (avatar.classList.contains('skin-hide-eyes')) {
+      const preset = Array.from(avatar.classList).find(name => name.startsWith('skin-preset-'));
+      turnSkinTowards(avatar, lookRotation(look, preset?.slice('skin-preset-'.length)));
+      return;
+    }
+    for (const [key, value] of Object.entries(skinEyeLookVars(look, avatar.classList.contains('skin-has-eye-art')))) {
+      avatar.style.setProperty(key, value);
+    }
   }
 
   function skinMouthPathAt(t) {
@@ -398,9 +498,10 @@
     const rotationStyle = phelren ? '' : faceStyle(skin.skin_id);
     const geometryStyle = faceGeometryStyle(faceGeometry(eyeShape, mouthShape, phelren));
     const eyeArt = phelren ? '' : (window.GTNEyeStyles?.render(eyeShape) || '');
+    const eyeArtClass = eyeArt ? ' skin-has-eye-art' : '';
     const mouthArt = phelren ? '' : (window.GTNMouthStyles?.render(mouthShape) || '');
     const defeatStyle = defeatRotation === null ? '' : `--skin-defeat-rotate:${defeatRotation}deg;`;
-    const style = `--skin-main:${mainColor};--skin-border:${border};${defeatStyle}${rotationStyle}${geometryStyle}${skinLookCssVars(look, mirrorX, skin.skin_id)}`;
+    const style = `--skin-main:${mainColor};--skin-border:${border};${defeatStyle}${rotationStyle}${geometryStyle}${skinLookCssVars(look, mirrorX, skin.skin_id, !!eyeArt)}`;
     const ownerAttr = playerId != null
       ? ` data-player-id="${escapeHtml(playerId)}"`
       : lookOwner ? ` data-look-owner="${escapeHtml(lookOwner)}"` : '';
@@ -410,7 +511,7 @@
       : '';
     const stateClass = corrupted ? ' is-corrupted' : '';
     return `
-      <div class="skin-avatar skin-eye-shape-${escapeHtml(eyeShape)} skin-mouth-shape-${escapeHtml(mouthShape)}${avatarKindClass}${invertedClass}${escapeHtml(classes)}${stateClass}${skinLayerClass}"${ownerAttr}${mirrorAttr} style="${escapeHtml(style)}">
+      <div class="skin-avatar skin-eye-shape-${escapeHtml(eyeShape)} skin-mouth-shape-${escapeHtml(mouthShape)}${avatarKindClass}${invertedClass}${escapeHtml(classes)}${stateClass}${skinLayerClass}${eyeArtClass}"${ownerAttr}${mirrorAttr} style="${escapeHtml(style)}">
         ${frame}${skinLayers}
         <div class="skin-face">
           ${eyeArt}
@@ -542,6 +643,7 @@
     normalizeSkinLook,
     skinMouthPathAt,
     renderSkinAvatarMarkup,
+    setAvatarLook,
     mountTabletopShadow,
     syncTabletopShadow,
   });
