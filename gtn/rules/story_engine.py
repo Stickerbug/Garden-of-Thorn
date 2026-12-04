@@ -7229,16 +7229,7 @@ def _apply_combat_start_seat_effects(state, seed, events):
     _draw_cards(state, draw_count, seed, events)
     _machine_learning_turn_start(state, seed, events)
     combat['draw_phase_complete'] = True
-    if int(state.get('card_rules_version') or 0) >= 2:
-        stale = [
-            item for item in list(combat.get('hand') or [])
-            if item.get('def_id') == 'prism_stone'
-        ]
-        for item in stale:
-            if item in combat['hand']:
-                combat['hand'].remove(item)
-                _actively_discard_cards(state, [item], seed, events, source='prism_stone')
-                _draw_cards(state, 1, seed, events)
+    # 表5《卡牌》R50：五彩石只在打出时按[闪击]结算，抽牌阶段结束不再自动弃置。
 
 
 def _next_enemy_move(state, enemy):

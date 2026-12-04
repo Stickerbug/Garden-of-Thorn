@@ -99,11 +99,12 @@ class Batch7CardTests(unittest.TestCase):
         self.assertEqual(base, {"type": "equipment", "script": "soul_splitter", "amount": 1})
         self.assertEqual(upgraded["amount"], 2)
 
-    def test_prism_stone_has_draw_phase_hook(self) -> None:
-        self.assertIn(
-            "if item.get('def_id') == 'prism_stone'",
-            inspect.getsource(story_engine),
-        )
+    def test_prism_stone_triggers_on_play_instead_of_draw_phase(self) -> None:
+        source = inspect.getsource(story_engine)
+        # 表5《卡牌》R50：五彩石只在打出时按[闪击]结算，抽牌阶段结束不再自动弃置。
+        self.assertNotIn("if item.get('def_id') == 'prism_stone'", source)
+        entry = story_flash.FLASH_TABLE["prism_stone"]
+        self.assertEqual([item["threshold"] for item in entry], [1, 3, 5])
 
 
 class Batch7FlashTests(unittest.TestCase):
