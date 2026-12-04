@@ -286,9 +286,10 @@ html[data-ui-shell='experimental'] {
   --gtn-classic-eye-width: 1.45;
   --gtn-classic-eye-height: 1.36;
   --gtn-classic-eye-inset: 30%;
+  --gtn-classic-eye-top: 29.5%;
   --gtn-classic-mouth-width: 1.06;
   --gtn-classic-mouth-depth: 1.02;
-  --gtn-classic-mouth-top: 67%;
+  --gtn-classic-mouth-top: 64.5%;
   --gtn-classic-mouth-stroke: 6.6;
 }
 
@@ -298,6 +299,7 @@ html[data-ui-shell='experimental'] .skin-avatar.skin-preset-classic:not(.is-corr
 }
 
 html[data-ui-shell='experimental'] .skin-preset-classic.skin-eye-shape-oval:not(.is-corrupted) .skin-eye {
+  top: var(--gtn-classic-eye-top);
   scale: var(--gtn-classic-eye-width) var(--gtn-classic-eye-height);
 }
 
