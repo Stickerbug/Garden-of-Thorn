@@ -84,7 +84,7 @@ def place_equipment(
             engine._refresh_hand_limit_bonuses()
             engine._refresh_equipment_derived_player_flags(owner_id)
             return
-    owner_selector = params.get('owner', params.get('equip_owner'))
+    owner_selector = params.get('owner')
     owner_id = engine._resolve_target(player_id, owner_selector) if owner_selector is not None else player_id
     if not 0 <= owner_id < len(engine.players):
         owner_id = player_id

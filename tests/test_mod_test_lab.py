@@ -255,6 +255,42 @@ def test_lab_validates_tag_actions_by_the_selected_scope():
         assert any(path in error for error in report['errors'])
 
 
+def test_lab_rejects_legacy_equipment_operations_and_selection_fields():
+    report = run_lab('1v1', steps=[
+        {'op': 'equipment_op', 'mode': 'break', 'destroy': 'self', 'action': 'destroy'},
+        {'op': 'equipment_op', 'mode': 'destroy', 'pick': 'this', 'scope': 'board', 'filter': 'breakable',
+         'card': {'ref': 'current_card'}},
+        {'op': 'equipment_op', 'mode': 'place', 'pick': 'choice', 'equip_owner': 'self'},
+        {'op': 'equipment_op', 'mode': 'each', 'body': []},
+    ])
+    assert not report['success']
+    for index, fields in enumerate((('mode', 'destroy', 'action'), ('pick', 'scope', 'filter', 'card'),
+                                   ('pick', 'equip_owner'), ('mode',))):
+        for field in fields:
+            assert any(f'steps[{index}].{field}' in error for error in report['errors'])
+
+
+def test_lab_iterates_filtered_equipment_through_the_shared_card_query():
+    steps = [{'op': 'equipment_op', 'mode': 'give', 'card': card}
+             for card in ('vanilla:leaf', 'vanilla:yucca', 'vanilla:yucca')]
+    steps.append({
+        'op': 'for_each', 'source': {'selector': 'zone_cards', 'zone': 'equipment', 'owner': 'self',
+                                    'filter': {'id': 'vanilla:yucca', 'require_selectable': False}},
+        'as': 'equipped_card', 'body': [
+            {'op': 'equipment_prop_change', 'mode': 'add', 'equipment': {'ref': 'equipped_card'},
+             'property': 'turns_equipped', 'amount': 2},
+        ],
+    })
+    report = run_lab('2v2', steps=steps)
+    assert report['success'], report['errors']
+    changes = [row['changes']['cards'] for row in report['trace'] if row['op'] == 'equipment_prop_change']
+    yuccas = report['after'][0]['equipment'][1:]
+    assert [list(change) for change in changes] == [[str(card['instance_id'])] for card in yuccas]
+    assert [next(iter(change.values()))['equipment']['turns_equipped'] for change in changes] == [
+        {'before': 0, 'after': 2}, {'before': 0, 'after': 2},
+    ]
+
+
 @pytest.mark.parametrize('step, field', [
     ({'op': 'create_card', 'card': 'lab:missing', 'zone': 'deck'}, 'card'),
     ({'op': 'move_card', 'mode': 'transform', 'into': 'lab:missing'}, 'into'),

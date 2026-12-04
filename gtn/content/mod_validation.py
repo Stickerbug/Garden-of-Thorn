@@ -17,7 +17,12 @@ from mod_spec_v2 import (
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
     DAMAGE_TYPES,
+    EQUIPMENT_DESTROY_FILTERS,
+    EQUIPMENT_DESTROY_SCOPES,
+    EQUIPMENT_DISPOSAL_PICKS,
     EQUIPMENT_DRAW_DAMAGE_FIELDS,
+    EQUIPMENT_OP_MODES,
+    EQUIPMENT_OP_RETIRED_FIELDS,
     EQUIPMENT_STATUS_ARMOR_FIELDS,
     EQUIPMENT_TURN_START_TIMINGS,
     EVENT_HOOK_OPS,
@@ -993,6 +998,26 @@ def _validate_play_choice_request(value: Any, label: str, errors: List[str], war
     _validate_step(request, f"{label}.request", errors, warnings, depth=1)
 
 
+def _validate_equipment_op(step: dict, label: str, errors: list[str]) -> None:
+    mode = step.get("mode", "place")
+    if mode not in EQUIPMENT_OP_MODES:
+        errors.append(f"{label}.mode 必须是 {' / '.join(EQUIPMENT_OP_MODES)}")
+    for field in sorted(step.keys() & EQUIPMENT_OP_RETIRED_FIELDS.keys()):
+        errors.append(f"{label}.{field} 已移除，请使用 {EQUIPMENT_OP_RETIRED_FIELDS[field]}")
+    if mode in ("destroy", "exile"):
+        if step.get("pick", "choice") not in EQUIPMENT_DISPOSAL_PICKS:
+            errors.append(f"{label}.pick 必须是 {' / '.join(EQUIPMENT_DISPOSAL_PICKS)}")
+        if "card" in step:
+            errors.append(f"{label}.card 已移除，请使用 equipment")
+    elif "pick" in step:
+        errors.append(f"{label}.pick 只用于 destroy 或 exile")
+    if mode == "destroy":
+        if step.get("scope", "target") not in EQUIPMENT_DESTROY_SCOPES:
+            errors.append(f"{label}.scope 必须是 {' / '.join(EQUIPMENT_DESTROY_SCOPES)}")
+        if step.get("filter", "all") not in EQUIPMENT_DESTROY_FILTERS:
+            errors.append(f"{label}.filter 必须是 {' / '.join(EQUIPMENT_DESTROY_FILTERS)}")
+
+
 def _validate_steps(value: Any, label: str, errors: List[str], warnings: Optional[List[str]] = None,
                     *, depth: int) -> int:
     if value is None:
@@ -1084,6 +1109,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
             errors.append(f"{label}.action 必须是 {' / '.join(actions)}")
         for field in sorted(step.keys() & TAG_OP_RETIRED_FIELDS.keys()):
             errors.append(f"{label}.{field} 已移除，请使用 {TAG_OP_RETIRED_FIELDS[field]}")
+    if op == "equipment_op":
+        _validate_equipment_op(step, label, errors)
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):

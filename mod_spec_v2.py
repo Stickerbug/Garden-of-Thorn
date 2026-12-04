@@ -63,6 +63,16 @@ STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta
 TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
 EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
+EQUIPMENT_OP_MODES = (
+    "place", "give", "armor", "destroy", "exile", "seal", "transform", "unprotect", "arm_draw_damage",
+)
+EQUIPMENT_DISPOSAL_PICKS = ("choice", "random", "all", "self")
+EQUIPMENT_DESTROY_SCOPES = ("target", "field")
+EQUIPMENT_DESTROY_FILTERS = ("all", "destroyable")
+EQUIPMENT_OP_RETIRED_FIELDS = {
+    "action": "mode", "destroy": "pick", "destroy_mode": "pick", "sub_mode": "pick",
+    "record": "record_count", "equip_owner": "owner",
+}
 TURN_CONTROL_MODES = ("end", "skip", "extra", "forced_action", "exclude_targets")
 TURN_EXCLUSION_SELECTORS = ("target", "exclude")
 TURN_EXCLUSION_FIELDS = frozenset({"op", "mode", "condition", "run_if", "unless", *TURN_EXCLUSION_SELECTORS})
@@ -512,9 +522,6 @@ _CORE_LOGIC_OPS = {
     #     exile_this / mark_self_damage_source：卡内计数器与放逐自身的通用原子。
     #   * （Round 24 已把 equip_reduce_own_draw / equip_reduce_enemy_draw
     #     合并成 equip_reduce_draw，见下。）
-    #   * for_each_equipment：遍历装备的唯一入口（Round 17 未合并进 for_each）。
-    #     Round 35 起并进 ``equipment_op(mode:"each")``，名字进
-    #     REMOVED_ATOMIC_OPS。
     # Round 29 / 批次 X：``record_play_count`` / ``record_equip_turns`` /
     # ``reset_counter`` 曾合并成 ``card_counter``；Round 42 / 批次 AF 又把
     # ``card_counter`` 删掉，三个旧名在 REMOVED_ATOMIC_OPS 里改指
@@ -1589,14 +1596,16 @@ REMOVED_ATOMIC_OPS = {
     # 迁移脚本死在半路（旧实现被删、数据只迁了一部分，还有 59 步被写成
     # ``{"op":"add"}`` 的坏形状），Round 35 把数据补齐到伞原子并在这里登记旧名。
     # 同样带完整替代写法，写出来是"已移除 + 请改用"的显式报错。
-    #   * 装备族 → equipment_op(mode=place|give|armor|destroy|seal|unprotect|each)
+    #   * 装备族 → equipment_op
     "place_as_equip": '{"op":"equipment_op","mode":"place","owner":"self","effect_target":"target"}',
     "add_equipment_to_zone": '{"op":"equipment_op","mode":"give","card":"<牌id>","target":"target","effect_target":"target"}',
     "add_equipment_armor": '{"op":"equipment_op","mode":"armor","target":"self","amount":2}',
-    "destroy_equipment": '{"op":"equipment_op","mode":"destroy","pick":"choice","target":"enemy"}（pick 选 choice/random/all/self；名字点选用 equipment/card，整场用 scope:"field"，可加 filter:"destroyable" 与 record_count:true）',
+    "destroy_equipment": '{"op":"equipment_op","mode":"destroy","pick":"choice","target":"enemy"}（pick 选 choice/random/all/self；指定装备写 equipment，整场用 scope:"field"，可加 filter:"destroyable" 与 record_count:true）',
     "seal_equipment": '{"op":"equipment_op","mode":"seal","target":"target","amount":1}',
     "remove_equip_protection": '{"op":"equipment_op","mode":"unprotect","target":"target"}',
-    "for_each_equipment": '{"op":"equipment_op","mode":"each","target":"target","body":[...]}',
+    "for_each_equipment": '{"op":"for_each","source":{"selector":"zone_cards","zone":"equipment",'
+                          '"owner":"target","filter":{"require_selectable":false}},"as":"equipped_card","body":[...]}'
+                          '（装备引用写 {"ref":"equipped_card"}）',
     #   * 状态族 → status_op(action=add|set|remove|clear|settle)
     "status_add_named": '{"op":"status_op","action":"add","status":"<状态id>","amount":1,"target":"self"}（设为 N 层写 action:"set"）',
     "status_remove_named": '{"op":"status_op","action":"remove","status":"<状态id>","amount":"all","target":"self"}',
@@ -1949,6 +1958,11 @@ AUTHOR_SCHEMA = {
     "tagOpActions": {scope: list(actions) for scope, actions in TAG_OP_ACTIONS.items()},
     "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
+    "equipmentOpModes": list(EQUIPMENT_OP_MODES),
+    "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),
+    "equipmentDestroyScopes": list(EQUIPMENT_DESTROY_SCOPES),
+    "equipmentDestroyFilters": list(EQUIPMENT_DESTROY_FILTERS),
+    "equipmentOpRetiredFields": EQUIPMENT_OP_RETIRED_FIELDS,
     "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
     "equipmentStatusArmorFields": sorted(EQUIPMENT_STATUS_ARMOR_FIELDS),
     "equipmentDrawDamageFields": sorted(EQUIPMENT_DRAW_DAMAGE_FIELDS),

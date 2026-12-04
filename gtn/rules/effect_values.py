@@ -177,7 +177,7 @@ def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance |
         return int(context.get('timer_remaining', 0))
     if ref == 'loop_index':
         context = getattr(self, '_active_effect_context', {}) or {}
-        return int(context.get('loop_index', context.get('list_index', context.get('equipment_index', context.get('repeat_index', 0)))) or 0)
+        return int(context.get('loop_index', context.get('list_index', context.get('repeat_index', 0))) or 0)
     if ref == 'status_count':
         target_id = self._resolve_target(player_id, expr.get('target', 'self'))
         return self._get_status_count(target_id, expr.get('status', ''))

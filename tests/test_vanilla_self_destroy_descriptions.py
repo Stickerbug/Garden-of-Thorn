@@ -9,22 +9,13 @@ from cards import CARD_DEFS
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "mods" / "Vanilla Cards.gtnmod"
-# 旧词表（合并前）与现在的统一写法：``equipment_op`` + ``mode:"destroy"`` + ``pick:"self"``
-SELF_DESTROY_OPS = {"destroy_self_equipment", "destroy_current_equipment"}
-DESTROY_EQUIPMENT_MODES = {"destroy", "break", "smash", "摧毁"}
-SELF_PICKS = {"self", "this", "自己", "自身"}
 SELF_DESTROY_WORDING = "触发：摧毁本装备；"
 
 
 def _contains_self_destroy_step(value):
     if isinstance(value, dict):
-        if value.get("op") in SELF_DESTROY_OPS:
+        if value.get("op") == "equipment_op" and value.get("mode") == "destroy" and value.get("pick") == "self":
             return True
-        if str(value.get("op") or "") == "equipment_op":
-            mode = str(value.get("mode") or value.get("action") or "").strip().lower()
-            pick = str(value.get("pick") or "").strip().lower()
-            if mode in DESTROY_EQUIPMENT_MODES and pick in SELF_PICKS:
-                return True
         return any(_contains_self_destroy_step(item) for item in value.values())
     if isinstance(value, list):
         return any(_contains_self_destroy_step(item) for item in value)
@@ -52,7 +43,7 @@ class VanillaSelfDestroyDescriptionTests(unittest.TestCase):
 
         self.assertEqual(
             set(self_destroying_cards),
-            {"Leaf", "MagicLeaf", "Mark", "Mine"},
+            {"GoldenLeaf", "Leaf", "MagicLeaf", "Mark", "Mine"},
         )
         for card_id, card in self_destroying_cards.items():
             with self.subTest(card_id=card_id):
@@ -109,6 +100,7 @@ class AllModSelfDestroyDescriptionTests(unittest.TestCase):
             ("Desert Cards Addition.gtnmod", "desert_cards_addition:coconut"),
             ("Jungle Cards Addition.gtnmod", "jungle:flower"),
             ("Sewers Cards DLC.gtnmod", "sewers:iodine"),
+            ("Vanilla Cards.gtnmod", "vanilla:goldenleaf"),
             ("Vanilla Cards.gtnmod", "vanilla:leaf"),
             ("Vanilla Cards.gtnmod", "vanilla:magicleaf"),
             ("Vanilla Cards.gtnmod", "vanilla:mark"),

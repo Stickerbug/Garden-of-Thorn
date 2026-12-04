@@ -19,7 +19,10 @@ from cards import (
     clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from mod_spec_v2 import HEALTH_MODES, STATUS_ACTIONS, TURN_CONTROL_MODES, retired_step_message
+from mod_spec_v2 import (
+    EQUIPMENT_DESTROY_FILTERS, EQUIPMENT_DESTROY_SCOPES, EQUIPMENT_DISPOSAL_PICKS, EQUIPMENT_OP_MODES,
+    HEALTH_MODES, STATUS_ACTIONS, TURN_CONTROL_MODES, retired_step_message,
+)
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
 from gtn.rules import equipment_draw_damage, official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
@@ -4364,23 +4367,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _choice_request_satisfied = choice_request_satisfied
 
-    @staticmethod
-    def _destroy_equipment_needs_choice(params) -> bool:
-        """``destroy_equipment`` 要不要弹"点选一件装备"（Round 31 / 批次 Z）。
-
-        旧 ``destroy_equipment_choice_or_first`` 是"点选 → 数据点名 → 第一件"；
-        合并后只有 ``mode:"choice"``（默认）且数据**没有**点名
-        ``equipment``/``card`` 时才需要玩家点选，其余模式（self/random/all）
-        与点名写法都不弹窗。
-        """
-
-        if not isinstance(params, dict):
-            return False
-        mode = str(params.get('mode', 'choice') or 'choice').strip().lower()
-        if mode not in ('choice', 'first', 'chosen', 'selected', 'target'):
-            return False
-        return params.get('equipment') is None and params.get('card') is None
-
     def _choice_type_for_effect(self, effect: Optional[dict], card: Optional[CardInstance] = None) -> str:
         if not isinstance(effect, dict):
             return ''
@@ -4392,24 +4378,11 @@ class GameEngine(reality_events.RealityEngineMixin):
             return self._choice_type_for_request(effect, params)
         if effect_type == 'discard_choice_then_draw':
             return 'choose_card_to_discard'
-        if effect_type == 'destroy_equipment' and self._destroy_equipment_needs_choice(params):
-            # Round 31 / 批次 Z：旧 ``destroy_equipment_choice_or_first`` 的"点选
-            # 一件敌方装备"窗口现在挂在规范名上——只有 ``mode:"choice"``（默认）
-            # **且**没有点名 ``equipment``/``card`` 时才弹窗；数据点名的那件、
-            # ``mode:"self"/"random"/"all"`` 都不弹。
-            return 'choose_enemy_equipment'
         if (
-            effect_type == 'equipment_op'
-            and str(params.get('mode') or '').strip().lower() in ('destroy', 'break', 'smash', '摧毁')
+            effect_type == 'equipment_op' and params.get('mode') == 'destroy'
+            and params.get('pick', 'choice') == 'choice' and params.get('equipment') is None
         ):
-            # Round 35：同一个窗口也要认伞写法（``mode:"destroy"`` + ``pick``）。
-            pick = params.get('pick', params.get('destroy', params.get('destroy_mode', 'choice')))
-            if self._destroy_equipment_needs_choice({
-                'mode': pick,
-                'equipment': params.get('equipment'),
-                'card': params.get('card'),
-            }):
-                return 'choose_enemy_equipment'
+            return 'choose_enemy_equipment'
         if effect_type == 'choose_from_deck':
             return 'choose_from_deck'
         if effect_type == 'choose_from_discard':
@@ -8925,61 +8898,34 @@ class GameEngine(reality_events.RealityEngineMixin):
         return result
 
     def _atomic_equipment_op(self, player_id, card, params, log, choice, context):
-        """Round 33 / 批次 AC：``equipment_op`` 伞（7 合 1）。
-
-        统一参数 ``mode``：``place``（缺省，把牌置入装备栏，旧 ``place_as_equip``）、
-        ``give``（造一张装备卡给目标，旧 ``add_equipment_to_zone``）、
-        ``armor``（旧 ``add_equipment_armor``）、``destroy``（旧
-        ``destroy_equipment``；内部再选 ``pick``=choice/random/all/self 与
-        ``filter``/``record_count``）、``seal``（旧 ``seal_equipment``）、
-        ``unprotect``（旧 ``remove_equip_protection``）、``each``（旧
-        ``for_each_equipment``，子步骤写入 ``body``）。七段实现体与
-        合并前逐字一致。
-        """
-
-        mode = str(params.get('mode') or params.get('action') or '').strip().lower()
-        if mode == 'arm_draw_damage':
-            equipment = self._resolve_equipment_ref(player_id, params.get('equipment'), card)
-            if equipment is not None:
-                equipment_draw_damage.arm_draw_damage(self, equipment)
-            return
-        forwarded = dict(params)
-        forwarded.pop('action', None)
-        if mode in ('destroy', 'break', 'smash', '摧毁'):
-            forwarded['mode'] = str(
-                params.get('pick',
-                          params.get('destroy',
-                                    params.get('destroy_mode',
-                                              params.get('sub_mode', 'choice'))))
-                or 'choice'
-            ).strip().lower()
-            return self._equipment_op_destroy_payload(player_id, card, forwarded, log, choice, context)
-        if mode in ('exile', 'banish', '放逐'):
-            forwarded['mode'] = str(
-                params.get('pick', params.get('sub_mode', 'choice'))
-                or 'choice'
-            ).strip().lower()
-            return self._equipment_op_exile_payload(player_id, card, forwarded, log, choice, context)
-        forwarded.pop('mode', None)
-        if mode in ('', 'place', 'equip', 'self'):
-            return place_equipment(self, player_id, card, forwarded, log, context)
-        if mode in ('give', 'create', 'to_zone', 'zone'):
-            return self._equipment_op_give_payload(player_id, card, forwarded, log, choice, context)
-        if mode in ('armor', 'add_armor', 'shield'):
-            return self._equipment_op_armor_payload(player_id, card, forwarded, log, choice, context)
-        if mode in ('seal', 'dust', 'sealed'):
-            return self._equipment_op_seal_payload(player_id, card, forwarded, log, choice, context)
-        if mode == 'transform':
-            # Round 55 / 批次 AS：``transform_cards`` 的装备那一半并进来——
-            # 原地换成另一张牌定义，保留护甲/效果目标、重置回合簿记并重跑装备步骤。
-            return transform_equipment(self, player_id, card, forwarded, log)
-        if mode in ('unprotect', 'remove_protection', 'protection_off'):
-            return self._equipment_op_unprotect_payload(player_id, card, forwarded, log, choice, context)
-        if mode in ('each', 'for_each', 'loop'):
-            return self._equipment_op_each_payload(player_id, card, forwarded, log, choice, context)
-        self._log_mod_runtime_error(
-            'equipment_op', RuntimeError(f'unsupported mode: {mode}'), player_id, card,
-        )
+        """Apply the requested equipment operation."""
+        mode = params.get('mode', 'place')
+        match mode:
+            case 'place':
+                return place_equipment(self, player_id, card, params, log, context)
+            case 'give':
+                return self._equipment_op_give_payload(player_id, card, params, log, choice, context)
+            case 'armor':
+                return self._equipment_op_armor_payload(player_id, card, params, log, choice, context)
+            case 'destroy' | 'exile':
+                pick = params.get('pick', 'choice')
+                if pick not in EQUIPMENT_DISPOSAL_PICKS:
+                    raise ValueError(f"equipment_op.pick 必须是 {' / '.join(EQUIPMENT_DISPOSAL_PICKS)}，收到 {pick!r}")
+                if mode == 'destroy':
+                    return self._equipment_op_destroy_payload(player_id, card, params, log, choice, context, pick)
+                return self._equipment_op_exile_payload(player_id, card, params, log, choice, context, pick)
+            case 'seal':
+                return self._equipment_op_seal_payload(player_id, card, params, log, choice, context)
+            case 'transform':
+                return transform_equipment(self, player_id, card, params, log)
+            case 'unprotect':
+                return self._equipment_op_unprotect_payload(player_id, card, params, log, choice, context)
+            case 'arm_draw_damage':
+                equipment = self._resolve_equipment_ref(player_id, params.get('equipment'), card)
+                if equipment is not None:
+                    equipment_draw_damage.arm_draw_damage(self, equipment)
+            case _:
+                raise ValueError(f"equipment_op.mode 必须是 {' / '.join(EQUIPMENT_OP_MODES)}，收到 {mode!r}")
 
     def _equipment_op_give_payload(self, player_id, card, params, log, choice, context):
         # Round 33 / 批次 AC：``equipment_op(mode:"give")`` 的实现体（旧
@@ -10481,56 +10427,16 @@ class GameEngine(reality_events.RealityEngineMixin):
     # Round 32 / 批次 AA：``lose_health`` 已并入 ``health_op(mode:"lose")``
     # （实现整段搬进 ``_atomic_health_op``，含无敌分支与 ``_check_game_over``）。
 
-    def _equipment_op_destroy_payload(self, player_id, card, params, log, choice, context):
-        # Round 33 / 批次 AC：``equipment_op(mode:"destroy")`` 的实现体（旧
-        # ``destroy_equipment``；内部 ``mode``=choice/random/all/self 由伞的
-        # ``pick`` 参数喂进来）。
-        """Round 29 + Round 31：摧毁装备族的唯一实现。
-
-        覆盖 ``destroy_equipment``（运行时原生薄封装）/ ``destroy_random_equip`` /
-        ``destroy_all_equip`` / ``destroy_all_field_equip``（Round 29）以及
-        ``destroy_equipment_choice_or_first`` / ``destroy_self_equipment`` /
-        ``destroy_current_equipment`` / ``destroy_all_destroyable_equipment``
-        （Round 31 / 批次 Z）：
-
-        * ``mode`` 选 ``choice``（默认，拆"玩家点选的那件 / 数据点名的
-          ``equipment``·``card`` 引用 / 第一件"）、``random``（随机拆 1 件）、
-          ``all``（拆光）或 ``self``（拆"这张牌自己挂着的那件装备"，即旧
-          ``destroy_self_equipment`` 与 ``destroy_current_equipment`` 的并集：
-          先按实例 id 全场找，再回落 ``_find_equipment_for_card``）；
-        * ``scope`` 选 ``target``（默认）或 ``field``（全场每名玩家）；
-          ``mode:"all"`` 的 ``target`` 支持集合选择器（旧
-          ``destroy_all_destroyable_equipment`` 的 ``target:"both"``）；
-        * ``filter`` 写 ``destroyable`` / ``destructible`` 时跳过
-          ``indestructible``（旧 ``destroy_all_destroyable_equipment`` 的过滤，
-          在 ``field`` 域也生效）；
-        * ``record_count: true`` 把摧毁件数写进 ``context`` 的
-          ``last_destroyed_equipment_count``（含 ``vars``，旧
-          ``destroy_all_destroyable_equipment`` 的记账）；
-        * ``source`` 覆盖"摧毁者"（旧 ``destroy_self_equipment`` 的可选来源），
-          缺省与同族一致是本步的玩家。
-
-        四段实现逐条搬过来：``choice`` 先看 ``choice.target_instance_id``，再看
-        ``equipment`` 引用（实例 id / ``_resolve_equipment_ref`` 认的写法），最后
-        回落到第一件；``random`` / ``all`` 在 ``target`` 域先按 ``indestructible``
-        过滤（旧 ``destroy_random_equip`` / ``destroy_all_equip`` 的写法），
-        ``field`` 域不过滤、直接交给 ``_destroy_equipment`` 判定（旧
-        ``destroy_all_field_equip`` 的写法——护甲/装备保护照常抵消），因此战报
-        与"抵消"行为逐字一致。
-        """
-        mode = str(params.get('mode', 'choice') or 'choice').strip().lower()
-        mode = {
-            'one': 'random', 'single': 'random', 'random_one': 'random', 'pick': 'random',
-            'every': 'all', 'destroy_all': 'all',
-            'first': 'choice', 'chosen': 'choice', 'selected': 'choice', 'target': 'choice',
-            'self': 'self', 'current': 'self', 'this': 'self', 'attached': 'self',
-            'self_equipment': 'self', 'current_equipment': 'self',
-        }.get(mode, mode)
-        if mode not in ('choice', 'random', 'all', 'self'):
-            return
-        filter_value = str(params.get('filter', '') or '').strip().lower()
-        destroyable_only = filter_value in ('destroyable', 'destructible', 'not_indestructible', 'breakable')
-        record_count = params.get('record_count') is True or params.get('record') is True
+    def _equipment_op_destroy_payload(self, player_id, card, params, log, choice, context, pick):
+        """Destroy equipment in selection order and keep its protection checks."""
+        scope = params.get('scope', 'target')
+        if scope not in EQUIPMENT_DESTROY_SCOPES:
+            raise ValueError(f"equipment_op.scope 必须是 {' / '.join(EQUIPMENT_DESTROY_SCOPES)}，收到 {scope!r}")
+        rule_filter = params.get('filter', 'all')
+        if rule_filter not in EQUIPMENT_DESTROY_FILTERS:
+            raise ValueError(f"equipment_op.filter 必须是 {' / '.join(EQUIPMENT_DESTROY_FILTERS)}，收到 {rule_filter!r}")
+        destroyable_only = rule_filter == 'destroyable'
+        record_count = params.get('record_count') is True
         source_id = player_id
         if params.get('source') is not None:
             try:
@@ -10540,7 +10446,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             if self._valid_player_id(resolved_source):
                 source_id = resolved_source
         destroyed_count = 0
-        if mode == 'self':
+        if pick == 'self':
             owner_id, eq = self._find_equipment_owner_of_card(player_id, card)
             if eq is not None and self._destroy_equipment(owner_id, eq, check_protection=False, source_id=source_id):
                 # 设计 2026-09-29：on_play 里自毁的装备牌（魔法盐0充能等）——
@@ -10553,9 +10459,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 if log:
                     self.log_msg(log)
             return
-        scope = str(params.get('scope', 'target') or 'target').strip().lower()
-        if scope in ('field', 'board', 'both', 'all', 'everyone', 'all_players'):
-            scope = 'field'
         if scope == 'field':
             player_ids = [index for index in range(len(self.players))]
         else:
@@ -10568,7 +10471,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             if not player_ids:
                 return
         for pid in player_ids:
-            if mode == 'choice':
+            if pick == 'choice':
                 eq = self._destroy_equipment_choice_target(pid, card, params, choice)
                 if eq is None:
                     # GB-386：选择摧毁找不到目标装备（目标没装备 / AI 答了
@@ -10593,7 +10496,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 ]
             if not candidates:
                 continue
-            if mode == 'random':
+            if pick == 'random':
                 candidates = [random.choice(candidates)]
             for eq in candidates:
                 eq_name = eq.card_def.name_cn
@@ -10610,25 +10513,11 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _exile_equipment_instance = equipment_removal.exile_equipment_instance
 
-    def _equipment_op_exile_payload(self, player_id, card, params, log, choice, context):
-        """``equipment_op(mode:"exile")``：放逐装备族（新开局规则配套原子）。
-
-        与 ``destroy`` 同构的 ``mode``：``choice``（默认，点选 / ``equipment``
-        引用 / 第一件）、``random``、``all``、``self``（这张牌挂着的那件）。
-        放逐无视护甲、装备保护与不可摧毁标记。
-        """
-        mode = str(params.get('mode', 'choice') or 'choice').strip().lower()
-        mode = {
-            'one': 'random', 'single': 'random', 'pick': 'random',
-            'every': 'all',
-            'first': 'choice', 'chosen': 'choice', 'selected': 'choice', 'target': 'choice',
-            'self': 'self', 'current': 'self', 'this': 'self', 'attached': 'self',
-        }.get(mode, mode)
-        if mode not in ('choice', 'random', 'all', 'self'):
-            return
+    def _equipment_op_exile_payload(self, player_id, card, params, log, choice, context, pick):
+        """Exile the chosen equipment and settle its departures."""
         source_id = self._resolve_target(player_id, params.get('source')) if params.get('source') else None
         exiled_count = 0
-        if mode == 'self':
+        if pick == 'self':
             owner_id, eq = self._find_equipment_owner_of_card(player_id, card)
             if eq is not None and self._exile_equipment_instance(owner_id, eq, source_id=source_id):
                 self.log_msg(log or f"{self.pn(owner_id)}的{eq.card_def.name_cn}被放逐")
@@ -10642,14 +10531,14 @@ class GameEngine(reality_events.RealityEngineMixin):
             for pid in player_ids:
                 if not self._valid_player_id(pid):
                     continue
-                if mode == 'all':
+                if pick == 'all':
                     for eq in list(self.players[pid].equipment):
                         if self._exile_equipment_instance(pid, eq, source_id=source_id):
                             self.log_msg(log or f"{self.pn(pid)}的{eq.card_def.name_cn}被放逐")
                             exiled_count += 1
                     continue
                 eq = self._destroy_equipment_choice_target(pid, card, params, choice)
-                if eq is None and mode == 'random' and self.players[pid].equipment:
+                if eq is None and pick == 'random' and self.players[pid].equipment:
                     eq = random.choice(list(self.players[pid].equipment))
                 if eq is not None and self._exile_equipment_instance(pid, eq, source_id=source_id):
                     self.log_msg(log or f"{self.pn(pid)}的{eq.card_def.name_cn}被放逐")
@@ -10680,20 +10569,13 @@ class GameEngine(reality_events.RealityEngineMixin):
         return player_id, None
 
     def _destroy_equipment_choice_target(self, owner_id, card, params, choice):
-        """``destroy_equipment(mode:"choice")`` 的选件口径（合并前的两套合一）。
-
-        优先级：玩家点选（``choice.target_instance_id``）→ 数据点名的
-        ``equipment``/``card`` 引用（实例 id 或 ``_resolve_equipment_ref`` 的写法）→
-        该玩家的第一件装备。``require_selection: true`` 时不回落到第一件。
-        """
+        """Resolve the player's selection, an equipment reference, or the first equipment."""
         ps = self.players[owner_id]
         if isinstance(choice, dict) and choice.get('target_instance_id') is not None:
             eq = ps.find_equipment(choice.get('target_instance_id'))
             if eq is not None:
                 return eq
         raw = params.get('equipment')
-        if raw is None:
-            raw = params.get('card')
         if raw is not None:
             if isinstance(raw, EquipmentInstance):
                 return raw
@@ -12402,57 +12284,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # ``for_each(source: <列表表达式>)``（``_engine_loop_resolver`` 认得
     # ``list_var``/``zone_list`` 这些引擎列表词表，默认变量名同样是 ``item``），
     # ``for_each_selected_card`` 并入 ``for_each(bind:"selected_card")``。
-
-    def _equipment_matches_loop_filter(self, player_id, eq, params, card):
-        loop_filter = str(params.get('filter', 'all') or 'all')
-        if loop_filter in ('all', 'any'):
-            return True
-        if loop_filter in ('destroyable', 'can_destroy'):
-            return 'indestructible' not in eq.card_instance.flags
-        if loop_filter in ('indestructible', 'cannot_destroy'):
-            return 'indestructible' in eq.card_instance.flags
-        if loop_filter in ('named', 'card_id'):
-            expected = ''
-            selector = params.get('card')
-            if selector is not None:
-                expected = self._resolve_card_id_ref(player_id, selector, card)
-            expected = expected or str(params.get('card_id', '') or '')
-            return bool(expected) and eq.def_id == expected
-        if loop_filter in ('current_target', 'effect_target'):
-            target_id = self._resolve_target(player_id, params.get('effect_target', params.get('target', 'self')))
-            return getattr(eq, 'effect_target', getattr(eq, 'owner', -1)) == target_id
-        return True
-
-    def _equipment_op_each_payload(self, player_id, card, params, log, choice, context):
-        # Round 33 / 批次 AC：``equipment_op(mode:"each")`` 的实现体（旧
-        # ``for_each_equipment``：逐件装备跑 ``body`` 子步骤）。
-        body = step_body(params)
-        targets = self._resolve_targets(player_id, params.get('target', 'self'))
-        previous_selected = (context or {}).get('selected_equipment_instance_id') if isinstance(context, dict) else None
-        loop_items = []
-        for target_id in targets:
-            if not (0 <= target_id < len(self.players)):
-                continue
-            for eq in list(self.players[target_id].equipment):
-                if self._equipment_matches_loop_filter(player_id, eq, params, card):
-                    loop_items.append((target_id, eq))
-        try:
-            for index, (owner_id, eq) in enumerate(loop_items, start=1):
-                loop_context = {
-                    **(context or {}),
-                    'selected_equipment_instance_id': eq.card_instance.instance_id,
-                    'selected_equipment_owner_id': owner_id,
-                    'equipment_index': index,
-                }
-                try:
-                    self._run_effect_list(player_id, card, body, choice, loop_context)
-                except ModLoopContinue:
-                    continue
-                except ModLoopBreak:
-                    break
-        finally:
-            if isinstance(context, dict) and previous_selected is not None:
-                context['selected_equipment_instance_id'] = previous_selected
 
     def use_trigger(self, player_id: int, equipment_instance_id: int, target_player_id: int = -1) -> dict:
         if self.current_player != player_id:
