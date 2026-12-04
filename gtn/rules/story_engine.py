@@ -2674,7 +2674,9 @@ def _enemy_special_damage_amount(enemy, amount, consume=False):
         amount = max(0, amount - hard_shell)
     disc = max(0, int(enemy.get('disc') or 0))
     if disc:
-        amount = math.floor(amount / disc)
+        # 表20 R38 + 表5《卡牌》R29：圆盘统一为「受到的伤害减半（向下取整）」，
+        # 层数只决定持续回合数（每回合结束 -1 层），不再按层数做除法。
+        amount = math.floor(amount / 2)
     return amount
 
 

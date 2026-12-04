@@ -483,12 +483,12 @@ RELICS: list[dict[str, Any]] = [
     {
         "id": "pill",
         "name": "药丸",
-        "effect": "免疫所有负面状态",
+        "effect": "免疫所有状态",
         "rarity": "boss",
         "pool": "boss",
         "shop_excluded": False,
         "stack_limit": None,
-        "note": "（其实现在是所有）",
+        "note": "",
     },
     {
         "id": "dexterity",
