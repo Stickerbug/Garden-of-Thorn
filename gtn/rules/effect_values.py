@@ -323,7 +323,7 @@ def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance |
         return self._current_damage_type()
     if ref in ('card_cost', 'actual_card_cost'):
         return self._card_cost_value(player_id, expr, card)
-    if ref in ('collection_op', 'random_card', 'weighted_card', 'random_card_id'):
+    if ref in ('collection_op', 'random_card'):
         from mod_runtime_v2 import eval_collection_op, eval_v2_value
 
         live_context = getattr(self, '_active_effect_context', None)

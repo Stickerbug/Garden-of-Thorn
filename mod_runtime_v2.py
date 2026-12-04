@@ -17,12 +17,13 @@ from cards import (
     clamp_damage_hits,
 )
 from gtn.rules.damage_types import DAMAGE_TYPE_PHYSICAL
-from gtn.rules.card_declarations import card_resource_id
+from gtn.rules.card_declarations import card_resource_id, registered_card_record_id
 from gtn.rules.effect_values import card_property_sum, last_played_card_id
 from gtn.rules.runtime_inputs import find_live_card_by_instance_id as _find_card_by_instance_id
 from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from mod_spec_v2 import (
+    CARD_TYPES,
     CARD_ZONES as ZONE_NAMES,
     INPUT_VALUE_TYPES,
     PILE_POSITIONS as ZONE_POSITIONS,
@@ -1838,27 +1839,22 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
         if hi < lo:
             lo, hi = hi, lo
         return random.randint(lo, hi)
-    if op in ("random_card", "weighted_card", "random_card_id"):
-        # Round 55 / 批次 AS：按权重抽一张"卡定义 id"（权重 = 卡定义的 ``count``，
-        # 与 ``transform_cards`` 用的一模一样：跳过 sublime / 不合法的队伍限定牌、
-        # 只抽允许卡池）。``card_type`` 留空 / ``"same"`` / ``"any"`` = 不限类型。
-        raw_type = eval_v2_value(engine, context, expr.get("card_type", expr.get("type_filter")))
-        card_type = None if raw_type is None else str(raw_type).strip()
-        if card_type and card_type.lower() in ("same", "any", "*", ""):
-            card_type = None
-        raw_exclude = eval_v2_value(engine, context, expr.get("exclude", expr.get("exclude_ids")))
-        if isinstance(raw_exclude, (list, tuple, set)):
-            exclude = {str(item) for item in raw_exclude if str(item or "")}
-        elif raw_exclude:
-            exclude = {str(raw_exclude)}
-        else:
-            exclude = set()
-        picker = getattr(engine, "_void_weighted_card_id", None)
-        if callable(picker):
-            picked = picker(card_type, exclude)
-            if picked:
-                return picked
-        return ""
+    if op == "random_card":
+        card_type = eval_v2_value(engine, context, expr.get("card_type"))
+        if card_type is not None and card_type not in CARD_TYPES:
+            raise ValueError(f"random_card 的牌型无效: {card_type!r}")
+        references = eval_v2_value(engine, context, expr.get("exclude", []))
+        if not isinstance(references, list):
+            raise ValueError("random_card.exclude 必须返回卡牌 ID 数组")
+        excluded = set()
+        for reference in references:
+            def_id = registered_card_record_id(reference)
+            if def_id is None:
+                raise ValueError(f"random_card.exclude 找不到卡牌定义: {reference!r}")
+            excluded.add(def_id)
+        picker = getattr(engine, "_weighted_card_id", None)
+        picked = picker(card_type, excluded) if callable(picker) else None
+        return card_resource_id(CARD_DEFS.get(picked)) if picked else ""
     if op == "random_choice":
         raw = expr.get("values", expr.get("options", expr.get("from", [])))
         values = eval_v2_value(engine, context, raw)
@@ -4135,7 +4131,7 @@ def _materialize_atomic_value(engine, context: Dict[str, Any], value: Any):
         "last_positive_hits", "positive_hits",
         "hit_count", "damage_hits",
         "status_stack", "get", "deck_top_ids", "zone_top_ids", "zone_random_ids",
-        "collection_op", "random_card", "weighted_card", "random_card_id",
+        "collection_op", "random_card",
         "last_crit_hits", "crit_hits", "status_count", "visible_status_count",
         "status_tag_count", "statuses_with_tag", "status_tag_layers",
         "status_layers_with_tag", "status_tags",

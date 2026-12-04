@@ -125,6 +125,9 @@ def test_lab_reports_real_runtime_errors_from_the_draft():
 
 @pytest.mark.parametrize('step, field', [
     ({'op': 'create_card', 'card': 'lab:missing', 'zone': 'deck'}, 'card'),
+    ({'op': 'move_card', 'mode': 'transform', 'into': 'lab:missing'}, 'into'),
+    ({'op': 'create_card', 'zone': 'deck',
+      'card': {'op': 'random_card', 'exclude': ['lab:missing']}}, 'card.exclude[0]'),
     ({'op': 'set_var', 'name': 'count',
       'value': {'op': 'zone_count', 'zone': 'hand', 'filter': {'def_id': 'lab:missing'}}},
      'value.filter.def_id'),
@@ -136,6 +139,30 @@ def test_lab_links_literal_card_references_before_play(step, field):
     assert not report['success']
     assert any(f'cards.lab:maker.events.on_play.steps[0].{field}' in error and 'lab:missing' in error
                for error in report['errors'])
+
+
+def test_lab_transforms_cards_and_equipment_using_full_ids():
+    created = {'ref': 'last_created_card'}
+    report = run_lab('2v2', steps=[
+        {'op': 'create_card', 'card': 'vanilla:basic', 'zone': 'deck', 'position': 2},
+        {'op': 'move_card', 'mode': 'transform', 'card': created, 'into': 'vanilla:rose'},
+        {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:disc'},
+        {'op': 'equipment_op', 'mode': 'transform', 'equipment': {'ref': 'card_equipment', 'card': created},
+         'into': 'jurassic:magic_soil'},
+    ])
+    assert report['success'], report['errors']
+    assert [card['def_id'] for card in report['after'][0]['deck']] == ['Basic', 'Rose']
+    equipment, = report['after'][0]['equipment']
+    assert equipment['def_id'] == 'MagicSoil'
+
+
+def test_lab_uses_a_weighted_full_resource_id_to_generate_a_card():
+    report = run_lab('1v1', {'op': 'random_card', 'card_type': 'guard', 'exclude': ['vanilla:bubble']})
+    assert report['success'], report['errors']
+    produced = report['after'][0]['deck'][1]
+    trace, = report['trace']
+    resource_id = trace['changes']['cards'][str(produced['instance_id'])]['after']['id']
+    assert ':' in resource_id and resource_id != 'vanilla:bubble'
 
 
 def test_lab_play_listener_excludes_only_the_named_resource():

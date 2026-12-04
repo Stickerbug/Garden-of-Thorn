@@ -18,6 +18,11 @@ PILE_ZONES = ("hand", "deck", "discard", "exile")
 CARD_ZONES = (*PILE_ZONES, "equipment")
 PILE_POSITIONS = ("top", "bottom", "random", "random_top")
 CARD_TYPES = ("thorn", "bloom", "root", "guard")
+_CARD_TRANSFORM_COMMON_FIELDS = {"op", "mode", "into", "log", "condition", "run_if", "unless"}
+CARD_TRANSFORM_FIELDS = {
+    "move_card": _CARD_TRANSFORM_COMMON_FIELDS | {"card"},
+    "equipment_op": _CARD_TRANSFORM_COMMON_FIELDS | {"equipment", "run_equip_effects"},
+}
 CARD_QUERY_FILTERS = frozenset({
     "card_type", "def_id", "require_selectable", "exclude_self",
     "require_flags", "exclude_flags", "condition",
@@ -581,7 +586,7 @@ EXPRESSION_OPS = frozenset({
     # 集合聚合/变换（实现在 ``eval_collection_op``）
     "collection_op",
     # 随机
-    "random", "random_card", "random_card_id", "random_choice", "weighted_card",
+    "random", "random_card", "random_choice",
     # 区域计数 / 区域内容
     "zone_count", "zone_top_ids", "zone_random_ids",
     "deck_top_ids", "equipment_count_targeting", "hand_full",
@@ -1114,12 +1119,12 @@ REMOVED_ATOMIC_OPS = {
         '"as":"void_scar_card","body":[{"op":"move_card","mode":"transform",'
         '"card":{"ref":"void_scar_card"},"into":{"op":"random_card",'
         '"card_type":{"op":"card_prop","card":{"ref":"void_scar_card"},"property":"card_type"},'
-        '"exclude":[{"op":"card_prop","card":{"ref":"void_scar_card"},"property":"def_id"}]}}]},'
+        '"exclude":[{"op":"card_prop","card":{"ref":"void_scar_card"},"property":"resource_id"}]}}]},'
         '{"op":"for_each","source":{"selector":"zone_cards","zone":"equipment","owner":"self",'
         '"filter":{"require_selectable":false}},"as":"void_scar_equipment",'
         '"body":[{"op":"equipment_op","mode":"transform","equipment":{"ref":"void_scar_equipment"},'
         '"into":{"op":"random_card","card_type":"root",'
-        '"exclude":[{"op":"card_prop","card":{"ref":"void_scar_equipment"},"property":"def_id"}]}}]}]'
+        '"exclude":[{"op":"card_prop","card":{"ref":"void_scar_equipment"},"property":"resource_id"}]}}]}]'
         '（``card_type:"same"`` = 按每张牌自己的类型抽（表达式逐张求值）；'
         '``exclude_self:true`` = 排除它自己的定义；``run_equip_effects:true`` 是新 mode 的默认值；'
         '``equipment_op(mode:"transform")`` 保留护甲与效果目标、回合簿记归零并重跑装备步骤）'
@@ -1956,6 +1961,7 @@ AUTHOR_SCHEMA = {
     "turnExclusionSelectors": list(TURN_EXCLUSION_SELECTORS),
     "turnExclusionFields": sorted(TURN_EXCLUSION_FIELDS),
     "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
+    "cardTransformFields": {op: sorted(fields) for op, fields in CARD_TRANSFORM_FIELDS.items()},
 }
 
 ATOM_LAYERS = (

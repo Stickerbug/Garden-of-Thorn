@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Set
 from mod_spec_v2 import (
     API_VERSION,
     CARD_QUERY_FILTERS,
+    CARD_TRANSFORM_FIELDS,
     CARD_TYPES,
     CARD_ZONES,
     CONDITION_OPS,
@@ -1024,6 +1025,13 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):
         errors.append(f"{label}.mode 已移除，请用 request 选牌后移动该实例")
+    if op in CARD_TRANSFORM_FIELDS:
+        if step.get("mode") == "transform":
+            _validate_card_definition_reference(step.get("into"), f"{label}.into", errors)
+            for field in sorted(step.keys() - CARD_TRANSFORM_FIELDS[op]):
+                errors.append(f"{label}.{field} 不是变形参数")
+        elif step.get("mode") in ("replace", "transmute"):
+            errors.append(f"{label}.mode 请使用 transform")
     if op == "request" and step.get("type") == "discount_copy":
         errors.append(f"{label}.type 已移除，请用 request 选牌后复制该实例")
     for key in (*STEP_BODY_FIELDS, *STEP_BODY_WHEN_LIST):
@@ -1088,15 +1096,20 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
     }
     for field in sorted(step.keys() - fields):
         errors.append(f"{label}.{field} 不是 create_card 参数")
-    reference = step.get("card")
-    if not is_namespaced_id(reference) and not (
-        isinstance(reference, dict) and (reference.get("op") or reference.get("ref"))
-    ):
-        errors.append(f"{label}.card 必须是完整卡牌 ID 或返回 ID 的表达式")
+    _validate_card_definition_reference(step.get("card"), f"{label}.card", errors)
     amount = step.get("amount", 1)
     if not (type(amount) is int and amount >= 0 or isinstance(amount, dict)):
         errors.append(f"{label}.amount 必须是非负整数或数值表达式")
     _validate_card_destination(step, label, errors, zone=step.get("zone"))
+
+
+def _is_value_expression(value: Any) -> bool:
+    return isinstance(value, dict) and bool(value.get("op") or value.get("ref"))
+
+
+def _validate_card_definition_reference(reference: Any, path: str, errors: list[str]) -> None:
+    if not is_namespaced_id(reference) and not _is_value_expression(reference):
+        errors.append(f"{path} 必须是完整卡牌 ID 或返回 ID 的表达式")
 
 
 def _validate_copy_card(step: Any, label: str, errors: list[str], *, fields: frozenset[str]) -> None:
@@ -1209,6 +1222,20 @@ def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:
         if (not isinstance(above, dict) or not above or above.keys() - COPY_SCALE_PROPERTIES
                 or any(type(floor) is not int for floor in above.values())):
             errors.append(f"{path}.above 必须设置至少一个可缩放牌属性及其整数下限")
+    if op == "random_card":
+        for field in sorted(value.keys() - {"op", "ref", "card_type", "exclude"}):
+            errors.append(f"{path}.{field} 不是 random_card 参数")
+        card_type = value.get("card_type")
+        if card_type is not None and card_type not in CARD_TYPES and not _is_value_expression(card_type):
+            errors.append(f"{path}.card_type 必须是 {' / '.join(CARD_TYPES)} 或返回牌型的表达式")
+        exclude = value.get("exclude", [])
+        if isinstance(exclude, list):
+            for index, reference in enumerate(exclude):
+                _validate_card_definition_reference(reference, f"{path}.exclude[{index}]", errors)
+        elif not _is_value_expression(exclude):
+            errors.append(f"{path}.exclude 必须是数组或返回数组的表达式")
+    if op in ("weighted_card", "random_card_id"):
+        errors.append(f"{path} 请使用 random_card")
     for key, child in value.items():
         if isinstance(child, (dict, list, str)):
             _validate_card_queries(child, f"{path}.{key}", errors)

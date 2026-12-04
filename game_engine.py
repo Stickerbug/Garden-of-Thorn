@@ -5882,7 +5882,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         elif self._reject_unknown_enum(
             'move_card', 'mode', mode,
             {'remove', 'delete', 'erase', 'destroy_card',
-             'transform', 'replace', 'transmute',
+             'transform',
              'random', 'random_pick', 'random_card', 'batch', 'move_set', 'cards',
              'swap_hands', 'swap',
              'to_zone', 'zone', 'move'},
@@ -5894,7 +5894,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             # 把区域里的某张牌**直接移除**（不进弃牌堆、不触发弃牌钩子），
             # 装备区那是 ``equipment_op(mode:"destroy")`` 的活。
             return self._move_card_remove_payload(player_id, card, params, log, choice, context)
-        if mode in ('transform', 'replace', 'transmute'):
+        if mode == 'transform':
             # Round 55 / 批次 AS：``transform_cards`` 的牌堆那一半并进来——
             # 区域里某张牌原地换成一个新定义（位置不变）。
             return transform_zone_card(self, player_id, card, params, log)
@@ -9105,7 +9105,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return self._equipment_op_armor_payload(player_id, card, forwarded, log, choice, context)
         if mode in ('seal', 'dust', 'sealed'):
             return self._equipment_op_seal_payload(player_id, card, forwarded, log, choice, context)
-        if mode in ('transform', 'replace', 'transmute'):
+        if mode == 'transform':
             # Round 55 / 批次 AS：``transform_cards`` 的装备那一半并进来——
             # 原地换成另一张牌定义，保留护甲/效果目标、重置回合簿记并重跑装备步骤。
             return transform_equipment(self, player_id, card, forwarded, log)
@@ -11251,7 +11251,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         deck = self.players[target_id].deck
         deck.insert(random.randint(0, len(deck)) if deck else 0, card)
 
-    def _void_weighted_card_id(self, card_type: Optional[str] = None, exclude: Optional[Set[str]] = None) -> Optional[str]:
+    def _weighted_card_id(self, card_type: Optional[str] = None, exclude: Optional[Set[str]] = None) -> Optional[str]:
         return choose_weighted_card_id(
             card_type, exclude, getattr(self, 'allowed_card_ids', None), for_teams=hasattr(self, 'team_of'),
         )

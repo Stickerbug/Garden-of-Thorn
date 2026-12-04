@@ -117,7 +117,7 @@ class VoidTransformAndNukeTests(unittest.TestCase):
         old_equipment.armor = 3
         player.equipment.append(old_equipment)
 
-        engine._void_weighted_card_id = lambda card_type=None, exclude=None: (
+        engine._weighted_card_id = lambda card_type=None, exclude=None: (
             'test:new_equipment' if card_type == 'root' else 'test:new_coral'
         )
         # The transform now lives in the package data; play the real Scar so the

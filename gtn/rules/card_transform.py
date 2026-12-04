@@ -7,7 +7,9 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from cards import CARD_DEFS, ERROR_CARD_ID, CardDef, CardInstance, _new_instance_id, clamp_card_layer
-from gtn.rules.card_declarations import card_is_sublime, card_selectable_by_action, definition_is_sublime
+from gtn.rules.card_declarations import (
+    card_is_sublime, card_selectable_by_action, definition_is_sublime, registered_card_record_id,
+)
 from gtn.rules.card_flags import card_flags_include_any
 from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 
@@ -105,16 +107,21 @@ def _replacement_card(def_id: str) -> CardInstance:
     return card
 
 
-def _replacement_def_id(engine: GameEngine, player_id: int, card: CardInstance, params: dict) -> str:
-    selector = params.get('into', params.get('new_card', params.get('to_card', params.get('card_id'))))
-    return str(engine._step_text_value(player_id, card, selector) or '').strip()
+def _replacement_def_id(engine: GameEngine, player_id: int, card: CardInstance, reference: object) -> str | None:
+    resource_id = engine._step_text_value(player_id, card, reference)
+    if resource_id is None or resource_id == '':
+        return None
+    def_id = registered_card_record_id(resource_id)
+    if def_id is None:
+        raise ValueError(f'变形找不到卡牌定义: {resource_id!r}')
+    return def_id if engine._card_allowed(def_id) else None
 
 
 def transform_zone_card(
     engine: GameEngine, player_id: int, card: CardInstance, params: dict, log: str | None,
 ) -> None:
     """Replace a card in place using only the new definition's intrinsic properties."""
-    target_card = engine._resolve_card_ref(player_id, params.get('card', params.get('card_ref')), card)
+    target_card = engine._resolve_card_ref(player_id, params.get('card'), card)
     if target_card is None:
         return
     owner_id, zone_name, _ = engine._find_card_location(target_card)
@@ -123,8 +130,8 @@ def transform_zone_card(
     zone = getattr(engine.players[owner_id], zone_name)
     if not isinstance(zone, list) or target_card not in zone:
         return
-    new_def_id = _replacement_def_id(engine, player_id, card, params)
-    if not new_def_id or new_def_id not in CARD_DEFS:
+    new_def_id = _replacement_def_id(engine, player_id, card, params['into'])
+    if new_def_id is None:
         return
     index = zone.index(target_card)
     zone[index] = _replacement_card(new_def_id)
@@ -143,8 +150,8 @@ def transform_equipment(
     owner_id = int(getattr(equipment, 'owner', player_id))
     if not engine._valid_player_id(owner_id):
         owner_id = player_id
-    new_def_id = _replacement_def_id(engine, player_id, card, params)
-    if not new_def_id or new_def_id not in CARD_DEFS:
+    new_def_id = _replacement_def_id(engine, player_id, card, params['into'])
+    if new_def_id is None:
         return
 
     armor = getattr(equipment, 'armor', 0)

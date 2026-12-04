@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from mod_spec_v2 import (
+    CARD_TRANSFORM_FIELDS,
     RESERVED_NAMESPACES,
     VALID_REGISTRY_KEYS,
     canonical_json,
@@ -130,29 +131,33 @@ def build_v2_loadout(
 
 def _check_card_references(result: LoadoutResult, known_ids: Set[str]) -> None:
     """Check literal card IDs against the installed catalogue and this loadout."""
+    def check(reference: Any, path: str) -> None:
+        if isinstance(reference, str) and reference not in known_ids:
+            result.errors.append(f"{path} 引用了不存在的卡牌 {reference}")
+
     def visit(node: Any, path: str) -> None:
         if isinstance(node, str):
             for reference in inline_card_references(node):
-                if reference not in known_ids:
-                    result.errors.append(f"{path} 引用了不存在的卡牌 {reference}")
+                check(reference, path)
         elif isinstance(node, list):
             for index, item in enumerate(node):
                 visit(item, f"{path}[{index}]")
         elif isinstance(node, dict):
             op = node.get("op") or node.get("ref")
             if op == "create_card":
-                reference = node.get("card")
-                if isinstance(reference, str) and reference not in known_ids:
-                    result.errors.append(f"{path}.card 引用了不存在的卡牌 {reference}")
+                check(node.get("card"), f"{path}.card")
+            if isinstance(op, str) and op in CARD_TRANSFORM_FIELDS and node.get("mode") == "transform":
+                check(node.get("into"), f"{path}.into")
+            if op == "random_card" and isinstance(node.get("exclude"), list):
+                for index, reference in enumerate(node["exclude"]):
+                    check(reference, f"{path}.exclude[{index}]")
             if op == "on_event" and isinstance(node.get("exclude_card_ids"), list):
                 for index, reference in enumerate(node["exclude_card_ids"]):
-                    if isinstance(reference, str) and reference not in known_ids:
-                        result.errors.append(f"{path}.exclude_card_ids[{index}] 引用了不存在的卡牌 {reference}")
+                    check(reference, f"{path}.exclude_card_ids[{index}]")
             if op == "zone_count" and isinstance(node.get("filter"), dict):
                 ids = node["filter"].get("def_id")
                 for reference in ids if isinstance(ids, list) else [ids]:
-                    if isinstance(reference, str) and reference not in known_ids:
-                        result.errors.append(f"{path}.filter.def_id 引用了不存在的卡牌 {reference}")
+                    check(reference, f"{path}.filter.def_id")
             for key, item in node.items():
                 if isinstance(item, (dict, list, str)):
                     visit(item, f"{path}.{key}")

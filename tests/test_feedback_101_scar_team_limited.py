@@ -40,7 +40,7 @@ def teardown_module():
 def _capture_pool(monkeypatch, engine):
     captured = []
     monkeypatch.setattr(random, 'choice', lambda seq: captured.append(list(seq)) or seq[0])
-    engine._void_weighted_card_id(None, exclude=set())
+    engine._weighted_card_id(None, exclude=set())
     return captured[0]
 
 
