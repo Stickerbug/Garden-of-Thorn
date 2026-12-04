@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING
 
-from cards import ERROR_CARD_ID, CardDef, CardInstance
+from cards import ERROR_CARD_ID, CardInstance
 from gtn.rules.card_declarations import card_has_flag, card_identity, card_resource_id
 from gtn.rules.card_movement import discard_or_exile_after_play
 from gtn.rules.equipment_placement import equip_played_card
@@ -126,33 +126,6 @@ def check_hand_play_permission(
     if allowed or (no_cost and ('能量不足' in reason or '魔力不足' in reason)):
         return None
     return {'success': False, 'error': reason}
-
-
-def card_local_id_values(engine: GameEngine, card_or_def: CardInstance | CardDef | None) -> set[str]:
-    """Collect the stored, legacy, and runtime IDs used by existing play counts."""
-    values = set()
-    if card_or_def is None:
-        return values
-    for value in (
-        getattr(card_or_def, 'def_id', ''),
-        getattr(card_or_def, 'id', ''),
-        getattr(card_or_def, 'legacy_id', ''),
-    ):
-        if value:
-            values.add(str(value))
-    card_def = getattr(card_or_def, 'card_def', None)
-    if card_def is not None and card_def is not card_or_def:
-        values.update(engine._card_local_id_values(card_def))
-        # A normal definition's resource IDs were already read in the recursive call.
-        if type(card_def) is CardDef and 'card_def' not in vars(card_def):
-            return values
-    resource = getattr(card_def or card_or_def, 'v2_resource', {}) or {}
-    if isinstance(resource, dict):
-        for key in ('id', 'legacy_id', 'runtime_id'):
-            value = resource.get(key)
-            if value:
-                values.add(str(value))
-    return values
 
 
 def extra_elixir_cost(engine: GameEngine, player_id: int, card: CardInstance) -> int:

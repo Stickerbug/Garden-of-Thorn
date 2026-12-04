@@ -144,6 +144,10 @@ def _check_card_references(result: LoadoutResult, known_ids: Set[str]) -> None:
                 reference = node.get("card")
                 if isinstance(reference, str) and reference not in known_ids:
                     result.errors.append(f"{path}.card 引用了不存在的卡牌 {reference}")
+            if op == "on_event" and isinstance(node.get("exclude_card_ids"), list):
+                for index, reference in enumerate(node["exclude_card_ids"]):
+                    if isinstance(reference, str) and reference not in known_ids:
+                        result.errors.append(f"{path}.exclude_card_ids[{index}] 引用了不存在的卡牌 {reference}")
             if op == "zone_count" and isinstance(node.get("filter"), dict):
                 ids = node["filter"].get("def_id")
                 for reference in ids if isinstance(ids, list) else [ids]:

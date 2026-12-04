@@ -85,7 +85,7 @@ from gtn.rules.attack_damage import (
 )
 from gtn.rules.card_play import (
     can_play_card as check_card_play_allowed,
-    card_local_id_values, choice_is_cancelled, choice_request_satisfied,
+    choice_is_cancelled, choice_request_satisfied,
     commit_unpaid_choice_play, extra_elixir_cost, finish_negated_card_play,
     play_from_hand, remember_played_card, request_deck_reorder,
     resolve_deck_reorder, selection_costs, selection_payment_error, selection_price,
@@ -4330,7 +4330,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     can_play_card = check_card_play_allowed
     _get_extra_e_for_card = extra_elixir_cost
-    _card_local_id_values = card_local_id_values
 
     # The name based ``_card_is`` / ``_equipment_is`` predicates were removed in
     # round 5c: every branch below now goes through the data driven
@@ -6661,21 +6660,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             custom['layers'] = max(0, int(custom.get('layers', 0) or 0)) + amount
             eq.custom_vars = custom
 
-    def _bio_is_magic_card(self, card: Optional[CardInstance]) -> bool:
-        if card is None:
-            return False
-        values = self._card_local_id_values(card)
-        values.update({
-            str(getattr(card, 'name_en', '') or ''),
-            str(getattr(getattr(card, 'card_def', None), 'name_en', '') or ''),
-        })
-        return any(
-            value.strip().lower().replace('_', ' ').replace('-', ' ').startswith('magic ')
-            or value.strip().lower().replace('_', '').replace('-', '').startswith('magic')
-            for value in values
-            if value
-        )
-
     _bio_after_card_payment = declared_card_effects.after_card_payment
 
     def _bio_apply_debt_after_recovery(self, player_id: int):
@@ -6709,7 +6693,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         ps = self.players[player_id]
         for key in (
-            'bio_blood_chromosome_active',
             'bio_job_application_active',
             'bio_opal_used_this_turn',
         ):
@@ -11488,50 +11471,18 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _consume_jungle_root_layer_from_equipment(self, owner_id: int):
         if not (0 <= owner_id < len(self.players)):
             return
-        candidates = []
         for equip_owner_id, owner_state in enumerate(self.players):
-            for eq in list(getattr(owner_state, 'equipment', []) or []):
-                tracked_layers = int(eq.custom_vars.get('jungle_root_layers', 0) or 0)
-                if tracked_layers <= 0 and not self._card_matches_any_id(eq.card_instance, eq.card_def, ['Root', 'jungle:root']):
+            for eq in owner_state.equipment:
+                layers = int(eq.custom_vars.get('jungle_root_layers', 0) or 0)
+                if layers <= 0:
                     continue
                 try:
                     effect_target = int(getattr(eq, 'effect_target', equip_owner_id))
                 except (TypeError, ValueError):
                     effect_target = equip_owner_id
-                if effect_target != owner_id:
-                    continue
-                candidates.append(eq)
-        for eq in candidates:
-            layers = int(eq.custom_vars.get('jungle_root_layers', 0) or 0)
-            if layers <= 0:
-                continue
-            eq.custom_vars['jungle_root_layers'] = layers - 1
-            return
-
-    def _card_matches_any_id(self, card=None, card_def=None, ids=None) -> bool:
-        """Return whether a card/equipment definition matches any legacy or namespaced id."""
-        wanted = {str(item).strip().lower() for item in (ids or []) if str(item).strip()}
-        if not wanted:
-            return False
-        candidates = []
-        for obj in (card, card_def):
-            if obj is None:
-                continue
-            for attr in ('def_id', 'id', 'legacy_id'):
-                value = getattr(obj, attr, None)
-                if value not in (None, ''):
-                    candidates.append(str(value))
-            nested_def = getattr(obj, 'card_def', None)
-            if nested_def is not None and nested_def is not obj:
-                for attr in ('def_id', 'id', 'legacy_id'):
-                    value = getattr(nested_def, attr, None)
-                    if value not in (None, ''):
-                        candidates.append(str(value))
-        for value in candidates:
-            text = value.strip().lower()
-            if text in wanted or text.split(':')[-1] in wanted:
-                return True
-        return False
+                if effect_target == owner_id:
+                    eq.custom_vars['jungle_root_layers'] = layers - 1
+                    return
 
     # Round 43 / 批次 AG：``plank_immunity`` 已删除——它的实现就是 ``return None``
     # （空步骤），木板真正的机制是装备标签 ``blocks_cheap_attacks``：
@@ -11626,16 +11577,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             card_type, exclude, getattr(self, 'allowed_card_ids', None), for_teams=hasattr(self, 'team_of'),
         )
 
-    def _void_resolve_card_def_id(self, raw_id: Any) -> Optional[str]:
-        text = str(raw_id or '').strip()
-        if not text:
-            return None
-        registered = registered_card_runtime_id(text, getattr(self, 'v2_loadout', None))
-        if registered is not None:
-            return registered
-        path = text.split(':', 1)[1] if ':' in text else text
-        pascal = ''.join(part.capitalize() for part in path.replace('-', '_').split('_') if part)
-        return pascal if pascal in CARD_DEFS else None
+    def _void_resolve_card_def_id(self, resource_id: str) -> Optional[str]:
+        return registered_card_runtime_id(resource_id, getattr(self, 'v2_loadout', None))
 
     def _restore_prop_snapshot_store(self, target_id: int, store_name: str) -> None:
         """Restore every card property remembered under ``store_name``."""
@@ -12137,10 +12080,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             'effects': body,
             'duration': str(params.get('duration', params.get('turns', 'turn')) or 'turn'),
             'scope': str(params.get('scope', 'owner_turn') or 'owner_turn'),
-            'exclude_ids': [
-                str(item) for item in (params.get('exclude_card_ids') or [])
-                if str(item)
-            ],
+            'exclude_ids': list(params.get('exclude_card_ids', ())),
             'condition': listener_condition_from_params(params),
             'once': params.get('once') is True,
         })
@@ -12199,19 +12139,10 @@ class GameEngine(reality_events.RealityEngineMixin):
         entries = self.players[player_id].custom_vars.get(PLAY_LISTENERS_KEY)
         if not isinstance(entries, list) or not entries:
             return
-        played_id = str(getattr(played_card, 'def_id', '') or '')
+        played_id = card_identity(played_card)
         for entry in list(entries):
-            if not isinstance(entry, dict):
+            if not isinstance(entry, dict) or played_id in (entry.get('exclude_ids') or ()):
                 continue
-            exclude_ids = entry.get('exclude_ids') or []
-            if exclude_ids:
-                if played_id and str(played_id) in [str(item) for item in exclude_ids]:
-                    continue
-                if self._card_matches_any_id(played_card, getattr(played_card, 'card_def', None), exclude_ids):
-                    continue
-                played_local = self._card_local_id_values(played_card)
-                if played_local & {str(item) for item in exclude_ids}:
-                    continue
             try:
                 target_id = int(entry.get('target_id', -1))
             except (TypeError, ValueError):

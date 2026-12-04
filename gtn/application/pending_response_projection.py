@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cards import CARD_DEFS, CardInstance
+from gtn.rules.card_declarations import card_has_flag
 from gtn.rules.counter_resolution import iter_unprotected_equipment, select_equipment_destruction_targets
 
 from .replay_capture import replay_json_safe as _replay_json_safe
@@ -64,19 +65,10 @@ def _response_destroy_target_equipments(engine, played_card, pending, responder_
         player_state = getattr(engine, 'players', [])[responder_id]
     except (IndexError, TypeError):
         return []
-    card_id = str(getattr(source_card, 'def_id', '') or '').lower()
-    legacy_id = str(
-        getattr(getattr(source_card, 'card_def', None), 'legacy_id', '') or ''
-    ).lower()
-    is_magic_sewage = (
-        card_id in ('magicsewage', 'vanilla:magicsewage')
-        or legacy_id == 'magicsewage'
-    )
-    target_instance_id = None
-    if not is_magic_sewage and isinstance(choice, dict) and choice.get('target_instance_id') is not None:
-        target_instance_id = choice['target_instance_id']
+    destroy_all = card_has_flag(source_card, 'destroys_all_equipment')
+    target_instance_id = choice.get('target_instance_id') if not destroy_all and isinstance(choice, dict) else None
     candidates = select_equipment_destruction_targets(
-        player_state.equipment, target_instance_id=target_instance_id, destroy_all=is_magic_sewage,
+        player_state.equipment, target_instance_id=target_instance_id, destroy_all=destroy_all,
     )
     if candidates is None:
         return []
@@ -115,7 +107,7 @@ def _response_trigger_types_for_card(engine, played_card):
                 would_destroy = bool(destroy_checker(card_instance))
             except Exception:
                 would_destroy = False
-        if would_destroy or played_def.id in ('Sewage', 'MagicSewage'):
+        if would_destroy:
             add('equipment_destroy')
         try:
             from gtn.rules.card_declarations import card_applies_hand_charge

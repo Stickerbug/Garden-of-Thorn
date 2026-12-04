@@ -85,24 +85,19 @@ def card_identity(card_or_def: Any) -> str:
 
 def registered_card_runtime_id(resource_id: str, loadout: Any = None) -> str | None:
     """Resolve namespaced IDs against the card's declared identity."""
-    canonical = is_namespaced_id(resource_id)
+    if not is_namespaced_id(resource_id):
+        return None
     direct = CARD_DEFS.get(resource_id)
-    if direct is not None and (not canonical or card_resource_id(direct) == resource_id):
+    if direct is not None and card_resource_id(direct) == resource_id:
         return resource_id
     registry = (getattr(loadout, 'registries', None) or {}).get('cards', {})
     resource = registry.get(resource_id)
     if isinstance(resource, dict):
-        runtime_id = str(resource.get('legacy_id') or resource.get('runtime_id') or resource_id)
+        runtime_id = str(resource.get('legacy_id') or resource_id)
         definition = CARD_DEFS.get(runtime_id)
         if definition is not None and card_resource_id(definition) == resource_id:
             return runtime_id
-    if canonical:
-        return next((key for key, definition in CARD_DEFS.items() if card_resource_id(definition) == resource_id), None)
-    for runtime_id, definition in CARD_DEFS.items():
-        resource = getattr(definition, 'v2_resource', None) or {}
-        if resource_id in (resource.get('legacy_id'), resource.get('runtime_id'), definition.id):
-            return runtime_id
-    return None
+    return next((key for key, definition in CARD_DEFS.items() if card_resource_id(definition) == resource_id), None)
 
 
 def builtin_legacy_marks(key: str) -> Tuple[str, ...]:

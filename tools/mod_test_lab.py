@@ -22,7 +22,7 @@ from gtn.application.mod_loadout_runtime import ModLoadoutRuntime
 from gtn.content.card_i18n import apply_card_i18n_defaults
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from gtn.rules.battle_log import strip_card_log_markers
-from gtn.rules.card_declarations import card_resource_id
+from gtn.rules.card_declarations import card_resource_id, registered_card_runtime_id
 import mod_loader
 import mod_runtime_v2
 from mod_loadout_v2 import build_v2_loadout
@@ -322,10 +322,12 @@ def _run_play(request: dict, loadout, registered: list[str]) -> dict:
     engine._trace_rule_step = trace.start
 
     def new_card(resource_id: str) -> CardInstance:
-        resource = loadout.registries['cards'].get(resource_id) if isinstance(resource_id, str) else None
-        if resource is None:
+        if not isinstance(resource_id, str) or resource_id not in loadout.registries['cards']:
             raise ValueError(f'找不到卡牌定义 {resource_id!r}')
-        return CardInstance(resource.get('legacy_id') or resource.get('runtime_id') or resource_id)
+        def_id = registered_card_runtime_id(resource_id, loadout)
+        if def_id is None:
+            raise ValueError(f'找不到卡牌定义 {resource_id!r}')
+        return CardInstance(def_id)
 
     rows = request.get('players', [])
     if not isinstance(rows, list) or len(rows) > len(engine.players):

@@ -236,6 +236,21 @@ class ResponseEquipmentTargetTests(unittest.TestCase):
                         [item.card_instance.instance_id for item in expected],
                     )
 
+    def test_destroy_all_projects_from_card_flags(self):
+        engine = GameEngine2v2()
+        equipment = [EquipmentInstance(CardInstance('Disc'), owner=2) for _ in range(2)]
+        engine.players[2].equipment.extend(equipment)
+        spell = CardInstance('Basic', instance_flags={'destroys_equipment', 'destroys_all_equipment'})
+        choice = {'target_player_id': 2, 'target_instance_id': equipment[0].card_instance.instance_id}
+        self.assertEqual(engine._equipment_destroy_response_player_ids(0, spell, choice), [2])
+        projected = app._response_destroy_target_equipments(
+            engine, spell.to_dict(), {'original_choice': choice}, 2,
+        )
+        self.assertEqual(
+            [item['card_instance']['instance_id'] for item in projected],
+            [item.card_instance.instance_id for item in equipment],
+        )
+
     def test_single_destroy_target_keeps_legacy_field_for_compatibility(self):
         engine = GameEngine()
         selected = EquipmentInstance(CardInstance('Disc'), owner=1)

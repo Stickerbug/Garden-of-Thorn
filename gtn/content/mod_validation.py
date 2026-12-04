@@ -566,6 +566,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
     if registry == "cards":
         if "engine_effect" in resource:
             errors.append(f"{label}.engine_effect 已移除，请在 events 中声明结算规则")
+        if "runtime_id" in resource:
+            errors.append(f"{label}.runtime_id 已移除，请使用完整卡牌 id")
         if isinstance(events, dict) and "on_fatal_set_health_exile" in events:
             errors.append(f"{label}.events.on_fatal_set_health_exile 已移除，请用 on_fatal")
         tags = resource.get("tags", [])
@@ -896,6 +898,10 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _validate_copy_card(step.get("copy"), f"{label}.copy", errors, fields=QUEUED_COPY_FIELDS)
     if op == "schedule":
         _validate_schedule(step, label, errors)
+    if op == "on_event" and "exclude_card_ids" in step:
+        ids = step["exclude_card_ids"]
+        if not isinstance(ids, list) or not all(is_namespaced_id(item) for item in ids):
+            errors.append(f"{label}.exclude_card_ids 必须是完整卡牌 ID 的数组")
     if op == "health_op" and step.get("mode", "heal") not in HEALTH_MODES:
         errors.append(f"{label}.mode 必须是 {' / '.join(HEALTH_MODES)}")
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):

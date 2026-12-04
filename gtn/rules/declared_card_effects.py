@@ -8,7 +8,7 @@ import random
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, NamedTuple, Optional
 
 from cards import CardInstance
-from gtn.rules.card_declarations import card_has_flag, card_identity, equipment_projection_declaration
+from gtn.rules.card_declarations import card_has_flag, equipment_projection_declaration
 from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
     valid_player_index as _valid_player,
@@ -47,7 +47,6 @@ def _grant_payment_shield(engine: GameEngine, player_id: int, equipment: Equipme
 def after_card_payment(engine: GameEngine, player_id: int, card: CardInstance) -> None:
     if not engine._valid_player_id(player_id):
         return
-    player = engine.players[player_id]
     paid_e = max(0, int(getattr(card, '_paid_e_this_play', 0) or 0))
     paid_m = max(0, int(getattr(card, '_paid_m_this_play', 0) or 0))
     for _, equipment in list(engine._active_equipment_targeting_flag(player_id, 'shield_on_paid_elixir')):
@@ -59,15 +58,6 @@ def after_card_payment(engine: GameEngine, player_id: int, card: CardInstance) -
             player_id, 2, 1, attacker_id=player_id, source_card=equipment.card_instance,
             ignore_untargetable=True,
         )
-
-    if bool(player.custom_vars.get('bio_blood_chromosome_active')):
-        played_count = player.cards_played_this_turn.get(card_identity(card), 0)
-        if played_count >= 2 and not engine._bio_is_magic_card(card):
-            dealt = engine.deal_attack_damage(
-                player_id, 3, 1, attacker_id=player_id, source_card=card, ignore_untargetable=True,
-            )
-            player.gain_elixir(1)
-            engine.log_msg(f"{engine.pn(player_id)}的血染色体使其受到{dealt}D并回复1E")
 
 
 def after_damage_hit(engine: GameEngine, target_id: int, amount: int) -> None:

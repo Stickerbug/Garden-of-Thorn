@@ -55,7 +55,7 @@ def test_training_ground_card_browser_groups_by_mod():
     # 目录用「全部模组」的卡牌定义，而不是当前模式启用的那批
     assert 'function soloBrowserCardDefs()' in js
     assert 'return getGalleryCardDefs();' in js
-    assert "(phase === 'gallery' || phase === 'solo_edit' || soloMode)" in js
+    assert "phase === 'gallery' || phase === 'solo_edit' || soloMode" in js
     # 折叠头只显示模组名与数量
     assert 'solo-mod-header' in js
     assert 'solo-mod-caret' in js

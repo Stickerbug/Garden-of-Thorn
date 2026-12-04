@@ -10,7 +10,7 @@ RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'mod_test_lab.py'
 
 
 def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
-            card='lab:maker', players=None, actions=(), components=(), event_fields=None):
+            card='lab:maker', players=None, actions=(), components=(), event_fields=None, extra_cards=()):
     create = {'op': 'create_card', 'card': generated_card, 'zone': 'deck', 'position': 2,
               'tags': ['vanilla:exile'], 'properties': {'charge_value': 2}}
     step = {'op': 'schedule', 'event': 'target_turn_end', 'body': [create]} if delayed else create
@@ -23,7 +23,7 @@ def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
             'registries': {'cards': [{
                 'id': 'lab:maker', 'name_cn': '试作', 'cost_e': 2,
                 'events': {'on_play': {**(event_fields or {}), 'steps': [step] if steps is None else steps}},
-            }], 'ui_components': components},
+            }, *extra_cards], 'ui_components': components},
         },
     }
     completed = subprocess.run([sys.executable, '-I', '-B', str(RUNNER)], input=json.dumps(request),
@@ -61,12 +61,40 @@ def test_lab_reports_real_runtime_errors_from_the_draft():
     ({'op': 'set_var', 'name': 'count',
       'value': {'op': 'zone_count', 'zone': 'hand', 'filter': {'def_id': 'lab:missing'}}},
      'value.filter.def_id'),
+    ({'op': 'on_event', 'trigger': 'play', 'exclude_card_ids': ['lab:missing'], 'body': []},
+     'exclude_card_ids[0]'),
 ])
 def test_lab_links_literal_card_references_before_play(step, field):
     report = run_lab('1v1', steps=[step])
     assert not report['success']
     assert any(f'cards.lab:maker.events.on_play.steps[0].{field}' in error and 'lab:missing' in error
                for error in report['errors'])
+
+
+def test_lab_play_listener_excludes_only_the_named_resource():
+    listener = {
+        'op': 'on_event', 'trigger': 'play', 'target': 'self',
+        'exclude_card_ids': ['lab:maker', 'vanilla:basic'],
+        'body': [{'op': 'log', 'message': '监听命中'}],
+    }
+    report = run_lab(
+        '1v1', steps=[listener], players=[{'hand': ['vanilla:basic', 'lab:basic']}],
+        extra_cards=[{'id': 'lab:basic', 'name_cn': '另一张基本', 'card_type': 'bloom'}],
+        actions=[
+            {'action': 'play', 'index': 0, 'target': 1},
+            {'action': 'play', 'index': 0},
+        ],
+    )
+    assert report['success'], report['errors']
+    assert sum('监听命中' in line for line in report['log']) == 1
+
+
+def test_lab_rejects_a_short_id_in_play_listener_exclusions():
+    report = run_lab('1v1', steps=[{
+        'op': 'on_event', 'trigger': 'play', 'exclude_card_ids': ['Basic'], 'body': [],
+    }])
+    assert not report['success']
+    assert any('exclude_card_ids' in error and '完整卡牌 ID' in error for error in report['errors'])
 
 
 @pytest.mark.parametrize('reference, diagnostic', [
