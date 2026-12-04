@@ -22,7 +22,8 @@ from gtn.rules.runtime_inputs import (
 )
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import (
-    EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_SETTLED_EVENT, EQUIPMENT_COMBINE_COPIES, VALID_EVENT_HOOKS,
+    EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_SETTLED_EVENT, EQUIPMENT_COMBINE_COPIES,
+    EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
 )
 
 if TYPE_CHECKING:
@@ -702,13 +703,28 @@ def dispatch_card_event(
         engine._run_card_event_package_hook(hook_name, event_card, source_id, target_id, extra_context)
 
 
+def _target_equipment_listeners(
+    engine: GameEngine, player_id: int, event: str,
+) -> Iterable[tuple[int, EquipmentInstance, dict]]:
+    for owner, equipment in engine._iter_equipment_targeting_player(player_id):
+        declaration = engine._get_v2_event_def(equipment.card_def, event)
+        if declaration and equipment in engine.players[owner].equipment:
+            yield owner, equipment, declaration
+
+
+def dispatch_equipment_health_loss(engine: GameEngine, player_id: int, amount: int) -> None:
+    if amount <= 0:
+        return
+    event = EQUIPMENT_HEALTH_LOSS_EVENT.removeprefix('on_')
+    context = {'source_id': player_id, 'target_id': player_id, 'health_lost': amount}
+    for owner, equipment, _ in _target_equipment_listeners(engine, player_id, EQUIPMENT_HEALTH_LOSS_EVENT):
+        engine._run_card_event(owner, equipment.card_instance, event, None, context)
+
+
 def dispatch_equipment_target_card_settled(engine: GameEngine, player_id: int, card: CardInstance) -> None:
     """Let an active equipment react after its target's played card reaches a zone."""
     event = EQUIPMENT_CARD_SETTLED_EVENT.removeprefix('on_')
-    for owner, equipment in engine._iter_equipment_targeting_player(player_id):
-        if (equipment not in engine.players[owner].equipment
-                or not engine._card_has_v2_event(equipment.card_def, EQUIPMENT_CARD_SETTLED_EVENT)):
-            continue
+    for owner, equipment, _ in _target_equipment_listeners(engine, player_id, EQUIPMENT_CARD_SETTLED_EVENT):
         zone_owner, zone, placed = engine._find_card_location(card)
         context = _listener_context(player_id, player_id, card, equipment, owner, None, {
             'during_own_turn': engine.current_player == player_id and engine.phase == 'action',
@@ -898,10 +914,7 @@ def dispatch_equipment_attack_damage(
     if damage <= 0 or not engine._valid_player_id(attacker):
         return
     batches = {}
-    for owner, equipment in engine._iter_equipment_targeting_player(attacker):
-        declaration = engine._get_v2_event_def(equipment.card_def, EQUIPMENT_ATTACK_DAMAGE_EVENT)
-        if not declaration:
-            continue
+    for owner, equipment, declaration in _target_equipment_listeners(engine, attacker, EQUIPMENT_ATTACK_DAMAGE_EVENT):
         key = equipment.def_id if declaration.get(EQUIPMENT_COMBINE_COPIES) else equipment.card_instance.instance_id
         batches.setdefault(key, []).append((owner, equipment))
     if not batches:

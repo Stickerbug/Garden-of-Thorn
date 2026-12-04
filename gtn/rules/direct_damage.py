@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from gtn.rules.card_events import dispatch_equipment_health_loss
 from gtn.rules.damage_types import (
     DAMAGE_TAG_DIRECT,
     DAMAGE_TAG_FIRE,
@@ -24,12 +25,8 @@ def apply_health_loss(engine: GameEngine, player: PlayerState, player_id: int, a
     old_health = player.health
     player.health -= amount
     engine._apply_shield_clamp_to_health(player, player_id, old_health)
-    previous = int(old_health or 0)
-    remaining = int(player.health or 0)
-    health_lost = previous - (remaining if remaining > 0 else 0)
-    if health_lost < 0:
-        health_lost = 0
-    engine._bio_stem_cell_after_health_loss(player_id, health_lost)
+    health_lost = max(0, int(old_health or 0) - max(0, int(player.health or 0)))
+    dispatch_equipment_health_loss(engine, player_id, health_lost)
     engine._note_achievement_health(player_id)
     return health_lost
 

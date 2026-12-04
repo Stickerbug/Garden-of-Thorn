@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from gtn.rules.direct_damage import apply_health_loss
 from gtn.rules.equipment_draw_damage import remove_draw_damage
 from gtn.rules.equipment_placement import sync_equipment_capacity
 
@@ -196,15 +197,7 @@ def cleanup_equipment_derived_effects(
         target_state.poison = 0
         if poison_layers > 0:
             physical_dmg = poison_layers * 2
-            old_health = target_state.health
-            target_state.health -= physical_dmg
-            engine._apply_shield_clamp_to_health(target_state, effect_target_id, old_health)
-            health_lost = max(
-                0,
-                int(old_health or 0) - max(0, int(target_state.health or 0)),
-            )
-            engine._bio_stem_cell_after_health_loss(effect_target_id, health_lost)
-            engine._note_achievement_health(effect_target_id)
+            apply_health_loss(engine, target_state, effect_target_id, physical_dmg)
             engine.log_msg(f"海绵被摧毁！{engine.pn(effect_target_id)}去除{poison_layers}层中毒，受到{physical_dmg}点物理伤害")
             engine._resolve_fatal_reactions(effect_target_id)
         else:

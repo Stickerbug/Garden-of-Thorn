@@ -6098,17 +6098,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         card = getattr(equipment, 'card_instance', None)
         return str(getattr(card, 'name_cn', '') or getattr(equipment, 'def_id', '') or '')
 
-    def _bio_stem_cell_after_health_loss(self, target_id: int, amount: int):
-        if not self._valid_player_id(target_id):
-            return
-        amount = max(0, int(amount or 0))
-        if amount <= 0:
-            return
-        for _, eq in list(self._active_equipment_targeting_flag(target_id, 'health_loss_layers')):
-            custom = getattr(eq, 'custom_vars', {}) or {}
-            custom['layers'] = max(0, int(custom.get('layers', 0) or 0)) + amount
-            eq.custom_vars = custom
-
     _bio_after_card_payment = declared_card_effects.after_card_payment
 
     def _bio_apply_debt_after_recovery(self, player_id: int):

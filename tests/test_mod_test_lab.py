@@ -730,6 +730,25 @@ def test_lab_moves_the_settled_play_through_an_equipment_listener(mode, enemy):
     ]
 
 
+def test_lab_traces_actual_health_loss_after_armor_and_overkill():
+    equipment = {'id': 'lab:health_meter', 'card_type': 'root', 'events': {'on_target_health_lost': {'steps': [
+        {'op': 'equipment_prop_change', 'mode': 'add', 'property': 'lost',
+         'value': {'op': 'var', 'name': 'health_lost'}},
+    ]}}}
+    report = run_lab('1v1', players=[{}, {'health': 5, 'armor': 9}], extra_cards=[equipment], steps=[
+        {'op': 'create_card', 'card': 'lab:health_meter', 'zone': 'equipment', 'effect_target': 1},
+        {'op': 'deal_damage', 'target': 1, 'amount': 12, 'hits': 2},
+    ])
+
+    assert report['success'], report['errors']
+    losses = [
+        card['equipment']['custom_vars']['lost']['after']
+        for step in report['trace'] if step['event'] == 'on_target_health_lost'
+        for card in step['changes']['cards'].values()
+    ]
+    assert losses == [3, 5]
+
+
 def test_lab_traces_executed_branches_bindings_and_skipped_steps():
     report = run_lab('1v1', None, steps=[
         {'op': 'set_var', 'name': 'gain', 'value': 3},

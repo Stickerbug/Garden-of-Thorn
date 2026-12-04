@@ -126,6 +126,7 @@ RETIRED_EQUIPMENT_TURN_START_EVENTS = frozenset({
 EQUIPMENT_ATTACK_DAMAGE_EVENT = "on_attack_damage_dealt"
 EQUIPMENT_COMBINE_COPIES = "combine_copies"
 EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
+EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
 RESPONSE_REQUIRES_LETHAL = "requires_lethal"
 EQUIPMENT_OP_MODES = (
     "armor", "destroy", "exile", "seal", "unprotect", "arm_draw_damage",
@@ -740,7 +741,7 @@ EVENT_HOOK_OPS = frozenset({
     # 区域流动
     "enter_hand", "on_enter_hand",
     # 受击 / 装备
-    "damage_taken", "on_damage_taken", EQUIPMENT_ATTACK_DAMAGE_EVENT,
+    "damage_taken", "on_damage_taken", EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipment_trigger", "on_equipment_trigger",
     "equipment_triggered", "on_equipment_triggered",
     "equipment_destroy", "on_equipment_destroy",
@@ -2005,6 +2006,7 @@ AUTHOR_SCHEMA = {
         "combineCopies": EQUIPMENT_COMBINE_COPIES,
     },
     "equipmentCardSettledEvent": EQUIPMENT_CARD_SETTLED_EVENT,
+    "equipmentHealthLossEvent": EQUIPMENT_HEALTH_LOSS_EVENT,
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
     "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),
