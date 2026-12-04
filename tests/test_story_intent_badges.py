@@ -55,7 +55,7 @@ class IntentIconAssetsTests(unittest.TestCase):
         ]
         self.assertEqual(missing, [])
         self.assertEqual(
-            sorted(path.stem for path in ICON_DIR.glob('*.svg')),
+            sorted(path.stem for path in ICON_DIR.glob('*.svg') if not path.stem.startswith('danger-')),
             sorted(INTENT_ICONS),
         )
 
@@ -70,10 +70,10 @@ class IntentIconAssetsTests(unittest.TestCase):
                 "'/static/assets/story-intent/attack-heavy.svg'",
                 'function storyIntentCategory(entry) {',
                 'function storyIntentEntryLabel(entry) {',
-                'function createStoryIntentHead(entries) {',
+                'function createStoryIntentHead(entries, options = {}) {',
                 'list.forEach((entry) => {',
                 "item.dataset.intentCategory = category;",
-                'const intentHead = createStoryIntentHead(structuredEntries);',
+                'const intentHead = createStoryIntentHead(structuredEntries, { danger: enemy.intent?.danger });',
             )
             if needle not in source
         ]

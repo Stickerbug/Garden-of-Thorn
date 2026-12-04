@@ -14357,7 +14357,16 @@
             || (lang === 'zh' ? '特殊行动' : 'Special');
     }
 
-    function createStoryIntentHead(entries) {
+    const STORY_DANGER_ICONS = {
+        light: '/static/assets/story-intent/danger-light.svg',
+        heavy: '/static/assets/story-intent/danger-heavy.svg',
+    };
+
+    function storyDangerIconUrl(level) {
+        return STORY_DANGER_ICONS[String(level || '')] || '';
+    }
+
+    function createStoryIntentHead(entries, options = {}) {
         const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
         if (!list.length) return null;
         const head = document.createElement('div');
@@ -14377,8 +14386,29 @@
             strong.textContent = label;
             item.append(strong);
             item.title = label;
+            const danger = String(entry?.danger || '');
+            if (danger) {
+                item.classList.add('has-danger', `is-danger-${danger}`);
+                item.dataset.intentDanger = danger;
+                item.title = `${label} · ${danger === 'heavy' ? (lang === 'zh' ? '重度危险' : 'High danger') : (lang === 'zh' ? '轻度危险' : 'Mild danger')}`;
+            }
             head.append(item);
         });
+        const actionDanger = String(options?.danger || '');
+        if (actionDanger) {
+            const badge = document.createElement('span');
+            badge.className = `story-intent-head-danger is-${actionDanger}`;
+            badge.dataset.intentDanger = actionDanger;
+            const icon = document.createElement('img');
+            icon.src = storyDangerIconUrl(actionDanger);
+            icon.alt = '';
+            icon.setAttribute('aria-hidden', 'true');
+            badge.append(icon);
+            badge.title = actionDanger === 'heavy'
+                ? (lang === 'zh' ? '重度危险' : 'High danger')
+                : (lang === 'zh' ? '轻度危险' : 'Mild danger');
+            head.append(badge);
+        }
         return head;
     }
 
@@ -14608,7 +14638,7 @@
             intentEntries.append(fallback);
         }
         intent.append(intentLabel, intentEntries);
-        const intentHead = createStoryIntentHead(structuredEntries);
+        const intentHead = createStoryIntentHead(structuredEntries, { danger: enemy.intent?.danger });
         if (intentHead) actor.append(intentHead);
         actor.append(name, portrait, health, effects, intent);
         const previewPrediction = () => setStoryPredictionTarget(enemy.id);

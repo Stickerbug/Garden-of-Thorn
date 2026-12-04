@@ -34,6 +34,7 @@ from gtn.content.story import card_registry as _card_registry
 from gtn.content.story import enchant_registry as _enchant_registry
 from gtn.content.story import relic_registry as _relic_registry
 from gtn.content.story import enemy_registry as _enemy_registry
+from gtn.content.story import enemy_danger as _enemy_danger
 
 # 天赋表按 `card_rules_version` 切换（v1 只有旧表，v2 是「旧表 ∪ 新表」的合并视图）。
 STORY_RELICS = _relic_registry.STORY_RELICS
@@ -6672,11 +6673,28 @@ def _enemy_intent(state, enemy):
                 'label': label,
             })
             parts.append(label['zh'])
+    # 危险度（表11 的（轻度/重度）危险）：行动级放在整行末尾，效果级挂在对应条目上。
+    danger = _enemy_danger.move_danger(enemy['def_id'], move_index)
+    danger_level = str(danger.get('level') or '')
+    danger_scope = str(danger.get('scope') or '')
+    action_danger = danger_level if danger_scope == 'action' else ''
+    if danger_scope == 'effect' and danger_level:
+        wanted = set(danger.get('statuses') or ())
+        matched = False
+        for entry in entries:
+            key = str(entry.get('status') or entry.get('stat') or '')
+            if key and key in wanted:
+                entry['danger'] = danger_level
+                matched = True
+        if not matched:
+            # 表格把危险写在「击杀友方并回复」这类复合效果里，意图没有对应条目时退回整条行动。
+            action_danger = danger_level
     return {
         'move_index': move_index,
         'name': move['name'],
         'entries': entries,
         'summary': '；'.join(parts),
+        'danger': action_danger,
         # 多席位：本轮受害席（纯哈希锁，与敌方结算一致；单人 None）。
         'target_seat': None,
         # 合作（2026-10-12）：敌方攻击同时命中全部存活席，意图展示全员目标。

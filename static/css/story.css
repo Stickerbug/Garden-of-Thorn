@@ -8981,3 +8981,51 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   .story-intent-head-item strong { font-size: 11px; }
   .story-intent-head { max-width: 200px; }
 }
+
+/* 危险度：效果级图标做在该条目的背景里，行动级图标追加在整行末尾。 */
+.story-intent-head-item.has-danger {
+    position: relative;
+    overflow: hidden;
+    padding-right: 21px;
+}
+
+.story-intent-head-item.has-danger::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-repeat: no-repeat;
+    background-position: right 3px center;
+    background-size: 17px 17px;
+    opacity: 0.95;
+    pointer-events: none;
+}
+
+.story-intent-head-item.has-danger.is-danger-light::after {
+    background-image: url("/static/assets/story-intent/danger-light.svg");
+}
+
+.story-intent-head-item.has-danger.is-danger-heavy::after {
+    background-image: url("/static/assets/story-intent/danger-heavy.svg");
+}
+
+.story-intent-head-item.has-danger img,
+.story-intent-head-item.has-danger strong {
+    position: relative;
+    z-index: 1;
+}
+
+.story-intent-head-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: 2px;
+    flex: 0 0 auto;
+}
+
+.story-intent-head-danger img {
+    width: 22px;
+    height: 22px;
+    display: block;
+}
