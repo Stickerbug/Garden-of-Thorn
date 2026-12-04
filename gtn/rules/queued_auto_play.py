@@ -7,10 +7,9 @@ from contextlib import contextmanager
 from copy import deepcopy
 from typing import TYPE_CHECKING, Optional
 
-from cards import CARD_DEFS, CardInstance
+from cards import CardInstance
 from gtn.rules.card_movement import card_initial_properties
-from gtn.rules.game_engine_state import fresh_card_copy_from_dict
-from mod_spec_v2 import QUEUED_COPY_FIELDS
+from mod_spec_v2 import AUTO_PLAY_COST_PROPERTIES, AUTO_PLAY_SOURCE_ZONES, QUEUED_COPY_FIELDS
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -104,6 +103,72 @@ def _append_play(engine: GameEngine, entry: dict) -> None:
     queue.append(entry)
 
 
+def _take_playable_card(
+    engine: GameEngine, player_id: int, card: CardInstance, source_zone: str, adjustments: dict,
+) -> bool:
+    if source_zone not in AUTO_PLAY_SOURCE_ZONES or adjustments.keys() - AUTO_PLAY_COST_PROPERTIES:
+        raise ValueError('自动出牌的来源牌区或临时费用属性无效')
+    zone = getattr(engine.players[player_id], source_zone)
+    if card not in zone:
+        return False
+    original = {field: getattr(card, field) for field in adjustments}
+    flags = card.instance_flags.copy()
+    disabled = card.disabled_flags.copy()
+    taken = False
+    try:
+        for field, delta in adjustments.items():
+            engine._apply_card_property_value(card, field, max(0, int(original[field] or 0)) + int(delta))
+        card.disabled_flags.update(disabled)
+        can_play, _ = engine.can_play_card(player_id, card)
+        if can_play and card in zone:
+            zone.remove(card)
+            taken = True
+        return taken
+    finally:
+        if not taken and adjustments:
+            for field, value in original.items():
+                setattr(card, field, value)
+            card.instance_flags = flags
+            card.disabled_flags = disabled
+
+
+def queue_card_play(engine: GameEngine, player_id: int, source: CardInstance | None, params: dict,
+                    log: str | bool | None, context: dict | None) -> None:
+    """Admit one card for automatic play through the ordinary hand entry and queue."""
+    binding = params.get('as')
+    variables = context.setdefault('vars', {}) if binding and isinstance(context, dict) else None
+    if variables is not None:
+        variables[binding] = False
+    card = engine._resolve_card_ref(player_id, params.get('card', {'ref': 'last_created_card'}), source)
+    if card is None:
+        return
+    actor_id = engine._resolve_target(player_id, params.get('target', 'self'))
+    if not engine._valid_player_id(actor_id):
+        actor_id = player_id
+    if 'source_zone' in params and not _take_playable_card(
+        engine, actor_id, card, params['source_zone'], params.get('add_properties', {}),
+    ):
+        return
+    raw_choice = params.get('auto_choice')
+    choice = dict(raw_choice) if isinstance(raw_choice, dict) else {}
+    if params.get('default_target'):
+        target_id = engine._default_auto_target_choice(
+            actor_id, allow_self='self_target' in engine._effective_card_flags(card),
+        )
+        if target_id >= 0:
+            choice.update(target_player=target_id, target_player_id=target_id, target_id=target_id)
+    engine._bio_queue_auto_play(actor_id, card, choice, no_cost=bool(params.get('no_cost')),
+                                source=str(params.get('source_name') or 'auto_play_card'))
+    if variables is not None:
+        variables[binding] = True
+    if log:
+        engine.log_msg(engine._format_step_log(
+            log, target=engine.pn(actor_id), source=engine.pn(player_id), queued_card=card.name_cn,
+        ))
+    if not params.get('defer'):
+        engine._bio_drain_auto_play_queue()
+
+
 def queue_copy_play(
     engine: GameEngine,
     player_id: int,
@@ -185,77 +250,6 @@ def _bio_drain_auto_play_queue(self: GameEngine) -> None:
             self.custom_vars.pop(_AUTO_PLAY_QUEUE_KEY, None)
     finally:
         self._bio_draining_auto_play = False
-
-def _bio_after_card_used(self: GameEngine, player_id: int, card: CardInstance, target_id: int,
-                         choice: Optional[dict]) -> None:
-    if not self._valid_player_id(player_id) or card is None:
-        return
-    ps = self.players[player_id]
-    flags = self._effective_card_flags(card)
-    card_type = getattr(card, 'card_type', '')
-    paid_e = max(0, int(getattr(card, '_paid_e_this_play', 0) or 0))
-    if (
-        card_type in ('thorn', 'bloom')
-        and 'exile' not in flags
-        and 'unique' not in flags
-        and paid_e > 0
-        and 'bio_magic_cancer_copy' not in (getattr(card, 'setup_modifiers', set()) or set())
-    ):
-        cancers = list(self._active_equipment_targeting_flag(player_id, 'magic_cancer_echo'))
-        for _ in cancers:
-            cost_m = paid_e * 2
-            if ps.magic < cost_m:
-                continue
-            ps.magic -= cost_m
-            snapshot = getattr(card, '_bio_pre_play_snapshot', None)
-            copy_card = fresh_card_copy_from_dict(snapshot if isinstance(snapshot, dict) else card.to_dict(), card.def_id)
-            copy_card.setup_modifiers.add('bio_magic_cancer_copy')
-            self._bio_queue_auto_play(player_id, copy_card, choice, no_cost=True, source='magic_cancer')
-            self.log_msg(f"{self.pn(player_id)}的魔法癌细胞消耗{cost_m}M，额外打出{card.name_cn}")
-
-    if card_type == 'thorn' and not bool(ps.custom_vars.get('bio_opal_used_this_turn')):
-        opals = list(self._active_equipment_targeting_flag(player_id, 'opal_auto_play_deck_thorn'))
-        if opals:
-            ps.custom_vars['bio_opal_used_this_turn'] = True
-            top_index = next((i for i, c in enumerate(ps.deck) if getattr(c, 'card_type', '') == 'thorn'), -1)
-            queued = None
-            if top_index >= 0:
-                candidate = ps.deck[top_index]
-                previous_temp_swift = max(0, int(getattr(candidate, 'temp_swift_value', 0) or 0))
-                had_temp_swift_flag = 'temp_swift' in getattr(candidate, 'instance_flags', set())
-                candidate.temp_swift_value = max(0, int(getattr(candidate, 'temp_swift_value', 0) or 0)) + 1
-                candidate.instance_flags.add('temp_swift')
-                can_auto_play, _ = self.can_play_card(player_id, candidate)
-                if can_auto_play:
-                    queued = ps.deck.pop(top_index)
-                else:
-                    candidate.temp_swift_value = previous_temp_swift
-                    if not had_temp_swift_flag:
-                        candidate.instance_flags.discard('temp_swift')
-            fallback_card = None
-            for _, opal_eq in opals:
-                fallback_card = self._declared_card_value(
-                    getattr(opal_eq, 'card_instance', None), 'fallback_card')
-                if fallback_card:
-                    break
-            if queued is None and fallback_card and str(fallback_card) in CARD_DEFS:
-                queued = CardInstance(str(fallback_card))
-                queued.instance_flags.add('exile')
-            if queued is not None:
-                auto_target = self._default_auto_target_choice(
-                    player_id,
-                    allow_self='self_target' in self._effective_card_flags(queued),
-                )
-                auto_choice = dict(choice or {})
-                if auto_target >= 0:
-                    auto_choice.update({
-                        'target_player': auto_target,
-                        'target_player_id': auto_target,
-                        'target_id': auto_target,
-                    })
-                self._bio_queue_auto_play(player_id, queued, auto_choice, no_cost=False, source='opal')
-                self.log_msg(f"{self.pn(player_id)}的蛋白石自动打出{queued.name_cn}")
-    self._bio_drain_auto_play_queue()
 
 
 def _normalize_turn_start_entry(self: GameEngine, entry) -> dict | None:
@@ -599,13 +593,7 @@ def _random_auto_play_target(
 
 
 def play_zone_top(self: GameEngine, player_id: int, params: dict, log: str | bool | None) -> None:
-    """Make a player play the first selectable card of one of their zones.
-
-    Used by equipment that forces another player to keep playing cards; the
-    default parameters reproduce the void Kitty behaviour (deck top, free
-    play, random legal target, card returned to its zone when it cannot be
-    played).
-    """
+    """Play the first selectable card of a player's zone."""
     if not self._valid_player_id(player_id):
         return
     require_turn_player = params.get('require_turn_player', 'self')
@@ -673,16 +661,11 @@ def play_zone_top(self: GameEngine, player_id: int, params: dict, log: str | boo
         top_card,
         trigger_enter_hand=bool(params.get('enter_hand_trigger', False)),
     )
-    card_name = top_card.name_cn
-    self.log_msg(self._format_step_log(
-        log or "小猫使{actor}自动打出{card}",
-        target=self.pn(actor_id),
-        source=self.pn(player_id),
-        name=card_name,
-        card=card_name,
-        actor=self.pn(actor_id),
-        count=1,
-    ))
+    if log:
+        self.log_msg(self._format_step_log(
+            log, target=self.pn(actor_id), source=self.pn(player_id),
+            name=top_card.name_cn, card=top_card.name_cn, actor=self.pn(actor_id), count=1,
+        ))
     auto_choice = {'_ally_approved': True}
     if target_id >= 0:
         auto_choice.update({'target_player_id': target_id, 'target_player': target_id, 'target_id': target_id})

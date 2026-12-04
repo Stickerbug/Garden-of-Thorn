@@ -5250,75 +5250,19 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 名字（0 处卡数据使用，替代写法见 mod_spec_v2.REMOVED_ATOMIC_OPS）。
 
     def _atomic_auto_play(self, player_id, card, params, log, choice, context):
-        """Round 33 / 批次 AC：``auto_play`` 伞（``auto_play_card`` /
-        ``auto_play_zone_top`` / ``queue_auto_play`` 三合一）。
-
-        统一参数 ``mode``：``card``（缺省，自动打出 ``card`` 指向的那张牌并替它
-        回答选择窗口）、``zone_top``（自动打出 ``zone`` 顶牌，Kitty 类）、
-        ``queue``（登记"拥有者回合开始时自动打出"的队列条目）。
-        ``copy`` 从当前牌的出牌前快照复制，等轮到该项时才生成并打出。
-        """
-
-        mode = str(params.get('mode') or '').strip().lower()
-        forwarded = dict(params)
-        forwarded.pop('mode', None)
-        if not mode:
-            if any(key in forwarded for key in ('each_turn', 'dedupe', 'exile', 'marker', 'require_selectable')):
-                mode = 'queue'
-            elif any(
-                key in forwarded
-                for key in ('zone', 'random_target', 'out_of_turn', 'on_failure', 'require_turn_player', 'actor')
-            ):
-                mode = 'zone_top'
-            else:
-                mode = 'card'
-        if mode in ('card', 'play', 'now'):
-            return self._auto_play_card_payload(player_id, card, forwarded, log, choice, context)
+        """Play an instance, a copy, a zone's top card, or queue a turn-start play."""
+        mode = params.get('mode', 'card')
+        if mode == 'card':
+            return queued_auto_play.queue_card_play(self, player_id, card, params, log, context)
         if mode == 'copy':
-            return queued_auto_play.queue_copy_play(self, player_id, card, forwarded, log)
-        if mode in ('zone_top', 'zone', 'top', 'zone_card'):
-            return queued_auto_play.play_zone_top(self, player_id, forwarded, log)
-        if mode in ('queue', 'register', 'each_turn'):
-            return self._auto_play_queue_payload(player_id, card, forwarded, log, choice, context)
+            return queued_auto_play.queue_copy_play(self, player_id, card, params, log)
+        if mode == 'zone_top':
+            return queued_auto_play.play_zone_top(self, player_id, params, log)
+        if mode == 'queue':
+            return self._auto_play_queue_payload(player_id, card, params, log, choice, context)
         self._log_mod_runtime_error(
             'auto_play', RuntimeError(f'unsupported mode: {mode}'), player_id, card,
         )
-
-    def _auto_play_card_payload(self, player_id, card, params, log, choice, context):
-        """Queue a card so its owner plays it automatically.
-
-        ``card`` defaults to the copy created by the previous step. The queued
-        play pays its own costs unless ``no_cost`` is set, and answers its own
-        choice prompts, so "play a copy of this for free" cards stay data-only.
-        """
-        target = self._resolve_card_ref(
-            player_id, params.get('card', {'ref': 'last_created_card'}), card,
-        )
-        if target is None:
-            return
-        owner_id = self._resolve_target(player_id, params.get('target', 'self'))
-        if not self._valid_player_id(owner_id):
-            owner_id = player_id
-        queued_choice = {}
-        raw_choice = params.get('auto_choice')
-        if isinstance(raw_choice, dict):
-            queued_choice.update(raw_choice)
-        if log is not False and log:
-            self.log_msg(self._format_step_log(
-                log, target=self.pn(owner_id), source=self.pn(player_id),
-            ))
-        self._bio_queue_auto_play(
-            owner_id,
-            target,
-            queued_choice,
-            no_cost=bool(params.get('no_cost', False)),
-            source=str(params.get('source_name') or 'auto_play_card'),
-        )
-        # 反馈 #78：追加打出的牌要当场逐张结算（复制→打出→再复制下一张）。
-        # 在此之前只入队、等整张牌结算完再统一打出，「松果」这类每次伤害都复
-        # 制并追加打出的牌就会把复制先全部堆进手牌，撑爆手牌上限（爆牌）。
-        # 选择/响应窗口由队列自身让路，需要等待时仍留到窗口关闭后再打出。
-        self._bio_drain_auto_play_queue()
 
     # Round 40 / 批次 AE-3：``mark_original_card``（给"被响应的那张牌"打标记）
     # 已下沉为卡牌自定义变量 —— 数据写
@@ -6115,7 +6059,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _reset_player_turn_rules(self, player_id: int) -> None:
         begin_turn_target_exclusions(self, player_id)
-        self.players[player_id].custom_vars['bio_opal_used_this_turn'] = False
+        self.players[player_id].custom_vars.pop(card_events.EQUIPMENT_TURN_USES_KEY, None)
 
     _bio_after_damage_hit = declared_card_effects.after_damage_hit
 
@@ -6221,7 +6165,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _bio_queue_auto_play = queued_auto_play._bio_queue_auto_play
     _bio_drain_auto_play_queue = queued_auto_play._bio_drain_auto_play_queue
-    _bio_after_card_used = queued_auto_play._bio_after_card_used
 
     def _bio_indictment_converts_damage(self, target_id: int, amount: int,
                                         damage_type: Optional[str], damage_tag: Optional[str],

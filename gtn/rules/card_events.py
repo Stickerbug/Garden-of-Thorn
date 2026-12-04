@@ -22,7 +22,7 @@ from gtn.rules.runtime_inputs import (
 )
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import (
-    EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_SETTLED_EVENT, EQUIPMENT_COMBINE_COPIES,
+    EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_SETTLED_EVENT, EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES,
     EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
 )
 
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
 
 _MISSING = object()
+EQUIPMENT_TURN_USES_KEY = '_equipment_turn_uses'
 PACKAGE_HOOK_NAMES = {
     'resource_spent': 'on_resource_spent',
     'player_stat_changed': 'on_player_stat_changed',
@@ -655,13 +656,12 @@ def dispatch_card_event(
     except (TypeError, ValueError):
         card_user_id = -1
     card_used = event_name == 'card_used' and event_card is not None
+    valid_card_use = card_used and engine._valid_player_id(card_user_id)
     default_target = source_id if target_id is None else target_id
-    if card_used:
-        if 0 <= card_user_id < len(engine.players):
-            player = engine.players[card_user_id]
-            player.achievement_total_card_plays = max(0, int(getattr(player, 'achievement_total_card_plays', 0) or 0)) + 1
-            run_scheduled_event(engine, card_user_id, 'card_played', event_card=event_card)
-        used_target = extra_context.get('target_id', default_target) if isinstance(extra_context, dict) else default_target
+    if valid_card_use:
+        player = engine.players[card_user_id]
+        player.achievement_total_card_plays = max(0, int(getattr(player, 'achievement_total_card_plays', 0) or 0)) + 1
+        run_scheduled_event(engine, card_user_id, 'card_played', event_card=event_card)
 
     event_card_id = getattr(event_card, 'instance_id', None)
     context = None
@@ -691,7 +691,9 @@ def dispatch_card_event(
 
     if card_used:
         engine._run_play_listeners(card_user_id, event_card)
-        engine._bio_after_card_used(card_user_id, event_card, int(used_target), choice)
+        if valid_card_use:
+            dispatch_equipment_target_card_used(engine, card_user_id, event_card, choice)
+            engine._bio_drain_auto_play_queue()
         from gtn.rules.formal_logic_runtime import finalize_card_used
         finalize_card_used(engine, card_user_id, event_card)
     elif event_name == 'equipment_triggered' and event_card is not None:
@@ -710,6 +712,34 @@ def _target_equipment_listeners(
         declaration = engine._get_v2_event_def(equipment.card_def, event)
         if declaration and equipment in engine.players[owner].equipment:
             yield owner, equipment, declaration
+
+
+def dispatch_equipment_target_card_used(
+    engine: GameEngine, player_id: int, card: CardInstance, choice: dict | None,
+) -> None:
+    listeners = sorted(
+        _target_equipment_listeners(engine, player_id, EQUIPMENT_CARD_USED_EVENT),
+        key=lambda item: item[2].get('priority', 0),
+    )
+    if not listeners:
+        return
+    context = _listener_context(player_id, player_id, card, None, None, choice, {
+        'event_card_name': card.name_cn,
+        'paid_e': max(0, int(getattr(card, '_paid_e_this_play', 0) or 0)),
+    })
+    event = EQUIPMENT_CARD_USED_EVENT.removeprefix('on_')
+    for owner, equipment, declaration in listeners:
+        equipment_card = equipment.card_instance
+        if 'filter' in declaration and not engine._card_matches_filter(card, declaration['filter'], owner, equipment_card):
+            continue
+        if key := declaration.get('once_per_target_turn'):
+            if not engine._event_requirement_matches(declaration.get('require'), context):
+                continue
+            used = engine.players[player_id].custom_vars.setdefault(EQUIPMENT_TURN_USES_KEY, {})
+            if key in used:
+                continue
+            used[key] = True
+        engine._run_card_event(owner, equipment_card, event, None, context)
 
 
 def dispatch_equipment_health_loss(engine: GameEngine, player_id: int, amount: int) -> None:

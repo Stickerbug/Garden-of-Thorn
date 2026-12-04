@@ -77,6 +77,10 @@ COPY_CARD_FIELDS = frozenset({
 QUEUED_COPY_FIELDS = COPY_CARD_FIELDS - {
     "card", "basis", "zone", "target", "effect_target", "position", "filter", "pay_selection", "then",
 }
+AUTO_PLAY_MODES = ("card", "copy", "zone_top", "queue")
+AUTO_PLAY_CARD_ONLY_FIELDS = frozenset({"defer", "source_zone", "add_properties", "default_target", "as"})
+AUTO_PLAY_SOURCE_ZONES = ("deck", "discard", "exile")
+AUTO_PLAY_COST_PROPERTIES = frozenset({"temp_swift_value", "temp_heavy_value", "temp_magic_heavy_value"})
 COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
     "temp_swift_value", "temp_heavy_value", "temp_magic_heavy_value",
 }
@@ -126,6 +130,7 @@ RETIRED_EQUIPMENT_TURN_START_EVENTS = frozenset({
 EQUIPMENT_ATTACK_DAMAGE_EVENT = "on_attack_damage_dealt"
 EQUIPMENT_COMBINE_COPIES = "combine_copies"
 EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
+EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
 EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
 RESPONSE_REQUIRES_LETHAL = "requires_lethal"
 EQUIPMENT_OP_MODES = (
@@ -727,7 +732,7 @@ _CORE_LOGIC_OPS |= set(EXPRESSION_OPS) | set(CONDITION_OPS)
 EVENT_HOOK_OPS = frozenset({
     # 出牌 / 响应
     "play", "on_play", "on_exile", "card_used", "response",
-    "on_card_used", "on_response", EQUIPMENT_CARD_SETTLED_EVENT,
+    "on_card_used", "on_response", EQUIPMENT_CARD_SETTLED_EVENT, EQUIPMENT_CARD_USED_EVENT,
     # 回合时点
     "owner_turn_end", "enemy_turn_start",
     "any_turn_start",
@@ -1984,6 +1989,8 @@ AUTHOR_SCHEMA = {
     "tagOpActions": {scope: list(actions) for scope, actions in TAG_OP_ACTIONS.items()},
     "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
     "cardZones": list(CARD_ZONES),
+    "cardFilterFields": sorted(CARD_QUERY_FILTERS),
+    "cardTypes": list(CARD_TYPES),
     "firstDraftOfferField": FIRST_DRAFT_OFFER,
     "pileZones": list(PILE_ZONES),
     "pilePositions": list(PILE_POSITIONS),
@@ -1991,6 +1998,10 @@ AUTHOR_SCHEMA = {
     "moveCardZones": {mode: list(zones) for mode, zones in MOVE_CARD_ZONES.items()},
     "moveCardDestinationFields": MOVE_CARD_DESTINATION_FIELDS,
     "handOverflow": list(HAND_OVERFLOW),
+    "autoPlayModes": list(AUTO_PLAY_MODES),
+    "autoPlayCardOnlyFields": sorted(AUTO_PLAY_CARD_ONLY_FIELDS),
+    "autoPlaySourceZones": list(AUTO_PLAY_SOURCE_ZONES),
+    "autoPlayCostProperties": sorted(AUTO_PLAY_COST_PROPERTIES),
     "valueStepFields": {op: sorted(fields) for op, fields in VALUE_STEP_FIELDS.items()},
     "valueStepModes": {op: list(modes) for op, modes in VALUE_STEP_MODES.items()},
     "resourceAmountFields": RESOURCE_AMOUNT_FIELDS,
@@ -2006,6 +2017,7 @@ AUTHOR_SCHEMA = {
         "combineCopies": EQUIPMENT_COMBINE_COPIES,
     },
     "equipmentCardSettledEvent": EQUIPMENT_CARD_SETTLED_EVENT,
+    "equipmentCardUsedEvent": EQUIPMENT_CARD_USED_EVENT,
     "equipmentHealthLossEvent": EQUIPMENT_HEALTH_LOSS_EVENT,
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),

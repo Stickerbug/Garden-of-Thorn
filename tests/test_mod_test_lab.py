@@ -749,6 +749,46 @@ def test_lab_traces_actual_health_loss_after_armor_and_overkill():
     assert losses == [3, 5]
 
 
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_preserves_follow_up_order_and_rolls_back_rejected_deck_cost(mode, enemy):
+    unaffordable = {'id': 'lab:slow', 'name_cn': '高费攻击', 'cost_e': 30, 'card_type': 'thorn'}
+    setup = {'id': 'lab:setup', 'card_type': 'root', 'events': {'on_play': {'steps': [
+        {'op': 'create_card', 'card': 'bio:opal', 'zone': 'equipment', 'amount': 2, 'log': False},
+        {'op': 'create_card', 'card': 'bio:magic_cancer', 'zone': 'equipment', 'log': False},
+    ]}}}
+    owner = {'hand': ['vanilla:basic', 'vanilla:basic'], 'deck': ['lab:slow', 'vanilla:bone']}
+    report = run_lab(
+        mode, card='lab:setup', players=[owner, *[{} for _ in range(enemy - 1)], {'health': 80}],
+        extra_cards=[unaffordable, setup], steps=[],
+        actions=[{'action': 'play', 'seat': 0, 'target': enemy, 'index': 0}] * 2,
+    )
+
+    assert report['success'], report['errors']
+    assert report['after'][enemy]['health'] == 44
+    assert report['after'][0]['magic'] == 2
+    assert [line for line in report['log'] if '额外打出' in line or '自动打出' in line] == [
+        '玩家1的魔法癌细胞消耗2M，额外打出基本',
+        '玩家1的蛋白石自动打出轻',
+        '玩家1的魔法癌细胞消耗6M，额外打出基本',
+    ]
+    deck = report['after'][0]['deck']
+    assert [item['def_id'] for item in deck] == ['lab:slow', 'Bone']
+    assert not deck[0]['temp_swift_value'] and 'temp_swift' not in deck[0]['instance_flags']
+
+
+def test_lab_checks_follow_up_event_scope_and_auto_play_parameters():
+    report = run_lab('1v1', steps=[
+        {'op': 'auto_play', 'mode': 'play'},
+        {'op': 'auto_play', 'default_target': 'yes', 'source_zone': 'equipment', 'add_properties': {'power': 1}},
+    ], extra_cards=[{'id': 'lab:listener', 'card_type': 'root', 'events': {
+        'on_target_card_used': {'once_per_target_turn': 'unnamed', 'priority': True, 'steps': []},
+    }}])
+
+    assert not report['success']
+    for field in ('mode', 'default_target', 'source_zone', 'add_properties', 'once_per_target_turn', 'priority'):
+        assert any(f'.{field} ' in error for error in report['errors'])
+
+
 def test_lab_traces_executed_branches_bindings_and_skipped_steps():
     report = run_lab('1v1', None, steps=[
         {'op': 'set_var', 'name': 'gain', 'value': 3},

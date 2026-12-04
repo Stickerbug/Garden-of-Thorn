@@ -4,6 +4,10 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from mod_spec_v2 import (
+    AUTO_PLAY_CARD_ONLY_FIELDS,
+    AUTO_PLAY_COST_PROPERTIES,
+    AUTO_PLAY_MODES,
+    AUTO_PLAY_SOURCE_ZONES,
     API_VERSION,
     CARD_QUERY_FILTERS,
     CARD_TYPES,
@@ -18,6 +22,7 @@ from mod_spec_v2 import (
     DAMAGE_TYPES,
     DRAW_LOG_AMOUNTS,
     EQUIPMENT_ATTACK_DAMAGE_EVENT,
+    EQUIPMENT_CARD_USED_EVENT,
     EQUIPMENT_COMBINE_COPIES,
     EQUIPMENT_DESTROY_FILTERS,
     EQUIPMENT_DESTROY_SCOPES,
@@ -628,6 +633,15 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     for field in ("timing", "defer_after_draw_choice"):
                         if field in event_def:
                             errors.append(f"{event_path}.{field} 只能用于卡牌的 {EQUIPMENT_TURN_START_EVENT}")
+                if registry == "cards" and event_name == EQUIPMENT_CARD_USED_EVENT:
+                    if type(event_def.get("priority", 0)) is not int:
+                        errors.append(f"{event_path}.priority 必须是整数")
+                    if "filter" in event_def:
+                        _validate_card_filter(event_def["filter"], f"{event_path}.filter", errors)
+                    if "once_per_target_turn" in event_def and not is_namespaced_id(event_def["once_per_target_turn"]):
+                        errors.append(f"{event_path}.once_per_target_turn 必须使用完整资源 ID")
+                elif "once_per_target_turn" in event_def:
+                    errors.append(f"{event_path}.once_per_target_turn 只能用于卡牌的 {EQUIPMENT_CARD_USED_EVENT}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0)
                 if total > MAX_EVENT_STEPS:
@@ -1121,8 +1135,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
     if op == "copy_card":
         fields = COPY_CARD_FIELDS | {"op", "log", "condition", "run_if", "unless"}
         _validate_copy_card(step, label, errors, fields=fields)
-    if op == "auto_play" and step.get("mode") == "copy":
-        _validate_copy_card(step.get("copy"), f"{label}.copy", errors, fields=QUEUED_COPY_FIELDS)
+    if op == "auto_play":
+        _validate_auto_play(step, label, errors)
     if op == "schedule":
         _validate_schedule(step, label, errors)
     if op == "for_each":
@@ -1280,6 +1294,31 @@ def _validate_copy_card(step: Any, label: str, errors: list[str], *, fields: fro
     if "pay_selection" in step and (step["pay_selection"] is not True or step.get("card") != {"ref": "selected_card"}):
         errors.append(f"{label}.pay_selection 只能用于复制已选牌，值为 true")
     _validate_card_destination(step, label, errors, zone=step.get("zone", "hand"))
+
+
+def _validate_auto_play(step: dict, label: str, errors: list[str]) -> None:
+    mode = step.get("mode", "card")
+    if mode not in AUTO_PLAY_MODES:
+        errors.append(f"{label}.mode 必须是 {' / '.join(AUTO_PLAY_MODES)}")
+    if mode != "card":
+        for field in sorted(step.keys() & AUTO_PLAY_CARD_ONLY_FIELDS):
+            errors.append(f"{label}.{field} 只用于 card 模式")
+        if mode == "copy":
+            _validate_copy_card(step.get("copy"), f"{label}.copy", errors, fields=QUEUED_COPY_FIELDS)
+        return
+    for field in ("defer", "default_target"):
+        if field in step and type(step[field]) is not bool:
+            errors.append(f"{label}.{field} 必须是布尔值")
+    if "as" in step and (not isinstance(step["as"], str) or not step["as"].strip()):
+        errors.append(f"{label}.as 必须是非空变量名")
+    if "source_zone" in step and step["source_zone"] not in AUTO_PLAY_SOURCE_ZONES:
+        errors.append(f"{label}.source_zone 必须是 {' / '.join(AUTO_PLAY_SOURCE_ZONES)}")
+    if "add_properties" in step:
+        properties = step["add_properties"]
+        if ("source_zone" not in step or not isinstance(properties, dict) or not properties
+                or properties.keys() - AUTO_PLAY_COST_PROPERTIES
+                or any(type(value) is not int and not _is_value_expression(value) for value in properties.values())):
+            errors.append(f"{label}.add_properties 须随 source_zone 指定临时费用属性及其整数增量")
 
 
 def _validate_copy_scale(scale: Any, label: str, errors: list[str]) -> None:
