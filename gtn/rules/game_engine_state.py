@@ -126,7 +126,6 @@ def initialize_pvp_state(engine: 'GameEngine', seat_count: int, *, team_mode: bo
     if team_mode:
         engine._pending_foresight = None
     engine.timed_effects = []
-    engine._init_mod_variables()
     engine._bind_player_callbacks()
 
 

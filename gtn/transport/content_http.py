@@ -14,12 +14,12 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
-from mod_loader import Mod, ModCard, ModEvent, ModInfo, ModVariable, V2Manifest, V2Mod, V2Resource
+from mod_loader import ModCard, ModEvent, ModInfo, V2Manifest, V2Mod, V2Resource
 
 
 _MOD_SERIALIZERS = tuple(
     (model, model.to_dict)
-    for model in (Mod, ModCard, ModEvent, ModInfo, ModVariable, V2Manifest, V2Mod, V2Resource)
+    for model in (ModCard, ModEvent, ModInfo, V2Manifest, V2Mod, V2Resource)
 )
 _V2_RESOURCE_COUNTS = V2Mod.resource_counts
 _PUBLIC_CARD_CATALOG_PARAMS = frozenset({
@@ -36,7 +36,7 @@ def _uses_standard_mod_serializers(mods: object) -> bool:
     if type(mods) is not list or any(vars(model).get('to_dict') is not original for model, original in _MOD_SERIALIZERS):
         return False
     for mod in mods:
-        if type(mod) not in (Mod, V2Mod) or 'to_dict' in vars(mod):
+        if type(mod) is not V2Mod or 'to_dict' in vars(mod):
             return False
         if mod.info is not None and (type(mod.info) is not ModInfo or 'to_dict' in vars(mod.info)):
             return False
@@ -44,42 +44,32 @@ def _uses_standard_mod_serializers(mods: object) -> bool:
             return False
         if any(type(card.id) is not str or type(card.flags) is not set for card in mod.cards):
             return False
-        if type(mod) is Mod:
-            if not _uses_standard_models(mod.variables, ModVariable):
-                return False
-        else:
-            manifest = mod.manifest
-            if manifest is not None and (type(manifest) is not V2Manifest or 'to_dict' in vars(manifest)):
-                return False
-            if vars(V2Mod).get('resource_counts') is not _V2_RESOURCE_COUNTS or 'resource_counts' in vars(mod):
-                return False
-            if type(mod.registries) is not dict or any(
-                not _uses_standard_models(resources, V2Resource) for resources in mod.registries.values()
-            ):
-                return False
+        manifest = mod.manifest
+        if manifest is not None and (type(manifest) is not V2Manifest or 'to_dict' in vars(manifest)):
+            return False
+        if vars(V2Mod).get('resource_counts') is not _V2_RESOURCE_COUNTS or 'resource_counts' in vars(mod):
+            return False
+        if type(mod.registries) is not dict or any(
+            not _uses_standard_models(resources, V2Resource) for resources in mod.registries.values()
+        ):
+            return False
     return True
 
 
-def _standard_mod_summary(mod: Mod) -> dict[str, Any]:
+def _standard_mod_summary(mod: V2Mod) -> dict[str, Any]:
     """Project metadata from a built-in mod without exporting omitted content."""
-    if type(mod) is V2Mod:
-        payload = {
-            'format_version': 2,
-            'manifest': mod.manifest.to_dict() if mod.manifest else {},
-            'content_hash': mod.content_hash,
-            'resource_counts': mod.resource_counts(),
-        }
-    else:
-        payload = {'format_version': mod.format_version}
-    payload.update({
+    return {
+        'format_version': mod.format_version,
+        'manifest': mod.manifest.to_dict() if mod.manifest else {},
+        'content_hash': mod.content_hash,
+        'resource_counts': mod.resource_counts(),
         'info': mod.info.to_dict() if mod.info else {},
         # The route still uses these rows to account for shared cards and card types.
         'cards': [card.to_dict() for card in mod.cards],
         'errors': list(mod.errors),
         'warnings': list(mod.warnings),
         'validation_hash': mod.validation_hash,
-    })
-    return payload
+    }
 
 
 @dataclass(frozen=True)

@@ -2225,42 +2225,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # Pickle restores a bound method by its function name. Keep both snapshot spellings.
     _handle_draw_callback = handle_draw_callback = card_events.handle_draw_callback
 
-    def _coerce_mod_var_initial(self, value) -> int:
-        try:
-            return int(value)
-        except (TypeError, ValueError):
-            return 0
-
-    def _team_var_keys(self) -> List[str]:
-        if hasattr(self, 'teams'):
-            return [str(i) for i in range(len(getattr(self, 'teams', [])))]
-        return [str(i) for i in range(len(getattr(self, 'players', [])))]
-
-    def _init_mod_variables(self):
-        try:
-            from mod_loader import get_active_mod_variables
-            variables = get_active_mod_variables()
-        except Exception:
-            variables = []
-        if not hasattr(self, 'custom_vars'):
-            self.custom_vars = {}
-        if not hasattr(self, 'team_custom_vars'):
-            self.team_custom_vars = {}
-        for variable in variables:
-            name = str(variable.get('name') or variable.get('id') or '').strip()
-            if not name:
-                continue
-            scope = variable.get('scope', 'player')
-            initial = self._coerce_mod_var_initial(variable.get('initial', 0))
-            if scope == 'global':
-                self.custom_vars.setdefault(name, initial)
-            elif scope == 'team':
-                for key in self._team_var_keys():
-                    self.team_custom_vars.setdefault(key, {}).setdefault(name, initial)
-            else:
-                for player in self.players:
-                    player.custom_vars.setdefault(name, initial)
-
     _visible_card_dicts = visible_card_dicts
 
     _card_is_sublime = card_is_sublime

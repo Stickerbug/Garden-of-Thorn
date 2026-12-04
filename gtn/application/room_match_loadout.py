@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from mod_loader import Mod, V2Mod
+    from mod_loader import V2Mod
 
     from .mod_loadout_runtime import BuildModLoadout
     from .room import GameRoom
@@ -73,8 +73,8 @@ class RoomMatchLoadoutPorts:
     pvp_match_mode_parts: Callable[[], Callable[[str], tuple[str, str, str]]]
     normalize_disabled_mods: Callable[[], Callable[[object], list[str]]]
     official_mod_filenames: Callable[[], Callable[[], Collection[str]]]
-    load_all_mods: Callable[[], Callable[[], list[Mod | V2Mod]]]
-    resolve_community_loadout: Callable[[], Callable[[_Payload], tuple[_Payload, list[Mod | V2Mod]]]]
+    load_all_mods: Callable[[], Callable[[], list[V2Mod]]]
+    resolve_community_loadout: Callable[[], Callable[[_Payload], tuple[_Payload, list[V2Mod]]]]
     build_mod_loadout: Callable[[], BuildModLoadout]
     build_casual_mode_loadout: Callable[[], _BuildCasualLoadout]
     apply_mod_loadout_to_player: Callable[[], _ApplyModLoadout]

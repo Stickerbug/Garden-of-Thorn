@@ -15,7 +15,7 @@ from gtn.content.card_definition import CardDef
 from gtn.content.card_record_ids import card_record_id
 
 if TYPE_CHECKING:
-    from mod_loader import Mod, V2Mod
+    from mod_loader import V2Mod
     from mod_loadout_v2 import LoadoutResult
 
 
@@ -49,8 +49,8 @@ class ResolveDisabledMods(Protocol):
 
 class BuildModLoadout(Protocol):
     def __call__(self, disabled_mods: object = None,
-                 community_mod: Mod | V2Mod | list[Mod | V2Mod] | tuple[Mod | V2Mod, ...] | None = None,
-                 community_hash: str = '', community_mods: list[Mod | V2Mod] | None = None,
+                 community_mod: V2Mod | list[V2Mod] | tuple[V2Mod, ...] | None = None,
+                 community_hash: str = '', community_mods: list[V2Mod] | None = None,
                  runtime_mode: str | None = None, match_mode: str | None = None) -> Payload: ...
 
 
@@ -78,25 +78,25 @@ class ModLoadoutPorts:
     draft_ratio: Callable[[], Mapping[str, int]]
     apply_card_i18n_defaults: Callable[[MutableMapping[str, CardDef]], None]
     deepcopy_names: Callable[[dict[str, str]], dict[str, str]]
-    load_all_mods: Callable[[], list[Mod | V2Mod]]
-    sort_mods_for_display: Callable[[list[Mod | V2Mod]], list[Mod | V2Mod]]
-    mod_category: Callable[[Mod | V2Mod], str]
+    load_all_mods: Callable[[], list[V2Mod]]
+    sort_mods_for_display: Callable[[list[V2Mod]], list[V2Mod]]
+    mod_category: Callable[[V2Mod], str]
     normalize_community_mod_entries: Callable[[object], list[CommunityEntry]]
     normalize_community_hash: Callable[[object], str]
     normalize_mod_source: Callable[[object], str]
     community_combined_hash: Callable[[list[CommunityEntry]], str]
     community_combined_names: Callable[[list[CommunityEntry]], str]
     reload_mod_card_defs: Callable[[], object]
-    load_community_mod: Callable[[str, str], Mod | V2Mod]
+    load_community_mod: Callable[[str, str], V2Mod]
     normalize_disabled_mods: Callable[[object], list[str]]
     normalize_pvp_match_mode: Callable[[object], str]
     player_match_mode: Callable[[Payload], str]
     pvp_match_mode_parts: Callable[[str], tuple[str, str, str]]
-    build_v2_loadout: Callable[[list[Mod | V2Mod], set[str]], LoadoutResult]
+    build_v2_loadout: Callable[[list[V2Mod], set[str]], LoadoutResult]
     sha256_json: Callable[[Payload], str]
 
     # Existing host override points used across loadout operations.
-    resolve_community_loadout: Callable[[Payload | None], tuple[Payload, list[Mod | V2Mod]]]
+    resolve_community_loadout: Callable[[Payload | None], tuple[Payload, list[V2Mod]]]
     runtime_disabled_content: Callable[[str | None], RuntimeDisabledContent]
     apply_runtime_content_filter: Callable[[set[str], str | None], set[str]]
     resolve_disabled_mods_payload: ResolveDisabledMods
@@ -124,7 +124,7 @@ def _community_source_upload_order(source):
     return 0.0
 
 
-def _registered_card_ids(mod: Mod | V2Mod, card_defs: Mapping[str, CardDef]) -> Iterator[str]:
+def _registered_card_ids(mod: V2Mod, card_defs: Mapping[str, CardDef]) -> Iterator[str]:
     for card in mod.cards:
         card_id = card.id
         if card_id in card_defs:
@@ -377,7 +377,7 @@ class ModLoadoutRuntime:
             allowed.update(card_id for card_id in self._ports.shared_card_ids() if card_id in card_defs)
         return allowed
 
-    def _mod_source_fields(self, mod: Mod | V2Mod, vanilla_filename: str) -> Payload:
+    def _mod_source_fields(self, mod: V2Mod, vanilla_filename: str) -> Payload:
         info = mod.info
         name = info.name if info and info.name else mod.filename
         return {

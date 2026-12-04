@@ -22,6 +22,7 @@ from gtn.content.mod_archive import (
 )
 from gtn.content.mod_i18n import SUPPORTED_LANGUAGES, apply_mod_locales, normalize_locale_code
 from gtn.content.mod_validation import validate_owned_mod_v2
+from mod_spec_v2 import FORMAT_VERSION
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -32,7 +33,7 @@ MODS_DIR = os.path.join(_get_base_dir(), 'mods')
 VANILLA_MOD_FILENAME = 'Vanilla Cards.gtnmod'
 GAME_VERSION = 'v0.5.17'
 _MODS_CACHE_SIGNATURE = None
-_MODS_CACHE: List['Mod'] = []
+_MODS_CACHE: List['V2Mod'] = []
 
 # Canonical display order for bundled mods. New bundled mods should be
 # appended here so every list keeps the same stable order.
@@ -344,24 +345,6 @@ class ModEvent:
         }
 
 
-class ModVariable:
-    def __init__(self, data: dict):
-        self.id = data.get('id', '')
-        self.name = data.get('name', self.id)
-        self.scope = data.get('scope', 'player')
-        self.initial = data.get('initial', 0)
-        self.desc = data.get('desc', '')
-
-    def to_dict(self) -> dict:
-        return {
-            'id': self.id,
-            'name': self.name,
-            'scope': self.scope,
-            'initial': self.initial,
-            'desc': self.desc,
-        }
-
-
 class ModInfo:
     def __init__(self, data: dict):
         self.name = data.get('name', '')
@@ -389,43 +372,6 @@ class ModInfo:
         }
 
 
-class Mod:
-    def __init__(self, filepath: str):
-        self.filepath = filepath
-        self.filename = os.path.basename(filepath)
-        self.format_version = 1
-        self.editor: Dict[str, Any] = {}
-        self.info: Optional[ModInfo] = None
-        self.cards: List[ModCard] = []
-        self.events: List[ModEvent] = []
-        self.variables: List[ModVariable] = []
-        self.custom_statuses: List[dict] = []
-        self.custom_tags: List[dict] = []
-        self.scripts: Dict[str, Any] = {}
-        self.errors: List[str] = []
-        self.warnings: List[str] = []
-        self.validation_hash = ''
-        self.enabled = True
-
-    def to_dict(self, include_validation: bool = False) -> dict:
-        data = {
-            'format_version': self.format_version,
-            'editor': self.editor,
-            'info': self.info.to_dict() if self.info else {},
-            'cards': [c.to_dict() for c in self.cards],
-            'events': [e.to_dict() for e in self.events],
-            'variables': [v.to_dict() for v in self.variables],
-            'custom_statuses': self.custom_statuses,
-            'custom_tags': self.custom_tags,
-            'scripts': self.scripts,
-        }
-        if include_validation:
-            data['errors'] = list(self.errors)
-            data['warnings'] = list(self.warnings)
-            data['validation_hash'] = self.validation_hash
-        return data
-
-
 class V2Manifest:
     def __init__(self, data: dict):
         self.data = dict(data or {})
@@ -451,10 +397,21 @@ class V2Resource:
         return dict(self.data)
 
 
-class V2Mod(Mod):
+class V2Mod:
+    format_version = FORMAT_VERSION
+
     def __init__(self, filepath: str):
-        super().__init__(filepath)
-        self.format_version = 2
+        self.filepath = filepath
+        self.filename = os.path.basename(filepath)
+        self.editor: Dict[str, Any] = {}
+        self.info: Optional[ModInfo] = None
+        self.cards: List[ModCard] = []
+        self.events: List[ModEvent] = []
+        self.custom_statuses: List[dict] = []
+        self.custom_tags: List[dict] = []
+        self.errors: List[str] = []
+        self.warnings: List[str] = []
+        self.validation_hash = ''
         self.manifest: Optional[V2Manifest] = None
         self.registries: Dict[str, List[V2Resource]] = {}
         self.patches: List[dict] = []
@@ -468,7 +425,7 @@ class V2Mod(Mod):
 
     def to_dict(self, include_validation: bool = False) -> dict:
         data = {
-            'format_version': 2,
+            'format_version': FORMAT_VERSION,
             'manifest': self.manifest.to_dict() if self.manifest else {},
             'registries': {
                 key: [resource.to_dict() for resource in resources]
@@ -506,8 +463,8 @@ def load_v2_mod_from_data(data: dict, source: str = "memory", allow_reserved_nam
     if not isinstance(data, dict):
         mod.errors.append('模组根节点必须是对象')
         return mod
-    if data.get('format_version') != 2:
-        mod.errors.append('只接受 GTN Mod Spec v2（format_version 必须为 2）')
+    if data.get('format_version') != FORMAT_VERSION:
+        mod.errors.append(f'只接受 GTN Mod Spec v2（format_version 必须为 {FORMAT_VERSION}）')
         return mod
     validation = validate_owned_mod_v2(
         apply_mod_locales(data),
@@ -608,7 +565,7 @@ def _hex_asset_filename(asset_id: str, ext: str) -> str:
     return asset_id.lower() + ext
 
 
-def load_mod(filepath: str, *, resolve_assets: bool = True) -> Mod:
+def load_mod(filepath: str, *, resolve_assets: bool = True) -> V2Mod:
     mod = V2Mod(filepath)
     if not filepath.lower().endswith('.gtnmod'):
         mod.errors.append('已安装模组必须是 .gtnmod 压缩包')
@@ -621,7 +578,7 @@ def load_mod(filepath: str, *, resolve_assets: bool = True) -> Mod:
                 mod.errors.append('GTNMOD包缺少根目录 mod.json')
                 return mod
             data = json.loads(zf.read(main_file).decode('utf-8-sig'))
-            if isinstance(data, dict) and data.get('format_version') == 2:
+            if isinstance(data, dict) and data.get('format_version') == FORMAT_VERSION:
                 package_locales = _read_gtnmod_locales(zf, member_lookup)
                 inline_locales = data.get('locales') if isinstance(data.get('locales'), dict) else {}
                 data['locales'] = {**inline_locales, **package_locales}
@@ -681,16 +638,8 @@ def invalidate_mod_cache():
     _MODS_CACHE = []
 
 
-def load_all_mods(force: bool = False) -> List[Mod]:
-    """Return every installed mod.
-
-    The returned objects are **shared with the process-wide cache**: callers
-    must treat them as read-only. Rebuilding the whole list (parse + deepcopy
-    of 350+ cards) on every call used to cost ~35-400ms and showed up as
-    multi-second stalls on the single eventlet loop, because login / mod
-    settings / draft all called it several times per action. Callers that need
-    to flip ``enabled`` (``get_enabled_mods``) shallow-copy first.
-    """
+def load_all_mods(force: bool = False) -> List[V2Mod]:
+    """Return the shared, read-only cache of installed packages."""
     global _MODS_CACHE_SIGNATURE, _MODS_CACHE
     signature = _mods_signature()
     if not force and _MODS_CACHE_SIGNATURE == signature:
@@ -699,34 +648,6 @@ def load_all_mods(force: bool = False) -> List[Mod]:
     _MODS_CACHE_SIGNATURE = signature
     _MODS_CACHE = mods
     return mods
-
-
-def get_enabled_mods() -> List[Mod]:
-    # load_all_mods() hands out the shared cache, so copy the thin Mod wrappers
-    # before flipping ``enabled`` (cards/registries stay shared and read-only).
-    mods = [copy.copy(mod) for mod in load_all_mods()]
-    try:
-        import winreg
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\GardenOfThorn', 0, winreg.KEY_READ)
-        disabled_list, _ = winreg.QueryValueEx(key, 'DisabledMods')
-        winreg.CloseKey(key)
-        disabled = set(disabled_list.split(',')) if disabled_list else set()
-    except Exception:
-        disabled = set()
-    for mod in mods:
-        if mod.filename in disabled:
-            mod.enabled = False
-    return mods
-
-
-def get_active_mod_variables() -> List[dict]:
-    variables = []
-    for mod in get_enabled_mods():
-        if not mod.enabled or mod.errors:
-            continue
-        for variable in mod.variables:
-            variables.append(variable.to_dict())
-    return variables
 
 
 def merge_mod_cards_to_card_defs() -> List[str]:

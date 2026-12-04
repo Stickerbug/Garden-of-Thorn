@@ -8,6 +8,8 @@
 from types import SimpleNamespace
 
 import mod_loader
+from game_engine import GameEngine
+from game_engine_2v2 import GameEngine2v2
 from gtn.application import mod_unlocks
 from gtn.application.mod_loadout_runtime import ModLoadoutRuntime
 from gtn.content.card_i18n import apply_card_i18n_defaults
@@ -20,18 +22,17 @@ def test_load_all_mods_returns_shared_cache():
     assert first is second
 
 
-def test_get_enabled_mods_does_not_mutate_shared_cache():
-    mods = mod_loader.load_all_mods()
-    target = mods[0]
-    original_enabled = target.enabled
-    target.enabled = True
-    try:
-        copies = mod_loader.get_enabled_mods()
-        assert copies[0] is not target
-        assert copies[0].cards is target.cards
-        assert target.enabled is True
-    finally:
-        target.enabled = original_enabled
+def test_initializing_match_state_does_not_read_installed_packages(monkeypatch):
+    reads = []
+
+    def load_mods():
+        reads.append(True)
+        return []
+
+    monkeypatch.setattr(mod_loader, 'load_all_mods', load_mods)
+    for engine in (GameEngine(), GameEngine2v2()):
+        assert engine.custom_vars == engine.team_custom_vars == {}
+    assert reads == []
 
 
 def test_card_def_does_not_alias_mutable_mod_containers():
