@@ -102,6 +102,46 @@ class DangerousIntentTests(unittest.TestCase):
             '.story-intent-head-danger img {',
             '.story-codex-trait.has-danger.is-danger-light img {',
             '.story-codex-trait.has-danger.is-danger-heavy img {',
+            '.story-effect.story-trait.has-danger img {',
+            'align-self: center;',
+        ]
+        missing = [needle for needle in css_needles if needle not in css]
+        self.assertEqual(missing, [])
+
+    def test_new_traits_are_published_as_effects_with_icons(self):
+        from gtn.content.story.story_content import STORY_TRAITS, story_content_payload
+
+        expected = [
+            'enrage', 'loyalty', 'for_the_queen', 'angry_swarm',
+            'sacrifice_strike', 'sacrifice_guard', 'deflagrate',
+            'stress_response', 'light',
+        ]
+        for trait_id in expected:
+            self.assertIn(trait_id, STORY_TRAITS, trait_id)
+            url = STORY_TRAITS[trait_id].get('image_url') or ''
+            self.assertTrue(url.startswith('/static/assets/story-trait-icons/'), url)
+            path = ROOT / url.lstrip('/').replace('/', '\\')
+            self.assertTrue(path.exists(), path)
+            self.assertGreater(path.stat().st_size, 200, path)
+        payload = story_content_payload(asset_version='test-1')
+        for trait_id in expected:
+            self.assertIn(trait_id, payload.get('traits') or {}, trait_id)
+
+    def test_battle_effect_chips_carry_the_trait_danger(self):
+        js = io.open(STORY_JS, encoding='utf-8').read()
+        needles = [
+            'const danger = storyTraitDangerLevel(actor?.def_id, key);',
+            "chip.classList.add('has-danger', `is-danger-${danger}`);",
+            'const traitsV2 = storyContent?.enemy_traits_v2?.[enemy.def_id] || [];',
+            '...(definition.traits || []), ...traitsV2',
+            "button.className = 'story-codex-trait story-effect story-trait';",
+        ]
+        missing = [needle for needle in needles if needle not in js]
+        self.assertEqual(missing, [])
+        css = io.open(STORY_CSS, encoding='utf-8').read()
+        css_needles = [
+            '.story-codex-enemy-traits .story-effect.story-trait {',
+            '.story-codex-enemy-traits .story-effect.story-trait img {',
         ]
         missing = [needle for needle in css_needles if needle not in css]
         self.assertEqual(missing, [])

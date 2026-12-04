@@ -12,6 +12,19 @@ from gtn.content.story import story_content
 
 VERSION_CUTOFF = 2
 
+# 表格里的特性写法与引擎 id 的对应关系（只影响判定与展示用的 id）。
+TRAIT_ALIAS = {
+    'rage': 'frenzied',
+    'recycle': 'recycling',
+    'reconstruct': 'reconstruction',
+    'summon_when_hurt': 'injured_summon',
+    'psionic_binding': 'psionic_sustain',
+}
+
+
+def canonical_traits(traits):
+    return tuple(TRAIT_ALIAS.get(str(trait), str(trait)) for trait in traits or () if str(trait))
+
 _VERSION: ContextVar[int] = ContextVar("story_enemy_rules_version", default=1)
 
 
@@ -47,7 +60,7 @@ def redesigned_enemies() -> Mapping[str, Dict[str, Any]]:
         if override.get("lunatic_max_health"):
             entry["lunatic_max_health"] = int(override["lunatic_max_health"])
         if override.get("traits"):
-            entry["traits"] = tuple(override["traits"])
+            entry["traits"] = canonical_traits(override["traits"])
         entry["moves"] = tuple(
             {"name": dict(move.get("name") or {}), "effects": [dict(effect) for effect in move.get("effects") or ()]}
             for move in override["moves"]

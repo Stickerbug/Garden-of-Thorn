@@ -12111,7 +12111,7 @@
                 if (!traitDefinition) return;
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.className = 'story-codex-trait';
+                button.className = 'story-codex-trait story-effect story-trait';
                 const traitDanger = storyTraitDangerLevel(record.id, traitId);
                 if (traitDanger) {
                     button.classList.add('has-danger', `is-danger-${traitDanger}`);
@@ -14265,7 +14265,14 @@
             const zeroVisible = new Set(storyContent?.trait_zero_visible || ['bandage', 'miracle']);
             if (effectKey && value <= 0 && !zeroVisible.has(key)) return;
             const chip = createStoryTraitChip(key, value, staticTraitKeys.has(key));
-            if (chip) container.append(chip);
+            if (chip) {
+                const danger = storyTraitDangerLevel(actor?.def_id, key);
+                if (danger) {
+                    chip.classList.add('has-danger', `is-danger-${danger}`);
+                    chip.dataset.traitDanger = danger;
+                }
+                container.append(chip);
+            }
         });
     }
 
@@ -14612,7 +14619,12 @@
             { key: 'static', label: '静电', value: enemy.static },
             { key: 'magic_shield_disabled', label: '魔力护盾失效', value: enemy.magic_shield_disabled },
         ]);
-        renderTraitsInto(effects, definition.traits, enemy);
+        const traitsV2 = storyContent?.enemy_traits_v2?.[enemy.def_id] || [];
+        renderTraitsInto(
+            effects,
+            Array.from(new Set([...(definition.traits || []), ...traitsV2])),
+            enemy
+        );
 
         const intent = document.createElement('div');
         intent.className = 'story-intent';

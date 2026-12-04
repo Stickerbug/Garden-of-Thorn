@@ -7755,6 +7755,18 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   font: 600 11px/1 var(--font-main);
   cursor: pointer;
 }
+.story-codex-enemy-traits .story-effect.story-trait {
+  padding: 3px 9px 3px 4px;
+  border-radius: 999px;
+  border-color: rgba(255, 255, 255, .18);
+  background: rgba(24, 33, 30, .9);
+  color: #cfe3d3;
+  font: 600 11px/1 var(--font-main);
+}
+.story-codex-enemy-traits .story-effect.story-trait img {
+  width: 18px;
+  height: 18px;
+}
 .story-codex-trait img { width: 20px; height: 20px; object-fit: contain; }
 
 .story-codex-intents { padding: 4px 26px 24px; }
@@ -9046,4 +9058,31 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 
 .story-codex-trait.has-danger.is-danger-heavy img {
     background-image: url("/static/assets/story-intent/danger-heavy.svg");
+}
+
+/* 效果条里的特性：危险图标同样挂在该效果图标的背景上。 */
+.story-effect.story-trait.has-danger img {
+    padding: 2px;
+    border-radius: 6px;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 130% 130%;
+}
+
+.story-effect.story-trait.has-danger.is-danger-light img {
+    background-image: url("/static/assets/story-intent/danger-light.svg");
+}
+
+.story-effect.story-trait.has-danger.is-danger-heavy img {
+    background-image: url("/static/assets/story-intent/danger-heavy.svg");
+}
+
+/* 出招提示：整行按中线对齐，警示图标随文字上移居中。 */
+.story-intent-head {
+    align-items: center;
+}
+
+.story-intent-head-danger {
+    align-self: center;
+    margin-top: -1px;
 }

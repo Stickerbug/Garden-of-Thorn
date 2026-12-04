@@ -48,7 +48,9 @@ class EnemyRegistryTests(unittest.TestCase):
         for enemy_id, entry in merged.items():
             base = story_content.STORY_ENEMIES[enemy_id]
             override = enemy_catalog_v2.ENEMIES.get(enemy_id) or {}
-            expected = tuple(override.get("traits") or base.get("traits") or ())
+            expected = enemy_registry.canonical_traits(
+                override.get("traits") or base.get("traits") or ()
+            )
             self.assertEqual(tuple(entry["traits"] or ()), expected, enemy_id)
             self.assertEqual(entry["script"], base.get("script"), enemy_id)
             # v2 按新表重写技能列表：可能更少（白蚁丘只剩「号令」），也可能更多（重构机补上雷神之锤）。

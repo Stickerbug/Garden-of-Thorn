@@ -1055,6 +1055,51 @@ STORY_TRAITS.update({
         },
         'image_url': '/static/assets/story-trait-icons/draw-card-next-turn.svg',
     },
+    'enrage': {
+        'name': {'zh': '激怒', 'en': 'Enraged'},
+        'description': {'zh': '每段攻击未对玩家造成生命值伤害时，获得1层力量。', 'en': 'Each attack segment that deals no health damage grants 1 Power.'},
+        'image_url': '/static/assets/story-trait-icons/enrage.svg',
+    },
+    'loyalty': {
+        'name': {'zh': '忠诚', 'en': 'Loyal'},
+        'description': {'zh': '其他白蚁死亡时，白蚁主宰者获得1层力量。', 'en': 'When another termite dies, the Overmind gains 1 Power.'},
+        'image_url': '/static/assets/story-trait-icons/loyalty.svg',
+    },
+    'for_the_queen': {
+        'name': {'zh': '为了女王', 'en': 'For the Queen'},
+        'description': {'zh': '生命低于40%时，蚁后对自己使用滋养。', 'en': 'Below 40% health the Queen nourishes herself.'},
+        'image_url': '/static/assets/story-trait-icons/for-the-queen.svg',
+    },
+    'angry_swarm': {
+        'name': {'zh': '愤怒蜂群', 'en': 'Angry Swarm'},
+        'description': {'zh': '召唤物初始获得4层凋萎；狂暴≥1时额外获得30护盾，≥2时再获得10力量。', 'en': 'Summons start with 4 Wither; at 1+ Frenzied they gain 30 Shield, at 2+ also 10 Power.'},
+        'image_url': '/static/assets/story-trait-icons/angry-swarm.svg',
+    },
+    'sacrifice_strike': {
+        'name': {'zh': '舍身突击', 'en': 'Sacrifice Strike'},
+        'description': {'zh': '攻击造成生命值伤害时，对自己造成等量伤害。', 'en': 'Dealing health damage with an attack damages this creature for the same amount.'},
+        'image_url': '/static/assets/story-trait-icons/sacrifice-strike.svg',
+    },
+    'sacrifice_guard': {
+        'name': {'zh': '舍身护卫', 'en': 'Sacrifice Guard'},
+        'description': {'zh': '每回合首次有其他友方受到伤害时，由自己代为承受。', 'en': 'The first time another ally would be damaged each turn, this creature takes it instead.'},
+        'image_url': '/static/assets/story-trait-icons/sacrifice-guard.svg',
+    },
+    'deflagrate': {
+        'name': {'zh': '爆燃', 'en': 'Deflagrate'},
+        'description': {'zh': '死亡时对所有敌人造成伤害。', 'en': 'On death, deal damage to every enemy.'},
+        'image_url': '/static/assets/story-trait-icons/deflagrate.svg',
+    },
+    'stress_response': {
+        'name': {'zh': '应激反应', 'en': 'Stress Response'},
+        'description': {'zh': '受到伤害时触发一次强力反应。', 'en': 'Trigger a strong reaction when damaged.'},
+        'image_url': '/static/assets/story-trait-icons/stress-response.svg',
+    },
+    'light': {
+        'name': {'zh': '轻盈', 'en': 'Lightfooted'},
+        'description': {'zh': '移动或替换行动时不受阻碍。', 'en': 'Moves and action swaps are never hindered.'},
+        'image_url': '/static/assets/story-trait-icons/light.svg',
+    },
 })
 
 STORY_TRAIT_VALUE_KEYS = {
