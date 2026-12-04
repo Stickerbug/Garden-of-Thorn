@@ -25,6 +25,8 @@ from mod_spec_v2 import (
     RESERVED_NAMESPACES,
     REQUEST_UI_ON_INVALID_VALUES,
     RUNTIME_STEP_OPS,
+    SCHEDULE_EVENTS,
+    SCHEDULE_MAX_OCCURRENCES,
     TEXT_INPUT_HARD_MAX_LENGTH,
     TEXT_INPUT_MODERATIONS,
     TEXT_INPUT_NORMALIZES,
@@ -840,6 +842,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _request_ui_param_checks(step, label, errors, warnings if isinstance(warnings, list) else [])
     if op == "create_card":
         _validate_create_card(step, label, errors)
+    if op == "schedule":
+        _validate_schedule(step, label, errors)
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     for key in ("steps", "then", "else", "body", "on_cancel"):
@@ -891,6 +895,20 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
             errors.append(f"{label}.properties.{field} 不是可初始化的牌属性")
         elif type(value) is not int and not isinstance(value, dict):
             errors.append(f"{label}.properties.{field} 必须是整数或数值表达式")
+
+
+def _validate_schedule(step: dict, label: str, errors: list[str]) -> None:
+    fields = {"op", "event", "target", "after", "repeat", "body", "when", "run_if", "unless"}
+    for field in sorted(step.keys() - fields):
+        errors.append(f"{label}.{field} 不是 schedule 参数")
+    if not isinstance(step.get("event"), str) or step["event"] not in SCHEDULE_EVENTS:
+        errors.append(f"{label}.event 必须是 {' / '.join(sorted(SCHEDULE_EVENTS))}")
+    for field in ("after", "repeat"):
+        value = step.get(field, 1)
+        if not (type(value) is int and 1 <= value <= SCHEDULE_MAX_OCCURRENCES or isinstance(value, dict)):
+            errors.append(f"{label}.{field} 必须是 1–{SCHEDULE_MAX_OCCURRENCES} 的整数或数值表达式")
+    if not isinstance(step.get("body"), list) or not step["body"]:
+        errors.append(f"{label}.body 必须是非空步骤数组")
 
 
 def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:

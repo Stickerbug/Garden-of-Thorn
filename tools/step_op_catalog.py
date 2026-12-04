@@ -96,9 +96,10 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "discard_choice_then_draw": ("弃一张再抽等量", "card", {}, "张数由卡上写的参数决定"),
     "auto_play": ("自动打出", "card", {"card": {"ref": "current_card"}, "mode": "queue"},
                   "mode=queue 进队列；cost 默认 free"),
-    "delayed_effect": ("延迟效果", "card",
-                       {"target": "self", "duration": 1, "body": [{"op": "log", "message": "延迟效果触发"}]},
-                       "duration 是回合数"),
+    "schedule": ("等待规则事件", "card",
+                 {"event": "target_turn_start", "target": "self", "after": 2,
+                  "body": [{"op": "log", "message": "延迟效果触发"}]},
+                 "after 为首次执行前应发生的次数，repeat 为执行次数，when 在到期时检查"),
     "snapshot": ("快照存取", "card", {"action": "save", "target": "self", "store": "card_prop_snapshot"},
                  "action 认 save / load（旧 restore 已合并）"),
     # ---- 装备 ----

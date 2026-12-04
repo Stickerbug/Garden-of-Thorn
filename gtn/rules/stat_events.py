@@ -38,7 +38,7 @@ _DIRECT_STAT_ALIASES = {
 # Nested effects report their own mutations, including when delayed effects run.
 CONTAINER_EFFECTS = frozenset({
     'if', 'if_else', 'repeat', 'repeat_until', 'for_each', 'for_each_selected_card',
-    'for_each_list', 'delayed_effect', 'defer_game_over',
+    'for_each_list', 'schedule', 'defer_game_over',
 })
 
 

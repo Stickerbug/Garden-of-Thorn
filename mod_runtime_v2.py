@@ -189,7 +189,7 @@ ADVANCED_ATOMIC_OPS = {
     "add_tag", "add_tag_to_zone",
     # Round 42 / 批次 AF：``transform_card`` / ``card_counter`` / ``emit_event`` /
     # ``modify_damage`` 已删除（见 ``REMOVED_ATOMIC_OPS`` 的替代写法）。
-    "delayed_effect",
+    "schedule",
     # Round 20: ``random_move_card_to_hand`` / ``move_random_card_to_hand``
     # (Round 1 draft names, never used by shipped data) were folded into
     # ``random_zone_card_to_hand``; see ``REMOVED_ATOMIC_OPS``.
@@ -243,9 +243,6 @@ ADVANCED_ATOMIC_OPS = {
     # ``tag_op`` / ``move_card`` 的卡片位都认），卡数据已迁到
     # ``card_prop_change`` + ``tag_op`` 两步；见
     # ``mod_spec_v2.REMOVED_ATOMIC_OPS["grant_temp_swift_highest_e"]``。
-    # Round 37 / 批次 AD-2：``timed_effect`` 与两条 ``delayed_*`` 并进
-    # ``delayed_effect(mode:"timed"|"blind"|"reveal_hand")``（登记名见上一行），
-    # 旧名进 REMOVED_ATOMIC_OPS，写出来是显式报错。
     # Round 27：`discard` / `random_discard_from_hand` 拆成"取值表达式 + 通用步骤"，
     # 实现删除（见 REMOVED_ATOMIC_OPS 的替代写法）。
 }
@@ -1233,13 +1230,6 @@ def listener_condition_from_params(params: Any) -> Any:
 
 
 LISTENER_TRIGGER_ALIASES = {
-    # delayed_effect（旧 timed_effect）
-    "turn_start": "target_turn_start",
-    "turn_end": "target_turn_end",
-    "after_status_clear": "target_turn_start_after_status_clear",
-    "after_draw": "target_turn_start_after_draw",
-    "start_of_turn": "target_turn_start",
-    "end_of_turn": "target_turn_end",
     # on_event（旧 register_play_listener / once_per_play）
     "card_played": "play",
     "owner_play": "play",
@@ -1257,16 +1247,7 @@ LISTENER_TRIGGER_ALIASES = {
 }
 
 # The trigger vocabulary each listener op implements, after alias normalisation.
-# Round 37 / 批次 AD-2：延迟族（``delayed_effect``）与监听族（``on_event``）各
-# 一张词表；旧名 ``timed_effect`` / ``once_per_play`` / ``register_play_listener``
-# 的条目随实现一起退役（写出来先在 ``_retired_atom_runtime_error`` 被拦下）。
 LISTENER_TRIGGERS = {
-    "delayed_effect": {
-        "target_turn_start", "target_turn_start_after_status_clear",
-        "target_turn_start_after_draw", "target_turn_end", "owner_turn_start",
-        "owner_turn_end", "friendly_turn_start", "enemy_turn_start",
-        "any_turn_start", "any_turn_end",
-    },
     # Round 47 / 批次 AK：``damage_taken`` / ``response`` 是 ``on_event`` 的
     # ``response`` 分支（数据驱动的吸收 / 反弹窗口）认的时点。
     "on_event": {"play", "this_play", "after_all", "equipment_trigger", "damage_taken", "response"},
@@ -2801,7 +2782,7 @@ CONDITION_OWNED_OPS = {
     # per-iteration filter (the whole loop is gated with ``run_if``/``unless``),
     # and the listener family consumes it as a fire-time check.
     "for_each", "for_each_selected_card", "for_each_list",
-    "on_event", "delayed_effect", "absorb_attack_damage",
+    "on_event", "absorb_attack_damage",
 }
 
 # ``condition``/``cond`` gate a step; ``run_if`` is the same gate under a second
@@ -4171,7 +4152,7 @@ def _try_run_engine_atomic_op(engine, context: Dict[str, Any], op: str, params: 
     engine_context = context
     try:
         engine._run_effect_list(source_id, card, [engine_effect], choice if isinstance(choice, dict) else None, engine_context)
-    except (KeyboardInterrupt, SystemExit):
+    except (KeyboardInterrupt, SystemExit, ActionWorkBudgetExceeded):
         raise
     except Exception as exc:
         _log_runtime_error(engine, context, effect_type, exc)
@@ -4201,9 +4182,14 @@ def _engine_effect_from_step(
         for key, value in step.items()
         if key not in reserved_keys
     }
+    schedule_condition = raw_params.get("when") if resolved_effect_type == "schedule" else None
+    if schedule_condition is not None:
+        raw_params = {key: value for key, value in raw_params.items() if key != "when"}
     params = copy.deepcopy(raw_params) if defer_values else _materialize_atomic_value(engine, context, raw_params)
     if not isinstance(params, dict):
         params = {}
+    if schedule_condition is not None:
+        params["when"] = copy.deepcopy(schedule_condition)
     if (
         "type" not in params
         and isinstance(step.get("op"), str)

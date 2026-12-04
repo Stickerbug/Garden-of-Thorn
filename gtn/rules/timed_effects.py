@@ -1,159 +1,121 @@
-"""Register and resolve the delayed card effects shared by both PvP modes."""
+"""Dispatch scheduled effects at a player's future rule events."""
 
 from __future__ import annotations
 
-import json
-from collections import deque
+from copy import deepcopy
 from typing import TYPE_CHECKING
+
+from mod_spec_v2 import SCHEDULE_EVENTS, SCHEDULE_MAX_OCCURRENCES, TURN_SCHEDULE_EVENTS
 
 if TYPE_CHECKING:
     from cards import CardInstance
     from game_engine import GameEngine
 
 
-_MAX_STORED_TIMERS = 200
-_MAX_DUE_TIMERS = 512
-
-_TARGET_PHASES = {
-    'target_turn_start': 'normal',
-    'turn_start': 'normal',
-    'target_turn_start_after_status_clear': 'after_status_clear',
-    'target_turn_start_after_draw': 'after_turn_start_draw',
-    'target_turn_end': 'turn_end',
-    'turn_end': 'turn_end',
-}
+_MAX_PENDING = 200
 
 
-def _owner_trigger_matches(
-    self: GameEngine, trigger: str, owner_id: int, current_player: int, phase: str,
-) -> bool:
-    if trigger == 'owner_turn_end':
-        return phase == 'turn_end' and current_player == owner_id
-    if trigger == 'any_turn_end':
-        return phase == 'turn_end'
-    if phase != 'normal':
-        return False
-    if trigger == 'owner_turn_start':
-        return current_player == owner_id
-    if trigger == 'friendly_turn_start':
-        return self._same_timer_side(owner_id, current_player)
-    if trigger == 'enemy_turn_start':
-        return self._opposite_timer_side(owner_id, current_player)
-    if trigger == 'any_turn_start':
-        return True
-    return False
-
-
-def timer_targets(self: GameEngine, player_id: int, target: object) -> list[int]:
-    if target in ('global', 'team'):
-        return [player_id]
-    try:
-        ids = self._resolve_targets(player_id, target)
-    except Exception:
-        ids = [player_id]
-    ids = [int(pid) for pid in ids if isinstance(pid, int) and 0 <= pid < len(self.players)]
-    return ids or [player_id]
-
-
-def _clone_timer_effects(effects: list) -> list:
-    try:
-        return json.loads(json.dumps(effects or [], ensure_ascii=False))
-    except Exception:
-        return list(effects or [])
+def begin_turn_event(self: GameEngine, player_id: int, phase: str = 'normal') -> None:
+    self._turn_boundary_claim(('schedule_started', TURN_SCHEDULE_EVENTS[phase], player_id))
 
 
 def register_timed_effect(
-    self: GameEngine, owner_id: int, target_id: int, trigger: str, duration: int,
+    self: GameEngine, owner_id: int, target_id: int, event: str, repeat: int,
     effects: list, card: CardInstance | None = None, condition: object = None,
+    *, after: int = 1, skip_play: int | None = None,
 ) -> None:
-    if duration <= 0 or not effects:
-        return
-    if not hasattr(self, 'timed_effects') or not isinstance(self.timed_effects, list):
-        self.timed_effects = []
-    timer_serial = int(getattr(self, '_timed_effect_serial', 0) or 0) + 1
-    self._timed_effect_serial = timer_serial
+    if event not in SCHEDULE_EVENTS or not all(1 <= n <= SCHEDULE_MAX_OCCURRENCES for n in (after, repeat)):
+        raise ValueError(f'无效的定时规则: {event!r}, after={after}, repeat={repeat}')
+    if len(self.timed_effects) >= _MAX_PENDING:
+        raise ValueError('定时规则数量超出上限')
+    self._timed_effect_serial += 1
     entry = {
-        '_timer_id': timer_serial,
+        '_timer_id': self._timed_effect_serial,
         'owner_id': owner_id,
         'target_id': target_id,
-        'trigger': trigger or 'target_turn_start',
-        'remaining': max(1, min(int(duration), 999)),
-        'effects': _clone_timer_effects(effects),
+        'trigger': event,
+        'wait': after,
+        'remaining': repeat,
+        'effects': deepcopy(effects),
+        'condition': deepcopy(condition),
+        'card_instance_id': getattr(card, 'instance_id', None),
     }
-    if condition is not None:
-        cloned_condition = _clone_timer_effects([condition])
-        entry['condition'] = cloned_condition[0] if cloned_condition else condition
-    if card is not None and getattr(card, 'instance_id', None) is not None:
-        entry['card_instance_id'] = card.instance_id
+    if ('schedule_started', event, target_id) in self._turn_boundary_processed_sources:
+        entry['skip_boundary'] = self._turn_boundary_id
+    if skip_play is not None:
+        entry['skip_play'] = skip_play
     self.timed_effects.append(entry)
-    if len(self.timed_effects) > _MAX_STORED_TIMERS:
-        self.timed_effects = self.timed_effects[-_MAX_STORED_TIMERS:]
+
+
+def schedule_effect(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    targets = self._step_target_ids(player_id, card, params, context, op='schedule')
+    if len(self.timed_effects) + len(targets) > _MAX_PENDING:
+        raise ValueError('定时规则数量超出上限')
+    after = self._eval_int(player_id, params.get('after', 1), card)
+    repeat = self._eval_int(player_id, params.get('repeat', 1), card)
+    event = params['event']
+    # on_play runs before this same card dispatches its completed play event.
+    skip_play = None
+    if card and event == 'card_played' and (context or {}).get('current_event') == 'on_play':
+        skip_play = card.instance_id
+    for target in targets:
+        self._register_timed_effect(
+            player_id, target, event, repeat, params['body'], card,
+            condition=params.get('when'), after=after, skip_play=skip_play if target == player_id else None,
+        )
 
 
 def run_timed_effects_for_turn(self: GameEngine, current_player: int, phase: str = 'normal') -> None:
-    """Process due timers in order, including new registrations in the same pass."""
-    if not getattr(self, 'timed_effects', None):
+    event = TURN_SCHEDULE_EVENTS[phase]
+    self._begin_timed_turn_event(current_player, phase)
+    if self._turn_boundary_claim(('schedule_dispatched', event, current_player)):
+        boundary = self._turn_boundary_id if self._turn_boundary_active else None
+        run_scheduled_event(self, current_player, event, boundary=boundary)
+
+
+def run_scheduled_event(
+    engine: GameEngine, player_id: int, event: str,
+    *, boundary: int | None = None, event_card: CardInstance | None = None,
+) -> None:
+    if not engine.timed_effects:
         return
-    pending = deque(self.timed_effects)
-    self.timed_effects = []
+    # Fix the ready set before running any body. Scheduling during a body waits
+    # for a later occurrence even if turn-start settlement re-enters this phase.
+    event_card_id = getattr(event_card, 'instance_id', None)
+    ready = []
     kept = []
-    processed_count = 0
-    while pending and processed_count < _MAX_DUE_TIMERS:
-        entry = pending.popleft()
-        if not isinstance(entry, dict):
-            continue
-        trigger = str(entry.get('trigger') or 'target_turn_start')
-        owner_id = int(entry.get('owner_id', current_player))
-        target_id = int(entry.get('target_id', owner_id))
-        target_phase = _TARGET_PHASES.get(trigger)
-        if target_phase is not None:
-            due = phase == target_phase and current_player == target_id
-        else:
-            due = _owner_trigger_matches(self, trigger, owner_id, current_player, phase)
-        if not due:
+    for entry in engine.timed_effects:
+        if (
+            entry['trigger'] != event or entry['target_id'] != player_id
+            or boundary is not None and entry.get('skip_boundary') == boundary
+        ):
             kept.append(entry)
             continue
-        timer_id = entry.get('_timer_id')
-        if timer_id is None:
-            timer_id = int(getattr(self, '_timed_effect_serial', 0) or 0) + 1
-            self._timed_effect_serial = timer_id
-            entry['_timer_id'] = timer_id
-        if bool(getattr(self, '_turn_boundary_active', False)):
-            key = ('timed_effect', str(phase or ''), int(current_player), int(timer_id))
-            if not self._turn_boundary_claim(key):
-                kept.append(entry)
-                continue
-        remaining = int(entry.get('remaining', 0))
-        card_instance_id = entry.get('card_instance_id')
-        timer_card = self._find_card_by_instance_id(card_instance_id) if card_instance_id is not None else None
-        timer_context = {
-            'event': 'timed_effect',
-            'source_id': owner_id,
-            'target_id': target_id,
-            'timer_current_player': current_player,
-            'timer_remaining': remaining,
+        if event_card_id is not None and event_card_id == entry.get('skip_play'):
+            del entry['skip_play']
+            kept.append(entry)
+            continue
+        entry['wait'] = max(0, entry['wait'] - 1)
+        if entry['wait']:
+            kept.append(entry)
+            continue
+        entry['remaining'] -= 1
+        ready.append(entry)
+        if entry['remaining']:
+            kept.append(entry)
+    engine.timed_effects = kept
+    for entry in ready:
+        engine._consume_action_work()
+        source = entry['owner_id']
+        card = engine._find_card_by_instance_id(entry['card_instance_id'])
+        context = {
+            'event': event, 'source_id': source, 'target_id': player_id,
+            'timer_current_player': player_id, 'timer_remaining': entry['remaining'] + 1,
+            'event_card_instance_id': event_card_id,
         }
-        condition = entry.get('condition')
-        condition_holds = True
-        if condition is not None:
-            condition_holds = self._loop_iteration_allows(owner_id, timer_card, condition, timer_context)
-        if condition_holds:
-            self._run_effect_list(
-                owner_id,
-                timer_card,
-                entry.get('effects', []),
-                None,
-                timer_context,
-            )
-        entry['remaining'] = remaining - 1
-        if entry['remaining'] > 0:
-            kept.append(entry)
-        processed_count += 1
-        if self.timed_effects:
-            pending.extend(self.timed_effects)
-            self.timed_effects = []
-    if pending:
-        kept.extend(pending)
-    if self.timed_effects:
-        kept.extend(self.timed_effects)
-    self.timed_effects = kept[-_MAX_STORED_TIMERS:]
+        condition = entry['condition']
+        if condition is None or engine._loop_iteration_allows(source, card, condition, context):
+            engine._run_effect_list(source, card, entry['effects'], None, context)

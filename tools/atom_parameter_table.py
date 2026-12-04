@@ -1442,8 +1442,7 @@ SAMPLE_SPOT_CHECKS = (
     ("draw", "`count` 回落 `amount`（默认 1）、`hooks`（默认 true）、`log_amount`（drawn/requested）、"
              "`modifiers`（sluggish 修正）、`target`", "一致"),
     ("for_each", "`source/items/targets/list/collection/values`、`as/var/name`、`limit` 默认 200", "一致"),
-    ("delayed_effect", "`mode`（timed/blind/reveal_hand）；timed 分支 `trigger`/`duration`/`effects`/`body`"
-                       "（运行时 `effects`→`body` 双向兼容），blind 分支 `amount`/`target`", "一致"),
+    ("schedule", "`event`/`target`/`after`/`repeat`/`when`/`body`。`when` 在到期时检查", "一致"),
     ("auto_play", "`mode`（card/zone_top）；`card`/`actor`/`target`/`auto_choice`/`no_cost`/`source_name`", "一致"),
     ("move_card", "`mode`/`card`/`cards`/`zone`/`target_zone`/`position`/`target`（共享移动助手）", "一致"),
     ("equipment_op(mode:place)", "`card`/`owner`/`effect_target`，参见装备落位规则", "一致"),
@@ -1747,7 +1746,7 @@ def render(model: dict) -> str:
     lines.append("2. **两条路径同步实现**：`mod_runtime_v2.run_v2_step`（顶层步骤）与 `game_engine._atomic_<op>`")
     lines.append("   （嵌套 body / 定时器 / 旧写法走这条）；同名参数默认值必须一致，否则按 §5.4 改名或统一。")
     lines.append("3. **能挂现成挂点就别造新词**：`on_play` / `on_owner_turn_start` / `on_equipment_trigger` /")
-    lines.append("   `on_damage_taken` / `on_response` / `delayed_effect` / `on_event`（§12.1 第 3 步）。")
+    lines.append("   `on_damage_taken` / `on_response` / `schedule` / `on_event`（§12.1 第 3 步）。")
     lines.append("4. **参数按通用约定写**：数值/文本参数直接吃取值表达式（§14.2 列出了已覆盖的 op 与参数键）；")
     lines.append("   步骤门控用 `condition`/`unless`（控制流 op 用 `run_if`/`unless`，§14.1）；")
     lines.append("   默认文案用 `log`，关掉用 `log: false` / `silent: true`（§14.3）。")

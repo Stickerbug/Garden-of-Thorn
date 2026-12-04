@@ -607,7 +607,8 @@ class GameEngine2v2(GameEngine):
         ):
             return False
         if self.round_num > 1 and foresight_draw_count is not None:
-            resume_turn_start_draw(self, player_id, foresight_draw_count)
+            if not resume_turn_start_draw(self, player_id, foresight_draw_count):
+                return False
         if not settle_turn_start_resources_and_equipment(
             self, player_id, early_owner_turn_start_equipment,
             recover_elixir=turn_skip_reason != 'ocean_action', resumed_after_choice=foresight_draw_count is not None,

@@ -23,6 +23,14 @@ CARD_QUERY_FILTERS = frozenset({
     "require_flags", "exclude_flags", "condition",
     "max_base_cost_e", "min_cost_e", "max_cost_e",
 })
+TURN_SCHEDULE_EVENTS = {
+    "normal": "target_turn_start",
+    "after_status_clear": "target_turn_start_after_status_clear",
+    "after_turn_start_draw": "target_turn_start_after_draw",
+    "turn_end": "target_turn_end",
+}
+SCHEDULE_EVENTS = frozenset((*TURN_SCHEDULE_EVENTS.values(), "card_played"))
+SCHEDULE_MAX_OCCURRENCES = 999
 CREATE_CARD_OVERFLOW = ("skip", "discard", "enter")
 CREATE_CARD_PROPERTIES = frozenset({
     "cost_e", "cost_m", "charge_value", "power_value", "power_base",
@@ -356,10 +364,7 @@ _CORE_LOGIC_OPS = {
     # ``list_modify(list=..., mode=set|append|insert|delete|clear, index=..., value=...)``；
     # Round 48 / 批次 AL：``list_modify`` 本身删除——列表写值 =
     # ``player_var_change(mode:"set")``（现在也写列表）+ ``collection_op``。
-    # Round 37 / 批次 AD-2：``timed_effect`` 并进 ``delayed_effect(mode:"timed")``。
-    "delayed_effect",
-    # Round 41 / 批次 AE-5：``countdown_var`` 已删除（"写初值 + 每次触发减 1" =
-    # ``player_var_change(mode:"set")`` + ``delayed_effect(mode:"timed")``）。
+    "schedule",
     # Round 29 / 批次 X：``player_prop_set`` / ``player_prop_add`` 合并成
     # ``player_prop_change(mode=set|add)``；Round 31 起两个垫片已删除。
     "player_prop_change",
@@ -435,9 +440,6 @@ _CORE_LOGIC_OPS = {
     # Round 46 / batch AJ：``grant_temp_swift_highest_e`` 已删除——它卡在
     # "缺少按属性取极值的区域选牌选择器"上，这一批把这个通用能力补成
     # ``zone_card``（替代写法见 :data:`REMOVED_ATOMIC_OPS`）。
-    # Round 37 / 批次 AD-2：``delayed_blind_next_turn`` /
-    # ``delayed_reveal_hand_next_turn`` 并进
-    # ``delayed_effect(mode:"blind"|"reveal_hand")``。
 
     # 由"卡专用原子 → 通用数据步骤"重构抽出的通用能力。
     # 它们本来就是引擎里可复用的原子，这里补登记以免被误算作长尾。
@@ -1165,7 +1167,7 @@ REMOVED_ATOMIC_OPS = {
     #   * 倒计时 → "写初值 + 定时减一"两条通用步骤
     "countdown_var": (
         '{"op":"player_var_change","mode":"set","name":"timer","value":3,"target":"self"} + '
-        '{"op":"delayed_effect","mode":"timed","trigger":"target_turn_start","duration":3,'
+        '{"op":"schedule","event":"target_turn_start","repeat":3,'
         '"target":"self","body":[{"op":"player_var_change","mode":"sub","name":"timer",'
         '"value":1,"target":"self"}]}'
     ),
@@ -1621,13 +1623,10 @@ REMOVED_ATOMIC_OPS = {
     "copy_choice_with_discount": '{"op":"request","type":"discount_copy","discount_e":1}（拟态：复制选中的手牌并打折）',
     "request_reorder_deck": '{"op":"request","type":"reorder_deck","target":"enemy","message":"调整对手牌堆顺序"}',
 
-    # Round 37 / 批次 AD-2（延迟族三合一）：``timed_effect`` 与两条
-    # ``delayed_*_next_turn`` 并进 ``delayed_effect``，``mode`` 选分支
-    # （timed / blind / reveal_hand）。三条分支共用同一张计时表
-    # （``_register_timed_effect``），所以 trigger 与触发相位逐字保留。
-    "timed_effect": '{"op":"delayed_effect","mode":"timed","trigger":"target_turn_start","duration":1,"target":"target","body":[…]}（trigger 见运行时词表：target_turn_start / target_turn_start_after_status_clear / target_turn_start_after_draw / target_turn_end / owner_turn_start / owner_turn_end / any_turn_start / any_turn_end / friendly_turn_start / enemy_turn_start；once:true 等价 duration:1）',
-    "delayed_blind_next_turn": '{"op":"delayed_effect","mode":"blind","target":"target","amount":1}（目标下回合开始、状态清算之后失明并洗牌）',
-    "delayed_reveal_hand_next_turn": '{"op":"delayed_effect","mode":"reveal_hand","target":"target"}（目标下回合开始时展示其手牌）',
+    "delayed_effect": '{"op":"schedule","event":"target_turn_start","target":"target","body":[…]}',
+    "timed_effect": '{"op":"schedule","event":"target_turn_start","target":"target","body":[…]}',
+    "delayed_blind_next_turn": 'schedule(event:"target_turn_start_after_status_clear", body:[status_op, shuffle])',
+    "delayed_reveal_hand_next_turn": 'schedule(event:"target_turn_start", body:[reveal])',
 
     # Round 37 / 批次 AD-2（监听族四合一 + 广播族二合一）：``on_event`` 的
     # ``trigger`` 选监听时点（Round 42 / 批次 AF 起底下的 ``emit_event`` 也删除了，

@@ -161,6 +161,7 @@ def prepare_turn_start_draw(
     engine: GameEngine, player_id: int, player: PlayerState, *, stop_after_turn_hook: bool,
 ) -> set[int] | None:
     """Return equipment settled before the draw, or None if turn start stopped."""
+    engine._begin_timed_turn_event(player_id)
     engine._reset_turn_damage_counters()
     engine._run_v2_event_hooks('turn_start', {
         'source_player': player_id,
@@ -404,11 +405,12 @@ def _draw_turn_start_cards(
     engine._clear_sluggish_after_draw(player_id)
 
 
-def resume_turn_start_draw(engine: GameEngine, player_id: int, pending_draw_count: int) -> None:
+def resume_turn_start_draw(engine: GameEngine, player_id: int, pending_draw_count: int) -> bool:
     from gtn.rules.formal_logic_runtime import consume_draw_reduction
 
     count = max(0, pending_draw_count - consume_draw_reduction(engine, player_id))
     _draw_turn_start_cards(engine, player_id, count)
+    return settle_turn_start_after_draw(engine, player_id, equipment_events=True)
 
 
 def settle_turn_start_after_draw(engine: GameEngine, player_id: int, *, equipment_events: bool) -> bool:

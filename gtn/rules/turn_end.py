@@ -99,6 +99,7 @@ def _run_turn_end_event_pass(engine: GameEngine, player_id: int) -> None:
 def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     """Return whether the mode may proceed to its next turn or round."""
     engine._start_new_turn_boundary()
+    engine._begin_timed_turn_event(player_id, 'turn_end')
     player = engine.players[player_id]
     engine._run_v2_event_hooks('turn_end', {
         'source_player': player_id,

@@ -59,6 +59,9 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                     engine.v2_event_hooks = [{'hook': 'before_draw', 'steps': [
                         {'op': 'log', 'message': 'turn start draw hook'},
                     ]}]
+                    engine._register_timed_effect(0, 0, 'target_turn_start_after_draw', 1, [
+                        {'op': 'log', 'message': 'after draw schedule'},
+                    ])
 
                     engine._start_player_turn(0)
                     if foresight:
@@ -68,6 +71,8 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                     self.assertEqual(len(player.hand), 3)
                     self.assertNotIn('formal_logic_draw_reduction', player.custom_vars)
                     self.assertEqual(engine.log.count('turn start draw hook'), 1)
+                    self.assertEqual(engine.log.count('after draw schedule'), 1)
+                    self.assertLess(engine.log.index('turn start draw hook'), engine.log.index('after draw schedule'))
                     self.assertEqual((player.elixir, player.overload), (4, 0))
                     fire = next(i for i, line in enumerate(engine.log) if '受到2点灼烧伤害' in line)
                     recovery = next(i for i, line in enumerate(engine.log) if '回复5E' in line)
@@ -185,16 +190,16 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                     card.instance_flags.add(flag)
                     player.hand.append(card)
                 engine.reality_events = {13}
-                triggers = ('target_turn_end', 'owner_turn_end', 'any_turn_end')
-                for trigger in triggers:
+                messages = ('first scheduled effect', 'second scheduled effect', 'third scheduled effect')
+                for message in messages:
                     engine._register_timed_effect(
-                        0, 0, trigger, 1, [{'op': 'log', 'params': {'message': trigger}}],
+                        0, 0, 'target_turn_end', 1, [{'op': 'log', 'message': message}],
                     )
 
                 self.assertTrue(engine.end_turn(0)['success'])
 
                 self.assertEqual(engine.timed_effects, [])
-                self.assertEqual([line for line in engine.log if line in triggers], list(triggers))
+                self.assertEqual([line for line in engine.log if line in messages], list(messages))
                 self.assertEqual(player.heal_block, 3)
                 self.assertEqual(player.custom_vars['hel_crit_multiplier_turn_bonus'], 0)
                 self.assertEqual(retained.hand_blind_turns, 0)
@@ -984,7 +989,7 @@ class TurnBoundarySettlementTests(unittest.TestCase):
             else:
                 CARD_DEFS[soil_id] = previous
 
-    def test_new_matching_timed_effect_settles_in_same_boundary(self):
+    def test_nested_schedule_waits_for_next_matching_phase(self):
         engine = self._prime_1v1()
         engine.current_player = 1
         engine._ensure_turn_boundary()
@@ -994,26 +999,21 @@ class TurnBoundarySettlementTests(unittest.TestCase):
             'target_turn_start',
             1,
             [{
-                # Round 50 / 批次 AN：``timed_effect`` / ``var_add`` 早已并进
-                # ``delayed_effect(mode:"timed")`` / ``player_var_change(mode:"add")``。
-                # 引擎原生路径（``_register_timed_effect`` 的 effects 列表）走
-                # ``_effect_params``：扁平写法会丢掉 ``body``，所以这里用
-                # ``params`` 形状（``_effect_params`` 原样返回）。
-                'op': 'delayed_effect',
-                'params': {
-                    'mode': 'timed',
-                    'target': 'event_target',
-                    'trigger': 'target_turn_start',
-                    'duration': 1,
-                    'body': [{
-                        'op': 'player_var_change',
-                        'params': {'mode': 'add', 'target': 'event_target',
-                                   'name': 'boundary_probe', 'value': 1},
-                    }],
-                },
+                'op': 'schedule', 'target': 'event_target', 'event': 'target_turn_start',
+                'body': [
+                    {'op': 'player_var_change', 'mode': 'add', 'target': 'event_target',
+                     'name': 'boundary_probe', 'value': 1},
+                ],
             }],
         )
 
+        engine._run_timed_effects_for_turn(1)
+        engine._run_timed_effects_for_turn(1)
+        self.assertNotIn('boundary_probe', engine.players[1].custom_vars)
+        self.assertEqual(len(engine.timed_effects), 1)
+
+        engine._finish_turn_boundary()
+        engine._ensure_turn_boundary()
         engine._run_timed_effects_for_turn(1)
 
         self.assertEqual(engine.players[1].custom_vars.get('boundary_probe'), 1)

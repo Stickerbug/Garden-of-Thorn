@@ -7711,12 +7711,12 @@ class GameEngine(reality_events.RealityEngineMixin):
         # （``body``/``steps``/``then``/``else``/``condition``）**也要**传给原子。
         # 以前它们在这里被丢掉，于是引擎原生路径（``_register_timed_effect`` 的
         # effects、``defer_game_over`` 的 body、测试里手写的步骤列表）中的
-        # ``for_each`` / ``delayed_effect`` / ``if_else`` 会**静默不执行**；
+        # ``for_each`` / ``schedule`` / ``if_else`` 会**静默不执行**；
         # v2 运行时路径由 ``_engine_effect_from_step`` 把这些键补回来，两条路径
         # 因此一直不一致。现在这里与那条路径对齐，只保留 ``type``/``op``/``log``
         # 三个"不是参数"的键在参数之外。
         # 说明：``condition`` 交给 ``step_gate_conditions`` 判定归属——像
-        # ``if_else`` / ``repeat`` / ``delayed_effect`` 这类**自己拥有** condition
+        # ``if_else`` / ``repeat`` 这类**自己拥有** condition
         # 的 op，门控只认 ``run_if``，所以这里照传不会变成"双重门控"。
         return {
             key: value
@@ -8695,7 +8695,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return player_a != player_b
         return player_a != player_b
 
-    _timer_targets = timed_effects.timer_targets
+    _begin_timed_turn_event = timed_effects.begin_turn_event
     _register_timed_effect = timed_effects.register_timed_effect
 
     def _run_target_turn_start_after_draw_equipment(self, current_player: int) -> None:
@@ -8720,101 +8720,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             )
 
     _run_timed_effects_for_turn = timed_effects.run_timed_effects_for_turn
-
-    # ------------------------------------------------------------------
-    # Round 37 / 批次 AD-2：延迟效果族三合一 —— ``delayed_effect``
-    # （旧 ``timed_effect`` / ``delayed_blind_next_turn`` /
-    # ``delayed_reveal_hand_next_turn``，三个旧名进 REMOVED_ATOMIC_OPS）。
-    #
-    # 三条分支都还是同一个 ``_register_timed_effect`` 计时表，所以**时点语义**
-    # 与合并前逐条相同：
-    #
-    #   * ``mode:"timed"``（默认，旧 ``timed_effect``）—— ``trigger`` 透传
-    #     （别名照旧归一），``duration``/``turns`` 定持续回合数，``once:true``
-    #     等价于 ``duration:1``，``body``/``effects``/``steps`` 到点时按原顺序
-    #     结算，可选的火时 ``condition`` 走同一条 ``_loop_iteration_allows``。
-    #   * ``mode:"blind"``（旧 ``delayed_blind_next_turn``）—— 目标下回合开始、
-    #     **状态清算之后**（``target_turn_start_after_status_clear``）失明
-    #     ``amount`` 层 + 洗牌，固定 ``duration:1``。
-    #   * ``mode:"reveal_hand"``（旧 ``delayed_reveal_hand_next_turn``）—— 目标
-    #     下回合开始时（``target_turn_start``）展示其手牌，固定 ``duration:1``。
-    #
-    # ``target`` 三个分支共用同一个选择器集合（``_timer_targets``：「每个目标各
-    # 登记一份」的口径不变）。
-    # ------------------------------------------------------------------
-    DELAYED_EFFECT_MODES = ('timed', 'blind', 'reveal_hand')
-
-    def _delayed_effect_mode(self, params) -> str:
-        """``delayed_effect`` 的 ``mode`` 判别值（别名归一，默认 ``timed``）。"""
-
-        mode = str(params.get('mode') or '').strip().lower()
-        return {
-            '': 'timed',
-            'timed_effect': 'timed',
-            'timer': 'timed',
-            'custom': 'timed',
-            'blind_next_turn': 'blind',
-            'delayed_blind_next_turn': 'blind',
-            'reveal_hand_next_turn': 'reveal_hand',
-            'delayed_reveal_hand_next_turn': 'reveal_hand',
-        }.get(mode, mode)
-
-    def _atomic_delayed_effect(self, player_id, card, params, log, choice, context):
-        mode = self._delayed_effect_mode(params if isinstance(params, dict) else {})
-        if mode not in self.DELAYED_EFFECT_MODES:
-            self._log_mod_runtime_error(
-                'delayed_effect', RuntimeError(f'unsupported mode: {mode}'), player_id, card,
-            )
-            return
-        if mode == 'timed':
-            # Round 16 unified listener contract: ``trigger`` (aliases
-            # ``turn_start``/``turn_end``/... normalised), ``duration`` (alias
-            # ``turns``), ``body`` (aliases ``effects``/``steps``) and an
-            # optional fire-time ``condition`` are shared with the rest of the
-            # listener family.
-            trigger = str(
-                self._step_text_value(player_id, card, params.get('trigger')) or ''
-            )
-            trigger = normalize_listener_trigger('delayed_effect', trigger, default='target_turn_start')
-            if not listener_trigger_is_supported('delayed_effect', trigger):
-                self._log_mod_runtime_error(
-                    'delayed_effect', RuntimeError(f'unsupported trigger: {trigger}'), player_id, card,
-                )
-                return
-            duration = self._eval_int(player_id, params.get('duration', params.get('turns', 1)), card, 1)
-            if params.get('once') is True:
-                duration = 1
-            effects = listener_body_from_params(params)
-            if not effects:
-                return
-            condition = listener_condition_from_params(params)
-            for target_id in self._timer_targets(player_id, params.get('target', 'self')):
-                self._register_timed_effect(player_id, target_id, trigger, duration, effects, card, condition=condition)
-            return
-        if mode == 'blind':
-            amount = self._eval_int(player_id, params.get('amount', 1), card, 1)
-            # 墨水修复（设计 9.22）：``status_add_named`` 已在原子收敛中移除，
-            # 这里换用规范写法 ``status_op``，失明层数才能真正加上。
-            effects = [
-                {'op': 'status_op', 'action': 'add', 'status': 'blind', 'target': 'target', 'amount': amount},
-                {'type': 'shuffle', 'params': {'zone': 'hand', 'target': 'target'}},
-            ]
-            trigger = 'target_turn_start_after_status_clear'
-        else:
-            # ``mode:"reveal_hand"``：固定「下回合开始时展示其手牌」。
-            effects = [{'type': 'reveal', 'params': {'mode': 'enemy_hand', 'target': 'target'}}]
-            trigger = 'target_turn_start'
-        for target_id in self._timer_targets(player_id, params.get('target', 'target')):
-            self._register_timed_effect(player_id, target_id, trigger, 1, effects, card)
-            if log:
-                self.log_msg(log)
-
-    # Round 41 / 批次 AE-5：``countdown_var`` 已删除——"写一个初值 + 每次触发减 1"
-    # 就是两条通用步骤：``{"op":"player_var_change","mode":"set",...}`` 加
-    # ``{"op":"delayed_effect","mode":"timed","trigger":…,"duration":…,
-    # "body":[{"op":"player_var_change","mode":"sub",…}]}``（Round 37 / 批次 AD-2
-    # 起 ``_register_timed_effect`` 的定时器已由 ``delayed_effect(mode:"timed")`` 承接）。
-    # 旧名进 ``mod_spec_v2.REMOVED_ATOMIC_OPS``，写出来是显式报错。
+    _atomic_schedule = timed_effects.schedule_effect
 
     def _played_cards_total_this_turn(self, target_id: int, exclude_current: bool = False,
                                       actor_id: Optional[int] = None) -> int:
@@ -9812,7 +9718,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         if self.round_num > 1 and not skip_draw:
             draw_count = int((foresight_result or {}).get('draw_count', 0) or 0)
-            resume_turn_start_draw(self, player_id, draw_count)
+            if not resume_turn_start_draw(self, player_id, draw_count):
+                return
         if not finish_duel_turn_start(self, player_id, ps, early_equipment, resumed_after_choice=True):
             return
         if not settle_before_duel_action(self, player_id, ps):
@@ -10566,7 +10473,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
         Round 38 / 批次 AD-3（参数命名对齐）：body 键改走监听/循环族共用的
         ``listener_body_from_params``（``body`` → ``steps`` → ``effects``），与
-        ``delayed_effect`` / ``on_event`` / ``for_each`` 同一口径；此前是本方法
+        ``on_event`` / ``for_each`` 同一口径；此前是本方法
         自己写的 ``body`` → ``effects`` → ``steps``。官方包只用 ``body``（2 步），
         两个键同时出现的步骤 0 处，所以顺序差异不影响任何既有数据。
         """

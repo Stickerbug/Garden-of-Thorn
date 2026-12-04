@@ -14,6 +14,7 @@ from gtn.rules.damage_types import (
 from gtn.rules.effect_targets import CHOSEN_EVENT_TARGET, event_target_references
 from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 from gtn.rules.game_engine_state import apply_card_power_value
+from gtn.rules.timed_effects import run_scheduled_event
 from gtn.rules.runtime_inputs import (
     PLAYER_TARGET_KEYS, choice_card_instance_ids, first_numeric_player_target, iter_live_cards_by_instance_id,
 )
@@ -654,6 +655,7 @@ def dispatch_card_event(
         if 0 <= card_user_id < len(engine.players):
             player = engine.players[card_user_id]
             player.achievement_total_card_plays = max(0, int(getattr(player, 'achievement_total_card_plays', 0) or 0)) + 1
+            run_scheduled_event(engine, card_user_id, 'card_played', event_card=event_card)
         used_target = extra_context.get('target_id', default_target) if isinstance(extra_context, dict) else default_target
 
     event_card_id = getattr(event_card, 'instance_id', None)
