@@ -69,8 +69,9 @@ class IntentIconAssetsTests(unittest.TestCase):
                 "'/static/assets/story-intent/attack-normal.svg'",
                 "'/static/assets/story-intent/attack-heavy.svg'",
                 'function storyIntentCategory(entry) {',
-                'function storyIntentPrimary(entries) {',
+                'function storyIntentEntryLabel(entry) {',
                 'function createStoryIntentHead(entries) {',
+                'list.forEach((entry) => {',
                 "item.dataset.intentCategory = category;",
                 'const intentHead = createStoryIntentHead(structuredEntries);',
             )
@@ -98,8 +99,9 @@ class IntentIconAssetsTests(unittest.TestCase):
         missing = [
             needle for needle in (
                 '.story-intent-head {',
-                '.story-intent-head img {',
-                '.story-intent-head.is-attack-heavy',
+                '.story-intent-head-item {',
+                '.story-intent-head-item img {',
+                '.story-intent-head-item.is-attack-heavy',
                 '.story-intent-entry[data-intent-category="debuff"]',
                 '.story-intent-entry[data-intent-category="shield"]',
             )

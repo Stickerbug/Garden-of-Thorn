@@ -14334,46 +14334,52 @@
         return 'special';
     }
 
-    function storyIntentPrimary(entries) {
-        const order = [
-            'attack-heavy', 'attack-normal', 'attack-light', 'stun', 'debuff',
-            'card', 'shield', 'buff', 'charge', 'special',
-        ];
-        let best = '';
-        let bestRank = order.length;
-        (entries || []).forEach((entry) => {
-            const category = storyIntentCategory(entry);
-            const rank = order.indexOf(category);
-            if (rank >= 0 && rank < bestRank) {
-                best = category;
-                bestRank = rank;
-            }
-        });
-        return best;
+    function storyIntentEntryLabel(entry) {
+        const kind = String(entry?.kind || '');
+        const amount = Math.max(0, Number(entry?.amount) || 0);
+        const hits = Math.max(1, Number(entry?.hits) || 1);
+        if (kind === 'attack' || kind === 'self_damage') {
+            if (entry?.lethal) return lang === 'zh' ? '死亡' : 'Defeat self';
+            return `${amount}${hits > 1 ? `×${hits}` : ''}`;
+        }
+        if (kind === 'defend' || kind === 'buff') {
+            return `${storyIntentStatusLabel(entry?.stat || 'shield')} +${amount}`;
+        }
+        if (kind === 'status') {
+            return `${storyIntentStatusLabel(entry?.status)} +${amount}`;
+        }
+        if (kind === 'heal') return entry?.full ? (lang === 'zh' ? '回满' : 'Full') : `+${amount}`;
+        if (kind === 'card') {
+            const cardName = localize(storyContent?.cards?.[entry?.card_id]?.name);
+            return cardName ? `+${amount} ${cardName}` : t.addCard;
+        }
+        return localize(entry?.label) || storyIntentStatusLabel(entry?.status)
+            || (lang === 'zh' ? '特殊行动' : 'Special');
     }
 
     function createStoryIntentHead(entries) {
-        const category = storyIntentPrimary(entries);
-        if (!category) return null;
-        const badge = document.createElement('span');
-        badge.className = `story-intent-head is-${category}`;
-        badge.dataset.intentCategory = category;
-        const icon = document.createElement('img');
-        icon.src = STORY_INTENT_ICONS[category] || STORY_INTENT_ICONS.special;
-        icon.alt = '';
-        icon.setAttribute('aria-hidden', 'true');
-        badge.append(icon);
-        const attack = (entries || []).find(
-            (entry) => ['attack', 'self_damage'].includes(String(entry?.kind)),
-        );
-        if (attack) {
-            const value = document.createElement('strong');
-            const amount = Math.max(0, Number(attack.amount) || 0);
-            const hits = Math.max(1, Number(attack.hits) || 1);
-            value.textContent = `${amount}${hits > 1 ? `×${hits}` : ''}`;
-            badge.append(value);
-        }
-        return badge;
+        const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+        if (!list.length) return null;
+        const head = document.createElement('div');
+        head.className = 'story-intent-head';
+        list.forEach((entry) => {
+            const category = storyIntentCategory(entry);
+            const item = document.createElement('span');
+            item.className = `story-intent-head-item is-${category}`;
+            item.dataset.intentCategory = category;
+            const icon = document.createElement('img');
+            icon.src = STORY_INTENT_ICONS[category] || STORY_INTENT_ICONS.special;
+            icon.alt = '';
+            icon.setAttribute('aria-hidden', 'true');
+            item.append(icon);
+            const label = storyIntentEntryLabel(entry);
+            const strong = document.createElement('strong');
+            strong.textContent = label;
+            item.append(strong);
+            item.title = label;
+            head.append(item);
+        });
+        return head;
     }
 
     function createStoryIntentEntry(entry) {

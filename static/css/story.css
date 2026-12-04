@@ -8891,54 +8891,60 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   object-fit: contain;
   justify-self: center;
 }
-
-/* 2026-12-05：怪物出招提示——头顶类别徽标 + 条目图标（图标见 static/assets/story-intent/） */
+/* 2026-12-05：怪物出招提示——头顶依次显示每个效果（图标见 static/assets/story-intent/） */
 .story-intent-head {
   justify-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  max-width: 240px;
+}
+.story-intent-head-item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 26px;
-  padding: 2px 8px 2px 4px;
+  gap: 3px;
+  padding: 1px 6px 1px 3px;
   border: 1px solid rgba(28, 40, 52, .2);
   border-radius: 999px;
-  background: rgba(255, 255, 255, .88);
-  box-shadow: 0 4px 10px rgba(28, 40, 52, .14);
+  background: rgba(255, 255, 255, .9);
+  box-shadow: 0 2px 6px rgba(28, 40, 52, .12);
 }
-.story-intent-head img {
-  width: 24px;
-  height: 24px;
+.story-intent-head-item img {
+  width: 20px;
+  height: 20px;
   object-fit: contain;
   filter: drop-shadow(0 1px 1px rgba(28, 40, 52, .28));
 }
-.story-intent-head strong {
-  font: 800 14px/1 var(--font-main);
+.story-intent-head-item strong {
+  font: 800 12px/1 var(--font-main);
   color: #243042;
+  white-space: nowrap;
 }
-.story-intent-head.is-attack-light,
-.story-intent-head.is-attack-normal,
-.story-intent-head.is-attack-heavy {
+.story-intent-head-item.is-attack-light,
+.story-intent-head-item.is-attack-normal,
+.story-intent-head-item.is-attack-heavy {
   border-color: rgba(191, 45, 41, .38);
   background: rgba(255, 236, 232, .94);
 }
-.story-intent-head.is-debuff {
+.story-intent-head-item.is-debuff {
   border-color: rgba(104, 70, 150, .34);
   background: rgba(244, 238, 252, .94);
 }
-.story-intent-head.is-buff {
+.story-intent-head-item.is-buff {
   border-color: rgba(49, 142, 87, .34);
   background: rgba(236, 249, 240, .94);
 }
-.story-intent-head.is-shield {
+.story-intent-head-item.is-shield {
   border-color: rgba(49, 104, 169, .34);
   background: rgba(233, 243, 254, .94);
 }
-.story-intent-head.is-stun {
+.story-intent-head-item.is-stun {
   border-color: rgba(197, 139, 56, .4);
   background: rgba(255, 247, 232, .94);
 }
-.story-intent-head.is-charge,
-.story-intent-head.is-special {
+.story-intent-head-item.is-charge,
+.story-intent-head-item.is-special {
   border-color: rgba(28, 40, 52, .24);
   background: rgba(242, 244, 246, .94);
 }
@@ -8971,7 +8977,7 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   background: rgba(240, 243, 246, .8);
 }
 @media (max-width: 980px) {
-  .story-intent-head img { width: 18px; height: 18px; }
-  .story-intent-head strong { font-size: 12px; }
-  .story-intent-head { min-height: 22px; }
+  .story-intent-head-item img { width: 17px; height: 17px; }
+  .story-intent-head-item strong { font-size: 11px; }
+  .story-intent-head { max-width: 200px; }
 }
