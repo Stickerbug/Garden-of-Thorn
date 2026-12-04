@@ -7,6 +7,8 @@ from collections.abc import Collection, Iterable, Sequence
 from math import isfinite
 from typing import TYPE_CHECKING, TypeVar
 
+from mod_spec_v2 import FIRST_DRAFT_OFFER
+
 if TYPE_CHECKING:
     from cards import CardInstance
     from game_engine import GameEngine
@@ -95,24 +97,25 @@ def generate_draft_options(
     return available + weighted_unique_sample(fallback, count - len(available))
 
 
-def ensure_first_bloom_draft_includes_sewage(
+def ensure_first_draft_offer(
     pool: Iterable[CardInstance],
     options: Sequence[CardInstance],
     card_type: str,
     previous_types: Sequence[str],
+    forbidden_def_ids: Collection[str],
 ) -> list[CardInstance]:
-    result = list(options or [])
-    if card_type != 'bloom' or 'bloom' in (previous_types or []):
+    """Ensure the first draft of a type includes its first eligible declared offer."""
+    result = list(options)
+    if card_type in previous_types:
         return result
-    if any(card.def_id == 'Sewage' for card in result):
-        return result
-    sewage = next((card for card in pool if card.def_id == 'Sewage'), None)
-    if sewage is None:
-        return result
-    if result:
-        result[-1] = sewage
-    else:
-        result.append(sewage)
+    guaranteed = next((
+        card for card in pool
+        if card.card_type == card_type
+        and card.def_id not in forbidden_def_ids
+        and card.card_def.v2_resource.get(FIRST_DRAFT_OFFER) is True
+    ), None)
+    if guaranteed is not None and all(card.def_id != guaranteed.def_id for card in result):
+        result[-1:] = [guaranteed]
     return result
 
 

@@ -45,6 +45,7 @@ MOVE_CARD_FIELDS = {
     "transform": _MOVE_STEP_FIELDS | {"card", "into", "run_equip_effects"},
 }
 CARD_TYPES = ("thorn", "bloom", "root", "guard")
+FIRST_DRAFT_OFFER = "first_draft_offer"
 CARD_QUERY_FILTERS = frozenset({
     "card_type", "def_id", "require_selectable", "exclude_self", "exclude_error",
     "require_flags", "exclude_flags", "condition",
@@ -1977,6 +1978,7 @@ AUTHOR_SCHEMA = {
     "tagOpActions": {scope: list(actions) for scope, actions in TAG_OP_ACTIONS.items()},
     "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
     "cardZones": list(CARD_ZONES),
+    "firstDraftOfferField": FIRST_DRAFT_OFFER,
     "pileZones": list(PILE_ZONES),
     "pilePositions": list(PILE_POSITIONS),
     "moveCardFields": {mode: sorted(fields) for mode, fields in MOVE_CARD_FIELDS.items()},

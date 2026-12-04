@@ -3,7 +3,9 @@
 双击/重试的多余选牌越过 15 张上限（实测 16/15），开局校验拒绝、整局永久卡死。"""
 
 import unittest
+from unittest.mock import patch
 
+from cards import CARD_DEFS, CardDef, CardInstance
 from game_engine_2v2 import GameEngine2v2
 
 
@@ -53,6 +55,20 @@ class DraftOverPickTests(unittest.TestCase):
         valid, reason, details = engine.validate_pregame_ready()
         self.assertTrue(valid, (reason, details))
         self.assertEqual(len(engine.draft_picks[0]), target)
+
+    def test_a_declared_first_offer_applies_to_its_type_only_once(self):
+        engine = self._draft_engine()
+        engine.draft_type_order[:2] = ['root', 'root']
+        resource = {'id': 'lab:starter', 'card_type': 'root', 'first_draft_offer': True}
+        with patch.dict(CARD_DEFS, {resource['id']: CardDef.from_resource(resource)}):
+            ordinary = CardInstance('Leaf')
+            starter = CardInstance(resource['id'])
+            engine.draft_pool = [ordinary, starter]
+            with patch('game_engine.generate_draft_options', return_value=[ordinary]):
+                engine._generate_draft_options_for_player(0)
+                self.assertEqual(engine.draft_options[0], [starter])
+                self.assertTrue(engine.draft_pick(0, starter.def_id)['success'])
+                self.assertEqual(engine.draft_options[0], [ordinary])
 
 
 if __name__ == '__main__':

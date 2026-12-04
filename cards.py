@@ -8,10 +8,7 @@ from gtn.content.card_definition import CardDef
 from gtn.content.card_record_ids import card_record_id
 from gtn.rules.card_flags import CARD_FLAG_ALIASES, normalize_card_flag, normalize_card_flags
 from gtn.rules.card_state_copy import copy_plain_attributes
-from gtn.rules.draft_options import (
-    ensure_first_bloom_draft_includes_sewage as ensure_first_bloom_draft_includes_sewage,
-    generate_draft_options as generate_draft_options,
-)
+from gtn.rules.draft_options import generate_draft_options as generate_draft_options
 
 from gtn.rules.runtime_inputs import equipment_trigger_parameters, equipment_trigger_ready_turns
 

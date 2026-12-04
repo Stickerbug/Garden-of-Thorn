@@ -37,7 +37,7 @@ from gtn.rules.card_flags import card_flags_include, effective_card_flags
 from gtn.rules.card_state_copy import copy_prediction_log, copy_response_payload
 from gtn.rules import effect_values, prediction
 from gtn.rules.draft_options import (
-    commit_draft_pick, commit_draft_reroll, ensure_first_bloom_draft_includes_sewage, generate_draft_options,
+    commit_draft_pick, commit_draft_reroll, ensure_first_draft_offer, generate_draft_options,
 )
 from gtn.rules import reality_events
 from gtn.rules import prediction_outcome as _prediction_outcome
@@ -2335,15 +2335,13 @@ class GameEngine(reality_events.RealityEngineMixin):
             3,
             forbidden_def_ids=unique_owned,
         )
-        ensured = ensure_first_bloom_draft_includes_sewage(
+        self.draft_options[player_id] = ensure_first_draft_offer(
             player_pool,
             options,
             card_type,
             self.draft_type_order[:draft_index],
+            unique_owned,
         )
-        self.draft_options[player_id] = [
-            option for option in ensured if option.def_id not in unique_owned
-        ]
 
     def _draft_pool_for_player(self, player_id: int, *, card_type: Optional[str] = None) -> List[CardInstance]:
         """Return the draft pool with the selected event's weights."""

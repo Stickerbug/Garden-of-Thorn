@@ -28,6 +28,7 @@ from mod_spec_v2 import (
     EQUIPMENT_TURN_START_TIMINGS,
     EVENT_HOOK_OPS,
     EXPRESSION_OPS,
+    FIRST_DRAFT_OFFER,
     FORMAT_VERSION,
     FOR_EACH_BINDINGS,
     FOR_EACH_FIELDS,
@@ -626,6 +627,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     if "while_equipped" in event_def:
                         _validate_while_equipped(event_def["while_equipped"], f"{event_path}.while_equipped", errors)
     if registry == "cards":
+        if FIRST_DRAFT_OFFER in resource and not isinstance(resource[FIRST_DRAFT_OFFER], bool):
+            errors.append(f"{label}.{FIRST_DRAFT_OFFER} 必须是布尔值")
         if "effects" in resource:
             errors.append(f"{label}.effects 已移除，请在 events 中声明结算规则")
         if "engine_effect" in resource:
