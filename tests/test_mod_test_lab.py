@@ -657,6 +657,27 @@ def test_lab_can_advance_a_turn_and_observe_a_scheduled_effect():
     ]
 
 
+def test_lab_traces_combined_equipment_reactions_once_per_attack_hit():
+    equipment = {
+        'id': 'lab:reaction', 'card_type': 'root',
+        'events': {'on_attack_damage_dealt': {
+            'combine_copies': True,
+            'require': {'relation': 'enemy'},
+            'steps': [{'op': 'status_op', 'target': 'event_source', 'status': 'jungle:shield',
+                       'amount': {'op': 'var', 'name': 'equipment_copies'}}],
+        }},
+    }
+    report = run_lab('2v2', extra_cards=[equipment], steps=[
+        {'op': 'create_card', 'card': 'lab:reaction', 'zone': 'equipment', 'amount': 2},
+        {'op': 'deal_damage', 'target': 2, 'amount': 3, 'hits': 2},
+    ])
+    assert report['success'], report['errors']
+    assert report['after'][0]['statuses']['jungle:shield'] == 4
+    assert [(entry['event'], entry['op']) for entry in report['trace']].count(
+        ('on_attack_damage_dealt', 'status_op'),
+    ) == 2
+
+
 def test_lab_traces_executed_branches_bindings_and_skipped_steps():
     report = run_lab('1v1', None, steps=[
         {'op': 'set_var', 'name': 'gain', 'value': 3},

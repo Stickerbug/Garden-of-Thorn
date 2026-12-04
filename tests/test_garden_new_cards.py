@@ -217,12 +217,12 @@ class GardenNewCardsTests(unittest.TestCase):
         engine = self.action_engine()
         self.equip(engine, "MagicPollen", 0, 1)
         magic_before = engine.players[0].magic
-        engine._run_garden_magic_pollen_owner_turn_end(0)
+        engine._run_equipment_turn_end(0, 'owner_turn_end')
         self.assertEqual(engine.players[0].magic, magic_before - 1)
         self.assertEqual(engine.players[1].fracture, 3)
 
         engine.players[0].magic = 0
-        engine._run_garden_magic_pollen_owner_turn_end(0)
+        engine._run_equipment_turn_end(0, 'owner_turn_end')
         self.assertEqual(engine.players[1].fracture, 3)
 
         extra_hit_engine = self.action_engine()
@@ -234,7 +234,7 @@ class GardenNewCardsTests(unittest.TestCase):
             self.target_choice(1),
         )
         self.assertTrue(result.get("success"), result)
-        extra_hit_engine._run_garden_magic_pollen_owner_turn_end(0)
+        extra_hit_engine._run_equipment_turn_end(0, 'owner_turn_end')
         self.assertEqual(extra_hit_engine.players[1].fracture, 4)
 
     def test_sunflower_prevents_natural_shield_decay(self):
@@ -361,10 +361,15 @@ class GardenNewCardsTests(unittest.TestCase):
 
         team_engine = self.action_engine(GameEngine2v2)
         self.equip(team_engine, "MagicCutter", 0, 0)
-        team_engine._garden_magic_cutter_after_hit(0, 1, 3)
+        team_engine.deal_attack_damage(1, 3, attacker_id=0)
         self.assertEqual(team_engine._custom_status_value(0, "jungle:shield", "shield"), 0)
-        team_engine._garden_magic_cutter_after_hit(0, 2, 3)
-        self.assertEqual(team_engine._custom_status_value(0, "jungle:shield", "shield"), 2)
+        self.equip(team_engine, "MagicCutter", 2, 0)
+        team_engine.current_player = 0
+        team_engine.deal_attack_damage(2, 3, attacker_id=0)
+        self.assertEqual(team_engine._custom_status_value(0, "jungle:shield", "shield"), 4)
+        summary = [line for line in team_engine.log if "魔法锯齿使其获得" in line]
+        self.assertEqual(len(summary), 1)
+        self.assertIn("4层护盾", summary[0])
 
     def test_kale_and_coal_use_dynamic_damage(self):
         engine = self.action_engine()

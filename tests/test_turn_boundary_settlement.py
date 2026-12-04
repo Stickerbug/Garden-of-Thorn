@@ -914,7 +914,7 @@ class TurnBoundarySettlementTests(unittest.TestCase):
 
                     if dead_target:
                         target.health = 0
-                        engine._run_owner_turn_end_equipment(target_id)
+                        engine._run_equipment_turn_end(target_id, 'target_turn_end')
                         self.assertIn(equipment, engine.players[0].equipment)
                         self.assertEqual(target.overload, 0)
                     else:
@@ -938,7 +938,7 @@ class TurnBoundarySettlementTests(unittest.TestCase):
             '',
             flags={'indestructible'},
             v2_events={
-                'on_owner_turn_end': {
+                'on_target_turn_end': {
                     'steps': [{
                         # Round 50 / 批次 AN：``add_status`` 早已并进 ``status_op``。
                         'op': 'status_op',

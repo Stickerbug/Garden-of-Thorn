@@ -246,6 +246,8 @@ def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance |
             return card_resource_id(target_card)
         if prop == 'zone':
             return self._find_card_location(target_card)[1] or ''
+        if prop == 'total_hits':
+            return self._card_total_hits(target_card)
         if prop == 'paid_e':
             return int(getattr(target_card, '_paid_e_this_play', getattr(target_card, 'cost_e', 0)) or 0)
         if prop == 'paid_m':

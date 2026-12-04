@@ -73,6 +73,11 @@ def clamp_damage_hits(value: Any) -> int:
         return 1
 
 
+def card_total_hits(card: 'CardInstance', base_hits: Optional[int] = None) -> int:
+    base = base_hits if base_hits is not None else card.card_def.hits or 1
+    return clamp_damage_hits(int(base) + clamp_card_extra_hits(card.extra_hits))
+
+
 def clamp_card_power(value: Any) -> int:
     if type(value) is int and value <= MAX_CARD_POWER:
         return value

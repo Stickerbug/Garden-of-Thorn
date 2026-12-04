@@ -62,21 +62,23 @@ def _void_exile_card(self: GameEngine, owner_id: int, card: CardInstance) -> Non
                 damage_tag=DAMAGE_TAG_BATTERY,
             )
 
-def run_owner_turn_end_equipment(self: GameEngine, player_id: int) -> None:
-    if not (0 <= player_id < len(self.players)):
+def run_equipment_turn_end(engine: GameEngine, player_id: int, event_name: str) -> None:
+    if not engine._valid_player_id(player_id):
         return
-    for owner_id, eq in self._iter_equipment_targeting_player(player_id):
-        if not self._has_card_event(eq.card_def, 'owner_turn_end'):
+    if event_name == 'owner_turn_end':
+        equipment = ((player_id, eq) for eq in list(engine.players[player_id].equipment)
+                     if engine._non_stack_equipment_is_active(eq))
+    else:
+        equipment = engine._iter_equipment_targeting_player(player_id)
+    for owner_id, eq in equipment:
+        if not engine._has_card_event(eq.card_def, event_name) or eq not in engine.players[owner_id].equipment:
             continue
-        target_id = getattr(eq, 'effect_target', owner_id)
-        if not isinstance(target_id, int) or not (0 <= target_id < len(self.players)):
-            target_id = player_id
-        self._run_card_event(owner_id, eq.card_instance, 'owner_turn_end', None, {
-            'event': 'owner_turn_end',
+        engine._run_card_event(owner_id, eq.card_instance, event_name, None, {
+            'event': event_name,
             'source_id': owner_id,
-            'target_id': target_id,
+            'target_id': engine._equipment_effect_target_id(eq, owner_id),
             'current_equipment': eq,
-            'selected_equipment_instance_id': getattr(eq.card_instance, 'instance_id', None),
+            'selected_equipment_instance_id': eq.card_instance.instance_id,
             'selected_equipment_owner_id': owner_id,
         })
 
@@ -94,7 +96,7 @@ def _decay_equipment_armor_end_turn(self: GameEngine, player_id: int) -> None:
 def _run_turn_end_event_pass(engine: GameEngine, player_id: int) -> None:
     engine._trigger_v2_status_events_for_player(player_id, 'on_turn_end', {'player_id': player_id})
     engine._run_hand_owner_turn_end_events(player_id)
-    engine._run_owner_turn_end_equipment(player_id)
+    engine._run_equipment_turn_end(player_id, 'target_turn_end')
 
 
 def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
@@ -117,10 +119,10 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     engine._trigger_v2_status_events_for_player(player_id, 'on_turn_end', {'player_id': player_id})
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         return False
-    engine._run_owner_turn_end_equipment(player_id)
+    engine._run_equipment_turn_end(player_id, 'target_turn_end')
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         return False
-    engine._run_garden_magic_pollen_owner_turn_end(player_id)
+    engine._run_equipment_turn_end(player_id, 'owner_turn_end')
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         return False
     drain_turn_boundary_sources(engine, player_id, _run_turn_end_event_pass)

@@ -16,7 +16,7 @@ from cards import (
     INITIAL_MAGIC, FIRST_PLAYER_ELIXIR, SECOND_PLAYER_HEALTH,
     DECK_SIZE, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, build_draft_pool,
     create_deck_from_draft, ERROR_CARD_ID, normalize_card_flag, normalize_card_flags,
-    clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
+    card_total_hits, clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from mod_spec_v2 import (
@@ -121,7 +121,7 @@ from gtn.rules.player_projection import (
     reveal_enemy_hand, reveal_hand_cards, visible_card_dicts,
 )
 from gtn.rules import stat_events, status_events, status_projection, turn_start
-from gtn.rules.turn_end import run_hand_owner_turn_end_events, run_owner_turn_end_equipment, settle_turn_end
+from gtn.rules.turn_end import run_equipment_turn_end, run_hand_owner_turn_end_events, settle_turn_end
 from gtn.rules.turn_start import (
     TurnStartDrawResult, consume_coral_turn_skip, drain_turn_start_event_sources, finish_duel_turn_start,
     prepare_turn_start, prepare_turn_start_draw, queue_turn_start_action_inputs,
@@ -394,6 +394,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         'enemy_turn_start',
         'any_turn_start',
         'owner_turn_end',
+        'target_turn_end',
         'hand_owner_turn_start',
         'hand_owner_turn_end',
         'discard_owner_turn_start',
@@ -2669,9 +2670,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             cards[position] = card
         return len(selectable_positions) - len(remaining)
 
-    def _card_total_hits(self, card: CardInstance, base_hits: Optional[int] = None) -> int:
-        base = int(base_hits if base_hits is not None else getattr(card.card_def, 'hits', 1) or 1)
-        return clamp_damage_hits(base + clamp_card_extra_hits(getattr(card, 'extra_hits', 0)))
+    _card_total_hits = staticmethod(card_total_hits)
 
     def _clamp_card_layers(self, card: Optional[CardInstance]) -> Optional[CardInstance]:
         if card is None:
@@ -6382,7 +6381,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         else:
             self._end_round()
 
-    _run_owner_turn_end_equipment = run_owner_turn_end_equipment
+    _run_equipment_turn_end = run_equipment_turn_end
 
     def _end_round(self):
         self.round_num += 1
@@ -11218,40 +11217,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         return self._valid_player_id(player_id) and bool(list(
             self._active_equipment_targeting_flag(player_id, 'shield_decay_immune'),
         ))
-
-    def _garden_magic_cutter_after_hit(self, attacker_id: int, target_id: int, damage: int):
-        if damage <= 0 or not self._garden_players_are_enemies(attacker_id, target_id):
-            return
-        copies = sum(1 for _ in self._active_equipment_targeting_flag(attacker_id, 'shield_on_attack_hit'))
-        if copies <= 0:
-            return
-        amount = copies * 2
-        current = self._custom_status_value(attacker_id, 'jungle:shield', 'shield')
-        self._set_custom_status_alias_group(
-            attacker_id,
-            'jungle:shield',
-            ('jungle:shield', 'shield'),
-            current + amount,
-        )
-        self.log_msg(f"{self.pn(attacker_id)}的魔法锯齿使其获得{amount}层护盾")
-
-    def _run_garden_magic_pollen_owner_turn_end(self, player_id: int):
-        if not self._valid_player_id(player_id):
-            return
-        owner = self.players[player_id]
-        for eq in list(getattr(owner, 'equipment', []) or []):
-            if not self._card_has_flag(getattr(eq, 'card_instance', None), 'pollen_turn_end_fracture'):
-                continue
-            if not self._non_stack_equipment_is_active(eq) or owner.magic < 1:
-                continue
-            target_id = self._equipment_effect_target_id(eq, player_id)
-            if not self._valid_player_id(target_id):
-                continue
-            petals = self._card_total_hits(eq.card_instance)
-            self._spend_resource(player_id, 'magic', 1, eq.card_instance)
-            self.players[target_id].fracture += petals
-            self._note_achievement_status_peak(target_id)
-            self.log_msg(f"{self.pn(player_id)}的魔法花粉消耗1M，使{self.pn(target_id)}获得{petals}层破损")
 
     def _garden_return_first_played_card(self, player_id: int, card: CardInstance):
         if not self._valid_player_id(player_id) or card is None:

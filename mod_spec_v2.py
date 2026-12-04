@@ -118,6 +118,8 @@ STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta
 TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
 EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
+EQUIPMENT_ATTACK_DAMAGE_EVENT = "on_attack_damage_dealt"
+EQUIPMENT_COMBINE_COPIES = "combine_copies"
 RESPONSE_REQUIRES_LETHAL = "requires_lethal"
 EQUIPMENT_OP_MODES = (
     "armor", "destroy", "exile", "seal", "unprotect", "arm_draw_damage",
@@ -724,7 +726,7 @@ EVENT_HOOK_OPS = frozenset({
     # 回合时点
     "owner_turn_start", "target_turn_start", "owner_turn_end", "enemy_turn_start",
     "any_turn_start",
-    "on_owner_turn_start", "on_target_turn_start", "on_owner_turn_end",
+    "on_owner_turn_start", "on_target_turn_start", "on_owner_turn_end", "on_target_turn_end",
     "target_turn_before_draw", "on_target_turn_before_draw",
     "on_enemy_turn_start", "on_any_turn_start",
     # 手牌 / 弃牌堆 / 牌堆拥有者时点
@@ -735,7 +737,7 @@ EVENT_HOOK_OPS = frozenset({
     # 区域流动
     "enter_hand", "on_enter_hand",
     # 受击 / 装备
-    "damage_taken", "on_damage_taken",
+    "damage_taken", "on_damage_taken", EQUIPMENT_ATTACK_DAMAGE_EVENT,
     "equipment_trigger", "on_equipment_trigger",
     "equipment_triggered", "on_equipment_triggered",
     "equipment_destroy", "on_equipment_destroy",
@@ -1993,6 +1995,10 @@ AUTHOR_SCHEMA = {
     "drawLogAmounts": list(DRAW_LOG_AMOUNTS),
     "cardDuplicatePolicies": list(CREATE_CARD_DUPLICATE_POLICIES),
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
+    "equipmentAttackDamage": {
+        "event": EQUIPMENT_ATTACK_DAMAGE_EVENT,
+        "combineCopies": EQUIPMENT_COMBINE_COPIES,
+    },
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
     "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),

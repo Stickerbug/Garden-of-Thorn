@@ -18,6 +18,8 @@ from mod_spec_v2 import (
     CREATE_CARD_PROPERTIES,
     DAMAGE_TYPES,
     DRAW_LOG_AMOUNTS,
+    EQUIPMENT_ATTACK_DAMAGE_EVENT,
+    EQUIPMENT_COMBINE_COPIES,
     EQUIPMENT_DESTROY_FILTERS,
     EQUIPMENT_DESTROY_SCOPES,
     EQUIPMENT_DISPOSAL_PICKS,
@@ -601,6 +603,12 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     if registry != "cards" or event_name != "on_response":
                         errors.append(f"{field_path} 只能用于卡牌的 on_response")
                     elif not isinstance(event_def[RESPONSE_REQUIRES_LETHAL], bool):
+                        errors.append(f"{field_path} 必须是布尔值")
+                if EQUIPMENT_COMBINE_COPIES in event_def:
+                    field_path = f"{event_path}.{EQUIPMENT_COMBINE_COPIES}"
+                    if registry != "cards" or event_name != EQUIPMENT_ATTACK_DAMAGE_EVENT:
+                        errors.append(f"{field_path} 只能用于卡牌的 {EQUIPMENT_ATTACK_DAMAGE_EVENT}")
+                    elif not isinstance(event_def[EQUIPMENT_COMBINE_COPIES], bool):
                         errors.append(f"{field_path} 必须是布尔值")
                 if "timing" in event_def:
                     if registry != "cards" or event_name != "on_owner_turn_start":

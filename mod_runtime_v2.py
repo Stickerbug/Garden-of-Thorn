@@ -12,6 +12,7 @@ from cards import (
     CARD_DEFS,
     CardInstance,
     ERROR_CARD_ID,
+    card_total_hits,
     clamp_card_extra_hits,
     clamp_card_power,
     clamp_damage_hits,
@@ -3760,9 +3761,7 @@ def _card_prop(card: Optional[CardInstance], prop: str):
         card_def = getattr(card, "card_def", None)
         return max(1, int(getattr(card_def, "hits", 1) or 1))
     if prop in ("total_hits", "petals", "petal_count", "子瓣"):
-        card_def = getattr(card, "card_def", None)
-        base = max(1, int(getattr(card_def, "hits", 1) or 1))
-        return max(1, base + max(0, int(getattr(card, "extra_hits", 0) or 0)))
+        return card_total_hits(card)
     if hasattr(card, prop):
         return getattr(card, prop)
     card_def = getattr(card, "card_def", None)

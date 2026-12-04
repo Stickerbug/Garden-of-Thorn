@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from cards import CardInstance
 from gtn.rules.damage_types import (
-    DAMAGE_TAG_BATTERY, DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL,
+    DAMAGE_TAG_BATTERY, DAMAGE_TAG_FIRE, DAMAGE_TAG_PHYSICAL, DAMAGE_TAG_POISON,
+    DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL,
     damage_type_tag, infer_damage_type,
 )
 from gtn.rules.effect_targets import CHOSEN_EVENT_TARGET, event_target_references
@@ -20,7 +21,7 @@ from gtn.rules.runtime_inputs import (
     PLAYER_TARGET_KEYS, choice_card_instance_ids, first_numeric_player_target, iter_live_cards_by_instance_id,
 )
 from mod_runtime_v2 import run_v2_event
-from mod_spec_v2 import VALID_EVENT_HOOKS
+from mod_spec_v2 import EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_COMBINE_COPIES, VALID_EVENT_HOOKS
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -868,3 +869,40 @@ def run_v2_after_damage_hooks(engine: GameEngine, context: dict, dealt: int) -> 
     context['current_action']['actual_damage'] = dealt
     context['current_event'] = 'after_damage'
     engine._run_v2_event_hooks('after_damage', context, dealt)
+
+
+def dispatch_equipment_attack_damage(
+    engine: GameEngine, attacker: int, defender: int, card: CardInstance | None, damage: int,
+) -> None:
+    """Dispatch positive physical attack hits to equipment affecting the attacker."""
+    if damage <= 0 or not engine._valid_player_id(attacker):
+        return
+    batches = {}
+    for owner, equipment in engine._iter_equipment_targeting_player(attacker):
+        declaration = engine._get_v2_event_def(equipment.card_def, EQUIPMENT_ATTACK_DAMAGE_EVENT)
+        if not declaration:
+            continue
+        key = equipment.def_id if declaration.get(EQUIPMENT_COMBINE_COPIES) else equipment.card_instance.instance_id
+        batches.setdefault(key, []).append((owner, equipment))
+    if not batches:
+        return
+    relation = 'enemy' if engine._opposite_timer_side(attacker, defender) else 'ally'
+    context = _listener_context(attacker, defender, card, None, None, None, {
+        'damage': damage,
+        'damage_amount': damage,
+        'damage_kind': 'attack',
+        'damage_type': DAMAGE_TYPE_PHYSICAL,
+        'damage_tag': DAMAGE_TAG_PHYSICAL,
+        'relation': 'self' if attacker == defender else relation,
+    })
+    event_name = EQUIPMENT_ATTACK_DAMAGE_EVENT.removeprefix('on_')
+    for batch in batches.values():
+        live = [(owner, eq) for owner, eq in batch
+                if eq in engine.players[owner].equipment and engine._non_stack_equipment_is_active(eq)
+                and engine._equipment_effect_target_id(eq, owner) == attacker]
+        if not live:
+            continue
+        owner, equipment = live[0]
+        engine._run_card_event(owner, equipment.card_instance, event_name, None, {
+            **context, 'equipment_copies': len(live),
+        })

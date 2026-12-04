@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from cards import clamp_card_power, clamp_damage_hits
 from gtn.rules.card_declarations import equipment_projection_declaration
+from gtn.rules.card_events import dispatch_equipment_attack_damage
 from gtn.rules.damage_types import (
     DAMAGE_TAG_BATTERY, DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, is_status_damage_tag,
 )
@@ -376,7 +377,7 @@ def settle_attack_hit(
         engine._hel_rebound_discard_after_crit(attacker_id, source_card)
     if dmg > 0:
         engine._sewers_grow_toilet_paper_power(target_id)
-        engine._garden_magic_cutter_after_hit(attacker_id, target_id, dmg)
+        dispatch_equipment_attack_damage(engine, attacker_id, target_id, source_card, dmg)
     engine._run_v2_after_damage_hooks(damage_context, dmg)
     # 血债走 ``on_damage_taken`` 状态事件，树根扣装备层走 Root 卡的
     # ``on_damage_taken`` 装备事件；引擎不再在这里特判。
