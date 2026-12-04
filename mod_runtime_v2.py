@@ -17,7 +17,8 @@ from cards import (
     clamp_damage_hits,
 )
 from gtn.rules.damage_types import DAMAGE_TYPE_PHYSICAL
-from gtn.rules.effect_values import last_played_card_id
+from gtn.rules.card_declarations import card_resource_id
+from gtn.rules.effect_values import card_property_sum, last_played_card_id
 from gtn.rules.runtime_inputs import find_live_card_by_instance_id as _find_card_by_instance_id
 from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
@@ -1761,6 +1762,9 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
         target = resolve_v2_target(engine, context, expr.get("target", expr.get("player", "source")))
         player_id = _player_id(engine, target)
         return _player_stat(engine, player_id, expr.get("stat", expr.get("property", expr.get("field", ""))))
+    if op == "card_property_sum":
+        card = _resolve_card(engine, context, expr.get("card", "current_card"))
+        return card_property_sum(card, expr["above"])
     if op in ("card_prop", "card_property"):
         card = _resolve_card(engine, context, expr.get("card", "current_card"))
         return _card_prop(card, expr.get("prop", expr.get("property", expr.get("field", ""))))
@@ -3939,6 +3943,8 @@ def _card_prop(card: Optional[CardInstance], prop: str):
     if card is None:
         return 0
     prop = str(prop or "")
+    if prop == "resource_id":
+        return card_resource_id(card)
     if prop in ("paid_e", "paid_m"):
         attribute = "_paid_e_this_play" if prop == "paid_e" else "_paid_m_this_play"
         value = getattr(card, attribute, None)
@@ -4243,7 +4249,7 @@ def _materialize_atomic_value(engine, context: Dict[str, Any], value: Any):
     if marker in {
         "const", "literal", "var", "temp_var", "player_var", "global_var", "player_stat",
         "player_property", "card_prop", "card_property", "equipment_prop", "equipment_property",
-        "zone_count", "last_played_card",
+        "zone_count", "last_played_card", "card_property_sum",
         "equipment_count_targeting",
         "hand_full", "count", "add", "sub", "mul", "div", "+", "-",
         "*", "/", "min", "max", "clamp", "floor", "ceil", "last_damage", "event_value",

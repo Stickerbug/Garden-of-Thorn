@@ -1874,10 +1874,10 @@ Object.assign(I18N.en, { settings_ui_style: 'UI Style', ui_style_minimal: 'Minim
 Object.assign(I18N.zh, { settings_ui_style: '界面风格', ui_style_minimal: '简约', ui_style_classic: '经典' });
 Object.assign(I18N.fr, { settings_ui_style: 'Style UI', ui_style_minimal: 'Minimal', ui_style_classic: 'Classique' });
 Object.assign(I18N.ja, { settings_ui_style: 'UIスタイル', ui_style_minimal: 'ミニマル', ui_style_classic: 'クラシック' });
-Object.assign(I18N.en, { mimic_extra_cost: 'Cost {0}E' });
-Object.assign(I18N.zh, { mimic_extra_cost: '\u6d88\u8017 {0}E' });
-Object.assign(I18N.fr, { mimic_extra_cost: 'Co\u00fbt {0}E' });
-Object.assign(I18N.ja, { mimic_extra_cost: '\u6d88\u8cbb {0}E' });
+Object.assign(I18N.en, { choice_extra_cost: 'Extra cost' });
+Object.assign(I18N.zh, { choice_extra_cost: '\u989d\u5916\u6d88\u8017' });
+Object.assign(I18N.fr, { choice_extra_cost: 'Co\u00fbt suppl\u00e9mentaire' });
+Object.assign(I18N.ja, { choice_extra_cost: '\u8ffd\u52a0\u6d88\u8cbb' });
 Object.assign(I18N.en, { spectate_unavailable: 'Not spectatable yet' });
 Object.assign(I18N.zh, { spectate_unavailable: '\u6682\u4e0d\u80fd\u89c2\u6218' });
 Object.assign(I18N.fr, { spectate_unavailable: 'Observation indisponible' });
@@ -13466,12 +13466,6 @@ function cardHasSublimeFlag(cardDict, cardDef = null) {
     return effective.has('sublime') || effective.has('vanilla:sublime') || effective.has('tag_sublime') || effective.has('tag_vanilla:sublime');
 }
 
-function cardHasUniqueFlag(cardDict, cardDef = null) {
-    const resolvedDef = cardDef || getCardDef(cardDict && cardDict.def_id);
-    const { effective } = getEffectiveCardFlagSets(cardDict || {}, resolvedDef || {});
-    return effective.has('unique') || effective.has('tag_unique');
-}
-
 function isOceanSapphireCard(cardDict, cardDef = null) {
     const resolvedDef = cardDef || getCardDef(cardDict && cardDict.def_id);
     return cardMatchesAnyLocalId(cardDict || {}, resolvedDef || {}, ['Sapphire', 'ocean:sapphire']);
@@ -13972,43 +13966,15 @@ function cardChoiceOption(cardDict, extra = {}) {
     };
 }
 
-function isMimicCardDict(cardDict) {
-    const rawId = String((cardDict && (cardDict.def_id || cardDict.id)) || '');
-    return rawId === 'Mimic' || rawId.toLowerCase().endsWith(':mimic');
-}
-
-function getMimicSpecialCostForCard(cardDict) {
-    if (!cardDict) return 0;
-    const fusionExtra = Math.max(0, clampClientCardLayer(cardDict.fusion_level || 1) - 1);
-    const fissionExtra = Math.max(0, clampClientCardLayer(cardDict.fission_level || 1) - 1);
-    const power = Math.max(0, Math.floor(Number(cardDict.power_value || 0)));
-    const swift = Math.max(0, Math.floor(Number(cardDict.swift_value || 0)));
-    const magicSwift = Math.max(0, Math.floor(Number(cardDict.magic_swift_value || 0)));
-    const heavy = Math.max(0, Math.floor(Number(cardDict.heavy_value || 0)));
-    const tempSwift = Math.max(0, Math.floor(Number(cardDict.temp_swift_value || 0)));
-    const tempHeavy = Math.max(0, Math.floor(Number(cardDict.temp_heavy_value || 0)));
-    const tempMagicHeavy = Math.max(0, Math.floor(Number(cardDict.temp_magic_heavy_value || 0)));
-    return Math.ceil((fusionExtra + fissionExtra + power + swift + magicSwift + heavy + tempSwift + tempHeavy + tempMagicHeavy) / 2);
-}
-
-function getAvailableElixirForMimicChoice(sourceCard, ownerState = null) {
-    const owner = ownerState || (gameState && gameState.you) || {};
-    const current = getBarValueForKey(owner, 'elixir');
-    const normalCost = sourceCard ? (getOptimisticResourceCost(sourceCard, owner) || {}).totalE || 0 : 0;
-    return Math.max(0, current - normalCost);
-}
-
-function mimicCardChoiceOption(cardDict, sourceCard = null, ownerState = null) {
-    const cost = getMimicSpecialCostForCard(cardDict);
-    const availableE = getAvailableElixirForMimicChoice(sourceCard, ownerState);
-    const template = UI.mimic_extra_cost || 'Cost {0}E';
-    const extraCostText = template.replace('{0}', cost);
-    const prefix = template.includes('{0}') ? template.split('{0}')[0] : '';
-    const extraCostHtml = `${prefix ? `<span class="choice-extra-cost-label">${escapeHtml(prefix)}</span>` : ''}${renderResourceCostInline(cost, 0)}`;
-    return cardChoiceOption(cardDict, {
-        extraCostText,
-        extraCostHtml,
-        disabled: cost > availableE,
+function pricedCardChoiceOption(card, quote) {
+    if (!quote) return cardChoiceOption(card);
+    const { elixir = 0, magic = 0, disabled } = quote;
+    const label = UI.choice_extra_cost || 'Extra cost';
+    const cost = [elixir > 0 || !magic ? `${elixir}E` : '', magic > 0 ? `${magic}M` : ''].filter(Boolean).join(' ');
+    return cardChoiceOption(card, {
+        extraCostText: `${label} ${cost}`,
+        extraCostHtml: `<span class="choice-extra-cost-label">${escapeHtml(label)}</span>${renderResourceCostInline(elixir, magic)}`,
+        disabled,
     });
 }
 
@@ -24968,7 +24934,7 @@ function showReplayExportChoiceWindow(previousState, previousFrame, nextFrame) {
     const options = cards.length
         ? cards.map(card => equipmentChoice
             ? equipmentChoiceOption(card && card.card_instance ? card : { card_instance: card })
-            : cardChoiceOption(card))
+            : pricedCardChoiceOption(card, pending.selection_quotes?.[card.instance_id]))
         : explicitOptions.map((value, index) => ({
             text: Array.isArray(params.labels) && params.labels[index] ? params.labels[index] : String(value),
             value,
@@ -25050,14 +25016,17 @@ function getReplayExportInlineCardChoice(previousState, nextFrame, card) {
             });
         });
         title = UI.choose_attack_group_for.replace('{0}', sourceName);
-    } else if (isMimicCardDict(card)) {
+    } else if (cardDef?.v2_events?.on_play?.selection_price) {
+        const request = cardDef.v2_events.on_play.steps.find(step => step.op === 'request');
+        const excluded = (request?.filter?.exclude_flags || []).map(normalizeCardFlag);
         const candidates = hand.filter(candidate => (
             candidate
             && String(candidate.instance_id) !== String(card.instance_id)
             && !cardHasSublimeFlag(candidate)
+            && !excluded.some(flag => getEffectiveCardFlagSets(candidate, getCardDef(candidate.def_id)).effective.has(flag))
         ));
         title = UI.choose_hand_for.replace('{0}', sourceName);
-        pushCards(candidates, candidate => mimicCardChoiceOption(candidate, card, owner));
+        pushCards(candidates);
     } else if (defId === 'Chromosome') {
         const discard = (Array.isArray(owner.discard) ? owner.discard : []).filter(candidate => !cardHasSublimeFlag(candidate));
         title = UI.choose_from_discard_for.replace('{0}', sourceName);
@@ -37706,13 +37675,6 @@ async function getCardChoice(cardDict, targetPlayerId = -1) {
         const selectedCards = await chooseOrderedFusionCards(attacks);
         if (!selectedCards) return false;
         return { target_instance_ids: selectedCards.map(c => c.instance_id) };
-    } else if (isMimicCardDict(cardDict)) {
-        const others = hand.filter(c => c.instance_id !== cardDict.instance_id && !cardHasSublimeFlag(c) && !cardHasUniqueFlag(c));
-        if (!others.length) { gameAlert(UI.notice, UI.no_attack_cards); return false; }
-        const options = others.map(c => mimicCardChoiceOption(c, cardDict, gameState && gameState.you));
-        const sel = await simpleChoice(UI.choose_hand_for.replace('{0}', sourceCardName), options);
-        if (sel < 0) return false;
-        return { target_instance_id: others[sel].instance_id };
     } else if (defId === 'Chromosome') {
         const discard = ((gameState.you || {}).discard || []).filter(c => !cardHasSublimeFlag(c));
         if (!discard.length) { gameAlert(UI.notice, UI.discard_empty); return false; }
@@ -39128,11 +39090,9 @@ async function showChoiceUI(data) {
             if (selected.length >= minCount) choiceResult = { target_instance_ids: selected.map(i => cards[i].instance_id) };
         }
     } else if (choiceType === 'choose_card_from_hand') {
-        const isMimicChoice = isMimicCardDict(cardDict);
         const filter = choiceParams.filter || {};
         let otherCards = (data.hand_cards || choiceTargetData().hand || []).filter(c => (
             c.instance_id !== cardDict.instance_id && !cardHasSublimeFlag(c)
-            && (!isMimicChoice || !cardHasUniqueFlag(c))
         ));
         if (filter.card_type) {
             const allowedTypes = Array.isArray(filter.card_type) ? filter.card_type : [filter.card_type];
@@ -39142,11 +39102,8 @@ async function showChoiceUI(data) {
             });
         }
         if (otherCards.length) {
-            const options = otherCards.map(c => (
-                isMimicChoice
-                    ? mimicCardChoiceOption(c, cardDict, gameState && gameState.you)
-                    : cardChoiceOption(c)
-            ));
+            const options = otherCards
+                .map(card => pricedCardChoiceOption(card, data.selection_quotes?.[card.instance_id]));
             const sel = await simpleChoice(choiceTitle(UI.choose_hand_for.replace('{0}', cardName)), options, choicePromptConfig);
             if (sel >= 0 && sel < otherCards.length) {
                 choiceResult = { target_instance_id: otherCards[sel].instance_id };

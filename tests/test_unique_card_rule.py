@@ -127,7 +127,7 @@ class UniqueCardRuleTests(unittest.TestCase):
                     self.assertFalse(result)
                 self.assertEqual([UNIQUE_ID], engine.draft_picks[0])
 
-    def test_mimic_skips_unique_target_without_creating_a_penalty_card(self):
+    def test_mimic_rejects_unique_target_and_offers_other_cards(self):
         for engine_class in (GameEngine, GameEngine2v2):
             with self.subTest(engine=engine_class.__name__):
                 engine = self.prepare_engine(engine_class)
@@ -146,7 +146,9 @@ class UniqueCardRuleTests(unittest.TestCase):
                     result = engine.play_card(0, mimic.instance_id, choice)
                 self.assertTrue(result['success'], result)
 
-                # 设计 9.22：拟态无法复制带唯一 tag 的牌——不复制、不放逐、无虚空。
+                self.assertTrue(result['needs_choice'], result)
+                self.assertEqual([NORMAL_ID], [item['def_id'] for item in result['hand_cards']])
+                self.assertIn(mimic, player.hand)
                 self.assertEqual(
                     1,
                     sum(card.def_id == UNIQUE_ID for card in player.hand),

@@ -7,6 +7,7 @@ import math
 import random
 from typing import TYPE_CHECKING, Any
 
+from gtn.rules.card_declarations import card_resource_id
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 from gtn.rules.status_projection import has_status_condition
 
@@ -49,6 +50,12 @@ def last_played_card_id(engine: GameEngine, player_id: int) -> str:
         return ''
     state = engine.players[player_id].custom_vars
     return state.get('previous_played_card_id', state.get('last_played_card_id', ''))
+
+
+def card_property_sum(card: CardInstance | None, above: dict[str, int]) -> int:
+    if card is None:
+        return 0
+    return sum(max(0, int(getattr(card, name, 0) or 0) - floor) for name, floor in above.items())
 
 
 def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance | None = None) -> Any:
@@ -227,11 +234,16 @@ def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance |
         if isinstance(ids, list):
             return len(ids)
         return 1 if active_choice.get('target_instance_id') is not None else 0
+    if ref == 'card_property_sum':
+        target_card = self._resolve_card_ref(player_id, expr.get('card', {'ref': 'current_card'}), card)
+        return card_property_sum(target_card, expr['above'])
     if ref in ('card_property', 'card_prop'):
         target_card = self._resolve_card_ref(player_id, expr.get('card', {'ref': 'current_card'}), card)
         if target_card is None:
             return 0
         prop = str(expr.get('property', expr.get('prop', 'fusion_level')) or 'fusion_level')
+        if prop == 'resource_id':
+            return card_resource_id(target_card)
         if prop == 'paid_e':
             return int(getattr(target_card, '_paid_e_this_play', getattr(target_card, 'cost_e', 0)) or 0)
         if prop == 'paid_m':

@@ -28,6 +28,7 @@ from mod_spec_v2 import (
     REQUEST_UI_ON_INVALID_VALUES,
     SCHEDULE_EVENTS,
     SCHEDULE_MAX_OCCURRENCES,
+    SELECTION_PRICE_RESOURCES,
     TEXT_INPUT_HARD_MAX_LENGTH,
     TEXT_INPUT_MODERATIONS,
     TEXT_INPUT_NORMALIZES,
@@ -550,9 +551,15 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
         elif isinstance(events, dict):
             for event_name, event_def in events.items():
                 steps = event_def.get("steps", []) if isinstance(event_def, dict) else event_def
-                total = _validate_steps(steps, f"{label}.events.{event_name}", errors, warnings, depth=0)
+                event_path = f"{label}.events.{event_name}"
+                total = _validate_steps(steps, event_path, errors, warnings, depth=0)
                 if total > MAX_EVENT_STEPS:
-                    errors.append(f"{label}.events.{event_name} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
+                    errors.append(f"{event_path} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
+                if isinstance(event_def, dict) and "selection_price" in event_def:
+                    if registry == "cards" and event_name == "on_play":
+                        _validate_selection_price(event_def["selection_price"], steps, event_path, errors)
+                    else:
+                        errors.append(f"{event_path}.selection_price 只能用于卡牌的 on_play")
     if registry == "cards":
         tags = resource.get("tags", [])
         if tags is not None:
@@ -592,6 +599,39 @@ def _resource_namespace(resource_id: Any) -> str:
         return ""
     namespace, _ = split_resource_id(resource_id)
     return namespace
+
+
+def _validate_selection_price(price: Any, steps: Any, path: str, errors: list[str]) -> None:
+    path += ".selection_price"
+    if not isinstance(price, dict) or not price or price.keys() - set(SELECTION_PRICE_RESOURCES):
+        errors.append(f"{path} 必须指定 elixir 或 magic 表达式")
+        return
+    requests = [step for step in steps or () if isinstance(step, dict) and step.get("op") == "request"] if isinstance(steps, list) else []
+    if len(requests) != 1 or any(
+        requests[0].get(field) != value for field, value in {"type": "card", "target": "self", "zone": "hand"}.items()
+    ) or requests[0].get("multi") or requests[0].get("choice_type") == "choose_cards_from_hand":
+        errors.append(f"{path} 需要一次从自己手牌中选择一张牌的请求")
+    for resource, expr in price.items():
+        _validate_selection_cost_expr(expr, f"{path}.{resource}", errors)
+
+
+def _validate_selection_cost_expr(expr: Any, path: str, errors: list[str], depth: int = 0) -> None:
+    if type(expr) is int:
+        return
+    op = expr.get("op") if isinstance(expr, dict) else None
+    if depth < MAX_LOGIC_DEPTH and op in ("add", "sub", "mul", "div", "max", "min"):
+        operands = expr.get("values", [expr.get("a", 0), expr.get("b", 0)])
+        if isinstance(operands, list) and operands:
+            for index, operand in enumerate(operands):
+                _validate_selection_cost_expr(operand, f"{path}[{index}]", errors, depth + 1)
+            return
+    if op == "card_property_sum" and "card" not in expr:
+        return  # The common expression validator checks the properties and their floors.
+    if op == "card_prop" and "card" not in expr:
+        prop = expr.get("property")
+        if isinstance(prop, str) and prop in CREATE_CARD_PROPERTIES | COPY_SCALE_PROPERTIES:
+            return
+    errors.append(f"{path} 只允许整数、算术和所选牌的数值属性")
 
 
 def _validate_patches(value: Any, mod_id: str, errors: List[str], warnings: List[str]) -> List[Dict[str, Any]]:
@@ -902,6 +942,8 @@ def _validate_copy_card(step: Any, label: str, errors: list[str], *, fields: fro
         _validate_card_filter(step["filter"], f"{label}.filter", errors)
     if "scale" in step:
         _validate_copy_scale(step["scale"], f"{label}.scale", errors)
+    if "pay_selection" in step and (step["pay_selection"] is not True or step.get("card") != {"ref": "selected_card"}):
+        errors.append(f"{label}.pay_selection 只能用于复制已选牌，值为 true")
     _validate_card_destination(step, label, errors, zone=step.get("zone", "hand"))
 
 
@@ -981,6 +1023,11 @@ def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:
         if value.get("zone") not in CARD_ZONES:
             errors.append(f"{path}.zone 必须是 {' / '.join(CARD_ZONES)}")
         _validate_card_filter(value.get("filter", {}), f"{path}.filter", errors)
+    if op == "card_property_sum":
+        above = value.get("above")
+        if (not isinstance(above, dict) or not above or above.keys() - COPY_SCALE_PROPERTIES
+                or any(type(floor) is not int for floor in above.values())):
+            errors.append(f"{path}.above 必须设置至少一个可缩放牌属性及其整数下限")
     for key, child in value.items():
         if isinstance(child, (dict, list)):
             _validate_card_queries(child, f"{path}.{key}" if path else key, errors)

@@ -49,7 +49,6 @@ BUILTIN_PLAY_REQUIREMENT_FALLBACKS: Tuple[Tuple[str, str, str], ...] = (
     ("magicsewage", "_sewage_destroyable_target_exists", "场上没有可摧毁的装备"),
     ("fission", "_fission_selectable_attacks_exist", "手中没有可选择的目标牌"),
     ("fusion", "_fusion_same_name_pair_exists", "手中没有2张同名攻击牌"),
-    ("mimic", "_mimic_copyable_target_exists", "手中没有可复制的牌"),
     ("chromosome", "_chromosome_selectable_discard_exists", "弃牌堆没有可选择的目标牌"),
 )
 _BUILTIN_PLAY_REQUIREMENT_FLAGS = frozenset(
@@ -511,20 +510,6 @@ def fusion_same_name_pair_exists(self: GameEngine, player_id: int, card: CardIns
         if getattr(c, 'card_type', '') == 'thorn' and self._card_selectable_by_action(c):
             counts[c.def_id] = counts.get(c.def_id, 0) + 1
     return any(n >= 2 for n in counts.values())
-
-def mimic_copyable_target_exists(self: GameEngine, player_id: int, card: CardInstance) -> bool:
-    """拟态门槛：手中存在另一张可复制（非超然、非唯一）的牌。"""
-    ps = self.players[player_id]
-    own_instance_id = getattr(card, 'instance_id', None)
-    for c in ps.hand:
-        if c is card or c.instance_id == own_instance_id:
-            continue
-        if not self._card_selectable_by_action(c):
-            continue
-        if self._has_uniqueness_flag(c):
-            continue
-        return True
-    return False
 
 def chromosome_selectable_discard_exists(self: GameEngine, player_id: int, card: CardInstance) -> bool:
     """染色体门槛：弃牌堆存在可选（非超然）目标牌。"""

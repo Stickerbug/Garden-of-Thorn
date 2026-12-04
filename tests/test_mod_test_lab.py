@@ -10,7 +10,7 @@ RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'mod_test_lab.py'
 
 
 def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
-            card='lab:maker', players=None, actions=(), components=()):
+            card='lab:maker', players=None, actions=(), components=(), event_fields=None):
     create = {'op': 'create_card', 'card': generated_card, 'zone': 'deck', 'position': 2,
               'tags': ['vanilla:exile'], 'properties': {'charge_value': 2}}
     step = {'op': 'schedule', 'event': 'target_turn_end', 'body': [create]} if delayed else create
@@ -22,7 +22,7 @@ def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
             'manifest': {'id': 'lab', 'version': '1.0.0', 'api_version': '2.0', 'name': 'Lab'},
             'registries': {'cards': [{
                 'id': 'lab:maker', 'name_cn': '试作', 'cost_e': 2,
-                'events': {'on_play': {'steps': [step] if steps is None else steps}},
+                'events': {'on_play': {**(event_fields or {}), 'steps': [step] if steps is None else steps}},
             }], 'ui_components': components},
         },
     }
@@ -127,6 +127,28 @@ def test_lab_resumes_a_real_card_choice_by_zone_index(mode):
     assert report['success'] and not report['pending'], report['errors']
     assert [card['def_id'] for card in report['after'][0]['deck']] == ['Rose']
     assert report['trace'][-1]['op'] == 'move_card'
+
+
+def test_lab_traces_selection_price_and_copy_followup():
+    scenario = dict(
+        players=[{'hand': ['vanilla:rose'], 'magic': 4}],
+        event_fields={'selection_price': {'magic': 3}},
+        steps=[
+            {'op': 'request', 'type': 'card', 'target': 'self', 'zone': 'hand',
+             'filter': {'zone': 'hand', 'exclude_self': True}},
+            {'op': 'copy_card', 'card': {'ref': 'selected_card'}, 'pay_selection': True,
+             'then': [{'op': 'resource_op', 'mode': 'gain', 'resource': 'elixir', 'amount': 1}]},
+        ],
+    )
+    paused = run_lab('1v1', **scenario)
+    index = next(index for index, card in enumerate(paused['after'][0]['hand']) if card['def_id'] == 'Rose')
+    report = run_lab('1v1', **scenario, actions=[
+        {'action': 'choice', 'seat': 0, 'select': {'zone': 'hand', 'index': index}},
+    ])
+    assert report['success'] and not report['pending'], report['errors']
+    assert report['after'][0]['magic'] == 1
+    assert [card['def_id'] for card in report['after'][0]['hand']] == ['Rose', 'Rose']
+    assert {(item['op'], item['depth']) for item in report['trace']} >= {('copy_card', 0), ('resource_op', 1)}
 
 
 def test_lab_can_continue_or_cancel_a_real_ui_pause():

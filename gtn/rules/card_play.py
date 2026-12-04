@@ -13,11 +13,37 @@ from gtn.rules.card_movement import discard_or_exile_after_play
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
 from gtn.rules.pile_placement import reorder_deck
-from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
+from gtn.rules.runtime_inputs import card_event_declaration, choice_card_instance_ids, iter_live_cards_by_instance_id
+from mod_spec_v2 import SELECTION_PRICE_RESOURCES
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
     from gtn.rules.game_engine_state import PlayerState
+
+
+def selection_price(card: CardInstance | None) -> dict:
+    event = card_event_declaration(card.card_def, 'on_play') if card is not None else None
+    return (event or {}).get('selection_price', {})
+
+
+def selection_costs(engine: GameEngine, player_id: int, price: dict, candidate: CardInstance) -> dict[str, int]:
+    return {
+        resource: max(0, engine._eval_int(player_id, price[resource], candidate))
+        for resource in SELECTION_PRICE_RESOURCES if resource in price
+    }
+
+
+def selection_payment_error(
+    engine: GameEngine, player_id: int, costs: dict[str, int], reserve: CardInstance | None = None,
+) -> str:
+    player = engine.players[player_id]
+    reserved_e = max(0, reserve.cost_e + engine._get_extra_e_for_card(player_id, reserve)) if reserve else 0
+    reserved_m = reserve.cost_m if reserve else 0
+    if player.elixir < costs.get('elixir', 0) + reserved_e:
+        return '能量不足'
+    if player.magic < costs.get('magic', 0) + reserved_m:
+        return '魔力不足'
+    return ''
 
 
 def check_hand_play_start(

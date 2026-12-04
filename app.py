@@ -2961,7 +2961,7 @@ def build_choice_request_payload(source):
     }
     for key in (
         'hand_cards', 'deck_cards', 'discard_cards', 'exile_cards',
-        'equipment_cards', 'top_cards', 'max_replace', 'message',
+        'equipment_cards', 'top_cards', 'max_replace', 'message', 'selection_quotes',
     ):
         value = source.get(key)
         if value is not None and value != [] and value != '':

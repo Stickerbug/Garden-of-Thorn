@@ -65,8 +65,9 @@ def _card_destination(params: dict, *, default_zone: str, default_duplicate: str
 def _new_card_positions(self: GameEngine, player_id: int, card: CardInstance | None,
                         params: dict, context: dict | None, *, op: str, zone: str) -> list[tuple[int, str | int]]:
     requested = params.get('position', 'top' if zone == 'deck' else 'bottom')
+    target_selector = {'target': params.get('target')}
     return [(target, _position(self, player_id, card, getattr(self.players[target], zone), requested))
-            for target in self._step_target_ids(player_id, card, params, context, op=op)]
+            for target in self._step_target_ids(player_id, card, target_selector, context, op=op)]
 
 
 def _hand_index(hand: list[CardInstance], position: str | int) -> int | None:
@@ -831,6 +832,12 @@ def copy_cards(
     initial_values = card_initial_properties(self, player_id, card, params)
     tags = normalize_card_flags(params.get('tags'))
     created = False
+    if pays_selection := params.get('pay_selection'):
+        from gtn.rules.card_play import selection_costs, selection_payment_error, selection_price
+
+        costs = selection_costs(self, player_id, selection_price(card), source)
+        if selection_payment_error(self, player_id, costs):
+            return False
     for target, position in destinations:
         player = self.players[target]
         if zone == 'hand' and overflow == 'skip' and not player.can_add_to_hand():
@@ -861,6 +868,13 @@ def copy_cards(
             copied.fission_hit = 0
         if params.get('apply_setup'):
             self._apply_setup_modifiers_to_card(target, copied)
+        if pays_selection:
+            if duplicate == 'skip' and not self._can_normally_acquire_card(target, copied):
+                continue
+            for resource, amount in costs.items():
+                if amount > 0:
+                    self._spend_resource(player_id, resource, amount, card)
+            pays_selection = False
         if not _place_new_card(self, player, copied, zone, position, overflow, duplicate,
                                source_owned=(target == player_id and source is card)):
             continue
@@ -870,6 +884,8 @@ def copy_cards(
         created = True
         if log:
             self.log_msg(self._format_step_log(log, target=self.pn(target), source=self.pn(player_id), count=1))
+        if then := params.get('then'):
+            self._run_effect_list(player_id, card, then, choice, context)
     return created
 
 

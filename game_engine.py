@@ -27,7 +27,7 @@ from gtn.rules.card_declarations import (
     builtin_play_requirement_failure, card_has_flag, card_has_mark, card_is_sublime, card_mark_flag,
     card_play_requirements, card_selectable_by_action, chromosome_selectable_discard_exists,
     declared_card_value, fission_selectable_attacks_exist,
-    fusion_same_name_pair_exists, mimic_copyable_target_exists, registered_card_runtime_id, satisfies_play_requirements,
+    fusion_same_name_pair_exists, registered_card_runtime_id, satisfies_play_requirements,
     sewage_destroyable_target_exists,
 )
 from gtn.rules.card_events import dispatch_card_event
@@ -88,7 +88,8 @@ from gtn.rules.card_play import (
     card_local_id_values, cards_played_this_turn_count, choice_is_cancelled, choice_request_satisfied,
     commit_unpaid_choice_play, extra_elixir_cost, finish_negated_card_play,
     legacy_play_rule, play_from_hand, play_legacy_card_effect, remember_played_card, request_deck_reorder,
-    resolve_deck_reorder, settle_played_card_destination, typed_hand_choice_matches,
+    resolve_deck_reorder, selection_costs, selection_payment_error, selection_price,
+    settle_played_card_destination, typed_hand_choice_matches,
 )
 from gtn.rules.counter_resolution import (
     DEFERRED_COUNTER_FLAGS,
@@ -4533,7 +4534,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _sewage_destroyable_target_exists = sewage_destroyable_target_exists
     _fission_selectable_attacks_exist = fission_selectable_attacks_exist
     _fusion_same_name_pair_exists = fusion_same_name_pair_exists
-    _mimic_copyable_target_exists = mimic_copyable_target_exists
     _chromosome_selectable_discard_exists = chromosome_selectable_discard_exists
 
     def _equipment_uses_non_stack_rule(self, eq: Optional[EquipmentInstance]) -> bool:
@@ -4590,52 +4590,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _apply_sealed_to_equipment = equipment_removal.apply_sealed_to_equipment
     _decay_sealed_equipment_for_owner_turn = equipment_removal.decay_sealed_equipment_for_owner_turn
     _finish_sealed_equipment_turn_start = equipment_removal.finish_sealed_equipment_turn_start
-
-    def _mimic_special_cost_for_card(self, target: Optional[CardInstance]) -> int:
-        if target is None:
-            return 0
-        try:
-            fusion_extra = max(0, int(getattr(target, 'fusion_level', 1) or 1) - 1)
-        except Exception:
-            fusion_extra = 0
-        try:
-            fission_extra = max(0, int(getattr(target, 'fission_level', 1) or 1) - 1)
-        except Exception:
-            fission_extra = 0
-        layered_extra = 0
-        for attr in ('swift_value', 'magic_swift_value', 'power_value', 'bonus_damage', 'temp_swift_value', 'temp_heavy_value', 'temp_magic_heavy_value'):
-            try:
-                layered_extra += max(0, int(getattr(target, attr, 0) or 0))
-            except Exception:
-                pass
-        return int(math.ceil((fusion_extra + fission_extra + layered_extra) / 2))
-
-    def _can_pay_mimic_special_cost(self, player_id: int, target: Optional[CardInstance]) -> bool:
-        if not (0 <= player_id < len(self.players)):
-            return False
-        cost = self._mimic_special_cost_for_card(target)
-        return int(getattr(self.players[player_id], 'elixir', 0)) >= cost
-
-    def _pay_mimic_special_cost(self, player_id: int, target: Optional[CardInstance], source_card: Optional[CardInstance] = None) -> bool:
-        cost = self._mimic_special_cost_for_card(target)
-        if cost <= 0:
-            return True
-        if not self._can_pay_mimic_special_cost(player_id, target):
-            return False
-        self._spend_resource(player_id, 'elixir', cost, source_card)
-        return True
-
-    def _note_creative_mode_mana_pool(self, player_id: int, source_card: Optional[CardInstance], target: Optional[CardInstance]):
-        if not (0 <= player_id < len(self.players)):
-            return
-        ps = self.players[player_id]
-        if not self._player_has_magic_acceleration_setup(player_id):
-            return
-        if not self._card_has_flag(source_card, 'mimic_special_cost') or not self._card_has_flag(target, 'mimic_special_cost'):
-            return
-        if 'symbiosis' not in self._effective_card_flags(target):
-            return
-        ps.custom_vars['achievement_creative_mode_mana_pool'] = 1
 
     _iter_player_owned_cards = card_uniqueness.iter_player_owned_cards
     _player_owns_card_def = card_uniqueness.player_owns_card_def
@@ -4971,6 +4925,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 source_card=card,
                 default_owner_id=target_id if self._valid_player_id(target_id) else None,
             )
+            if pending.get('selection_quotes'):
+                candidates = [
+                    item for item in candidates
+                    if not pending['selection_quotes'].get(item.instance_id, {}).get('disabled')
+                ]
             selected = candidates[0] if candidates else None
             if selected is None:
                 return None
@@ -5140,6 +5099,14 @@ class GameEngine(reality_events.RealityEngineMixin):
                 choice_target_id,
                 choice_list=True,
             )
+            if choice_type == 'choose_card_from_hand' and choice_target_id == player_id and (price := selection_price(card)):
+                quotes = {}
+                for candidate in hand_cards:
+                    costs = selection_costs(self, player_id, price, candidate)
+                    quotes[candidate.instance_id] = {
+                        **costs, 'disabled': bool(selection_payment_error(self, player_id, costs, reserve=card)),
+                    }
+                self.pending_choice['selection_quotes'] = result['selection_quotes'] = quotes
         return result
 
     _check_card_response_after_choice = open_duel_response
@@ -5785,23 +5752,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 读取方 :meth:`_bio_indictment_converts_damage` 改读 ``custom_vars``。
     # 旧名见 ``mod_spec_v2.REMOVED_ATOMIC_OPS``。
 
-    def _atomic_copy_card(self, player_id, card, params, log, choice, context):
-        if params.get('card') != {'ref': 'selected_card'} or not self._card_has_flag(card, 'mimic_special_cost'):
-            return card_movement.copy_cards(self, player_id, card, params, log, choice, context)
-        ps = self.players[player_id]
-        target = self._resolve_card_ref(player_id, params.get('card'), card)
-        if choice and 'target_instance_id' in choice:
-            target = ps.find_hand_card(choice['target_instance_id']) or self._find_card_by_instance_id(choice['target_instance_id'])
-        if target and self._card_selectable_by_action(target) and ps.can_add_to_hand():
-            if self._has_uniqueness_flag(target):
-                self.log_msg(f"{self.pn(player_id)}的{card.name_cn}无法复制唯一牌{target.name_cn}")
-                return
-            if not self._pay_mimic_special_cost(player_id, target, card):
-                return
-            if card_movement.copy_cards(self, player_id, card, params, log, choice, context):
-                self._note_creative_mode_mana_pool(player_id, card, target)
-        elif not target:
-            self.log_msg(log or f"{self.pn(player_id)}未选择要复制的牌")
+    _atomic_copy_card = card_movement.copy_cards
 
     # Round 31 / 批次 Z：``put_card_to_deck``（把"已选中的那张手牌"放到牌堆顶/底）
     # 已删除，由 ``move_card(zone:"deck", card:{"ref":"selected_card"})`` 承接——
@@ -9709,14 +9660,15 @@ class GameEngine(reality_events.RealityEngineMixin):
             queued = self._queue_card_choice(player_id, card, choice, already_paid=True)
             if queued:
                 return queued
-        if 'mimic_special_cost' in self._effective_card_flags(card) and isinstance(choice, dict) and choice.get('target_instance_id') is not None:
+        price = selection_price(card)
+        if price and isinstance(choice, dict) and choice.get('target_instance_id') is not None:
             target = ps.find_hand_card(choice.get('target_instance_id'))
-            if target is not None and not self._card_selectable_by_action(target):
+            error = '目标无效'
+            if target is not None and self._card_selectable_by_action(target):
+                error = selection_payment_error(self, player_id, selection_costs(self, player_id, price, target))
+            if error:
                 self._undo_pending_choice_play_side_effects(player_id, card)
-                return {'success': False, 'error': '目标无效'}
-            if target is not None and not self._can_pay_mimic_special_cost(player_id, target):
-                self._undo_pending_choice_play_side_effects(player_id, card)
-                return {'success': False, 'error': '\u80fd\u91cf\u4e0d\u8db3'}
+                return {'success': False, 'error': error}
         play_log_marker = len(self.log)
         from gtn.rules.card_declarations import play_summary_declaration as _play_summary
         if self._uses_atomic_play_effects(card) and not _play_summary(card).get('suppress_play_log'):

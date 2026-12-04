@@ -42,11 +42,15 @@ COPY_CARD_BASES = ("live", "printed", "before_play")
 COPY_CARD_FIELDS = frozenset({
     "card", "basis", "zone", "target", "position", "overflow", "on_duplicate",
     "properties", "scale", "tags", "reset_after_play", "setup_modifiers", "apply_setup", "filter",
+    "pay_selection", "then",
 })
-QUEUED_COPY_FIELDS = COPY_CARD_FIELDS - {"card", "basis", "zone", "target", "position", "filter"}
+QUEUED_COPY_FIELDS = COPY_CARD_FIELDS - {
+    "card", "basis", "zone", "target", "position", "filter", "pay_selection", "then",
+}
 COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
     "temp_swift_value", "temp_heavy_value", "temp_magic_heavy_value",
 }
+SELECTION_PRICE_RESOURCES = ("elixir", "magic")
 
 
 FORMAT_VERSION = 2
@@ -585,7 +589,7 @@ EXPRESSION_OPS = frozenset({
     "actual_card_cost", "card_var", "card_custom_var",
     "cards_played", "cards_played_this_turn", "played_cards_this_turn",
     # 选择/已选
-    "selected_card", "selected_card_at", "selected_card_index", "selected_cards_count",
+    "selected_card", "selected_card_at", "selected_card_index", "selected_cards_count", "card_property_sum",
     "choice_card", "chosen_card", "choice_field", "choice_value",
     # 玩家与属性
     "player_stat", "player_property", "player_var", "global_var",
