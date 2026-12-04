@@ -65,11 +65,11 @@ def test_schedule_during_turn_start_can_only_fire_on_a_future_turn():
 
 def test_schedule_rejects_ambiguous_timing_and_empty_bodies():
     document = {
-        'format_version': 2, 'manifest': {'id': 'test', 'version': '1.0.0', 'name': 'Test'},
+        'format_version': 2, 'manifest': {'id': 'test', 'version': '1.0.0', 'api_version': '2.0', 'name': 'Test'},
         'registries': {'cards': [{'id': 'test:timer', 'events': {'on_play': {'steps': [{
             'op': 'schedule', 'event': 'owner_turn_start', 'after': 0, 'duration': 1, 'body': [],
         }]}}}]},
     }
     errors = validate_mod_v2(document).errors
-    assert all(any(f'on_play[0].{field}' in error for error in errors)
+    assert all(any(f'on_play.steps[0].{field}' in error for error in errors)
                for field in ('event', 'after', 'duration', 'body'))
