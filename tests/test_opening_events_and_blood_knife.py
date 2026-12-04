@@ -42,9 +42,6 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
             'test:self_attack',
             'test:thorn_counter',
             'test:magic_cost',
-            'test:copy_petal',
-            'test:hit_petal',
-            'test:fission_petal',
         }
         self.previous_defs = {key: CARD_DEFS.get(key) for key in self.test_ids}
         CARD_DEFS['test:light_attack'] = make_card_def('test:light_attack', 'thorn')
@@ -72,16 +69,6 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
             'bloom',
             cost_m=1,
         )
-        CARD_DEFS['test:copy_petal'] = make_card_def(
-            'test:copy_petal',
-            'thorn',
-            flags={'copy'},
-        )
-        CARD_DEFS['test:copy_petal'].copy_count = 1
-        CARD_DEFS['test:hit_petal'] = make_card_def('test:hit_petal', 'thorn')
-        CARD_DEFS['test:hit_petal'].hits = 3
-        CARD_DEFS['test:fission_petal'] = make_card_def('test:fission_petal', 'thorn')
-        CARD_DEFS['test:fission_petal'].fission_level = 4
 
     def tearDown(self):
         for key, old_value in self.previous_defs.items():
@@ -127,36 +114,18 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         self.assertIn("return def && def.card_type === 'thorn';", conversion)
         self.assertIn('showSetupCardMultiSelect(\n        draftPicks,', conversion)
 
-    def test_multi_petal_adds_three_dust_cards(self):
+    def test_retired_opening_event_nine_does_not_change_the_deck(self):
         engine = GameEngine()
+        self.assertNotIn(9, engine.OPENING_EVENTS)
+        self.assertNotIn(9, OPENING_EVENT_I18N)
         engine.opening_event_picks[0] = 9
-        engine.players[0].deck = []
+        deck = [CardInstance('Fission'), CardInstance('Basic')]
+        engine.players[0].deck = deck.copy()
+        before = [card.to_dict() for card in deck]
 
         engine._apply_opening_event(0)
 
-        dust_cards = [card for card in engine.players[0].deck if card.def_id == 'Dust']
-        self.assertEqual(len(dust_cards), 3)
-        self.assertTrue(all('exile' in card.flags for card in dust_cards))
-
-    def test_multi_petal_expands_copy_hit_and_fission_petals_once(self):
-        engine = GameEngine()
-        engine.opening_event_picks[0] = 9
-
-        copy_petal = CardInstance('test:copy_petal')
-        engine._apply_setup_modifiers_to_card(0, copy_petal)
-        self.assertIn('multi_petal', copy_petal.setup_modifiers)
-        self.assertEqual(copy_petal.extra_hits, 0)
-        engine.players[0].hand = [copy_petal]
-        engine._handle_card_enter_hand(0, copy_petal)
-        self.assertEqual(len(engine.players[0].hand), 3)
-
-        hit_petal = CardInstance('test:hit_petal')
-        engine._apply_setup_modifiers_to_card(0, hit_petal)
-        self.assertEqual(hit_petal.extra_hits, 1)
-
-        fission_petal = CardInstance('test:fission_petal')
-        engine._apply_setup_modifiers_to_card(0, fission_petal)
-        self.assertEqual(fission_petal.fission_level, 5)
+        self.assertEqual([card.to_dict() for card in engine.players[0].deck], before)
 
     def test_magic_acceleration_accepts_string_event_id(self):
         engine = GameEngine()

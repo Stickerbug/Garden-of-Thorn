@@ -223,7 +223,6 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
                     # A card's first reason and first expiry depend on the original row order.
                     card_disable_rows = sorted((*card_disable_rows, *mod_rows)) if card_disable_rows else mod_rows
             image_url = str(getattr(card_def, 'image_url', '') or getattr(card_def, 'image', '') or '')
-            upgraded_image_url = str(getattr(card_def, 'upgraded_image_url', '') or getattr(card_def, 'upgraded_image', '') or '')
             card_payload = {
                 'id': def_id,
                 'visible_in_current_loadout': def_id in allowed_card_ids,
@@ -273,8 +272,6 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
                 'fusion_level': getattr(card_def, 'fusion_level', 1),
                 'image': image_url,
                 'image_url': image_url,
-                'upgraded_image': upgraded_image_url,
-                'upgraded_image_url': upgraded_image_url,
                 'ui_effect_size': getattr(card_def, 'ui_effect_size', ''),
                 'name_i18n': getattr(card_def, 'name_i18n', {}) or {},
                 'description_i18n': getattr(card_def, 'description_i18n', {}) or {},

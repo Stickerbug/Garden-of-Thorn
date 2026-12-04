@@ -137,7 +137,7 @@ class GardenNewCardsTests(unittest.TestCase):
         )
         magic_pollen = self.mod_cards["MagicPollen"]
         self.assertEqual(magic_pollen.hits, 3)
-        self.assertTrue(magic_pollen.upgraded_image_url)
+        self.assertTrue(magic_pollen.image_url)
 
         with zipfile.ZipFile(PACKAGE) as archive:
             files = set(archive.namelist())
@@ -147,20 +147,10 @@ class GardenNewCardsTests(unittest.TestCase):
                 if card_record_id(card["id"]) in NEW_CARD_IDS
             ]
             self.assertEqual(len(new_specs), len(NEW_CARD_IDS))
-            magic_pollen_spec = next(
-                card for card in new_specs
-                if card_record_id(card["id"]) == "MagicPollen"
-            )
-            self.assertEqual(
-                magic_pollen_spec["assets"]["upgraded_image"],
-                "card-art/magic pollen+1.svg",
-            )
             for card in new_specs:
                 image = card["assets"]["image"]
                 self.assertIn(image, files)
                 self.assertGreater(len(archive.read(image)), 100)
-            self.assertIn("card-art/magic pollen+1.svg", files)
-            self.assertGreater(len(archive.read("card-art/magic pollen+1.svg")), 100)
             for language in ("zh", "en", "fr", "ja"):
                 locale = json.loads(archive.read(f"locales/{language}.json"))
                 card_text = locale.get("cards", locale)
@@ -235,21 +225,17 @@ class GardenNewCardsTests(unittest.TestCase):
         engine._run_garden_magic_pollen_owner_turn_end(0)
         self.assertEqual(engine.players[1].fracture, 3)
 
-        upgraded_engine = self.action_engine()
-        upgraded_engine.opening_event_picks[0] = 9
-        magic_pollen = CardInstance("MagicPollen")
-        upgraded_engine._apply_setup_modifiers_to_card(0, magic_pollen)
-        self.assertEqual(magic_pollen.extra_hits, 1)
-        self.assertIn("multi_petal", magic_pollen.setup_modifiers)
-        upgraded_engine.players[0].hand = [magic_pollen]
-        result = upgraded_engine.play_card(
+        extra_hit_engine = self.action_engine()
+        magic_pollen = CardInstance("MagicPollen", extra_hits=1)
+        extra_hit_engine.players[0].hand = [magic_pollen]
+        result = extra_hit_engine.play_card(
             0,
             magic_pollen.instance_id,
             self.target_choice(1),
         )
         self.assertTrue(result.get("success"), result)
-        upgraded_engine._run_garden_magic_pollen_owner_turn_end(0)
-        self.assertEqual(upgraded_engine.players[1].fracture, 4)
+        extra_hit_engine._run_garden_magic_pollen_owner_turn_end(0)
+        self.assertEqual(extra_hit_engine.players[1].fracture, 4)
 
     def test_sunflower_prevents_natural_shield_decay(self):
         engine = self.action_engine()

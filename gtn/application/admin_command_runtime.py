@@ -2743,7 +2743,7 @@ def execute_admin_command(line, _internal=False, actor='adminconsole'):
         lines = ['模式  配装  选取/展示  选取率  胜率']
         for item in rows:
             event_id = item.get('event_id')
-            event = (_PORTS.GameEngine().OPENING_EVENTS.get(int(event_id)) or _PORTS.GameEngine().LEGACY_OPENING_EVENTS.get(int(event_id))) if str(event_id).isdigit() else None
+            event = _PORTS.GameEngine().OPENING_EVENTS.get(int(event_id)) if str(event_id).isdigit() else None
             event_name = (
                 (event or {}).get('name_cn')
                 or (event or {}).get('name')

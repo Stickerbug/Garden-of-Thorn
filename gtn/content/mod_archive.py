@@ -25,10 +25,10 @@ def find_mod_document(members: Mapping[str, str]) -> str:
     return members.get('mod.json', '')
 
 
-def card_art_reference(card: Mapping[str, Any], field: str = 'image') -> str:
+def card_art_reference(card: Mapping[str, Any]) -> str:
     assets = card.get('assets')
-    declared = assets.get(field) if isinstance(assets, dict) else None
-    return str(declared or card.get(f'{field}_url') or card.get(field) or '').strip()
+    declared = assets.get('image') if isinstance(assets, dict) else None
+    return str(declared or card.get('image_url') or card.get('image') or '').strip()
 
 
 def find_card_art_member(reference: str, members: Mapping[str, str]) -> str:

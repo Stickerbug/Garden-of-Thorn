@@ -974,9 +974,8 @@ def _validate_copy_card(step: Any, label: str, errors: list[str], *, fields: fro
         errors.append(f"{label}.basis 必须是 {' / '.join(COPY_CARD_BASES)}")
     if "card" in step and not isinstance(step["card"], dict):
         errors.append(f"{label}.card 必须是牌实例引用")
-    for field in ("reset_after_play", "apply_setup"):
-        if field in step and not isinstance(step[field], bool):
-            errors.append(f"{label}.{field} 必须是布尔值")
+    if "reset_after_play" in step and not isinstance(step["reset_after_play"], bool):
+        errors.append(f"{label}.reset_after_play 必须是布尔值")
     modifiers = step.get("setup_modifiers", [])
     if not isinstance(modifiers, list) or not all(isinstance(item, str) for item in modifiers):
         errors.append(f"{label}.setup_modifiers 必须是字符串数组")

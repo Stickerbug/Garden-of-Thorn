@@ -276,20 +276,19 @@ def _attach_gtnmod_data_urls(
     def attach(card: Dict[str, Any]) -> None:
         if not isinstance(card, dict):
             return
-        for field in ('image', 'upgraded_image'):
-            explicit = card_art_reference(card, field)
-            if not explicit or _is_stale_mod_asset_url(explicit):
-                continue
-            if explicit.startswith(('http://', 'https://', '/static/', '/api/', 'data:')):
-                url = explicit
-            else:
-                try:
-                    member = find_card_art_member(explicit, members)
-                except ValueError as exc:
-                    raise ValueError(f"卡牌 {card.get('id')}.assets.{field}: {exc}") from exc
-                url = _asset_data_url(zf, member)
-            card[f'{field}_url'] = url
-            card.setdefault(field, url)
+        explicit = card_art_reference(card)
+        if not explicit or _is_stale_mod_asset_url(explicit):
+            return
+        if explicit.startswith(('http://', 'https://', '/static/', '/api/', 'data:')):
+            url = explicit
+        else:
+            try:
+                member = find_card_art_member(explicit, members)
+            except ValueError as exc:
+                raise ValueError(f"卡牌 {card.get('id')}.assets.image: {exc}") from exc
+            url = _asset_data_url(zf, member)
+        card['image_url'] = url
+        card.setdefault('image', url)
 
     registries = data.get('registries') if isinstance(data.get('registries'), dict) else {}
     cards = registries.get('cards', []) if isinstance(registries.get('cards'), list) else []

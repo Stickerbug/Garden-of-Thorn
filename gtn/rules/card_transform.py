@@ -95,14 +95,13 @@ def dna_replacement_candidates(engine: GameEngine, card: CardInstance | None) ->
     return candidates
 
 
-def _replacement_card(engine: GameEngine, owner_id: int, def_id: str) -> CardInstance:
+def _replacement_card(def_id: str) -> CardInstance:
     card = CardInstance(def_id)
     card_def = card.card_def
     card.fission_level = clamp_card_layer(getattr(card_def, 'fission_level', 1) or 1)
     card.fusion_level = clamp_card_layer(getattr(card_def, 'fusion_level', 1) or 1)
     card.fission_count = max(0, card.fission_level - 1)
     card.fusion_multiplier = float(card.fusion_level)
-    engine._apply_setup_modifiers_to_card(owner_id, card)
     return card
 
 
@@ -128,7 +127,7 @@ def transform_zone_card(
     if not new_def_id or new_def_id not in CARD_DEFS:
         return
     index = zone.index(target_card)
-    zone[index] = _replacement_card(engine, owner_id, new_def_id)
+    zone[index] = _replacement_card(new_def_id)
     engine._refresh_hand_limit_bonuses()
     if log:
         engine.log_msg(log)
@@ -151,7 +150,7 @@ def transform_equipment(
     armor = getattr(equipment, 'armor', 0)
     target = getattr(equipment, 'effect_target', owner_id)
     engine._cleanup_equipment_derived_effects(owner_id, equipment, run_destroy_event=False)
-    equipment.card_instance = _replacement_card(engine, owner_id, new_def_id)
+    equipment.card_instance = _replacement_card(new_def_id)
     equipment.armor = armor
     equipment.turns_equipped = 0
     equipment.uses_this_turn = 0

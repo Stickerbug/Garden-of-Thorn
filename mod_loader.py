@@ -276,14 +276,13 @@ def _attach_gtnmod_asset_urls(data: dict, filepath: str, zf: zipfile.ZipFile, me
     def attach(card: dict):
         if not isinstance(card, dict):
             return
-        for field in ('image', 'upgraded_image'):
-            try:
-                url = _resolve_gtnmod_asset(filepath, zf, member_lookup, package_key, card_art_reference(card, field))
-            except ValueError as exc:
-                raise ValueError(f"卡牌 {card.get('id')}.assets.{field}: {exc}") from exc
-            if url:
-                card[f'{field}_url'] = url
-                card.setdefault(field, url)
+        try:
+            url = _resolve_gtnmod_asset(filepath, zf, member_lookup, package_key, card_art_reference(card))
+        except ValueError as exc:
+            raise ValueError(f"卡牌 {card.get('id')}.assets.image: {exc}") from exc
+        if url:
+            card['image_url'] = url
+            card.setdefault('image', url)
 
     registries = data.get('registries') if isinstance(data.get('registries'), dict) else {}
     for card in registries.get('cards', []) if isinstance(registries.get('cards', []), list) else []:

@@ -1758,9 +1758,14 @@ html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-ins
     grid-template-columns: minmax(0, 1fr) minmax(230px, 34%);
 }
 
+html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) .gallery-card-grid-main {
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
 html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) .gallery-card-tools {
     position: relative;
     z-index: 3;
+    display: flex;
     align-items: center;
     gap: 6px;
     padding: 5px clamp(8px, 2vw, 18px);

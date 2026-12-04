@@ -800,7 +800,6 @@ def create_cards(
             new_card = CardInstance(def_id=def_id, instance_flags=tags.copy())
             for prop, value in initial_values.items():
                 self._apply_card_property_value(new_card, prop, value)
-            self._apply_setup_modifiers_to_card(target, new_card)
             if not _place_new_card(self, player, new_card, zone, position, overflow, duplicate, source_owned=source_owned):
                 break
             self._remember_created_card(new_card, context)
@@ -866,8 +865,6 @@ def copy_cards(
         if 'fission_level' in initial_values:
             copied.fission_base = clamp_card_layer(copied.card_def.fission_level)
             copied.fission_hit = 0
-        if params.get('apply_setup'):
-            self._apply_setup_modifiers_to_card(target, copied)
         if pays_selection:
             if duplicate == 'skip' and not self._can_normally_acquire_card(target, copied):
                 continue

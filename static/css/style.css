@@ -4642,13 +4642,7 @@ a.title-shop-afdian-go:hover {
 .gallery-card-grid-main {
   min-height: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.gallery-card-tools {
-  padding: 6px 8px 2px;
-  display: flex;
-  justify-content: flex-start;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .gallery-card-grid {
@@ -4708,21 +4702,6 @@ a.title-shop-afdian-go:hover {
   color: var(--text-muted);
   margin: 0;
   padding: 16px;
-}
-
-.gallery-multipetal-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  min-width: 72px;
-  padding: 6px 14px;
-}
-
-.gallery-multipetal-toggle.active {
-  background: var(--bloom);
-  color: #fff;
-  border-color: var(--bloom);
 }
 
 .gallery-tag-list {

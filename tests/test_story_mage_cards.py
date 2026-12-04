@@ -67,8 +67,6 @@ def test_story_card_art_falls_back_to_one_matching_localized_name():
         name_i18n={'zh': '魔法薯条', 'en': 'Magic Fries'},
         image_url='/static/assets/mod-card-art/magic-fries.svg',
         image='',
-        upgraded_image_url='',
-        upgraded_image='',
         description='',
         description_i18n={},
     )
@@ -76,7 +74,7 @@ def test_story_card_art_falls_back_to_one_matching_localized_name():
     card = story_content_payload({'unrelated-runtime-id': source})['cards']['mage_fries']
 
     assert card['image_url'] == source.image_url
-    assert card['upgraded_image_url'] == source.image_url
+    assert 'upgraded_image_url' not in card
 
 
 def test_story_card_art_name_fallback_rejects_ambiguous_sources():
@@ -88,8 +86,6 @@ def test_story_card_art_name_fallback_rejects_ambiguous_sources():
             name_i18n={},
             image_url=f'/static/assets/mod-card-art/{key}.svg',
             image='',
-            upgraded_image_url='',
-            upgraded_image='',
             description='',
             description_i18n={},
         )

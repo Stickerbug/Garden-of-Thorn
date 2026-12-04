@@ -4707,15 +4707,8 @@ def story_content_payload(card_defs=None, asset_version=''):
             if source is None:
                 continue
             image_url = str(getattr(source, 'image_url', '') or getattr(source, 'image', '') or '')
-            upgraded_image_url = str(
-                getattr(source, 'upgraded_image_url', '')
-                or getattr(source, 'upgraded_image', '')
-                or image_url
-            )
             if image_url and not definition.get('image_url'):
                 definition['image_url'] = image_url
-            if upgraded_image_url and not definition.get('upgraded_image_url'):
-                definition['upgraded_image_url'] = upgraded_image_url
             if not definition.get('flavor'):
                 source_flavor = getattr(source, 'description_i18n', None)
                 if isinstance(source_flavor, dict) and any(source_flavor.values()):

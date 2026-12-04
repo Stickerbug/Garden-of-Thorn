@@ -342,8 +342,6 @@ def test_story_content_inherits_source_card_flavor_text():
     source = SimpleNamespace(
         image_url='',
         image='',
-        upgraded_image_url='',
-        upgraded_image='',
         description='玫瑰的趣味描述。',
         description_i18n={
             'zh': '玫瑰的趣味描述。',

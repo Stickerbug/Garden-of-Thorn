@@ -262,7 +262,6 @@ def install_card_exporter_api(app: Flask, *, ports: CardExporterHttpPorts) -> No
                 continue
             source = card_mod_sources.get(def_id, {})
             image_url = str(getattr(card_def, 'image_url', '') or getattr(card_def, 'image', '') or '')
-            upgraded_image_url = str(getattr(card_def, 'upgraded_image_url', '') or getattr(card_def, 'upgraded_image', '') or '')
             payload = {
                 'id': def_id,
                 'name_en': card_def.name_en,
@@ -291,8 +290,6 @@ def install_card_exporter_api(app: Flask, *, ports: CardExporterHttpPorts) -> No
                 'response_trigger': card_def.response_trigger,
                 'image': image_url,
                 'image_url': image_url,
-                'upgraded_image': upgraded_image_url,
-                'upgraded_image_url': upgraded_image_url,
                 'ui_effect_size': getattr(card_def, 'ui_effect_size', ''),
                 'name_i18n': getattr(card_def, 'name_i18n', {}) or {},
                 'description_i18n': getattr(card_def, 'description_i18n', {}) or {},

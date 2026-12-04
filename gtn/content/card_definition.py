@@ -45,8 +45,6 @@ class CardDef:
     v2_mod_id: str = ''
     image: str = ''
     image_url: str = ''
-    upgraded_image: str = ''
-    upgraded_image_url: str = ''
     copy_count: int = 0
     swift_value: int = 0
     magic_swift_value: int = 0
@@ -90,7 +88,6 @@ class CardDef:
             return dict(value) if isinstance(value, dict) else {}
 
         image = str(resource.get('image') or '')
-        upgraded_image = str(resource.get('upgraded_image') or '')
         return cls(
             id=resource_id,
             name_en=name_en,
@@ -114,8 +111,6 @@ class CardDef:
             v2_mod_id=str(resource.get('_mod_id') or ''),
             image=image,
             image_url=str(resource.get('image_url') or image),
-            upgraded_image=upgraded_image,
-            upgraded_image_url=str(resource.get('upgraded_image_url') or upgraded_image),
             copy_count=max(0, number('copy_count')),
             swift_value=max(0, number('swift_value')),
             magic_swift_value=max(0, number('magic_swift_value')),

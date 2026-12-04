@@ -277,10 +277,6 @@ OPENING_EVENT_I18N = {
         'name': _t('先手压制', 'Opening Pressure', 'Pression initiale', 'Pressão Inicial', 'Стартовое давление', '先手圧制'),
         'desc': _t('尽可能获得先手（多人同选时随机一人），第一回合多4E，起手多1张牌', 'Whenever possible you go first (random among players who chose this event); +4E on turn 1 and 1 extra opening card', 'Vous commencez autant que possible (aléatoire entre les joueurs ayant choisi cet événement) ; +4E au premier tour et 1 carte de départ supplémentaire', 'Você começa sempre que possível (aleatório entre quem escolheu este evento); +4E no 1º turno e 1 carta inicial extra', 'По возможности ходите первым (случайно среди выбравших это событие); +4E в первый ход и +1 карта в начальную руку', '可能な限り先手を取る（同イベント選択者からランダムに1人）。第1ターンに+4E、初期手札が1枚増える'),
     },
-    9: {
-        'name': _t('多重瓣', 'Multi-Petal', 'Multi-pétale', 'Multi-Pétala', 'Много лепестков', '多重子弁'),
-        'desc': _t('多子瓣牌子瓣+1，将3张[[card:Dust|flag=exile]]随机洗入抽牌堆', 'Multi-petal cards gain +1 petal; shuffle 3 [[card:Dust|flag=exile]] into your deck in random order', 'Les cartes à pétales multiples gagnent +1 pétale ; mélangez 3 [[card:Dust|flag=exile]] dans votre deck', 'Cartas de múltiplas pétalas ganham +1 pétala; embaralhe 3 [[card:Dust|flag=exile]] no seu deck', 'Карты с несколькими лепестками получают +1 лепесток; замешайте 3 [[card:Dust|flag=exile]] в колоду', '多子弁カードは子弁+1。3枚の[[card:Dust|flag=exile]]をランダムに山札へ混ぜる'),
-    },
     10: {
         'name': _t('魔力加速', 'Magic Acceleration', 'Accélération magique', 'Aceleração Mágica', 'Ускорение магии', '魔力加速'),
         'desc': _t('每回合打出的第奇数张不消耗[[icon:M]]的牌，回复1[[icon:M]]', 'Each turn, the 1st/3rd/5th… card you play that costs no [[icon:M]] restores 1[[icon:M]]', 'À chaque tour, la 1re/3e/5e… carte jouée sans coût en [[icon:M]] restaure 1[[icon:M]]', 'A cada turno, a 1ª/3ª/5ª… carta jogada sem custo de [[icon:M]] recupera 1[[icon:M]]', 'Каждый ход 1-я/3-я/5-я… сыгранная карта без затрат [[icon:M]] восстанавливает 1[[icon:M]]', '各ターン、[[icon:M]]を消費しないカードの1枚目/3枚目/5枚目…を使用するたび1[[icon:M]]回復'),

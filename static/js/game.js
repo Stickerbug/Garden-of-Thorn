@@ -3117,11 +3117,6 @@ const CARD_FLAG_ALIASES = {
     'ocean:self_target': 'self_target',
     'tag_ocean:self_target': 'self_target',
     'tag_ocean_self_target': 'self_target',
-    multi_petal_fission: '',
-    flag_multi_petal_fission: '',
-    tag_multi_petal_fission: '',
-    'gtn:multi_petal_fission': '',
-    'tag_gtn:multi_petal_fission': '',
     // 反馈 #105：自动打出队列的内部标记；归一化后由 shouldDisplayCardFlag
     // 默认隐藏，调试开关仍可显示。
     auto_play_no_queue: 'auto_play_no_queue',
@@ -4252,7 +4247,6 @@ const BUILTIN_OPENING_EVENT_ICONS = Object.freeze({
     '6': '/static/assets/opening-events/energy-surging.svg',
     '7': '/static/assets/opening-events/first-move-pressure.svg',
     '8': '/static/assets/opening-events/surviving-against-all-odds.svg',
-    '9': '/static/assets/opening-events/multi-petal.svg',
     '10': '/static/assets/opening-events/magic-acceleration.svg',
     '11': '/static/assets/opening-events/inflorescence-arrangement.svg',
     '12': '/static/assets/opening-events/all-living-beings-are-equal.svg',
@@ -7600,7 +7594,6 @@ function returnFromSubView() {
 function subViewBackLabel(fallback) {
     return subViewReturn === 'view-lobby' ? (UI.back_to_lobby || fallback) : fallback;
 }
-let galleryShowMultiPetalPreview = false;
 let gallerySelectedModKeys = null;
 let gallerySelectedTypeKeys = null;
 let galleryModTab = 'official';
@@ -9065,32 +9058,15 @@ function compareGalleryCardOrder(ca, cb, membershipA, membershipB) {
     return String(ca.id || '').localeCompare(String(cb.id || ''), 'en');
 }
 
-function hasGalleryMultiPetalPreview(cd) {
-    if (!cd) return false;
-    if (cd.upgraded_image_url || cd.upgraded_image) return true;
-    if (cd.id === 'Fission' || cd.legacy_id === 'Fission') return true;
-    const hits = Number(cd.hits || 1);
-    if (Number.isFinite(hits) && hits >= 2) return true;
-    const text = `${getCardEffectText(cd) || ''} ${cd.effect_text || ''}`.toLowerCase();
-    return /[（(]\s*\d+\s*子瓣\s*[）)]|[x×]\s*\d+\s*层|子瓣/.test(text);
-}
-
 function makeGalleryCardPreviewDict(cd) {
     /* 卡牌皮肤：图鉴以"自己视角"预览——own_id 让卡面渲染走皮肤逻辑。 */
     const ownId = Number(gameState && gameState.your_id);
-    const cardDict = {
+    return {
         def_id: cd.id,
         instance_flags: [],
         disabled_flags: [],
         owner_id: Number.isFinite(ownId) ? ownId : 0,
     };
-    if (galleryShowMultiPetalPreview && hasGalleryMultiPetalPreview(cd)) {
-        cardDict.setup_modifiers = ['multi_petal'];
-        if (!(cd.id === 'Fission' || cd.legacy_id === 'Fission')) {
-            cardDict.extra_hits = 1;
-        }
-    }
-    return cardDict;
 }
 
 function getGalleryCardModKey(cd) {
@@ -9235,7 +9211,9 @@ function setGardenGalleryModDisclosure(list, enabled) {
 
 function mountGardenGalleryInspector(grid, ids, defs, reading, typesOpen) {
     const shell = grid.closest('.gallery-card-grid-shell');
-    const tools = shell.querySelector('.gallery-card-tools');
+    const tools = document.createElement('div');
+    tools.className = 'gallery-card-tools';
+    grid.before(tools);
     const typeFilter = shell.querySelector('#gallery-type-filter');
     const types = document.createElement('details');
     types.className = 'xui-gallery-types';
@@ -9435,11 +9413,6 @@ function renderCardGallery() {
     detail.innerHTML = `
         <div class="gallery-card-grid-shell">
             <div class="gallery-card-grid-main">
-                <div class="gallery-card-tools">
-                    <button id="gallery-multipetal-toggle" class="btn btn-secondary gallery-multipetal-toggle${galleryShowMultiPetalPreview ? ' active' : ''}" type="button">
-                        ${escapeHtml(currentLang === 'zh' ? '子瓣' : 'Petal')}
-                    </button>
-                </div>
                 <div id="gallery-card-grid" class="gallery-card-grid"></div>
             </div>
             <aside id="gallery-type-filter" class="gallery-type-filter">
@@ -9461,10 +9434,6 @@ function renderCardGallery() {
     const inspectCard = gardenCatalogue
         ? mountGardenGalleryInspector(grid, ids, defs, wasReading, typeFilterOpen)
         : null;
-    $('gallery-multipetal-toggle')?.addEventListener('click', () => {
-        galleryShowMultiPetalPreview = !galleryShowMultiPetalPreview;
-        renderCardGallery();
-    });
     if (!ids.length) {
         grid.innerHTML = `<p class="gallery-no-items">${escapeHtml(UI.gallery_no_items)}</p>`;
     } else {
@@ -12493,13 +12462,6 @@ function playerCardSkinAt(playerId) {
 }
 
 function getCardArtUrl(cardDict, cardDef) {
-    const extraHits = Math.max(0, Number(cardDict && cardDict.extra_hits || 0));
-    const setupModifiers = Array.isArray(cardDict && cardDict.setup_modifiers) ? cardDict.setup_modifiers : [];
-    if (extraHits > 0 || setupModifiers.includes('multi_petal')) {
-        const upgraded = (cardDict && (cardDict.upgraded_image_url || cardDict.upgraded_image))
-            || (cardDef && (cardDef.upgraded_image_url || cardDef.upgraded_image));
-        if (upgraded) return upgraded;
-    }
     return (cardDict && (cardDict.image_url || cardDict.image))
         || (cardDef && (cardDef.image_url || cardDef.image))
         || '';
@@ -12538,13 +12500,6 @@ function getCardEffectTextForInstance(cardDict, cardDef) {
         : custom.display_effect_text_en;
     let text = override != null ? String(override) : (getCardEffectText(cardDef) || '');
     const extraHits = Math.max(0, Number(cardDict && cardDict.extra_hits || 0));
-    const setupModifiers = Array.isArray(cardDict && cardDict.setup_modifiers) ? cardDict.setup_modifiers : [];
-    if (cardDef && (cardDef.id === 'Fission' || cardDef.legacy_id === 'Fission') && setupModifiers.includes('multi_petal')) {
-        text = text.replace(/裂变层数增加2/g, '裂变层数增加3')
-            .replace(/Fission by 2/g, 'Fission by 3')
-            .replace(/Fission de 2/g, 'Fission de 3')
-            .replace(/分裂を2/g, '分裂を3');
-    }
     if (!extraHits || !text || !cardDef) return text;
     const info = getAttackDamageBaseInfo(cardDict || {}, cardDef);
     const baseHits = Math.max(
@@ -13558,7 +13513,6 @@ function shouldDisplayCardFlag(flag, options = {}) {
     if (!normalized) return false;
     if (options.showSystemFlags) return true;
     if (normalized === 'ocean_no_auto') return false;
-    if (normalized === 'multi_petal_fission') return false;
     // 双加数体系：暂时迅捷/沉重/魔沉已并入迅捷/沉重/魔力沉重的暂时位显示，
     // 不再作为独立标签出现（图鉴、卡面兜底列表一并隐藏）。
     if (normalized === 'temp_swift' || normalized === 'temp_heavy' || normalized === 'temp_magic_heavy') return false;
@@ -35392,7 +35346,7 @@ function getBattleLogCardNameCandidates() {
         const text = String(name || '').trim();
         if (!text || !defId) return;
         // Single CJK card names are too ambiguous for whole-line fuzzy matching:
-        // "重" can appear inside "多重瓣", and "轻" can appear in ordinary prose.
+        // "重" can appear inside "多重判断", and "轻" can appear in ordinary prose.
         // Explicit use/equip patterns and [[card:...]] markers still render them as chips.
         if (text.length < 2) return;
         const key = `${text}\u0000${defId}`;

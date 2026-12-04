@@ -285,9 +285,9 @@ class GameEngine(reality_events.RealityEngineMixin):
     # These cards are internal products of built-in setup effects. They must be
     # constructible even when Vanilla Cards is disabled, without entering the
     # normal draft pool for that loadout.
-    BUILTIN_SETUP_CARD_IDS = frozenset({'ManaOrb', 'Light', 'Dust', 'Yggdrasil'})
     # Which built-in product card each setup event creates (event id -> card).
-    SETUP_PRODUCT_CARDS = {2: 'ManaOrb', 3: 'Light', 8: 'Yggdrasil', 9: 'Dust'}
+    SETUP_PRODUCT_CARDS = {2: 'ManaOrb', 3: 'Light', 8: 'Yggdrasil'}
+    BUILTIN_SETUP_CARD_IDS = frozenset(SETUP_PRODUCT_CARDS.values())
     # Built-in fallback card of the world-tree protection family.
     SETUP_CARD_YGGDRASIL = 'Yggdrasil'
     # Built-in fallback card of ``add_equipment_to_zone`` when data omits it.
@@ -301,7 +301,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     KEEP_SELECTED_TARGET_DURING_RESOLUTION = False
     OPENING_EVENTS = match_opening.OPENING_EVENTS
     OPENING_EVENT_ORDER = match_opening.OPENING_EVENT_ORDER
-    LEGACY_OPENING_EVENTS = match_opening.LEGACY_OPENING_EVENTS
     OPENING_EVENT_COLORS = match_opening.OPENING_EVENT_COLORS
     MAGIC_CARD_POOL = ['MagicBone', 'MagicStinger', 'MagicSewage', 'MagicNazar', 'MagicBubble']
     compact_initial_decks_on_write = False
@@ -2190,8 +2189,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         # Copy: create exile copies when entering hand
         copy_count = getattr(card.card_def, 'copy_count', 0)
-        if copy_count > 0 and 'multi_petal' in getattr(card, 'setup_modifiers', set()):
-            copy_count += 1
         if copy_count > 0 and 'copy' in card.flags:
             added = 0
             for _ in range(copy_count):
@@ -2201,7 +2198,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 copy_card.instance_flags.add('exile')
                 # Remove copy tag from copies to prevent infinite loop
                 copy_card.disabled_flags.add('copy')
-                self._apply_setup_modifiers_to_card(player_id, copy_card)
                 from gtn.rules.declared_card_effects import prepare_copy_card
                 prepare_copy_card(self, player_id, card, copy_card)
                 self._add_forced_copy_to_hand(
@@ -2693,8 +2689,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 continue
             for idx in range(len(zone) - 1, -1, -1):
                 if getattr(zone[idx], 'def_id', None) != self.SETUP_CARD_YGGDRASIL:
-                    zone[idx] = self._apply_setup_modifiers_to_card(
-                        player_id, CardInstance(def_id=self.SETUP_CARD_YGGDRASIL))
+                    zone[idx] = CardInstance(def_id=self.SETUP_CARD_YGGDRASIL)
                     return True
         return False
 
@@ -2764,78 +2759,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         card.fusion_multiplier = float(card.fusion_level)
         card.extra_hits = clamp_card_extra_hits(getattr(card, 'extra_hits', 0))
         return card
-
-    def _card_base_petal_count(self, card: CardInstance) -> int:
-        if 'multi_petal_base' in self._effective_card_flags(card):
-            return 2
-        best = max(
-            1,
-            int(getattr(card.card_def, 'hits', 1) or 1),
-            int(getattr(card, 'fission_level', 1) or 1),
-        )
-        try:
-            for effect in self._play_effects_for_card(card):
-                if not isinstance(effect, dict):
-                    continue
-                effect_type = str(effect.get('type') or '')
-                if self._EFFECT_ALIASES.get(effect_type, effect_type) != 'deal_damage':
-                    continue
-                params = effect.get('params') if isinstance(effect.get('params'), dict) else {}
-                hits = params.get('hits', 1)
-                if isinstance(hits, (int, float)) or (isinstance(hits, str) and hits.isdigit()):
-                    best = max(best, int(hits))
-        except Exception:
-            pass
-        return best
-
-    def _apply_setup_modifiers_to_card(self, player_id: int, card: Optional[CardInstance]) -> Optional[CardInstance]:
-        if card is None or not (0 <= player_id < len(self.players)):
-            return card
-        try:
-            event_id = int(self.opening_event_picks[player_id])
-        except Exception:
-            event_id = self.opening_event_picks[player_id]
-        copy_count = max(0, int(getattr(getattr(card, 'card_def', None), 'copy_count', 0) or 0))
-        if event_id == 9 and (copy_count > 0 or self._card_base_petal_count(card) >= 2):
-            modifiers = getattr(card, 'setup_modifiers', None)
-            if not isinstance(modifiers, set):
-                modifiers = set(modifiers or [])
-                card.setup_modifiers = modifiers
-            if 'multi_petal' not in modifiers:
-                if copy_count > 0:
-                    # Copy petals are expanded when the card enters hand; they
-                    # must not also become extra attack hits.
-                    pass
-                elif 'multi_petal_base' in self._effective_card_flags(card):
-                    card.instance_flags.add('multi_petal_fission')
-                elif int(getattr(card, 'fission_level', 1) or 1) > 1:
-                    # 设计 9.27：多重瓣对初始裂变卡仍临时 +1 层；
-                    # 打出后由 reset_card_after_play 恢复原卡数值。
-                    card.fission_level = clamp_card_layer(int(card.fission_level) + 1)
-                    card.fission_count = max(0, card.fission_level - 1)
-                else:
-                    card.extra_hits = clamp_card_extra_hits(max(0, int(getattr(card, 'extra_hits', 0) or 0)) + 1)
-                modifiers.add('multi_petal')
-        return card
-
-    def _apply_multi_petal_to_player_deck(self, player_id: int):
-        ps = self.players[player_id]
-        changed = 0
-        for card in ps.deck:
-            before = max(0, int(getattr(card, 'extra_hits', 0) or 0))
-            self._apply_setup_modifiers_to_card(player_id, card)
-            if max(0, int(getattr(card, 'extra_hits', 0) or 0)) > before:
-                changed += 1
-        added = 0
-        if self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[9]):
-            for _ in range(3):
-                dust = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[9])
-                dust.instance_flags.add('exile')
-                self._apply_setup_modifiers_to_card(player_id, dust)
-                ps.deck.append(dust)
-                added += 1
-            random.shuffle(ps.deck)
-        self.log_msg(f"{self.pn(player_id)}【多重瓣】：{changed}张多子瓣牌子瓣+1，{added}张[[card:Dust|flag=exile]]洗入牌库")
 
     def _opening_light_source_allowed(self, def_id: str) -> bool:
         def_id = str(def_id or '')
@@ -2934,7 +2857,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 if source_def and self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[2]):
                     mana_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[2])
                     mana_card.instance_flags = {'sprout', 'symbiosis'}
-                    self._apply_setup_modifiers_to_card(player_id, mana_card)
                     replace_first(source_def, mana_card)
         elif event_id == 3 and self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[3]) and sub and 'convert_def_ids' in sub:
             converted = 0
@@ -2946,7 +2868,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                     continue
                 light_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[3])
                 light_card.instance_flags = {'sprout', 'symbiosis'}
-                self._apply_setup_modifiers_to_card(player_id, light_card)
                 if replace_first(target_def, light_card, generated_instance_ids):
                     converted += 1
                     generated_instance_ids.add(light_card.instance_id)
@@ -2955,14 +2876,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return [c.to_dict() for c in cards]
             target_def = sub.get('yggdrasil_convert_def_id') if isinstance(sub, dict) else None
             if target_def:
-                replace_first(target_def, self._apply_setup_modifiers_to_card(player_id, CardInstance(def_id=self.SETUP_PRODUCT_CARDS[8])))
+                replace_first(target_def, CardInstance(def_id=self.SETUP_PRODUCT_CARDS[8]))
         elif event_id == 5 and isinstance(sub, dict):
             for def_id in list(sub.get('add_def_ids') or sub.get('def_ids') or [])[:1]:
                 if self._card_allowed_for_fated_draw(str(def_id)):
-                    cards.append(self._apply_setup_modifiers_to_card(player_id, CardInstance(def_id=str(def_id))))
-        elif event_id == 9:
-            for card in cards:
-                self._apply_setup_modifiers_to_card(player_id, card)
+                    cards.append(CardInstance(def_id=str(def_id)))
         elif event_id == 11 and isinstance(sub, dict):
             ordered_def_ids = list(sub.get('deck_order_def_ids') or [])
             if ordered_def_ids:
@@ -3008,7 +2926,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                     if source_def and self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[2]):
                         mana_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[2])
                         mana_card.instance_flags = {'sprout', 'symbiosis'}
-                        self._apply_setup_modifiers_to_card(player_id, mana_card)
                         if self._replace_first_card_in_setup_zones(player_id, source_def, mana_card):
                             converted += 1
                 if converted:
@@ -3026,7 +2943,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                         continue
                     light_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[3])
                     light_card.instance_flags = {'sprout', 'symbiosis'}
-                    self._apply_setup_modifiers_to_card(player_id, light_card)
                     if self._replace_first_card_in_setup_zones(
                         player_id,
                         target_def,
@@ -3050,7 +2966,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             added = 0
             for def_id in picked[:1]:
                 if self._card_allowed_for_fated_draw(str(def_id)):
-                    ps.deck.append(self._apply_setup_modifiers_to_card(player_id, CardInstance(def_id=str(def_id))))
+                    ps.deck.append(CardInstance(def_id=str(def_id)))
                     added += 1
             if added:
                 random.shuffle(ps.deck)
@@ -3071,7 +2987,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return
             if sub and 'yggdrasil_convert_def_id' in sub:
                 target_def = sub['yggdrasil_convert_def_id']
-                yggdrasil_card = self._apply_setup_modifiers_to_card(player_id, CardInstance(def_id=self.SETUP_PRODUCT_CARDS[8]))
+                yggdrasil_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[8])
                 if self._replace_first_card_in_setup_zones(player_id, target_def, yggdrasil_card):
                     target_name = CARD_DEFS.get(target_def, CardDef('', '', '', 0, 0, '', 0, '', '', '')).name_cn
                     self.log_msg(f"{self.pn(player_id)}【绝境求生】：最大生命值-20，{target_name}变为Yggdrasil")
@@ -3080,8 +2996,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             else:
                 if self._replace_first_non_yggdrasil_setup_card(player_id):
                     self.log_msg(f"{self.pn(player_id)}【绝境求生】：最大生命值-20，一张牌变为Yggdrasil")
-        elif event_id == 9:
-            self._apply_multi_petal_to_player_deck(player_id)
         elif event_id == 10:
             ps.custom_vars['setup_magic_acceleration'] = 1
             ps.custom_vars['setup_magic_acceleration_play_count'] = 0
@@ -8602,7 +8516,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 SPIKEBALL_BOOSTED_FLAG,
                 SPIKEBALL_ADDED_PRECISION_FLAG,
                 SPIKEBALL_ADDED_WIDE_STRIKE_FLAG,
-                'multi_petal_fission',
             }
             payload['instance_flags'] = [
                 flag for flag in (payload.get('instance_flags') or [])
@@ -9440,7 +9353,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             if owner_id < 0 or owner_id >= len(self.players):
                 continue
             new_card = CardInstance(def_id=card_id)
-            self._apply_setup_modifiers_to_card(owner_id, new_card)
             initialize_equipment_durability(new_card)
             eq = EquipmentInstance(new_card, owner_id)
             if 'effect_target' in params:
@@ -10576,8 +10488,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ``player_prop_change`` 对齐：``mode`` + ``property``/``prop`` +
         ``value``/``amount``（乘法也认 ``multiplier``），``card`` 缺省当前牌。
 
-        三段实现逐条搬过来（钳位、``power_value`` 上限、``fission_level`` 的
-        ``multi_petal`` 双倍特例都保留），默认值也保持原样：
+        各属性使用自己的数值上下限。
 
         * ``set`` 用 ``value``（默认 0），经 ``_set_card_property_value`` 钳位；
         * ``add`` 用 ``amount``，缺省回落 ``value``，先读当前值再相加；
@@ -10612,13 +10523,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         else:
             current = self._get_card_property_numeric_value(target_card, prop)
             amount = self._eval_int(player_id, params.get('amount', params.get('value', 0)), card)
-            if (
-                prop == 'fission_level'
-                and self._card_has_flag(card, 'multi_petal_base')
-                and 'multi_petal' in getattr(card, 'setup_modifiers', set())
-                and int(amount) == 1
-            ):
-                amount = 2
             value = current + amount
         self._set_card_property_value(player_id, card, {'card': params.get('card', {'ref': 'current_card'}), 'property': prop}, value)
         if log:

@@ -364,7 +364,8 @@ def install_admin_stats_api(app: Flask, *, ports: AdminStatsHttpPorts) -> None:
             ports.log_admin_api_timing('/api/admin/opening-event-stats', (time.perf_counter() - started) * 1000, error=type(exc).__name__)
             return jsonify({'success': False, 'error': '配装统计数据库不可用'}), 500
         for item in data.get('items', []):
-            event = (ports.game_engine().OPENING_EVENTS.get(int(item.get('event_id'))) or ports.game_engine().LEGACY_OPENING_EVENTS.get(int(item.get('event_id')))) if str(item.get('event_id')).isdigit() else None
+            event_id = item.get('event_id')
+            event = ports.game_engine().OPENING_EVENTS.get(int(event_id)) if str(event_id).isdigit() else None
             if not event:
                 event = {'name_cn': item.get('event_id'), 'name_en': item.get('event_id')}
             item['name_cn'] = event.get('name_cn') or event.get('name') or item.get('event_id')
