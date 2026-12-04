@@ -1556,9 +1556,9 @@ REMOVED_ATOMIC_OPS = {
     "random_zone_card_to_hand": '{"op":"move_card","mode":"random","source_zone":"discard","target_zone":"hand","count":1,"target":"self"}',
     "move_cards_to_deck": '{"op":"move_card","mode":"batch","target_zone":"deck","cards":"selected_cards","position":"top"}',
     "exile_this": '{"op":"move_card","zone":"exile","card":{"ref":"current_card"}}',
-    "steal_enemy_card": '{"op":"move_card","mode":"steal","target":"enemy"}',
+    "steal_enemy_card": 'request(type:"card", target:"enemy", zone:"hand") + move_card(card:{"ref":"selected_card"}, zone:"hand")',
     "swap_hands": '{"op":"move_card","mode":"swap_hands","target1":"self","target2":"enemy"}',
-    #   * 复制族 → copy_card 的 as_instance / to_zone / count
+    #   * 复制现有实例和按定义造牌
     "copy_card_instance": '{"op":"copy_card","card":{"ref":"current_card"},"zone":"hand"}',
     "create_copies_to_deck_top": '{"op":"create_card","card":"vanilla:basic","zone":"deck","position":"top"}',
     #   * 揭示族 → reveal(mode=card_set|enemy_hand|hand)
@@ -1621,7 +1621,7 @@ REMOVED_ATOMIC_OPS = {
     "request_confirm": '{"op":"request","type":"confirm","params":{"choice_type":"<自定义 key>","options":[…],"cancellable":false}}',
     "choose_from_zone": '{"op":"request","type":"zone","zone":"deck","target":"self"}（zone 选 deck/discard/exile）',
     "declare_forced_target": '{"op":"request","type":"forced_target","target":"self"}',
-    "copy_choice_with_discount": '{"op":"request","type":"discount_copy","discount_e":1}（拟态：复制选中的手牌并打折）',
+    "copy_choice_with_discount": 'request(type:"card") + copy_card(card:{"ref":"selected_card"})，再修改副本费用',
     "request_reorder_deck": '{"op":"request","type":"reorder_deck","target":"enemy","message":"调整对手牌堆顺序"}',
 
     "delayed_effect": '{"op":"schedule","event":"target_turn_start","target":"target","body":[…]}',

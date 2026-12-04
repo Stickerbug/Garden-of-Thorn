@@ -94,6 +94,22 @@ def test_copy_inserts_at_an_instance_anchor_in_the_recipients_hand():
     assert (copy.def_id, copy.cost_e, copy.power_value, copy.instance_flags) == ('Basic', 0, 0, {'exile'})
 
 
+def test_move_reorders_a_full_hand_without_reentering_it():
+    engine = GameEngine()
+    player = engine.players[0]
+    player.hand = [CardInstance('Basic') for _ in range(player.hand_limit())]
+    before = player.hand.copy()
+    entered = []
+    player._enter_hand_callback = lambda _, card: entered.append(card)
+    engine._run_effect_list(0, before[-1], [{
+        'op': 'move_card', 'zone': 'hand', 'card': {'ref': 'current_card'},
+        'position': {'before': {'ref': 'card_instance', 'instance_id': before[0].instance_id}},
+    }], None, {})
+
+    assert player.hand == [before[-1], *before[:-1]]
+    assert entered == []
+
+
 @pytest.mark.parametrize('engine_class', (GameEngine, GameEngine2v2))
 @pytest.mark.parametrize('position', ('top', 'bottom', 'random_top', 'random'))
 def test_batch_move_preserves_pick_order_and_random_calls(engine_class, position):

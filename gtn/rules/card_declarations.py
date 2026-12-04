@@ -262,7 +262,7 @@ def _get_choice_request(self: GameEngine, card: CardInstance, choice: Optional[d
             return declared
     for effect in self._walk_choice_effects(_play_effects_snapshot(self, card)):
         effect_type = self._effect_type(effect)
-        extra_choice_effect = effect_type in ('discard_choice_then_draw', 'steal_enemy_card') or (
+        extra_choice_effect = effect_type == 'discard_choice_then_draw' or (
             self._request_kind_of(effect) == 'zone'
         )
         if effect_type == 'destroy_equipment':

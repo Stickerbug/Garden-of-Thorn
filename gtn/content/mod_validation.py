@@ -855,6 +855,10 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _validate_schedule(step, label, errors)
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
+    if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):
+        errors.append(f"{label}.mode 已移除，请用 request 选牌后移动该实例")
+    if op == "request" and step.get("type") == "discount_copy":
+        errors.append(f"{label}.type 已移除，请用 request 选牌后复制该实例")
     for key in ("steps", "then", "else", "body", "on_cancel"):
         child = step.get(key)
         if isinstance(child, list):

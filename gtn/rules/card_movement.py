@@ -67,6 +67,14 @@ def _new_card_positions(self: GameEngine, player_id: int, card: CardInstance | N
             for target in self._step_target_ids(player_id, card, params, context, op=op)]
 
 
+def _hand_index(hand: list[CardInstance], position: str | int) -> int | None:
+    if isinstance(position, int):
+        return position - 1
+    if position == 'random':
+        return random.randint(0, len(hand))
+    return None if position == 'bottom' else 0
+
+
 def _place_new_card(self: GameEngine, player: PlayerState, card: CardInstance, zone: str,
                     position: str | int, overflow: str, duplicate: str, *, source_owned: bool) -> bool:
     owner = player.player_id
@@ -83,14 +91,7 @@ def _place_new_card(self: GameEngine, player: PlayerState, card: CardInstance, z
     elif overflow == 'discard' and not player.can_add_to_hand():
         player.discard.append(card)
     else:
-        index = None
-        if isinstance(position, int):
-            index = position - 1
-        elif position == 'random':
-            index = random.randint(0, len(player.hand))
-        elif position != 'bottom':
-            index = 0
-        player.add_to_hand(card, index=index)
+        player.add_to_hand(card, index=_hand_index(player.hand, position))
     if after_entry:
         self._apply_forced_unique_copy_penalty(owner, card, source_owned=True)
     return True
@@ -207,69 +208,50 @@ def _move_card_to_hand(
     self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
     log: str | bool | None, choice: dict | None, context: dict | None,
 ) -> None:
-    is_magnet = str(getattr(card, 'def_id', '') or '').lower().endswith('magnet')
-    # Round 14 / batch 2: 目的区自洽 + 位置词表校验；``target`` 现在按集合解析，
-    # 单张牌按顺序放进第一个装得下的手牌（``first: true`` 只试第一个目标）。
     self._assert_step_zone(params, 'hand', op='move_card')
-    self._step_zone_position_or_none(params, op='move_card')
     target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'selected_card'}), card)
-    if not target_card:
-        if is_magnet:
-            self._clear_hand_reveal_for_player(player_id)
+    if target_card is None:
         return
+    requested = params.get('position')
     target_id = -1
+    reorder = False
     for candidate in self._step_target_ids(
         player_id, card, params, context, op='move_card', default='self',
     ):
-        if self.players[candidate].can_add_to_hand():
+        player = self.players[candidate]
+        reorder = requested is not None and target_card in player.hand
+        if reorder or player.can_add_to_hand():
             target_id = candidate
             break
     if target_id < 0:
         overflow = str(params.get('overflow') or '').strip().lower()
         if overflow == 'discard':
-            # ``overflow: discard`` 与 ``give_card_to_hand`` 同名同义：
-            # 手牌满时不再"什么也不做"，而是把这张牌放进弃牌堆。
             self._move_card_to_discard(
-                player_id,
-                card,
-                {
-                    'card': params.get('card', {'ref': 'selected_card'}),
-                    'count_as_active_discard': False,
-                    'silent': True,
-                    'log': False,
-                },
-                False,
-                choice,
-                context,
+                player_id, card,
+                {'card': target_card, 'count_as_active_discard': False, 'silent': True},
+                False, choice, context,
             )
-        if is_magnet:
-            self._clear_hand_reveal_for_player(player_id)
         return
-    owner_id, zone_name = self._remove_card_from_current_zone(target_card)
-    # 反馈 #75：跨玩家把牌拿进手牌＝获得一张新实例。已拥有同名唯一牌时按
-    # “强制获得唯一牌”的既有规则处理：保留这张牌，并向牌组加入 1 张虚空。
+    player = self.players[target_id]
+    position = 'bottom' if requested is None else _position(
+        self, player_id, card, player.hand, requested, moving=target_card,
+    )
+    owner_id, _ = self._remove_card_from_current_zone(target_card)
     unique_penalty = (
         owner_id is not None
-        and int(owner_id) != int(target_id)
+        and owner_id != target_id
         and self._forced_unique_copy_needs_penalty(target_id, target_card)
     )
-    self.players[target_id].add_to_hand(target_card)
-    # Round 14 / batch 2: 写 ``log`` 模板时按 §0.3 占位符渲染（旧数据不写它，
-    # 所以战报文本不变；``move_card(zone:"hand", log:…)`` 因此也能打印）。
+    if reorder:
+        place_card_in_pile(player.hand, target_card, position, randint=random.randint)
+    else:
+        player.add_to_hand(target_card, index=_hand_index(player.hand, position))
     if isinstance(log, str) and log:
         self.log_msg(self._format_step_log(
-            log,
-            target=self.pn(target_id),
-            source=self.pn(player_id),
-            card=target_card.name_cn,
-            amount=1,
-            count=1,
+            log, target=self.pn(target_id), source=self.pn(player_id), card=target_card.name_cn,
+            moved_card=target_card.name_cn, from_owner=self.pn(owner_id if owner_id is not None else player_id),
+            amount=1, count=1,
         ))
-        log = None
-    if is_magnet:
-        if owner_id is not None and owner_id != target_id and zone_name == 'hand':
-            self.log_msg(log or f"{self.pn(player_id)}用磁铁从{self.pn(owner_id)}手牌中获得了{target_card.name_cn}")
-        self._clear_hand_reveal_for_player(player_id)
     if unique_penalty:
         try:
             self._apply_forced_unique_copy_penalty(
@@ -663,43 +645,6 @@ def move_card_batch_zone_payload(
         return
     label = '弃牌堆' if target_zone == 'discard' else '放逐区'
     engine.log_msg(f"{engine.pn(player_id)}将{moved}张牌移入{label}")
-
-
-def _move_card_steal_payload(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None,
-) -> None:
-    # Round 33 / 批次 AB：``move_card(mode:"steal")`` 的实现体（旧
-    # ``steal_enemy_card``）——从对手手牌里拿一张进自己手牌，选择来源
-    # （``choice.target_instance_id``）与"夺取失败"战报逐字一致。
-    ps = self.players[player_id]
-    target_id = self._choice_target_from_choice(choice, -1) if isinstance(choice, dict) else -1
-    if target_id < 0 and isinstance(context, dict):
-        try:
-            target_id = int(context.get('target_id', -1))
-        except Exception:
-            target_id = -1
-    if target_id < 0:
-        target_id = self._resolve_target(player_id, params.get('target', 'enemy'))
-    if not (0 <= target_id < len(self.players)):
-        self.log_msg(log or f"{self.pn(player_id)}夺取失败")
-        self._clear_hand_reveal_for_player(player_id)
-        return
-    opp = self.players[target_id]
-    if choice and 'target_instance_id' in choice:
-        target = opp.find_hand_card(choice['target_instance_id'])
-        if not self._card_visible_to_player(target, player_id, target_id) or not self._card_selectable_by_action(target):
-            target = None
-        if target and ps.can_add_to_hand():
-            opp.hand.remove(target)
-            ps.add_to_hand(target)
-            self.log_msg(log or f"{self.pn(player_id)}从{self.pn(target_id)}手牌中获得1张牌")
-        else:
-            self.log_msg(log or f"{self.pn(player_id)}夺取失败")
-    else:
-        self.log_msg(log or f"{self.pn(player_id)}未选择要夺取的牌")
-
-    self._clear_hand_reveal_for_player(player_id)
 
 
 def _request_zone_payload(

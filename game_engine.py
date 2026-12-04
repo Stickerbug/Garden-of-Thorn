@@ -4848,8 +4848,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return 'choose_from_deck'
         if effect_type == 'choose_from_discard':
             return 'choose_from_discard'
-        if effect_type == 'steal_enemy_card':
-            return 'choose_from_enemy_hand'
         return ''
 
     def _choice_type_for_request(self, effect: Optional[dict], params) -> str:
@@ -4895,9 +4893,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return None
         request_type = self._effect_type(effect)
         params = self._effect_params(effect)
-        selected_target = self._selected_choice_target(-1)
-        if request_type == 'steal_enemy_card' and selected_target >= 0:
-            return selected_target
         request_kind = self._request_kind_of(effect)
         if request_kind:
             # 合并前：``request_card`` / ``choose_from_zone`` 默认取自己区域的牌，
@@ -4916,7 +4911,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         target_defaults = {
             'destroy_equipment': 'enemy',
             'equipment_op': 'enemy',
-            'steal_enemy_card': 'enemy',
         }
         if request_type not in target_defaults:
             return None
@@ -6363,7 +6357,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _move_card_to_discard = card_movement._move_card_to_discard
     _move_card_to_exile = card_movement._move_card_to_exile
     _move_card_swap_hands_payload = card_movement._move_card_swap_hands_payload
-    _move_card_steal_payload = card_movement._move_card_steal_payload
     _request_zone_payload = card_movement._request_zone_payload
     _atomic_create_card = card_movement.create_cards
     _move_card_remove_payload = card_movement._move_card_remove_payload
@@ -6383,7 +6376,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             {'remove', 'delete', 'erase', 'destroy_card',
              'transform', 'replace', 'transmute',
              'random', 'random_pick', 'random_card', 'batch', 'move_set', 'cards',
-             'steal', 'steal_card', 'steal_hand', 'swap_hands', 'swap',
+             'swap_hands', 'swap',
              'to_zone', 'zone', 'move'},
             player_id, card,
         ):
@@ -6401,8 +6394,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return self._move_card_random_payload(player_id, card, params, log, choice, context)
         if mode in ('batch', 'move_set', 'cards'):
             return self._move_card_batch_payload(player_id, card, params, log, choice, context)
-        if mode in ('steal', 'steal_card', 'steal_hand'):
-            return self._move_card_steal_payload(player_id, card, params, log, choice, context)
         if mode in ('swap_hands', 'swap'):
             return self._move_card_swap_hands_payload(player_id, card, params, log, choice, context)
         raw_zone = params.get('target_zone', params.get('zone'))
@@ -6417,7 +6408,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 'move_card',
                 RuntimeError(
                     'move_card 需要目的区：写 zone/target_zone/to，'
-                    '或用 mode:"random"/"batch"/"steal"/"swap_hands"/'
+                    '或用 mode:"random"/"batch"/"swap_hands"/'
                     '"remove"/"transform"'
                 ),
                 player_id,
@@ -7530,8 +7521,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             for e in card.card_def.effects:
                 if isinstance(e, dict):
                     t = e.get('type', '')
-                    if t == 'steal_enemy_card':
-                        return 'choose_from_enemy_hand'
                     if self._request_kind_of(e):
                         return self._choice_type_for_effect(e, card)
         return ''
@@ -7685,11 +7674,10 @@ class GameEngine(reality_events.RealityEngineMixin):
     #   confirm       —— 旧 ``request_confirm``（弹二次确认）
     #   zone          —— 旧 ``choose_from_zone``（从区域选一张进手牌）
     #   forced_target —— 旧 ``declare_forced_target``（声明强制目标）
-    #   discount_copy —— 旧 ``copy_choice_with_discount``（复制并打折）
     #   reorder_deck  —— 旧 ``request_reorder_deck``（请求重排牌堆）
     REQUEST_TYPES = (
         'target', 'card', 'confirm', 'zone',
-        'forced_target', 'discount_copy', 'reorder_deck',
+        'forced_target', 'reorder_deck',
     )
     # 会先弹窗再结算、且"取消即中断后续步骤"的三类（旧 CHOICE_EFFECT_TYPES）。
     REQUEST_CHOICE_TYPES = ('target', 'card', 'confirm')
@@ -10041,7 +10029,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         * ``target`` / ``card`` / ``confirm`` —— 占位返回 ``None``：真正的人机
           交互由引擎的 pending_choice 流程在出牌前处理（合并前这三个
           ``_atomic_*`` 就是空操作）。
-        * ``zone`` / ``forced_target`` / ``discount_copy`` / ``reorder_deck`` ——
+        * ``zone`` / ``forced_target`` / ``reorder_deck`` ——
           交给对应的选项请求处理器。
 
         未知类别显式报错，不静默。
@@ -10054,12 +10042,10 @@ class GameEngine(reality_events.RealityEngineMixin):
             return self._request_zone_payload(player_id, card, params, log, choice, context)
         if request_type == 'forced_target':
             return self._request_forced_target_payload(player_id, card, params, log, choice, context)
-        if request_type == 'discount_copy':
-            return self._request_discount_copy_payload(player_id, card, params, log, choice, context)
         if request_type == 'reorder_deck':
             return request_deck_reorder(self, player_id, card, params, log)
         raise V2ZoneError(
-            f"request 只认 type=target/card/confirm/zone/forced_target/discount_copy/reorder_deck，"
+            f"request 只认 type=target/card/confirm/zone/forced_target/reorder_deck，"
             f"收到 {request_type!r}"
         )
 
@@ -10980,26 +10966,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # Round 32 / 批次 AA：``coffee_gain_e`` 已并入
     # ``resource_op(resource:"e", delta:N, reset_coffee:true, card_heavy:1)``
     # （默认战报仍是"获得{n}E；本牌获得1层沉重"）。
-
-    def _request_discount_copy_payload(self, player_id, card, params, log, choice, context):
-        """``request(type:"discount_copy")`` 的实现体（旧 ``copy_choice_with_discount``）：
-        复制选中的手牌并按 ``discount_e`` 打折（拟态）。"""
-
-        ps = self.players[player_id]
-        if not (choice and 'target_instance_id' in choice):
-            return
-        target = ps.find_hand_card(choice['target_instance_id'])
-        if target is None or not self._card_selectable_by_action(target) or not ps.can_add_to_hand():
-            return
-        if card is not None and 'mimic_special_cost' in self._effective_card_flags(card) and not self._pay_mimic_special_cost(player_id, target, card):
-            return
-        copy_card = self._make_mimic_copy_card(target)
-        default_discount = 0 if card is not None and 'mimic_special_cost' in self._effective_card_flags(card) else 1
-        copy_card.mimic_discount = self._eval_int(player_id, params.get('discount_e', default_discount), card, default_discount)
-        self._add_forced_copy_to_hand(player_id, copy_card)
-        self._note_creative_mode_mana_pool(player_id, card, target)
-        if log:
-            self.log_msg(log)
 
     def _set_card_property_value(self, player_id, current_card, params, value):
         target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), current_card)

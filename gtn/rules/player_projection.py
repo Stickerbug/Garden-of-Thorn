@@ -55,6 +55,9 @@ def visible_card_dicts(
 def reveal_cards(engine: GameEngine, player_id: int, card, params, log, choice, context) -> None:
     """Dispatch reveal modes and infer the mode from legacy parameters."""
     mode = str(params.get('mode') or '').strip().lower()
+    if mode == 'clear':
+        engine._clear_hand_reveal_for_player(player_id)
+        return
     if mode in ('card_set', 'set', 'zone', 'deck'):
         return engine._reveal_card_set_payload(player_id, card, params, log, choice, context)
     if mode in ('hand', 'hand_cards'):

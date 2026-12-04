@@ -133,6 +133,11 @@ class MagnetUniqueStealTests(unittest.TestCase):
                 self.assertIn(void_id, [card.def_id for card in player.hand])
                 self.assertIn(stolen.def_id, [card.def_id for card in player.exile])
                 self.assertNotIn(stolen, engine.players[enemy_id].hand)
+                self.assertIsNone(engine._antennae_reveal[0])
+                self.assertIn(
+                    f"{engine.pn(0)}用磁铁从{engine.pn(enemy_id)}手牌中获得了{stolen.name_cn}",
+                    engine.log,
+                )
 
     def test_stealing_a_unique_card_you_do_not_own_has_no_penalty(self):
         for engine_class in ENGINE_CLASSES:
