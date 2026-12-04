@@ -41,6 +41,7 @@ from mod_spec_v2 import (
     VALID_UI_CONTROL_TYPES,
     VALID_UI_COMPONENT_TYPES,
     damage_pipeline_warnings,
+    inline_card_references,
     is_namespace,
     is_namespaced_id,
     normalize_resource_id,
@@ -126,8 +127,9 @@ def validate_owned_mod_v2(
     normalized["patches"] = _validate_patches(normalized.get("patches"), mod_id, errors, warnings)
     normalized["compatibility"] = _validate_compatibility(normalized.get("compatibility"), mod_id, errors, warnings)
     normalized["event_hooks"] = _validate_event_hooks(normalized.get("event_hooks"), errors, warnings)
-    _validate_card_queries(normalized, "", errors)
     normalized["locales"] = normalize_locales(normalized.get("locales"))
+    for key in ("registries", "patches", "compatibility", "event_hooks", "locales"):
+        _validate_card_queries(normalized[key], key, errors)
     warnings.extend(locale_validation_warnings(normalized))
     warnings.extend(placeholder_mismatches(normalized))
     # Round 28（方案 A）：伤害族"参数写错管线"的友好提示。**只提示**，
@@ -1015,6 +1017,11 @@ def _validate_schedule(step: dict, label: str, errors: list[str]) -> None:
 
 
 def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:
+    if isinstance(value, str):
+        for reference in inline_card_references(value):
+            if not is_namespaced_id(reference):
+                errors.append(f"{path} 的卡牌引用必须使用完整 ID: [[card:{reference}]]")
+        return
     if isinstance(value, list):
         for index, child in enumerate(value):
             _validate_card_queries(child, f"{path}[{index}]", errors)
@@ -1036,8 +1043,8 @@ def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:
                 or any(type(floor) is not int for floor in above.values())):
             errors.append(f"{path}.above 必须设置至少一个可缩放牌属性及其整数下限")
     for key, child in value.items():
-        if isinstance(child, (dict, list)):
-            _validate_card_queries(child, f"{path}.{key}" if path else key, errors)
+        if isinstance(child, (dict, list, str)):
+            _validate_card_queries(child, f"{path}.{key}", errors)
 
 
 def _validate_card_filter(filters: Any, path: str, errors: list[str]) -> None:

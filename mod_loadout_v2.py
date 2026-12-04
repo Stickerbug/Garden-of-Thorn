@@ -8,6 +8,7 @@ from mod_spec_v2 import (
     RESERVED_NAMESPACES,
     VALID_REGISTRY_KEYS,
     canonical_json,
+    inline_card_references,
     is_namespaced_id,
     sha256_json,
     split_resource_id,
@@ -130,7 +131,11 @@ def build_v2_loadout(
 def _check_card_references(result: LoadoutResult, known_ids: Set[str]) -> None:
     """Check literal card IDs against the installed catalogue and this loadout."""
     def visit(node: Any, path: str) -> None:
-        if isinstance(node, list):
+        if isinstance(node, str):
+            for reference in inline_card_references(node):
+                if reference not in known_ids:
+                    result.errors.append(f"{path} 引用了不存在的卡牌 {reference}")
+        elif isinstance(node, list):
             for index, item in enumerate(node):
                 visit(item, f"{path}[{index}]")
         elif isinstance(node, dict):
@@ -145,7 +150,7 @@ def _check_card_references(result: LoadoutResult, known_ids: Set[str]) -> None:
                     if isinstance(reference, str) and reference not in known_ids:
                         result.errors.append(f"{path}.filter.def_id 引用了不存在的卡牌 {reference}")
             for key, item in node.items():
-                if isinstance(item, (dict, list)):
+                if isinstance(item, (dict, list, str)):
                     visit(item, f"{path}.{key}")
 
     for registry, resources in result.registries.items():

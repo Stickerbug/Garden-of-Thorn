@@ -2088,6 +2088,7 @@ RESERVED_NAMESPACES = {"gtn", "core", "system"}
 NAMESPACE_RE = re.compile(r"^[a-z0-9_]+$")
 PATH_RE = re.compile(r"^[a-z0-9_]+(?:/[a-z0-9_]+)*$")
 RESOURCE_ID_RE = re.compile(r"^([a-z0-9_]+):([a-z0-9_]+(?:/[a-z0-9_]+)*)$")
+_CARD_TEXT_REFERENCE_RE = re.compile(r"\[\[card:([^\]|]*)(?:\|[^\]]*)?\]\]", re.IGNORECASE)
 
 
 def is_namespace(value: Any) -> bool:
@@ -2100,6 +2101,10 @@ def is_resource_path(value: Any) -> bool:
 
 def is_namespaced_id(value: Any) -> bool:
     return isinstance(value, str) and bool(RESOURCE_ID_RE.fullmatch(value))
+
+
+def inline_card_references(text: str) -> list[str]:
+    return [match.strip() for match in _CARD_TEXT_REFERENCE_RE.findall(text)]
 
 
 def split_resource_id(value: str) -> Tuple[str, str]:

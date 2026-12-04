@@ -69,6 +69,16 @@ def test_lab_links_literal_card_references_before_play(step, field):
                for error in report['errors'])
 
 
+@pytest.mark.parametrize('reference, diagnostic', [
+    ('ManaOrb', '完整 ID'),
+    ('lab:missing', '不存在的卡牌'),
+])
+def test_lab_reports_invalid_card_links_in_text(reference, diagnostic):
+    report = run_lab('1v1', steps=[{'op': 'log', 'message': f'获得 [[card:{reference}|flag=exile]]'}])
+    assert not report['success']
+    assert any('.message' in error and reference in error and diagnostic in error for error in report['errors'])
+
+
 @pytest.mark.parametrize('op, role', [('zone_count', '取值表达式'), ('on_owner_turn_start', '事件名')])
 def test_lab_detects_non_step_operations_before_play(op, role):
     report = run_lab('1v1', steps=[{'op': op}])
