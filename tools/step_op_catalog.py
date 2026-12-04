@@ -51,6 +51,24 @@ GROUPS = [
 # 没有句型的 op 用 fields 给一张小表单（键 / 中文名 / 控件种类），省得只能改 JSON。
 # kind: number | text | select（select 要带 options）
 FIELDS: dict[str, list] = {
+    "create_card": [
+        {"key": "card", "label_cn": "卡牌 ID", "kind": "text"},
+        {"key": "zone", "label_cn": "牌区", "kind": "select",
+         "options": list(zip(mod_spec_v2.PILE_ZONES, ("手牌", "抽牌堆", "弃牌堆", "放逐区")))},
+        {"key": "target", "label_cn": "玩家", "kind": "text"},
+        {"key": "amount", "label_cn": "数量", "kind": "number", "min": 0},
+    ],
+    "schedule": [
+        {"key": "event", "label_cn": "事件", "kind": "select", "options": [
+            [mod_spec_v2.TURN_SCHEDULE_EVENTS[phase], label] for phase, label in (
+                ("normal", "回合开始"), ("after_status_clear", "行动状态清理后"),
+                ("after_turn_start_draw", "回合抽牌后"), ("turn_end", "回合结束"),
+            )
+        ] + [["card_played", "出牌结算后"]]},
+        {"key": "target", "label_cn": "监听玩家", "kind": "text"},
+        {"key": "after", "label_cn": "首次结算前次数", "kind": "number", "min": 1},
+        {"key": "repeat", "label_cn": "结算次数", "kind": "number", "min": 1},
+    ],
     "multiply_next_damage": [{"key": "multiplier", "label_cn": "倍率", "kind": "number", "step": 0.5, "min": 0}],
     "modify_event_value": [
         {"key": "mode", "label_cn": "怎么改", "kind": "select",
@@ -84,10 +102,11 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "draw": ("抽牌", "resource", {"target": "self", "count": 1}, "count 可写表达式"),
     "shuffle": ("洗牌", "resource", {"target": "self", "zone": "discard", "to": "deck"}, "把某个区域洗回牌堆"),
     # ---- 牌与区域 ----
-    "create_card": ("生成卡牌", "card", {"card": "vanilla:basic", "zone": "hand"}, "用完整卡牌 ID，可设置实例标签、属性和落点"),
+    "create_card": ("生成卡牌", "card", {"card": "vanilla:basic", "zone": "hand", "target": "self", "amount": 1},
+                    "用完整卡牌 ID，可设置实例标签、属性和落点"),
     "copy_card": ("复制现有牌", "card", {"card": {"ref": "current_card"}}, "复制指定的牌实例"),
-    "move_card": ("移动牌", "card", {"mode": "discard", "card": {"ref": "current_card"}},
-                  "mode 认 give/discard/remove/transform 等；必须写清目的区"),
+    "move_card": ("移动牌", "card", {"zone": "discard", "card": {"ref": "current_card"}},
+                  "移动已有实例，用 zone 指定目的区"),
     "reveal": ("展示牌", "card", {"target": "enemy", "source": "hand", "to": "self"}, "把某个区域亮出来"),
     "pick": ("挑选", "card", {"source": [], "amount": 1}, "通常配合 request 使用（source 写候选集合）"),
     "deck_catalog_pick": ("牌库挑选", "card",
@@ -97,7 +116,7 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "auto_play": ("自动打出", "card", {"card": {"ref": "current_card"}, "mode": "queue"},
                   "mode=queue 进队列；cost 默认 free"),
     "schedule": ("等待规则事件", "card",
-                 {"event": "target_turn_start", "target": "self", "after": 2,
+                 {"event": "target_turn_start", "target": "self", "after": 2, "repeat": 1,
                   "body": [{"op": "log", "message": "延迟效果触发"}]},
                  "after 为首次执行前应发生的次数，repeat 为执行次数，when 在到期时检查"),
     "snapshot": ("快照存取", "card", {"action": "save", "target": "self", "store": "card_prop_snapshot"},
