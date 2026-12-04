@@ -93,6 +93,12 @@ def set_rollout_mode(mode):
             handle.write(value + '\n')
     except OSError:
         return '', 'write_failed'
+    with _mode_file_lock:
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            mtime = -1.0
+        _mode_file_cache.update({'path': path, 'mtime': mtime, 'value': value})
     return value, ''
 
 
