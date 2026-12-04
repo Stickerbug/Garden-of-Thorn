@@ -854,7 +854,7 @@ html[data-ui-shell='experimental'] #view-draft .draft-container:has(#garden-draf
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 600px), (orientation: portrait) {
   html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto minmax(155px, 1fr);
@@ -879,5 +879,33 @@ html[data-ui-shell='experimental'] #view-draft .draft-container:has(#garden-draf
       "deck-heading reroll"
       "deck deck"
       "team team";
+  }
+}
+
+@media (orientation: portrait) {
+  html[data-ui-shell='experimental'] #view-draft:not(.hidden) {
+    display: flex;
+    justify-content: center;
+    padding-inline: 10px;
+  }
+
+  html[data-ui-shell='experimental'] #view-draft > .draft-container {
+    width: 100%;
+    max-height: 100%;
+    margin: 0;
+  }
+
+  html[data-ui-shell='experimental'] #view-draft #draft-options {
+    padding: 10px 5px;
+  }
+
+  html[data-ui-shell='experimental'] #view-draft #draft-picks {
+    min-height: 44px;
+    overscroll-behavior-inline: contain;
+  }
+
+  html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel:not(.hidden) {
+    width: calc(100% - 20px);
+    height: clamp(95px, 17dvh, 137px);
   }
 }

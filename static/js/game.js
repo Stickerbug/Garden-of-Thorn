@@ -5996,12 +5996,13 @@ function updateAspectRatioLayout() {
         root.style.removeProperty('--gtn-aspect-lock-height');
         return;
     }
+    const layoutViewport = window.GtnExperimentalUi?.layoutViewport?.();
     const viewportWidth = Math.max(1, Math.floor(
-        (window.visualViewport && window.visualViewport.width)
+        layoutViewport?.width || (window.visualViewport && window.visualViewport.width)
         || window.innerWidth || root.clientWidth || 1,
     ));
     const viewportHeight = Math.max(1, Math.floor(
-        (window.visualViewport && window.visualViewport.height)
+        layoutViewport?.height || (window.visualViewport && window.visualViewport.height)
         || window.innerHeight || root.clientHeight || 1,
     ));
     const size = calculateAspectRatioLockSize(viewportWidth, viewportHeight);
@@ -6216,9 +6217,9 @@ function readClassicViewportSize() {
             };
         }
     }
-    const vv = window.visualViewport;
-    const width = Math.max(1, Math.floor((vv && vv.width) || window.innerWidth || root.clientWidth || 1));
-    const height = Math.max(1, Math.floor((vv && vv.height) || window.innerHeight || root.clientHeight || 1));
+    const viewport = window.GtnExperimentalUi?.layoutViewport?.() || window.visualViewport;
+    const width = Math.max(1, Math.floor(viewport?.width || window.innerWidth || root.clientWidth || 1));
+    const height = Math.max(1, Math.floor(viewport?.height || window.innerHeight || root.clientHeight || 1));
     return { width, height };
 }
 

@@ -485,7 +485,7 @@ html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hid
   width: 100%;
 }
 
-@media (min-width: 760px) {
+@media (min-width: 760px) and (orientation: landscape) {
   html[data-ui-shell='experimental'] #story-empty:has(#garden-story-character) {
     grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr);
     grid-template-areas:
@@ -519,7 +519,7 @@ html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hid
   html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hidden)) .story-room-footer { grid-area: footer; }
 }
 
-@media (max-width: 759px) {
+@media (max-width: 759px), (orientation: portrait) {
   html[data-ui-shell='experimental'] #story-run .story-map-panel:has(.garden-map-next:not([hidden])) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;

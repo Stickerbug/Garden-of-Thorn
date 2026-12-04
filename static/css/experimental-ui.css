@@ -1641,7 +1641,7 @@ html[data-ui-shell="experimental"] .xui-ann-navigation button:disabled {
     cursor: default;
 }
 
-@media (max-width: 680px) {
+@media (max-width: 680px), (orientation: portrait) {
     html[data-ui-shell="experimental"] .xui-ann-layout { grid-template-columns: minmax(0, 1fr); }
     html[data-ui-shell="experimental"] .xui-ann-directory { border-inline-end: 0; }
     html[data-ui-shell="experimental"] .xui-ann-layout:not(.has-article) .xui-ann-reader,
@@ -1825,7 +1825,7 @@ html[data-ui-shell="experimental"] .xui-gallery-inspector .term-intro-summary {
 
 html[data-ui-shell="experimental"] .xui-gallery-list-back { display: none; }
 
-@media (max-width: 680px) {
+@media (max-width: 680px), (orientation: portrait) {
     html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1839,6 +1839,19 @@ html[data-ui-shell="experimental"] .xui-gallery-list-back { display: none; }
     html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:has(.is-reading-card) { grid-template-rows: minmax(0, 1fr); }
     html[data-ui-shell="experimental"] .xui-gallery-list-back { display: inline-flex; }
     html[data-ui-shell="experimental"] .xui-gallery-inspector { border-inline-start: 0; }
+
+    html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) .gallery-card-grid {
+        --gallery-card-w: clamp(96px, 27vw, 158px);
+        place-content: start center;
+    }
+
+    html[data-ui-shell="experimental"] .xui-gallery-selected-card > .card {
+        --card-w: clamp(142px, 39vw, 228px);
+    }
+
+    html[data-ui-shell="experimental"] .xui-gallery-inspector .term-intro-summary {
+        font-size: 16px;
+    }
 }
 
 /* Shop category navigation and a selected offer on the same wooden counter. */
@@ -1851,7 +1864,12 @@ html[data-ui-shell="experimental"] #title-shop-popover:not(.hidden) {
     margin-inline: auto;
     padding: 0 !important;
     grid-template-columns: minmax(112px, 16%) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+        "head head"
+        "tabs body"
+        "tabs actions"
+        "tabs status";
     gap: 0;
     overflow: hidden;
     color: var(--garden-index-ink);
@@ -1897,6 +1915,18 @@ html[data-ui-shell="experimental"] #title-shop-popover .achievement-tab-panel {
 
 html[data-ui-shell="experimental"] #title-shop-popover :is(.title-shop-toolbar, #title-shop-status) {
     padding-inline: 12px;
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .title-shop-toolbar { grid-area: actions; }
+html[data-ui-shell="experimental"] #title-shop-status { grid-area: status; }
+
+html[data-ui-shell="experimental"] #title-shop-popover :is(#title-shop-grid, #title-shop-afdian-panel) {
+    grid-area: body;
+    min-height: 0;
+    align-content: start;
+    padding: 9px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:has(.garden-shop-shelf) {
@@ -1982,11 +2012,11 @@ html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:ha
     grid-area: refresh;
 }
 
-@media (max-width: 680px) {
+@media (max-width: 680px), (orientation: portrait) {
     html[data-ui-shell="experimental"] #title-shop-popover:not(.hidden) {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto auto minmax(0, 1fr) auto;
-        grid-template-areas: "head" "tabs" "body" "foot";
+        grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+        grid-template-areas: "head" "tabs" "body" "actions" "status";
     }
 
     html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs {
@@ -2005,5 +2035,74 @@ html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:ha
     html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:has(.garden-shop-shelf) {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas: "preview" "shelf" "refresh";
+    }
+}
+
+@media (orientation: portrait) {
+    html[data-ui-shell="experimental"] :is(#changelog-popover, #title-shop-popover):not(.hidden) {
+        inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        width: auto !important;
+        height: auto;
+        max-width: none;
+        margin: 0;
+        border-radius: 0;
+    }
+
+    html[data-ui-shell="experimental"] #title-shop-popover .achievement-tab-panel {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    html[data-ui-shell="experimental"] :is(#changelog-popover, #title-shop-popover) .account-popover-head .account-close-btn {
+        width: 44px;
+        height: 40px;
+    }
+
+    html[data-ui-shell="experimental"] body:has(:is(#changelog-popover, #title-shop-popover, #view-card-gallery):not(.hidden)) #dew-hud {
+        display: none;
+    }
+
+    html[data-ui-shell="experimental"] #settings-panel .settings-inner {
+        width: calc(100% - 20px);
+        max-height: calc(100dvh - 24px);
+        padding: 14px;
+        overscroll-behavior: contain;
+    }
+
+    html[data-ui-shell="experimental"] #settings-panel .settings-tabs {
+        width: 100%;
+        overflow-x: auto;
+    }
+
+    html[data-ui-shell="experimental"] #view-skin .skin-editor-page {
+        padding: 8px;
+        place-items: start stretch;
+    }
+
+    html[data-ui-shell="experimental"] #view-skin .skin-editor-panel {
+        width: 100%;
+        max-height: calc(100dvh - 44px);
+        padding: 12px;
+        overscroll-behavior: contain;
+    }
+
+    html[data-ui-shell="experimental"] #view-skin .skin-editor-body {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+    }
+
+    html[data-ui-shell="experimental"] #view-skin .skin-preview-avatar {
+        width: clamp(124px, 43vw, 210px);
+    }
+
+    html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:not(:has(.xui-gallery-inspector)) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:not(:has(.xui-gallery-inspector)) .gallery-sidebar {
+        max-height: 30dvh;
+        min-height: 0;
+        overflow: auto;
     }
 }

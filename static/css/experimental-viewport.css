@@ -1,0 +1,14 @@
+/* Use the same text metrics for the game, native controls, and generated badges. */
+html[data-ui-shell="experimental"],
+html[data-ui-shell="experimental"] :where(body, body *),
+html[data-ui-shell="experimental"] :where(body, body *)::before,
+html[data-ui-shell="experimental"] :where(body, body *)::after,
+html[data-ui-shell="experimental"] :where(input, textarea)::placeholder {
+    -webkit-text-size-adjust: none !important;
+    text-size-adjust: none !important;
+}
+
+/* Keep screen sizing independent of the default font-size browser preference. */
+html[data-ui-shell="experimental"] :where(.sk-page, .mg-page, .mh-page) {
+    font-size: 14px;
+}

@@ -210,6 +210,21 @@ class AspectRatioLockBehaviorTests(unittest.TestCase):
             'canvasUpdates': 2,
         })
 
+    def test_experimental_battle_uses_layout_size_during_pinch(self):
+        result = self.run_scenario(
+            '''
+            scenario.window.visualViewport = { width: 250, height: 500 };
+            const standard = scenario.readClassicViewportSize();
+            scenario.window.GtnExperimentalUi = { layoutViewport: () => ({ width: 540, height: 1080 }) };
+            const experimental = scenario.readClassicViewportSize();
+            scenario.applyAspectRatioLock(true);
+            console.log(JSON.stringify({ standard, experimental, locked: scenario.readClassicViewportSize() }));
+            '''
+        )
+        self.assertEqual(result['standard'], {'width': 250, 'height': 500})
+        self.assertEqual(result['experimental'], {'width': 540, 'height': 1080})
+        self.assertEqual(result['locked'], {'width': 540, 'height': 303})
+
 
 if __name__ == '__main__':
     unittest.main()

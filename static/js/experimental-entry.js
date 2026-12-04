@@ -18,7 +18,7 @@
     function syncStageScale() {
         // Keep the stage in the phone's original viewport units even when browser zoom changes the layout viewport.
         // Pinch zoom only changes the visual viewport and stays independent of the scene layout.
-        const scale = mobilePointer.matches && CSS.supports('zoom', '1') && window.screen.width > 0
+        const scale = !root.dataset.uiViewport && mobilePointer.matches && CSS.supports('zoom', '1') && window.screen.width > 0
             ? window.innerWidth * initialScale / window.screen.width : 1;
         stageScale = Math.abs(scale - 1) < .005 || scale <= 0 ? 1 : scale;
         const value = String(stageScale);

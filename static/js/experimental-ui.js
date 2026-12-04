@@ -22,6 +22,21 @@
         }
     );
 
+    const root = document.documentElement;
+    const viewport = document.querySelector('meta[name="viewport"]');
+    const originalViewport = viewport?.content;
+    const touchViewport = window.matchMedia('(pointer: coarse)');
+    const portraitViewport = window.matchMedia('(orientation: portrait)');
+    const viewportStyle = document.createElement('link');
+    const viewportStyleUrl = new URL(document.currentScript.src);
+    viewportStyleUrl.pathname = '/static/css/experimental-viewport.css';
+    viewportStyle.rel = 'stylesheet';
+    viewportStyle.href = viewportStyleUrl.href;
+    viewportStyle.setAttribute('blocking', 'render');
+    const viewportOptions = (originalViewport || '').split(',').map(option => option.trim()).filter(option =>
+        option && !/^(width|initial-scale|minimum-scale|maximum-scale|user-scalable)\s*=/i.test(option),
+    );
+
     const storage = window.GTNClientStorage.create({ beta: !!window.__GTN_BETA_MODE__ });
     window.GTN_STORAGE ||= storage;
 
@@ -46,10 +61,37 @@
         return readShell() === SHELL_EXPERIMENTAL;
     }
 
+    function syncViewport() {
+        const enabled = root.dataset.uiShell === SHELL_EXPERIMENTAL;
+        if (enabled && !viewportStyle.parentNode) document.head.appendChild(viewportStyle);
+        if (!enabled) viewportStyle.remove();
+        if (!viewport) return;
+
+        let content = originalViewport;
+        if (enabled && touchViewport.matches) {
+            const portrait = portraitViewport.matches;
+            const width = portrait ? 540 : 1160;
+            // Visual viewport width and scale change inversely during a pinch.
+            // Their product measures the space the browser gives the stage.
+            const visual = window.visualViewport;
+            const available = Math.round(visual?.width * visual?.scale) || window.screen.width;
+            const initial = `initial-scale=${(available / width).toFixed(6)}`;
+            content = [`width=${width}`, initial, ...viewportOptions].join(', ');
+            root.dataset.uiViewport = portrait ? 'portrait' : 'landscape';
+        } else {
+            delete root.dataset.uiViewport;
+        }
+        if (viewport.content !== content) viewport.content = content;
+    }
+
+    function layoutViewport() {
+        if (root.dataset.uiShell !== SHELL_EXPERIMENTAL) return null;
+        return { width: window.innerWidth, height: window.innerHeight };
+    }
+
     function apply() {
-        var root = document.documentElement;
-        if (!root) return;
         root.setAttribute('data-ui-shell', isEnabled() ? SHELL_EXPERIMENTAL : SHELL_STANDARD);
+        syncViewport();
     }
 
     function setEnabled(enabled) {
@@ -97,6 +139,11 @@
     }
 
     apply();
+    touchViewport.addEventListener?.('change', syncViewport);
+    portraitViewport.addEventListener?.('change', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('pageshow', syncViewport);
     document.addEventListener('change', onToggle, true);
 
     window.GtnExperimentalUi = {
@@ -105,6 +152,7 @@
         isAvailable: isAvailable,
         setEnabled: setEnabled,
         syncAccount: syncAccount,
+        layoutViewport: layoutViewport,
         apply: apply
     };
 })();
@@ -289,7 +337,7 @@
         const canvas = play?.querySelector('.sk-canvas-holder');
         const chat = document.getElementById('sk-chat-toggle');
         if (!canvas || !scores || !next || !chain || !rank || !help || !settings || !chat) return;
-        const viewport = window.matchMedia('(max-width: 700px) and (orientation: portrait)');
+        const viewport = window.matchMedia('(orientation: portrait)');
 
         const controls = element('nav', 'garden-suika-tabs');
         controls.setAttribute('aria-label', '排行榜、玩法和聊天');

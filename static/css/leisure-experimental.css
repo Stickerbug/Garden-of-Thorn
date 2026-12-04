@@ -726,7 +726,7 @@ html[data-ui-shell="experimental"] .garden-suika-tabs #sk-chat-toggle {
   html[data-ui-shell="experimental"] .garden-suika-layout .sk-score-value { font-size: clamp(17px, 2.5vw, 28px); }
 }
 
-@media (max-width: 700px) and (orientation: portrait) {
+@media (orientation: portrait) {
   html[data-ui-shell="experimental"] .sk-frame.garden-suika-layout { height: auto; }
 
   html[data-ui-shell="experimental"] .garden-suika-layout .sk-main {
@@ -754,7 +754,7 @@ html[data-ui-shell="experimental"] .garden-suika-tabs #sk-chat-toggle {
   }
 
   html[data-ui-shell="experimental"] .garden-suika-layout .sk-canvas-holder {
-    width: min(100%, 480px);
+    width: min(100%, 480px, max(180px, calc((100dvh - 260px) * .8)));
   }
 
   html[data-ui-shell="experimental"] .garden-suika-chain .sk-chain-list {
