@@ -33,9 +33,12 @@ from gtn.content.story import story_events_12 as events12
 from gtn.content.story import card_registry as _card_registry
 from gtn.content.story import enchant_registry as _enchant_registry
 from gtn.content.story import relic_registry as _relic_registry
+from gtn.content.story import enemy_registry as _enemy_registry
 
 # 天赋表按 `card_rules_version` 切换（v1 只有旧表，v2 是「旧表 ∪ 新表」的合并视图）。
 STORY_RELICS = _relic_registry.STORY_RELICS
+# 怪物表同理：v2 只覆盖花园 / 丛林 / 工厂 45 只的血量与技能数值。
+STORY_ENEMIES = _enemy_registry.ENEMIES
 # 附魔书表同理：v2 是数值改版后的 29 本，id 与旧表一致。
 STORY_ENCHANTMENT_BOOKS = _enchant_registry.BOOKS
 from gtn.rules.story_cards import (
@@ -13364,9 +13367,11 @@ def apply_story_action(source_state, action_type, payload, seed):
     card_token = _card_registry.activate(version)
     relic_token = _relic_registry.activate(version)
     enchant_token = _enchant_registry.activate(version)
+    enemy_token = _enemy_registry.activate(version)
     try:
         return _apply_story_action(source_state, action_type, payload, seed)
     finally:
+        _enemy_registry.deactivate(enemy_token)
         _enchant_registry.deactivate(enchant_token)
         _relic_registry.deactivate(relic_token)
         _card_registry.deactivate(card_token)
