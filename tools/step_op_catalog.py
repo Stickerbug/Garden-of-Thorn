@@ -52,7 +52,7 @@ FIELDS: dict[str, list] = {
     "create_card": [
         {"key": "card", "label_cn": "卡牌 ID", "kind": "text"},
         {"key": "zone", "label_cn": "牌区", "kind": "select",
-         "options": list(zip(mod_spec_v2.PILE_ZONES, ("手牌", "抽牌堆", "弃牌堆", "放逐区")))},
+         "options": list(zip(mod_spec_v2.CARD_ZONES, ("手牌", "抽牌堆", "弃牌堆", "放逐区", "装备栏")))},
         {"key": "target", "label_cn": "玩家", "kind": "text"},
         {"key": "amount", "label_cn": "数量", "kind": "number", "min": 0},
     ],
@@ -103,9 +103,9 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "shuffle": ("洗牌", "resource", {"target": "self", "zone": "discard", "to": "deck"}, "把某个区域洗回牌堆"),
     # ---- 牌与区域 ----
     "create_card": ("生成卡牌", "card", {"card": "vanilla:basic", "zone": "hand", "target": "self", "amount": 1},
-                    "用完整卡牌 ID，可设置实例标签、属性和落点"),
+                    "用完整卡牌 ID，可设置标签、属性和落点。直接放入装备栏时可指定 effect_target。"),
     "copy_card": ("复制现有牌", "card", {"card": {"ref": "current_card"}, "zone": "hand"},
-                  "basis 选择复制来源，scale 按比例向上取整。pay_selection 支付 on_play.selection_price，then 仅在复制后执行。"),
+                  "basis 选择来源，scale 按比例向上取整。可复制到装备栏。pay_selection 支付选牌费用，then 在复制后执行。"),
     "move_card": ("移动牌", "card", {"zone": "discard", "card": {"ref": "current_card"}},
                   "移动已有实例，用 zone 指定目的区"),
     "reveal": ("展示牌", "card", {"mode": "enemy_hand", "target": "enemy"},

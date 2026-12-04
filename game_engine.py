@@ -116,9 +116,7 @@ from gtn.rules.effect_targets import (
 from gtn.rules.card_transform import (
     choose_weighted_card_id, dna_replacement_candidates, transform_equipment, transform_zone_card,
 )
-from gtn.rules.equipment_placement import (
-    initialize_equipment_durability, place_equipment, register_equipment,
-)
+from gtn.rules.equipment_placement import place_equipment
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.player_projection import (
     project_duel_state, public_pending_choice, reveal_card_set, reveal_cards,
@@ -8903,8 +8901,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         match mode:
             case 'place':
                 return place_equipment(self, player_id, card, params, log, context)
-            case 'give':
-                return self._equipment_op_give_payload(player_id, card, params, log, choice, context)
             case 'armor':
                 return self._equipment_op_armor_payload(player_id, card, params, log, choice, context)
             case 'destroy' | 'exile':
@@ -8926,45 +8922,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                     equipment_draw_damage.arm_draw_damage(self, equipment)
             case _:
                 raise ValueError(f"equipment_op.mode 必须是 {' / '.join(EQUIPMENT_OP_MODES)}，收到 {mode!r}")
-
-    def _equipment_op_give_payload(self, player_id, card, params, log, choice, context):
-        # Round 33 / 批次 AC：``equipment_op(mode:"give")`` 的实现体（旧
-        # ``add_equipment_to_zone``：凭空造一张装备卡并挂到目标装备区）。
-        card_id = self._resolve_card_id_ref(player_id, params.get('card', self.SETUP_CARD_LEAF), card)
-        card_def = CARD_DEFS.get(card_id)
-        if card_def is not None and not self._card_allowed(card_id):
-            return
-        owner_ids = self._resolve_targets(player_id, params.get('target', params.get('owner', 'self')))
-        if not owner_ids:
-            owner_ids = [player_id]
-        if card_def is None:
-            error_def = CARD_DEFS.get(ERROR_CARD_ID)
-            if not error_def:
-                return
-            for owner_id in owner_ids:
-                if owner_id < 0 or owner_id >= len(self.players):
-                    continue
-                new_card = CardInstance(def_id=ERROR_CARD_ID)
-                self.players[owner_id].add_to_hand(new_card)
-                self._remember_created_card(new_card, context if isinstance(context, dict) else None)
-            return
-        for owner_id in owner_ids:
-            if owner_id < 0 or owner_id >= len(self.players):
-                continue
-            new_card = CardInstance(def_id=card_id)
-            initialize_equipment_durability(new_card)
-            eq = EquipmentInstance(new_card, owner_id)
-            if 'effect_target' in params:
-                effect_target = self._resolve_target(player_id, params.get('effect_target'))
-                if 0 <= effect_target < len(self.players):
-                    eq.effect_target = effect_target
-            else:
-                eq.effect_target = owner_id
-            register_equipment(self, owner_id, eq)
-            self._remember_created_card(new_card, context if isinstance(context, dict) else None)
-            if self._step_silent(params, log):
-                continue
-            self.log_msg(log or f"{self.pn(owner_id)}获得装备{card_def.name_cn}")
 
     def _atomic_request(self, player_id, card, params, log, choice, context):
         """Round 36 / 批次 AD-1：请求族伞原子（旧 op 全部并进这里）。

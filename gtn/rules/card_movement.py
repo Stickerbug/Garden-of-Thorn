@@ -9,14 +9,16 @@ from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_extra_hits,
 from gtn.rules.card_declarations import registered_card_record_id
 from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
-from gtn.rules.game_engine_state import fresh_card_copy_from_dict, reset_card_after_play, reset_card_for_discard
+from gtn.rules.equipment_placement import initialize_equipment_durability, register_equipment
+from gtn.rules.game_engine_state import (
+    EquipmentInstance, fresh_card_copy_from_dict, reset_card_after_play, reset_card_for_discard,
+)
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, normalize_zone_name
 from mod_spec_v2 import (
-    COPY_CARD_BASES, COPY_SCALE_PROPERTIES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW,
-    CREATE_CARD_PROPERTIES,
-    PILE_POSITIONS, PILE_ZONES, is_namespaced_id,
+    CARD_ZONES, COPY_CARD_BASES, COPY_SCALE_PROPERTIES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW,
+    CREATE_CARD_PROPERTIES, PILE_POSITIONS, is_namespaced_id,
 )
 
 if TYPE_CHECKING:
@@ -55,8 +57,10 @@ def _card_destination(params: dict, *, default_zone: str, default_duplicate: str
     zone = params.get('zone', default_zone)
     overflow = params.get('overflow', 'skip')
     duplicate = params.get('on_duplicate', default_duplicate)
-    if zone not in PILE_ZONES or overflow not in CREATE_CARD_OVERFLOW:
+    if zone not in CARD_ZONES or overflow not in CREATE_CARD_OVERFLOW:
         raise V2ZoneError(f'牌区或满手策略无效: {zone!r}, {overflow!r}')
+    if 'effect_target' in params and zone != 'equipment':
+        raise V2ZoneError('effect_target 只适用于装备栏')
     if duplicate not in CREATE_CARD_DUPLICATE_POLICIES:
         raise ValueError(f'唯一牌重复处理无效: {duplicate!r}')
     return zone, overflow, duplicate
@@ -65,9 +69,21 @@ def _card_destination(params: dict, *, default_zone: str, default_duplicate: str
 def _new_card_positions(self: GameEngine, player_id: int, card: CardInstance | None,
                         params: dict, context: dict | None, *, op: str, zone: str) -> list[tuple[int, str | int]]:
     requested = params.get('position', 'top' if zone == 'deck' else 'bottom')
-    target_selector = {'target': params.get('target')}
-    return [(target, _position(self, player_id, card, getattr(self.players[target], zone), requested))
-            for target in self._step_target_ids(player_id, card, target_selector, context, op=op)]
+    destinations = []
+    for target in self._step_target_ids(player_id, card, {'target': params.get('target')}, context, op=op):
+        pile = self._card_zone_cards(target, zone) if zone == 'equipment' else getattr(self.players[target], zone)
+        destinations.append((target, _position(self, player_id, card, pile, requested)))
+    return destinations
+
+
+def _new_card_effect_target(self: GameEngine, player_id: int, card: CardInstance | None,
+                            params: dict, context: dict | None, *, op: str) -> int | None:
+    if 'effect_target' not in params:
+        return None
+    targets = self._list_effect_targets(player_id, card, params['effect_target'], context)
+    if len(targets) != 1:
+        raise V2ZoneError(f'{op}.effect_target 必须指定一名玩家')
+    return targets[0]
 
 
 def _hand_index(hand: list[CardInstance], position: str | int) -> int | None:
@@ -79,7 +95,8 @@ def _hand_index(hand: list[CardInstance], position: str | int) -> int | None:
 
 
 def _place_new_card(self: GameEngine, player: PlayerState, card: CardInstance, zone: str,
-                    position: str | int, overflow: str, duplicate: str, *, source_owned: bool) -> bool:
+                    position: str | int, overflow: str, duplicate: str, *,
+                    source_owned: bool, effect_target: int | None) -> bool:
     owner = player.player_id
     if duplicate == 'skip' and not self._can_normally_acquire_card(owner, card):
         self.log_msg(f"{self.pn(owner)}已拥有唯一牌{card.name_cn}，未获得额外实例")
@@ -89,7 +106,13 @@ def _place_new_card(self: GameEngine, player: PlayerState, card: CardInstance, z
     after_entry = duplicate == 'after_entry' and self._forced_unique_copy_needs_penalty(
         owner, card, source_owned=source_owned,
     )
-    if zone != 'hand':
+    if zone == 'equipment':
+        initialize_equipment_durability(card)
+        equipment = EquipmentInstance(card, owner)
+        if effect_target is not None:
+            equipment.effect_target = effect_target
+        register_equipment(self, owner, equipment, position=position)
+    elif zone != 'hand':
         place_card_in_pile(getattr(player, zone), card, position, randint=random.randint)
     elif overflow == 'discard' and not player.can_add_to_hand():
         player.discard.append(card)
@@ -773,20 +796,19 @@ def create_cards(
     def_id = registered_card_record_id(reference)
     if def_id is None or def_id == ERROR_CARD_ID:
         raise ValueError(f'找不到卡牌定义: {reference!r}')
+
+    amount = self._eval_int(player_id, params.get('amount', 1), card) if self._card_allowed(def_id) else 0
+    if not 0 <= amount <= STEP_BUDGET:
+        raise ValueError(f'create_card 的数量必须在 0–{STEP_BUDGET} 之间')
+    destinations = (
+        _new_card_positions(self, player_id, card, params, context, op='create_card', zone=zone) if amount else []
+    )
     if isinstance(context, dict):
         context.pop('last_created_card_instance_id', None)
     self._last_created_card_instance_id = None
-    if not self._card_allowed(def_id):
-        return
-
-    amount = self._eval_int(player_id, params.get('amount', 1), card)
-    if not 0 <= amount <= STEP_BUDGET:
-        raise ValueError(f'create_card 的数量必须在 0–{STEP_BUDGET} 之间')
-    if not amount:
-        return
-    destinations = _new_card_positions(self, player_id, card, params, context, op='create_card', zone=zone)
     if not destinations:
         return
+    effect_target = _new_card_effect_target(self, player_id, card, params, context, op='create_card')
     self._consume_action_work(amount * len(destinations))
     tags = normalize_card_flags(params.get('tags'))
     initial_values = card_initial_properties(self, player_id, card, params)
@@ -800,7 +822,8 @@ def create_cards(
             new_card = CardInstance(def_id=def_id, instance_flags=tags.copy())
             for prop, value in initial_values.items():
                 self._apply_card_property_value(new_card, prop, value)
-            if not _place_new_card(self, player, new_card, zone, position, overflow, duplicate, source_owned=source_owned):
+            if not _place_new_card(self, player, new_card, zone, position, overflow, duplicate,
+                                   source_owned=source_owned, effect_target=effect_target):
                 break
             self._remember_created_card(new_card, context)
             created += 1
@@ -828,6 +851,9 @@ def copy_cards(
         raise ValueError(f'无效的牌复制来源: {basis!r}')
     zone, overflow, duplicate = _card_destination(params, default_zone='hand', default_duplicate='after_entry')
     destinations = _new_card_positions(self, player_id, card, params, context, op='copy_card', zone=zone)
+    effect_target = (
+        _new_card_effect_target(self, player_id, card, params, context, op='copy_card') if destinations else None
+    )
     initial_values = card_initial_properties(self, player_id, card, params)
     tags = normalize_card_flags(params.get('tags'))
     created = False
@@ -873,7 +899,7 @@ def copy_cards(
                     self._spend_resource(player_id, resource, amount, card)
             pays_selection = False
         if not _place_new_card(self, player, copied, zone, position, overflow, duplicate,
-                               source_owned=(target == player_id and source is card)):
+                               source_owned=(target == player_id and source is card), effect_target=effect_target):
             continue
         if zone == 'discard' and copied in player.discard:
             self._note_achievement_enemy_card_total(player_id)

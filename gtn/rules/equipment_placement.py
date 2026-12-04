@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import random
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING
 
 from gtn.rules.card_declarations import equipment_projection_declaration
 from gtn.rules.equipment_draw_damage import arm_draw_damage
 from gtn.rules.game_engine_state import EquipmentInstance
+from gtn.rules.pile_placement import place_card_in_pile
 from mod_spec_v2 import EQUIPMENT_CAPACITY_STATS
 
 if TYPE_CHECKING:
@@ -32,9 +34,10 @@ def initialize_equipment_durability(card: CardInstance) -> None:
 
 
 def register_equipment(
-    engine: GameEngine, owner_id: int, equipment: EquipmentInstance, *, apply_scripted_rules: bool = True,
+    engine: GameEngine, owner_id: int, equipment: EquipmentInstance, *,
+    apply_scripted_rules: bool = True, position: str | int = 'bottom',
 ) -> None:
-    engine.players[owner_id].equipment.append(equipment)
+    place_card_in_pile(engine.players[owner_id].equipment, equipment, position, randint=random.randint)
     engine._note_equipment_equipped(equipment.owner, equipment)
     if apply_scripted_rules and engine._equipment_uses_non_stack_rule(equipment):
         engine._ensure_non_stack_equipment_order(equipment)

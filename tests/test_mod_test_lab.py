@@ -51,6 +51,42 @@ def test_lab_pays_for_and_resolves_a_play_with_the_real_engine(mode, seats):
     assert trace['changes']['cards'][str(orb['instance_id'])]['after']['id'] == 'vanilla:manaorb'
 
 
+def test_lab_creates_and_copies_equipment_at_an_instance_position():
+    destination = {'zone': 'equipment', 'target': 2}
+    last_created = {'ref': 'last_created_card'}
+    report = run_lab('2v2', steps=[
+        {'op': 'create_card', 'card': 'vanilla:leaf', **destination},
+        {'op': 'create_card', 'card': 'vanilla:yucca', **destination, 'effect_target': 3,
+         'position': {'before': last_created}, 'properties': {'charge_value': 2}},
+        {'op': 'copy_card', 'card': last_created, **destination,
+         'position': {'after': last_created}, 'tags': ['vanilla:exile']},
+    ])
+    assert report['success'], report['errors']
+    equipment = report['after'][2]['equipment']
+    assert [card['def_id'] for card in equipment] == ['Yucca', 'Yucca', 'Leaf']
+    assert [card['charge_value'] for card in equipment[:2]] == [2, 2]
+    assert equipment[0]['instance_id'] != equipment[1]['instance_id']
+    assert set(equipment[1]['instance_flags']) == {'charge', 'exile'}
+    for row, card, target in zip(report['trace'], (equipment[2], *equipment[:2]), (2, 3, 2), strict=True):
+        change = row['changes']['cards'][str(card['instance_id'])]
+        assert change['after']['equipment']['effect_target'] == target
+
+
+def test_lab_activates_magic_corruption_before_removing_the_unique_duplicate():
+    report = run_lab('1v1', card='void:magic_corruption', steps=[],
+                     players=[{'magic': 10, 'hand': ['vanilla:corruption']}])
+    assert report['success'], report['errors']
+    player = report['after'][0]
+    assert not player['equipment']
+    assert [card['def_id'] for card in player['hand']] == ['Corruption', 'Void']
+    create, activate = [row for row in report['trace'] if row['op'] in ('create_card', 'equipment_prop_change')]
+    instance = next(card for card in player['exile'] if card['def_id'] == 'Corruption')
+    instance_id = str(instance['instance_id'])
+    assert create['changes']['cards'][instance_id]['after']['zone'] == 'equipment'
+    effect_change = activate['changes']['cards'][instance_id]['equipment']['corruption_active']
+    assert effect_change == {'before': False, 'after': True}
+
+
 def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipment():
     projections = {
         'lab:shield': {'armor': 3},
@@ -61,7 +97,7 @@ def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipm
     }
     report = run_lab(
         '2v2',
-        steps=[{'op': 'equipment_op', 'mode': 'give', 'card': card} for card in projections],
+        steps=[{'op': 'create_card', 'zone': 'equipment', 'card': card} for card in projections],
         extra_cards=[{
             'id': card, 'card_type': 'root',
             'events': {'on_equipment_projection': {'while_equipped': projection}},
@@ -92,9 +128,9 @@ def test_lab_reports_invalid_equipment_projection_fields_before_play():
 
 
 def test_lab_applies_armor_from_a_declared_status_and_keeps_spent_armor():
-    anchor = {'op': 'equipment_op', 'mode': 'give', 'card': 'lab:anchor'}
+    anchor = {'op': 'create_card', 'zone': 'equipment', 'card': 'lab:anchor'}
     report = run_lab('2v2', steps=[
-        {'op': 'equipment_op', 'mode': 'give', 'card': 'lab:conditional'},
+        {'op': 'create_card', 'zone': 'equipment', 'card': 'lab:conditional'},
         {'op': 'status_op', 'action': 'add', 'status': 'hel:luck', 'amount': 1},
         anchor,
         {'op': 'player_stat_change', 'mode': 'set', 'stat': 'armor', 'amount': 1},
@@ -138,7 +174,7 @@ def test_lab_resolves_declared_equipment_at_each_turn_start_phase(mode, enemy):
     players = [{} for _ in range(enemy)]
     players.append({'health': 60, 'poison': 4, 'deck': ['vanilla:basic', 'vanilla:basic']})
     report = run_lab(mode, players=players, actions=[{'action': 'end_turn', 'seat': 0}],
-                     steps=[{'op': 'equipment_op', 'mode': 'give', 'card': f'lab:{timing}',
+                     steps=[{'op': 'create_card', 'zone': 'equipment', 'card': f'lab:{timing}',
                              'effect_target': enemy} for timing in phases],
                      extra_cards=[{'id': f'lab:{timing}', 'card_type': 'root', 'events': {
                          'on_owner_turn_start': {'timing': timing, 'steps': [effect]},
@@ -262,16 +298,18 @@ def test_lab_rejects_legacy_equipment_operations_and_selection_fields():
          'card': {'ref': 'current_card'}},
         {'op': 'equipment_op', 'mode': 'place', 'pick': 'choice', 'equip_owner': 'self'},
         {'op': 'equipment_op', 'mode': 'each', 'body': []},
+        {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:leaf'},
+        {'op': 'create_card', 'card': 'vanilla:leaf', 'zone': 'hand', 'effect_target': 'enemy'},
     ])
     assert not report['success']
     for index, fields in enumerate((('mode', 'destroy', 'action'), ('pick', 'scope', 'filter', 'card'),
-                                   ('pick', 'equip_owner'), ('mode',))):
+                                   ('pick', 'equip_owner'), ('mode',), ('mode',), ('effect_target',))):
         for field in fields:
             assert any(f'steps[{index}].{field}' in error for error in report['errors'])
 
 
 def test_lab_iterates_filtered_equipment_through_the_shared_card_query():
-    steps = [{'op': 'equipment_op', 'mode': 'give', 'card': card}
+    steps = [{'op': 'create_card', 'zone': 'equipment', 'card': card}
              for card in ('vanilla:leaf', 'vanilla:yucca', 'vanilla:yucca')]
     steps.append({
         'op': 'for_each', 'source': {'selector': 'zone_cards', 'zone': 'equipment', 'owner': 'self',
@@ -293,8 +331,8 @@ def test_lab_iterates_filtered_equipment_through_the_shared_card_query():
 
 def test_lab_random_equipment_exile_can_select_the_second_equipment():
     report = run_lab('1v1', steps=[
-        {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:leaf', 'target': 'enemy'},
-        {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:yucca', 'target': 'enemy'},
+        {'op': 'create_card', 'zone': 'equipment', 'card': 'vanilla:leaf', 'target': 'enemy'},
+        {'op': 'create_card', 'zone': 'equipment', 'card': 'vanilla:yucca', 'target': 'enemy'},
         {'op': 'equipment_op', 'mode': 'exile', 'pick': 'random', 'target': 'enemy'},
     ])
     assert report['success'], report['errors']
@@ -325,7 +363,7 @@ def test_lab_transforms_cards_and_equipment_using_full_ids():
     report = run_lab('2v2', steps=[
         {'op': 'create_card', 'card': 'vanilla:basic', 'zone': 'deck', 'position': 2},
         {'op': 'move_card', 'mode': 'transform', 'card': created, 'into': 'vanilla:rose'},
-        {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:disc'},
+        {'op': 'create_card', 'zone': 'equipment', 'card': 'vanilla:disc'},
         {'op': 'equipment_op', 'mode': 'transform', 'equipment': {'ref': 'card_equipment', 'card': created},
          'into': 'jurassic:magic_soil'},
     ])

@@ -2,8 +2,11 @@
 
 import os
 from collections.abc import Callable
+from typing import TypeVar
 
 from cards import CardInstance
+
+_Item = TypeVar('_Item')
 
 
 def _load_native_opening_exchange():
@@ -43,8 +46,8 @@ def reorder_deck(pile: list[CardInstance], requested_ids: list[int]) -> list[Car
 
 
 def place_card_in_pile(
-    pile: list[CardInstance],
-    card: CardInstance,
+    pile: list[_Item],
+    card: _Item,
     position: str | int,
     *,
     randint: Callable[[int, int], int],

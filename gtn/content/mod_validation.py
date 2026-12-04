@@ -14,6 +14,7 @@ from mod_spec_v2 import (
     COPY_CARD_FIELDS,
     COPY_SCALE_PROPERTIES,
     CREATE_CARD_DUPLICATE_POLICIES,
+    CREATE_CARD_FIELDS,
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
     DAMAGE_TYPES,
@@ -33,7 +34,6 @@ from mod_spec_v2 import (
     HEALTH_MODES,
     INPUT_VALUE_TYPES,
     PILE_POSITIONS,
-    PILE_ZONES,
     QUEUED_COPY_FIELDS,
     RESERVED_NAMESPACES,
     REQUEST_UI_ON_INVALID_VALUES,
@@ -1180,10 +1180,7 @@ def _validate_resource_transfer(step: dict, label: str, errors: list[str]) -> No
 
 
 def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
-    fields = {
-        "op", "card", "zone", "target", "amount", "position", "overflow", "on_duplicate",
-        "tags", "properties", "log", "condition", "run_if", "unless",
-    }
+    fields = CREATE_CARD_FIELDS | {"op", "log", "condition", "run_if", "unless"}
     for field in sorted(step.keys() - fields):
         errors.append(f"{label}.{field} 不是 create_card 参数")
     _validate_card_definition_reference(step.get("card"), f"{label}.card", errors)
@@ -1243,8 +1240,10 @@ def _validate_copy_scale(scale: Any, label: str, errors: list[str]) -> None:
 
 
 def _validate_card_destination(step: dict, label: str, errors: list[str], *, zone: Any) -> None:
-    if zone not in PILE_ZONES:
-        errors.append(f"{label}.zone 必须是 {' / '.join(PILE_ZONES)}")
+    if zone not in CARD_ZONES:
+        errors.append(f"{label}.zone 必须是 {' / '.join(CARD_ZONES)}")
+    if "effect_target" in step and zone != "equipment":
+        errors.append(f"{label}.effect_target 只适用于装备栏")
     position = step.get("position", "top")
     if not (
         position in PILE_POSITIONS or type(position) is int and position >= 1

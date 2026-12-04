@@ -38,20 +38,23 @@ TURN_SCHEDULE_EVENTS = {
 SCHEDULE_EVENTS = frozenset((*TURN_SCHEDULE_EVENTS.values(), "card_played"))
 SCHEDULE_MAX_OCCURRENCES = 999
 CREATE_CARD_OVERFLOW = ("skip", "discard", "enter")
-CREATE_CARD_DUPLICATE_POLICIES = ("skip", "penalty", "after_entry")
+CREATE_CARD_DUPLICATE_POLICIES = ("skip", "penalty", "after_entry", "defer")
 CREATE_CARD_PROPERTIES = frozenset({
     "cost_e", "cost_m", "charge_value", "power_value", "power_base",
     "fusion_level", "fission_level", "extra_hits", "bonus_damage",
     "swift_value", "magic_swift_value", "heavy_value",
 })
 COPY_CARD_BASES = ("live", "printed", "before_play")
+_CARD_DESTINATION_FIELDS = {
+    "zone", "target", "effect_target", "position", "overflow", "on_duplicate", "tags", "properties",
+}
+CREATE_CARD_FIELDS = frozenset({"card", "amount", *_CARD_DESTINATION_FIELDS})
 COPY_CARD_FIELDS = frozenset({
-    "card", "basis", "zone", "target", "position", "overflow", "on_duplicate",
-    "properties", "scale", "tags", "reset_after_play", "setup_modifiers", "filter",
-    "pay_selection", "then",
+    "card", "basis", "scale", "reset_after_play", "setup_modifiers", "filter",
+    "pay_selection", "then", *_CARD_DESTINATION_FIELDS,
 })
 QUEUED_COPY_FIELDS = COPY_CARD_FIELDS - {
-    "card", "basis", "zone", "target", "position", "filter", "pay_selection", "then",
+    "card", "basis", "zone", "target", "effect_target", "position", "filter", "pay_selection", "then",
 }
 COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
     "temp_swift_value", "temp_heavy_value", "temp_magic_heavy_value",
@@ -64,7 +67,7 @@ TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", 
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
 EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
 EQUIPMENT_OP_MODES = (
-    "place", "give", "armor", "destroy", "exile", "seal", "transform", "unprotect", "arm_draw_damage",
+    "place", "armor", "destroy", "exile", "seal", "transform", "unprotect", "arm_draw_damage",
 )
 EQUIPMENT_DISPOSAL_PICKS = ("choice", "random", "all", "self")
 EQUIPMENT_DESTROY_SCOPES = ("target", "field")
@@ -1598,7 +1601,7 @@ REMOVED_ATOMIC_OPS = {
     # 同样带完整替代写法，写出来是"已移除 + 请改用"的显式报错。
     #   * 装备族 → equipment_op
     "place_as_equip": '{"op":"equipment_op","mode":"place","owner":"self","effect_target":"target"}',
-    "add_equipment_to_zone": '{"op":"equipment_op","mode":"give","card":"<牌id>","target":"target","effect_target":"target"}',
+    "add_equipment_to_zone": '{"op":"create_card","card":"pack:card","zone":"equipment","target":"target"}',
     "add_equipment_armor": '{"op":"equipment_op","mode":"armor","target":"self","amount":2}',
     "destroy_equipment": '{"op":"equipment_op","mode":"destroy","pick":"choice","target":"enemy"}（pick 选 choice/random/all/self；指定装备写 equipment，整场用 scope:"field"，可加 filter:"destroyable" 与 record_count:true）',
     "seal_equipment": '{"op":"equipment_op","mode":"seal","target":"target","amount":1}',
@@ -1957,6 +1960,9 @@ AUTHOR_SCHEMA = {
     "statusOpRetiredFields": sorted(STATUS_OP_RETIRED_FIELDS),
     "tagOpActions": {scope: list(actions) for scope, actions in TAG_OP_ACTIONS.items()},
     "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
+    "cardZones": list(CARD_ZONES),
+    "pilePositions": list(PILE_POSITIONS),
+    "cardDuplicatePolicies": list(CREATE_CARD_DUPLICATE_POLICIES),
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
     "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),
