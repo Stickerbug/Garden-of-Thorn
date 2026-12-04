@@ -12,6 +12,34 @@ MODS = ROOT / "mods"
 GAME_JS = (ROOT / "static" / "js" / "game.js").read_text(encoding="utf-8")
 APP_PY = (ROOT / "app.py").read_text(encoding="utf-8")
 
+
+def test_installed_packages_require_the_declared_manifest(tmp_path):
+    path = tmp_path / 'test.gtnmod'
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('gtnmod.json', '{}')
+    assert any('mod.json' in error for error in load_mod(str(path)).errors)
+
+    raw = tmp_path / 'mod.json'
+    raw.write_text('{"format_version":2}', encoding='utf-8')
+    assert any('.gtnmod' in error for error in load_mod(str(raw)).errors)
+
+
+def test_packaged_art_reports_missing_declared_file(tmp_path):
+    path = tmp_path / 'test.gtnmod'
+    rules = {
+        'format_version': 2,
+        'manifest': {'id': 'test', 'version': '1.0.0', 'api_version': '2.0'},
+        'registries': {'cards': [{
+            'id': 'test:maker', 'name_en': 'Maker',
+            'assets': {'image': 'card-art/missing.svg'},
+        }]},
+    }
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('mod.json', json.dumps(rules))
+        archive.writestr('card-art/Maker.svg', '<svg/>')
+    assert any('test:maker.assets.image' in error and 'missing.svg' in error
+               for error in load_mod(str(path)).errors)
+
 MERGED_DLC = {
     "Arctic": (
         {"Pinecone", "Ruby"},

@@ -242,25 +242,26 @@ def test_gtnmod_rejects_too_many_archive_entries(monkeypatch):
         r2_mods.fetch_json_from_public_url('https://mods.example.test/community/uploads/many.gtnmod')
 
 
-def test_gtnmod_selects_main_file_and_matches_card_art(monkeypatch):
+def test_gtnmod_loads_declared_card_art_from_mod_json(monkeypatch):
     cards = [
-        {'id': 'demo:explicit', 'assets': {'card_image': 'assets/cards/sample.SVG'}},
-        {'id': 'demo:fallback', 'legacy_id': 'Fallback'},
+        {'id': 'demo:explicit', 'assets': {'image': 'assets/cards/sample.SVG'}},
+        {'id': 'demo:other', 'name_en': 'Other'},
     ]
-    explicit, fallback = b'<svg id="explicit"/>', b'<svg id="fallback"/>'
+    explicit = b'<svg id="explicit"/>'
     raw = _gtnmod_bytes([
         ('other.json', '{}'),
-        ('GTNMOD.JSON', json.dumps({'registries': {'cards': cards}})),
+        ('MOD.JSON', json.dumps({'format_version': 2, 'registries': {'cards': cards}})),
         ('Assets/Cards/Sample.svg', explicit),
-        ('card-art/Fallback.svg', fallback),
+        ('card-art/Other.svg', '<svg id="other"/>'),
     ])
     monkeypatch.setattr(r2_mods, 'r2_public_base_url', lambda: 'https://mods.example.test')
     monkeypatch.setattr(r2_mods, 'requests', _Requests(_Response(raw=raw)))
 
     result = r2_mods.fetch_json_from_public_url('https://mods.example.test/community/uploads/demo.gtnmod')
     loaded = result['registries']['cards']
-    assert [card['id'] for card in loaded] == ['demo:explicit', 'demo:fallback']
-    assert [base64.b64decode(card['image_url'].split(',', 1)[1]) for card in loaded] == [explicit, fallback]
+    assert [card['id'] for card in loaded] == ['demo:explicit', 'demo:other']
+    assert base64.b64decode(loaded[0]['image_url'].split(',', 1)[1]) == explicit
+    assert 'image_url' not in loaded[1]
 
 
 def test_orphan_upload_cleanup_only_deletes_old_unreferenced_safe_keys(monkeypatch):

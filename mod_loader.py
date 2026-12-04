@@ -262,17 +262,11 @@ def _read_gtnmod_locales(zf: zipfile.ZipFile, member_lookup: Dict[str, str]) -> 
 
 def _resolve_gtnmod_asset(filepath: str, zf: zipfile.ZipFile, member_lookup: Dict[str, str],
                           package_key: str, value: str) -> str:
-    explicit = str(value or '').strip()
-    if explicit and _is_url_or_public_path(explicit):
-        return explicit
-    if not explicit or _is_stale_mod_asset_url(explicit):
+    if not value or _is_stale_mod_asset_url(value):
         return ''
-    safe = safe_zip_member(explicit)
-    if not safe:
-        return ''
-    member = member_lookup.get(safe.lower())
-    if not member:
-        return ''
+    if _is_url_or_public_path(value):
+        return value
+    member = find_card_art_member(value, member_lookup)
     return _register_gtnmod_asset(filepath, zf, member, package_key)
 
 
@@ -282,33 +276,17 @@ def _attach_gtnmod_asset_urls(data: dict, filepath: str, zf: zipfile.ZipFile, me
     def attach(card: dict):
         if not isinstance(card, dict):
             return
-        explicit = card_art_reference(card)
-        assets = card.get('assets') if isinstance(card.get('assets'), dict) else {}
-        upgraded_explicit = str(
-            card.get('upgraded_image_url')
-            or card.get('upgraded_image')
-            or assets.get('upgraded_image')
-            or assets.get('upgraded_card_image')
-            or ''
-        ).strip()
-        upgraded_url = _resolve_gtnmod_asset(filepath, zf, member_lookup, package_key, upgraded_explicit)
-        if upgraded_url:
-            card['upgraded_image_url'] = upgraded_url
-            card.setdefault('upgraded_image', upgraded_url)
-        if explicit and _is_url_or_public_path(explicit):
-            card.setdefault('image_url', explicit)
-            return
-        if _is_stale_mod_asset_url(explicit):
-            explicit = ''
-        member = find_card_art_member(card, explicit, member_lookup)
-        if member:
-            card['image_url'] = _register_gtnmod_asset(filepath, zf, member, package_key)
-            card.setdefault('image', card['image_url'])
+        for field in ('image', 'upgraded_image'):
+            try:
+                url = _resolve_gtnmod_asset(filepath, zf, member_lookup, package_key, card_art_reference(card, field))
+            except ValueError as exc:
+                raise ValueError(f"卡牌 {card.get('id')}.assets.{field}: {exc}") from exc
+            if url:
+                card[f'{field}_url'] = url
+                card.setdefault(field, url)
 
     registries = data.get('registries') if isinstance(data.get('registries'), dict) else {}
     for card in registries.get('cards', []) if isinstance(registries.get('cards', []), list) else []:
-        attach(card)
-    for card in data.get('cards', []) if isinstance(data.get('cards', []), list) else []:
         attach(card)
 
 
@@ -668,26 +646,13 @@ def _v2_card_to_legacy_data(resource: dict) -> dict:
     return card
 
 
-def load_mod_from_data(data: dict, source: str = "memory", allow_scripts: bool = True) -> Mod:
-    mod = Mod(source or 'memory')
-    if not isinstance(data, dict):
-        mod.errors.append('模组根节点必须是对象')
-        return mod
-    if data.get('format_version') == 2:
-        return load_v2_mod_from_data(
-            data,
-            source=source,
-            allow_reserved_namespaces=allow_scripts,
-        )
-    mod.format_version = data.get('format_version', None)
-    mod.errors.append('只接受 GTN Mod Spec v2（format_version 必须为 2）')
-    return mod
-
-
 def load_v2_mod_from_data(data: dict, source: str = "memory", allow_reserved_namespaces: bool = False) -> V2Mod:
     mod = V2Mod(source or 'memory')
     if not isinstance(data, dict):
         mod.errors.append('模组根节点必须是对象')
+        return mod
+    if data.get('format_version') != 2:
+        mod.errors.append('只接受 GTN Mod Spec v2（format_version 必须为 2）')
         return mod
     validation = validate_owned_mod_v2(
         apply_mod_locales(data),
@@ -790,24 +755,24 @@ def _hex_asset_filename(asset_id: str, ext: str) -> str:
 
 
 def load_mod(filepath: str, *, resolve_assets: bool = True) -> Mod:
-    mod = Mod(filepath)
+    mod = V2Mod(filepath)
+    if not filepath.lower().endswith('.gtnmod'):
+        mod.errors.append('已安装模组必须是 .gtnmod 压缩包')
+        return mod
     try:
-        if filepath.lower().endswith('.gtnmod'):
-            with zipfile.ZipFile(filepath, 'r') as zf:
-                member_lookup = archive_member_lookup(zf.namelist())
-                main_file = find_mod_document(member_lookup)
-                if not main_file:
-                    mod.errors.append('GTNMOD包缺少根目录 mod.json')
-                    return mod
-                data = json.loads(zf.read(main_file).decode('utf-8-sig'))
+        with zipfile.ZipFile(filepath, 'r') as zf:
+            member_lookup = archive_member_lookup(zf.namelist())
+            main_file = find_mod_document(member_lookup)
+            if not main_file:
+                mod.errors.append('GTNMOD包缺少根目录 mod.json')
+                return mod
+            data = json.loads(zf.read(main_file).decode('utf-8-sig'))
+            if isinstance(data, dict) and data.get('format_version') == 2:
                 package_locales = _read_gtnmod_locales(zf, member_lookup)
                 inline_locales = data.get('locales') if isinstance(data.get('locales'), dict) else {}
                 data['locales'] = {**inline_locales, **package_locales}
                 if resolve_assets:
                     _attach_gtnmod_asset_urls(data, filepath, zf, member_lookup)
-        else:
-            with open(filepath, 'r', encoding='utf-8') as f:
-                data = json.load(f)
     except json.JSONDecodeError as e:
         mod.errors.append(f'JSON解析错误: {e}')
         return mod
@@ -817,7 +782,7 @@ def load_mod(filepath: str, *, resolve_assets: bool = True) -> Mod:
     except Exception as e:
         mod.errors.append(f'读取失败: {e}')
         return mod
-    return load_mod_from_data(data, source=filepath, allow_scripts=True)
+    return load_v2_mod_from_data(data, source=filepath, allow_reserved_namespaces=True)
 
 
 def load_base_card_defs(card_ids: tuple[str, ...]) -> dict[str, 'CardDef']:
@@ -841,7 +806,7 @@ def _mods_signature():
         return ()
     items = []
     for entry in os.scandir(MODS_DIR):
-        if not entry.name.endswith(('.json', '.gtnmod')):
+        if not entry.name.lower().endswith('.gtnmod') or not entry.is_file():
             continue
         try:
             stat = entry.stat()
@@ -876,13 +841,7 @@ def load_all_mods(force: bool = False) -> List[Mod]:
     signature = _mods_signature()
     if not force and _MODS_CACHE_SIGNATURE == signature:
         return _MODS_CACHE
-    mods = []
-    if os.path.isdir(MODS_DIR):
-        for fname in os.listdir(MODS_DIR):
-            if fname.endswith(('.json', '.gtnmod')):
-                mod = load_mod(os.path.join(MODS_DIR, fname))
-                mods.append(mod)
-        mods = sort_mods_for_display(mods)
+    mods = sort_mods_for_display(load_mod(path) for path in _gtnmod_paths())
     _MODS_CACHE_SIGNATURE = signature
     _MODS_CACHE = mods
     return mods

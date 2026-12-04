@@ -75,11 +75,11 @@ def mod_v2(trace: Trace) -> dict[str, Any]:
         ('reject-api-v3', {**package, 'manifest': {**package['manifest'], 'api_version': '3.0'}},
          'manifest.api_version 必须兼容 2.x'),
     ):
-        invalid = mod_loader.load_mod_from_data(bad, source=source, allow_scripts=False)
+        invalid = mod_loader.load_v2_mod_from_data(bad, source=source)
         assert any(message in error for error in invalid.errors), (step, invalid.errors)
         trace.add(step, bad, errors=invalid.errors)
 
-    loaded = mod_loader.load_mod_from_data(package, source=source, allow_scripts=False)
+    loaded = mod_loader.load_v2_mod_from_data(package, source=source)
     assert not loaded.errors, loaded.errors
     assert re.fullmatch(r'[0-9a-f]{64}', loaded.content_hash)
     with ExitStack() as stack:

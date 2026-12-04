@@ -1,8 +1,7 @@
 """Shared entry and card-art lookup for bundled and community GTNMOD archives."""
 
 import posixpath
-from collections.abc import Iterable, Iterator, Mapping
-from itertools import chain
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 
@@ -23,63 +22,19 @@ def archive_member_lookup(names: Iterable[str]) -> dict[str, str]:
 
 
 def find_mod_document(members: Mapping[str, str]) -> str:
-    for name in ('mod.json', 'gtnmod.json'):
-        if name in members:
-            return members[name]
-    for lowered, original in members.items():
-        if lowered.endswith('.json') and '/' not in lowered:
-            return original
-    return ''
+    return members.get('mod.json', '')
 
 
-def card_art_reference(card: Mapping[str, Any]) -> str:
-    explicit = str(card.get('image_url') or card.get('image') or '').strip()
-    if explicit:
-        return explicit
+def card_art_reference(card: Mapping[str, Any], field: str = 'image') -> str:
     assets = card.get('assets')
-    if isinstance(assets, dict):
-        return str(assets.get('image') or assets.get('card_image') or '').strip()
-    return ''
+    declared = assets.get(field) if isinstance(assets, dict) else None
+    return str(declared or card.get(f'{field}_url') or card.get(field) or '').strip()
 
 
-def _candidate_asset_names(card: Mapping[str, Any]) -> Iterator[str]:
-    seen = set()
-    for key in ('legacy_id', 'runtime_id', 'id', 'name_en'):
-        value = str(card.get(key) or '').strip()
-        if not value:
-            continue
-        raw_id = value.split(':', 1)[-1]
-        lowered = raw_id.lower()
-        forms = {
-            raw_id,
-            raw_id.replace(' ', ''),
-            raw_id.replace('_', ''),
-            raw_id.replace('-', ''),
-            lowered,
-            lowered.replace(' ', ''),
-            lowered.replace('_', ''),
-            lowered.replace('-', ''),
-        }
-        for form in forms:
-            if not form:
-                continue
-            for folder in GTNMOD_ASSET_DIRS:
-                for ext in GTNMOD_ASSET_EXTS:
-                    path = f'{folder}/{form}{ext}'
-                    lookup_key = path.lower()
-                    if lookup_key not in seen:
-                        seen.add(lookup_key)
-                        yield path
-
-
-def find_card_art_member(
-    card: Mapping[str, Any], explicit: str, members: Mapping[str, str],
-) -> str:
-    explicit_candidates = (explicit,) if explicit else ()
-    for candidate in chain(explicit_candidates, _candidate_asset_names(card)):
-        safe = safe_zip_member(candidate)
-        if safe:
-            member = members.get(safe.lower())
-            if member:
-                return member
-    return ''
+def find_card_art_member(reference: str, members: Mapping[str, str]) -> str:
+    if not reference:
+        return ''
+    member = members.get(safe_zip_member(reference).lower())
+    if not member or not member.lower().endswith(GTNMOD_ASSET_EXTS):
+        raise ValueError(f'图片引用无法解析: {reference}')
+    return member

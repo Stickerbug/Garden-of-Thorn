@@ -28,7 +28,7 @@ try:
 except Exception:  # pragma: no cover
     requests = None
 
-from mod_loader import load_mod_from_data
+from mod_loader import load_v2_mod_from_data
 from gtn.content.mod_validation import validate_mod_v2
 from gtn.content.font_subsets import community_font_report_for_data
 from gtn.content.mod_archive import (
@@ -276,17 +276,20 @@ def _attach_gtnmod_data_urls(
     def attach(card: Dict[str, Any]) -> None:
         if not isinstance(card, dict):
             return
-        explicit = card_art_reference(card)
-        if _is_stale_mod_asset_url(explicit):
-            explicit = ''
-        if explicit.startswith(('http://', 'https://', '/static/', '/api/', 'data:')):
-            card.setdefault('image_url', explicit)
-            return
-        member = find_card_art_member(card, explicit, members)
-        if member:
-            url = _asset_data_url(zf, member)
-            card['image_url'] = url
-            card.setdefault('image', url)
+        for field in ('image', 'upgraded_image'):
+            explicit = card_art_reference(card, field)
+            if not explicit or _is_stale_mod_asset_url(explicit):
+                continue
+            if explicit.startswith(('http://', 'https://', '/static/', '/api/', 'data:')):
+                url = explicit
+            else:
+                try:
+                    member = find_card_art_member(explicit, members)
+                except ValueError as exc:
+                    raise ValueError(f"卡牌 {card.get('id')}.assets.{field}: {exc}") from exc
+                url = _asset_data_url(zf, member)
+            card[f'{field}_url'] = url
+            card.setdefault(field, url)
 
     registries = data.get('registries') if isinstance(data.get('registries'), dict) else {}
     cards = registries.get('cards', []) if isinstance(registries.get('cards'), list) else []
@@ -1097,7 +1100,7 @@ def load_community_mod(public_url: str, expected_hash: Optional[str] = None):
     ).hexdigest()
     if expected_hash and sha256 != expected_hash:
         raise ValueError('社区模组 hash 不一致')
-    mod = load_mod_from_data(normalized, source=public_url, allow_scripts=False)
+    mod = load_v2_mod_from_data(normalized, source=public_url)
     if mod.errors:
         raise ValueError('; '.join(mod.errors))
     if warnings:
