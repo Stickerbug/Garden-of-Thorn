@@ -87,7 +87,7 @@ from gtn.rules.card_play import (
     can_play_card as check_card_play_allowed,
     card_local_id_values, choice_is_cancelled, choice_request_satisfied,
     commit_unpaid_choice_play, extra_elixir_cost, finish_negated_card_play,
-    legacy_play_rule, play_from_hand, play_legacy_card_effect, remember_played_card, request_deck_reorder,
+    play_from_hand, remember_played_card, request_deck_reorder,
     resolve_deck_reorder, selection_costs, selection_payment_error, selection_price,
     settle_played_card_destination, typed_hand_choice_matches,
 )
@@ -5969,49 +5969,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # amount:1, require_selectable:false, silent:true)``（减费同理换
     # ``temp_swift_value``）。旧名与私有助手 ``_change_hand_card_costs`` 一起删除。
 
-    def _merge_fusion_card_layers(self, keep: CardInstance, cards: List[CardInstance]):
-        if not keep or not cards:
-            return
-        keep.fusion_level = clamp_card_layer(sum(clamp_card_layer(getattr(c, 'fusion_level', 1)) for c in cards))
-        keep.fission_level = clamp_card_layer(max(clamp_card_layer(getattr(c, 'fission_level', 1)) for c in cards))
-        keep.fusion_multiplier = float(keep.fusion_level)
-        keep.fission_count = keep.fission_level - 1
-
-        # 电荷同样取最大值（#323：此前不在合并列表里，丢弃哪张就丢哪张的电荷——
-        # 三层电荷的牌被丢，保留牌电荷清零，与「特殊效果取最大值」的描述不符）
-        for attr in ('swift_value', 'magic_swift_value', 'power_value', 'bonus_damage', 'temp_swift_value', 'temp_heavy_value', 'temp_magic_heavy_value', 'charge_value'):
-            values = [int(getattr(c, attr, 0) or 0) for c in cards]
-            setattr(keep, attr, clamp_card_power(max(values)) if attr == 'power_value' else max(0, max(values)))
-        if int(getattr(keep, 'charge_value', 0) or 0) > 0:
-            keep.instance_flags.add('charge')
-            keep.disabled_flags.discard('charge')
-
-        # Layered special-effect tags remain active if any merged card had them.
-        keep.instance_flags.update(*(getattr(c, 'instance_flags', set()) or set() for c in cards))
-        keep.disabled_flags.intersection_update(*(getattr(c, 'disabled_flags', set()) or set() for c in cards))
-        layer_flag_by_attr = {
-            'swift_value': 'swift',
-            'magic_swift_value': 'magic_swift',
-            'power_value': 'power',
-            'temp_swift_value': 'temp_swift',
-            'temp_heavy_value': 'temp_heavy',
-            'temp_magic_heavy_value': 'temp_magic_heavy',
-        }
-        for attr, flag in layer_flag_by_attr.items():
-            if int(getattr(keep, attr, 0) or 0) > 0:
-                keep.instance_flags.add(flag)
-                keep.disabled_flags.discard(flag)
-            elif flag in keep.instance_flags:
-                keep.instance_flags.discard(flag)
-
-    # Round 42 / 批次 AF：``fusion`` 已删除——官方包 ``vanilla:fusion`` 的卡数据
-    # 早就把整套聚变写成通用步骤（``request`` 选同名手牌 → 一组
-    # ``player_var_change`` 初始化累计变量 → ``for_each`` 逐张读 ``card_prop`` 取
-    # 合计/最大值 → ``card_prop_change`` 写回被保留的那张 → ``move_card`` 把其余
-    # 弃掉），所以"跨卡聚合"在数据层已经能做到，不再是本原子的独占能力。
-    # 私有助手 ``_merge_fusion_card_layers`` 保留——引擎的硬编码 ``_effect_*``
-    # 路径（game_engine.py:11429）仍在用它。
-
     def _atomic_tag_op(self, player_id, card, params, log, choice, context):
         """Round 33 / 批次 AC：``tag_op`` 伞（``add_tag`` / ``add_tag_to_zone`` 二合一）。
 
@@ -6629,214 +6586,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         fusion = max(1, int(getattr(card, 'fusion_level', 1)))
         fission = max(1, int(getattr(card, 'fission_level', 1)))
         return math.ceil(base * fusion / fission)
-
-    def _effect_fission(self, player_id: int, card: CardInstance, choice=None):
-        ps = self.players[player_id]
-        if choice and 'target_instance_id' in choice:
-            target = ps.find_hand_card(choice['target_instance_id'])
-            if target and self._card_selectable_by_action(target) and target.card_type == 'thorn':
-                apply_card_fission_level(target, max(1, int(getattr(target, 'fission_level', 1))) + 2)
-                self.log_msg(f"{self.pn(player_id)}使用裂变")
-            else:
-                self.log_msg(f"{self.pn(player_id)}使用裂变，但目标无效")
-        else:
-            self.log_msg(f"{self.pn(player_id)}使用裂变，但未选择目标")
-
-    def _effect_fusion(self, player_id: int, card: CardInstance, choice=None):
-        ps = self.players[player_id]
-        if choice and 'target_instance_ids' in choice:
-            ids = choice['target_instance_ids']
-            if len(ids) < 2:
-                self.log_msg(f"{self.pn(player_id)}使用聚变，但选择不足2张")
-                return
-            cards = [ps.find_hand_card(i) for i in ids]
-            cards = [c for c in cards if c is not None and self._card_selectable_by_action(c)]
-            if len(cards) < 2:
-                return
-            if len(cards) != 2:
-                cards = cards[:2]
-            if any(c.card_type != 'thorn' for c in cards) or len({c.def_id for c in cards}) != 1:
-                self.log_msg(f"{self.pn(player_id)}使用聚变，但目标不是同名攻击牌")
-                return
-            first = cards[0]
-            self._merge_fusion_card_layers(first, cards)
-            for c in cards[1:]:
-                ps.hand.remove(c)
-                self._discard_card(ps, c)
-            self.log_msg(f"{self.pn(player_id)}使用聚变")
-        else:
-            self.log_msg(f"{self.pn(player_id)}使用聚变，但未选择目标")
-
-    def _effect_fries(self, player_id: int, card: CardInstance, choice=None):
-        self.players[player_id].heal(12)
-        self.log_msg(f"{self.pn(player_id)}使用薯条：+12H")
-
-    def _effect_rose(self, player_id: int, card: CardInstance, choice=None):
-        self.players[player_id].heal(7)
-        self.log_msg(f"{self.pn(player_id)}使用玫瑰：+7H")
-
-    def _effect_manaorb(self, player_id: int, card: CardInstance, choice=None):
-        self.players[player_id].gain_magic(3)
-        self.log_msg(f"{self.pn(player_id)}使用魔法球：+3M")
-
-    def _effect_coffee(self, player_id: int, card: CardInstance, choice=None):
-        prev_choice = getattr(self, '_active_choice', None)
-        if isinstance(choice, dict):
-            self._active_choice = choice
-        try:
-            target_id = self._resolve_target(player_id, 'choice_target')
-        finally:
-            self._active_choice = prev_choice
-        if not (0 <= target_id < len(self.players)):
-            target_id = player_id
-        ps = self.players[target_id]
-        bonus = 1
-        coffee_var = '\u5496\u5561\u9996\u6b21\u4f7f\u7528'
-        first_marker = int(ps.custom_vars.get(coffee_var, 1 if ps.coffee_first_use else 0))
-        if ps.coffee_first_use and first_marker > 0:
-            bonus = 2
-        ps.coffee_first_use = False
-        ps.custom_vars[coffee_var] = 0
-        ps.gain_elixir(bonus)
-        self.log_msg(f"{self.pn(target_id)}使用咖啡：+{bonus}E")
-
-    def _effect_chilli(self, player_id: int, card: CardInstance, choice=None):
-        ps = self.players[player_id]
-        if choice and 'target_instance_id' in choice:
-            target = ps.find_hand_card(choice['target_instance_id'])
-            if target and self._card_selectable_by_action(target):
-                ps.remove_hand_card(target.instance_id)
-                self._discard_card(ps, target)
-                ps.draw_cards(1)
-                self.log_msg(f"{self.pn(player_id)}使用辣椒，弃1张并抽1张牌")
-        else:
-            ps.draw_cards(1)
-            self.log_msg(f"{self.pn(player_id)}使用辣椒，抽1张牌")
-
-    def _effect_chromosome(self, player_id: int, card: CardInstance, choice=None):
-        ps = self.players[player_id]
-        if choice and 'target_instance_id' in choice:
-            for i, c in enumerate(ps.discard):
-                if c.instance_id == choice['target_instance_id'] and self._card_selectable_by_action(c):
-                    found = ps.discard.pop(i)
-                    if ps.can_add_to_hand():
-                        found.instance_flags.add('symbiosis')
-                        ps.add_to_hand(found)
-                    else:
-                        ps.discard.append(found)
-                    self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}")
-                    return
-        if choice and 'target_def_id' in choice:
-            target_def = choice['target_def_id']
-            for i, c in enumerate(ps.discard):
-                if c.def_id == target_def and self._card_selectable_by_action(c):
-                    found = ps.discard.pop(i)
-                    if ps.can_add_to_hand():
-                        found.instance_flags.add('symbiosis')
-                        ps.add_to_hand(found)
-                    else:
-                        ps.discard.append(found)
-                    self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}")
-                    return
-        self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}，但未找到目标")
-
-    def _effect_sewage(self, player_id: int, card: CardInstance, choice=None):
-        # 玩家反馈：污水有时打出后什么都不摧毁。UI 允许把任意存活玩家（含
-        # 自己）选为目标，旧实现只在 players[1-player_id] 里找 instance_id，
-        # 选自己 / 2v2 选非正对面玩家必然落空。现在按 instance_id 在全场找，
-        # 装备在谁身上就摧毁谁的；自动兜底（无选择路径）仍只打敌方一侧。
-        def _try_destroy(owner_id: int, eq) -> bool:
-            eq_name = eq.card_def.name_cn
-            destroyed = self._destroy_equipment(owner_id, eq, source_id=player_id)
-            if destroyed:
-                self.log_msg(f"{self.pn(player_id)}使用污水！摧毁了{self.pn(owner_id)}的{eq_name}")
-            else:
-                self.log_msg(f"{self.pn(player_id)}使用污水，但装备保护抵消了摧毁")
-            return destroyed
-
-        if choice and 'target_instance_id' in choice:
-            for pid in range(len(self.players)):
-                eq = self.players[pid].find_equipment(choice['target_instance_id'])
-                if eq is None:
-                    continue
-                if 'indestructible' in self._effective_card_flags(eq.card_instance):
-                    self.log_msg(f"{self.pn(player_id)}使用污水，但没有可摧毁的装备")
-                    return
-                _try_destroy(pid, eq)
-                return
-            self.log_msg(f"{self.pn(player_id)}使用污水，但没有可摧毁的装备")
-            return
-        team_of = getattr(self, 'team_of', None)
-        own_team = team_of(player_id) if callable(team_of) else None
-        for pid in range(len(self.players)):
-            if pid == player_id:
-                continue
-            if callable(team_of) and team_of(pid) == own_team:
-                continue
-            destroyable = [
-                e for e in self.players[pid].equipment
-                if 'indestructible' not in self._effective_card_flags(e.card_instance)
-            ]
-            if destroyable:
-                _try_destroy(pid, destroyable[0])
-                return
-        self.log_msg(f"{self.pn(player_id)}使用污水，但没有可摧毁的装备")
-
-    def _effect_magicsewage(self, player_id: int, card: CardInstance, choice=None):
-        destroyed_count = 0
-        for pid in range(len(self.players)):
-            p = self.players[pid]
-            to_destroy = [e for e in p.equipment if 'indestructible' not in e.card_instance.flags]
-            for eq in to_destroy:
-                eq_name = eq.card_def.name_cn
-                destroyed = self._destroy_equipment(pid, eq, source_id=player_id)
-                if destroyed:
-                    destroyed_count += 1
-                    self.log_msg(f"魔法污水摧毁了{self.pn(pid)}的{eq_name}")
-                else:
-                    self.log_msg(f"魔法污水试图摧毁{self.pn(pid)}的{eq_name}，但装备保护抵消了")
-        if destroyed_count > 0:
-            self.players[player_id].gain_elixir(destroyed_count)
-            self.log_msg(f"{self.pn(player_id)}回复{destroyed_count}E")
-
-    def _effect_leaf(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_yucca(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_disc(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_battery(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_magicleaf(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_magicyucca(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_magicbattery(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_powder(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_goldenleaf(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_pincer(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_corruption(self, player_id: int, card: CardInstance, choice=None):
-        self.log_msg(f"{self.pn(player_id)}装备了腐化！下回合起全场伤害x1.5")
-
-    def _effect_mark(self, player_id: int, card: CardInstance, choice=None):
-        pass
-
-    def _effect_mine(self, player_id: int, card: CardInstance, choice=None):
-        pass
 
     _refresh_equipment_derived_player_flags = equipment_placement.refresh_equipment_derived_player_flags
 
@@ -8609,50 +8358,37 @@ class GameEngine(reality_events.RealityEngineMixin):
             if formal_proxy_suppresses_effect(card):
                 self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}（宏定义代理）")
                 return
-            # For thorn cards with damage/hits but no dedicated effect handler,
-            # apply attack damage only if the card has no v2 on_play event
-            # (v2 events handle their own damage logic)
-            card_damage = getattr(card.card_def, 'damage', 0)
-            card_hits_val = self._card_total_hits(card)
-            has_v2_play = self._card_has_v2_event(card.card_def, 'on_play')
-            if card.card_type == 'thorn' and card_damage > 0 and not has_v2_play:
-                effect_id = card.def_id.lower()
-                if not hasattr(self, f'_effect_{effect_id}') and legacy_play_rule(effect_id) is None:
-                    # 2026-10-19：出牌日志先于伤害写入（与 v2 原子路径一致）——
-                    # 否则纯伤害攻击牌的「使用了X」排在「受到ND」之后，且在
-                    # deal_attack_damage 的早退路径（目标已倒地/伤害延迟）下
-                    # 整段出牌在战报里凭空消失。
-                    self._log_card_play(player_id, card)
-                    dmg = self._modified_attack_damage(card_damage, card)
-                    flags = self._effective_card_flags(card)
-                    is_precision = 'precision' in flags
-                    if 'wide_strike' in flags:
-                        target_ids = self._wide_strike_target_ids(player_id, card, effective_flags=flags)
-                    elif hasattr(self, '_selected_attack_target'):
-                        target_id = self._selected_attack_target(player_id, choice)
-                        target_ids = [target_id]
-                    else:
-                        target_id = 1 - player_id
-                        target_ids = [target_id]
-                    for target_id in target_ids:
-                        if not (0 <= int(target_id) < len(self.players)):
-                            continue
-                        self.deal_attack_damage(target_id, dmg, card_hits_val, is_precision=is_precision, attacker_id=player_id, source_card=card)
-                    return
             if self._card_has_v2_event(card.card_def, 'on_play'):
                 self._run_v2_card_event(player_id, card, 'on_play', choice)
+                return
+            card_damage = getattr(card.card_def, 'damage', 0)
+            if card.card_type == 'thorn' and card_damage > 0:
+                card_hits_val = self._card_total_hits(card)
+                # 2026-10-19：出牌日志先于伤害写入（与 v2 原子路径一致）——
+                # 否则纯伤害攻击牌的「使用了X」排在「受到ND」之后，且在
+                # deal_attack_damage 的早退路径（目标已倒地/伤害延迟）下
+                # 整段出牌在战报里凭空消失。
+                self._log_card_play(player_id, card)
+                dmg = self._modified_attack_damage(card_damage, card)
+                flags = self._effective_card_flags(card)
+                is_precision = 'precision' in flags
+                if 'wide_strike' in flags:
+                    target_ids = self._wide_strike_target_ids(player_id, card, effective_flags=flags)
+                elif hasattr(self, '_selected_attack_target'):
+                    target_id = self._selected_attack_target(player_id, choice)
+                    target_ids = [target_id]
+                else:
+                    target_id = 1 - player_id
+                    target_ids = [target_id]
+                for target_id in target_ids:
+                    if not (0 <= int(target_id) < len(self.players)):
+                        continue
+                    self.deal_attack_damage(target_id, dmg, card_hits_val, is_precision=is_precision, attacker_id=player_id, source_card=card)
                 return
             if self._card_has_script(card.card_def) or card.card_def.effects:
                 self._process_atomic_effects(player_id, card, choice, 'play')
                 return
-            effect_id = card.def_id.lower()
-            method_name = f'_effect_{effect_id}'
-            if hasattr(self, method_name):
-                getattr(self, method_name)(player_id, card, choice)
-            elif (legacy_rule := legacy_play_rule(effect_id)) is not None:
-                play_legacy_card_effect(self, player_id, card, choice, legacy_rule)
-            else:
-                self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}")
+            self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}")
         finally:
             self._active_v2_card = previous_card
 
