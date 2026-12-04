@@ -276,9 +276,10 @@
         }
         const width = face?.width ?? button.offsetWidth;
         const height = face?.height ?? button.offsetHeight;
+        const viewportWidth = window.GtnExperimentalUi?.layoutViewport()?.width || window.innerWidth;
         const fallbackSize = compact && stageHeight <= 380
             ? clamp(stageWidth * .033, 17, 21)
-            : clamp(window.innerWidth / stageScale * .0245, 21, 32);
+            : clamp(viewportWidth / stageScale * .0245, 21, 32);
         const { font, lines, spinnerWidth, inkWidth } = face?.caption
             ?? captionLayout(control, width, height, fallbackSize);
         const { fontFamily, fill } = control;

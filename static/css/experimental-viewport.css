@@ -5,6 +5,10 @@
     initial-value: 0px;
 }
 
+html[data-ui-shell="experimental"] {
+    zoom: calc(1 / var(--gtn-desktop-page-zoom, 1));
+}
+
 /* Use the same text metrics for the game, native controls, and generated badges. */
 html[data-ui-shell="experimental"],
 html[data-ui-shell="experimental"] :where(body, body *) {

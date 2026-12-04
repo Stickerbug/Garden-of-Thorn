@@ -5834,8 +5834,9 @@
     function positionStoryCursorCard(clientX, clientY, immediate = false) {
         if (!storyCursorCard || storyCursorCard.returning) return;
         const { element, width, height } = storyCursorCard;
+        const zoom = window.GtnExperimentalUi?.layoutViewport()?.zoom || 1;
         if (immediate) element.classList.add('is-immediate');
-        element.style.transform = `translate3d(${clientX - width / 2}px, ${clientY - height / 2}px, 0)`;
+        element.style.transform = `translate3d(${clientX * zoom - width / 2}px, ${clientY * zoom - height / 2}px, 0)`;
         if (immediate) {
             void element.offsetWidth;
             element.classList.remove('is-immediate');
@@ -5854,7 +5855,9 @@
             destroyStoryCursorCard();
             return;
         }
-        const rect = cardElement.getBoundingClientRect();
+        const ui = window.GtnExperimentalUi;
+        const zoom = ui?.layoutViewport()?.zoom || 1;
+        const rect = ui?.layoutBounds?.(cardElement) || cardElement.getBoundingClientRect();
         const originX = rect.left + rect.width / 2;
         const originY = rect.top + rect.height / 2;
         if (storyCursorCard?.source === source) {
@@ -5889,7 +5892,7 @@
             returning: false,
             timer: 0,
         };
-        positionStoryCursorCard(storyCursorCard.originX, storyCursorCard.originY, true);
+        positionStoryCursorCard(originX / zoom, originY / zoom, true);
         requestAnimationFrame(() => positionStoryCursorCard(storyAimPointer.x, storyAimPointer.y));
     }
 
@@ -10321,9 +10324,25 @@
             next.innerHTML = '<h3></h3><div class="garden-map-room"><img alt="" hidden><div><strong></strong><small></small></div></div>'
                 + '<select></select><button type="button" class="story-command story-command-primary"></button><details><summary></summary></details>';
             const details = next.querySelector('details');
-            const wide = window.matchMedia('(min-width: 760px) and (orientation: landscape)');
-            details.open = wide.matches;
-            wide.addEventListener?.('change', () => { details.open = wide.matches; });
+            let wasWide;
+            const syncLegend = () => {
+                const viewport = window.GtnExperimentalUi?.layoutViewport();
+                const width = viewport?.width || window.innerWidth;
+                const height = viewport?.height || window.innerHeight;
+                const wide = width >= 760 && width > height;
+                if (wide !== wasWide) details.open = wide;
+                wasWide = wide;
+            };
+            syncLegend();
+            if (window.ResizeObserver) {
+                const resize = new ResizeObserver(() => {
+                    if (details.isConnected) syncLegend();
+                    else resize.disconnect();
+                });
+                resize.observe(panel);
+            } else {
+                window.matchMedia('(min-width: 760px) and (orientation: landscape)').addEventListener?.('change', syncLegend);
+            }
             const legend = $('story-map-legend');
             if (legend) details.append(legend);
             panel.appendChild(next);
@@ -10541,16 +10560,20 @@
 
     function positionStoryEquipmentPreview(anchor) {
         if (!storyEquipmentPreview || !anchor?.isConnected) return;
-        const anchorRect = anchor.getBoundingClientRect();
-        const previewRect = storyEquipmentPreview.getBoundingClientRect();
+        const ui = window.GtnExperimentalUi;
+        const viewport = ui?.layoutViewport();
+        const viewportWidth = viewport?.width || window.innerWidth;
+        const viewportHeight = viewport?.height || window.innerHeight;
+        const anchorRect = ui?.layoutBounds?.(anchor) || anchor.getBoundingClientRect();
+        const previewRect = ui?.layoutBounds?.(storyEquipmentPreview) || storyEquipmentPreview.getBoundingClientRect();
         const gap = 14;
         let left = anchorRect.right + gap;
         let top = anchorRect.top + anchorRect.height / 2 - previewRect.height / 2;
-        if (left + previewRect.width > window.innerWidth - 8) {
+        if (left + previewRect.width > viewportWidth - 8) {
             left = anchorRect.left - previewRect.width - gap;
         }
-        left = Math.max(8, Math.min(window.innerWidth - previewRect.width - 8, left));
-        top = Math.max(8, Math.min(window.innerHeight - previewRect.height - 8, top));
+        left = Math.max(8, Math.min(viewportWidth - previewRect.width - 8, left));
+        top = Math.max(8, Math.min(viewportHeight - previewRect.height - 8, top));
         storyEquipmentPreview.style.left = `${left}px`;
         storyEquipmentPreview.style.top = `${top}px`;
     }

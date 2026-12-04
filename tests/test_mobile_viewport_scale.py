@@ -93,3 +93,84 @@ assert.equal(root.dataset.uiViewport, undefined);
 assert.equal(window.GtnExperimentalUi.layoutViewport(), null);
 ''',
     )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is required for viewport behavior")
+def test_experimental_desktop_layout_keeps_its_dimensions_through_browser_zoom():
+    subprocess.run(
+        ["node", "-"], cwd=ROOT, check=True, text=True,
+        input=r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const props = new Map();
+const events = new Map();
+const root = {
+    dataset: {},
+    style: {
+        setProperty: (key, value) => props.set(key, value),
+        getPropertyValue: key => props.get(key) || '',
+        removeProperty: key => props.delete(key),
+    },
+    setAttribute(_, value) { this.dataset.uiShell = value; },
+};
+const media = { mediaText: '(max-width: 850px)' };
+let value = 'min(100vw, 25dvh)';
+const style = Object.assign(['width'], {
+    getPropertyValue: () => value,
+    getPropertyPriority: () => 'important',
+    setProperty(name, next, priority) {
+        assert.equal(name, 'width');
+        assert.equal(priority, 'important');
+        value = next;
+    },
+});
+const document = {
+    documentElement: root,
+    head: { appendChild(element) { element.parentNode = this; } },
+    styleSheets: [{ cssRules: [{ type: 4, media, conditionText: media.mediaText, cssRules: [{ style }] }] }],
+    readyState: 'loading',
+    currentScript: { src: 'http://localhost/static/js/experimental-ui.js?v=fixture' },
+    querySelector: () => ({ content: 'width=device-width, initial-scale=0.7' }),
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    addEventListener() {},
+    createElement: () => ({ setAttribute() {}, remove() { this.parentNode = null; } }),
+};
+let shell = 'experimental';
+const window = {
+    CSS: { supports: () => true },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener: (type, handler) => events.set(type, handler),
+    GTNClientStorage: { create: () => ({ getItem: () => shell, setItem: (_, next) => { shell = next; } }) },
+    screen: { width: 1440, height: 900 },
+    outerWidth: 1100, innerWidth: 880, innerHeight: 608, devicePixelRatio: 1.875,
+    visualViewport: { width: 880, height: 608, scale: 1 },
+};
+vm.runInNewContext(fs.readFileSync('static/js/experimental-ui.js', 'utf8'), { window, document, URL, CSSRule: { MEDIA_RULE: 4 } });
+assert.equal(props.get('--gtn-desktop-page-zoom'), '1.25');
+assert.equal(media.mediaText, '(max-width: 680px)');
+assert.equal(value, 'min(calc(100vw * var(--gtn-desktop-page-zoom)), calc(25dvh * var(--gtn-desktop-page-zoom)))');
+
+window.devicePixelRatio = 2.25;
+window.innerWidth = 733;
+window.innerHeight = 507;
+window.visualViewport = { width: 1100 / 1.5, height: 760 / 1.5, scale: 1 };
+events.get('resize')();
+assert.equal(props.get('--gtn-desktop-page-zoom'), '1.5');
+assert.equal(media.mediaText, '(max-width: 566.66667px)');
+assert.equal(window.GtnExperimentalUi.layoutViewport().width, 1100);
+assert.equal(window.GtnExperimentalUi.layoutViewport().height, 760);
+
+window.visualViewport = { width: 1100 / 3, height: 760 / 3, scale: 2 };
+events.get('resize')();
+assert.equal(window.GtnExperimentalUi.layoutViewport().width, 1100);
+assert.equal(window.GtnExperimentalUi.layoutViewport().height, 760);
+
+window.GtnExperimentalUi.syncAccount({ id: 1, role_type: 'none' });
+assert.equal(window.GtnExperimentalUi.layoutViewport(), null);
+assert.equal(props.has('--gtn-desktop-page-zoom'), false);
+assert.equal(media.mediaText, '(max-width: 850px)');
+assert.equal(value, 'min(100vw, 25dvh)');
+''',
+    )

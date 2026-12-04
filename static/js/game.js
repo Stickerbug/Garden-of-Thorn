@@ -10427,8 +10427,9 @@ function showDropOverlay() {
     const overlay = ensureDropOverlay();
     updateDropOverlayContent(overlay);
     const bounds = getDropAreaBounds();
-    overlay.style.setProperty('--drop-top', `${Math.max(0, bounds.top)}px`);
-    overlay.style.setProperty('--drop-bottom', `${Math.max(0, window.innerHeight - bounds.bottom)}px`);
+    const zoom = window.GtnExperimentalUi?.layoutViewport()?.zoom || 1;
+    overlay.style.setProperty('--drop-top', `${Math.max(0, bounds.top) * zoom}px`);
+    overlay.style.setProperty('--drop-bottom', `${Math.max(0, window.innerHeight - bounds.bottom) * zoom}px`);
     overlay.classList.remove('hidden');
 }
 
@@ -10584,8 +10585,9 @@ function destroyClassicCursorCard() {
 function positionClassicCursorCard(clientX, clientY, immediate = false) {
     if (!classicCursorCard || classicCursorCard.returning) return;
     const { element, width, height } = classicCursorCard;
+    const zoom = window.GtnExperimentalUi?.layoutViewport()?.zoom || 1;
     if (immediate) element.classList.add('is-immediate');
-    element.style.transform = `translate3d(${clientX - width / 2}px, ${clientY - height / 2}px, 0)`;
+    element.style.transform = `translate3d(${clientX * zoom - width / 2}px, ${clientY * zoom - height / 2}px, 0)`;
     if (immediate) {
         void element.offsetWidth;
         element.classList.remove('is-immediate');
@@ -10606,7 +10608,9 @@ function syncClassicCursorCard() {
     }
     if (classicCursorCard?.cardId === String(card.instance_id) && classicCursorCard.source === source) return;
     destroyClassicCursorCard();
-    const rect = cardElement.getBoundingClientRect();
+    const ui = window.GtnExperimentalUi;
+    const zoom = ui?.layoutViewport()?.zoom || 1;
+    const rect = ui?.layoutBounds?.(cardElement) || cardElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const follower = document.createElement('div');
     follower.className = 'classic-cursor-card';
@@ -10631,7 +10635,7 @@ function syncClassicCursorCard() {
         returning: false,
         timer: 0,
     };
-    positionClassicCursorCard(classicCursorCard.originX, classicCursorCard.originY, true);
+    positionClassicCursorCard(classicCursorCard.originX / zoom, classicCursorCard.originY / zoom, true);
     requestAnimationFrame(() => positionClassicCursorCard(classicAimPointer.x, classicAimPointer.y));
 }
 
@@ -14718,18 +14722,24 @@ function removeFloatingCardPreview() {
 
 function positionFloatingCardPreview(anchor, pos = null) {
     if (!floatingCardPreviewEl || floatingCardPreviewEl.classList.contains('docked-hand-preview')) return;
-    const rect = anchor ? anchor.getBoundingClientRect() : null;
+    const ui = window.GtnExperimentalUi;
+    const viewport = ui?.layoutViewport();
+    const viewportWidth = viewport?.width || window.innerWidth;
+    const viewportHeight = viewport?.height || window.innerHeight;
+    const zoom = viewport?.zoom || 1;
+    const rect = anchor ? (ui?.layoutBounds?.(anchor) || anchor.getBoundingClientRect()) : null;
+    const x = (pos?.x || 0) * zoom;
+    const y = (pos?.y || 0) * zoom;
     const width = floatingCardPreviewEl.offsetWidth || 220;
     const height = floatingCardPreviewEl.offsetHeight || 310;
     const gap = 14;
-    let left = rect ? rect.right + gap : ((pos && pos.x) || 0) + gap;
-    let top = rect ? rect.top + rect.height * 0.5 - height * 0.5 : ((pos && pos.y) || 0) - height * 0.5;
-    if (left + width > window.innerWidth - 8) {
-        left = rect ? rect.left - width - gap : ((pos && pos.x) || 0) - width - gap;
+    let left = rect ? rect.right + gap : x + gap;
+    let top = (rect ? rect.top + rect.height * 0.5 : y) - height * 0.5;
+    if (left + width > viewportWidth - 8) {
+        left = (rect ? rect.left : x) - width - gap;
     }
-    if (top + height > window.innerHeight - 8) top = window.innerHeight - height - 8;
-    left = Math.max(8, Math.min(window.innerWidth - width - 8, left));
-    top = Math.max(8, Math.min(window.innerHeight - height - 8, top));
+    left = Math.max(8, Math.min(viewportWidth - width - 8, left));
+    top = Math.max(8, Math.min(viewportHeight - height - 8, top));
     floatingCardPreviewEl.style.left = `${left}px`;
     floatingCardPreviewEl.style.top = `${top}px`;
 }
@@ -16053,17 +16063,22 @@ function updateCardHoldPreview(pos) {
     if (!dragState || !dragState.previewEl || !pos) return;
     const el = dragState.previewEl;
     const anchor = dragState.ghost || dragState.originalCard;
-    const rect = anchor ? anchor.getBoundingClientRect() : null;
+    const ui = window.GtnExperimentalUi;
+    const viewport = ui?.layoutViewport();
+    const viewportWidth = viewport?.width || window.innerWidth;
+    const viewportHeight = viewport?.height || window.innerHeight;
+    const zoom = viewport?.zoom || 1;
+    const rect = anchor ? (ui?.layoutBounds?.(anchor) || anchor.getBoundingClientRect()) : null;
     const gap = Math.max(28, rect ? rect.width * 0.28 : 28);
     const width = el.offsetWidth || 240;
     const height = el.offsetHeight || 120;
-    let left = rect ? rect.right + gap : pos.x + gap;
-    if (left + width > window.innerWidth - 8) {
-        left = rect ? rect.left - width - gap : pos.x - width - gap;
+    let left = (rect ? rect.right : pos.x * zoom) + gap;
+    if (left + width > viewportWidth - 8) {
+        left = (rect ? rect.left : pos.x * zoom) - width - gap;
     }
-    let top = rect ? (rect.top + rect.height * 0.5 - height * 0.5) : pos.y - height * 0.5;
-    left = Math.max(8, Math.min(window.innerWidth - width - 8, left));
-    top = Math.max(8, Math.min(window.innerHeight - height - 8, top));
+    let top = (rect ? rect.top + rect.height * 0.5 : pos.y * zoom) - height * 0.5;
+    left = Math.max(8, Math.min(viewportWidth - width - 8, left));
+    top = Math.max(8, Math.min(viewportHeight - height - 8, top));
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
 }
@@ -16094,7 +16109,9 @@ function startCardDrag(e, cardEl) {
     const pos = getPointerPos(e);
     const instanceId = cardEl.dataset.instanceId;
     if (!instanceId) return;
-    const rect = cardEl.getBoundingClientRect();
+    const ui = window.GtnExperimentalUi;
+    const zoom = ui?.layoutViewport()?.zoom || 1;
+    const rect = ui?.layoutBounds?.(cardEl) || cardEl.getBoundingClientRect();
     const ghost = cardEl.cloneNode(true);
     ghost.classList.add('drag-ghost');
     ghost.style.position = 'fixed';
@@ -16102,8 +16119,8 @@ function startCardDrag(e, cardEl) {
     ghost.style.pointerEvents = 'none';
     ghost.style.zIndex = '9999';
     ghost.style.opacity = '0.8';
-    ghost.style.left = (pos.x - rect.width / 2) + 'px';
-    ghost.style.top = (pos.y - rect.height / 2) + 'px';
+    ghost.style.left = (pos.x * zoom - rect.width / 2) + 'px';
+    ghost.style.top = (pos.y * zoom - rect.height / 2) + 'px';
     document.body.appendChild(ghost);
     cardEl.style.opacity = '0.3';
     dragState = {
@@ -16129,6 +16146,7 @@ function onDocumentPointerMove(e) {
     if (!dragState) return;
     e.preventDefault();
     const pos = getPointerPos(e);
+    const zoom = window.GtnExperimentalUi?.layoutViewport()?.zoom || 1;
     const dx = Math.abs(pos.x - dragState.startX);
     const dy = Math.abs(pos.y - dragState.startY);
     dragState.lastX = pos.x;
@@ -16148,8 +16166,8 @@ function onDocumentPointerMove(e) {
             showDropOverlay();
         }
     }
-    dragState.ghost.style.left = (pos.x - dragState.offsetX) + 'px';
-    dragState.ghost.style.top = (pos.y - dragState.offsetY) + 'px';
+    dragState.ghost.style.left = (pos.x * zoom - dragState.offsetX) + 'px';
+    dragState.ghost.style.top = (pos.y * zoom - dragState.offsetY) + 'px';
     const overlay = $('card-drop-overlay');
     if (overlay) {
         updateDropOverlayContent(overlay);
@@ -23193,12 +23211,13 @@ function positionStatsPopover(anchor) {
     pop.style.top = '';
     pop.style.left = '';
     if (!anchor || typeof anchor.getBoundingClientRect !== 'function') return;
-    const rect = anchor.getBoundingClientRect();
-    const frame = isExperimentalUiEnabled() && aspectRatioLocked
-        ? $('app')?.getBoundingClientRect()
-        : null;
-    const frameWidth = frame?.width || window.innerWidth;
-    const frameHeight = frame?.height || window.innerHeight;
+    const ui = window.GtnExperimentalUi;
+    const viewport = ui?.layoutViewport();
+    const rect = ui?.layoutBounds?.(anchor) || anchor.getBoundingClientRect();
+    const app = isExperimentalUiEnabled() && aspectRatioLocked ? $('app') : null;
+    const frame = app ? (ui?.layoutBounds?.(app) || app.getBoundingClientRect()) : null;
+    const frameWidth = frame?.width || viewport?.width || window.innerWidth;
+    const frameHeight = frame?.height || viewport?.height || window.innerHeight;
     const width = pop.offsetWidth || 380;
     const height = pop.offsetHeight || 0;
     const margin = 14;
@@ -31957,15 +31976,19 @@ function removeClassicHoverInfo() {
 
 function positionClassicHoverInfo(anchor) {
     if (!classicHoverInfoEl || !anchor) return;
-    const rect = anchor.getBoundingClientRect();
+    const ui = window.GtnExperimentalUi;
+    const viewport = ui?.layoutViewport();
+    const viewportWidth = viewport?.width || window.innerWidth;
+    const viewportHeight = viewport?.height || window.innerHeight;
+    const rect = ui?.layoutBounds?.(anchor) || anchor.getBoundingClientRect();
     const width = classicHoverInfoEl.offsetWidth || 260;
     const height = classicHoverInfoEl.offsetHeight || 140;
     const gap = Math.max(14, Math.min(28, rect.width * 0.18));
     let left = rect.right + gap;
-    if (left + width > window.innerWidth - 8) left = rect.left - width - gap;
+    if (left + width > viewportWidth - 8) left = rect.left - width - gap;
     let top = rect.top + rect.height * 0.5 - height * 0.5;
-    left = Math.max(8, Math.min(window.innerWidth - width - 8, left));
-    top = Math.max(8, Math.min(window.innerHeight - height - 8, top));
+    left = Math.max(8, Math.min(viewportWidth - width - 8, left));
+    top = Math.max(8, Math.min(viewportHeight - height - 8, top));
     classicHoverInfoEl.style.left = `${left}px`;
     classicHoverInfoEl.style.top = `${top}px`;
 }
@@ -33251,7 +33274,7 @@ function calculateMinimalHandLayout(handCount, availableWidth, mobileHandLayout,
     };
 }
 
-function measureMinimalHandAvailableHeight(container, fallbackHeight) {
+function measureMinimalHandAvailableHeight(container, fallbackHeight, zoom = 1) {
     // 反馈 #118：手牌尺寸不能只按 window.innerHeight 估算；平板横屏时窗口很高，
     // 但实际分给手牌的只有“容器高 − 对手段 − 玩家 HUD − 控制栏 − 战斗日志最小高”。
     // 用实测值参与计算，避免 8 张牌时手牌压住日志、控制栏被顶出容器。
@@ -33269,7 +33292,7 @@ function measureMinimalHandAvailableHeight(container, fallbackHeight) {
     const controlsHeight = controlsBar ? controlsBar.getBoundingClientRect().height : 0;
     const playerHudHeight = Math.max(0, playerHeight - handHeight - controlsHeight);
     const minimumLogHeight = 110;
-    const measured = containerHeight - oppHeight - playerHudHeight - controlsHeight - minimumLogHeight;
+    const measured = containerHeight - (oppHeight + playerHudHeight + controlsHeight) * zoom - minimumLogHeight;
     if (!Number.isFinite(measured) || measured <= 0) return fallbackHeight;
     return Math.max(80, Math.min(fallbackHeight, measured));
 }
@@ -33279,8 +33302,11 @@ function updateMinimalHandLayout(container = $('you-hand'), handCount = null) {
     const count = handCount == null
         ? container.querySelectorAll(':scope > .card').length
         : Math.max(0, Number(handCount) || 0);
-    const mobileHandLayout = isTouchPlayMode()
-        || !!(window.matchMedia && window.matchMedia('(max-width: 900px), (max-height: 620px)').matches);
+    const viewport = window.GtnExperimentalUi?.layoutViewport();
+    const compact = viewport?.zoom
+        ? viewport.width <= 900 || viewport.height <= 620
+        : !!window.matchMedia?.('(max-width: 900px), (max-height: 620px)').matches;
+    const mobileHandLayout = isTouchPlayMode() || compact;
     const mobileCanvas = document.documentElement.classList.contains('minimal-mobile-canvas');
     const availableWidth = Math.max(
         0,
@@ -33288,8 +33314,8 @@ function updateMinimalHandLayout(container = $('you-hand'), handCount = null) {
         || Number(container.parentElement && container.parentElement.clientWidth)
         || 0,
     );
-    const viewportHeight = mobileCanvas ? 900 : Math.max(1, Number(window.innerHeight) || 1);
-    const availableHeight = measureMinimalHandAvailableHeight(container, viewportHeight);
+    const viewportHeight = mobileCanvas ? 900 : Math.max(1, viewport?.height || window.innerHeight);
+    const availableHeight = measureMinimalHandAvailableHeight(container, viewportHeight, viewport?.zoom);
     const layout = calculateMinimalHandLayout(
         count,
         Math.max(0, availableWidth - 4),

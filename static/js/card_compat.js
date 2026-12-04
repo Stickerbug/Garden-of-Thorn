@@ -106,7 +106,8 @@
       var labelRect = label.getBoundingClientRect();
       var probeCenter = probeRect.left + (probeRect.width / 2);
       var labelCenter = labelRect.left + (labelRect.width / 2);
-      works = probeRect.width >= 99 && Math.abs(labelCenter - probeCenter) <= 1;
+      var layoutWidth = probe.offsetWidth;
+      works = layoutWidth >= 99 && Math.abs(labelCenter - probeCenter) <= probeRect.width / layoutWidth;
     } catch (_) {
       works = false;
     }
@@ -172,7 +173,7 @@
 
   function applyCardMetrics(card) {
     if (!legacyActive || !card || !elementIsConnected(card)) return;
-    var width = card.getBoundingClientRect().width;
+    var width = card.offsetWidth;
     if (!isFinite(width) || width < 20) return;
     if (card.__gtnLegacyCardWidth && Math.abs(card.__gtnLegacyCardWidth - width) < 0.05) return;
 
