@@ -55,8 +55,10 @@ if str(TOOLS_DIR) not in sys.path:
 
 import mod_runtime_v2  # noqa: E402
 import mod_spec_v2  # noqa: E402
-from gtn.rules import card_events, official_statuses  # noqa: E402
+from gtn.rules import card_events, official_statuses, status_projection  # noqa: E402
 import step_op_catalog  # noqa: E402
+
+EDITOR_ROOT = ROOT.parent / "模组编辑器"
 
 # 运行时执行 / 校验器检查的嵌套步骤容器。
 STEP_LIST_KEYS = (
@@ -319,17 +321,13 @@ def _quoted_names(block: str) -> set:
     return set(re.findall(r"[\"']([a-z0-9_]+)[\"']", block or ""))
 
 
-HOOK_DISPATCH_CALLS = (
-    "_run_v2_event_hooks",
-    "_run_v2_play_hook",
-    "_run_card_event_package_hook",   # 卡级事件镜像（批次 BE）
-    "_fire_window_open_hook",         # 选择/响应窗口建立前（批次 BF）
-)
-HOOK_SOURCE_FILES = (
-    "game_engine.py", "game_engine_2v2.py", "mod_runtime_v2.py",
-    "gtn/rules/card_events.py", "gtn/rules/match_opening.py",
-    "gtn/rules/turn_start.py", "gtn/rules/turn_end.py",
-)
+HOOK_ARGUMENT_INDEX = {
+    "_run_v2_event_hooks": 0,
+    "_run_v2_play_hook": 0,
+    "_run_card_event_package_hook": 0,
+    "_fire_window_open_hook": 0,
+    "dispatch_zone_entry_hook": 1,
+}
 
 
 def _dispatched_event_hook_names() -> set:
@@ -349,8 +347,9 @@ def _dispatched_event_hook_names() -> set:
     """
 
     found = set(card_events.PACKAGE_HOOK_NAMES.values())
-    for filename in HOOK_SOURCE_FILES:
-        path = ROOT / filename
+    paths = [ROOT / filename for filename in ("game_engine.py", "game_engine_2v2.py", "mod_runtime_v2.py")]
+    paths.extend(sorted((ROOT / "gtn" / "rules").rglob("*.py")))
+    for path in paths:
         if not path.is_file():
             continue
         try:
@@ -362,9 +361,10 @@ def _dispatched_event_hook_names() -> set:
                 continue
             func = node.func
             name = getattr(func, "attr", None) or getattr(func, "id", None)
-            if name not in HOOK_DISPATCH_CALLS:
+            arg_index = HOOK_ARGUMENT_INDEX.get(name)
+            if arg_index is None or len(node.args) <= arg_index:
                 continue
-            argument = node.args[0]
+            argument = node.args[arg_index]
             if isinstance(argument, ast.Name):
                 # 循环变量：把所在 for 的常量元组全算进来（循环体里就是派发）。
                 for loop in ast.walk(tree):
@@ -442,7 +442,7 @@ def _minimal_ui_package(controls: list, step: dict | None = None) -> dict:
     }
 
 
-def ui_param_validation_consistency() -> dict:
+def ui_param_validation_consistency(editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
     """Round 94 / 批次 CQ：**运行时词表**必须都在**发布期**校验里。
 
     背景：``input.value_type`` / ``text_input.normalize`` / ``text_input.moderation`` /
@@ -500,7 +500,6 @@ def ui_param_validation_consistency() -> dict:
     # 编辑器面板手抄的四张词表也要与引擎同一份（否则作者在编辑器里选得到、
     # 运行时却拒绝，或者反过来）。编辑器是兄弟仓：整个仓不在时跳过（CI 里只有引擎仓）。
     editor_note = ""
-    editor_root = ROOT.parent / "模组编辑器"
     editor_file = editor_root / "src" / "v2Studio.js"
     if not editor_root.is_dir():
         editor_note = "（编辑器仓不在，跳过）"
@@ -538,7 +537,7 @@ def ui_param_validation_consistency() -> dict:
     }
 
 
-def step_catalog_consistency() -> dict:
+def step_catalog_consistency(editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
     """Round 101 / 批次 CW：「添加效果」选择器的 op 目录必须**覆盖全部可写 op** 且不过期。
 
     背景：编辑器原来的「＋ 添加效果」写死插入 ``deal_damage``、模板库只有 17 个 op，
@@ -550,11 +549,21 @@ def step_catalog_consistency() -> dict:
     """
 
     problems = list(step_op_catalog.coverage_problems())
-    out_path = step_op_catalog.DEFAULT_OUT
+    out_path = editor_root / "src" / "generated" / "op-catalog.json"
     if not out_path.is_file():
         problems.append(f"编辑器 op 目录不存在：{out_path}（跑 python tools/step_op_catalog.py）")
     elif out_path.read_text(encoding="utf-8") != step_op_catalog.render():
         problems.append(f"编辑器 op 目录不是最新的：{out_path}（跑 python tools/step_op_catalog.py）")
+    schema_path = out_path.with_name("op-schema.json")
+    if not schema_path.is_file():
+        problems.append(f"找不到编辑器步骤词表：{schema_path}")
+    else:
+        try:
+            schema = json.loads(schema_path.read_text(encoding="utf-8"))
+            if schema.get("stepOps") != sorted(mod_spec_v2.VALID_STEP_OPS):
+                problems.append(f"编辑器步骤词表需要更新：{schema_path}")
+        except (AttributeError, ValueError, OSError) as error:
+            problems.append(f"无法读取编辑器步骤词表 {schema_path}：{error}")
     visible = [op for op in step_op_catalog.writable_ops()
                if op not in step_op_catalog.HIDDEN_OPS]
     return {
@@ -741,24 +750,8 @@ STATUS_OPS = ("status_op", "status_add_named", "status_remove_named", "status_se
 
 
 def _engine_status_words() -> set:
-    """``_status_attr_field`` 的字符串常量（引擎内建状态 + 中文别名）。"""
-
-    path = ROOT / "game_engine.py"
-    words = set()
-    if not path.is_file():
-        return official_statuses.status_words()
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-    except SyntaxError:
-        return official_statuses.status_words()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "_status_attr_field":
-            for item in ast.walk(node):
-                if isinstance(item, ast.Constant) and isinstance(item.value, str):
-                    words.add(item.value.strip().lower())
-    # Round 107 / 批次 DE：17 条官方状态收进内置表（official_statuses.py），
-    # 包内声明删除后，它们的 id / 别名 / 四语言名字也属于"引擎认得的词"。
-    return words | {name.lower() for name in EXTRA_ENGINE_STATUS_NAMES} | official_statuses.status_words()
+    return ({name.lower() for name in status_projection.STATUS_STORAGE_ATTRIBUTES}
+            | EXTRA_ENGINE_STATUS_NAMES | official_statuses.status_words())
 
 
 def builtin_status_declarations(mods_dir: pathlib.Path) -> dict:
@@ -1072,7 +1065,8 @@ def ui_text_consistency(mods_dir: pathlib.Path) -> dict:
     return {"components": components, "problems": problems}
 
 
-def build_summary(report: dict, *, corpus=None, mods_dir: pathlib.Path | None = None) -> dict:
+def build_summary(report: dict, *, corpus=None, mods_dir: pathlib.Path | None = None,
+                  editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
     core_ops = set(getattr(mod_spec_v2, "_CORE_LOGIC_OPS", set()) or set())
     valid_ops = set(getattr(mod_spec_v2, "VALID_LOGIC_OPS", set()) or set())
     engine_ops = mod_spec_v2.ENGINE_ATOM_OPS
@@ -1143,9 +1137,9 @@ def build_summary(report: dict, *, corpus=None, mods_dir: pathlib.Path | None = 
         # Round 76 / 批次 BU：request_ui 组件的文案必须有中文（不能显示英文/控件 id）。
         "ui_text": ui_text_consistency(mods_dir if mods_dir is not None else ROOT / "mods"),
         # Round 94 / 批次 CQ：运行时词表必须都在发布期校验里（用反例对拍）。
-        "ui_param_validation": ui_param_validation_consistency(),
+        "ui_param_validation": ui_param_validation_consistency(editor_root),
         # Round 101 / 批次 CW：「添加效果」选择器的 op 目录要覆盖全部可写 op 且不过期。
-        "step_catalog": step_catalog_consistency(),
+        "step_catalog": step_catalog_consistency(editor_root),
         # Round 81 / 批次 CA：卡数据的 status id 必须有声明（引擎内建或包 statuses）。
         "status_ids": status_id_consistency(mods_dir if mods_dir is not None else ROOT / "mods"),
         # Round 107 / 批次 DE：17 条官方状态改为引擎内置，包内不许再声明（第二个来源）。
@@ -1404,6 +1398,7 @@ def render_text(summary: dict) -> str:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="报告卡专用原子与卡数据的对照关系（只读）。")
     parser.add_argument("--mods-dir", default=str(ROOT / "mods"), help="模组目录，默认 <仓库>/mods")
+    parser.add_argument("--editor-root", type=pathlib.Path, default=EDITOR_ROOT, help="编辑器仓库路径")
     parser.add_argument("--only", default="", help="只扫描匹配的包名，例如 \"Arctic*\"")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     parser.add_argument(
@@ -1423,7 +1418,8 @@ def main(argv=None) -> int:
         print(f"模组目录不存在: {mods_dir}", file=sys.stderr)
         return 2
 
-    summary = build_summary(collect(mods_dir, only=args.only), mods_dir=mods_dir)
+    summary = build_summary(collect(mods_dir, only=args.only), mods_dir=mods_dir,
+                            editor_root=args.editor_root)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
