@@ -4157,6 +4157,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     _filter_owner_id = card_filters.filter_owner_id
     _filter_zone_cards = card_filters.filter_zone_cards
     _card_matches_filter = card_filters.card_matches_filter
+    _count_zone_cards = card_filters.count_zone_cards
     _filter_candidates = card_filters.filter_candidates
 
     # ------------------------------------------------------------------

@@ -15,7 +15,14 @@ TEXT_INPUT_NORMALIZES = ("none", "trim", "lower", "trim_lower")
 
 
 PILE_ZONES = ("hand", "deck", "discard", "exile")
+CARD_ZONES = (*PILE_ZONES, "equipment")
 PILE_POSITIONS = ("top", "bottom", "random", "random_top")
+CARD_TYPES = ("thorn", "bloom", "root", "guard")
+CARD_QUERY_FILTERS = frozenset({
+    "card_type", "def_id", "require_selectable", "exclude_self",
+    "require_flags", "exclude_flags", "condition",
+    "max_base_cost_e", "min_cost_e", "max_cost_e",
+})
 CREATE_CARD_OVERFLOW = ("skip", "discard", "enter")
 CREATE_CARD_PROPERTIES = frozenset({
     "cost_e", "cost_m", "charge_value", "power_value", "power_base",
@@ -552,7 +559,7 @@ RUNTIME_STEP_OPS = frozenset({
 # 取值表达式算子（``eval_v2_value``；写在"数值/文本"参数位置，不是步骤）。
 #
 # Round 89 / 批次 CK：这张表以前只登记了 31 个"常用词"，而 ``eval_v2_value`` 真正认
-# **86** 个——表格在撒谎（例如 ``hand_count`` / ``deck_count`` / ``random_card`` /
+# **86** 个——表格在撒谎（例如 ``zone_count`` / ``random_card`` /
 # ``selected_card_at`` / ``card_var`` 都没登记）。现在按"从求值器源码抽出来的全集"
 # 补全，并由 ``tools/atom_parameter_table.py --check`` 守住"表 ≥ 求值器认识的算子"。
 EXPRESSION_OPS = frozenset({
@@ -566,8 +573,7 @@ EXPRESSION_OPS = frozenset({
     "random", "random_card", "random_card_id", "random_choice", "weighted_card",
     # 区域计数 / 区域内容
     "zone_count", "zone_top_ids", "zone_random_ids",
-    "hand_count", "deck_count", "deck_top_ids", "discard_count", "exile_count",
-    "equipment_count", "equipment_count_targeting", "hand_full",
+    "deck_top_ids", "equipment_count_targeting", "hand_full",
     # 卡与卡属性
     "current_card", "this_card", "card_prop", "card_property", "card_cost",
     "actual_card_cost", "card_var", "card_custom_var",
@@ -1326,7 +1332,7 @@ REMOVED_ATOMIC_OPS = {
     ),
     "magic_grapes_damage": (
         '{"op":"direct_damage","target":"target","amount":3,'
-        '"hits":{"op":"add","values":[1,{"op":"equipment_count","target":"target"}]},'
+        '"hits":{"op":"add","values":[1,{"op":"zone_count","zone":"equipment","target":"target"}]},'
         '"source":"电击","damage_type":"magic","damage_tag":"gtn:battery"}'
     ),
     "consume_magic_for_status": (
@@ -1337,7 +1343,7 @@ REMOVED_ATOMIC_OPS = {
         '"amount":{"op":"var","name":"m"}}]}]'
     ),
     "yin_yang_effect": (
-        '[{"op":"set_var","name":"n","value":{"op":"deck_count","target":"target"}},'
+        '[{"op":"set_var","name":"n","value":{"op":"zone_count","zone":"deck","target":"target"}},'
         '{"op":"move_cards_to_deck","target":"target","cards":"hand","position":"bottom","silent":true},'
         '{"op":"draw","target":"target","count":{"op":"var","name":"n"}}]'
     ),
@@ -1350,7 +1356,7 @@ REMOVED_ATOMIC_OPS = {
     "draw_to_hand_limit": (
         '{"op":"if_else","condition":{"op":"compare","a":{"op":"sub","values":'
         '[{"op":"player_stat","target":"self","stat":"hand_limit"},'
-        '{"op":"hand_count","target":"self"}]},"operator":">","b":0},'
+        '{"op":"zone_count","zone":"hand","target":"self"}]},"operator":">","b":0},'
         '"then":[{"op":"draw","target":"self","count":...,"log_amount":"requested"}]}'
     ),
 

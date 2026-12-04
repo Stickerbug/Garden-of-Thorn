@@ -99,10 +99,7 @@ def reads_hidden_filtered_zone(engine: GameEngine, card: CardInstance) -> bool:
             if (
                 str(node.get('op') or '') == 'zone_count'
                 and str(node.get('zone') or '') in engine._PREDICTION_HIDDEN_ZONES
-                and any(
-                    key in node
-                    for key in ('card_type', 'quality', 'tags', 'flag', 'flags', 'name')
-                )
+                and bool(node.get('filter'))
             ):
                 target = node.get('target')
                 target_text = target if isinstance(target, str) else json.dumps(target, ensure_ascii=False)

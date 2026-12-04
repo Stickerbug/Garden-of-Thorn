@@ -188,26 +188,12 @@ def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance |
             return 0
         return self._get_equipment_property_value(eq, expr.get('property', 'turns_equipped'))
     if ref == 'zone_count':
-        target_id = self._resolve_target(player_id, expr.get('target', 'self'))
-        if expr.get('require_selectable') or expr.get('exclude_current', expr.get('exclude_self', False)):
-            if not self._valid_player_id(target_id):
-                return 0
-            zone = str(expr.get('zone', 'hand') or 'hand')
-            zone_cards = [
-                zone_card for zone_card in self._card_zone_cards(target_id, zone)
-                if self._card_selectable_by_action(zone_card)
-            ]
-            # 设计 2026-09-29：排除正在结算的这张牌（出牌效果执行期间
-            # 它还在手牌里；与 mod_runtime_v2 同口径）。
-            if expr.get('exclude_current', expr.get('exclude_self', False)):
-                current_iid = getattr(card, 'instance_id', None)
-                if current_iid is not None:
-                    zone_cards = [
-                        zone_card for zone_card in zone_cards
-                        if getattr(zone_card, 'instance_id', None) != current_iid
-                    ]
-            return len(zone_cards)
-        return self._zone_size(target_id, expr.get('zone', 'hand'))
+        from mod_runtime_v2 import zone_card_count
+
+        context = {**(getattr(self, '_active_effect_context', None) or {}), 'source_player': player_id, 'card': card}
+        if 'target_player' not in context:
+            context['target_player'] = self._resolve_target(player_id, 'target')
+        return zone_card_count(self, context, expr)
     if ref in ('turn_damage_taken', 'turn_damage_dealt', 'last_turn_damage_taken',
                'last_turn_damage_dealt', 'total_damage_taken', 'total_damage_dealt'):
         target_id = self._resolve_target(player_id, expr.get('target', 'self'))

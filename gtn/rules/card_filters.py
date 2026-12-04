@@ -8,6 +8,8 @@ from types import MethodType
 from typing import TYPE_CHECKING, Any
 
 from cards import ERROR_CARD_ID, CardInstance
+from gtn.rules.card_declarations import declared_card_value
+from gtn.rules.card_flags import normalize_card_flag
 from mod_runtime_v2 import normalize_zone_name
 
 if TYPE_CHECKING:
@@ -75,6 +77,20 @@ def filter_zone_cards(self: GameEngine, owner_id: int, zone: str) -> list[CardIn
         if isinstance(card := getattr(equipment, 'card_instance', None), CardInstance)
     ]
 
+def count_zone_cards(
+    self: GameEngine, owner_id: int, zone: str, filters: dict | None,
+    player_id: int, source_card: CardInstance | None,
+) -> int:
+    if not filters:
+        return len(getattr(self.players[owner_id], zone))
+    # Counting includes unselectable cards unless the query asks for playable choices.
+    spec = {'require_selectable': False, **filters}
+    return sum(
+        self._card_matches_filter(card, spec, player_id, source_card)
+        for card in self._filter_zone_cards(owner_id, zone)
+    )
+
+
 def card_matches_filter(
     self: GameEngine, card: CardInstance | None, filter_spec: Any, player_id: int,
     source_card: CardInstance | None = None,
@@ -97,10 +113,10 @@ def card_matches_filter(
     if excluded_flags or required_flags:
         flags = self._effective_card_flags(card)
         for flag in excluded_flags:
-            if str(flag) in flags:
+            if normalize_card_flag(flag) in flags:
                 return False
         for flag in required_flags:
-            if str(flag) not in flags:
+            if normalize_card_flag(flag) not in flags:
                 return False
     if spec.get('exclude_self'):
         reference = self._resolve_card_ref(
@@ -165,7 +181,7 @@ def card_matches_filter(
             allowed_ids = {str(item) for item in wanted_ids if str(item or '')}
         else:
             allowed_ids = {str(wanted_ids)}
-        if allowed_ids and str(getattr(card, 'def_id', '') or '') not in allowed_ids:
+        if allowed_ids and card.def_id not in allowed_ids and declared_card_value(card, 'id') not in allowed_ids:
             return False
     name_filter = spec.get('name_contains', spec.get('name'))
     if name_filter:

@@ -6,6 +6,9 @@ from typing import Any, Dict, List, Optional, Set
 from mod_spec_v2 import (
     API_VERSION,
     ATOMIC_OP_MACROS,
+    CARD_QUERY_FILTERS,
+    CARD_TYPES,
+    CARD_ZONES,
     CONDITION_OPS,
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
@@ -121,6 +124,7 @@ def validate_owned_mod_v2(
     normalized["patches"] = _validate_patches(normalized.get("patches"), mod_id, errors, warnings)
     normalized["compatibility"] = _validate_compatibility(normalized.get("compatibility"), mod_id, errors, warnings)
     normalized["event_hooks"] = _validate_event_hooks(normalized.get("event_hooks"), errors, warnings)
+    _validate_card_queries(normalized, "", errors)
     normalized["locales"] = normalize_locales(normalized.get("locales"))
     warnings.extend(locale_validation_warnings(normalized))
     warnings.extend(placeholder_mismatches(normalized))
@@ -887,6 +891,42 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
             errors.append(f"{label}.properties.{field} 不是可初始化的牌属性")
         elif type(value) is not int and not isinstance(value, dict):
             errors.append(f"{label}.properties.{field} 必须是整数或数值表达式")
+
+
+def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:
+    if isinstance(value, list):
+        for index, child in enumerate(value):
+            _validate_card_queries(child, f"{path}[{index}]", errors)
+        return
+    if not isinstance(value, dict):
+        return
+    op = value.get("op") or value.get("ref")
+    if op in ("hand_count", "deck_count", "discard_count", "exile_count", "equipment_count"):
+        errors.append(f"{path} 请用 zone_count 指定牌区")
+    if op == "zone_count":
+        for field in sorted(value.keys() - {"op", "ref", "zone", "target", "filter"}):
+            errors.append(f"{path}.{field} 不是 zone_count 参数，筛选条件写在 filter")
+        if value.get("zone") not in CARD_ZONES:
+            errors.append(f"{path}.zone 必须是 {' / '.join(CARD_ZONES)}")
+        filters = value.get("filter", {})
+        if not isinstance(filters, dict):
+            errors.append(f"{path}.filter 必须是对象")
+        else:
+            for field in sorted(filters.keys() - CARD_QUERY_FILTERS):
+                errors.append(f"{path}.filter.{field} 不是牌区筛选条件")
+            if "card_type" in filters:
+                types = filters["card_type"]
+                types = types if isinstance(types, list) else [types]
+                if not types or any(item not in CARD_TYPES for item in types):
+                    errors.append(f"{path}.filter.card_type 必须是 {' / '.join(CARD_TYPES)}")
+            if "def_id" in filters:
+                ids = filters["def_id"]
+                ids = ids if isinstance(ids, list) else [ids]
+                if not ids or not all(is_namespaced_id(item) for item in ids):
+                    errors.append(f"{path}.filter.def_id 必须使用完整卡牌 ID")
+    for key, child in value.items():
+        if isinstance(child, (dict, list)):
+            _validate_card_queries(child, f"{path}.{key}" if path else key, errors)
 
 
 def _has_scripts_field(value: Any) -> bool:

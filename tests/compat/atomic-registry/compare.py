@@ -268,7 +268,7 @@ def validator_cases(validator):
         ('normal-atom', {'op': 'log', 'message': '离线日志'}, None),
         ('legacy-type', {'type': 'log', 'message': '离线日志'}, None),
         ('op-precedence', {'op': 'log', 'type': 'atomic_preflight_unknown', 'message': '离线日志'}, None),
-        ('runtime-step-and-value', {'op': 'set_var', 'name': 'v', 'value': {'op': 'hand_count'}}, None),
+        ('runtime-step-and-value', {'op': 'set_var', 'name': 'v', 'value': {'op': 'zone_count', 'zone': 'hand'}}, None),
         ('condition-in-place', {'op': 'log', 'condition': {'op': 'has_status', 'status': '眩晕'}}, None),
         ('random-step', {'op': 'random', 'a': [], 'b': []}, None),
         ('random-value', {'op': 'set_var', 'name': 'v', 'value': {'op': 'random', 'a': 1, 'b': 2}}, None),
@@ -280,7 +280,7 @@ def validator_cases(validator):
         ('renamed', {'op': 'cogwheel_mark'}, '已改名'),
         ('removed-with-implementation', {'op': 'copy_card_instance'}, '已移除'),
         ('unknown', {'op': 'atomic_preflight_unknown'}, '不在 DSL 白名单中'),
-        ('value-as-step', {'op': 'hand_count'}, '是取值表达式算子'),
+        ('value-as-step', {'op': 'zone_count', 'zone': 'hand'}, '是取值表达式算子'),
         ('condition-as-step', {'op': 'has_status'}, '是条件算子'),
     )
     out = {}

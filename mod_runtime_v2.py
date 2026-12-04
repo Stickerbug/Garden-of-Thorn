@@ -22,7 +22,10 @@ from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from mod_spec_v2 import (
     ATOMIC_OP_MACROS,
+    CARD_ZONES as ZONE_NAMES,
     INPUT_VALUE_TYPES,
+    PILE_POSITIONS as ZONE_POSITIONS,
+    PILE_ZONES as PILE_ZONE_NAMES,
     REMOVED_ATOMIC_OPS,
     RENAMED_ATOMIC_OPS,
     REQUEST_UI_ON_INVALID_VALUES,
@@ -294,9 +297,6 @@ class V2UIPause(Exception):
 # "什么也不做"或"进弃牌堆"）：引擎路径由 `_run_effect_list` 记成 mod 运行时
 # 错误，运行时路径由 :func:`_log_runtime_error` 记成同一条错误。
 # ---------------------------------------------------------------------------
-ZONE_NAMES = ("hand", "deck", "discard", "exile", "equipment")
-PILE_ZONE_NAMES = ("hand", "deck", "discard", "exile")
-ZONE_POSITIONS = ("top", "bottom", "random", "random_top")
 ZONE_POSITION_ALIASES = {
     "shuffled_top": "random_top",
     "shuffle_top": "random_top",
@@ -1793,20 +1793,8 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
         owner_id = _player_id(engine, resolve_v2_target(engine, context, expr.get("target", "source")))
         equipment = _resolve_equipment(engine, context, owner_id, expr.get("equipment", "current_equipment"))
         return _equipment_prop(equipment, expr.get("prop", expr.get("property", expr.get("field", ""))))
-    if op in ("zone_count", "hand_count", "deck_count", "discard_count", "exile_count", "equipment_count"):
-        zone = str(expr.get("zone") or op.replace("_count", ""))
-        target = resolve_v2_target(engine, context, expr.get("target", "source"))
-        pid = _player_id(engine, target)
-        cards = _filter_zone_cards(engine, context, expr, _zone(engine, pid, zone))
-        card_type = expr.get("card_type")
-        if card_type:
-            return sum(1 for c in cards if getattr(c, "card_type", "") == card_type)
-        if op == "equipment_count":
-            eq_id = expr.get("equipment_id", expr.get("id", ""))
-            if eq_id:
-                eq_id = str(eval_v2_value(engine, context, eq_id))
-                return sum(1 for c in cards if getattr(c, "def_id", "") == eq_id)
-        return len(cards)
+    if op == "zone_count":
+        return zone_card_count(engine, context, expr)
     if op == "equipment_count_targeting":
         owners = resolve_v2_target(engine, context, expr.get("owners", expr.get("target", "source")))
         if not isinstance(owners, list):
@@ -3797,6 +3785,18 @@ def _zone(engine, player_id: int, zone: str):
     return getattr(engine.players[player_id], zone, []) if zone in {"hand", "deck", "discard", "exile", "equipment"} else []
 
 
+def zone_card_count(engine, context: dict, expr: dict) -> int:
+    zone = expr.get("zone")
+    if zone not in ZONE_NAMES:
+        raise V2ZoneError(f"zone_count 的牌区无效: {zone!r}")
+    source = _player_id(engine, context.get("source_player"))
+    targets = resolve_v2_target(engine, context, expr.get("target", "source"))
+    return sum(
+        engine._count_zone_cards(owner, zone, expr.get("filter"), source, context.get("card"))
+        for owner in dict.fromkeys(_as_player_list(engine, targets))
+    )
+
+
 def _filter_zone_cards(engine, context: dict, expr: dict, cards: list) -> list:
     if expr.get("require_selectable"):
         cards = [card for card in cards if _card_selectable_by_action(engine, card)]
@@ -4251,9 +4251,9 @@ def _materialize_atomic_value(engine, context: Dict[str, Any], value: Any):
     if marker in {
         "const", "literal", "var", "temp_var", "player_var", "global_var", "player_stat",
         "player_property", "card_prop", "card_property", "equipment_prop", "equipment_property",
-        "zone_count", "hand_count", "deck_count", "discard_count", "exile_count",
+        "zone_count",
         "equipment_count_targeting",
-        "equipment_count", "hand_full", "count", "add", "sub", "mul", "div", "+", "-",
+        "hand_full", "count", "add", "sub", "mul", "div", "+", "-",
         "*", "/", "min", "max", "clamp", "floor", "ceil", "last_damage", "event_value",
         "damage_amount", "current_damage", "damage_source", "source_player", "target_player",
         "last_positive_hits", "positive_hits",

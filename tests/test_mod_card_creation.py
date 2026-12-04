@@ -7,7 +7,7 @@ from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 from gtn.content.mod_validation import validate_mod_v2
 from mod_loader import load_mod
-from mod_runtime_v2 import run_v2_steps
+from mod_runtime_v2 import eval_v2_value, run_v2_steps
 
 
 @pytest.fixture
@@ -125,3 +125,34 @@ def test_mod_validation_reports_unsupported_creation_fields():
     assert all(any(field in error for error in errors) for field in (
         'on_play[0].card', 'on_play[0].position', 'on_play[0].count', 'on_play[0].properties.typo',
     ))
+
+
+@pytest.mark.parametrize('engine_type', [GameEngine, GameEngine2v2])
+def test_count_and_pick_use_the_same_resource_and_tag_filters(vanilla, engine_type):
+    engine = engine_type()
+    player = engine.players[0]
+    first, plain, second = [CardInstance('ManaOrb') for _ in range(3)]
+    first.instance_flags.add('charge')
+    second.instance_flags.add('charge')
+    player.hand = [first, plain, second]
+    filters = {'def_id': 'vanilla:manaorb', 'require_flags': ['vanilla:charge']}
+    count = {'op': 'zone_count', 'zone': 'hand', 'filter': filters}
+    assert eval_v2_value(engine, {'source_player': 0}, count) == engine._eval_expr(0, count) == 2
+    engine._run_effect_list(0, None, [{
+        'op': 'move_card', 'zone': 'deck',
+        'card': {'selector': 'zone_card', 'zone': 'hand', 'owner': 'self', 'filter': filters, 'index': 2},
+    }], None, {})
+    assert player.hand == [first, plain]
+    assert player.deck[0] is second
+
+
+def test_validation_rejects_ambiguous_count_filters():
+    document = {
+        'format_version': 2, 'manifest': {'id': 'test', 'version': '1.0.0', 'name': 'Test'},
+        'registries': {'cards': [{'id': 'test:reader', 'events': {'on_play': {'steps': [{
+            'op': 'set_var', 'name': 'count',
+            'value': {'op': 'zone_count', 'zone': 'hand', 'filter': {'card_type': 'any'}},
+        }]}}}]},
+    }
+    errors = validate_mod_v2(document).errors
+    assert any('on_play.steps[0].value.filter.card_type' in error for error in errors)
