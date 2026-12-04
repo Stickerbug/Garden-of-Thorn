@@ -271,11 +271,24 @@ def _ensure_card_removable(card):
         _fail('CARD_ETERNAL', '带有永恒的牌无法从牌组中删除')
 
 
+def _handled_by_new_layer(relic_id):
+    """该 id 是否已有 `gtn.rules.story_relics` 的新处理器。
+
+    v2 下这些天赋由新层负责结算，引擎里按旧 id 写死的分支要让位，
+    否则同一个天赋会被新旧两套逻辑各结算一次。
+    """
+    from gtn.rules import story_relics
+
+    return relic_id in story_relics.HANDLED
+
+
 def _relic_owned_ids(state, relic_id):
     """按遗物 id 返回「实际持有」的 id 列表。
 
     2026-12-03 改版把多数天赋改了名；引擎的既有分支仍按旧 id 查询，因此改版模式下把
     对应的新 id 也视作持有。旧内容（`card_rules_version` < 2）保持原样。
+    2026-12-04：已被新层（`story_relics.HANDLED`）接管的天赋不再参与别名映射，
+    避免同一效果在新旧两端各触发一次。
     """
     relics = state.get('player', {}).get('relics', [])
     owned = []
@@ -285,7 +298,7 @@ def _relic_owned_ids(state, relic_id):
         from gtn.rules import story_relics
 
         for alias_id in story_relics.legacy_equivalents(relic_id):
-            if alias_id in relics and alias_id != relic_id:
+            if alias_id in relics and alias_id != relic_id and not _handled_by_new_layer(alias_id):
                 owned.append(alias_id)
     return owned
 
@@ -302,7 +315,7 @@ def _relic_count(state, relic_id):
         from gtn.rules import story_relics
 
         for alias_id in story_relics.legacy_equivalents(relic_id):
-            if alias_id != relic_id:
+            if alias_id != relic_id and not _handled_by_new_layer(alias_id):
                 count += sum(1 for item in relics if item == alias_id)
     return count
 

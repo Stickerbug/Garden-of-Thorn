@@ -7098,7 +7098,9 @@ def _apply_combat_start_seat_effects(state, seed, events):
             'after': next_battle_weak,
             'source': 'next_battle',
         })
-    combat['elixir'] = _turn_elixir_baseline(state, combat)
+    # 开局不单独写死能量：先清零，下面按「回合开始」的同一套判定回费
+    # （_turn_elixir_baseline + _gain_elixir，和 _turn_boundary 完全同一条路径）。
+    combat['elixir'] = 0
     # 新遗物层（relic_catalog）的战斗开始钩子；旧 id 不会被命中。
     relic_effects.emit(state, 'on_combat_start', events=events, seed=seed)
     if _has_relic(state, 'magic_source'):
@@ -7174,6 +7176,9 @@ def _apply_combat_start_seat_effects(state, seed, events):
             for event in events[event_offset:]:
                 if event.get('type') == 'enemy_damage':
                     event['parallel_group'] = 'opening_lightning'
+    # 开局的能量是一次真正的「回合开始」判定：先跑回合开始钩子，再按基础回复入账。
+    relic_effects.emit(state, 'on_turn_start', events=events, seed=seed)
+    _gain_elixir(state, _turn_elixir_baseline(state, combat), events)
     draw_count = int(STORY_RULES['draw_per_turn']) + int(state['player'].get('opening_draw_bonus') or 0)
     draw_count += max(0, int(state['combat'].get('draw_bonus_first') or 0))
     if _has_relic(state, 'prepared'):
