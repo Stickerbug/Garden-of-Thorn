@@ -1,6 +1,6 @@
 /* Shop catalog and shared overlays for the eye styles drawn from SVG. */
 (() => {
-  const ART_REVISION = 3;
+  const ART_REVISION = 4;
   const ART_SIZE = 512;
   const definitions = Object.freeze([
     Object.freeze({
