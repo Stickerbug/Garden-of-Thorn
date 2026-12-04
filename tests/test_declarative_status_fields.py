@@ -47,10 +47,7 @@ def make_engine(engine_cls=GameEngine, *, round_num=2):
 
 
 def apply_status(engine, player_id, status, amount):
-    engine._apply_status_op(
-        player_id, None, {}, False, 'status_add_named',
-        player_id, status, amount,
-    )
+    engine._atomic_status_op(player_id, None, {'action': 'add', 'status': status, 'amount': amount}, False, None, None)
 
 
 def test_custom_status_max_stack_clamps_add():
@@ -519,10 +516,9 @@ def test_official_unable_counter_sweeps_existing_hand_on_apply():
     basic = CardInstance('Basic')
     engine.players[0].hand = [first, basic, second]
 
-    engine._apply_status_op(
-        0, None, {'bypass_mask': True}, False,
-        'status_add_named', 0, 'ocean:unable_counter', 2,
-    )
+    engine._atomic_status_op(0, None, {
+        'action': 'add', 'status': 'ocean:unable_counter', 'amount': 2, 'bypass_mask': True,
+    }, False, None, None)
 
     assert first not in engine.players[0].hand
     assert second not in engine.players[0].hand
@@ -547,10 +543,9 @@ def test_official_unable_counter_sweep_is_limited_by_stacks():
     second = CardInstance(card_id)
     engine.players[0].hand = [first, second]
 
-    engine._apply_status_op(
-        0, None, {'bypass_mask': True}, False,
-        'status_add_named', 0, 'ocean:unable_counter', 1,
-    )
+    engine._atomic_status_op(0, None, {
+        'action': 'add', 'status': 'ocean:unable_counter', 'amount': 1, 'bypass_mask': True,
+    }, False, None, None)
 
     assert first not in engine.players[0].hand
     assert second in engine.players[0].hand

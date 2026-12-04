@@ -32,6 +32,8 @@ from mod_spec_v2 import (
     SCHEDULE_EVENTS,
     SCHEDULE_MAX_OCCURRENCES,
     SELECTION_PRICE_RESOURCES,
+    STATUS_ACTIONS,
+    STATUS_OP_RETIRED_FIELDS,
     STEP_BODY_FIELDS,
     STEP_BODY_WHEN_LIST,
     TEXT_INPUT_HARD_MAX_LENGTH,
@@ -1037,6 +1039,12 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
             _validate_turn_exclusions(step, label, errors)
     if op == "health_op" and step.get("mode", "heal") not in HEALTH_MODES:
         errors.append(f"{label}.mode 必须是 {' / '.join(HEALTH_MODES)}")
+    if op == "status_op":
+        if step.get("action", "add") not in STATUS_ACTIONS:
+            errors.append(f"{label}.action 必须是 {' / '.join(STATUS_ACTIONS)}")
+        for field in sorted(step.keys() & STATUS_OP_RETIRED_FIELDS):
+            replacement = "action" if field == "mode" else "amount"
+            errors.append(f"{label}.{field} 已移除，请使用 {replacement}")
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):

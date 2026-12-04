@@ -128,18 +128,18 @@ class StatusImmunityApplicationTests(unittest.TestCase):
                 card = CardInstance("Basic")
                 self.grant_status_immunity(engine)
 
-                engine._atomic_status_add_named(
+                engine._atomic_status_op(
                     0,
                     card,
-                    {"target": "self", "status": "poison", "amount": 2},
+                    {"action": "add", "target": "self", "status": "poison", "amount": 2},
                     "",
                     None,
                     "play",
                 )
-                engine._atomic_status_add_named(
+                engine._atomic_status_op(
                     0,
                     card,
-                    {"target": "self", "status": "hel:blazing_fire", "amount": 3},
+                    {"action": "add", "target": "self", "status": "hel:blazing_fire", "amount": 3},
                     "",
                     None,
                     "play",

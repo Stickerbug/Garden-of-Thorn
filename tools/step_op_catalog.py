@@ -90,9 +90,9 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "crit_multiplier_add": ("暴击倍率提升", "damage",
                             {"target": "target", "amount": 0.5, "temporary": False}, "temporary=true 只作用于下一次"),
     # ---- 状态 ----
-    "status_op": ("状态操作（加/减/清除）", "status",
+    "status_op": ("状态操作", "status",
                   {"action": "add", "target": "target", "status": "fire", "amount": 2},
-                  "action 也可写 remove/clear。无敌可指定 until:next_turn_start 与 turn_owner。"),
+                  "action 取 add / set / remove / clear / settle。remove 省略 amount 或写 0 时清空指定状态。"),
     # ---- 资源与生命 ----
     "resource_op": ("资源增减与转移", "resource",
                     {"resource": "e", "target": "self", "delta": 1},

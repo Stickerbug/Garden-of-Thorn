@@ -159,6 +159,15 @@ def test_lab_reports_real_runtime_errors_from_the_draft():
     assert report['trace'][0]['outcome'] == 'error'
 
 
+def test_lab_validates_only_the_status_action_and_amount_spellings():
+    report = run_lab('1v1', steps=[{
+        'op': 'status_op', 'action': 'stack', 'status': 'poison', 'mode': 'set', 'layers': 2,
+    }])
+    assert not report['success']
+    for field in ('action', 'mode', 'layers'):
+        assert any(f'on_play.steps[0].{field}' in error for error in report['errors'])
+
+
 @pytest.mark.parametrize('step, field', [
     ({'op': 'create_card', 'card': 'lab:missing', 'zone': 'deck'}, 'card'),
     ({'op': 'move_card', 'mode': 'transform', 'into': 'lab:missing'}, 'into'),

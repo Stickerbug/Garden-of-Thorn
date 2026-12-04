@@ -57,6 +57,8 @@ COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
 }
 SELECTION_PRICE_RESOURCES = ("elixir", "magic")
 HEALTH_MODES = ("heal", "lose", "set", "swap", "revive")
+STATUS_ACTIONS = ("add", "set", "remove", "clear", "settle")
+STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta", "count", "health", "num"})
 TURN_CONTROL_MODES = ("end", "skip", "extra", "forced_action", "exclude_targets")
 TURN_EXCLUSION_SELECTORS = ("target", "exclude")
 TURN_EXCLUSION_FIELDS = frozenset({"op", "mode", "condition", "run_if", "unless", *TURN_EXCLUSION_SELECTORS})
@@ -248,13 +250,11 @@ _CORE_LOGIC_OPS = {
     "tag_op",
     "auto_play",
     # Round 33 / 35：下面这几个旧名字已经退役（进 REMOVED_ATOMIC_OPS，写出来
-    # 是显式报错），但它们的 ``_atomic_*`` 处理器**保留**给直接调用者：
-    # ``status_add_named`` / ``add_tag`` / ``add_tag_to_zone``（tests 直呼）。
+    # 是显式报错），但 ``add_tag`` / ``add_tag_to_zone`` 的处理器保留给直接调用者。
     # 只有"退役 + 保留处理器"的名字才需要在这里额外登记，其余引擎原子
     # ``_CORE_LOGIC_OPS`` 已经全覆盖。
     "add_tag",
     "add_tag_to_zone",
-    "status_add_named",
     "modify_event_value",
     "player_stat",
     "player_property",
@@ -310,9 +310,6 @@ _CORE_LOGIC_OPS = {
     # ``modifiers:[{"type":"sluggish",...}]``。
     # Round 33 / 批次 AC + Round 35 收尾：状态四兄弟并成 ``status_op``
     # （``action`` 选 add/set/remove/clear/settle），标签两兄弟并成 ``tag_op``。
-    # ``status_add_named`` 的处理器保留给 tests（登记在上面），其余进
-    # REMOVED_ATOMIC_OPS。
-    "status_add_named",
     # Round 29 / 批次 X：三个"从某区选一张进手牌"的同形原子合并成一条
     # （``zone`` 选区域）；Round 36 / 批次 AD-1 连同 ``copy_choice_with_discount``
     # 一起并进 ``request`` 伞（``type:"zone"`` / ``type:"discount_copy"``），
@@ -1469,7 +1466,7 @@ REMOVED_ATOMIC_OPS = {
     #     Round 31：``set_status`` 的替代也跟着 ``set_status_named`` 一起并进
     #     ``status_add_named(mode:"set")``。
     "add_status": '{"op":"status_op","action":"add","target":"self","status":"poison","amount":1,"log":true}',
-    "set_status": '{"op":"status_op","action":"set","mode":"set","target":"self","status":"poison","amount":1,"log":true}',
+    "set_status": '{"op":"status_op","action":"set","target":"self","status":"poison","amount":1,"log":true}',
     "remove_status": '{"op":"status_op","action":"remove","target":"self","status":"poison","amount":1,"log":true}',
     #   * 多段伤害两条 → deal_damage(hits=N)（Round 28 起 hits 是段数的统一名）
     "deal_damage_multi": '{"op":"deal_damage","target":"enemy","amount":6,"hits":3}',
@@ -1494,7 +1491,7 @@ REMOVED_ATOMIC_OPS = {
     #     set_status_named → status_add_named(mode:"set")；
     #     resolve_status_once → settle_status(reduce:N)（默认战报要显式写 log）
     "clear_status": '{"op":"status_op","action":"remove","target":"self","status":"poison","amount":"all","log":"{target}的{status}已清除"}',
-    "set_status_named": '{"op":"status_op","action":"set","mode":"set","target":"self","status":"poison","amount":1,"stack":1}',
+    "set_status_named": '{"op":"status_op","action":"set","target":"self","status":"poison","amount":1}',
     "resolve_status_once": '{"op":"status_op","action":"settle","target":"target","status":"fire","reduce":1,"log":"{target}的灼烧结算{amount}点并减少1层"}',
     #   * 玩家状态层数族 → status_op（Round 103 / 批次 DD 起，反馈 #177 合并）：
     #     无法选中 = status_op(status:"untargetable")，「无法出牌」用
@@ -1616,7 +1613,7 @@ REMOVED_ATOMIC_OPS = {
     "remove_equip_protection": '{"op":"equipment_op","mode":"unprotect","target":"target"}',
     "for_each_equipment": '{"op":"equipment_op","mode":"each","target":"target","body":[...]}',
     #   * 状态族 → status_op(action=add|set|remove|clear|settle)
-    "status_add_named": '{"op":"status_op","action":"add","status":"<状态id>","amount":1,"target":"self"}（设为 N 层写 mode:"set"）',
+    "status_add_named": '{"op":"status_op","action":"add","status":"<状态id>","amount":1,"target":"self"}（设为 N 层写 action:"set"）',
     "status_remove_named": '{"op":"status_op","action":"remove","status":"<状态id>","amount":"all","target":"self"}',
     "clear_statuses": '{"op":"status_op","action":"clear","statuses":"all","target":"self"}（名单式清状态写 statuses:[...] 或 preset:buffs/debuffs）',
     "settle_status": '{"op":"status_op","action":"settle","status":"fire","reduce":1,"target":"target"}',
@@ -1962,6 +1959,8 @@ AUTHOR_SCHEMA = {
     "turnControlModes": list(TURN_CONTROL_MODES),
     "turnExclusionSelectors": list(TURN_EXCLUSION_SELECTORS),
     "turnExclusionFields": sorted(TURN_EXCLUSION_FIELDS),
+    "statusActions": list(STATUS_ACTIONS),
+    "statusOpRetiredFields": sorted(STATUS_OP_RETIRED_FIELDS),
     "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
     "equipmentStatusArmorFields": sorted(EQUIPMENT_STATUS_ARMOR_FIELDS),
     "cardTransformFields": {op: sorted(fields) for op, fields in CARD_TRANSFORM_FIELDS.items()},

@@ -54,7 +54,7 @@ FOR_EACH_LIMIT = 200
 PARAM_SYNONYM_OPS = frozenset({
     "health_op", "resource_op", "draw", "card_prop_change", "player_prop_change",
     "player_stat_change", "equipment_prop_change", "card_var_change",
-    "player_var_change", "status_op",
+    "player_var_change",
 })
 
 # 规范键 → 可接受的同义键（按优先级；只在规范键缺失且同义键存在时补写）
@@ -150,12 +150,6 @@ ADVANCED_ATOMIC_OPS = {
     # 全局倍率族、卡内标签族、装备减抽族各自合并成一条（旧名进
     # mod_spec_v2.REMOVED_ATOMIC_OPS，写出来是显式报错）。
     "player_stat_change",
-    # Round 31 / 批次 Z：``clear_status`` / ``set_status_named`` / ``resource_spend``
-    # 与玩家的 ``set_untargetable`` / ``untargetable_layers`` / ``set_invincible``
-    # 已删除，换成本表里的规范名（``status_add_named`` 的 ``mode``、
-    # ``player_status_layers``；``spend_resource`` 本身在 Round 32 又并进
-    # ``resource_op(mode:"spend")``）。
-    "status_add_named", "status_remove_named",
     # Round 42 / 批次 AF：``turn_mod_add`` / ``global_mult`` 已删除（它们写的字段
     # 全仓库零读取方，替代写法是一行 ``log``；见 mod_spec_v2.REMOVED_ATOMIC_OPS）。
     # Round 33 / 批次 AB：``reveal_enemy_hand`` / ``reveal_hand`` / ``reveal_hand_cards``
@@ -679,14 +673,6 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
     # 的运行时原生分支已经删除——它们各自并进引擎原子 ``health_op`` / ``draw`` /
     # ``resource_op``，两条执行路径因此共用同一份实现（默认值、钳位与战报都
     # 只在原子那一处）。旧名字写出来会先撞上下面的 RENAMED_ATOMIC_OPS 显式报错。
-
-    # Round 30 / 批次 Y：运行时侧再没有 ``add_status`` / ``remove_status`` /
-    # ``set_status`` 分支——三条旧写法（Round 15 起是"默认播报层数"的运行时
-    # 路径）随零用量清理删除，状态族只剩引擎原子
-    # （``status_add_named(mode=add|set)`` / ``status_remove_named`` /
-    # ``clear_statuses`` / ``settle_status``），两条执行路径因此共用同一份实现
-    # （别名组 / 层数上限 / 成就 / 钩子 / 战报）。
-    # Round 31 / 批次 Z：``set_status_named`` 与 ``clear_status`` 也并进这条族谱。
 
     # Round 14 / batch 2: ``move_card`` used to be implemented here with its own
     # hand-full / unknown-zone handling, which made it drift apart from the

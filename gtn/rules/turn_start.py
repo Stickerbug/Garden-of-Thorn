@@ -56,23 +56,13 @@ def prepare_turn_start(engine: GameEngine, player_id: int, *, run_reality_hooks:
     return player
 
 
-_TURN_START_ACTION_STATUSES = frozenset({
-    'sluggish', '迟缓', 'foresight', '预知', 'blind', '失明',
-    'stunned', 'dizzy', 'skip_turn', '眩晕', 'attack_blocked', '禁攻',
-    'attack_only', '仅攻击', 'magic_blocked', '魔力封锁',
-})
-
-
 def effect_tree_contains_action_status(engine: GameEngine, value: object, depth: int = 0) -> bool:
     if depth > 30:
         return False
     if isinstance(value, dict):
         op = str(value.get('op') or value.get('type') or '')
-        status = value.get('status') or value.get('name') or value.get('id')
         # The web must arm before its draw damage can trigger.
         if op == 'player_var_change' and str(value.get('name') or '') == 'electric_web_draw_damage':
-            return True
-        if op in ('status_add_named', 'set_status_named') and str(status) in _TURN_START_ACTION_STATUSES:
             return True
         children = value.values()
     elif isinstance(value, list):

@@ -14,5 +14,5 @@ ENGINE_ATOM_NAMES: tuple[str, ...] = (
     'log', 'move_card', 'multiply_next_damage', 'on_event', 'pick',
     'player_prop_change', 'player_stat_change', 'player_var_change', 'random',
     'repeat', 'request', 'resource_op', 'reveal', 'schedule', 'shuffle', 'snapshot',
-    'status_add_named', 'status_op', 'tag_op', 'turn_control',
+    'status_op', 'tag_op', 'turn_control',
 )

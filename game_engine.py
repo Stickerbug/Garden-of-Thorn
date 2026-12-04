@@ -19,7 +19,7 @@ from cards import (
     clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from mod_spec_v2 import HEALTH_MODES, TURN_CONTROL_MODES, retired_step_message
+from mod_spec_v2 import HEALTH_MODES, STATUS_ACTIONS, TURN_CONTROL_MODES, retired_step_message
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
 from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
@@ -9036,28 +9036,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._end_player_turn(player_id)
         return result
 
-    def _atomic_status_add_named(self, player_id, card, params, log, choice, context):
-        """Round 31 / 批次 Z：``status_add_named`` 现在用 ``mode`` 区分加/设。
-
-        ``mode`` 缺省 ``add``（层数叠加）；``mode:"set"`` 即旧
-        ``set_status_named``（把状态设为 N 层，``stack`` 仍是它的默认值来源）。
-        两个名字的参数面完全一致，合并后只多一个 ``mode`` 键。
-        """
-
-        mode = str(params.get('mode', 'add') or 'add').strip().lower()
-        mode = {'=': 'set', 'set_to': 'set', 'assign': 'set', 'replace': 'set',
-                'stack': 'add', '+': 'add', '+=': 'add', 'increase': 'add'}.get(mode, mode)
-        op = 'set_status_named' if mode == 'set' else 'status_add_named'
-        self._apply_status_add_family(player_id, card, params, log, op=op)
-
-    # Round 30 / 批次 Y：旧写法 ``add_status`` / ``remove_status`` / ``set_status``
-    # （Round 15 起是"未写 ``log`` 时默播报层数"的真原子）已随零用量清理删除。
-    # 规范写法 ``status_add_named`` / ``status_remove_named`` 现在**只**按步骤
-    # 自己写的 ``log`` 决定战报（``log:true`` 就是旧默认那句），因此
-    # ``STATUS_LEGACY_ANNOUNCING_OPS`` 也一并消失。
-    # Round 31 / 批次 Z：``set_status_named`` 也并进 ``status_add_named(mode:"set")``。
-
-
     def _atomic_add_tag(self, player_id, card, params, log, choice, context):
         return self._tag_op_card_payload(player_id, card, params, log, choice, context, legacy=True)
 
@@ -11097,26 +11075,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # :meth:`resolve_choice` 的 ``magic_salt_reflect`` 分支）。旧名写在卡数据里
     # 会拿到 ``mod_spec_v2.REMOVED_ATOMIC_OPS`` 的"已移除 + 替代写法"。
 
-    # Round 24：``add_armor`` / ``gain_dodge``（别名 ``dodge_permanent``）/
-    # ``apply_poison`` / ``apply_burn`` / ``apply_toxic`` 这批同形小原子已并入
-    # ``player_stat_change`` 与 ``status_add_named``：
-    #   * 护甲/闪避 → ``{"op":"player_stat_change","mode":"add","stat":"armor",...}``
-    #   * 中毒/灼烧/淬毒 → ``{"op":"status_add_named","status":"poison"|"burn"|"toxic",...}``
-    # 旧名写出来会拿到 mod_spec_v2.REMOVED_ATOMIC_OPS 的显式报错。
-
-    # Round 26：``apply_jungle_status`` / ``magic_grapes_damage`` /
-    # ``consume_magic_for_status`` / ``yin_yang_effect`` / ``flower_burst`` /
-    # ``draw_to_hand_limit`` 这六个"带公式的专用原子"已把公式搬进卡数据
-    # （取值表达式 + 通用原子），实现整个删除；旧名写出来会拿到
-    # ``mod_spec_v2.REMOVED_ATOMIC_OPS`` 的显式报错（含替代写法指路）：
-    #   * 施加丛林状态 → ``status_add_named(status=…, log="{target}获得{amount}层…")``
-    #   * 魔法葡萄      → ``direct_damage(hits: 1 + equipment_count(target))``
-    #   * 消耗 M 叠状态 → ``set_var`` + ``player_prop_set(magic=0)`` + ``status_add_named``
-    #   * 阴阳          → ``set_var(deck_count)`` + ``move_cards_to_deck(bottom)`` + ``draw_cards``
-    #   * 花朵绽放      → ``if(equipment_prop turns_equipped >= 1)`` + ``status_add_named``
-    #                     + ``destroy_current_equipment``
-    #   * 抽到手牌上限  → ``if(gap > 0)`` + ``draw_cards(amount: hand_limit - hand_count)``
-
     # Round 27：``discard``（自弃手牌尾部 N 张）与 ``random_discard_from_hand``
     # （随机弃目标手牌 N 张）也搬进卡数据——共性缺口只有"区域取牌"这一个取值
     # 能力，已补在 ``mod_runtime_v2.eval_v2_value``：
@@ -12147,87 +12105,29 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._run_auto_play_queue_turn_start(player_id)
 
     def _atomic_status_op(self, player_id, card, params, log, choice, context):
-        """Round 33 / 批次 AC：``status_op`` 伞（``status_add_named`` /
-        ``status_remove_named`` / ``clear_statuses`` / ``settle_status`` 四合一）。
+        action = params.get('action', 'add')
+        if action not in STATUS_ACTIONS:
+            raise ValueError(f"status_op.action 必须是 {' / '.join(STATUS_ACTIONS)}，收到 {action!r}")
+        if action == 'clear':
+            return self._status_op_clear_payload(player_id, card, params, log, choice, context)
+        if action == 'settle':
+            return self._status_op_settle_payload(player_id, card, params, log, choice, context)
 
-        统一参数 ``op``：``add``（缺省，叠层；``mode:"set"`` 即旧
-        ``set_status_named``）、``remove``（减层/清空）、``clear``（preset 名单式
-        清状态）、``settle``（DoT 结算）。四段实现体与合并前逐字一致
-        （``add`` / ``remove`` 走既有的 ``_apply_status_*_family``）。
-        """
-
-        op = str(params.get('op', params.get('action', '')) or '').strip().lower()
-        forwarded = dict(params)
-        forwarded.pop('op', None)
-        forwarded.pop('action', None)
-        if op in ('', 'add', 'apply', 'stack'):
-            return self._status_add_named_payload(player_id, card, forwarded, log, choice, context)
-        if op in ('set',):
-            forwarded['mode'] = 'set'
-            return self._status_add_named_payload(player_id, card, forwarded, log, choice, context)
-        if op in ('remove', 'reduce', 'decay'):
-            return self._status_remove_named_payload(player_id, card, forwarded, log, choice, context)
-        if op in ('clear', 'purge', 'clear_all'):
-            return self._status_op_clear_payload(player_id, card, forwarded, log, choice, context)
-        if op in ('settle', 'resolve', 'tick'):
-            return self._status_op_settle_payload(player_id, card, forwarded, log, choice, context)
-        self._log_mod_runtime_error(
-            'status_op', RuntimeError(f'unsupported op: {op}'), player_id, card,
-        )
-
-    def _status_add_named_payload(self, player_id, card, params, log, choice, context):
-        """Round 31 / 批次 Z：``status_add_named`` 现在用 ``mode`` 区分加/设。
-
-        ``mode`` 缺省 ``add``（层数叠加）；``mode:"set"`` 即旧
-        ``set_status_named``（把状态设为 N 层，``stack`` 仍是它的默认值来源）。
-        两个名字的参数面完全一致，合并后只多一个 ``mode`` 键。
-        """
-
-        mode = str(params.get('mode', 'add') or 'add').strip().lower()
-        mode = {'=': 'set', 'set_to': 'set', 'assign': 'set', 'replace': 'set',
-                'stack': 'add', '+': 'add', '+=': 'add', 'increase': 'add'}.get(mode, mode)
-        op = 'set_status_named' if mode == 'set' else 'status_add_named'
-        self._apply_status_add_family(player_id, card, params, log, op=op)
-
-    # Round 30 / 批次 Y：旧写法 ``add_status`` / ``remove_status`` / ``set_status``
-    # （Round 15 起是"未写 ``log`` 时默播报层数"的真原子）已随零用量清理删除。
-    # 规范写法 ``status_add_named`` / ``status_remove_named`` 现在**只**按步骤
-    # 自己写的 ``log`` 决定战报（``log:true`` 就是旧默认那句），因此
-    # ``STATUS_LEGACY_ANNOUNCING_OPS`` 也一并消失。
-    # Round 31 / 批次 Z：``set_status_named`` 也并进 ``status_add_named(mode:"set")``。
-
-    def _status_family_status_list(self, player_id, card, params):
-        raw_statuses = params.get('statuses')
-        if isinstance(raw_statuses, (list, tuple)):
-            return [
-                str(self._step_text_value(player_id, card, item)).strip()
-                for item in raw_statuses
-                if str(self._step_text_value(player_id, card, item)).strip()
-            ]
-        return [str(self._step_text_value(player_id, card, params.get('status', ''))).strip()]
-
-    def _apply_status_add_family(self, player_id, card, params, log, *, op):
-        """Target / amount resolution shared by the ``add`` and ``set`` spellings."""
-
-        status_list = self._status_family_status_list(player_id, card, params)
-        if not any(status_list):
+        if action == 'remove':
+            statuses = [str(params.get('status', '')).strip()]
+            default_amount = 0
+        else:
+            references = params.get('statuses')
+            if not isinstance(references, (list, tuple)):
+                references = [params.get('status', '')]
+            statuses = [str(self._step_text_value(player_id, card, ref)).strip() for ref in references]
+            default_amount = 1
+        if not any(statuses):
             return
-        default_amount = params.get('stack', 1) if op == 'set_status_named' else 1
-        amount = self._eval_int(player_id, params.get('amount', default_amount), card, 1)
-        for tid in self._resolve_targets(player_id, params.get('target', 'self')):
-            for status in status_list:
-                self._apply_status_op(
-                    player_id, card, params, log, op, tid, status, amount,
-                    clear_all=False, context=None,
-                )
-
-    def _apply_named_status_step(self, player_id, card, params, log, tid, status: str, amount: int):
-        """Backwards-compatible wrapper for the pre-batch-3 entry point."""
-
-        self._apply_status_op(
-            player_id, card, params, log, 'status_add_named', tid, status, amount,
-            clear_all=False, context=None,
-        )
+        amount = self._eval_int(player_id, params.get('amount', default_amount), card, default_amount)
+        for target_id in self._resolve_targets(player_id, params.get('target', 'self')):
+            for status in statuses:
+                self._apply_status_op(player_id, params, log, action, target_id, status, amount)
 
     _status_attr_field = status_projection.status_attr_field
     _status_stack_value = status_projection.status_stack_value
@@ -12271,70 +12171,43 @@ class GameEngine(reality_events.RealityEngineMixin):
         elif before > 0 and after <= 0:
             runner(target_id, status_id, 'on_remove', {'amount': before})
 
-    def _status_op_log_line(self, op, log_value, source_id, target_id, status, mode,
-                            requested, layers, before, after):
-        """Battle-log contract of the status family (Round 15 / batch 3).
-
-        ``log: false`` mutes, a string is a data-authored template
-        (``{target}`` / ``{source}`` / ``{amount}`` / ``{status}``), and
-        ``log: true`` asks for the classic announce line.  Round 30 / 批次 Y
-        删掉旧写法之后，未写 ``log`` 一律安静（旧 ``add_status`` /
-        ``remove_status`` / ``set_status`` 的"默认播报"要显式写 ``log: true``）。
-        """
-
+    def _status_op_log_line(self, log_value, source_id, target_id, status, action, amount, before, after):
+        if log_value is not True and not (isinstance(log_value, str) and log_value):
+            return None
         applied = int(after) - int(before)
         label = self._status_log_label(status)
         immune_key = str(status).split(':')[-1] in ('status_immune', 'immune', '状态免疫')
         if isinstance(log_value, str):
-            if not log_value:
-                return None
-            if mode in ('remove', 'clear'):
+            if action == 'remove':
                 return self._format_step_log(
                     log_value, target=self.pn(target_id), source=self.pn(source_id),
-                    amount=layers, status=label,
+                    amount=amount, status=label,
                 )
             return self._format_step_log(
-                log_value, target=self.pn(target_id), amount=requested, status=label,
+                log_value, target=self.pn(target_id), amount=amount, status=label,
             )
-        if log_value is not True:
-            return None
         if immune_key:
-            if mode == 'set':
+            if action == 'set':
                 return f"{self.pn(target_id)}{'获得' if after > 0 else '失去'}状态免疫"
             if applied > 0:
                 return f"{self.pn(target_id)}获得状态免疫"
             if applied < 0:
                 return f"{self.pn(target_id)}失去状态免疫"
             return None
-        if mode == 'set':
+        if action == 'set':
             return f"{self.pn(target_id)}的{label}变为{after}层"
         if not applied:
             return None
         return f"{self.pn(target_id)}{'+' if applied > 0 else '-'}{abs(applied)}层{label}"
 
-    def _apply_status_op(self, player_id, card, params, log_value, op, target_id, status, amount,
-                         *, clear_all: bool = False, context=None) -> int:
-        """Apply / remove / set one named status on one target (shared by both paths).
-
-        Returns the applied delta (``after - before``) as the readers see it.
-
-        Every status step (``status_add_named`` / ``set_status_named`` /
-        ``status_remove_named`` / ``clear_statuses``) funnels here, so the
-        mechanisms below behave the same whichever name the data uses:
-
-        * alias groups declared by card data (``status_aliases``) + legacy fields;
-        * the arctic frost 60-layer cap and its alias group;
-        * ``ocean:unable_counter`` (custom key + current-hand sweep);
-        * ``status_immune`` (always stored, reads stay suppressed, key group cleared);
-        * achievement peaks (``_note_achievement_status_peak``);
-        * ``stacking`` (``unique`` / ``duration``) and ``keep_when_zero``;
-        * ``on_apply`` / ``on_remove`` status events on the 0 <-> positive edges;
-        * the battle-log contract documented on :meth:`_status_op_log_line`.
-        """
+    def _apply_status_op(
+        self, player_id: int, params: dict, log_value: str | bool | None,
+        action: str, target_id: int, status: str, amount: int,
+    ) -> int:
+        """Apply one status change and return its effective stack delta."""
 
         if not self._valid_player_id(target_id) or not status:
             return 0
-        params = params if isinstance(params, dict) else {}
         if not params.get('bypass_mask'):
             from gtn.rules.declared_card_effects import blocks_special_effect_interference
             if blocks_special_effect_interference(self, target_id):
@@ -12344,23 +12217,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         status_text = str(status).strip()
         if not status_text:
             return 0
-        try:
-            requested = int(amount or 0)
-        except (TypeError, ValueError):
-            requested = 0
-        if op == 'set_status_named':
-            mode = 'set'
-        elif op == 'status_remove_named':
-            mode = 'clear' if clear_all else 'remove'
-        else:
-            mode = 'add'
-        layers = requested
-        if mode == 'remove':
-            # Round 30 / 批次 Y：旧写法 ``remove_status``（一贯"至少减 1 层"）已删除，
-            # 这里统一按 ``amount`` 精确减少。
-            if layers <= 0:
-                # ``status_remove_named`` 的 0 层是"清空"（见 _apply_status_remove_family）。
-                mode = 'clear'
+        mode = 'clear' if action == 'remove' and amount <= 0 else action
+        layers = amount
 
         ps = self.players[target_id]
         status_key = status_text.split(':')[-1]
@@ -12373,7 +12231,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             template = ''
             if isinstance(log_value, str) and log_value:
                 template = self._format_step_log(
-                    log_value, target=self.pn(target_id), amount=requested,
+                    log_value, target=self.pn(target_id), amount=amount,
                     status=self._status_log_label(status_text),
                 )
             self._arctic_add_frost(target_id, layers, template)
@@ -12529,43 +12387,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._fire_status_change_events(target_id, status_text, event_before, event_after)
         if mode != 'clear':
             line = self._status_op_log_line(
-                op, log_value, player_id, target_id, status_text, mode,
-                requested, layers, before, after,
+                log_value, player_id, target_id, status_text, mode, amount, before, after,
             )
             if line:
                 self.log_msg(line)
         return after - before
-
-    def _status_remove_named_payload(self, player_id, card, params, log, choice, context):
-        # Round 33 / 批次 AC：``status_op(op:"remove")`` 的实现体。
-        self._apply_status_remove_family(player_id, card, params, log, op='status_remove_named')
-
-    def _apply_status_remove_family(self, player_id, card, params, log, *, op):
-        """Target / amount resolution of the ``set_status_named`` / remove family.
-
-        ``status_remove_named`` without an explicit ``amount`` keeps its
-        historical "clear this status" behaviour; every other spelling removes
-        that many layers.  Round 30 / 批次 Y 删掉了 ``remove_status``（"至少减
-        1 层"的旧默认），要那个语义就显式写 ``amount: 1``。
-        """
-
-        status = str(params.get('status', '')).strip()
-        raw_amount = params.get('amount', params.get('layers'))
-        reduce_amount = 0
-        if raw_amount is not None:
-            try:
-                reduce_amount = max(0, int(self._eval_int(player_id, raw_amount, card, 0) or 0))
-            except Exception:
-                reduce_amount = 0
-        # Historical quirk kept on purpose: ``status_remove_named`` has no
-        # "remove zero layers" mode - without an amount (or with ``0``) it clears
-        # the status, which is what the pre-batch-3 atom did.
-        clear_all = op == 'status_remove_named' and reduce_amount <= 0
-        for tid in self._resolve_targets(player_id, params.get('target', 'self')):
-            self._apply_status_op(
-                player_id, card, params, log, op, tid, status, reduce_amount,
-                clear_all=clear_all, context=None,
-            )
 
     def _remove_named_status_layers(self, target_id: int, status: str, amount: int) -> None:
         """Reduce one named status by *amount* layers (never below zero)."""
