@@ -55,7 +55,11 @@ HEALTH_MODES = ("heal", "lose", "set", "swap", "revive")
 TURN_CONTROL_MODES = ("end", "skip", "extra", "forced_action", "exclude_targets")
 TURN_EXCLUSION_SELECTORS = ("target", "exclude")
 TURN_EXCLUSION_FIELDS = frozenset({"op", "mode", "condition", "run_if", "unless", *TURN_EXCLUSION_SELECTORS})
-WHILE_EQUIPPED_FIELDS = {"armor": "nonnegative_integer", "status_immunity": "boolean"}
+EQUIPMENT_CAPACITY_STATS = ("max_health", "max_elixir", "max_magic")
+WHILE_EQUIPPED_FIELDS = {
+    **dict.fromkeys(("armor", *EQUIPMENT_CAPACITY_STATS), "nonnegative_integer"),
+    "status_immunity": "boolean",
+}
 
 
 FORMAT_VERSION = 2

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from gtn.rules.equipment_placement import sync_equipment_capacity
+
 if TYPE_CHECKING:
     from game_engine import GameEngine
     from gtn.rules.game_engine_state import EquipmentInstance, PlayerState
@@ -55,11 +57,7 @@ def _set_sealed_equipment_passives(
     target_id = engine._equipment_effect_target_id(eq, owner_id)
     target = engine.players[target_id]
 
-    if engine._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
-        if suspend:
-            engine._remove_jurassic_magic_soil_bonus(eq)
-        else:
-            engine._apply_jurassic_magic_soil_bonus(eq, target_id)
+    sync_equipment_capacity(engine, owner_id, eq, inactive=suspend)
     from gtn.rules.declared_card_effects import apply_equipment_projection
     apply_equipment_projection(engine, owner_id, eq, 'suspend' if suspend else 'resume')
     if engine._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment'):
@@ -172,8 +170,7 @@ def cleanup_equipment_derived_effects(
     effect_target_id = engine._equipment_effect_target_id(eq, owner_id)
     was_sealed_suspended = bool((getattr(eq, 'custom_vars', {}) or {}).get('_sewers_sealed_suspended'))
     non_stack_active = engine._non_stack_equipment_is_active(eq)
-    if engine._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
-        engine._remove_jurassic_magic_soil_bonus(eq)
+    sync_equipment_capacity(engine, owner_id, eq, inactive=True)
     if engine._card_has_flag(getattr(eq, 'card_instance', None), 'electric_web_cleanup'):
         engine._cleanup_electric_web_draw_damage(eq)
     from gtn.rules.declared_card_effects import apply_equipment_projection

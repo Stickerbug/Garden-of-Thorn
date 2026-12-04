@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING
 
 from gtn.rules.card_declarations import equipment_projection_declaration
 from gtn.rules.game_engine_state import EquipmentInstance
+from mod_spec_v2 import EQUIPMENT_CAPACITY_STATS
 
 if TYPE_CHECKING:
     from cards import CardInstance
     from game_engine import GameEngine
+    from gtn.rules.game_engine_state import PlayerState
 
 
 TRANSFORMED_EQUIPMENT_CARD_ID = '_transformed_equipment_card_id'
@@ -19,6 +21,7 @@ TRANSFORMED_EQUIPMENT_CARD_ID = '_transformed_equipment_card_id'
 _PROJECTED_ARMOR = 'desert_topaz_armor_applied'
 _PROJECTED_IMMUNITY = 'desert_topaz_immunity_applied'
 _PREEXISTING_IMMUNITY = 'desert_topaz_had_external_immunity'
+_CAPACITY_TARGET = 'jurassic_magic_soil_applied_target'
 
 
 def initialize_equipment_durability(card: CardInstance) -> None:
@@ -258,63 +261,46 @@ def refresh_garden_magic_disc_bonuses(
             ps.custom_vars.pop('garden_magic_disc_armor_applied', None)
 
 
-def apply_jurassic_magic_soil_bonus(engine: GameEngine, eq: EquipmentInstance, target_id: int) -> None:
-    if eq is None or not engine._valid_player_id(target_id):
+def _adjust_capacity(player: PlayerState, capacity: str, delta: int) -> None:
+    resource = capacity.removeprefix('max_')
+    is_health = resource == 'health'
+    minimum = 1 if is_health else 0
+    limit = int(getattr(player, capacity)) + delta
+    setattr(player, capacity, max(minimum, limit) if delta < 0 else limit)
+    if is_health:
+        limit = int(player.base_max_health) + delta
+        player.base_max_health = max(1, limit) if delta < 0 else limit
+    if delta < 0:
+        limit = player.base_max_health if is_health else getattr(player, capacity)
+        setattr(player, resource, min(int(getattr(player, resource)), limit))
+
+
+def sync_equipment_capacity(
+    engine: GameEngine, owner_id: int, equipment: EquipmentInstance, *, inactive: bool = False,
+) -> None:
+    projection = _while_equipped_projection(equipment)
+    if not projection:
         return
-    custom = getattr(eq, 'custom_vars', {}) or {}
+    amounts = {stat: projection[stat] for stat in EQUIPMENT_CAPACITY_STATS if projection.get(stat)}
+    if not amounts:
+        return
+    active = not inactive and engine._non_stack_equipment_is_active(equipment)
+    target = engine._equipment_effect_target_id(equipment, owner_id) if active else -1
+    variables = equipment.custom_vars
     try:
-        applied_target = int(custom.get('jurassic_magic_soil_applied_target', -1))
-    except Exception:
-        applied_target = -1
-    if applied_target == target_id:
+        previous = int(variables.get(_CAPACITY_TARGET, -1))
+    except (TypeError, ValueError, OverflowError):
+        previous = -1
+    if target == previous:
         return
-    target = engine.players[target_id]
-    target.max_health += 40
-    target.base_max_health += 40
-    target.max_magic += 10
-    custom['jurassic_magic_soil_applied_target'] = target_id
-    eq.custom_vars = custom
-
-
-def remove_jurassic_magic_soil_bonus(engine: GameEngine, eq: EquipmentInstance) -> None:
-    if eq is None:
-        return
-    custom = getattr(eq, 'custom_vars', {}) or {}
-    try:
-        target_id = int(custom.get('jurassic_magic_soil_applied_target', -1))
-    except Exception:
-        target_id = -1
-    if not engine._valid_player_id(target_id):
-        custom.pop('jurassic_magic_soil_applied_target', None)
-        eq.custom_vars = custom
-        return
-    target = engine.players[target_id]
-    target.max_health = max(1, int(target.max_health) - 40)
-    target.base_max_health = max(1, int(target.base_max_health) - 40)
-    target.max_magic = max(0, int(target.max_magic) - 10)
-    target.health = min(int(target.health), int(target.base_max_health))
-    target.magic = min(int(target.magic), int(target.max_magic))
-    custom.pop('jurassic_magic_soil_applied_target', None)
-    eq.custom_vars = custom
-
-
-def refresh_jurassic_magic_soil_bonuses(engine: GameEngine) -> None:
-    for owner_id, owner_state in enumerate(getattr(engine, 'players', []) or []):
-        for eq in getattr(owner_state, 'equipment', []) or []:
-            if not engine._card_has_flag(getattr(eq, 'card_instance', None), 'tracked_max_health_projection'):
-                continue
-            target_id = engine._equipment_effect_target_id(eq, owner_id)
-            try:
-                applied = int((getattr(eq, 'custom_vars', {}) or {}).get('jurassic_magic_soil_applied_target', -1))
-            except Exception:
-                applied = -1
-            if not engine._equipment_runtime_active(eq):
-                if applied >= 0:
-                    engine._remove_jurassic_magic_soil_bonus(eq)
-                continue
-            if applied >= 0 and applied != target_id:
-                engine._remove_jurassic_magic_soil_bonus(eq)
-            engine._apply_jurassic_magic_soil_bonus(eq, target_id)
+    if engine._valid_player_id(previous):
+        for stat, amount in amounts.items():
+            _adjust_capacity(engine.players[previous], stat, -amount)
+        variables.pop(_CAPACITY_TARGET, None)
+    if engine._valid_player_id(target):
+        for stat, amount in amounts.items():
+            _adjust_capacity(engine.players[target], stat, amount)
+        variables[_CAPACITY_TARGET] = target
 
 
 def refresh_equipment_derived_player_flags(engine: GameEngine, player_id: int = -1) -> None:
@@ -322,16 +308,12 @@ def refresh_equipment_derived_player_flags(engine: GameEngine, player_id: int = 
         ps.sponge_active = False
     for owner_id, owner_state in enumerate(engine.players):
         for eq in list(getattr(owner_state, 'equipment', []) or []):
-            if not engine._card_has_flag(getattr(eq, 'card_instance', None), 'sponge_active_projection'):
-                continue
-            if not engine._non_stack_equipment_is_active(eq):
-                continue
-            target_id = engine._equipment_effect_target_id(eq, owner_id)
-            if engine._status_application_blocked(target_id, 'sponge_active'):
-                continue
-            engine.players[target_id].sponge_active = True
-
-    engine._refresh_jurassic_magic_soil_bonuses()
+            card = getattr(eq, 'card_instance', None)
+            if engine._card_has_flag(card, 'sponge_active_projection') and engine._non_stack_equipment_is_active(eq):
+                target_id = engine._equipment_effect_target_id(eq, owner_id)
+                if not engine._status_application_blocked(target_id, 'sponge_active'):
+                    engine.players[target_id].sponge_active = True
+            sync_equipment_capacity(engine, owner_id, eq)
     seats = len(engine.players)
     armor_by_seat = [0] * seats
     immunity_by_seat = [False] * seats

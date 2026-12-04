@@ -6356,12 +6356,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _refresh_equipment_derived_player_flags = equipment_placement.refresh_equipment_derived_player_flags
 
-    _apply_jurassic_magic_soil_bonus = equipment_placement.apply_jurassic_magic_soil_bonus
-
-    _remove_jurassic_magic_soil_bonus = equipment_placement.remove_jurassic_magic_soil_bonus
-
-    _refresh_jurassic_magic_soil_bonuses = equipment_placement.refresh_jurassic_magic_soil_bonuses
-
     def _jurassic_lowest_selectable_enemy(self, player_id: int) -> int:
         if not self._valid_player_id(player_id):
             return -1

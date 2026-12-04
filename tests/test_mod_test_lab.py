@@ -52,7 +52,13 @@ def test_lab_pays_for_and_resolves_a_play_with_the_real_engine(mode, seats):
 
 
 def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipment():
-    projections = {'lab:shield': {'armor': 3}, 'lab:ward': {'armor': 2, 'status_immunity': True}}
+    projections = {
+        'lab:shield': {'armor': 3},
+        'lab:ward': {
+            'armor': 2, 'status_immunity': True,
+            'max_health': 6, 'max_elixir': 2, 'max_magic': 4,
+        },
+    }
     report = run_lab(
         '2v2',
         steps=[{'op': 'equipment_op', 'mode': 'give', 'card': card} for card in projections],
@@ -67,6 +73,10 @@ def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipm
     assert 'statuses' not in first
     assert second['armor'] == {'before': 3, 'after': 5}
     assert second['statuses']['status_immune'] == {'before': None, 'after': 1}
+    for stat, amount in (('base_max_health', 6), ('max_health', 6), ('max_elixir', 2), ('max_magic', 4)):
+        change = second[stat]
+        assert change['after'] - change['before'] == amount
+    assert second.keys().isdisjoint({'health', 'elixir', 'magic'})
 
 
 def test_lab_reports_invalid_equipment_projection_fields_before_play():
