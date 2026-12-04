@@ -24,7 +24,7 @@ def make_card_def(def_id, card_type, *, v2_events=None, flags=None):
 
 class CardPowerRuleTests(unittest.TestCase):
     def setUp(self):
-        self.test_ids = {'jurassic:amber', 'sewers:broccoli', 'Tomato'}
+        self.test_ids = {'jurassic:amber', 'sewers:broccoli', 'test:ripening'}
         self.previous_defs = {key: CARD_DEFS.get(key) for key in self.test_ids}
         CARD_DEFS['jurassic:amber'] = make_card_def(
             'jurassic:amber',
@@ -60,7 +60,9 @@ class CardPowerRuleTests(unittest.TestCase):
                 },
             ]}},
         )
-        CARD_DEFS['Tomato'] = make_card_def('Tomato', 'thorn')
+        CARD_DEFS['test:ripening'] = CardDef.from_resource({
+            'id': 'test:ripening', 'card_type': 'thorn', 'property_caps': {'power_value': 18},
+        })
 
     def tearDown(self):
         for key, old_value in self.previous_defs.items():
@@ -157,9 +159,9 @@ class CardPowerRuleTests(unittest.TestCase):
         self.assertEqual(card.power_value, MAX_CARD_POWER)
         self.assertIn('power', card.instance_flags)
 
-    def test_tomato_keeps_its_18_power_card_limit(self):
+    def test_declared_power_cap_applies_to_arbitrary_card(self):
         engine = GameEngine()
-        card = CardInstance('Tomato')
+        card = CardInstance('test:ripening')
         card.power_value = 17
 
         engine._run_effect_list(

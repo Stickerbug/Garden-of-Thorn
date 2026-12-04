@@ -29,14 +29,6 @@ BUILTIN_LEGACY_MARKS: Dict[str, Tuple[str, ...]] = {
     "blocks_cheap_attacks": ("Plank", "jungle:plank"),
     "absorb_damage_with_power": ("jurassic:amber",),
     "dna_turn_transform": ("bio:dna",),
-    "skip_legacy_snowball_replay": ("arctic:snowball",),
-}
-BUILTIN_LEGACY_DEF_IDS: Dict[str, str] = {"snowball": "Snowball"}
-BUILTIN_PROPERTY_CAPS: Dict[str, Dict[str, int]] = {
-    "Tomato": {"held_turns": 6, "bonus_damage": 18, "power_value": 18},
-}
-BUILTIN_RESET_PROPERTIES: Dict[str, Tuple[str, ...]] = {
-    "Tomato": ("bonus_damage", "held_turns"),
 }
 
 
@@ -90,14 +82,8 @@ def builtin_legacy_marks(key: str) -> Tuple[str, ...]:
     return tuple(BUILTIN_LEGACY_MARKS.get(str(key), ()))
 
 
-def builtin_legacy_def_id(key: str, default: str = "") -> str:
-    """Fallback runtime def_id for a legacy record without a card payload."""
-    value = BUILTIN_LEGACY_DEF_IDS.get(str(key), default)
-    return str(value or default or "")
-
-
 def card_property_caps(card_or_def: Any) -> Dict[str, int]:
-    """``property_caps`` declared by the card data, else the built-in fallback."""
+    """Read the numeric property caps from the card definition."""
     caps: Dict[str, int] = {}
     declared = declared_card_value(card_or_def, "property_caps")
     if isinstance(declared, dict):
@@ -106,22 +92,15 @@ def card_property_caps(card_or_def: Any) -> Dict[str, int]:
                 caps[str(prop)] = int(value)
             except (TypeError, ValueError):
                 continue
-    if caps:
-        return caps
-    fallback = BUILTIN_PROPERTY_CAPS.get(card_runtime_id(card_or_def))
-    if not fallback:
-        return {}
-    return {str(prop): int(value) for prop, value in fallback.items()}
+    return caps
 
 
 def card_reset_properties(card_or_def: Any) -> Tuple[str, ...]:
-    """Properties zeroed when the card leaves play (data, else built-in table)."""
+    """Read the properties that reset when the card leaves play."""
     declared = declared_card_value(card_or_def, "reset_properties")
     if isinstance(declared, (list, tuple)):
-        names = tuple(str(item) for item in declared if str(item))
-        if names:
-            return names
-    return tuple(BUILTIN_RESET_PROPERTIES.get(card_runtime_id(card_or_def), ()))
+        return tuple(str(item) for item in declared if str(item))
+    return ()
 
 
 def play_summary_declaration(card) -> dict:

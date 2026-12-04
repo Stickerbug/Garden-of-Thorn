@@ -4282,10 +4282,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         from gtn.rules.card_declarations import builtin_legacy_marks
         return self._has_equipment(player_id, *builtin_legacy_marks(key))
 
-    def _legacy_fallback_def_id(self, key: str) -> str:
-        from gtn.rules.card_declarations import builtin_legacy_def_id
-        return builtin_legacy_def_id(key)
-
     def _card_property_cap(self, card_or_def, prop: str):
         """Declared ``property_caps`` value for ``prop`` (``None`` when uncapped)."""
         from gtn.rules.card_declarations import card_property_caps
@@ -12337,39 +12333,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             hand_card.custom_vars = custom
             hand_card.power_value = clamp_card_power(int(getattr(hand_card, 'power_value', 0) or 0) + 1)
             hand_card.instance_flags.add('power')
-
-    def _arctic_trigger_snowballs_after_play(self, player_id: int, played_card: Optional[CardInstance]):
-        if not self._valid_player_id(player_id) or played_card is None:
-            return
-        if self._card_flag_or_legacy_mark(played_card, 'skip_legacy_snowball_replay'):
-            return
-        if self.current_player != player_id or self.phase != 'action':
-            return
-        entries = self.players[player_id].custom_vars.get('arctic_snowballs')
-        if not isinstance(entries, list) or not entries:
-            return
-        for entry in list(entries):
-            try:
-                target_id = int(entry.get('target_id', -1))
-            except Exception:
-                continue
-            if not self._valid_player_id(target_id) or self.players[target_id].health <= 0:
-                continue
-            card_data = entry.get('source_card') if isinstance(entry, dict) else None
-            if isinstance(card_data, dict):
-                source_card = CardInstance.from_dict(card_data)
-            else:
-                # Round 10 built-in fallback: legacy records without a payload.
-                source_card = CardInstance(self._legacy_fallback_def_id('snowball'))
-            dealt = self.deal_attack_damage(
-                target_id,
-                self._modified_attack_damage(2, source_card),
-                1,
-                attacker_id=player_id,
-                source_card=source_card,
-            )
-            if dealt > 0:
-                self._arctic_add_frost(target_id, 1)
 
     def _atomic_crit_multiplier_add(self, player_id, card, params, log, choice, context):
         amount = float(params.get('amount', 0.5) or 0.5)

@@ -13483,7 +13483,6 @@ const INTERNAL_CARD_FLAG_SET = new Set([
     'blocks_special_effect_damage',
     'blocks_special_effect_interference',
     'destroys_equipment',
-    'skip_legacy_snowball_replay',
     'dna_turn_transform',
 ]);
 

@@ -685,8 +685,6 @@ def dispatch_card_event(
         engine._run_card_event(owner_id, card, event_name, choice, listener_context)
 
     if card_used:
-        # Older saves can still carry arctic_snowballs registrations.
-        engine._arctic_trigger_snowballs_after_play(card_user_id, event_card)
         engine._run_play_listeners(card_user_id, event_card)
         engine._bio_after_card_used(card_user_id, event_card, int(used_target), choice)
         from gtn.rules.formal_logic_runtime import finalize_card_used

@@ -160,7 +160,6 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
         engine.log_msg(f"{engine.pn(player_id)}的临时暴击倍率结束")
     engine._decay_end_turn_layer_statuses(player_id)
     engine._apply_declared_status_decay(player_id, 'turn_end')
-    player.custom_vars.pop('arctic_snowballs', None)
     player.custom_vars.pop('arctic_ready_queue', None)
     engine._clear_turn_scoped_effects(player_id)
     player.m_gained_last_turn = player.m_gained_this_turn
