@@ -285,10 +285,10 @@ html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-ar
 html[data-ui-shell='experimental'] {
   --gtn-classic-eye-width: 1.45;
   --gtn-classic-eye-height: 1.36;
-  --gtn-classic-eye-inset: 31.5%;
+  --gtn-classic-eye-inset: 30%;
   --gtn-classic-mouth-width: 1.06;
   --gtn-classic-mouth-depth: 1.02;
-  --gtn-classic-mouth-top: 64.5%;
+  --gtn-classic-mouth-top: 67%;
   --gtn-classic-mouth-stroke: 6.6;
 }
 
