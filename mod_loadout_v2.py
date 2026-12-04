@@ -6,7 +6,6 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from gtn.rules.official_statuses import status_ids as official_status_ids
 from mod_spec_v2 import (
-    CARD_TRANSFORM_FIELDS,
     RESERVED_NAMESPACES,
     VALID_REGISTRY_KEYS,
     canonical_json,
@@ -163,7 +162,7 @@ def _check_card_references(result: LoadoutResult, known_ids: Set[str]) -> None:
             op = node.get("op") or node.get("ref")
             if op == "create_card":
                 check(node.get("card"), f"{path}.card")
-            if isinstance(op, str) and op in CARD_TRANSFORM_FIELDS and node.get("mode") == "transform":
+            if op == "move_card" and node.get("mode") == "transform":
                 check(node.get("into"), f"{path}.into")
             if op == "random_card" and isinstance(node.get("exclude"), list):
                 for index, reference in enumerate(node["exclude"]):

@@ -169,7 +169,7 @@ class VoidTransformAndNukeTests(unittest.TestCase):
                 engine.players[0].equipment = [equipment, other]
 
                 with patch.object(engine, '_note_equipment_equipped', wraps=engine._note_equipment_equipped) as on_equip:
-                    engine._atomic_equipment_op(
+                    engine._atomic_move_card(
                         0, equipment.card_instance, {'mode': 'transform', 'into': 'test:new_equipment'},
                         None, None, None,
                     )

@@ -1120,11 +1120,13 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):
         errors.append(f"{label}.mode 已移除，请用 request 选牌后移动该实例")
-    if op in CARD_TRANSFORM_FIELDS:
+    if op == "move_card":
         if step.get("mode") == "transform":
             _validate_card_definition_reference(step.get("into"), f"{label}.into", errors)
-            for field in sorted(step.keys() - CARD_TRANSFORM_FIELDS[op]):
+            for field in sorted(step.keys() - CARD_TRANSFORM_FIELDS):
                 errors.append(f"{label}.{field} 不是变形参数")
+            if "run_equip_effects" in step and not isinstance(step["run_equip_effects"], bool):
+                errors.append(f"{label}.run_equip_effects 必须是布尔值")
         elif step.get("mode") in ("replace", "transmute"):
             errors.append(f"{label}.mode 请使用 transform")
     if op == "request" and step.get("type") == "discount_copy":

@@ -107,7 +107,7 @@ def _replacement_card(def_id: str) -> CardInstance:
     return card
 
 
-def _replacement_def_id(engine: GameEngine, player_id: int, card: CardInstance, reference: object) -> str | None:
+def _replacement_def_id(engine: GameEngine, player_id: int, card: CardInstance | None, reference: object) -> str | None:
     resource_id = engine._step_text_value(player_id, card, reference)
     if resource_id is None or resource_id == '':
         return None
@@ -117,47 +117,40 @@ def _replacement_def_id(engine: GameEngine, player_id: int, card: CardInstance, 
     return def_id if engine._card_allowed(def_id) else None
 
 
-def transform_zone_card(
-    engine: GameEngine, player_id: int, card: CardInstance, params: dict, log: str | None,
+def transform_card(
+    engine: GameEngine, player_id: int, card: CardInstance | None, params: dict, log: str | None,
 ) -> None:
-    """Replace a card in place using only the new definition's intrinsic properties."""
-    target_card = engine._resolve_card_ref(player_id, params.get('card'), card)
-    if target_card is None:
-        return
-    owner_id, zone_name, _ = engine._find_card_location(target_card)
-    if owner_id is None or zone_name not in ('hand', 'deck', 'discard', 'exile'):
-        return
-    zone = getattr(engine.players[owner_id], zone_name)
-    if not isinstance(zone, list) or target_card not in zone:
+    """Replace an instance in its live slot using the new definition's intrinsic properties."""
+    reference = engine._resolve_card_ref(player_id, params.get('card'), card)
+    owner_id, zone, target_card = engine._find_card_location(reference)
+    if owner_id is None:
         return
     new_def_id = _replacement_def_id(engine, player_id, card, params['into'])
     if new_def_id is None:
         return
-    index = zone.index(target_card)
-    zone[index] = _replacement_card(new_def_id)
+    if zone == 'equipment':
+        equipment = engine._find_equipment_for_card(owner_id, target_card)
+        if equipment is None:
+            return
+        _replace_equipment(
+            engine, owner_id, equipment, new_def_id, replay_effects=params.get('run_equip_effects') is not False,
+        )
+    else:
+        pile = getattr(engine.players[owner_id], zone)
+        pile[pile.index(target_card)] = _replacement_card(new_def_id)
     engine._refresh_hand_limit_bonuses()
     if log:
         engine.log_msg(log)
 
 
-def transform_equipment(
-    engine: GameEngine, player_id: int, card: CardInstance, params: dict, log: str | None,
+def _replace_equipment(
+    engine: GameEngine, owner_id: int, equipment: EquipmentInstance, def_id: str, *, replay_effects: bool,
 ) -> None:
     """Keep the equipment slot and armor while replacing the card and resetting its state."""
-    equipment = engine._resolve_equipment_ref(player_id, params.get('equipment', {'ref': 'current_equipment'}), card)
-    if equipment is None:
-        return
-    owner_id = int(getattr(equipment, 'owner', player_id))
-    if not engine._valid_player_id(owner_id):
-        owner_id = player_id
-    new_def_id = _replacement_def_id(engine, player_id, card, params['into'])
-    if new_def_id is None:
-        return
-
     armor = getattr(equipment, 'armor', 0)
     target = getattr(equipment, 'effect_target', owner_id)
     engine._cleanup_equipment_derived_effects(owner_id, equipment, run_destroy_event=False)
-    equipment.card_instance = _replacement_card(new_def_id)
+    equipment.card_instance = _replacement_card(def_id)
     equipment.armor = armor
     equipment.turns_equipped = 0
     equipment.uses_this_turn = 0
@@ -167,11 +160,8 @@ def transform_equipment(
     equipment.effect_target = owner_id if 'self_only' in flags else target
     if engine._equipment_uses_non_stack_rule(equipment):
         engine._ensure_non_stack_equipment_order(equipment)
-    if params.get('run_equip_effects', True) is not False:
+    if replay_effects:
         _replay_equipment_effects(engine, owner_id, equipment)
-    engine._refresh_hand_limit_bonuses()
-    if log:
-        engine.log_msg(log)
 
 
 def _replay_equipment_effects(engine: GameEngine, owner_id: int, equipment: EquipmentInstance) -> None:
@@ -179,10 +169,7 @@ def _replay_equipment_effects(engine: GameEngine, owner_id: int, equipment: Equi
     raw_steps = event.get('steps', event.get('effects', [])) if isinstance(event, dict) else event
     if not isinstance(raw_steps, list):
         return
-    steps = [
-        step for step in raw_steps
-        if not engine._is_target_request_step(step) and engine._effect_type(step) != 'place_as_equip'
-    ]
+    steps = [step for step in raw_steps if not engine._is_target_request_step(step)]
     if not steps:
         return
     card = equipment.card_instance

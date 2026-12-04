@@ -114,7 +114,7 @@ from gtn.rules.effect_targets import (
     wide_strike_target_ids,
 )
 from gtn.rules.card_transform import (
-    choose_weighted_card_id, dna_replacement_candidates, transform_equipment, transform_zone_card,
+    choose_weighted_card_id, dna_replacement_candidates, transform_card,
 )
 from gtn.rules.equipment_placement import place_equipment
 from gtn.rules.equipment_triggers import activate_equipment_trigger
@@ -5761,7 +5761,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if mode == 'transform':
             # Round 55 / 批次 AS：``transform_cards`` 的牌堆那一半并进来——
             # 区域里某张牌原地换成一个新定义（位置不变）。
-            return transform_zone_card(self, player_id, card, params, log)
+            return transform_card(self, player_id, card, params, log)
         if mode in ('random', 'random_pick', 'random_card'):
             return self._move_card_random_payload(player_id, card, params, log, choice, context)
         if mode in ('batch', 'move_set', 'cards'):
@@ -8910,8 +8910,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 return self._equipment_op_exile_payload(player_id, card, params, log, choice, context, pick)
             case 'seal':
                 return self._equipment_op_seal_payload(player_id, card, params, log, choice, context)
-            case 'transform':
-                return transform_equipment(self, player_id, card, params, log)
             case 'unprotect':
                 return self._equipment_op_unprotect_payload(player_id, card, params, log, choice, context)
             case 'arm_draw_damage':

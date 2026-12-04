@@ -325,11 +325,13 @@ def test_lab_rejects_legacy_equipment_operations_and_selection_fields():
         {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:leaf'},
         {'op': 'create_card', 'card': 'vanilla:leaf', 'zone': 'hand', 'effect_target': 'enemy'},
         {'op': 'move_card', 'zone': 'equipment', 'owner': 'enemy', 'position': 0},
+        {'op': 'equipment_op', 'mode': 'transform', 'into': 'vanilla:leaf'},
+        {'op': 'move_card', 'mode': 'transform', 'into': 'vanilla:leaf', 'run_equip_effects': 'false'},
     ])
     assert not report['success']
     for index, fields in enumerate((('mode', 'destroy', 'action'), ('pick', 'scope', 'filter', 'card'),
                                    ('mode', 'pick', 'equip_owner'), ('mode',), ('mode',), ('effect_target',),
-                                   ('owner', 'position'))):
+                                   ('owner', 'position'), ('mode',), ('run_equip_effects',))):
         for field in fields:
             assert any(f'steps[{index}].{field}' in error for error in report['errors'])
 
@@ -390,13 +392,27 @@ def test_lab_transforms_cards_and_equipment_using_full_ids():
         {'op': 'create_card', 'card': 'vanilla:basic', 'zone': 'deck', 'position': 2},
         {'op': 'move_card', 'mode': 'transform', 'card': created, 'into': 'vanilla:rose'},
         {'op': 'create_card', 'zone': 'equipment', 'card': 'vanilla:disc'},
-        {'op': 'equipment_op', 'mode': 'transform', 'equipment': {'ref': 'card_equipment', 'card': created},
-         'into': 'jurassic:magic_soil'},
+        {'op': 'move_card', 'mode': 'transform', 'card': created, 'into': 'jurassic:magic_soil'},
     ])
     assert report['success'], report['errors']
     assert [card['def_id'] for card in report['after'][0]['deck']] == ['Basic', 'Rose']
     equipment, = report['after'][0]['equipment']
     assert equipment['def_id'] == 'MagicSoil'
+
+
+def test_lab_can_replace_equipment_without_running_its_play_event():
+    report = run_lab('1v1', steps=[
+        {'op': 'create_card', 'card': 'vanilla:leaf', 'zone': 'equipment'},
+        {'op': 'move_card', 'mode': 'transform', 'card': {'ref': 'last_created_card'},
+         'into': 'lab:replacement', 'run_equip_effects': False},
+    ], extra_cards=[{
+        'id': 'lab:replacement', 'card_type': 'root',
+        'events': {'on_play': {'steps': [{'op': 'log', 'message': '打出新装备'}]}},
+    }])
+    assert report['success'], report['errors']
+    equipment, = report['after'][0]['equipment']
+    assert equipment['def_id'] == 'lab:replacement'
+    assert not any('打出新装备' in line for line in report['log'])
 
 
 def test_lab_uses_a_weighted_full_resource_id_to_generate_a_card():

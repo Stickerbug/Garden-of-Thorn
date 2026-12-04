@@ -22,11 +22,9 @@ MOVE_TO_EQUIPMENT_FIELDS = frozenset({
     "op", "zone", "card", "target", "effect_target", "position", "log", "condition", "run_if", "unless",
 })
 CARD_TYPES = ("thorn", "bloom", "root", "guard")
-_CARD_TRANSFORM_COMMON_FIELDS = {"op", "mode", "into", "log", "condition", "run_if", "unless"}
-CARD_TRANSFORM_FIELDS = {
-    "move_card": _CARD_TRANSFORM_COMMON_FIELDS | {"card"},
-    "equipment_op": _CARD_TRANSFORM_COMMON_FIELDS | {"equipment", "run_equip_effects"},
-}
+CARD_TRANSFORM_FIELDS = frozenset({
+    "op", "mode", "card", "into", "run_equip_effects", "log", "condition", "run_if", "unless",
+})
 CARD_QUERY_FILTERS = frozenset({
     "card_type", "def_id", "require_selectable", "exclude_self",
     "require_flags", "exclude_flags", "condition",
@@ -70,7 +68,7 @@ TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", 
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
 EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
 EQUIPMENT_OP_MODES = (
-    "armor", "destroy", "exile", "seal", "transform", "unprotect", "arm_draw_damage",
+    "armor", "destroy", "exile", "seal", "unprotect", "arm_draw_damage",
 )
 EQUIPMENT_DISPOSAL_PICKS = ("choice", "random", "all", "self")
 EQUIPMENT_DESTROY_SCOPES = ("target", "field")
@@ -504,7 +502,7 @@ _CORE_LOGIC_OPS = {
     # Round 33 / 批次 AB：``snapshot_card_props`` 已并入
     # ``snapshot(mode:"card_props")``。
     # Round 55 / 批次 AS：``transform_cards`` 已删除——"按权重变身"拆成了
-    # ``for_each`` + ``move_card(mode:"transform")`` / ``equipment_op(mode:"transform")``
+    # ``for_each`` + ``move_card(mode:"transform")``
     # + 取值表达式 ``random_card`` 的组合（见 REMOVED_ATOMIC_OPS 的替代写法）。
 
     # Round 20: 上条的姊妹项——被代码/别名表引用（删掉会连带打断已登记
@@ -1105,27 +1103,12 @@ REMOVED_ATOMIC_OPS = {
     #
     #   * 六条"只播报"的步骤：它们写的字段在引擎、卡数据、序列化与客户端里
     #     **零读取方**，实际行为就是那一行默认战报，所以替代写法是一行 ``log``。
-    "transform_card": '{"op":"log","message":"变换<牌名>效果触发"}（原实现只播报；真正的变换是 transform_cards）',
+    "transform_card": '{"op":"log","message":"变换<牌名>效果触发"}（原实现只播报；变形请用 move_card）',
     # Round 55 / 批次 AS（变身族）：``transform_cards`` 拆成"遍历 + 原地换牌"两步，
     # 抽卡定义改由取值表达式 ``random_card`` 负责（权重 = 卡定义 ``count``，
     # 与旧实现同一张池：跳过 sublime / 非法的队伍限定牌、只抽允许卡池）。
-    "transform_cards": (
-        '[{"op":"for_each",'
-        '"source":{"selector":"zone_cards","zones":["hand","deck","discard","exile"],'
-        '"owner":"self","filter":{"require_selectable":false}},'
-        '"as":"void_scar_card","body":[{"op":"move_card","mode":"transform",'
-        '"card":{"ref":"void_scar_card"},"into":{"op":"random_card",'
-        '"card_type":{"op":"card_prop","card":{"ref":"void_scar_card"},"property":"card_type"},'
-        '"exclude":[{"op":"card_prop","card":{"ref":"void_scar_card"},"property":"resource_id"}]}}]},'
-        '{"op":"for_each","source":{"selector":"zone_cards","zone":"equipment","owner":"self",'
-        '"filter":{"require_selectable":false}},"as":"void_scar_equipment",'
-        '"body":[{"op":"equipment_op","mode":"transform","equipment":{"ref":"void_scar_equipment"},'
-        '"into":{"op":"random_card","card_type":"root",'
-        '"exclude":[{"op":"card_prop","card":{"ref":"void_scar_equipment"},"property":"resource_id"}]}}]}]'
-        '（``card_type:"same"`` = 按每张牌自己的类型抽（表达式逐张求值）；'
-        '``exclude_self:true`` = 排除它自己的定义；``run_equip_effects:true`` 是新 mode 的默认值；'
-        '``equipment_op(mode:"transform")`` 保留护甲与效果目标、回合簿记归零并重跑装备步骤）'
-    ),
+    "transform_cards": '用 for_each 遍历牌区，再用 move_card(mode:"transform") 原地替换各实例，'
+                       'into 可用 random_card 表达式。',
     "modify_damage": '{"op":"log","message":"修改伤害公式：<formula>"}（formula 全仓库无读取方）',
     "emit_event": '{"op":"log","message":"广播事件：<事件名>"}（事件总线无订阅方；要静默写 log:false）',
     "global_mult": '{"op":"log","message":"全场伤害倍率x2"}（global_damage_mult/global_heal_mult/global_cost_mult 零读取方）',
@@ -1977,7 +1960,7 @@ AUTHOR_SCHEMA = {
     "equipmentStatusArmorFields": sorted(EQUIPMENT_STATUS_ARMOR_FIELDS),
     "equipmentDrawDamageFields": sorted(EQUIPMENT_DRAW_DAMAGE_FIELDS),
     "damageTypes": list(DAMAGE_TYPES),
-    "cardTransformFields": {op: sorted(fields) for op, fields in CARD_TRANSFORM_FIELDS.items()},
+    "cardTransformFields": sorted(CARD_TRANSFORM_FIELDS),
 }
 
 ATOM_LAYERS = (
