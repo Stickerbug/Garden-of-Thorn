@@ -10,7 +10,8 @@ RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'mod_test_lab.py'
 
 
 def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
-            card='lab:maker', players=None, actions=(), components=(), event_fields=None, extra_cards=()):
+            card='lab:maker', players=None, actions=(), components=(), event_fields=None, extra_cards=(),
+            patches=()):
     create = {'op': 'create_card', 'card': generated_card, 'zone': 'deck', 'position': 2,
               'tags': ['vanilla:exile'], 'properties': {'charge_value': 2}}
     step = {'op': 'schedule', 'event': 'target_turn_end', 'body': [create]} if delayed else create
@@ -24,6 +25,7 @@ def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
                 'id': 'lab:maker', 'name_cn': '试作', 'cost_e': 2,
                 'events': {'on_play': {**(event_fields or {}), 'steps': [step] if steps is None else steps}},
             }, *extra_cards], 'ui_components': components},
+            'patches': patches,
         },
     }
     completed = subprocess.run([sys.executable, '-I', '-B', str(RUNNER)], input=json.dumps(request),
@@ -111,7 +113,33 @@ def test_lab_reports_invalid_card_links_in_text(reference, diagnostic):
 def test_lab_detects_non_step_operations_before_play(op, role):
     report = run_lab('1v1', steps=[{'op': op}])
     assert not report['success']
-    assert any('on_play[0].op' in error and role in error for error in report['errors'])
+    assert any('on_play.steps[0].op' in error and role in error for error in report['errors'])
+
+
+def test_lab_rejects_nested_step_params_in_a_damage_callback():
+    report = run_lab('1v1', steps=[{
+        'op': 'deal_damage', 'amount': 2,
+        'on_hit': [{'op': 'log', 'params': {'message': '旧步骤'}}],
+    }])
+
+    assert not report['success']
+    assert any('on_play.steps[0].on_hit[0].params' in error for error in report['errors'])
+
+
+def test_lab_validates_event_patch_steps_before_applying_them():
+    patch = {'op': 'prepend_event_steps', 'target_type': 'card', 'target': 'lab:maker'}
+    original = {'op': 'log', 'message': '本体'}
+    inserted = {'op': 'log', 'message': '补丁'}
+
+    report = run_lab('1v1', steps=[original], patches=[{**patch, 'steps': [inserted]}])
+    assert report['success'], report['errors']
+    assert [line for line in report['log'] if line in ('补丁', '本体')] == ['补丁', '本体']
+
+    invalid = run_lab('1v1', steps=[original], patches=[{
+        **patch, 'steps': [{'type': 'log', 'params': {'message': '补丁'}}],
+    }])
+    assert not invalid['success']
+    assert any('patches[0].steps[0].params' in error for error in invalid['errors'])
 
 
 def test_lab_can_advance_a_turn_and_observe_a_scheduled_effect():

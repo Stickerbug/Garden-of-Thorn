@@ -173,7 +173,7 @@ class RuleTrace:
 
     def wrap(self, run):
         def run_step(engine, context, step):
-            raw_op = (step.get('op') or step.get('type')) if isinstance(step, dict) else ''
+            raw_op = step.get('op') if isinstance(step, dict) else ''
             op = raw_op if isinstance(raw_op, str) else ''
             finish = self.start(engine, op, context, context.get('card'),
                                 context.get('source_player'), runtime=True)

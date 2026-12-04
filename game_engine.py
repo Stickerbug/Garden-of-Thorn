@@ -6963,20 +6963,11 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _v2_play_steps_for_card(self, card: CardInstance):
         events = getattr(card.card_def, 'v2_events', None) or {}
         event_def = events.get('on_play')
-        if isinstance(event_def, dict):
-            steps = event_def.get('steps', event_def.get('effects', []))
-            return steps if isinstance(steps, list) else []
-        return event_def if isinstance(event_def, list) else []
+        steps = event_def.get('steps') if isinstance(event_def, dict) else None
+        return steps if isinstance(steps, list) else []
 
     def _effect_type(self, effect) -> str:
-        """步骤的执行 op 名。
-
-        Round 36 / 批次 AD-1：请求族伞原子写成
-        ``{"op":"request","type":"target",…}`` —— 这里与
-        ``mod_runtime_v2.run_v2_step``（``step.get("op") or step.get("type")``）
-        统一口径：**显式 ``op`` 优先**，``type`` 只在旧写法 ``{"type": …}``
-        里当 op 名。请求伞的 ``type`` 判别参数由 :meth:`_request_kind_of` 读。
-        """
+        """Return the op of a Mod step or a compiled engine effect."""
         if not isinstance(effect, dict):
             return ''
         return str(effect.get('op') or effect.get('type') or '')
@@ -7021,24 +7012,12 @@ class GameEngine(reality_events.RealityEngineMixin):
     REQUEST_CHOICE_TYPES = ('target', 'card', 'confirm')
 
     def _request_kind_of(self, effect) -> str:
-        """``request`` 节点的 ``type`` 判别参数；不是请求伞时返回 ``''``。
-
-        同时认三种形态：
-
-        * 卡数据扁平写法 ``{"op":"request","type":"target","allowed":"any"}``；
-        * 卡数据带 ``params`` 的写法 ``{"op":"request","type":"card","params":{…}}``；
-        * 引擎效果 / 旧嵌套写法 ``{"type":"request","params":{"type":"zone",…}}``。
-        """
-
+        """Read the request kind from a Mod step or compiled engine effect."""
         if not isinstance(effect, dict):
             return ''
-        op = effect.get('op')
-        kind = effect.get('type')
-        if isinstance(op, str) and op == 'request':
-            if isinstance(kind, str) and kind and kind != 'request':
-                return kind.strip().lower()
-            kind = None
-        elif not (isinstance(kind, str) and kind == 'request'):
+        if 'op' in effect:
+            return str(effect.get('type') or '').strip().lower() if effect['op'] == 'request' else ''
+        if effect.get('type') != 'request':
             return ''
         params = effect.get('params')
         if isinstance(params, dict):
@@ -7092,28 +7071,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         from gtn.rules.card_declarations import play_choice_request_declaration
         return play_choice_request_declaration(card)
 
-    def _play_choice_request_payload(self, declaration: dict) -> Optional[dict]:
-        """The client payload the declaration asks the engine to forward."""
-        if not isinstance(declaration, dict):
-            return None
-        request = declaration.get('request')
-        if isinstance(request, dict) and request:
-            payload = copy.deepcopy(request)
-            payload.setdefault('type', 'request_confirm')
-            return payload
-        params = declaration.get('params')
-        if isinstance(params, dict) and params:
-            return {'type': 'request_confirm', 'params': copy.deepcopy(params)}
-        return None
-
     def _play_choice_request_options(self, declaration: dict) -> tuple:
         """The values that count as an answer to the declared ``choice_key``."""
-        request = declaration.get('request') if isinstance(declaration.get('request'), dict) else {}
-        params = request.get('params') if isinstance(request.get('params'), dict) else {}
-        options = params.get('options')
-        if options is None:
-            options = declaration.get('options')
-        if isinstance(options, (list, tuple, set, frozenset)):
+        request = declaration.get('request')
+        options = request.get('options') if isinstance(request, dict) else None
+        if isinstance(options, list):
             return tuple(str(item) for item in options)
         return ()
 
@@ -7189,7 +7151,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if declaration.get('needs_target') and self._choice_target_from_choice(choice, -1) < 0:
             # ``needs_target``: the target picker runs before this prompt.
             return None
-        return self._play_choice_request_payload(declaration)
+        return copy.deepcopy(declaration.get('request'))
 
     _get_choice_request = _get_choice_request
 

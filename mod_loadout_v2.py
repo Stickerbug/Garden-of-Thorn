@@ -473,19 +473,14 @@ def _apply_patch(patch: Dict[str, Any], result: LoadoutResult) -> bool:
         if not event_name:
             result.warnings.append("v2 event steps patch 缺少 event，已跳过")
             return False
-        raw_steps = patch.get("value", patch.get("steps", []))
-        steps = raw_steps if isinstance(raw_steps, list) else [raw_steps]
-        steps = [step for step in steps if isinstance(step, dict)]
-        if not steps:
+        steps = patch.get("steps")
+        if not isinstance(steps, list) or not steps:
             result.warnings.append("v2 event steps patch 没有有效 step，已跳过")
             return False
         events = resource.setdefault("events", {})
         if not isinstance(events, dict):
             resource["events"] = events = {}
         event_def = events.setdefault(event_name, {"steps": []})
-        if isinstance(event_def, list):
-            event_def = {"steps": event_def}
-            events[event_name] = event_def
         if not isinstance(event_def, dict):
             event_def = {"steps": []}
             events[event_name] = event_def

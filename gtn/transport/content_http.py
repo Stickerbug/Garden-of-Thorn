@@ -614,6 +614,8 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             ENGINE_ATOM_OPS,
             INTERNAL_HANDLERS,
             PUBLIC_ATOMS,
+            STEP_BODY_FIELDS,
+            STEP_BODY_WHEN_LIST,
             VALID_LOGIC_OPS,
             VALID_STEP_OPS,
             _CORE_LOGIC_OPS,
@@ -628,6 +630,8 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             'engineAtoms': sorted(ENGINE_ATOM_OPS),
             'ops': sorted(valid),
             'stepOps': sorted(VALID_STEP_OPS),
+            'stepBodyFields': STEP_BODY_FIELDS,
+            'stepBodiesWhenList': STEP_BODY_WHEN_LIST,
             'publicAtoms': sorted(PUBLIC_ATOMS or ()),
             'internalHandlers': sorted(INTERNAL_HANDLERS or ()),
             # 只登记在引擎里、没进策展清单的原子：编辑器不必暴露给玩家

@@ -396,8 +396,10 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
     _consume_budget(context)
     if not isinstance(step, dict):
         raise V2RuntimeError("step must be an object")
-    op = step.get("op") or step.get("type")
-    params = step.get("params") if isinstance(step.get("params"), dict) else step
+    op = step.get("op")
+    if not isinstance(op, str) or not op or "params" in step:
+        raise V2RuntimeError("step requires op and flat parameters")
+    params = step
 
     # Step gate: ``condition``/``run_if`` must hold, ``unless``/``skip_if`` must
     # not.  Control-flow ops (``if``/``if_else``/``repeat_until``) keep their own
@@ -4124,7 +4126,6 @@ def _try_run_engine_atomic_op(engine, context: Dict[str, Any], op: str, params: 
 
 
 _ENGINE_STEP_FIELDS = frozenset({"op", "log", "then", "else", "steps", "body", "condition", "cond"})
-_LEGACY_ENGINE_STEP_FIELDS = _ENGINE_STEP_FIELDS | {"type"}
 
 
 def _engine_effect_from_step(
@@ -4134,14 +4135,11 @@ def _engine_effect_from_step(
     effect_type: Optional[str] = None,
     defer_values: bool = False,
 ) -> Dict[str, Any]:
-    resolved_effect_type = effect_type or str(step.get("op") or step.get("type") or "")
-    # 键 ``type`` 有两种身份：旧写法 ``{"type": <op 名>}`` 里它是 op 名（要剔除），
-    # 而伞原子 ``{"op":"request","type":"target"}`` 里它是判别参数（要保留）。
-    reserved_keys = _ENGINE_STEP_FIELDS if isinstance(step.get("op"), str) else _LEGACY_ENGINE_STEP_FIELDS
-    raw_params = step.get("params") if isinstance(step.get("params"), dict) else {
+    resolved_effect_type = effect_type or step["op"]
+    raw_params = {
         key: value
         for key, value in step.items()
-        if key not in reserved_keys
+        if key not in _ENGINE_STEP_FIELDS
     }
     schedule_condition = raw_params.get("when") if resolved_effect_type == "schedule" else None
     if schedule_condition is not None:
@@ -4151,15 +4149,6 @@ def _engine_effect_from_step(
         params = {}
     if schedule_condition is not None:
         params["when"] = copy.deepcopy(schedule_condition)
-    if (
-        "type" not in params
-        and isinstance(step.get("op"), str)
-        and isinstance(step.get("type"), str)
-        and step.get("type") != step.get("op")
-    ):
-        # Round 36：``{"op":"request","type":"card","params":{…}}`` —— 判别参数在
-        # 顶层 ``type`` 上、参数体在 ``params`` 里，这里补进引擎效果的参数。
-        params["type"] = step["type"]
     if "condition" in step or "cond" in step:
         params["condition"] = _normalize_condition_for_engine(engine, context, step.get("condition", step.get("cond")))
     if isinstance(step.get("then"), list):

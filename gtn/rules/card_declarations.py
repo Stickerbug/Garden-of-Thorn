@@ -166,9 +166,6 @@ def play_choice_request_declaration(card) -> dict:
         the choice field the player answers (for example
         ``bio_blood_sugar_mode``); the declaration counts as answered once the
         field carries one of the declared options;
-    ``options``
-        optional value whitelist when the payload does not list its own
-        ``options``;
     ``needs_target``
         the target picker runs first; the prompt is only raised once the play
         choice carries a target;
@@ -179,26 +176,13 @@ def play_choice_request_declaration(card) -> dict:
         optional condition tree (the engine's normal condition evaluator) that
         gates the prompt;
     ``request``
-        the payload the client receives, forwarded verbatim.
+        a request step with type ``confirm`` and its options.
 
     Accepts a ``CardDef`` or a ``CardInstance``; an undeclared card returns an
     empty dict so the caller falls back to its previous behaviour.
     """
-    card_def = getattr(card, "card_def", card)
-    if card_def is None:
-        return {}
-    containers = [card_def, getattr(card_def, "v2_resource", None)]
-    events = getattr(card_def, "v2_events", None)
-    if isinstance(events, dict):
-        containers.append(events)
-    for container in containers:
-        if isinstance(container, dict):
-            raw = container.get(PLAY_CHOICE_REQUEST_KEY)
-        else:
-            raw = getattr(container, PLAY_CHOICE_REQUEST_KEY, None)
-        if isinstance(raw, dict) and raw:
-            return raw
-    return {}
+    request = declared_card_value(card, PLAY_CHOICE_REQUEST_KEY)
+    return request if isinstance(request, dict) else {}
 
 
 def _play_effects_snapshot(self: GameEngine, card: CardInstance) -> list:

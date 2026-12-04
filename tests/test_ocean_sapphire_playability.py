@@ -90,10 +90,8 @@ class OceanSapphirePlayabilityTests(unittest.TestCase):
                         # （``type`` 选类别），这条测试数据同步改成伞写法。
                         'op': 'request',
                         'type': 'card',
-                        'params': {
-                            'choice_type': 'choose_ocean_sapphire',
-                            'cancellable': True,
-                        },
+                        'choice_type': 'choose_ocean_sapphire',
+                        'cancellable': True,
                     },
                     *SAPPHIRE_MARK_STEPS,
                 ],

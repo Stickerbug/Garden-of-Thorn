@@ -101,6 +101,8 @@ def main(argv=None) -> int:
     payload = {
         "runtimeOps": len(runtime_ops),
         "stepOps": sorted(mod_spec_v2.VALID_STEP_OPS),
+        "stepBodyFields": list(mod_spec_v2.STEP_BODY_FIELDS),
+        "stepBodiesWhenList": list(mod_spec_v2.STEP_BODY_WHEN_LIST),
         "blockOps": len(blocks),
         "ops": dict(sorted(blocks.items())),
         "runtimeOnly": runtime_only,

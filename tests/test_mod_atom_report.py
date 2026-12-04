@@ -36,14 +36,16 @@ def test_walk_steps_collects_both_encodings_and_nested_containers():
                 "else": [{"type": "log", "params": {}}],
             },
         },
+        {"op": "request", "type": "card", "params": {"cancellable": True}},
+        {"op": "request", "type": "confirm", "options": ["yes"]},
     ]
     seen = []
     atom_report.walk_steps(
         steps, lambda step, op: seen.append((op, atom_report.is_legacy_encoding(step)))
     )
 
-    assert [op for op, _ in seen] == ["deal_damage", "apply_burn", "if", "heal", "log"]
-    assert [legacy for _, legacy in seen] == [False, True, True, False, True]
+    assert [op for op, _ in seen] == ["deal_damage", "apply_burn", "if", "heal", "log", "request", "request"]
+    assert [legacy for _, legacy in seen] == [False, True, True, False, True, True, False]
 
 
 def test_conditions_and_ui_components_are_not_steps():

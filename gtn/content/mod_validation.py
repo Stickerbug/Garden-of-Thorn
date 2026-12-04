@@ -28,6 +28,8 @@ from mod_spec_v2 import (
     SCHEDULE_EVENTS,
     SCHEDULE_MAX_OCCURRENCES,
     SELECTION_PRICE_RESOURCES,
+    STEP_BODY_FIELDS,
+    STEP_BODY_WHEN_LIST,
     TEXT_INPUT_HARD_MAX_LENGTH,
     TEXT_INPUT_MODERATIONS,
     TEXT_INPUT_NORMALIZES,
@@ -555,20 +557,27 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
             errors.append(f"{label}.events 必须是对象")
         elif isinstance(events, dict):
             for event_name, event_def in events.items():
-                steps = event_def.get("steps", []) if isinstance(event_def, dict) else event_def
                 event_path = f"{label}.events.{event_name}"
-                total = _validate_steps(steps, event_path, errors, warnings, depth=0)
+                if not isinstance(event_def, dict):
+                    errors.append(f"{event_path} 必须是对象，请把结算步骤写入 steps")
+                    continue
+                if "effects" in event_def:
+                    errors.append(f"{event_path}.effects 已移除，请使用 steps")
+                steps = event_def.get("steps", [])
+                total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0)
                 if total > MAX_EVENT_STEPS:
                     errors.append(f"{event_path} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
-                if isinstance(event_def, dict) and "selection_price" in event_def:
+                if "selection_price" in event_def:
                     if registry == "cards" and event_name == "on_play":
                         _validate_selection_price(event_def["selection_price"], steps, event_path, errors)
                     else:
                         errors.append(f"{event_path}.selection_price 只能用于卡牌的 on_play")
-                if registry == "cards" and event_name == "on_equipment_projection" and isinstance(event_def, dict):
+                if registry == "cards" and event_name == "on_equipment_projection":
                     if "outgoing_damage" in event_def:
                         _validate_outgoing_damage(event_def["outgoing_damage"], f"{event_path}.outgoing_damage", errors)
     if registry == "cards":
+        if "effects" in resource:
+            errors.append(f"{label}.effects 已移除，请在 events 中声明结算规则")
         if "engine_effect" in resource:
             errors.append(f"{label}.engine_effect 已移除，请在 events 中声明结算规则")
         for field in ("def_id", "runtime_id"):
@@ -578,6 +587,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
             errors.append(f"{label}.events.on_fatal_set_health_exile 已移除，请用 on_fatal")
         if "play_requires" in resource:
             _validate_play_requirements(resource["play_requires"], f"{label}.play_requires", errors)
+        if "play_choice_request" in resource:
+            _validate_play_choice_request(resource["play_choice_request"], f"{label}.play_choice_request", errors, warnings)
         tags = resource.get("tags", [])
         if tags is not None:
             if not isinstance(tags, list):
@@ -690,33 +701,43 @@ def _validate_selection_cost_expr(expr: Any, path: str, errors: list[str], depth
     errors.append(f"{path} 只允许整数、算术和所选牌的数值属性")
 
 
-def _validate_patches(value: Any, mod_id: str, errors: List[str], warnings: List[str]) -> List[Dict[str, Any]]:
+def _validate_patches(value: Any, mod_id: str, errors: List[str], warnings: List[str],
+                      *, path: str = "patches") -> List[Dict[str, Any]]:
     if value is None:
         return []
     if not isinstance(value, list):
-        errors.append("patches 必须是数组")
+        errors.append(f"{path} 必须是数组")
         return []
     normalized = []
     for i, patch in enumerate(value):
+        label = f"{path}[{i}]"
         if not isinstance(patch, dict):
-            errors.append(f"patches[{i}] 必须是对象")
+            errors.append(f"{label} 必须是对象")
             continue
         item = copy.deepcopy(patch)
         for key in ("target", "target_type", "op"):
             if not isinstance(item.get(key), str) or not item.get(key).strip():
-                errors.append(f"patches[{i}].{key} 必须是非空字符串")
+                errors.append(f"{label}.{key} 必须是非空字符串")
         if isinstance(item.get("op"), str) and item["op"] not in VALID_PATCH_OPS:
-            errors.append(f"patches[{i}].op 不在 patch 白名单中: {item['op']}")
+            errors.append(f"{label}.op 不在 patch 白名单中: {item['op']}")
         if isinstance(item.get("target"), str):
             try:
                 item["target"] = normalize_resource_id(mod_id, item["target"])
             except ValueError as exc:
-                errors.append(f"patches[{i}].target 错误: {exc}")
+                errors.append(f"{label}.target 错误: {exc}")
         if isinstance(item.get("value"), str) and item.get("op") in {"add_tag", "remove_tag"}:
             try:
                 item["value"] = normalize_resource_id(mod_id, item["value"])
             except ValueError as exc:
-                errors.append(f"patches[{i}].value 错误: {exc}")
+                errors.append(f"{label}.value 错误: {exc}")
+        if item.get("op") in ("append_event_steps", "prepend_event_steps"):
+            if "value" in item:
+                errors.append(f"{label}.value 已移除，请把补丁步骤写入 steps")
+            steps = item.get("steps")
+            if not isinstance(steps, list) or not steps:
+                errors.append(f"{label}.steps 必须是非空步骤数组")
+            elif _validate_steps(steps, f"{label}.steps", errors, warnings, depth=0) > MAX_EVENT_STEPS:
+                errors.append(f"{label}.steps 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
         normalized.append(item)
     return normalized
 
@@ -739,7 +760,9 @@ def _validate_compatibility(value: Any, current_mod_id: str, errors: List[str], 
         if not is_namespace(target_mod_id):
             errors.append(f"compatibility[{i}].if_mod_loaded 必须是合法模组命名空间")
         row["if_mod_loaded"] = target_mod_id
-        row["patches"] = _validate_patches(row.get("patches", []), current_mod_id, errors, warnings)
+        row["patches"] = _validate_patches(
+            row.get("patches", []), current_mod_id, errors, warnings, path=f"compatibility[{i}].patches",
+        )
         normalized.append(row)
     return normalized
 
@@ -878,6 +901,23 @@ def status_reference_warnings(data: Any, registries: Any = None) -> List[str]:
     return out
 
 
+def _validate_play_choice_request(value: Any, label: str, errors: List[str], warnings: List[str]) -> None:
+    if not isinstance(value, dict):
+        errors.append(f"{label} 必须是对象")
+        return
+    key = value.get("choice_key")
+    if not isinstance(key, str) or not key.strip():
+        errors.append(f"{label}.choice_key 必须是非空字符串")
+    for field in ("params", "options"):
+        if field in value:
+            errors.append(f"{label}.{field} 已移除，请把确认参数写入 request")
+    request = value.get("request")
+    if not isinstance(request, dict) or request.get("op") != "request" or request.get("type") != "confirm":
+        errors.append(f"{label}.request 必须是 op 为 request、type 为 confirm 的步骤")
+        return
+    _validate_step(request, f"{label}.request", errors, warnings, depth=1)
+
+
 def _validate_steps(value: Any, label: str, errors: List[str], warnings: Optional[List[str]] = None,
                     *, depth: int) -> int:
     if value is None:
@@ -901,8 +941,10 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
     if not isinstance(step, dict):
         errors.append(f"{label} 必须是对象")
         return 1
-    op = step.get("op") or step.get("type")
-    if not isinstance(op, str):
+    if "params" in step:
+        errors.append(f"{label}.params 已移除，请把参数直接写在步骤对象内")
+    op = step.get("op")
+    if not isinstance(op, str) or not op:
         errors.append(f"{label}.op 必须是步骤名")
         return 1
     if op not in VALID_STEP_OPS:
@@ -946,11 +988,11 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         errors.append(f"{label}.mode 已移除，请用 request 选牌后移动该实例")
     if op == "request" and step.get("type") == "discount_copy":
         errors.append(f"{label}.type 已移除，请用 request 选牌后复制该实例")
-    for key in ("steps", "then", "else", "body", "on_cancel"):
+    for key in (*STEP_BODY_FIELDS, *STEP_BODY_WHEN_LIST):
         child = step.get(key)
         if isinstance(child, list):
             count += _validate_steps(child, f"{label}.{key}", errors, warnings, depth=depth)
-        elif child is not None and key in ("steps", "then", "else", "body", "on_cancel"):
+        elif child is not None and key in STEP_BODY_FIELDS:
             errors.append(f"{label}.{key} 必须是数组")
     return count
 

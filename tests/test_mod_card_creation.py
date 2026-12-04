@@ -124,7 +124,8 @@ def test_mod_validation_reports_unsupported_creation_fields():
     }
     errors = validate_mod_v2(document).errors
     assert all(any(field in error for error in errors) for field in (
-        'on_play[0].card', 'on_play[0].position', 'on_play[0].count', 'on_play[0].properties.typo',
+        'on_play.steps[0].card', 'on_play.steps[0].position',
+        'on_play.steps[0].count', 'on_play.steps[0].properties.typo',
     ))
 
 

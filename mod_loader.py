@@ -497,10 +497,7 @@ class V2Mod(Mod):
 
 
 def _v2_event_steps(event_def: Any) -> List[dict]:
-    if isinstance(event_def, dict):
-        steps = event_def.get('steps', [])
-    else:
-        steps = event_def
+    steps = event_def.get('steps') if isinstance(event_def, dict) else None
     return copy.deepcopy(steps) if isinstance(steps, list) else []
 
 

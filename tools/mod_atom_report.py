@@ -60,19 +60,6 @@ import step_op_catalog  # noqa: E402
 
 EDITOR_ROOT = ROOT.parent / "模组编辑器"
 
-# 运行时执行 / 校验器检查的嵌套步骤容器。
-STEP_LIST_KEYS = (
-    "steps",
-    "body",
-    "then",
-    "else",
-    "on_hit",
-    "on_hit_once",
-    "on_crit",
-    "on_cancel",
-)
-
-
 def step_op(step) -> str:
     """返回步骤的 op 名；``""`` 表示这个对象没有可执行的 op。"""
 
@@ -104,11 +91,11 @@ def walk_steps(steps, visit) -> None:
         if params is not step:
             containers.append(params)
         for container in containers:
-            for key in STEP_LIST_KEYS:
+            for key in (*mod_spec_v2.STEP_BODY_FIELDS, *mod_spec_v2.STEP_BODY_WHEN_LIST):
                 child = container.get(key)
                 if isinstance(child, list):
                     walk_steps(child, visit)
-                elif isinstance(child, dict):
+                elif isinstance(child, dict) and key in mod_spec_v2.STEP_BODY_FIELDS:
                     walk_steps([child], visit)
 
 
@@ -119,6 +106,8 @@ def root_step_lists(node, out) -> None:
         for key, value in node.items():
             if key == "steps" and isinstance(value, list):
                 out.append(value)
+            elif key == "play_choice_request" and isinstance(value, dict) and isinstance(value.get("request"), dict):
+                out.append([value["request"]])
             else:
                 root_step_lists(value, out)
     elif isinstance(node, list):
@@ -239,7 +228,7 @@ def scan_builtin_statuses(report) -> None:
 
 
 def is_legacy_encoding(step) -> bool:
-    return isinstance(step, dict) and "op" not in step
+    return isinstance(step, dict) and ("op" not in step or "params" in step)
 
 
 def collect(mods_dir: pathlib.Path, *, only: str = "") -> dict:
@@ -560,7 +549,12 @@ def step_catalog_consistency(editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
     else:
         try:
             schema = json.loads(schema_path.read_text(encoding="utf-8"))
-            if schema.get("stepOps") != sorted(mod_spec_v2.VALID_STEP_OPS):
+            expected = {
+                "stepOps": sorted(mod_spec_v2.VALID_STEP_OPS),
+                "stepBodyFields": list(mod_spec_v2.STEP_BODY_FIELDS),
+                "stepBodiesWhenList": list(mod_spec_v2.STEP_BODY_WHEN_LIST),
+            }
+            if any(schema.get(key) != value for key, value in expected.items()):
                 problems.append(f"编辑器步骤词表需要更新：{schema_path}")
         except (AttributeError, ValueError, OSError) as error:
             problems.append(f"无法读取编辑器步骤词表 {schema_path}：{error}")

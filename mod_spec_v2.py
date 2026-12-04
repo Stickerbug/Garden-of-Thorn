@@ -954,9 +954,13 @@ def damage_pipeline_hint(op: str, param: str) -> str:
     )
 
 
-_DAMAGE_STEP_CONTAINERS = (
-    "steps", "body", "then", "else", "on_hit", "on_hit_once", "on_crit", "on_cancel",
+STEP_BODY_FIELDS = (
+    "steps", "body", "then", "else", "on_cancel", "on_hit", "on_hit_once",
+    "on_crit", "on_kill", "per_card", "on_card", "after_each", "effects",
 )
+
+# These fields can also be ordinary values (for example, schedule.after).
+STEP_BODY_WHEN_LIST = ("after", "a", "b")
 
 
 def iter_step_dicts(node: Any):
@@ -968,21 +972,16 @@ def iter_step_dicts(node: Any):
         return
     if not isinstance(node, dict):
         return
-    op = node.get("op") or node.get("type")
+    op = node.get("op")
     if isinstance(op, str) and op:
         yield node
-        params = node.get("params") if isinstance(node.get("params"), dict) else None
-        for container in (node, params):
-            if not isinstance(container, dict):
-                continue
-            for key in _DAMAGE_STEP_CONTAINERS:
-                child = container.get(key)
-                if isinstance(child, (list, dict)):
-                    yield from iter_step_dicts(child)
+        for key in (*STEP_BODY_FIELDS, *STEP_BODY_WHEN_LIST):
+            child = node.get(key)
+            if isinstance(child, list):
+                yield from iter_step_dicts(child)
         return
-    for key, value in node.items():
-        if key in _DAMAGE_STEP_CONTAINERS or isinstance(value, (dict, list)):
-            yield from iter_step_dicts(value)
+    for value in node.values():
+        yield from iter_step_dicts(value)
 
 
 def damage_pipeline_warnings(payload: Any) -> list:
@@ -991,13 +990,10 @@ def damage_pipeline_warnings(payload: Any) -> list:
     out: list = []
     seen = set()
     for step in iter_step_dicts(payload):
-        op = str(step.get("op") or step.get("type") or "")
+        op = step["op"]
         if not damage_atom_pipeline(op):
             continue
-        params = step.get("params") if isinstance(step.get("params"), dict) else step
-        if not isinstance(params, dict):
-            continue
-        for key in params:
+        for key in step:
             hint = damage_pipeline_hint(op, str(key))
             if hint and (op, str(key)) not in seen:
                 seen.add((op, str(key)))
