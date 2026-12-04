@@ -50,10 +50,23 @@ def test_lab_pays_for_and_resolves_a_play_with_the_real_engine(mode, seats):
 
 
 def test_lab_reports_real_runtime_errors_from_the_draft():
-    report = run_lab('1v1', 'lab:missing')
+    report = run_lab('1v1', {'op': 'literal', 'value': 'lab:missing'})
     assert not report['success']
     assert any('lab:missing' in error for error in report['errors'])
     assert report['trace'][0]['outcome'] == 'error'
+
+
+@pytest.mark.parametrize('step, field', [
+    ({'op': 'create_card', 'card': 'lab:missing', 'zone': 'deck'}, 'card'),
+    ({'op': 'set_var', 'name': 'count',
+      'value': {'op': 'zone_count', 'zone': 'hand', 'filter': {'def_id': 'lab:missing'}}},
+     'value.filter.def_id'),
+])
+def test_lab_links_literal_card_references_before_play(step, field):
+    report = run_lab('1v1', steps=[step])
+    assert not report['success']
+    assert any(f'cards.lab:maker.events.on_play.steps[0].{field}' in error and 'lab:missing' in error
+               for error in report['errors'])
 
 
 @pytest.mark.parametrize('op, role', [('zone_count', '取值表达式'), ('on_owner_turn_start', '事件名')])

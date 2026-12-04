@@ -31,11 +31,17 @@ class LoadoutResult:
     mod_hashes: Dict[str, str] = field(default_factory=dict)
 
 
-def build_v2_loadout(mods: Iterable[Any], enabled_mod_ids: Optional[Iterable[str]] = None) -> LoadoutResult:
+def build_v2_loadout(
+    mods: Iterable[Any],
+    enabled_mod_ids: Optional[Iterable[str]] = None,
+    *,
+    known_card_ids: Iterable[str] | None = None,
+) -> LoadoutResult:
     """Merge validated GTN Mod Spec v2 mods into a deterministic loadout.
 
     This phase sorts, checks, merges registries, applies safe declarative patches,
-    and collects event hooks for runtime execution.
+    and collects event hooks for runtime execution. Pass the installed card IDs
+    to check literal references even when a known pack is disabled.
     """
 
     result = LoadoutResult(
@@ -100,6 +106,8 @@ def build_v2_loadout(mods: Iterable[Any], enabled_mod_ids: Optional[Iterable[str
                     result.patches.append(patch)
 
     _apply_patches(result)
+    if known_card_ids is not None:
+        _check_card_references(result, set(known_card_ids) | result.registries["cards"].keys())
 
     result.event_hooks.sort(key=lambda hook: (
         str(hook.get("hook", "")),
@@ -117,6 +125,33 @@ def build_v2_loadout(mods: Iterable[Any], enabled_mod_ids: Optional[Iterable[str
         "compatibility": _hashable_compatibility(result.compatibility),
     })
     return result
+
+
+def _check_card_references(result: LoadoutResult, known_ids: Set[str]) -> None:
+    """Check literal card IDs against the installed catalogue and this loadout."""
+    def visit(node: Any, path: str) -> None:
+        if isinstance(node, list):
+            for index, item in enumerate(node):
+                visit(item, f"{path}[{index}]")
+        elif isinstance(node, dict):
+            op = node.get("op") or node.get("ref")
+            if op == "create_card":
+                reference = node.get("card")
+                if isinstance(reference, str) and reference not in known_ids:
+                    result.errors.append(f"{path}.card 引用了不存在的卡牌 {reference}")
+            if op == "zone_count" and isinstance(node.get("filter"), dict):
+                ids = node["filter"].get("def_id")
+                for reference in ids if isinstance(ids, list) else [ids]:
+                    if isinstance(reference, str) and reference not in known_ids:
+                        result.errors.append(f"{path}.filter.def_id 引用了不存在的卡牌 {reference}")
+            for key, item in node.items():
+                if isinstance(item, (dict, list)):
+                    visit(item, f"{path}.{key}")
+
+    for registry, resources in result.registries.items():
+        for resource_id, resource in resources.items():
+            visit(resource, f"{registry}.{resource_id}")
+    visit(result.event_hooks, "event_hooks")
 
 
 def _coerce_v2_mod(raw_mod: Any) -> Optional[Dict[str, Any]]:

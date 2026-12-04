@@ -5600,7 +5600,7 @@ _mod_loadout_runtime = ModLoadoutRuntime(ModLoadoutPorts(
     pvp_match_mode_parts=lambda mode: pvp_match_mode_parts(mode),
     normalize_card_flags=lambda flags: normalize_card_flags(flags),
     normalize_card_flag=lambda flag: normalize_card_flag(flag),
-    build_v2_loadout=lambda mods: build_v2_loadout(mods),
+    build_v2_loadout=lambda mods, known_cards: build_v2_loadout(mods, known_card_ids=known_cards),
     sha256_json=lambda payload: sha256_json(payload),
     resolve_community_loadout=lambda data: resolve_community_loadout(data),
     runtime_disabled_content=lambda mode: runtime_disabled_content(mode),

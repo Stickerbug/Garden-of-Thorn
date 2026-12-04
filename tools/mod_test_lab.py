@@ -288,7 +288,7 @@ def run_test(request: dict) -> dict:
                for path in sorted((ROOT / 'mods').glob('*.gtnmod'))
                if path.name != 'Formal Logic Reasoning.gtnmod']
     mods = [mod for mod in shipped if mod.manifest.id != draft.manifest.id] + [draft]
-    loadout = build_v2_loadout(mods)
+    loadout = build_v2_loadout(mods, known_card_ids=())
     if loadout.errors:
         return {'success': False, 'errors': loadout.errors, 'warnings': loadout.warnings}
     ports = SimpleNamespace(

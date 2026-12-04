@@ -93,7 +93,7 @@ class ModLoadoutPorts:
     pvp_match_mode_parts: Callable[[str], tuple[str, str, str]]
     normalize_card_flags: Callable[[list[object]], set[str]]
     normalize_card_flag: Callable[[str], str]
-    build_v2_loadout: Callable[[list[Mod | V2Mod]], LoadoutResult]
+    build_v2_loadout: Callable[[list[Mod | V2Mod], set[str]], LoadoutResult]
     sha256_json: Callable[[Payload], str]
 
     # Existing host override points used across loadout operations.
@@ -627,7 +627,9 @@ class ModLoadoutRuntime:
         if community_hash and not selected_community_hashes:
             _h.update(f'community:{community_hash}'.encode('utf-8'))
         legacy_hash = _h.hexdigest()
-        v2_loadout = self._ports.build_v2_loadout(v2_mods)
+        disabled_cards = {card.id for mod in mods if mod.filename in disabled_set and not mod.errors
+                          for card in getattr(mod, 'registries', {}).get('cards', [])}
+        v2_loadout = self._ports.build_v2_loadout(v2_mods, disabled_cards)
         if not v2_loadout.ok:
             raise ValueError('v2 模组组合错误: ' + '; '.join(v2_loadout.errors))
         v2_card_ids = self.register_v2_loadout_cards(v2_loadout)
