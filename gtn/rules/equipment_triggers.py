@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any, TYPE_CHECKING
+from typing import Any, NamedTuple, TYPE_CHECKING
 
 from gtn.rules.runtime_inputs import equipment_trigger_parameters, equipment_trigger_ready_turns
 
 if TYPE_CHECKING:
     from cards import CardDef
     from game_engine import GameEngine
+    from gtn.rules.game_engine_state import EquipmentInstance
+
+
+class EquipmentTriggerPlan(NamedTuple):
+    equipment: EquipmentInstance
+    target_id: int
+    cost_e: int
+    cost_m: int
+    has_trigger: bool
 
 
 def _uses_event_target(value: Any) -> bool:
@@ -40,34 +49,34 @@ def _max_trigger_uses(params: dict) -> int:
         return 0
 
 
-def activate_equipment_trigger(
+def plan_equipment_trigger(
     engine: GameEngine, player_id: int, equipment_instance_id: int, requested_target: int,
-) -> dict:
+) -> tuple[EquipmentTriggerPlan | None, str]:
+    """Resolve the same legal target and costs for previews and execution."""
     owner = engine.players[player_id]
     equipment = owner.find_equipment(equipment_instance_id)
     if equipment is None:
-        return {'success': False, 'error': '装备不存在'}
+        return None, '装备不存在'
     if not engine._equipment_runtime_active(equipment):
-        return {'success': False, 'error': '装备处于尘封状态'}
-    card = equipment.card_instance
+        return None, '装备处于尘封状态'
     definition = equipment.card_def
     has_trigger = engine._has_card_event(definition, 'equipment_trigger')
     if definition.trigger_cost_e < 0 and not has_trigger:
-        return {'success': False, 'error': '该装备没有触发效果'}
+        return None, '该装备没有触发效果'
     params = equipment_trigger_parameters(definition)
     if equipment.turns_equipped < equipment_trigger_ready_turns(params):
-        return {'success': False, 'error': '装备需要装备一回合后才能触发'}
+        return None, '装备需要装备一回合后才能触发'
 
     cost_e = max(0, int(definition.trigger_cost_e or 0))
     resource = getattr(definition, 'v2_resource', None) or {}
     cost_m = max(0, int(getattr(definition, 'trigger_cost_m', 0) or resource.get('trigger_cost_m', 0) or 0))
     if cost_e > owner.elixir:
-        return {'success': False, 'error': '能量不足'}
+        return None, '能量不足'
     if cost_m > owner.magic:
-        return {'success': False, 'error': '魔力不足'}
+        return None, '魔力不足'
     max_uses = _max_trigger_uses(params)
     if max_uses > 0 and int(getattr(equipment, 'uses_this_turn', 0)) >= max_uses:
-        return {'success': False, 'error': f'该装备本回合最多触发{max_uses}次'}
+        return None, f'该装备本回合最多触发{max_uses}次'
 
     uses_effect_target = isinstance(resource, dict) and bool(resource.get('trigger_uses_effect_target'))
     if uses_effect_target:
@@ -80,10 +89,20 @@ def activate_equipment_trigger(
         target_id = engine._chosen_equipment_trigger_target(player_id, equipment, requested_target)
         target_available = engine._target_can_be_selected(player_id, target_id, allow_self=True)
     if not target_available:
-        return {'success': False, 'error': '没有可选中的玩家'}
+        return None, '没有可选中的玩家'
     if target_id == player_id and not uses_effect_target and _chosen_trigger_forbids_self(definition):
-        return {'success': False, 'error': '不能选择自己作为目标'}
+        return None, '不能选择自己作为目标'
+    return EquipmentTriggerPlan(equipment, target_id, cost_e, cost_m, has_trigger), ''
 
+
+def activate_equipment_trigger(
+    engine: GameEngine, player_id: int, equipment_instance_id: int, requested_target: int,
+) -> dict:
+    plan, error = plan_equipment_trigger(engine, player_id, equipment_instance_id, requested_target)
+    if plan is None:
+        return {'success': False, 'error': error}
+    equipment, target_id, cost_e, cost_m, has_trigger = plan
+    card = equipment.card_instance
     pending_before = getattr(engine, 'pending_v2_ui', None)
     engine._spend_resource(player_id, 'elixir', cost_e, card)
     engine._spend_resource(player_id, 'magic', cost_m, card)
