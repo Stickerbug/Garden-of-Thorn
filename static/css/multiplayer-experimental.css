@@ -666,17 +666,33 @@ html:is(.classic-mobile-canvas, .minimal-mobile-canvas) #view-game.garden-match-
     html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic:not(.hidden) {
         grid-template-columns: clamp(43px, 5cqw, 84px) minmax(0, 1fr) clamp(152px, 20cqw, 297px);
     }
+
+    html:not(.classic-mobile-canvas) #view-game.garden-match-layout .classic-command-panel {
+        flex-direction: column;
+    }
 }
 
 @container gtn-app (orientation: landscape) and (max-height: 260px) {
     html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic:not(.hidden) {
-        --arena-hud-row: 36px;
-        --arena-hand-row: clamp(74px, 37cqh, 106px);
+        --arena-hud-row: 32px;
+        --arena-hand-row: clamp(72px, 37cqh, 106px);
         --arena-hand-card-width: clamp(46px, 13cqw, 63px);
         --arena-response-row: clamp(48px, 32cqh, 83px);
     }
 
+    html[data-ui-shell="experimental"] #view-game.garden-match-layout:not(.hidden) ~ .status-bar {
+        height: 20px;
+        min-height: 20px;
+        padding-block: 0;
+    }
+
+    html:not(.classic-mobile-canvas) #view-game.garden-match-layout .classic-command-panel {
+        overflow: auto;
+        padding: 3px 4px;
+    }
+
     html:not(.classic-mobile-canvas) #view-game.garden-match-layout .classic-end-turn {
+        flex-shrink: 0;
         min-height: 32px;
         padding-block: 4px;
     }

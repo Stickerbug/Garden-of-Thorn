@@ -356,12 +356,31 @@
         frame = 0;
         if (root.dataset.uiShell !== 'experimental' || view.classList.contains('hidden')) return;
         if (syncStageScale()) schedule();
+        const stageWidth = app?.clientWidth ?? view.clientWidth;
+        const stageHeight = app?.clientHeight ?? view.clientHeight;
+        const compactFlow = stageHeight <= 290 || (stageWidth <= 360 && stageHeight <= 500);
+        if (!compactFlow && view.hasAttribute('data-entry-flow')) view.scrollTop = 0;
+        view.toggleAttribute('data-entry-flow', compactFlow);
+        if (compactFlow) {
+            view.dataset.entryScene = stageWidth <= stageHeight ? 'portrait' : 'wide';
+            view.removeAttribute('data-entry-compact');
+            view.removeAttribute('data-entry-tight');
+            scene.dataset.entryLayout = 'shelf';
+            for (const control of controls) {
+                const { row, button } = control;
+                row.removeAttribute('data-entry-face');
+                if (context && button.getClientRects().length) {
+                    paintCaption(measureLabel(control), null, true, stageWidth, stageHeight);
+                }
+            }
+            textPainter?.sync();
+            return;
+        }
         const width = scene.clientWidth;
         const height = scene.clientHeight;
         if (!width || !height || !context) return;
         const portrait = width <= height;
         const composition = portrait ? 'portrait' : 'wide';
-        const scrollable = app && (app.clientWidth <= 380 || app.clientHeight <= 260);
         const compact = !portrait && (height <= 650 || width / height >= 2.2);
         const tight = compact && height <= 380;
         const art = geometry[composition];
@@ -407,7 +426,6 @@
         container.style.setProperty('--entry-title-lane', pixels(titleLane));
         textPainter?.sync();
         const fixedObstacles = obstacles.flatMap((element) => {
-            if (scrollable && (element === status || element.parentElement === toolbar)) return [];
             if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') return [];
             if (toolbarClip && element.parentElement === toolbar && element !== pass) {
                 const { left, right, top, bottom } = element.getBoundingClientRect();
@@ -425,7 +443,7 @@
             return Array.from(text.getClientRects(), localBounds);
         });
         if (walletBounds) fixedObstacles.push(walletBounds);
-        const statusTop = !scrollable && status?.getClientRects().length
+        const statusTop = status?.getClientRects().length
             ? localBounds(status.getBoundingClientRect()).top - 4
             : height;
         const style = getComputedStyle(scene);
@@ -544,6 +562,7 @@
     highContrast.addEventListener?.('change', schedule);
     const sizes = window.ResizeObserver ? new ResizeObserver(schedule) : null;
     if (sizes) {
+        if (app) sizes.observe(app);
         sizes.observe(scene);
         sizes.observe(profile);
         if (toolbar) sizes.observe(toolbar);

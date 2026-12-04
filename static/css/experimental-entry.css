@@ -13,8 +13,8 @@ html[data-ui-shell="experimental"] body:has(> #app #view-login:not(.hidden)) {
 }
 
 html[data-ui-shell="experimental"].aspect-ratio-locked #app:has(#view-login:not(.hidden)) {
-    width: min(100cqw, calc(100cqh * 16 / 9)) !important;
-    height: min(100cqh, calc(100cqw * 9 / 16)) !important;
+    width: calc(var(--gtn-aspect-lock-width) / var(--entry-stage-scale, 1)) !important;
+    height: calc(var(--gtn-aspect-lock-height) / var(--entry-stage-scale, 1)) !important;
 }
 
 html[data-ui-shell="experimental"] body:has(#view-login:not(.hidden)) #dew-hud {
@@ -917,55 +917,6 @@ html[data-ui-shell="experimental"] #view-login .home-footer .home-icp {
     pointer-events: auto;
 }
 
-@container gtn-app (max-height: 260px) or (max-width: 380px) {
-    html[data-ui-shell="experimental"] #app:has(> #view-login:not(.hidden)) > .top-action-buttons {
-        position: relative;
-        inset: auto;
-        flex: 0 0 auto;
-        width: 100%;
-        margin: 0;
-        padding: 4px 8px;
-        overflow-x: auto;
-        background: #62412c;
-        --entry-nav-size: 36px;
-    }
-
-    html[data-ui-shell="experimental"] #app:has(> #view-login:not(.hidden)) > .top-action-buttons #btn-pass-top {
-        position: relative;
-        inset: auto;
-        flex: 0 0 82px;
-        width: 82px !important;
-    }
-
-    html[data-ui-shell="experimental"] #app:has(> #view-login:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
-        flex: 0 0 36px;
-        width: 36px;
-        height: 36px;
-    }
-
-    html[data-ui-shell="experimental"] #view-login:not(.hidden) {
-        overflow-y: auto;
-    }
-
-    html[data-ui-shell="experimental"] #view-login .login-container {
-        position: relative;
-        min-height: 490px;
-        --entry-toolbar-title-top: 0px !important;
-        --entry-title-top: 48px;
-    }
-
-    html[data-ui-shell="experimental"] #view-login .home-identity-widget {
-        --home-avatar-size: clamp(64px, 25cqw, 116px);
-        left: clamp(var(--home-profile-inset), var(--entry-profile-left, 50%), calc(100% - var(--home-profile-inset)));
-        top: clamp(58px, var(--entry-profile-top, 180px), calc(100% - var(--home-avatar-size) - 54px));
-    }
-
-    html[data-ui-shell="experimental"] #view-login:not(.hidden) ~ .status-bar {
-        position: relative;
-        inset: auto;
-    }
-}
-
 html[data-ui-shell="experimental"] #view-login .home-footer :is(.home-copyright, .home-icp) {
     color: inherit;
     -webkit-text-fill-color: currentColor;
@@ -1217,4 +1168,116 @@ html[data-ui-shell="experimental"] #view-login #garden-entry-scene[data-entry-la
         text-shadow: none;
         filter: none;
     }
+}
+
+/* Keep every home action in reach when the scene has no room to project the signs. */
+html[data-ui-shell="experimental"] #app:has(> #view-login[data-entry-flow]:not(.hidden)) > .top-action-buttons {
+    --entry-nav-size: 40px;
+    --entry-pass-width: 96px;
+    --entry-pro-pass-width: 122px;
+    position: relative;
+    inset: auto;
+    flex: 0 0 auto;
+    width: 100%;
+    margin: 0;
+    padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
+    overflow-x: auto;
+    background: #62412c;
+}
+
+html[data-ui-shell="experimental"] #app:has(> #view-login[data-entry-flow]:not(.hidden)) > .top-action-buttons .top-icon-btn:not(.pass-top-btn) {
+    flex: 0 0 var(--entry-nav-size);
+}
+
+html[data-ui-shell="experimental"] #app:has(> #view-login[data-entry-flow]:not(.hidden)) > .top-action-buttons #btn-pass-top {
+    position: relative;
+    inset: auto;
+    flex: 0 0 auto;
+    max-width: none;
+    --entry-pass-level-size: 24px;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow]:not(.hidden) {
+    --entry-title-size: clamp(24px, 7cqw, 38px);
+    overflow-y: auto;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] .login-container {
+    position: relative;
+    inset: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    height: auto;
+    min-height: 100%;
+    padding: 8px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+    background: #705238 var(--entry-scene-art) center / cover no-repeat;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] :is(.beta-mode-badge:not(.hidden), .home-footer, .account-warning-banner, .home-identity-widget, #garden-entry-tools) {
+    position: relative;
+    inset: auto;
+    grid-column: 1;
+    max-width: 100%;
+    transform: none;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] .beta-mode-badge {
+    justify-self: start;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] .title-sub {
+    --entry-title-sub-size: 21px;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] .home-identity-widget {
+    --home-avatar-size: min(90px, 27cqw);
+    --home-card-width: min(66px, 20cqw);
+    --home-card-slot: calc(var(--home-card-width) - 10px);
+    --home-name-width: 100%;
+    --home-identity-width: min(100%, 230px);
+    justify-self: center;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] #garden-tabletop-shadows {
+    display: none;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] #garden-entry-scene[data-entry-layout] {
+    position: static;
+    inset: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    height: auto;
+    padding: 0 0 3px;
+    background: none;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] #garden-entry-tools {
+    justify-content: flex-start;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow][data-entry-scene="wide"] .login-container {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow][data-entry-scene="wide"] .home-identity-widget {
+    --home-avatar-size: min(90px, 15cqw);
+    --home-card-width: min(66px, 10cqw);
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow][data-entry-scene="wide"] #garden-entry-scene[data-entry-layout] {
+    grid-area: 1 / 2 / span 4;
+    align-content: start;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow] :is(.account-warning-banner, #login-error, #garden-entry-tools, .home-footer) {
+    grid-column: 1 / -1;
+}
+
+html[data-ui-shell="experimental"] #view-login[data-entry-flow]:not(.hidden) ~ .status-bar {
+    position: relative;
+    inset: auto;
+    height: 24px;
+    min-height: 24px;
+    padding-block: 0;
 }

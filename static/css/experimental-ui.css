@@ -2170,4 +2170,9 @@ html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:ha
     html[data-ui-shell="experimental"] .xui-ann-layout {
         flex: 1 0 218px;
     }
+
+    html[data-ui-shell="experimental"] #changelog-popover #ann-list {
+        flex: 1 1 108px;
+        min-height: 88px;
+    }
 }

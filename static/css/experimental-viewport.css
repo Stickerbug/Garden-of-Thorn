@@ -48,6 +48,10 @@ html[data-ui-shell="experimental"] #app {
     --gtn-panel-bottom: max(10px, env(safe-area-inset-bottom));
 }
 
+html[data-ui-shell="experimental"].aspect-ratio-locked #app > .account-popover {
+    position: absolute;
+}
+
 html[data-ui-shell="experimental"] #app > .account-popover:not(#changelog-popover, #title-shop-popover) {
     max-inline-size: calc(100% - 2 * var(--gtn-panel-inline-gap));
     max-block-size: calc(100% - 62px - var(--gtn-panel-bottom));
