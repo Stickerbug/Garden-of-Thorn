@@ -5,7 +5,6 @@ from typing import Any, Dict, List, Optional, Set
 
 from mod_spec_v2 import (
     API_VERSION,
-    ATOMIC_OP_MACROS,
     CARD_QUERY_FILTERS,
     CARD_TYPES,
     CARD_ZONES,
@@ -15,20 +14,17 @@ from mod_spec_v2 import (
     CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
-    DUAL_STEP_AND_EXPRESSION_OPS,
+    EVENT_HOOK_OPS,
     EXPRESSION_OPS,
     FORMAT_VERSION,
     INPUT_VALUE_TYPES,
-    INTERNAL_HANDLERS,
     PILE_POSITIONS,
     PILE_ZONES,
-    PUBLIC_ATOMS,
     QUEUED_COPY_FIELDS,
     REMOVED_ATOMIC_OPS,
     RENAMED_ATOMIC_OPS,
     RESERVED_NAMESPACES,
     REQUEST_UI_ON_INVALID_VALUES,
-    RUNTIME_STEP_OPS,
     SCHEDULE_EVENTS,
     SCHEDULE_MAX_OCCURRENCES,
     TEXT_INPUT_HARD_MAX_LENGTH,
@@ -36,9 +32,9 @@ from mod_spec_v2 import (
     TEXT_INPUT_NORMALIZES,
     VALID_CAPABILITIES,
     VALID_EVENT_HOOKS,
-    VALID_LOGIC_OPS,
     VALID_PATCH_OPS,
     VALID_REGISTRY_KEYS,
+    VALID_STEP_OPS,
     VALID_UI_CONTROL_TYPES,
     VALID_UI_COMPONENT_TYPES,
     damage_pipeline_warnings,
@@ -69,9 +65,6 @@ REGISTRY_LIMITS = {
 }
 
 RESOURCE_REGISTRY_KEYS = ("cards", "tags", "statuses", "opening_events", "ui_components")
-_STEP_OPERATIONS = PUBLIC_ATOMS.union(
-    INTERNAL_HANDLERS, ATOMIC_OP_MACROS, RUNTIME_STEP_OPS, DUAL_STEP_AND_EXPRESSION_OPS,
-)
 
 
 @dataclass
@@ -812,30 +805,32 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         errors.append(f"{label} 必须是对象")
         return 1
     op = step.get("op") or step.get("type")
-    if op not in VALID_LOGIC_OPS:
-        replacement = REMOVED_ATOMIC_OPS.get(op) if isinstance(op, str) else None
-        if isinstance(op, str) and op in REMOVED_ATOMIC_OPS:
+    if not isinstance(op, str):
+        errors.append(f"{label}.op 必须是步骤名")
+        return 1
+    if op not in VALID_STEP_OPS:
+        if op in REMOVED_ATOMIC_OPS:
+            replacement = REMOVED_ATOMIC_OPS[op]
             hint = f"，请改用 {replacement}" if replacement else "，该 op 没有等价替代"
             errors.append(
                 f"{label}.op 已移除（Round 20 长尾清理 / Round 25 登记残留清理 / "
                 f"Round 30 零用量清理 / Round 31 真删真合）: {op}{hint}"
             )
-        elif isinstance(op, str) and op in RENAMED_ATOMIC_OPS:
+        elif op in RENAMED_ATOMIC_OPS:
             errors.append(
                 f"{label}.op 已改名（Round 22 别名收敛 / Round 25 登记残留清理 / "
                 f"Round 30 零用量清理 / Round 31 真删真合）: {op}，"
                 f"请改用 {RENAMED_ATOMIC_OPS[op]}"
             )
-        else:
-            errors.append(f"{label}.op 不在 DSL 白名单中: {op}")
-    count = 1
-    # Round 89 / 批次 CK：**位置校验**——补全登记表后，取值表达式 / 条件算子的名字也在
-    # 契约白名单里；把它们当步骤写要拿到明确报错，而不是"通过了校验、运行时才炸"。
-    if isinstance(op, str) and op and op not in _STEP_OPERATIONS:
-        if op in EXPRESSION_OPS:
+        elif op in EXPRESSION_OPS:
             errors.append(f"{label}.op 是取值表达式算子，不能当步骤写: {op}（写在数值/文本参数位）")
         elif op in CONDITION_OPS:
             errors.append(f"{label}.op 是条件算子，不能当步骤写: {op}（写在 condition/run_if/unless 位置）")
+        elif op in EVENT_HOOK_OPS:
+            errors.append(f"{label}.op 是事件名，不能当步骤写: {op}")
+        else:
+            errors.append(f"{label}.op 不在 DSL 白名单中: {op}")
+    count = 1
     # Round 80 / 批次 BZ：``request_ui`` 的内联窗口文案检查（中文优先，见用户规则）。
     # 只是**警告**：英文窗口不算写错，但按项目口径应该补中文。
     if op == "request_ui" and isinstance(step.get("component"), dict):

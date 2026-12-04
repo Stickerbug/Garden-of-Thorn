@@ -9,6 +9,7 @@
 
 * 每个 op 的编辑器元数据（块 id、分类、句型、参数名与种类、文档）；
 * 每个 op 是否存在于运行时；
+* ``stepOps`` —— 校验器允许写在规则步骤位置的 op；
 * ``runtimeOnly`` —— 运行时支持但编辑器还没有块的 op（编辑器的能力缺口）；
 * ``needsReview`` —— 运行时白名单以外的编辑器标签及其代码引用。
 
@@ -99,6 +100,7 @@ def main(argv=None) -> int:
 
     payload = {
         "runtimeOps": len(runtime_ops),
+        "stepOps": sorted(mod_spec_v2.VALID_STEP_OPS),
         "blockOps": len(blocks),
         "ops": dict(sorted(blocks.items())),
         "runtimeOnly": runtime_only,

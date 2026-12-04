@@ -56,6 +56,13 @@ def test_lab_reports_real_runtime_errors_from_the_draft():
     assert report['trace'][0]['outcome'] == 'error'
 
 
+@pytest.mark.parametrize('op, role', [('zone_count', '取值表达式'), ('on_owner_turn_start', '事件名')])
+def test_lab_detects_non_step_operations_before_play(op, role):
+    report = run_lab('1v1', steps=[{'op': op}])
+    assert not report['success']
+    assert any('on_play[0].op' in error and role in error for error in report['errors'])
+
+
 def test_lab_can_advance_a_turn_and_observe_a_scheduled_effect():
     staged = run_lab('1v1', 'vanilla:manaorb', delayed=True)
     resolved = run_lab('1v1', 'vanilla:manaorb', delayed=True, turns=1)
