@@ -20,6 +20,50 @@ _CONTEXT_TARGET_ALIASES = (*_WIDE_TARGET_ALIASES, 'event_target', *_SOURCE_TARGE
 _RANDOM_SELECTABLE_ALIASES = ('random_selectable', 'random_selectable_player')
 LEGACY_BOUNCE_CHOICE_KEYS = ('_desert_marble_targets', '_arctic_ricochet_targets')
 
+# Serialized player-state keys retained for existing replays and snapshots.
+_PENDING_TARGET_EXCLUSIONS = 'bio_job_application_pending'
+ACTIVE_TARGET_EXCLUSIONS = 'bio_job_application_active'
+
+
+def exclude_targets_next_turn(
+    engine: GameEngine, player_id: int, card: CardInstance | None,
+    actor_selector: Any, excluded_selector: Any, context: dict | None,
+) -> None:
+    excluded = engine._list_effect_targets(player_id, card, excluded_selector, context)
+    if not excluded:
+        return
+    for actor in engine._list_effect_targets(player_id, card, actor_selector, context):
+        variables = engine.players[actor].custom_vars
+        pending = variables.get(_PENDING_TARGET_EXCLUSIONS, [])
+        if not isinstance(pending, list):
+            pending = [pending]
+        variables[_PENDING_TARGET_EXCLUSIONS] = pending + excluded
+
+
+def begin_turn_target_exclusions(engine: GameEngine, player_id: int) -> None:
+    variables = engine.players[player_id].custom_vars
+    pending = variables.pop(_PENDING_TARGET_EXCLUSIONS, [])
+    if not isinstance(pending, list):
+        pending = [pending]
+    variables[ACTIVE_TARGET_EXCLUSIONS] = [
+        int(seat) for seat in pending
+        if str(seat).lstrip('-').isdigit() and engine._valid_player_id(seat)
+    ]
+
+
+def target_is_excluded(engine: GameEngine, player_id: int, target_id: int) -> bool:
+    if not 0 <= player_id < len(engine.players):
+        return False
+    excluded = engine.players[player_id].custom_vars.get(ACTIVE_TARGET_EXCLUSIONS)
+    if excluded is None:
+        return False
+    if not isinstance(excluded, list):
+        excluded = [excluded]
+    try:
+        return target_id in [int(seat) for seat in excluded]
+    except (TypeError, ValueError, OverflowError):
+        return False
+
 
 def event_target_references(value: Any, *, stop_after_first: bool = False) -> int:
     """Read which target selectors occur in a card's effect tree."""

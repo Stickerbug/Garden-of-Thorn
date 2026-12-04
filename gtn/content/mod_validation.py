@@ -39,6 +39,9 @@ from mod_spec_v2 import (
     VALID_EVENT_HOOKS,
     VALID_PATCH_OPS,
     VALID_REGISTRY_KEYS,
+    TURN_CONTROL_MODES,
+    TURN_EXCLUSION_FIELDS,
+    TURN_EXCLUSION_SELECTORS,
     VALID_STEP_OPS,
     VALID_UI_CONTROL_TYPES,
     VALID_UI_COMPONENT_TYPES,
@@ -1009,6 +1012,12 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
                 errors.append(f"{label}.exclude_card_ids 必须是完整卡牌 ID 的数组")
     if op == "resource_op" and step.get("mode") == "transfer":
         _validate_resource_transfer(step, label, errors)
+    if op == "turn_control":
+        mode = step.get("mode", "end")
+        if mode not in TURN_CONTROL_MODES:
+            errors.append(f"{label}.mode 必须是 {' / '.join(TURN_CONTROL_MODES)}")
+        elif mode == "exclude_targets":
+            _validate_turn_exclusions(step, label, errors)
     if op == "health_op" and step.get("mode", "heal") not in HEALTH_MODES:
         errors.append(f"{label}.mode 必须是 {' / '.join(HEALTH_MODES)}")
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
@@ -1041,6 +1050,21 @@ def _validate_for_each(step: dict, label: str, errors: list[str]) -> None:
         errors.append(f"{label}.as 必须是非空变量名")
 
 
+def _validate_turn_exclusions(step: dict, label: str, errors: list[str]) -> None:
+    for field in sorted(step.keys() - TURN_EXCLUSION_FIELDS):
+        errors.append(f"{label}.{field} 不是回合目标限制参数")
+    for field in TURN_EXCLUSION_SELECTORS:
+        value = step.get(field)
+        selectors = value if isinstance(value, list) else [value]
+        if not selectors or not all(_player_selector(selector) for selector in selectors):
+            errors.append(f"{label}.{field} 必须是玩家选择器或选择器数组")
+
+
+def _player_selector(value: Any) -> bool:
+    return bool(type(value) is int and value >= 0 or isinstance(value, str) and value.strip()
+                or isinstance(value, dict) and value)
+
+
 def _validate_resource_transfer(step: dict, label: str, errors: list[str]) -> None:
     fields = {"op", "mode", "resource", "source", "target", "amount", "receive", "log",
               "condition", "run_if", "unless"}
@@ -1050,8 +1074,7 @@ def _validate_resource_transfer(step: dict, label: str, errors: list[str]) -> No
         errors.append(f"{label}.resource 必须是 e 或 m")
     for field in ("source", "target"):
         value = step.get(field)
-        if not (type(value) is int and value >= 0 or isinstance(value, str) and value.strip()
-                or isinstance(value, dict) and value):
+        if not _player_selector(value):
             errors.append(f"{label}.{field} 必须是玩家选择器")
     for field, value in (("amount", step.get("amount")), ("receive", step.get("receive", 1))):
         if not (type(value) is int and value > 0 or isinstance(value, dict) and value):

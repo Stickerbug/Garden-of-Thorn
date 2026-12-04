@@ -376,7 +376,7 @@ class GameEngine2v2(GameEngine):
             self._advance_turn()
             return
         self._skip_current_turn_after_start = False
-        self._bio_turn_start_setup(player_id)
+        self._reset_player_turn_rules(player_id)
         if self._apply_turn_start_effects_2v2(player_id):
             self._continue_turn_start_2v2(player_id)
 

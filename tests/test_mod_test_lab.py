@@ -81,6 +81,31 @@ def test_lab_reports_invalid_equipment_projection_fields_before_play():
                    for error in report['errors'])
 
 
+def test_lab_applies_next_turn_target_exclusions_from_authored_selectors():
+    report = run_lab('2v2', steps=[{
+        'op': 'turn_control', 'mode': 'exclude_targets', 'target': 'all_enemies',
+        'exclude': ['self', 'teammate'],
+    }], players=[{'elixir': 5}, {}, {'hand': ['vanilla:basic'], 'deck': ['vanilla:basic']}], actions=[
+        {'action': 'end_turn', 'seat': 0},
+        {'action': 'play', 'seat': 2, 'target': 1, 'index': 0},
+    ])
+    trace, = report['trace']
+    assert (trace['op'], trace['outcome']) == ('turn_control', 'settled')
+    assert [action['success'] for action in report['replay']] == [True, False]
+    assert report['errors'] == ['没有可选中的玩家']
+    assert len(report['after'][2]['hand']) == 2
+
+
+def test_lab_rejects_unknown_turn_modes_and_malformed_exclusions():
+    report = run_lab('1v1', steps=[
+        {'op': 'turn_control', 'mode': 'skip_turn'},
+        {'op': 'turn_control', 'mode': 'exclude_targets', 'exclude': [], 'duration': 2},
+    ])
+    assert not report['success']
+    for path in ('steps[0].mode', 'steps[1].target', 'steps[1].exclude', 'steps[1].duration'):
+        assert any(path in error for error in report['errors'])
+
+
 def test_lab_reports_real_runtime_errors_from_the_draft():
     report = run_lab('1v1', {'op': 'literal', 'value': 'lab:missing'})
     assert not report['success']

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
 from gtn.rules.damage_types import DAMAGE_TAG_BATTERY, DAMAGE_TYPE_MAGIC
+from gtn.rules.effect_targets import ACTIVE_TARGET_EXCLUSIONS
 
 if TYPE_CHECKING:
     from cards import CardInstance
@@ -183,7 +184,8 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
         engine._clear_invincible_state(player_id)
         engine.log_msg(f"{engine.pn(player_id)}的无敌效果结束")
     engine._decay_ocean_card_charge_turn_end(player_id)
-    engine._bio_turn_end_cleanup(player_id)
+    player.custom_vars.pop(ACTIVE_TARGET_EXCLUSIONS, None)
+    player.custom_vars.pop('bio_opal_used_this_turn', None)
     from gtn.rules.formal_logic_runtime import on_turn_end as formal_logic_turn_end
 
     formal_logic_turn_end(engine, player_id)

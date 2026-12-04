@@ -176,8 +176,8 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
                   "body": [{"op": "log", "message": "事件触发"}]}, "触发/响应/收尾族唯一入口"),
     "modify_event_value": ("修改事件数值", "event", {"mode": "add", "value": 1}, "响应窗口里改伤害值等"),
     # ---- 回合与收尾 ----
-    "turn_control": ("回合控制", "turn", {"mode": "skip_turn", "target": "enemy", "amount": 1},
-                     "mode 认 skip_turn / extra_turn / force_end 等"),
+    "turn_control": ("回合控制", "turn", {"mode": "skip", "target": "enemy", "amount": 1},
+                     "mode 为 end / skip / extra / forced_action / exclude_targets"),
     "defer_game_over": ("延迟游戏结束", "turn",
                         {"body": [{"op": "log", "message": "结算完再判定死亡"}]}, "把死亡判定推到这段效果之后"),
     # ---- 标签 ----

@@ -19,7 +19,7 @@ from cards import (
     clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from mod_spec_v2 import HEALTH_MODES, retired_step_message
+from mod_spec_v2 import HEALTH_MODES, TURN_CONTROL_MODES, retired_step_message
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
 from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
@@ -103,11 +103,12 @@ from gtn.rules.runtime_inputs import (
 )
 from gtn.rules.direct_damage import apply_health_loss, deal_direct_damage
 from gtn.rules.effect_targets import (
-    LEGACY_BOUNCE_CHOICE_KEYS, bounce_target_ids, data_step_targets,
-    event_target_references, is_duel_reference_target, list_effect_targets,
+    LEGACY_BOUNCE_CHOICE_KEYS, begin_turn_target_exclusions, bounce_target_ids, data_step_targets,
+    event_target_references, exclude_targets_next_turn, is_duel_reference_target, list_effect_targets,
     prepare_declared_secondary_targets, prepare_play_bounce_targets,
     resolve_bound_target, resolve_duel_relative_targets, resolve_duel_target, resolve_group_targets,
-    resolve_mode_targets, resolve_step_targets, secondary_attack_target_ids, wide_strike_target_ids,
+    resolve_mode_targets, resolve_step_targets, secondary_attack_target_ids, target_is_excluded,
+    wide_strike_target_ids,
 )
 from gtn.rules.card_transform import (
     choose_weighted_card_id, dna_replacement_candidates, transform_equipment, transform_zone_card,
@@ -3076,7 +3077,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if maybe_prompt_great_mathematician(self, player_id):
             return
         self._reset_achievement_turn_stats(player_id)
-        self._bio_turn_start_setup(player_id)
+        self._reset_player_turn_rules(player_id)
         self._apply_turn_start_effects(player_id)
         if self.game_over:
             return
@@ -4428,17 +4429,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                                 alive_required: bool = True) -> bool:
         if not (0 <= target_id < len(self.players)):
             return False
-        if 0 <= player_id < len(self.players):
-            blocked_targets = (getattr(self.players[player_id], 'custom_vars', {}) or {}).get(
-                'bio_job_application_active', []
-            )
-            if not isinstance(blocked_targets, list):
-                blocked_targets = [blocked_targets]
-            try:
-                if target_id in {int(pid) for pid in blocked_targets}:
-                    return False
-            except Exception:
-                pass
+        if target_is_excluded(self, player_id, target_id):
+            return False
         if target_id == player_id:
             return bool(allow_self)
         target = self.players[target_id]
@@ -5524,57 +5516,9 @@ class GameEngine(reality_events.RealityEngineMixin):
     # ``max`` 就能逐字复刻。旧名与四个 mode 的旧原子名都进
     # ``mod_spec_v2.REMOVED_ATOMIC_OPS``（带完整替代 JSON）。
 
-    TURN_CONTROL_MODES = ('end', 'skip', 'extra', 'forced_action')
-
-    def _turn_control_mode(self, params) -> str:
-        """``turn_control`` 的 ``mode`` 判别值（别名归一，默认 ``end``）。"""
-
-        mode = str(params.get('mode') or '').strip().lower()
-        return {
-            '': 'end',
-            'force_end': 'end',
-            'force_end_turn': 'end',
-            'end_turn': 'end',
-            'skip_turn': 'skip',
-            'stun': 'skip',
-            'extra_turn': 'extra',
-            'additional_turn': 'extra',
-            # Round 45 / 批次 AI：``honey_control``（蜜糖控制）并进本伞的第四
-            # 个 mode。旧 op 名、``honey`` 与 ``forced`` 都归一到这里。
-            'honey_control': 'forced_action',
-            'honey': 'forced_action',
-            'forced': 'forced_action',
-        }.get(mode, mode)
-
     def _atomic_turn_control(self, player_id, card, params, log, choice, context):
-        """Round 38 / 批次 AD-3：回合控制族三合一（``mode`` 选类别）。
-
-        ``force_end_turn`` / ``skip_turn`` / ``extra_turn`` 三条同形原子合并成
-        这一条；三个分支的实现体逐字来自旧处理器，时点语义不变：
-
-        * ``mode:"end"``（旧 ``force_end_turn``）——只给**出牌者**挂
-          ``force_end_turn`` 标记；真正结束回合的判定在 ``_play_card`` 把本牌
-          整套效果结算完之后（见那里的注释），所以"本牌结算完再结束"不变。
-          旧实现不解析 ``target``，这里同样不解析（官方包写 ``target:"self"``
-          的老数据因此行为一致）。
-        * ``mode:"skip"``（旧 ``skip_turn``）——目标 +N 层眩晕，状态免疫判定
-          与成就峰值记录逐字保留。
-        * ``mode:"extra"``（旧 ``extra_turn``）——目标获得一个额外回合。
-
-        Round 45 / 批次 AI 追加第四个分支：
-
-        * ``mode:"forced_action"``（旧 ``honey_control``）——目标下回合被
-          自动控制（默认只自动打荆棘牌；``attack_only:false`` 放开牌型、
-          ``end_turn_when_stuck:false`` 卡住时不自动结束回合、
-          ``forced_target`` 指定强制攻击对象、``damage_multiplier`` 叠加
-          自动行动期间的伤害倍率）。实现体逐字来自旧 ``_atomic_honey_control``
-          （见 :meth:`_turn_control_forced_action`）。
-        """
-
-        if not isinstance(params, dict):
-            params = {}
-        mode = self._turn_control_mode(params)
-        if mode not in self.TURN_CONTROL_MODES:
+        mode = params.get('mode', 'end')
+        if mode not in TURN_CONTROL_MODES:
             self._log_mod_runtime_error(
                 'turn_control', RuntimeError(f'unsupported mode: {mode}'), player_id, card,
             )
@@ -5598,6 +5542,9 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         if mode == 'forced_action':
             self._turn_control_forced_action(player_id, card, params, log)
+            return
+        if mode == 'exclude_targets':
+            exclude_targets_next_turn(self, player_id, card, params['target'], params['exclude'], context)
             return
         target_id = self._resolve_target(player_id, params.get('target', 'self'))
         if not self._valid_player_id(target_id):
@@ -6496,28 +6443,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         if lost > 0:
             self.log_msg(f"{self.pn(player_id)}的负债使其失去1E")
 
-    def _bio_turn_start_setup(self, player_id: int):
-        if not self._valid_player_id(player_id):
-            return
-        ps = self.players[player_id]
-        pending = ps.custom_vars.pop('bio_job_application_pending', [])
-        if not isinstance(pending, list):
-            pending = [pending]
-        ps.custom_vars['bio_job_application_active'] = [
-            int(pid) for pid in pending
-            if str(pid).lstrip('-').isdigit() and self._valid_player_id(int(pid))
-        ]
-        ps.custom_vars['bio_opal_used_this_turn'] = False
-
-    def _bio_turn_end_cleanup(self, player_id: int):
-        if not self._valid_player_id(player_id):
-            return
-        ps = self.players[player_id]
-        for key in (
-            'bio_job_application_active',
-            'bio_opal_used_this_turn',
-        ):
-            ps.custom_vars.pop(key, None)
+    def _reset_player_turn_rules(self, player_id: int) -> None:
+        begin_turn_target_exclusions(self, player_id)
+        self.players[player_id].custom_vars['bio_opal_used_this_turn'] = False
 
     _bio_after_damage_hit = declared_card_effects.after_damage_hit
 

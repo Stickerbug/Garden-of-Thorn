@@ -52,6 +52,9 @@ COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
 }
 SELECTION_PRICE_RESOURCES = ("elixir", "magic")
 HEALTH_MODES = ("heal", "lose", "set", "swap", "revive")
+TURN_CONTROL_MODES = ("end", "skip", "extra", "forced_action", "exclude_targets")
+TURN_EXCLUSION_SELECTORS = ("target", "exclude")
+TURN_EXCLUSION_FIELDS = frozenset({"op", "mode", "condition", "run_if", "unless", *TURN_EXCLUSION_SELECTORS})
 WHILE_EQUIPPED_FIELDS = {"armor": "nonnegative_integer", "status_immunity": "boolean"}
 
 
@@ -1945,6 +1948,9 @@ AUTHOR_SCHEMA = {
     "retiredStepBodyFields": RETIRED_STEP_BODY_FIELDS,
     "forEachFields": sorted(FOR_EACH_FIELDS),
     "forEachBindings": list(FOR_EACH_BINDINGS),
+    "turnControlModes": list(TURN_CONTROL_MODES),
+    "turnExclusionSelectors": list(TURN_EXCLUSION_SELECTORS),
+    "turnExclusionFields": sorted(TURN_EXCLUSION_FIELDS),
     "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
 }
 
