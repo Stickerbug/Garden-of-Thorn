@@ -30,6 +30,7 @@
     const client = window.navigator;
     const agent = client?.userAgent || '';
     const mobileBrowser = client?.userAgentData?.mobile === true
+        || client?.userAgentData?.platform === 'Android'
         || /Android|iPhone|iPad|iPod/.test(agent)
         || (client?.platform === 'MacIntel' && client.maxTouchPoints > 1);
     const desktopBrowser = !mobileBrowser
@@ -57,8 +58,13 @@
     let desktopDensity = 1;
     let desktopWidthRatio = 1;
     let desktopResolution;
-    const desktopSheets = new WeakMap();
-    const viewportLength = /-?(?:\d*\.)?\d+(?:[dsl])?v(?:min|max|[whib])\b/g;
+    let mobileLayout;
+    let mobileViewportSample;
+    let layoutStylesActive = false;
+    const layoutSheets = new WeakMap();
+    const mobileWidth = 'var(--gtn-mobile-stage-width)';
+    const mobileHeight = 'var(--gtn-mobile-stage-height)';
+    const viewportLength = /(-?(?:\d*\.)?\d+)((?:[dsl])?v(?:min|max|[whib]))\b/g;
     const viewportCondition = /\([^()]*\)/g;
     const viewportDimension = /(?:^|[\s(])(?:(?:min|max)-)?(?:width|height)(?=\s|:|[<>=)])/;
     const zoomLevels = [.25, 1 / 3, .5, 2 / 3, .75, .8, .9, 1, 1.1, 1.2, 1.25, 4 / 3, 1.5, 1.7, 1.75, 2, 2.4, 2.5, 3, 4, 5];
@@ -215,8 +221,8 @@
         return devicePixelRatio / desktopDensity;
     }
 
-    function desktopSheetRules(sheet) {
-        if (desktopSheets.has(sheet)) return desktopSheets.get(sheet);
+    function layoutSheetRules(sheet) {
+        if (layoutSheets.has(sheet)) return layoutSheets.get(sheet);
         let rules;
         try { rules = sheet.cssRules; } catch { return null; }
         if (!rules) return null;
@@ -229,15 +235,23 @@
                 }
                 if (rule.style) for (const property of Array.from(rule.style)) {
                     const value = rule.style.getPropertyValue(property);
-                    const adjusted = value.replace(viewportLength, length => `calc(${length} * var(--gtn-desktop-page-zoom))`);
-                    if (adjusted !== value) lengths.push([rule.style, property, value, adjusted, rule.style.getPropertyPriority(property)]);
+                    const desktop = value.replace(viewportLength, length => `calc(${length} * var(--gtn-desktop-page-zoom))`);
+                    if (desktop === value) continue;
+                    const mobile = value.replace(viewportLength, (_, size, unit) => {
+                        const suffix = unit.replace(/^[dsl]?v/, '');
+                        const dimension = suffix === 'min' || suffix === 'max'
+                            ? `${suffix}(${mobileWidth}, ${mobileHeight})`
+                            : suffix === 'w' || suffix === 'i' ? mobileWidth : mobileHeight;
+                        return `calc(${Number(size) / 100} * ${dimension})`;
+                    });
+                    lengths.push({ style: rule.style, property, native: value, desktop, mobile, priority: rule.style.getPropertyPriority(property) });
                 }
                 if (rule.cssRules) visit(rule.cssRules);
             }
         }
         visit(rules);
-        const result = { lengths, queries, zoom: 1 };
-        desktopSheets.set(sheet, result);
+        const result = { lengths, queries, mode: 'native', widthScale: 1, heightScale: 1 };
+        layoutSheets.set(sheet, result);
         return result;
     }
 
@@ -255,24 +269,50 @@
         const property = '--gtn-desktop-page-zoom';
         if (desktopZoom === 1) root.style.removeProperty(property);
         else if (root.style.getPropertyValue(property) !== String(desktopZoom)) root.style.setProperty(property, String(desktopZoom));
+    }
 
+    function syncLayoutStyles() {
+        const mode = mobileLayout ? 'mobile' : desktopZoom === 1 ? 'native' : 'desktop';
+        const active = mode !== 'native';
+        if (!active && !layoutStylesActive) return;
+        layoutStylesActive = active;
+        const widthScale = mobileLayout ? window.innerWidth / mobileLayout.width : 1 / desktopZoom;
+        const heightScale = mobileLayout ? window.innerHeight / mobileLayout.height : 1 / desktopZoom;
         for (const sheet of document.styleSheets) {
-            const rules = desktopZoom === 1 ? desktopSheets.get(sheet) : desktopSheetRules(sheet);
-            if (!rules || rules.zoom === desktopZoom) continue;
-            if ((rules.zoom === 1) !== (desktopZoom === 1)) {
-                for (const [style, name, original, adjusted, priority] of rules.lengths) {
-                    style.setProperty(name, desktopZoom === 1 ? original : adjusted, priority);
+            const rules = active ? layoutSheetRules(sheet) : layoutSheets.get(sheet);
+            if (!rules || (rules.mode === mode && rules.widthScale === widthScale && rules.heightScale === heightScale)) continue;
+            if (rules.mode !== mode) {
+                for (const length of rules.lengths) {
+                    length.style.setProperty(length.property, length[mode], length.priority);
                 }
             }
-            // Media queries use the browser viewport even when the root has a CSS zoom.
             for (const [media, original] of rules.queries) {
-                media.mediaText = desktopZoom === 1 ? original : original.replace(viewportCondition, condition => {
+                media.mediaText = !active ? original : original.replace(viewportCondition, condition => {
                     if (!viewportDimension.test(condition)) return condition;
+                    const scale = /\bheight\b/.test(condition) ? heightScale : widthScale;
                     return condition.replace(/(\d+(?:\.\d+)?)(px|em|rem)\b/g, (_, size, unit) =>
-                        `${Number((Number(size) / desktopZoom).toFixed(5))}${unit}`);
+                        `${Number((Number(size) * scale).toFixed(5))}${unit}`);
                 });
             }
-            rules.zoom = desktopZoom;
+            rules.mode = mode;
+            rules.widthScale = widthScale;
+            rules.heightScale = heightScale;
+        }
+    }
+
+    function setMobileLayout(layout) {
+        if (!layout && !mobileLayout) return;
+        if (Boolean(layout) !== Boolean(mobileLayout)) root.toggleAttribute('data-gtn-mobile-stage', Boolean(layout));
+        if (!layout) mobileViewportSample = null;
+        mobileLayout = layout;
+        const properties = {
+            '--gtn-mobile-stage-width': layout && `${layout.width}px`,
+            '--gtn-mobile-stage-height': layout && `${layout.height}px`,
+            '--gtn-mobile-page-zoom': layout && String(layout.zoom),
+        };
+        for (const [key, value] of Object.entries(properties)) {
+            if (!value) root.style.removeProperty(key);
+            else if (root.style.getPropertyValue(key) !== value) root.style.setProperty(key, value);
         }
     }
 
@@ -288,24 +328,54 @@
         const usesMobileViewport = client?.maxTouchPoints > 0 && window.visualViewport?.scale < 1;
         useTouchLayout ||= !desktopBrowser && (touchViewport.matches || usesMobileViewport);
         syncDesktopViewport(enabled && !useTouchLayout);
+        let layout = null;
         if (enabled && useTouchLayout) {
             const portrait = portraitViewport.matches;
             const width = portrait ? 540 : 1160;
             // Visual viewport width and scale change inversely during a pinch.
-            // Their product measures the space the browser gives the stage.
             const visual = window.visualViewport;
-            const available = Math.round(visual?.width * visual?.scale) || window.screen.width;
-            const initial = `initial-scale=${(available / width).toFixed(6)}`;
-            content = [`width=${width}`, initial, ...viewportOptions].join(', ');
+            const availableWidth = Math.round(visual?.width * visual?.scale) || window.screen.width;
+            const availableHeight = Math.round(visual?.height * visual?.scale);
+            if (availableWidth > 0 && availableHeight > 0 && window.CSS?.supports('zoom', '1')) {
+                // Keep the browser viewport independent of the game's logical dimensions.
+                content = ['width=device-width', 'initial-scale=1', ...viewportOptions].join(', ');
+                const changingViewport = viewport.content !== content;
+                const { devicePixelRatio, innerWidth } = window;
+                if (changingViewport || mobileViewportSample?.availableWidth !== availableWidth
+                    || mobileViewportSample?.devicePixelRatio !== devicePixelRatio
+                    || mobileViewportSample?.innerWidth !== innerWidth) {
+                    // Native zoom can change the viewport's base scale along with its width or pixel density.
+                    // A pinch keeps those measurements stable and retains that base scale.
+                    mobileViewportSample = { availableWidth, devicePixelRatio, innerWidth, scale: changingViewport ? 1 : visual.scale };
+                }
+                if (changingViewport) {
+                    window.requestAnimationFrame?.(() => {
+                        mobileViewportSample = null;
+                        syncViewport();
+                    });
+                }
+                const unitsPerPixel = width / availableWidth;
+                layout = {
+                    width,
+                    height: Math.max(1, Math.floor(availableHeight * unitsPerPixel)),
+                    zoom: unitsPerPixel * mobileViewportSample.scale,
+                };
+            } else {
+                const initial = `initial-scale=${(availableWidth / width).toFixed(6)}`;
+                content = [`width=${width}`, initial, ...viewportOptions].join(', ');
+            }
             root.dataset.uiViewport = portrait ? 'portrait' : 'landscape';
         } else {
             delete root.dataset.uiViewport;
         }
         if (viewport.content !== content) viewport.content = content;
+        setMobileLayout(layout);
+        syncLayoutStyles();
     }
 
     function layoutViewport() {
         if (root.dataset.uiShell !== SHELL_EXPERIMENTAL) return null;
+        if (mobileLayout) return mobileLayout;
         if (desktopZoom !== 1) {
             const visual = window.visualViewport;
             return {
@@ -319,8 +389,9 @@
 
     function layoutBounds(element) {
         const rect = element.getBoundingClientRect();
-        if (desktopZoom === 1) return rect;
-        return new DOMRect(rect.x * desktopZoom, rect.y * desktopZoom, rect.width * desktopZoom, rect.height * desktopZoom);
+        const zoom = mobileLayout?.zoom ?? desktopZoom;
+        if (zoom === 1) return rect;
+        return new DOMRect(rect.x * zoom, rect.y * zoom, rect.width * zoom, rect.height * zoom);
     }
 
     function apply() {
@@ -384,10 +455,13 @@
 
     window.addEventListener('resize', syncPresentation);
     window.addEventListener('pageshow', syncPresentation);
+    window.visualViewport?.addEventListener?.('resize', () => {
+        if (useTouchLayout && root.dataset.uiShell === SHELL_EXPERIMENTAL) syncViewport();
+    }, { passive: true });
     viewportStyle.addEventListener?.('load', syncBrowserTextMetrics);
     document.addEventListener('DOMContentLoaded', syncPresentation);
     document.addEventListener('load', event => {
-        if (event.target.rel === 'stylesheet' && desktopZoom !== 1) syncDesktopViewport(true);
+        if (event.target.rel === 'stylesheet') syncLayoutStyles();
     }, true);
     window.addEventListener('focus', syncPresentation);
     document.addEventListener('change', onToggle, true);

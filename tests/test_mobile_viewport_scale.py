@@ -198,3 +198,79 @@ assert.equal(media.mediaText, '(max-width: 850px)');
 assert.equal(value, 'min(100vw, 25dvh)');
 ''',
     )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is required for viewport behavior")
+def test_experimental_mobile_stage_fits_the_visible_area_when_the_layout_viewport_is_larger():
+    subprocess.run(
+        ["node", "-"], cwd=ROOT, check=True, text=True,
+        input=r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const changes = new Map();
+const props = new Map();
+const root = {
+    dataset: {},
+    style: {
+        getPropertyValue: key => props.get(key),
+        setProperty: (key, value) => props.set(key, value),
+        removeProperty: key => props.delete(key),
+    },
+    setAttribute(_, value) { this.dataset.uiShell = value; },
+    toggleAttribute() {},
+};
+const original = 'width=device-width, initial-scale=0.7, viewport-fit=cover';
+const meta = { content: original };
+const document = {
+    documentElement: root, readyState: 'loading', styleSheets: [],
+    head: { appendChild(element) { element.parentNode = this; } },
+    currentScript: { src: 'http://localhost/static/js/experimental-ui.js' },
+    createElement: () => ({ setAttribute() {}, remove() {} }),
+    getElementById: () => null,
+    querySelector: () => meta,
+    querySelectorAll: () => [],
+    addEventListener() {},
+};
+let setting = 'experimental';
+const window = {
+    navigator: { userAgentData: { mobile: true } },
+    GTNClientStorage: { create: () => ({ getItem: () => setting, setItem: (_, value) => { setting = value; } }) },
+    CSS: { supports: () => true },
+    matchMedia: () => ({ matches: true, addEventListener() {} }),
+    addEventListener() {},
+    screen: { width: 400, height: 832 },
+    innerWidth: 560, innerHeight: 780, devicePixelRatio: 2,
+    visualViewport: {
+        width: 400, height: 640, scale: 1,
+        addEventListener: (name, callback) => changes.set(name, callback),
+    },
+};
+vm.runInNewContext(fs.readFileSync('static/js/experimental-ui.js', 'utf8'), { document, window, URL });
+assert.equal(meta.content, 'width=device-width, initial-scale=1, viewport-fit=cover');
+const stage = () => ({ ...window.GtnExperimentalUi.layoutViewport() });
+assert.deepEqual(stage(), { width: 540, height: 864, zoom: 1.35 });
+assert.equal(props.get('--gtn-mobile-stage-height'), '864px');
+
+Object.assign(window, { innerWidth: 1120, innerHeight: 1560 });
+Object.assign(window.visualViewport, { width: 800, height: 1280 });
+changes.get('resize')();
+assert.deepEqual(stage(), { width: 540, height: 864, zoom: .675 });
+
+Object.assign(window.visualViewport, { width: 400, height: 640, scale: 2 });
+changes.get('resize')();
+assert.deepEqual(stage(), { width: 540, height: 864, zoom: .675 });
+
+// A browser zoom can also change the base page scale while keeping the physical view unchanged.
+window.devicePixelRatio = 1;
+changes.get('resize')();
+assert.deepEqual(stage(), { width: 540, height: 864, zoom: 1.35 });
+
+window.visualViewport.height = 600;
+changes.get('resize')();
+assert.equal(stage().height, 810);
+window.GtnExperimentalUi.syncAccount({ id: 1, role_type: 'none' });
+assert.equal(meta.content, original);
+assert.equal(props.has('--gtn-mobile-stage-height'), false);
+''',
+    )

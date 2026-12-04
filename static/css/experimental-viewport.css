@@ -6,7 +6,20 @@
 }
 
 html[data-ui-shell="experimental"] {
-    zoom: calc(1 / var(--gtn-desktop-page-zoom, 1));
+    zoom: calc(1 / var(--gtn-mobile-page-zoom, var(--gtn-desktop-page-zoom, 1)));
+}
+
+html[data-ui-shell="experimental"][data-gtn-mobile-stage] {
+    width: var(--gtn-mobile-stage-width);
+    height: var(--gtn-mobile-stage-height);
+    min-width: 0;
+    min-height: 0;
+}
+
+html[data-ui-shell="experimental"][data-gtn-mobile-stage] body:has(> #app, > #story-app) {
+    width: 100%;
+    height: 100%;
+    contain: layout;
 }
 
 /* Use the same text metrics for the game, native controls, and generated badges. */
