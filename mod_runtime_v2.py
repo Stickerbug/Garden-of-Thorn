@@ -226,9 +226,6 @@ ADVANCED_ATOMIC_OPS = {
     # draw_to_hand_limit 的公式已搬进卡数据，实现删除（见 REMOVED_ATOMIC_OPS）。
     # Round 43 / 批次 AG：``plank_immunity``（空步骤）已删除，机制由装备标签
     # ``blocks_cheap_attacks`` 承载。
-    # Round 44 / 批次 AH: ``electric_web_arm`` 已删除——三条写入都改用通用步骤
-    # （``player_var_change`` + ``equipment_prop_set`` / ``equipment_prop_add``），
-    # 见 ``mod_spec_v2.REMOVED_ATOMIC_OPS["electric_web_arm"]``。
     # Round 47 / 批次 AK：``magic_salt_reflect`` 已删除——受伤时的付费反弹
     # 窗口是 ``on_event(response:"reflect", ratio, cost_m, …)`` 的数据参数
     # （实现见 ``GameEngine._offer_v2_reflect_response``）。

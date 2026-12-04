@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from cards import DRAW_PER_TURN, ELIXIR_RECOVERY
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
 from gtn.rules.damage_types import DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC
+from gtn.rules.runtime_inputs import card_event_declaration
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
-    from gtn.rules.game_engine_state import EquipmentInstance, PlayerState
+    from gtn.rules.game_engine_state import PlayerState
 
 
 CORAL_SKIP_MESSAGE = '被魔法珊瑚影响，跳过本回合行动'
@@ -56,75 +57,17 @@ def prepare_turn_start(engine: GameEngine, player_id: int, *, run_reality_hooks:
     return player
 
 
-def effect_tree_contains_action_status(engine: GameEngine, value: object, depth: int = 0) -> bool:
-    if depth > 30:
-        return False
-    if isinstance(value, dict):
-        op = str(value.get('op') or value.get('type') or '')
-        # The web must arm before its draw damage can trigger.
-        if op == 'player_var_change' and str(value.get('name') or '') == 'electric_web_draw_damage':
-            return True
-        children = value.values()
-    elif isinstance(value, list):
-        children = value
-    else:
-        return False
-    for child in children:
-        if engine._effect_tree_contains_action_status(child, depth + 1):
-            return True
-    return False
-
-
-def effect_tree_contains_heal(engine: GameEngine, value: object, depth: int = 0) -> bool:
-    if depth > 16:
-        return False
-    if isinstance(value, dict):
-        op = str(value.get('op') or value.get('type') or '').strip()
-        if op == 'heal':
-            return True
-        children = value.values()
-    elif isinstance(value, (list, tuple)):
-        children = value
-    else:
-        return False
-    for child in children:
-        if engine._effect_tree_contains_heal(child, depth + 1):
-            return True
-    return False
-
-
-def _owner_turn_start_effect_matches(
-    engine: GameEngine, equipment: EquipmentInstance | None, matches: Callable[[object], bool],
-) -> bool:
-    card_def = getattr(equipment, 'card_def', None)
-    if card_def is None:
-        return False
-    events = getattr(card_def, 'v2_events', None)
-    if isinstance(events, dict) and matches(events.get('on_owner_turn_start')):
-        return True
-    for effect in getattr(card_def, 'effects', []) or []:
-        if isinstance(effect, dict) and effect.get('type') == 'on_owner_turn_start' and matches(effect):
-            return True
-    if engine._has_script_entry(card_def, 'owner_turn_start'):
-        return matches(engine._get_script_effects(card_def, 'owner_turn_start'))
-    return False
-
-
-def owner_turn_start_equipment_action_statuses(engine: GameEngine, eq: EquipmentInstance | None) -> bool:
-    return _owner_turn_start_effect_matches(engine, eq, engine._effect_tree_contains_action_status)
-
-
-def owner_turn_start_equipment_heals(engine: GameEngine, eq: EquipmentInstance | None) -> bool:
-    return _owner_turn_start_effect_matches(engine, eq, engine._effect_tree_contains_heal)
-
-
-def _run_early_owner_turn_start_equipment(
-    engine: GameEngine, player_id: int, matches: Callable[[EquipmentInstance], bool] | None = None,
-    *, event: str = 'owner_turn_start', counted: set[int] | None = None,
+def _run_early_turn_start_equipment(
+    engine: GameEngine, player_id: int, *, event: str = 'owner_turn_start',
+    timing: str | None = None, counted: set[int] | None = None,
 ) -> set[int]:
     handled = set()
     for owner_id, equipment in engine._iter_equipment_targeting_player(player_id):
-        if not engine._has_card_event(equipment.card_def, event) or (matches and not matches(equipment)):
+        if timing is not None:
+            declaration = card_event_declaration(equipment.card_def, f'on_{event}')
+            if declaration is None or declaration.get('timing') != timing:
+                continue
+        elif not engine._has_card_event(equipment.card_def, event):
             continue
         key = engine._equipment_turn_start_key(equipment)
         if key in handled:
@@ -137,14 +80,8 @@ def _run_early_owner_turn_start_equipment(
     return handled
 
 
-def run_owner_turn_start_action_status_equipment(engine: GameEngine, player_id: int) -> set[int]:
-    return _run_early_owner_turn_start_equipment(engine, player_id, engine._owner_turn_start_equipment_action_statuses)
-
-
-def run_owner_turn_start_healing_equipment(engine: GameEngine, player_id: int) -> set[int]:
-    if not (0 <= player_id < len(engine.players)):
-        return set()
-    return _run_early_owner_turn_start_equipment(engine, player_id, engine._owner_turn_start_equipment_heals)
+def run_owner_turn_start_before_draw(engine: GameEngine, player_id: int) -> set[int]:
+    return _run_early_turn_start_equipment(engine, player_id, timing='before_draw')
 
 
 def prepare_turn_start_draw(
@@ -182,10 +119,10 @@ def prepare_turn_start_draw(
         player.shovel_active = False
     engine._clear_turn_start_action_statuses(player_id)
     engine._run_timed_effects_for_turn(player_id, 'after_status_clear')
-    early_equipment = engine._run_owner_turn_start_action_status_equipment(player_id)
+    early_equipment = engine._run_owner_turn_start_before_draw(player_id)
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         return None
-    early_equipment |= _run_early_owner_turn_start_equipment(
+    early_equipment |= _run_early_turn_start_equipment(
         engine, player_id, event='target_turn_before_draw', counted=early_equipment,
     )
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
@@ -235,7 +172,9 @@ def settle_turn_start_before_status_damage(
     engine: GameEngine, player_id: int, early_equipment: set[int], *, turn_actions_skipped: bool | None = None,
 ) -> bool:
     _run_turn_start_equipment_events(engine, player_id, turn_actions_skipped=turn_actions_skipped)
-    early_equipment.update(engine._run_owner_turn_start_healing_equipment(player_id))
+    early_equipment.update(_run_early_turn_start_equipment(
+        engine, player_id, timing='before_status_damage', counted=early_equipment,
+    ))
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         engine._defer_turn_start_death_checks = False
         return False

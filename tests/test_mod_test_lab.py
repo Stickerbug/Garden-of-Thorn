@@ -127,6 +127,43 @@ def test_lab_links_conditioned_armor_to_a_known_status_before_play():
                for error in report['errors'])
 
 
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_resolves_declared_equipment_at_each_turn_start_phase(mode, enemy):
+    phases = {
+        'before_draw': {'op': 'create_card', 'card': 'vanilla:manaorb', 'target': 'target',
+                        'zone': 'deck', 'position': 'top'},
+        'before_status_damage': {'op': 'health_op', 'mode': 'heal', 'target': 'target', 'amount': 3},
+        'normal': {'op': 'health_op', 'mode': 'heal', 'target': 'target', 'amount': 2},
+    }
+    players = [{} for _ in range(enemy)]
+    players.append({'health': 60, 'poison': 4, 'deck': ['vanilla:basic', 'vanilla:basic']})
+    report = run_lab(mode, players=players, actions=[{'action': 'end_turn', 'seat': 0}],
+                     steps=[{'op': 'equipment_op', 'mode': 'give', 'card': f'lab:{timing}',
+                             'effect_target': enemy} for timing in phases],
+                     extra_cards=[{'id': f'lab:{timing}', 'card_type': 'root', 'events': {
+                         'on_owner_turn_start': {'timing': timing, 'steps': [effect]},
+                     }} for timing, effect in phases.items()])
+    assert report['success'], report['errors']
+    assert report['after'][enemy]['hand'][0]['def_id'] == 'ManaOrb'
+    events = [event for event in report['trace'] if event['event'] == 'on_owner_turn_start']
+    assert [event['op'] for event in events] == ['create_card', 'health_op', 'health_op']
+    before_damage, normal = [event['changes']['players'][str(enemy)]['health'] for event in events[1:]]
+    assert before_damage == {'before': 60, 'after': 63}
+    assert normal['before'] < before_damage['after']
+    assert normal['after'] == normal['before'] + 2
+
+
+def test_lab_rejects_unsupported_equipment_turn_start_timing():
+    report = run_lab('1v1', 'vanilla:manaorb', event_fields={'timing': 'before_draw'}, extra_cards=[{
+        'id': 'lab:ward', 'card_type': 'root', 'events': {
+            'on_owner_turn_start': {'timing': 'after_draw', 'steps': []},
+        },
+    }])
+    assert not report['success']
+    for event in ('on_play', 'on_owner_turn_start'):
+        assert any(f'.events.{event}.timing' in error for error in report['errors'])
+
+
 def test_lab_applies_next_turn_target_exclusions_from_authored_selectors():
     report = run_lab('2v2', steps=[{
         'op': 'turn_control', 'mode': 'exclude_targets', 'target': 'all_enemies',

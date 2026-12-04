@@ -118,8 +118,11 @@ def run(scenarios: object) -> dict:
                     return watched
 
                 for name in (PREHOOK, STATUS, *COMMON, EQUIPMENT):
-                    orig = getattr(trace.duel, name)
-                    wraps_stack.enter_context(patch.object(trace.duel, name, watch(name, orig)))
+                    attribute = name
+                    if name == EQUIPMENT and hasattr(trace.duel, '_run_owner_turn_start_before_draw'):
+                        attribute = '_run_owner_turn_start_before_draw'
+                    orig = getattr(trace.duel, attribute)
+                    wraps_stack.enter_context(patch.object(trace.duel, attribute, watch(name, orig)))
                 if case == 'end-turn':
                     result = trace.step(mode + '/' + case, lambda: engine.end_turn(0), engine)
                     assert result['success'] and engine.current_player == seat, (mode, result)

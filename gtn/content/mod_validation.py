@@ -17,6 +17,7 @@ from mod_spec_v2 import (
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
     EQUIPMENT_STATUS_ARMOR_FIELDS,
+    EQUIPMENT_TURN_START_TIMINGS,
     EVENT_HOOK_OPS,
     EXPRESSION_OPS,
     FORMAT_VERSION,
@@ -574,6 +575,11 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     continue
                 if "effects" in event_def:
                     errors.append(f"{event_path}.effects 已移除，请使用 steps")
+                if "timing" in event_def:
+                    if registry != "cards" or event_name != "on_owner_turn_start":
+                        errors.append(f"{event_path}.timing 只能用于卡牌的 on_owner_turn_start")
+                    elif event_def["timing"] not in EQUIPMENT_TURN_START_TIMINGS:
+                        errors.append(f"{event_path}.timing 必须是 {' / '.join(EQUIPMENT_TURN_START_TIMINGS)}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0)
                 if total > MAX_EVENT_STEPS:

@@ -8591,9 +8591,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _equipment_turn_start_key(self, eq) -> int:
         return int(getattr(getattr(eq, 'card_instance', None), 'instance_id', id(eq)) or id(eq))
 
-    _effect_tree_contains_heal = turn_start.effect_tree_contains_heal
-    _owner_turn_start_equipment_heals = turn_start.owner_turn_start_equipment_heals
-
     _iter_equipment_targeting_player = equipment_placement.iter_equipment_targeting_player
 
     def _decay_poison_after_turn_start(self, player_id: int):
@@ -8763,10 +8760,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if returned:
             self.log_msg(f"{self.pn(player_id)}的齿轮效果：{len(returned)}张牌回到手中并获得共生")
 
-    _effect_tree_contains_action_status = turn_start.effect_tree_contains_action_status
-    _owner_turn_start_equipment_action_statuses = turn_start.owner_turn_start_equipment_action_statuses
-    _run_owner_turn_start_action_status_equipment = turn_start.run_owner_turn_start_action_status_equipment
-    _run_owner_turn_start_healing_equipment = turn_start.run_owner_turn_start_healing_equipment
+    _run_owner_turn_start_before_draw = turn_start.run_owner_turn_start_before_draw
 
     def _apply_turn_start_effects(self, player_id: int):
         ps = prepare_turn_start(self, player_id, run_reality_hooks=True)

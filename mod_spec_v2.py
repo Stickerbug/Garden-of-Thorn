@@ -59,6 +59,7 @@ SELECTION_PRICE_RESOURCES = ("elixir", "magic")
 HEALTH_MODES = ("heal", "lose", "set", "swap", "revive")
 STATUS_ACTIONS = ("add", "set", "remove", "clear", "settle")
 STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta", "count", "health", "num"})
+EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
 TURN_CONTROL_MODES = ("end", "skip", "extra", "forced_action", "exclude_targets")
 TURN_EXCLUSION_SELECTORS = ("target", "exclude")
 TURN_EXCLUSION_FIELDS = frozenset({"op", "mode", "condition", "run_if", "unless", *TURN_EXCLUSION_SELECTORS})
@@ -1066,19 +1067,12 @@ REMOVED_ATOMIC_OPS = {
     "bounce_attack": '见 ``ricochet_attack``：Round 22 的旧名，Round 44 随原子一起退役',
     "arctic_ricochet_attack": '见 ``ricochet_attack``：Round 25 的旧名，Round 44 随原子一起退役',
     "desert_marble_attack": '见 ``ricochet_attack``：Round 25 的旧名，Round 44 随原子一起退役',
-    # Round 44 / 批次 AH（目标二）：``electric_web_arm`` 的三条写入都能用已有
-    # 通用步骤逐字表达（玩家 var 走 ``player_var_change``，装备 var 走
-    # ``equipment_prop_set`` / ``equipment_prop_add``——未知属性名直接落
-    # ``custom_vars``）。唯一需要引擎配合的是回合驱动的"提前执行"判据：
-    # ``_effect_tree_contains_action_status`` 现在认这个通用步骤（写
-    # ``electric_web_draw_damage`` 的那一步），保证布网仍在回合初抽牌之前。
     "electric_web_arm": '[{"op":"player_var_change","mode":"add","target":"target",'
                         '"name":"electric_web_draw_damage","value":2},'
-                        '{"op":"equipment_prop_set","property":"electric_web_armed_target",'
+                        '{"op":"equipment_prop_change","mode":"set","property":"electric_web_armed_target",'
                         '"value":{"op":"target_player","target":"target"}},'
-                        '{"op":"equipment_prop_add","property":"electric_web_armed_amount",'
-                        '"amount":2}]（``target``/``amount`` 按卡数据填；'
-                        '``amount`` 同时出现在玩家与装备两处）',
+                        '{"op":"equipment_prop_change","mode":"add","property":"electric_web_armed_amount",'
+                        '"amount":2}]（在 on_owner_turn_start 中声明 timing:"before_draw"）',
     # Round 43 / 批次 AG（"能组合就删"续扫）：3 个原子逐个验证后删除，
     # 替代写法如下。判定证据与"迁移前 / 迁移后"对拍见 `.codex-tmp/round43/rd43.md`。
     #   * 空步骤：实现就是 ``return None``，机制由装备标签承载。
@@ -1961,6 +1955,7 @@ AUTHOR_SCHEMA = {
     "turnExclusionFields": sorted(TURN_EXCLUSION_FIELDS),
     "statusActions": list(STATUS_ACTIONS),
     "statusOpRetiredFields": sorted(STATUS_OP_RETIRED_FIELDS),
+    "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
     "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
     "equipmentStatusArmorFields": sorted(EQUIPMENT_STATUS_ARMOR_FIELDS),
     "cardTransformFields": {op: sorted(fields) for op, fields in CARD_TRANSFORM_FIELDS.items()},
