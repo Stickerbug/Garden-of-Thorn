@@ -11,7 +11,8 @@ from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 from gtn.rules.game_engine_state import reset_card_after_play, reset_card_for_discard
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
-from mod_runtime_v2 import V2ZoneError, normalize_zone_name
+from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, normalize_zone_name
+from mod_spec_v2 import CREATE_CARD_OVERFLOW, CREATE_CARD_PROPERTIES, PILE_POSITIONS, PILE_ZONES
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -22,6 +23,27 @@ _ACTIVE_DISCARD_OVERRIDES = {
     'false': False, 'never': False, 'no': False, 'off': False,
     'true': True, 'always': True, 'force': True, 'yes': True, 'on': True,
 }
+
+
+def _position(
+    engine: GameEngine, player_id: int, source: CardInstance | None,
+    pile: list[CardInstance], requested: object, moving: CardInstance | None = None,
+) -> str | int:
+    if isinstance(requested, str) and requested in PILE_POSITIONS:
+        return requested
+    if type(requested) is int:
+        last_slot = len(pile) + 1 - (moving is not None and moving in pile)
+        if 1 <= requested <= last_slot:
+            return requested
+    if isinstance(requested, dict) and len(requested) == 1:
+        side, ref = next(iter(requested.items()))
+        if side in ('before', 'after'):
+            anchor = engine._resolve_card_ref(player_id, ref, source)
+            cards = (card for card in pile if card is not moving)
+            for index, card in enumerate(cards, 1):
+                if card is anchor:
+                    return index + (side == 'after')
+    raise V2ZoneError(f'位置 {requested!r} 不在目标牌区')
 
 
 def _detach_for_destination(
@@ -211,13 +233,19 @@ def _move_card_to_deck(
     # Round 14 / batch 2: 目的区自洽 + 位置词表（top/bottom/random/random_top）+
     # 新增 ``owner``（目的玩家，缺省仍旧按牌的当前位置归堆）。
     self._assert_step_zone(params, 'deck', op='move_card')
-    position = self._step_zone_position(params, op='move_card')
     target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
     if not target_card:
         return
     forced_owner_ids = self._step_target_ids(
         player_id, card, params, context, op='move_card', keys=('owner',),
     ) if params.get('owner') is not None else []
+    raw_position = params.get('position')
+    if isinstance(raw_position, (int, dict)):
+        owner_id = forced_owner_ids[0] if forced_owner_ids else self._find_card_location(target_card)[0]
+        pile = self.players[player_id if owner_id is None else owner_id].deck
+        position = _position(self, player_id, card, pile, raw_position, moving=target_card)
+    else:
+        position = self._step_zone_position(params, op='move_card')
     owner_id = _detach_for_destination(self, target_card, forced_owner_ids, player_id)
     place_card_in_pile(
         self.players[owner_id].deck, target_card, position, randint=random.randint,
@@ -676,38 +704,81 @@ def _request_zone_payload(
         self.log_msg(log or f"{self.pn(player_id)}从{zone_label}取牌失败")
 
 
-def _move_card_give_payload(
+def create_cards(
     self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
     log: str | bool | None, choice: dict | None, context: dict | None,
 ) -> None:
-    """``move_card(mode:"give")``：凭空造牌进 hand/deck。
+    """Initialize new instances before placing them into a player's zone."""
+    zone = params['zone']
+    overflow = params.get('overflow', 'skip')
+    if zone not in PILE_ZONES or overflow not in CREATE_CARD_OVERFLOW:
+        raise V2ZoneError(f'create_card 的牌区或满手策略无效: {zone!r}, {overflow!r}')
+    properties = params.get('properties', {})
+    if properties.keys() - CREATE_CARD_PROPERTIES:
+        raise ValueError(f'不能初始化的牌属性: {sorted(properties.keys() - CREATE_CARD_PROPERTIES)}')
 
-    Round 33 / 批次 AB：旧 ``give_card_to_hand`` 与 ``give_card_to_deck``
-    合并成这一份实现——两段除"目的区"外的每一步（目标解析、``card``/
-    ``card_id``/``id``/``def_id`` 定义引用、``amount``、``flags``、
-    ``position``、手牌上限的 ``overflow``/``missing`` 策略、唯一牌提示、
-    ``log``）逐字保留。统一参数 ``target_zone``（``hand`` 缺省 / ``deck``）。
-    """
+    reference = self._step_text_value(player_id, card, params['card'])
+    def_id = self._resolve_card_id_ref(player_id, reference, card)
+    if def_id not in CARD_DEFS or def_id == ERROR_CARD_ID:
+        raise ValueError(f'找不到卡牌定义: {reference!r}')
+    if isinstance(context, dict):
+        context.pop('last_created_card_instance_id', None)
+    self._last_created_card_instance_id = None
+    if not self._card_allowed(def_id):
+        return
 
-    zone = normalize_zone_name(
-        params.get('target_zone', params.get('zone', 'hand')),
-        allow_equipment=False, op='move_card(mode:"give")', param='target_zone',
-    )
-    if zone not in ('hand', 'deck'):
-        raise V2ZoneError(f'move_card(mode:"give") 只能造进 hand/deck，收到 {zone!r}')
-    forwarded = dict(params)
-    forwarded.pop('to', None)
-    forwarded['zone'] = zone
-    # Round 14 / batch 2: 目的区自洽校验 + 位置词表校验 + ``target`` 集合语义。
-    # 标量选择器（self/target/enemy）仍旧只解析出一个目标，旧数据行为不变；
-    # 多目标选择器（all_players/play_targets…）改为每个目标各给一张。
-    self._assert_step_zone(forwarded, zone, op='move_card')
-    if zone == 'deck':
-        position = self._step_zone_position(forwarded, op='move_card')
-    else:
-        self._step_zone_position_or_none(forwarded, op='move_card')
-        position = 'top'
-    self._give_cards_to_zone(player_id, card, forwarded, log, context, zone, position, op='move_card')
+    amount = self._eval_int(player_id, params.get('amount', 1), card)
+    if not 0 <= amount <= STEP_BUDGET:
+        raise ValueError(f'create_card 的数量必须在 0–{STEP_BUDGET} 之间')
+    targets = self._step_target_ids(player_id, card, params, context, op='create_card')
+    if not amount or not targets:
+        return
+    self._consume_action_work(amount * len(targets))
+    tags = normalize_card_flags(params.get('tags'))
+    initial_values = {
+        prop: self._eval_int(player_id, value, card) for prop, value in properties.items()
+    }
+    default_position = 'top' if zone == 'deck' else 'bottom'
+    destinations = [
+        (target, _position(self, player_id, card, getattr(self.players[target], zone),
+                           params.get('position', default_position)))
+        for target in targets
+    ]
+    for target, position in destinations:
+        player = self.players[target]
+        created = 0
+        for _ in range(amount):
+            full = zone == 'hand' and not player.can_add_to_hand()
+            if full and overflow == 'skip':
+                break
+            new_card = CardInstance(def_id=def_id, instance_flags=tags.copy())
+            for prop, value in initial_values.items():
+                self._apply_card_property_value(new_card, prop, value)
+            self._apply_setup_modifiers_to_card(target, new_card)
+            if not self._can_normally_acquire_card(target, new_card):
+                self.log_msg(f"{self.pn(target)}已拥有唯一牌{new_card.name_cn}，未获得额外实例")
+                break
+
+            if full and overflow == 'discard':
+                player.discard.append(new_card)
+            elif zone == 'hand':
+                index = None
+                if isinstance(position, int):
+                    index = position - 1
+                elif position == 'random':
+                    index = random.randint(0, len(player.hand))
+                elif position != 'bottom':
+                    index = 0
+                player.add_to_hand(new_card, index=index)
+            else:
+                place_card_in_pile(getattr(player, zone), new_card, position, randint=random.randint)
+            self._remember_created_card(new_card, context)
+            created += 1
+        if log and created:
+            self.log_msg(self._format_step_log(
+                log, target=self.pn(target), source=self.pn(player_id),
+                name=CARD_DEFS[def_id].name_cn, amount=created, count=created,
+            ))
 
 
 def _copy_copies_to_deck_top_payload(
@@ -755,67 +826,6 @@ def _copy_copies_to_deck_top_payload(
         self.log_msg(log)
 
 
-def _give_cards_to_zone(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, context: dict | None, zone: str, position: str, *, op: str,
-) -> None:
-    target_ids = self._step_target_ids(player_id, card, params, context, op=op)
-    raw_ref = ''
-    for key in ('card', 'card_id', 'id', 'def_id'):
-        value = params.get(key)
-        if value not in (None, ''):
-            raw_ref = value
-            break
-    card_ref = self._resolve_card_id_ref(player_id, raw_ref, card)
-    if not card_ref or not target_ids:
-        return
-    amount = max(1, self._eval_int(player_id, params.get('amount', 1), card, 1))
-    missing_skip = str(params.get('missing') or '').strip().lower() == 'skip'
-    overflow_discard = str(params.get('overflow') or '').strip().lower() == 'discard'
-    for target_id in target_ids:
-        if card_ref == ERROR_CARD_ID or missing_skip:
-            if card_ref not in CARD_DEFS:
-                continue
-        card_def = CARD_DEFS.get(card_ref) or CARD_DEFS.get(ERROR_CARD_ID)
-        if not card_def:
-            continue
-        if card_def.id == ERROR_CARD_ID and missing_skip:
-            continue
-        if card_def.id != ERROR_CARD_ID and not self._card_allowed(card_def.id):
-            continue
-        ts = self.players[target_id]
-        for _ in range(amount):
-            if zone == 'hand' and card_def.id != ERROR_CARD_ID and not ts.can_add_to_hand() and not overflow_discard:
-                # ``overflow: discard`` mirrors PlayerState.add_to_hand, which
-                # sends the new card to the discard pile when the hand is full.
-                break
-            new_card = CardInstance(def_id=card_def.id)
-            self._apply_setup_modifiers_to_card(target_id, new_card)
-            if zone == 'deck':
-                raw_flags = params.get('flags')
-                if raw_flags:
-                    new_card.instance_flags = getattr(new_card, 'instance_flags', set()) or set()
-                    new_card.instance_flags.update(normalize_card_flags(raw_flags))
-            if not self._can_normally_acquire_card(target_id, new_card):
-                self.log_msg(f"{self.pn(target_id)}已拥有唯一牌{new_card.name_cn}，未获得额外实例")
-                break
-            if zone == 'hand':
-                ts.add_to_hand(new_card)
-            else:
-                place_card_in_pile(ts.deck, new_card, position, randint=random.randint)
-            self._remember_created_card(new_card, context)
-        if log and card_def.id != ERROR_CARD_ID:
-            # 反馈 #150：这里曾经直接打印模板原文，`{target}` 会原样出现在战报里。
-            self.log_msg(self._format_step_log(
-                log,
-                target=self.pn(target_id),
-                source=self.pn(player_id),
-                name=card_def.name_cn,
-                amount=amount,
-                count=amount,
-            ))
-
-
 def _move_card_remove_payload(
     self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
     log: str | bool | None, choice: dict | None, context: dict | None,
@@ -859,36 +869,6 @@ def _move_card_remove_payload(
         removed_card = matched[0]
         target_zone.remove(removed_card)
         self.log_msg(log or f"{self.pn(target_id)}的{removed_card.name_cn}从{zone}中被消除")
-
-
-def _move_card_give_orb_payload(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None,
-) -> None:
-    # Round 33 / 批次 AB：``move_card(mode:"orb")`` 的实现体——旧
-    # ``give_magic_orb_to_hand``（法球带 symbiosis/exile/void 三个标记，
-    # 手牌满或唯一牌检查前直接返回，与旧实现逐字一致）。
-    raw_zone = str(params.get('target_zone', params.get('zone', 'hand')) or 'hand').strip().lower()
-    if normalize_zone_name(raw_zone, allow_equipment=False, op='move_card(mode:"orb")', param='target_zone') != 'hand':
-        raise V2ZoneError(f'move_card(mode:"orb") 只能进 hand，收到 {raw_zone!r}')
-    target_id = self._resolve_target(player_id, params.get('target', 'self'))
-    if not (0 <= target_id < len(self.players)):
-        return
-    ts = self.players[target_id]
-    requested_id = str(params.get('card') or self.SETUP_PRODUCT_CARDS[2])
-    card_def = CARD_DEFS.get(requested_id) or CARD_DEFS.get(self.SETUP_PRODUCT_CARDS[2]) \
-        or CARD_DEFS.get(ERROR_CARD_ID)
-    if not card_def or (card_def.id != ERROR_CARD_ID and not ts.can_add_to_hand()):
-        return
-    if card_def.id != ERROR_CARD_ID and not self._card_allowed(card_def.id):
-        return
-    new_card = CardInstance(def_id=card_def.id)
-    new_card.instance_flags.update(normalize_card_flags(['symbiosis', 'exile', 'ethereal', 'void']))
-    self._apply_setup_modifiers_to_card(target_id, new_card)
-    ts.add_to_hand(new_card)
-    self._remember_created_card(new_card, context)
-    if log and card_def.id != ERROR_CARD_ID:
-        self.log_msg(log)
 
 
 def _move_card_random_payload(

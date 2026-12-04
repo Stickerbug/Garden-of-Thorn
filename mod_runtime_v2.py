@@ -714,15 +714,6 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
     # ``_atomic_move_card`` so both execution paths share one implementation
     # (zone vocabulary, position and log rules included).
 
-    if op == "create_card":
-        card_id = str(eval_v2_value(engine, context, params.get("card_id", params.get("id", ERROR_CARD_ID))) or ERROR_CARD_ID)
-        to_zone = str(params.get("to") or params.get("zone") or "hand")
-        for target_id in _as_player_list(engine, resolve_v2_target(engine, context, params.get("target", "source"))):
-            if _valid_player(engine, target_id):
-                new_card = CardInstance(def_id=card_id if card_id in CARD_DEFS else ERROR_CARD_ID)
-                _move_card(engine, new_card, target_id, to_zone, already_detached=True)
-        return {"success": True}
-
     # Round 29：``destroy_equipment`` 现在也是引擎真原子（``mode`` 选 choice/random/all，
     # ``scope`` 选 target/field），两条路径共用同一份实现。这里不再拦，让它落到
     # 下面的 ``_try_run_engine_atomic_op``——旧写法 ``destroy_equipment(equipment=...)``
@@ -3926,56 +3917,6 @@ def _resolve_equipment(engine, context: Dict[str, Any], owner_id: int, selector:
         if getattr(eq.card_instance, "instance_id", None) == instance_id:
             return eq
     return None
-
-
-def _move_card(engine, card: CardInstance, owner_id: int, zone: str, already_detached: bool = False) -> bool:
-    if not _valid_player(engine, owner_id):
-        return False
-    # Round 14 / batch 2: unknown destination zones used to fall through to the
-    # discard pile.  They are an explicit error now (this helper backs
-    # ``create_card``; ``move_card`` has its own engine atom).
-    try:
-        zone = normalize_zone_name(zone, allow_equipment=False, op="create_card", param="to")
-    except V2ZoneError as exc:
-        _log_runtime_error(engine, {"source_player": owner_id}, "create_card", exc)
-        return False
-    if already_detached and hasattr(engine, "_can_normally_acquire_card"):
-        try:
-            if not engine._can_normally_acquire_card(owner_id, card):
-                engine.log_msg(f"{engine.pn(owner_id)}已拥有唯一牌{card.name_cn}，未获得额外实例")
-                return False
-        except Exception:
-            return False
-    if not already_detached:
-        _detach_card(engine, card)
-    elif hasattr(engine, "_apply_setup_modifiers_to_card"):
-        try:
-            engine._apply_setup_modifiers_to_card(owner_id, card)
-        except Exception:
-            pass
-    ps = engine.players[owner_id]
-    if zone == "hand":
-        ps.add_to_hand(card) if ps.can_add_to_hand() or card.def_id == ERROR_CARD_ID else ps.discard.append(card)
-    elif zone == "deck":
-        ps.deck.append(card)
-    elif zone == "exile":
-        ps.exile.append(card)
-    else:
-        ps.discard.append(card)
-    return True
-
-
-def _detach_card(engine, card: CardInstance) -> None:
-    for ps in getattr(engine, "players", []):
-        for zone in ("hand", "deck", "discard", "exile"):
-            cards = getattr(ps, zone, [])
-            if card in cards:
-                cards.remove(card)
-                return
-        for eq in list(getattr(ps, "equipment", [])):
-            if getattr(eq, "card_instance", None) is card:
-                ps.equipment.remove(eq)
-                return
 
 
 def _player_stat(engine, player_id: int, stat: str):

@@ -45,12 +45,13 @@ def reorder_deck(pile: list[CardInstance], requested_ids: list[int]) -> list[Car
 def place_card_in_pile(
     pile: list[CardInstance],
     card: CardInstance,
-    position: str,
+    position: str | int,
     *,
     randint: Callable[[int, int], int],
 ) -> None:
-    """Insert at a random inclusive gap, the bottom, or the top by default."""
-    if position == 'random':
+    if isinstance(position, int):
+        pile.insert(position - 1, card)
+    elif position == 'random':
         pile.insert(randint(0, len(pile)), card)
     elif position == 'bottom':
         pile.append(card)

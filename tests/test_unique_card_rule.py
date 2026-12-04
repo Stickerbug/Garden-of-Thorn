@@ -196,14 +196,9 @@ class UniqueCardRuleTests(unittest.TestCase):
         entered = []
         player._enter_hand_callback = lambda player_id, card: entered.append((player_id, card.def_id))
 
-        engine._atomic_give_card_to_hand(
-            0,
-            None,
-            {'target': 'self', 'card': UNIQUE_ID},
-            '',
-            None,
-            {},
-        )
+        engine._run_effect_list(0, None, [
+            {'op': 'create_card', 'target': 'self', 'card': UNIQUE_ID, 'zone': 'hand'},
+        ], None, {})
 
         self.assertEqual([], entered)
         self.assertFalse(any(card.def_id == UNIQUE_ID for card in player.hand))
@@ -234,7 +229,7 @@ class UniqueCardRuleTests(unittest.TestCase):
         created = run_v2_event(
             engine,
             context,
-            {'steps': [{'op': 'create_card', 'card_id': UNIQUE_ID, 'target': 'source', 'to': 'hand'}]},
+            {'steps': [{'op': 'create_card', 'card': UNIQUE_ID, 'target': 'source', 'zone': 'hand'}]},
         )
 
         self.assertTrue(created.get('success'), created)

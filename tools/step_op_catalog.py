@@ -84,7 +84,7 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "draw": ("抽牌", "resource", {"target": "self", "count": 1}, "count 可写表达式"),
     "shuffle": ("洗牌", "resource", {"target": "self", "zone": "discard", "to": "deck"}, "把某个区域洗回牌堆"),
     # ---- 牌与区域 ----
-    "create_card": ("造一张牌", "card", {"card_id": "Basic", "target": "source", "zone": "hand"}, "card_id 用卡定义 id"),
+    "create_card": ("生成卡牌", "card", {"card": "vanilla:basic", "zone": "hand"}, "用完整卡牌 ID，可设置实例标签、属性和落点"),
     "copy_card": ("复制牌", "card", {"target": "self", "count": 1}, "count 可写表达式"),
     "move_card": ("移动牌", "card", {"mode": "discard", "card": {"ref": "current_card"}},
                   "mode 认 give/discard/remove/transform 等；必须写清目的区"),

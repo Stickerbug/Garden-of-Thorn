@@ -129,26 +129,21 @@ def owner_turn_start_equipment_heals(engine: GameEngine, eq: EquipmentInstance |
 
 
 def _run_early_owner_turn_start_equipment(
-    engine: GameEngine, player_id: int, matches: Callable[[EquipmentInstance], bool],
-    *, use_assigned_target: bool = False,
+    engine: GameEngine, player_id: int, matches: Callable[[EquipmentInstance], bool] | None = None,
+    *, event: str = 'owner_turn_start', counted: set[int] | None = None,
 ) -> set[int]:
     handled = set()
     for owner_id, equipment in engine._iter_equipment_targeting_player(player_id):
-        if not matches(equipment):
+        if not engine._has_card_event(equipment.card_def, event) or (matches and not matches(equipment)):
             continue
         key = engine._equipment_turn_start_key(equipment)
         if key in handled:
             continue
-        equipment.turns_equipped += 1
+        if counted is None or key not in counted:
+            equipment.turns_equipped += 1
         handled.add(key)
-        target_id = player_id
-        if use_assigned_target:
-            target_id = int(getattr(equipment, 'effect_target', owner_id))
-            if not (0 <= target_id < len(engine.players)):
-                target_id = player_id
-        if engine._has_card_event(equipment.card_def, 'owner_turn_start'):
-            engine._run_card_event(owner_id, equipment.card_instance, 'owner_turn_start', None,
-                                   {'source_id': owner_id, 'target_id': target_id})
+        engine._run_card_event(owner_id, equipment.card_instance, event, None,
+                               {'source_id': owner_id, 'target_id': player_id})
     return handled
 
 
@@ -160,16 +155,6 @@ def run_owner_turn_start_healing_equipment(engine: GameEngine, player_id: int) -
     if not (0 <= player_id < len(engine.players)):
         return set()
     return _run_early_owner_turn_start_equipment(engine, player_id, engine._owner_turn_start_equipment_heals)
-
-
-def run_magic_yucca_pre_draw_equipment(engine: GameEngine, player_id: int) -> set[int]:
-    if not (0 <= player_id < len(engine.players)):
-        return set()
-
-    def has_early_flag(equipment: EquipmentInstance) -> bool:
-        return 'early_owner_turn_start' in engine._effective_card_flags(getattr(equipment, 'card_instance', None))
-
-    return _run_early_owner_turn_start_equipment(engine, player_id, has_early_flag, use_assigned_target=True)
 
 
 def prepare_turn_start_draw(
@@ -209,7 +194,9 @@ def prepare_turn_start_draw(
     early_equipment = engine._run_owner_turn_start_action_status_equipment(player_id)
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         return None
-    early_equipment |= engine._run_magic_yucca_pre_draw_equipment(player_id)
+    early_equipment |= _run_early_owner_turn_start_equipment(
+        engine, player_id, event='target_turn_before_draw', counted=early_equipment,
+    )
     if engine.game_over or getattr(engine, 'pending_v2_ui', None):
         return None
     return early_equipment

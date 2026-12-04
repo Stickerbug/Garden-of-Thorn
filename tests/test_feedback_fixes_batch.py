@@ -29,12 +29,16 @@ class LogPlaceholderGuardTests(unittest.TestCase):
         self.assertFalse(any('{' in line for line in engine.log))
         self.assertIn('将1张', engine.log[-1])
 
-    def test_move_card_give_formats_its_log_template(self):
-        source = (ROOT / 'game_engine.py').read_text(encoding='utf-8')
-        # move_card(mode:"give") 与 give_card_to_hand 都必须走 _format_step_log。
-        self.assertNotIn('            if log and card_def.id != ERROR_CARD_ID:\n                self.log_msg(log)',
-                         source)
-        self.assertIn('name=card_def.name_cn,', source)
+    def test_create_card_formats_its_log_template(self):
+        pack = load_mod(str(VANILLA_PACKAGE), resolve_assets=False)
+        basic = next(card.to_card_def() for card in pack.cards if card.id == 'Basic')
+        with patch.dict(CARD_DEFS, {'Basic': basic}):
+            engine = GameEngine()
+            engine._run_effect_list(0, None, [{
+                'op': 'create_card', 'card': 'vanilla:basic', 'target': 1, 'zone': 'hand',
+                'log': '{target}获得{amount}张{name}',
+            }], None, {})
+        self.assertIn(f'{engine.pn(1)}获得1张{basic.name_cn}', engine.log[-1])
 
     def test_official_mod_logs_have_no_raw_braces_left(self):
         pattern = re.compile(r'\{[A-Za-z_][A-Za-z0-9_]*\}')

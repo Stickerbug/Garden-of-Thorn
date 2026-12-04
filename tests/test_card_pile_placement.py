@@ -12,7 +12,7 @@ from game_engine_2v2 import GameEngine2v2
 @pytest.mark.parametrize('engine_class', (GameEngine, GameEngine2v2))
 @pytest.mark.parametrize('effect,zone', (
     ({'op': 'move_card', 'zone': 'deck'}, 'deck'),
-    ({'op': 'move_card', 'mode': 'give', 'zone': 'deck', 'card_id': 'Basic'}, 'deck'),
+    ({'op': 'create_card', 'zone': 'deck', 'card': 'Basic'}, 'deck'),
     ({'op': 'copy_card', 'as_instance': True, 'zone': 'deck'}, 'deck'),
     ({'op': 'copy_card', 'as_instance': True, 'zone': 'discard'}, 'discard'),
 ))

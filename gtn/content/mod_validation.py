@@ -7,11 +7,15 @@ from mod_spec_v2 import (
     API_VERSION,
     ATOMIC_OP_MACROS,
     CONDITION_OPS,
+    CREATE_CARD_OVERFLOW,
+    CREATE_CARD_PROPERTIES,
     DUAL_STEP_AND_EXPRESSION_OPS,
     EXPRESSION_OPS,
     FORMAT_VERSION,
     INPUT_VALUE_TYPES,
     INTERNAL_HANDLERS,
+    PILE_POSITIONS,
+    PILE_ZONES,
     PUBLIC_ATOMS,
     REMOVED_ATOMIC_OPS,
     RENAMED_ATOMIC_OPS,
@@ -830,6 +834,10 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
     # 的发布期校验——以前是运行时才炸 / 静默兜底。
     if op == "request_ui":
         _request_ui_param_checks(step, label, errors, warnings if isinstance(warnings, list) else [])
+    if op == "create_card":
+        _validate_create_card(step, label, errors)
+    if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
+        errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     for key in ("steps", "then", "else", "body", "on_cancel"):
         child = step.get(key)
         if isinstance(child, list):
@@ -837,6 +845,48 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         elif child is not None and key in ("steps", "then", "else", "body", "on_cancel"):
             errors.append(f"{label}.{key} 必须是数组")
     return count
+
+
+def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
+    fields = {
+        "op", "card", "zone", "target", "amount", "position", "overflow",
+        "tags", "properties", "log", "condition", "run_if", "unless",
+    }
+    for field in sorted(step.keys() - fields):
+        errors.append(f"{label}.{field} 不是 create_card 参数")
+    reference = step.get("card")
+    if not is_namespaced_id(reference) and not (
+        isinstance(reference, dict) and (reference.get("op") or reference.get("ref"))
+    ):
+        errors.append(f"{label}.card 必须是完整卡牌 ID 或返回 ID 的表达式")
+    if step.get("zone") not in PILE_ZONES:
+        errors.append(f"{label}.zone 必须是 {' / '.join(PILE_ZONES)}")
+    amount = step.get("amount", 1)
+    if not (type(amount) is int and amount >= 0 or isinstance(amount, dict)):
+        errors.append(f"{label}.amount 必须是非负整数或数值表达式")
+    position = step.get("position", "top")
+    if not (
+        position in PILE_POSITIONS or type(position) is int and position >= 1
+        or isinstance(position, dict) and len(position) == 1
+        and ("before" in position or "after" in position)
+    ):
+        errors.append(f"{label}.position 必须是合法位置、从 1 开始的序号或相对于一张牌的位置")
+    if step.get("overflow", "skip") not in CREATE_CARD_OVERFLOW or (
+        "overflow" in step and step.get("zone") != "hand"
+    ):
+        errors.append(f"{label}.overflow 只适用于手牌，取值为 {' / '.join(CREATE_CARD_OVERFLOW)}")
+    tags = step.get("tags", [])
+    if not isinstance(tags, list) or not all(is_namespaced_id(tag) for tag in tags):
+        errors.append(f"{label}.tags 必须是完整标签 ID 的数组")
+    properties = step.get("properties", {})
+    if not isinstance(properties, dict):
+        errors.append(f"{label}.properties 必须是对象")
+        return
+    for field, value in properties.items():
+        if field not in CREATE_CARD_PROPERTIES:
+            errors.append(f"{label}.properties.{field} 不是可初始化的牌属性")
+        elif type(value) is not int and not isinstance(value, dict):
+            errors.append(f"{label}.properties.{field} 必须是整数或数值表达式")
 
 
 def _has_scripts_field(value: Any) -> bool:

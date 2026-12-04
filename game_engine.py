@@ -427,6 +427,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     TURN_BOUNDARY_CARD_EVENTS = frozenset({
         'owner_turn_start',
         'target_turn_start',
+        'target_turn_before_draw',
         'enemy_turn_start',
         'any_turn_start',
         'owner_turn_end',
@@ -6410,43 +6411,12 @@ class GameEngine(reality_events.RealityEngineMixin):
     _move_card_swap_hands_payload = card_movement._move_card_swap_hands_payload
     _move_card_steal_payload = card_movement._move_card_steal_payload
     _request_zone_payload = card_movement._request_zone_payload
-    _move_card_give_payload = card_movement._move_card_give_payload
+    _atomic_create_card = card_movement.create_cards
     _move_card_remove_payload = card_movement._move_card_remove_payload
-    _move_card_give_orb_payload = card_movement._move_card_give_orb_payload
     _move_card_random_payload = card_movement._move_card_random_payload
-    _give_cards_to_zone = card_movement._give_cards_to_zone
-
-    def _atomic_give_card_to_hand(self, player_id, card, params, log, choice, context):
-        # Direct legacy callers still receive the original validation errors.
-        self._assert_step_zone(params, 'hand', op='give_card_to_hand')
-        self._step_zone_position_or_none(params, op='give_card_to_hand')
-        self._give_cards_to_zone(player_id, card, params, log, context, 'hand', 'top', op='give_card_to_hand')
 
     def _atomic_move_card(self, player_id, card, params, log, choice, context):
-        """把一张牌移到任意目的区（hand/deck/discard/exile）。
-
-        Round 33 / 批次 AB：``move_card`` 升级成"区域/造牌/夺取"伞，吸收
-        ``give_card_to_hand`` / ``give_card_to_deck`` / ``give_magic_orb_to_hand`` /
-        ``random_zone_card_to_hand`` / ``move_cards_to_deck`` / ``steal_enemy_card`` /
-        ``swap_hands`` / ``exile_this``（``exile_this`` 就是 ``zone:"exile"`` 的同义
-        写法，没有独占参数）。统一参数：``cards``（一批牌）、``source_zone``（从哪取）、
-        ``target_zone``（放哪去）、``position``、``owner``、``random``、``reveal``、
-        ``overflow``、``log``；``mode`` 选实现体（``give`` / ``orb`` / ``random`` /
-        ``batch`` / ``steal`` / ``swap_hands``），缺省按参数形状推断。
-
-        Round 29 / 批次 X：``move_to_hand`` / ``move_to_deck`` / ``move_to_discard`` /
-        ``move_to_exile`` 四个同族"糖"原子合并到这一条——``zone``/``to`` 选目的区，
-        其余参数**原样转交**对应实现，因此四个区的默认值（``card`` 默认引用、
-        ``owner`` 缺省按牌的当前位置归堆、``position`` 词表、``overflow``、
-        ``count_as_active_discard``）与战报规则与合并前逐字一致。
-
-        与旧 ``move_card``（Round 1 运行时版本）的两点行为差异，都是为了让四个区的
-        默认值统一：旧版缺省把 ``owner`` 强制成 ``source``（现在按实现体推断），
-        旧版默认静默（现在与同族一样默认打印默认战报，要静音写 ``silent: true`` /
-        ``no_log: true`` / ``log: false``）。官方包 0 处使用旧写法，故 A/B 无差异。
-
-        ``equipment`` 不是有效目的区（那是 ``place_as_equip``），会显式报错。
-        """
+        """Move existing cards between zones with their live instances."""
         mode = str(params.get('mode') or '').strip().lower()
         if not mode:
             if params.get('cards') is not None or params.get('cards_ref') is not None:
@@ -6456,16 +6426,14 @@ class GameEngine(reality_events.RealityEngineMixin):
                 mode = 'random'
         elif self._reject_unknown_enum(
             'move_card', 'mode', mode,
-            {'give', 'create', 'give_card', 'remove', 'delete', 'erase', 'destroy_card',
-             'transform', 'replace', 'transmute', 'orb', 'give_orb', 'magic_orb',
+            {'remove', 'delete', 'erase', 'destroy_card',
+             'transform', 'replace', 'transmute',
              'random', 'random_pick', 'random_card', 'batch', 'move_set', 'cards',
              'steal', 'steal_card', 'steal_hand', 'swap_hands', 'swap',
              'to_zone', 'zone', 'move'},
             player_id, card,
         ):
             return
-        if mode in ('give', 'create', 'give_card'):
-            return self._move_card_give_payload(player_id, card, params, log, choice, context)
         if mode in ('remove', 'delete', 'erase', 'destroy_card'):
             # Round 53 / 批次 AQ：``remove_specific_card`` 的"真删除"半边并进来——
             # 把区域里的某张牌**直接移除**（不进弃牌堆、不触发弃牌钩子），
@@ -6475,8 +6443,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             # Round 55 / 批次 AS：``transform_cards`` 的牌堆那一半并进来——
             # 区域里某张牌原地换成一个新定义（位置不变）。
             return transform_zone_card(self, player_id, card, params, log)
-        if mode in ('orb', 'give_orb', 'magic_orb'):
-            return self._move_card_give_orb_payload(player_id, card, params, log, choice, context)
         if mode in ('random', 'random_pick', 'random_card'):
             return self._move_card_random_payload(player_id, card, params, log, choice, context)
         if mode in ('batch', 'move_set', 'cards'):
@@ -6497,7 +6463,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 'move_card',
                 RuntimeError(
                     'move_card 需要目的区：写 zone/target_zone/to，'
-                    '或用 mode:"give"/"orb"/"random"/"batch"/"steal"/"swap_hands"/'
+                    '或用 mode:"random"/"batch"/"steal"/"swap_hands"/'
                     '"remove"/"transform"'
                 ),
                 player_id,
@@ -9812,7 +9778,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _owner_turn_start_equipment_action_statuses = turn_start.owner_turn_start_equipment_action_statuses
     _run_owner_turn_start_action_status_equipment = turn_start.run_owner_turn_start_action_status_equipment
     _run_owner_turn_start_healing_equipment = turn_start.run_owner_turn_start_healing_equipment
-    _run_magic_yucca_pre_draw_equipment = turn_start.run_magic_yucca_pre_draw_equipment
 
     def _apply_turn_start_effects(self, player_id: int):
         ps = prepare_turn_start(self, player_id, run_reality_hooks=True)
@@ -11272,7 +11237,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), current_card)
         if target_card is None:
             return None
-        prop = str(params.get('property', 'fusion_level'))
+        return self._apply_card_property_value(target_card, str(params.get('property', 'fusion_level')), value)
+
+    def _apply_card_property_value(self, target_card, prop, value):
         if prop == 'cost_e':
             prop = 'cost_e_override'
         elif prop == 'cost_m':

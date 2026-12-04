@@ -927,8 +927,11 @@ class PlayerState:
         used, limit = self._measure_hand()
         return used < limit
 
-    def add_to_hand(self, card: CardInstance, trigger_enter_hand: bool = True):
-        self.hand.append(card)
+    def add_to_hand(self, card: CardInstance, trigger_enter_hand: bool = True, *, index: int | None = None):
+        if index is None:
+            self.hand.append(card)
+        else:
+            self.hand.insert(index, card)
         callback = getattr(self, '_enter_hand_callback', None)
         if trigger_enter_hand and callback:
             callback(self.player_id, card)

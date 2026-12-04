@@ -14,6 +14,16 @@ TEXT_INPUT_MODERATIONS = ("mask", "reject", "off")
 TEXT_INPUT_NORMALIZES = ("none", "trim", "lower", "trim_lower")
 
 
+PILE_ZONES = ("hand", "deck", "discard", "exile")
+PILE_POSITIONS = ("top", "bottom", "random", "random_top")
+CREATE_CARD_OVERFLOW = ("skip", "discard", "enter")
+CREATE_CARD_PROPERTIES = frozenset({
+    "cost_e", "cost_m", "charge_value", "power_value", "power_base",
+    "fusion_level", "fission_level", "extra_hits", "bonus_damage",
+    "swift_value", "magic_swift_value", "heavy_value",
+})
+
+
 FORMAT_VERSION = 2
 API_VERSION = "2.0"
 
@@ -209,7 +219,6 @@ _CORE_LOGIC_OPS = {
     "status_add_named",
     "copy_card_instance",
     "create_copies_to_deck_top",
-    "give_card_to_hand",
     "modify_event_value",
     "player_stat",
     "player_property",
@@ -386,6 +395,7 @@ _CORE_LOGIC_OPS = {
     "on_hand_owner_turn_end",
     "on_owner_turn_start",
     "on_target_turn_start",
+    "on_target_turn_before_draw",
     "on_owner_turn_end",
     # Round 33 / 批次 AC + Round 35：``add_tag`` / ``add_tag_to_zone`` 并成
     # ``tag_op``（``action`` 选 add/remove/toggle/clear，带 zone 即区域级）；
@@ -532,7 +542,6 @@ ENGINE_ATOM_OPS = frozenset(_ENGINE_ATOM_NAMES)
 # ``run_v2_step`` 直接执行的步骤 op：运行时原生，引擎没有同名 ``_atomic_*``。
 RUNTIME_STEP_OPS = frozenset({
     "add_var",                 # 运行时变量自增（``set_var`` 的加法兄弟）
-    "create_card",             # 造一张牌进指定区（无印痕校验，运行时自带）
     "deck_catalog_pick",       # Cicada 3301 的挂起式牌堆挑选（发起）
     "deck_catalog_pick_resume",  # 同上（恢复；没有 ``_atomic_*``）
     "modify_event_value",      # 改写当前事件的 ``event_value``
@@ -640,6 +649,7 @@ EVENT_HOOK_OPS = frozenset({
     "owner_turn_start", "target_turn_start", "owner_turn_end", "enemy_turn_start",
     "any_turn_start",
     "on_owner_turn_start", "on_target_turn_start", "on_owner_turn_end",
+    "target_turn_before_draw", "on_target_turn_before_draw",
     "on_enemy_turn_start", "on_any_turn_start",
     # 手牌 / 弃牌堆 / 牌堆拥有者时点
     "hand_owner_turn_start", "hand_owner_turn_end",
@@ -1479,7 +1489,7 @@ REMOVED_ATOMIC_OPS = {
     "reveal_deck_top": '{"op":"reveal","mode":"card_set","source":"deck","amount":1,"target":"enemy","viewer":"self"}',
     "reveal_tag_hand": '{"op":"reveal","mode":"hand","target":"enemy","viewer":"self","tag":"revealed","mark":true}',
     "put_card_to_deck": '{"op":"move_card","zone":"deck","card":{"ref":"selected_card"},"position":"top"}',
-    "give_card_to_discard": '{"op":"create_card","card_id":"card_id","to":"discard","target":"self"}',
+    "give_card_to_discard": '{"op":"create_card","card":"pack:card","zone":"discard","target":"self"}',
     "resource_spend": '{"op":"resource_op","resource":"e","mode":"spend","target":"self","amount":1,"log":"{target}消耗{amount}E"}',
     # Round 32 / 批次 AA（本批五族）：旧名一律带完整替代写法，写出来是
     # "已移除 + 请改用"的显式报错，不静默。
@@ -1530,10 +1540,9 @@ REMOVED_ATOMIC_OPS = {
 
     # Round 33 / 批次 AB（区域/复制/揭示/洗牌/快照族）：旧名一律带完整替代
     # 写法，写出来是"已移除 + 请改用"的显式报错，不静默。
-    #   * 造牌族 → move_card(mode:"give"|"orb")
-    "give_card_to_hand": '{"op":"move_card","mode":"give","target_zone":"hand","card":"<牌id>","amount":1,"target":"self"}',
-    "give_card_to_deck": '{"op":"move_card","mode":"give","target_zone":"deck","card":"<牌id>","amount":1,"target":"self","position":"top"}',
-    "give_magic_orb_to_hand": '{"op":"move_card","mode":"orb","target_zone":"hand","target":"self"}',
+    #   * 造牌族 → create_card
+    "give_card_to_hand": '{"op":"create_card","card":"pack:card","zone":"hand"}',
+    "give_card_to_deck": '{"op":"create_card","card":"pack:card","zone":"deck","position":"top"}',
     #   * 区域移动族
     "random_zone_card_to_hand": '{"op":"move_card","mode":"random","source_zone":"discard","target_zone":"hand","count":1,"target":"self"}',
     "move_cards_to_deck": '{"op":"move_card","mode":"batch","target_zone":"deck","cards":"selected_cards","position":"top"}',
