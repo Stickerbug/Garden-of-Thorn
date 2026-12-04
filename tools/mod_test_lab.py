@@ -32,6 +32,7 @@ from mod_spec_v2 import ATOMIC_OP_MACROS, PILE_ZONES
 _MAX_INPUT_BYTES = 2 * 1024 * 1024
 _STATS = ('health', 'elixir', 'magic', 'armor', 'poison', 'fire', 'blind', 'foresight')
 _WAITING = ('pending_choice', 'pending_response', 'pending_ally_request', 'pending_v2_ui')
+_MAX_REPLAY_ACTIONS = 32
 _TRACE_MAX_ROWS = 200
 _TRACE_MAX_BYTES = 256 * 1024
 
@@ -203,15 +204,77 @@ class RuleTrace:
         return run_step
 
 
-def _play(engine: GameEngine, card: CardInstance, target: int, choice: dict) -> dict:
+def _pending(engine: GameEngine) -> list[str]:
+    return [key for key in _WAITING if getattr(engine, key, None)]
+
+
+def _play(engine: GameEngine, seat: int, card: CardInstance, target: int, choice: dict) -> dict:
+    choice = {**choice, 'target_player_id': target}
     if isinstance(engine, GameEngine2v2):
-        result = engine.play_card(0, card.instance_id, target, choice)
-    else:
-        result = engine.play_card(0, card.instance_id, choice)
-    pending = engine.pending_response
-    if result.get('needs_response') and pending and pending.get('forced_wait'):
+        return engine.play_card(seat, card.instance_id, target, choice)
+    return engine.play_card(seat, card.instance_id, choice)
+
+
+def _settle_forced_wait(engine: GameEngine, result: dict) -> dict:
+    while result.get('success') and (engine.pending_response or {}).get('forced_wait'):
         result = engine.resolve_forced_response()
     return result
+
+
+def _seat(engine: GameEngine, value: int) -> int:
+    if type(value) is not int or not 0 <= value < len(engine.players):
+        raise ValueError(f'不存在的测试席位 {value!r}')
+    return value
+
+
+def _card_at(engine: GameEngine, ref: dict, default_seat: int) -> CardInstance:
+    if not isinstance(ref, dict):
+        raise ValueError('选牌位置必须是 {seat, zone, index} 对象')
+    seat = _seat(engine, ref.get('seat', default_seat))
+    zone = ref.get('zone', 'hand')
+    if zone not in (*PILE_ZONES, 'equipment'):
+        raise ValueError(f'未知测试牌区 {zone!r}')
+    pile = getattr(engine.players[seat], zone)
+    index = ref.get('index')
+    if type(index) is not int or not 0 <= index < len(pile):
+        raise ValueError(f'席位 {seat} 的 {zone} 中没有索引 {index!r}')
+    item = pile[index]
+    return item.card_instance if zone == 'equipment' else item
+
+
+def _action(engine: GameEngine, step: dict, seat: int) -> dict:
+    kind = step.get('action')
+    value = step.get('input', {})
+    if not isinstance(value, dict):
+        raise ValueError('测试操作的 input 必须是对象')
+    if kind == 'end_turn':
+        return engine.end_turn(seat)
+    if kind == 'play':
+        card = _card_at(engine, {'index': step.get('index')}, seat)
+        target = _seat(engine, step.get('target', seat))
+        return _play(engine, seat, card, target, value)
+    if kind == 'choice':
+        choice = dict(value)
+        if 'select' in step:
+            refs = step['select']
+            if isinstance(refs, list):
+                choice['target_instance_ids'] = [_card_at(engine, ref, seat).instance_id for ref in refs]
+            else:
+                choice['target_instance_id'] = _card_at(engine, refs, seat).instance_id
+        return engine.resolve_choice(seat, choice)
+    if kind == 'response':
+        index = step.get('index')
+        card_id = _card_at(engine, {'index': index}, seat).instance_id if index is not None else None
+        return engine.handle_response(seat, card_id)
+    if kind == 'ui':
+        request_id = (engine.pending_v2_ui or {}).get('request_id', '')
+        return engine.handle_v2_ui_response(seat, request_id, value)
+    if kind == 'ally_consent' and isinstance(engine, GameEngine2v2):
+        accept = step.get('accept')
+        if type(accept) is not bool:
+            raise ValueError('队友同意操作需要布尔值 accept')
+        return engine.handle_ally_consent(seat, accept)
+    raise ValueError(f'所选模式不支持测试操作 {kind!r}')
 
 
 def run_test(request: dict) -> dict:
@@ -294,25 +357,36 @@ def _run_play(request: dict, loadout, registered: list[str]) -> dict:
     turns = request.get('turns', 0)
     if type(turns) is not int or not 0 <= turns <= 8:
         raise ValueError('推进回合数必须是 0–8 的整数')
-    choice = {**choice, 'target_player_id': target}
+    actions = request.get('actions', [])
+    if (not isinstance(actions, list) or len(actions) > _MAX_REPLAY_ACTIONS
+            or any(not isinstance(step, dict) for step in actions)):
+        raise ValueError(f'actions 必须是最多 {_MAX_REPLAY_ACTIONS} 个操作对象的数组')
     before = _snapshot(engine)
+    replay = []
     engine._begin_action_work_budget(100_000)
     try:
         with patch.object(mod_runtime_v2, 'run_v2_step', trace.wrap(mod_runtime_v2.run_v2_step)):
-            result = _play(engine, card, target, choice)
-            for _ in range(turns):
-                if not result.get('success') or engine.game_over or any(getattr(engine, key, None) for key in _WAITING):
+            result = _settle_forced_wait(engine, _play(engine, 0, card, target, choice))
+            for step in actions:
+                if not result.get('success') or engine.game_over:
                     break
-                result = engine.end_turn(engine.current_player)
+                seat = _seat(engine, step.get('seat', engine.current_player))
+                result = _settle_forced_wait(engine, _action(engine, step, seat))
+                replay.append({'action': step.get('action'), 'seat': seat, 'success': result.get('success'),
+                               'pending': _pending(engine), 'last_step': len(trace.rows)})
+            for _ in range(turns):
+                if not result.get('success') or engine.game_over or _pending(engine):
+                    break
+                result = _settle_forced_wait(engine, engine.end_turn(engine.current_player))
     except ActionWorkBudgetExceeded:
         result = {'success': False, 'error': '结算超过测试步数上限'}
     finally:
         engine._end_action_work_budget()
-    pending = [key for key in _WAITING if getattr(engine, key, None)]
     if result.get('error'):
         errors.append(result['error'])
     return {'success': result.get('success', False) and not errors, 'errors': errors,
-            'warnings': loadout.warnings, 'pending': pending, 'before': before, 'after': _snapshot(engine),
+            'warnings': loadout.warnings, 'pending': _pending(engine), 'replay': replay,
+            'before': before, 'after': _snapshot(engine),
             'scheduled': _scheduled(engine), 'trace': trace.rows, 'trace_truncated': trace.truncated,
             'log': [strip_card_log_markers(line) for line in engine.log]}
 

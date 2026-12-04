@@ -9,20 +9,21 @@ import pytest
 RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'mod_test_lab.py'
 
 
-def run_lab(mode, generated_card, *, delayed=False, turns=0, steps=None):
+def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
+            card='lab:maker', players=None, actions=(), components=()):
     create = {'op': 'create_card', 'card': generated_card, 'zone': 'deck', 'position': 2,
               'tags': ['vanilla:exile'], 'properties': {'charge_value': 2}}
     step = {'op': 'schedule', 'event': 'target_turn_end', 'body': [create]} if delayed else create
     request = {
-        'mode': mode, 'card': 'lab:maker', 'turns': turns,
-        'players': [{'elixir': 5, 'magic': 2, 'deck': ['vanilla:basic']}],
+        'mode': mode, 'card': card, 'turns': turns, 'actions': actions,
+        'players': [{'elixir': 5, 'magic': 2, 'deck': ['vanilla:basic']}] if players is None else players,
         'mod': {
             'format_version': 2,
             'manifest': {'id': 'lab', 'version': '1.0.0', 'api_version': '2.0', 'name': 'Lab'},
             'registries': {'cards': [{
                 'id': 'lab:maker', 'name_cn': '试作', 'cost_e': 2,
                 'events': {'on_play': {'steps': [step] if steps is None else steps}},
-            }]},
+            }], 'ui_components': components},
         },
     }
     completed = subprocess.run([sys.executable, '-I', '-B', str(RUNNER)], input=json.dumps(request),
@@ -86,3 +87,58 @@ def test_lab_traces_executed_branches_bindings_and_skipped_steps():
     ]
     assert report['trace'][0]['changes']['variables']['local']['gain']['after'] == 3
     assert report['trace'][2]['changes']['players']['0']['magic'] == {'before': 2, 'after': 5}
+
+
+@pytest.mark.parametrize('mode', ['1v1', '2v2'])
+def test_lab_resumes_a_real_card_choice_by_zone_index(mode):
+    scenario = {
+        'players': [{'hand': ['vanilla:rose']}],
+        'steps': [
+            {'op': 'request', 'type': 'card', 'zone': 'hand'},
+            {'op': 'move_card', 'zone': 'deck', 'card': {'ref': 'selected_card'}},
+        ],
+    }
+    paused = run_lab(mode, **scenario)
+    assert paused['pending'] == ['pending_choice']
+    index = next(index for index, card in enumerate(paused['after'][0]['hand']) if card['def_id'] == 'Rose')
+    report = run_lab(mode, **scenario, actions=[
+        {'action': 'choice', 'seat': 0, 'select': {'zone': 'hand', 'index': index}},
+    ])
+    assert report['success'] and not report['pending'], report['errors']
+    assert [card['def_id'] for card in report['after'][0]['deck']] == ['Rose']
+    assert report['trace'][-1]['op'] == 'move_card'
+
+
+def test_lab_can_continue_or_cancel_a_real_ui_pause():
+    scenario = {
+        'components': [{
+            'id': 'lab:ask', 'type': 'confirm', 'title': '继续造牌？', 'controls': [],
+            'buttons': [{'id': 'done', 'role': 'confirm', 'text': '继续'}],
+        }],
+        'steps': [
+            {'op': 'request_ui', 'component': 'lab:ask'},
+            {'op': 'create_card', 'card': 'vanilla:manaorb', 'zone': 'hand'},
+        ],
+    }
+    paused = run_lab('1v1', **scenario)
+    assert paused['pending'] == ['pending_v2_ui']
+    assert paused['trace'][-1]['outcome'] == 'waiting'
+    for button, expected_cards in [('done', ['ManaOrb']), ('cancel', [])]:
+        report = run_lab('1v1', **scenario, actions=[
+            {'action': 'ui', 'seat': 0, 'input': {'button': button}},
+        ])
+        assert report['success'] and not report['pending'], report['errors']
+        assert [card['def_id'] for card in report['after'][0]['hand']] == expected_cards
+
+
+def test_lab_replays_an_authoritative_team_counter():
+    scenario = {'card': 'vanilla:manaorb', 'steps': [],
+                'players': [{}, {}, {'hand': ['vanilla:magicnazar']}]}
+    paused = run_lab('2v2', **scenario)
+    assert paused['pending'] == ['pending_response']
+    report = run_lab('2v2', **scenario, actions=[
+        {'action': 'response', 'seat': 2, 'index': 0},
+    ])
+    assert report['success'] and not report['pending'], report['errors']
+    assert report['after'][2]['statuses'].get('magic_nazar') == 1
+    assert any('被魔法邪眼反制，失效' in line for line in report['log'])
