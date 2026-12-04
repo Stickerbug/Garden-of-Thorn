@@ -28,7 +28,6 @@ INTENT_ICONS = {
     'attack-light': '轻微攻击',
     'attack-normal': '普通攻击',
     'attack-heavy': '沉重攻击',
-    'danger': '危险提示图标',
 }
 
 

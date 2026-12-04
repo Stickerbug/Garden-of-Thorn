@@ -442,7 +442,6 @@
         'attack-light': '/static/assets/story-intent/attack-light.svg',
         'attack-normal': '/static/assets/story-intent/attack-normal.svg',
         'attack-heavy': '/static/assets/story-intent/attack-heavy.svg',
-        danger: '/static/assets/story-intent/danger.svg',
     });
 
     const STORY_STATUS_ICONS = Object.freeze({
