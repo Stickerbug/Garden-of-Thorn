@@ -51,6 +51,7 @@ COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
     "temp_swift_value", "temp_heavy_value", "temp_magic_heavy_value",
 }
 SELECTION_PRICE_RESOURCES = ("elixir", "magic")
+HEALTH_MODES = ("heal", "lose", "set", "swap", "revive")
 
 
 FORMAT_VERSION = 2
@@ -510,7 +511,6 @@ _CORE_LOGIC_OPS = {
     #   * for_each_target：``for_each_selectable_target`` 与
     #     ``ocean_for_each_selectable_target`` 的规范名（Round 16 统一驱动，
     #     Round 22 起两个旧名一并进 RENAMED_ATOMIC_OPS）。
-    #   * on_fatal_invincible_then_die：game_engine.PASSIVE_EFFECT_TYPES 成员。
     #   * record_play_count / record_equip_turns / reset_counter / create_counter /
     #     exile_this / mark_self_damage_source：卡内计数器与放逐自身的通用原子。
     #   * （Round 24 已把 equip_reduce_own_draw / equip_reduce_enemy_draw
@@ -1247,7 +1247,7 @@ REMOVED_ATOMIC_OPS = {
     "counter_dodge": '{"op":"player_stat_change","mode":"add","stat":"dodge","target":"self","amount":1}',
     "counter_nazar": '{"op":"status_op","action":"add","status":"nazar","target":"self","amount":2}',
     "counter_negate_skill": '{"op":"player_prop_change","mode":"set","property":"negate_next_skill","target":"self","value":1}',
-    "counter_set_invincible_then_die": '{"op":"health_op","mode":"fatal","kind":"invincible_die"}',
+    "counter_set_invincible_then_die": '{"op":"player_prop_change","mode":"set","property":"bandage_active","value":1}',
     "equip_add_toxic": '{"op":"status_op","action":"add","status":"toxic","target":"enemy","amount":1,"log":"{target}+{amount}淬毒"}',
     "equip_on_destroy_remove_poison_damage": None,
     "equip_reduce_enemy_e": '{"op":"player_prop_change","mode":"add","property":"overload","target":"enemy","amount":1}',
@@ -1509,13 +1509,13 @@ REMOVED_ATOMIC_OPS = {
     "resource_spend": '{"op":"resource_op","resource":"e","mode":"spend","target":"self","amount":1,"log":"{target}消耗{amount}E"}',
     # Round 32 / 批次 AA（本批五族）：旧名一律带完整替代写法，写出来是
     # "已移除 + 请改用"的显式报错，不静默。
-    #   * 生命族 → health_op(mode=heal|lose|set|swap|fatal)
+    #   * 生命族 → health_op(mode=heal|lose|set|swap|revive)
     "heal": '{"op":"health_op","mode":"heal","target":"self","amount":5}',
     "lose_health": '{"op":"health_op","mode":"lose","target":"self","amount":3}',
     "set_health": '{"op":"health_op","mode":"set","target":"self","amount":60}',
     "swap_health": '{"op":"health_op","mode":"swap","target1":"self","target2":"enemy"}',
-    "on_fatal_set_health_exile": '{"op":"health_op","mode":"fatal","kind":"exile","health":5}',
-    "on_fatal_invincible_then_die": '{"op":"health_op","mode":"fatal","kind":"invincible_die"}',
+    "on_fatal_set_health_exile": 'events.on_fatal 中用 health_op(mode:"revive") 和 move_card(zone:"exile")',
+    "on_fatal_invincible_then_die": '用 player_prop_change 设置 bandage_active',
     #   * 资源族 → resource_op(resource=e|m, delta 正数获得 / 负数消耗)
     "gain_e": '{"op":"resource_op","resource":"e","delta":2,"target":"self"}',
     "gain_m": '{"op":"resource_op","resource":"m","delta":2,"target":"self"}',

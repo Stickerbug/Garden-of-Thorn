@@ -538,7 +538,7 @@ def finish_duel_turn_start(
     ):
         return False
     if player.health <= 0:
-        engine._check_yggdrasil(player_id)
+        engine._resolve_fatal_reactions(player_id)
         engine._check_game_over()
     return not engine.game_over
 
@@ -564,7 +564,7 @@ def settle_before_duel_action(engine: GameEngine, player_id: int, player: Player
         engine._end_player_turn(player_id)
         return False
     if player.health <= 0:
-        engine._check_yggdrasil(player_id)
+        engine._resolve_fatal_reactions(player_id)
         if player.health <= 0:
             engine._check_game_over()
             return False

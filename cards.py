@@ -18,7 +18,6 @@ MAX_CARD_LAYER = 64
 MAX_CARD_EXTRA_HITS = 32
 MAX_DAMAGE_HITS = 100
 MAX_CARD_POWER = 1024
-YGGDRASIL_HEAL = 25
 
 _EMPTY_CARD_FLAGS = frozenset()
 _CARD_COPY_ATOMS = {str, bytes, int, float, bool, type(None)}

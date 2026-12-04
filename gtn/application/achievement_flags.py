@@ -115,7 +115,8 @@ def build_match_achievement_flags(
                     final_health = 0
                 if is_winner and min_health <= 5 and not bool(getattr(ps, 'achievement_invincible_triggered', False)):
                     user_flags.append('flag_one_hp_win')
-                if is_winner and bool(getattr(ps, 'achievement_yggdrasil_revived', False)):
+                if is_winner and (ps.custom_vars.get('achievement_revive_leaf_win')
+                                  or getattr(ps, 'achievement_yggdrasil_revived', False)):
                     user_flags.append('flag_revive_leaf_win')
                 enemy_defeated_for_win = False
                 try:

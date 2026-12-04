@@ -29,8 +29,6 @@ BUILTIN_LEGACY_MARKS: Dict[str, Tuple[str, ...]] = {
     "absorb_damage_with_power": ("jurassic:amber",),
     "dna_turn_transform": ("bio:dna",),
     "skip_legacy_snowball_replay": ("arctic:snowball",),
-    "legacy_yggdrasil_ritual": ("vanilla:yggdrasil",),
-    "dead_target_play": ("Yggdrasil", "vanilla:yggdrasil"),
 }
 BUILTIN_LEGACY_DEF_IDS: Dict[str, str] = {"snowball": "Snowball"}
 BUILTIN_PROPERTY_CAPS: Dict[str, Dict[str, int]] = {
@@ -39,7 +37,6 @@ BUILTIN_PROPERTY_CAPS: Dict[str, Dict[str, int]] = {
 BUILTIN_RESET_PROPERTIES: Dict[str, Tuple[str, ...]] = {
     "Tomato": ("bonus_damage", "held_turns"),
 }
-BUILTIN_ENGINE_EFFECTS: Dict[str, str] = {"yggdrasil": "_effect_yggdrasil"}
 BUILTIN_PLAY_REQUIREMENT_FALLBACKS: Tuple[Tuple[str, str, str], ...] = (
     ("ocean:sapphire", "_ocean_sapphire_selectable_attacks", "手中没有可选择的攻击牌"),
     ("arctic:ruby", "_arctic_ruby_selectable_attacks", "手中没有可支付消耗的攻击牌"),
@@ -141,21 +138,6 @@ def card_reset_properties(card_or_def: Any) -> Tuple[str, ...]:
         if names:
             return names
     return tuple(BUILTIN_RESET_PROPERTIES.get(card_runtime_id(card_or_def), ()))
-
-
-def engine_effect_handler(engine: Any, card_or_def: Any) -> str:
-    """Handler method for the card's declared ``engine_effect`` ritual."""
-    name = str(declared_card_value(card_or_def, "engine_effect", "") or "").strip()
-    handler = BUILTIN_ENGINE_EFFECTS.get(name, "")
-    if handler:
-        return handler
-    checker = getattr(engine, "_card_has_mark", None)
-    if not callable(checker):
-        return ""
-    for mark in builtin_legacy_marks("legacy_yggdrasil_ritual"):
-        if checker(card_or_def, mark):
-            return BUILTIN_ENGINE_EFFECTS["yggdrasil"]
-    return ""
 
 
 def play_summary_declaration(card) -> dict:

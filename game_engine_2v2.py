@@ -434,7 +434,7 @@ class GameEngine2v2(GameEngine):
                 return
             del eligible[index]
             ps = self.players[player_id]
-            self._check_yggdrasil(player_id)
+            self._resolve_fatal_reactions(player_id)
             if ps.health <= 0:
                 self._on_player_death(player_id)
 
@@ -496,7 +496,7 @@ class GameEngine2v2(GameEngine):
         return self.play_card(player_id, req['card_instance_id'], target_player_id=target_player_id, choice=choice)
 
     def _finish_direct_damage(self, player_id: int) -> None:
-        self._check_yggdrasil(player_id)
+        self._resolve_fatal_reactions(player_id)
         if self.players[player_id].health <= 0 and self._game_over_defer_depth <= 0:
             self._on_player_death(player_id)
         self._check_game_over()
@@ -507,7 +507,7 @@ class GameEngine2v2(GameEngine):
         # 药丸等装备赋予的状态免疫在结算时仍然生效；
         # 若先清装备，安全网复查（_check_game_over）会在免疫
         # 已失效的情况下让绷带错误复活玩家。
-        self._check_yggdrasil(player_id)
+        self._resolve_fatal_reactions(player_id)
         if ps.health > 0:
             return
         self._note_achievement_death(player_id)
@@ -616,7 +616,7 @@ class GameEngine2v2(GameEngine):
             return False
         self._finish_sealed_equipment_turn_start(player_id)
         if ps.health <= 0:
-            self._check_yggdrasil(player_id)
+            self._resolve_fatal_reactions(player_id)
             if ps.health <= 0:
                 self._on_player_death(player_id)
             self._check_game_over()

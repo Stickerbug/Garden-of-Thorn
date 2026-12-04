@@ -92,7 +92,8 @@ def initialize_pvp_state(engine: 'GameEngine', seat_count: int, *, team_mode: bo
     engine._turn_start_auto_settlement_player = None
     engine._timed_effect_serial = 0
     engine.negated_card = False
-    engine._yggdrasil_check = True
+    engine._fatal_reactions_enabled = True
+    engine._active_fatal_reactions = set()
     engine._antennae_reveal = [None] * seat_count
     if team_mode:
         engine._antennae_reveal_targets = [None] * seat_count

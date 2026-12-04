@@ -1767,7 +1767,10 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
         return card_property_sum(card, expr["above"])
     if op in ("card_prop", "card_property"):
         card = _resolve_card(engine, context, expr.get("card", "current_card"))
-        return _card_prop(card, expr.get("prop", expr.get("property", expr.get("field", ""))))
+        prop = expr.get("prop", expr.get("property", expr.get("field", "")))
+        if prop == "zone" and card is not None:
+            return engine._find_card_location(card)[1] or ""
+        return _card_prop(card, prop)
     if op == "last_played_card":
         target = resolve_v2_target(engine, context, expr.get("target", "source"))
         return last_played_card_id(engine, _player_id(engine, target))

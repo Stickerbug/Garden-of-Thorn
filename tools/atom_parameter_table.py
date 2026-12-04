@@ -1437,8 +1437,8 @@ SAMPLE_SPOT_CHECKS = (
     ("deal_damage", "运行时 `amount` 默认 0 / 引擎默认 6，`target` 默认 `target` / `enemy`", "本表标 ⚠，见附录 C"),
     ("direct_damage", "`source_text` 三级回落（`source_text`→`source_name`→`label`）", "一致"),
     ("status_add_named", "`status`/`statuses`/`amount`/`stack`/`target`（共享 `_apply_status_add_family`）", "一致"),
-    ("health_op", "`mode`（heal/lose/set/swap/fatal）+ `amount`/`target`/`log`/`log_positive_only`/`kind`/`health`"
-                  "（Round 32 起生命族唯一实现）", "一致"),
+    ("health_op", "`mode`（heal/lose/set/swap/revive）+ `amount`/`target`/`log`。"
+                  "复活成功后触发该牌的 `on_revive`", "一致"),
     ("draw", "`count` 回落 `amount`（默认 1）、`hooks`（默认 true）、`log_amount`（drawn/requested）、"
              "`modifiers`（sluggish 修正）、`target`", "一致"),
     ("for_each", "`source/items/targets/list/collection/values`、`as/var/name`、`limit` 默认 200", "一致"),

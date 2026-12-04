@@ -423,7 +423,7 @@ class TurnBoundarySettlementTests(unittest.TestCase):
         player.elixir = 10
         player.bandage_active = True
 
-        engine._check_yggdrasil(0)
+        engine._resolve_fatal_reactions(0)
 
         card = CardInstance('Basic')
         player.hand = [card]

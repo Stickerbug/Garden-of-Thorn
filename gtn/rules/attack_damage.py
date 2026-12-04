@@ -397,7 +397,7 @@ def settle_attack_hit(
         ps.poison += effective_poison_coating(engine, target_id)
     engine._game_over_defer_depth += 1
     try:
-        engine._check_yggdrasil(target_id)
+        engine._resolve_fatal_reactions(target_id)
         if dmg > 0 and not is_battery:
             for equipment_owner_id, eq in list(engine._iter_equipment_targeting_player(target_id)):
                 if engine._card_has_flag(eq.card_instance, 'retaliate_on_attack_hit') and attacker_id >= 0:

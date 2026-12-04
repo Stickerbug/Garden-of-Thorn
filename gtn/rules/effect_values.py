@@ -244,6 +244,8 @@ def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance |
         prop = str(expr.get('property', expr.get('prop', 'fusion_level')) or 'fusion_level')
         if prop == 'resource_id':
             return card_resource_id(target_card)
+        if prop == 'zone':
+            return self._find_card_location(target_card)[1] or ''
         if prop == 'paid_e':
             return int(getattr(target_card, '_paid_e_this_play', getattr(target_card, 'cost_e', 0)) or 0)
         if prop == 'paid_m':

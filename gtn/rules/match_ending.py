@@ -33,7 +33,7 @@ def check_duel_game_over(engine: GameEngine) -> None:
         return
     for player_id in range(2):
         if engine.players[player_id].health <= 0:
-            engine._check_yggdrasil(player_id)
+            engine._resolve_fatal_reactions(player_id)
     if engine.players[0].health <= 0 and engine.players[1].health <= 0:
         _finish_match(engine, -1)
         engine.log_msg("双方生命值同时归零！平局！")
@@ -60,7 +60,7 @@ def check_team_game_over(engine: GameEngine2v2) -> None:
         return
     for player_id in range(engine.num_players):
         if engine.players[player_id].health <= 0:
-            engine._check_yggdrasil(player_id)
+            engine._resolve_fatal_reactions(player_id)
     team0_alive = any(engine.players[player_id].health > 0 for player_id in engine.teams[0])
     team1_alive = any(engine.players[player_id].health > 0 for player_id in engine.teams[1])
     if not team0_alive and not team1_alive:

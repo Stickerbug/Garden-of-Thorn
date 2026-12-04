@@ -93,13 +93,14 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
                             {"target": "target", "amount": 0.5, "temporary": False}, "temporary=true 只作用于下一次"),
     # ---- 状态 ----
     "status_op": ("状态操作（加/减/清除）", "status",
-                  {"action": "add", "target": "target", "status": "fire", "amount": 2}, "action 也可写 remove/clear"),
+                  {"action": "add", "target": "target", "status": "fire", "amount": 2},
+                  "action 也可写 remove/clear。无敌可指定 until:next_turn_start 与 turn_owner。"),
     # ---- 资源与生命 ----
     "resource_op": ("资源增减（体力/魔力/生命）", "resource",
                     {"resource": "e", "target": "self", "delta": 1}, "resource 认 e / m / health"),
-    "health_op": ("生命操作（治疗/扣血/设值）", "resource",
-                  {"mode": "heal", "target": "self", "amount": 5}, "mode 认 heal / damage / set"),
-    "draw": ("抽牌", "resource", {"target": "self", "count": 1}, "count 可写表达式"),
+    "health_op": ("生命操作", "resource", {"mode": "heal", "target": "self", "amount": 5},
+                  "mode 为 heal / lose / set / swap / revive。复活成功触发该牌的 on_revive。"),
+    "draw": ("抽牌", "resource", {"target": "self", "count": 1}, "count 可写表达式，as 记录实际抽牌数"),
     "shuffle": ("洗牌", "resource", {"target": "self", "zone": "discard", "to": "deck"}, "把某个区域洗回牌堆"),
     # ---- 牌与区域 ----
     "create_card": ("生成卡牌", "card", {"card": "vanilla:basic", "zone": "hand", "target": "self", "amount": 1},

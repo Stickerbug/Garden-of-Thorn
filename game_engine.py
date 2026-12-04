@@ -17,9 +17,9 @@ from cards import (
     DECK_SIZE, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, build_draft_pool,
     create_deck_from_draft, ERROR_CARD_ID, normalize_card_flag, normalize_card_flags,
     clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
-    YGGDRASIL_HEAL,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
+from mod_spec_v2 import HEALTH_MODES
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
 from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
@@ -3577,7 +3577,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         )
 
     def _finish_direct_damage(self, player_id: int) -> None:
-        self._check_yggdrasil(player_id)
+        self._resolve_fatal_reactions(player_id)
         self._check_game_over()
 
     def _custom_status_value(self, player_id: int, *names: str) -> int:
@@ -4008,129 +4008,54 @@ class GameEngine(reality_events.RealityEngineMixin):
         if applied:
             self.log_msg(f"第{self.round_num}回合开始，所有存活玩家+1灼烧")
 
-    def _clear_yggdrasil_effects(self, player_id: int):
-        ps = self.players[player_id]
-        ps.poison = 0
-        ps.fire = 0
-        ps.toxic = 0
-        ps.triangle_stacks = 0
-        ps.dodge = 0
-        ps.nazar_active = False
-        ps.nazar_big_hits = 0
-        ps.armor = 0
-        ps.equipment_protection = 0
-        ps.negate_next_skill = False
-        ps.attack_only = 0
-        ps.attack_blocked = 0
-        ps.sluggish = 0
-        ps.overload = 0
-        ps.foresight = 0
-        ps.fracture = 0
-        ps.stagnation = 0
-        ps.blind = 0
-        ps.heal_block = 0
-        ps.weakness = 0
-        ps.bleed = 0
-        ps.fragment_stacks = 0
-        ps.untargetable = 0
-        ps.sponge_active = False
-        ps.shovel_active = False
-        ps.skip_turn = 0
-        ps.damage_multiplier = 1.0
-        ps.bandage_active = False
-        ps.bandage_death_pending = False
-        ps.bandage_trigger_boundary_id = -1
-        ps.bandage_death_action_player_id = -1
+    def _reset_combat_statuses(self, player_id: int):
+        player = self.players[player_id]
+        for field in (
+            'poison', 'fire', 'toxic', 'triangle_stacks', 'dodge', 'nazar_big_hits',
+            'armor', 'equipment_protection', 'attack_only', 'attack_blocked', 'sluggish',
+            'overload', 'foresight', 'fracture', 'stagnation', 'blind', 'heal_block',
+            'weakness', 'bleed', 'fragment_stacks', 'untargetable', 'skip_turn',
+        ):
+            setattr(player, field, 0)
+        for field in (
+            'nazar_active', 'negate_next_skill', 'sponge_active', 'shovel_active',
+            'bandage_active', 'bandage_death_pending',
+        ):
+            setattr(player, field, False)
+        player.damage_multiplier = 1.0
+        player.bandage_trigger_boundary_id = -1
+        player.bandage_death_action_player_id = -1
         self._clear_invincible_state(player_id)
+        player.custom_statuses.clear()
+
+    def _resolve_fatal_reactions(self, player_id: int):
+        player = self.players[player_id]
+        if player.health > 0 or not self._fatal_reactions_enabled or player_id in self._active_fatal_reactions:
+            return
+        if player.bandage_active and not self._is_status_immune(player_id):
+            player.health = 1
+            self._note_achievement_health(player_id)
+            self._set_invincible_until_next_own_turn_end(player_id)
+            player.bandage_active = False
+            self._mark_bandage_death_pending(player_id)
+            self.log_msg(f"{self.pn(player_id)}的绷带发动！自己回合结束时死亡")
+            self._check_game_over()
+            return
+        trigger_id = self.current_player if self._valid_player_id(self.current_player) else player_id
+        self._active_fatal_reactions.add(player_id)
         try:
-            ps.custom_statuses.clear()
-        except Exception:
-            pass
-
-    def _trigger_yggdrasil_effect(self, target_id: int, card: Optional[CardInstance] = None,
-                                  source_player_id: Optional[int] = None,
-                                  exile_from_hand: bool = False,
-                                  exile_played_card: bool = False) -> bool:
-        if not (0 <= target_id < len(self.players)):
-            return False
-        ps = self.players[target_id]
-        was_dead = ps.health <= 0
-        actor_id = source_player_id if source_player_id is not None else target_id
-        if was_dead and 0 <= actor_id < len(self.players):
-            self.players[actor_id].achievement_yggdrasil_revived = True
-        ps.health = 5
-        self._note_achievement_health(target_id)
-        self._clear_yggdrasil_effects(target_id)
-        # 设计 9.29：无敌到「触发该效果的玩家」下个回合开始（自己触发则自己的）。
-        self._set_invincible_until_player_next_turn_start(
-            target_id,
-            source_player_id if source_player_id is not None else target_id,
-        )
-        drawn = self._draw_cards_with_v2_hooks(target_id, 3, 'yggdrasil')
-        if card is not None:
-            if exile_from_hand and card in ps.hand:
-                ps.hand.remove(card)
-                self._put_card_in_exile(ps.player_id, card)
-            elif exile_played_card:
-                card.instance_flags.add('exile')
-        # 反馈 #335：战报归属按牌主人（target）——source_player_id 只决定无敌
-        # 持续到谁的回合（9.29 设计）。R-29467：自触发时不再重复人名
-        # （旧文案"{A}的世界树之叶{A}复活"读起来像显示了错误昵称）。
-        revive_text = '复活，' if was_dead else ''
-        if source_player_id is not None and source_player_id != target_id:
-            actor_text = f"{self.pn(target_id)}的世界树之叶（由{self.pn(source_player_id)}触发）发动！使其"
-            invincible_text = f"无敌直到{self.pn(source_player_id)}的下一个回合开始！"
-        else:
-            actor_text = f"{self.pn(target_id)}的世界树之叶发动！"
-            invincible_text = '无敌直到自己的下一个回合开始！'
-        self.log_msg(f"{actor_text}{revive_text}生命值设为5，抽{len(drawn)}张牌，清除所有效果，{invincible_text}")
-        return True
-
-    def _check_yggdrasil(self, player_id: int):
-        ps = self.players[player_id]
-        if ps.health <= 0 and self._yggdrasil_check:
-            if ps.bandage_active and not self._is_status_immune(player_id):
-                ps.health = 1
-                self._note_achievement_health(player_id)
-                self._set_invincible_until_next_own_turn_end(player_id)
-                ps.bandage_active = False
-                self._mark_bandage_death_pending(player_id)
-                self.log_msg(f"{self.pn(player_id)}的绷带发动！自己回合结束时死亡")
-                self._check_game_over()
-                return
-            for card in ps.hand[:]:
-                if card.def_id == self.SETUP_CARD_YGGDRASIL or self._card_has_v2_event(
-                        card.card_def, 'on_fatal_set_health_exile'):
-                    # 设计 9.29：触发者=当前行动玩家（无敌到触发者下个回合开始；
-                    # 自己回合内触发则回落为自己）。
-                    self._trigger_yggdrasil_effect(
-                        player_id, card, exile_from_hand=True,
-                        source_player_id=int(getattr(self, 'current_player', player_id)),
-                    )
-                    self._check_game_over()
-                    return
-                if card.card_def and card.card_def.effects:
-                    for effect in card.card_def.effects:
-                        eff_type = effect if isinstance(effect, str) else effect.get('type', '')
-                        effect_params = effect.get('params', {}) if isinstance(effect, dict) else {}
-                        if self._fatal_declaration_kind(eff_type, effect_params) == self.FATAL_EXILE:
-                            params = effect_params
-                            log = effect.get('log', '') if isinstance(effect, dict) else ''
-                            health_amount = params.get('health', 5)
-                            # _trigger_yggdrasil_effect 已写入完整战报；这里只在
-                            # 卡牌自带文案或自定义血量与默认5不同时补充，避免双日志。
-                            self._trigger_yggdrasil_effect(
-                                player_id, card, exile_from_hand=True,
-                                source_player_id=int(getattr(self, 'current_player', player_id)),
-                            )
-                            ps.health = health_amount
-                            self._note_achievement_health(player_id)
-                            if log:
-                                self.log_msg(log)
-                            elif health_amount != 5:
-                                self.log_msg(f"{self.pn(player_id)}的{card.name_cn}将生命值设为{health_amount}")
-                            self._check_game_over()
-                            return
+            for card in player.hand[:]:
+                if card not in player.hand or not self._card_has_v2_event(card.card_def, 'on_fatal'):
+                    continue
+                self._run_card_event(player_id, card, 'fatal', extra_context={
+                    'source_id': trigger_id, 'target_id': player_id,
+                })
+                if player.health > 0:
+                    break
+        finally:
+            self._active_fatal_reactions.remove(player_id)
+        if player.health > 0:
+            self._check_game_over()
 
     _check_game_over = check_duel_game_over
     surrender = surrender_duel
@@ -4498,9 +4423,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if card is None:
             return False
         events = getattr(getattr(card, 'card_def', None), 'v2_events', None) or {}
-        if self._effect_tree_allows_dead_target(events.get('on_play')):
-            return True
-        return self._card_flag_or_legacy_mark(card, 'dead_target_play')
+        return self._effect_tree_allows_dead_target(events.get('on_play'))
 
     def _is_target_request_step(self, node) -> bool:
         """``request(type:"target")``（旧 ``request_target``）的节点判定。"""
@@ -4519,16 +4442,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         if isinstance(node, (list, tuple)):
             return any(self._effect_tree_allows_dead_target(item) for item in node)
         return False
-
-    def _declared_engine_effect(self, card: Optional[CardInstance]) -> str:
-        """Engine handler named by the card data's ``engine_effect`` ritual key."""
-        if card is None:
-            return ''
-        from gtn.rules.card_declarations import engine_effect_handler
-        handler = engine_effect_handler(self, card)
-        if not handler:
-            return ''
-        return handler if callable(getattr(self, handler, None)) else ''
 
     _builtin_play_requirement_failure = builtin_play_requirement_failure
     _sewage_destroyable_target_exists = sewage_destroyable_target_exists
@@ -5429,11 +5342,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         return result
 
 
-    # Round 32 / 批次 AA：被动声明族的旧名保留在这里只为兼容外部读取（引擎内部
-    # 一律走 ``_fatal_declaration_kind``，它同时认 ``health_op(mode:"fatal")``）。
-    PASSIVE_EFFECT_TYPES = {'on_fatal_set_health_exile', 'on_fatal_invincible_then_die'}
-
-
     def _atomic_log(self, player_id, card, params, log, choice, context):
         if self._step_silent(params, log):
             return
@@ -5532,42 +5440,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # ``equip_reduce_own_draw`` / ``equip_reduce_enemy_draw`` 两个名字
     # Round 24 就已经指向它）。
 
-    # Round 32 / 批次 AA：``on_fatal_invincible_then_die`` /
-    # ``on_fatal_set_health_exile`` 已并入 ``health_op(mode:"fatal", kind:...)``
-    # （见 ``_atomic_health_op`` 的 ``fatal`` 分支）。它们是**被动声明**：声明本身
-    # 只点灯/播报，真正的触发时点仍在 ``_check_yggdrasil`` / ``_has_fatal_prevention``
-    # 里，所以那两处按 ``_fatal_declaration_kind`` 识别新写法。
-    FATAL_EXILE = 'exile'
-    FATAL_INVINCIBLE_DIE = 'invincible_die'
-
-    @classmethod
-    def _fatal_declaration_kind(cls, effect_type, params=None) -> str:
-        """把"致命伤被动声明"的任意写法归一成 ``exile`` / ``invincible_die``。
-
-        Round 32 / 批次 AA 之后规范写法是
-        ``{"op":"health_op","mode":"fatal","kind":"exile"}``；两个旧名（以及
-        ``counter_set_invincible_then_die`` 这类历史声明）继续被认出来，免得
-        历史效果表/第三方包在被动识别处被当成普通步骤。
-        """
-
-        name = str(effect_type or '')
-        if name == 'on_fatal_set_health_exile':
-            return cls.FATAL_EXILE
-        if name == 'on_fatal_invincible_then_die':
-            return cls.FATAL_INVINCIBLE_DIE
-        if name != 'health_op':
-            return ''
-        params = params if isinstance(params, dict) else {}
-        mode = str(params.get('mode') or '').strip().lower()
-        kind = str(params.get('kind') or '').strip().lower()
-        if mode not in ('fatal', 'on_fatal', 'death', '濒死') and kind not in (
-            'exile', 'invincible_die', 'bandage', 'die', 'invincible',
-        ):
-            return ''
-        if kind in ('invincible_die', 'bandage', 'die', 'invincible'):
-            return cls.FATAL_INVINCIBLE_DIE
-        return cls.FATAL_EXILE
-
     # Round 30 / 批次 Y：``_atomic_deal_damage_multi``（``deal_damage_multi`` /
     # 声明别名 ``damage_multi``）已删除——多段伤害由 ``deal_damage`` 的
     # ``hits`` 参数覆盖（还多拿精准 / 力量 / 暴击 / 子瓣继承与集合目标）。
@@ -5631,6 +5503,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         'buffs': '所有正面效果',
         'debuffs': '所有负面效果',
         'all': '所有效果',
+        'combat': '所有效果',
     }
 
     def _clear_status_preset(self, target_id: int, preset: str) -> int:
@@ -5639,6 +5512,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         if not self._valid_player_id(target_id):
             return 0
         preset = str(preset or '').strip().lower()
+        if preset == 'combat':
+            self._reset_combat_statuses(target_id)
+            return 1
         if preset == 'all':
             fields = self.CLEAR_STATUS_PRESETS['buffs'] + self.CLEAR_STATUS_PRESETS['debuffs']
         else:
@@ -6921,19 +6797,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         if destroyed_count > 0:
             self.players[player_id].gain_elixir(destroyed_count)
             self.log_msg(f"{self.pn(player_id)}回复{destroyed_count}E")
-
-    def _effect_yggdrasil(self, player_id: int, card: CardInstance, choice=None):
-        target_id = self._choice_target_from_choice(choice, player_id)
-        if not (0 <= target_id < len(self.players)):
-            target_id = player_id
-        if self.players[target_id].health <= 0:
-            self._trigger_yggdrasil_effect(target_id, card, source_player_id=player_id, exile_played_card=True)
-        else:
-            self.players[target_id].heal(YGGDRASIL_HEAL)
-            self.log_msg(
-                f"{self.pn(player_id)}使用世界树之叶！"
-                f"{self.pn(target_id)}回复{YGGDRASIL_HEAL}H"
-            )
 
     def _effect_leaf(self, player_id: int, card: CardInstance, choice=None):
         pass
@@ -8710,10 +8573,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                     log = effect.get('log', '')
                 if context_name == 'play' and eff_type in self.EVENT_EFFECT_TYPES:
                     continue
-                if self._fatal_declaration_kind(eff_type, params) and context_name == 'play':
-                    if log:
-                        self.log_msg(log)
-                    continue
                 retired_error = self._retired_atom_runtime_error(eff_type)
                 if retired_error is not None:
                     self._log_mod_runtime_error(eff_type, retired_error, player_id, card)
@@ -8748,10 +8607,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             from gtn.rules.formal_logic_runtime import formal_proxy_suppresses_effect
             if formal_proxy_suppresses_effect(card):
                 self.log_msg(f"{self.pn(player_id)}使用了{card.name_cn}（宏定义代理）")
-                return
-            engine_effect = self._declared_engine_effect(card)
-            if engine_effect:
-                getattr(self, engine_effect)(player_id, card, choice)
                 return
             # For thorn cards with damage/hits but no dedicated effect handler,
             # apply attack damage only if the card has no v2 on_play event
@@ -9275,14 +9130,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         ps = self.players[player_id]
         if ps.invincible or (ps.bandage_active and not self._is_status_immune(player_id)):
             return True
-        for card in list(ps.hand):
-            for effect in getattr(card.card_def, 'effects', []) or []:
-                if not isinstance(effect, dict):
-                    continue
-                effect_params = effect.get('params', {}) or {}
-                if self._fatal_declaration_kind(effect.get('type'), effect_params) == self.FATAL_EXILE:
-                    return True
-        return False
+        return any(self._card_has_v2_event(card.card_def, 'on_fatal') for card in ps.hand)
 
     TRACKED_PLAYER_STATS = stat_events.TRACKED_PLAYER_STATS
 
@@ -10502,7 +10350,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         """
         preset = str(params.get('preset', '') or '').strip().lower()
         if preset:
-            if preset not in self.CLEAR_STATUS_PRESETS and preset != 'all':
+            if preset not in self.CLEAR_STATUS_PRESET_LABELS:
                 return
             cleared_targets = []
             for target_id in self._list_effect_targets(player_id, card, params.get('target', 'self'), context):
@@ -11618,48 +11466,31 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 旧名进 ``REMOVED_ATOMIC_OPS``，替代写法带完整 JSON。
 
     def _atomic_health_op(self, player_id, card, params, log, choice, context):
-        """Round 32 / 批次 AA：生命族六合一。
-
-        覆盖 ``heal`` / ``lose_health`` / ``set_health`` / ``swap_health`` /
-        ``on_fatal_set_health_exile`` / ``on_fatal_invincible_then_die``：
-        ``mode`` 选 ``heal``（默认）/ ``lose`` / ``set`` / ``swap`` / ``fatal``，
-        ``fatal`` 再用 ``kind`` 选 ``exile`` / ``invincible_die``。
-
-        六段旧实现逐条搬进来，默认值、钳位与默认战报逐字保留：
-
-        * ``heal``：目标走 ``_list_effect_targets``（集合 / 广域选择器照常展开），
-          数值走 ``PlayerState.heal`` —— ``heal_block`` 减半并消耗一层、
-          ``_heal_callback``、上限 ``base_max_health`` 都在那里，原子本身不重复
-          实现；战报按**实际回复量**，``log_positive_only`` 与
-          ``silent``/``no_log``/``log:false`` 静音，未回复时默认播报"未回复生命"。
-        * ``lose``：无视护甲的失去生命，保留无敌免疫分支、成就记账、
-          ``_bio_stem_cell_after_health_loss``、``_record_damage``、世界树检查与
-          ``_check_game_over``（触发时点与旧实现一致）。
-        * ``set``：``max(0, min(amount, max_health))`` 上限截断 + 成就记账。
-        * ``swap``：两名玩家互换生命值，不钳位（旧实现就是直接赋值）。
-        * ``fatal``：**被动声明**，只点灯 / 播报；真正的触发在
-          ``_check_yggdrasil``（``exile``）与 ``_check_yggdrasil`` 的绷带分支
-          （``invincible_die``），与旧 ``on_fatal_*`` 原子完全一致。
-        """
-
-        raw_mode = str(params.get('mode') or '').strip().lower()
-        kind = str(params.get('kind') or '').strip().lower()
-        if not raw_mode and kind in ('exile', 'invincible_die', 'bandage', 'die', 'invincible'):
-            raw_mode = 'fatal'
-        mode = raw_mode or 'heal'
-        # Round 70 / 批次 BI：``mode`` 写错以前静默什么都不做。
-        if self._reject_unknown_enum(
-            'health_op', 'mode', mode,
-            {'heal', 'heal_health', 'gain_health', 'recover',
-             'lose', 'lose_health', 'losehealth',
-             'set', 'set_health', 'sethealth',
-             'swap', 'swap_health', 'swaphealth',
-             'fatal', 'on_fatal', 'death'},
-            player_id, card,
-        ):
+        """Change health or restore a defeated target and run the card's revival event."""
+        mode = params.get('mode', 'heal')
+        if self._reject_unknown_enum('health_op', 'mode', mode, HEALTH_MODES, player_id, card):
             return
 
-        if mode in ('lose', 'lose_health', 'losehealth'):
+        if mode == 'revive':
+            amount = self._eval_int(player_id, params.get('amount', 1), card)
+            if amount <= 0:
+                return
+            event_name = context.get('current_event')
+            from_fatal = event_name == 'on_fatal'
+            trigger_id = context.get('source_id', player_id) if from_fatal else player_id
+            for target_id in self._data_step_targets(player_id, card, params.get('target', 'self'), context):
+                if self.players[target_id].health > 0:
+                    continue
+                self.players[target_id].health = amount
+                self._note_achievement_health(target_id)
+                if (card is not None and event_name != 'on_revive'
+                        and self._card_has_v2_event(card.card_def, 'on_revive')):
+                    self._run_card_event(trigger_id, card, 'revive', extra_context={
+                        'target_id': target_id, 'from_fatal': from_fatal, 'revived_health': amount,
+                    })
+            return
+
+        if mode == 'lose':
             amount = max(0, self._eval_int(player_id, params.get('amount', 0), card))
             source_id = self._resolve_target(player_id, params.get('source', 'self'))
             source = str(params.get('source_text', getattr(card, 'name_cn', '效果')))
@@ -11676,11 +11507,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 # 反馈 #178：``health_op(mode:"lose")`` 是「失去生命」——不受护甲/减伤影响，
                 # 战报也不该写成「受到…伤害」，否则玩家会以为它是一段无视护甲的伤害。
                 self.log_msg(log or f"{self.pn(tid)}因{source}失去{amount}H（H={ps.health}）")
-                self._check_yggdrasil(tid)
+                self._resolve_fatal_reactions(tid)
             self._check_game_over()
             return
 
-        if mode in ('set', 'set_health', 'sethealth'):
+        if mode == 'set':
             amount = self._eval_int(player_id, params.get('amount', params.get('value', 60)), card, 60)
             for target_id in self._resolve_targets(player_id, params.get('target', 'self')):
                 if 0 <= target_id < len(self.players):
@@ -11696,7 +11527,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     ))
             return
 
-        if mode in ('swap', 'swap_health', 'swaphealth'):
+        if mode == 'swap':
             t1 = self._resolve_target(player_id, params.get('target1', 'self'))
             t2 = self._resolve_target(player_id, params.get('target2', 'enemy'))
             if not (self._valid_player_id(t1) and self._valid_player_id(t2)):
@@ -11708,17 +11539,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._note_achievement_health(t1)
             self._note_achievement_health(t2)
             self.log_msg(log or f"{self.pn(t1)}与{self.pn(t2)}交换生命值")
-            return
-
-        if mode in ('fatal', 'on_fatal', 'death'):
-            if kind in ('invincible_die', 'bandage', 'die', 'invincible'):
-                if self._status_application_blocked(player_id, 'bandage_active'):
-                    return
-                self.players[player_id].bandage_active = True
-                self.log_msg(log or f"{self.pn(player_id)}受到致命伤害时将H设为1并获得无敌；自己回合结束时死亡")
-                return
-            health_amount = params.get('health', 5)
-            self.log_msg(log or f"{self.pn(player_id)}的{card.name_cn}被动效果：受到致命伤害时清除所有效果，生命值设为{health_amount}，无敌直到触发者的下一个回合开始")
             return
 
         # ``mode`` 缺省 = 旧的 ``heal``。
@@ -11759,6 +11579,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     amount=healed,
                     count=healed,
                     source=self.pn(player_id),
+                    name=card.name_cn if card is not None else '',
                 ) or default_line)
                 continue
             self.log_msg(default_line)
@@ -11799,15 +11620,17 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._apply_draw_modifier(player_id, card, modifier, context)
         if amount <= 0:
             return
+        drawn_total = 0
         for target_id in targets:
             if not self._valid_player_id(target_id):
                 continue
             if use_hooks and hasattr(self, '_draw_cards_with_v2_hooks') and not (
                 isinstance(context, dict) and context.get('current_event') in ('before_draw', 'after_draw')
             ):
-                drawn = self._draw_cards_with_v2_hooks(target_id, amount, 'draw')
+                drawn = self._draw_cards_with_v2_hooks(target_id, amount, params.get('reason', 'draw'))
             else:
                 drawn = self.players[target_id].draw_cards(amount)
+            drawn_total += len(drawn)
             if silent or suppress:
                 continue
             log_count = amount if log_requested else len(drawn)
@@ -11818,6 +11641,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                     amount=log_count, count=log_count,
                 ) or f"{self.pn(target_id)}抽{log_count}张牌"
             )
+        if binding := params.get('as'):
+            context.setdefault('vars', {})[binding] = drawn_total
 
     @staticmethod
     def _draw_modifier_specs(params) -> list:
@@ -13346,11 +13171,19 @@ class GameEngine(reality_events.RealityEngineMixin):
                         log_value, target=self.pn(target_id), source=self.pn(player_id),
                         status='无敌'))
             else:
-                self._set_invincible_until_next_own_turn_end(target_id)
+                if params.get('until') == 'next_turn_start':
+                    trigger = self._resolve_target(player_id, params.get('turn_owner', 'self'))
+                    if not self._valid_player_id(trigger):
+                        trigger = target_id
+                    self._set_invincible_until_player_next_turn_start(target_id, trigger)
+                    expires = f'{self.pn(trigger)}的下一个回合开始'
+                else:
+                    self._set_invincible_until_next_own_turn_end(target_id)
+                    expires = '下一个自己回合结束'
                 if log_value is not False:
                     self.log_msg(self._format_step_log(
                         log_value if isinstance(log_value, str) and log_value
-                        else f"{self.pn(target_id)}获得无敌直到下一个自己回合结束",
+                        else f"{self.pn(target_id)}获得无敌直到{expires}",
                         target=self.pn(target_id), source=self.pn(player_id), amount=layers))
         else:
             definition = self._get_v2_status_def(status_text)

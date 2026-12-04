@@ -18,6 +18,7 @@ from mod_spec_v2 import (
     EVENT_HOOK_OPS,
     EXPRESSION_OPS,
     FORMAT_VERSION,
+    HEALTH_MODES,
     INPUT_VALUE_TYPES,
     PILE_POSITIONS,
     PILE_ZONES,
@@ -561,6 +562,10 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     else:
                         errors.append(f"{event_path}.selection_price 只能用于卡牌的 on_play")
     if registry == "cards":
+        if "engine_effect" in resource:
+            errors.append(f"{label}.engine_effect 已移除，请在 events 中声明结算规则")
+        if isinstance(events, dict) and "on_fatal_set_health_exile" in events:
+            errors.append(f"{label}.events.on_fatal_set_health_exile 已移除，请用 on_fatal")
         tags = resource.get("tags", [])
         if tags is not None:
             if not isinstance(tags, list):
@@ -889,6 +894,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _validate_copy_card(step.get("copy"), f"{label}.copy", errors, fields=QUEUED_COPY_FIELDS)
     if op == "schedule":
         _validate_schedule(step, label, errors)
+    if op == "health_op" and step.get("mode", "heal") not in HEALTH_MODES:
+        errors.append(f"{label}.mode 必须是 {' / '.join(HEALTH_MODES)}")
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):

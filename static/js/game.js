@@ -34750,9 +34750,15 @@ function getCardTargetPickOptions(cardDef, cardDict = null) {
     if (forcedId != null) {
         return { includeSelf: true, candidates: 'all', aliveOnly: true, forcedId };
     }
-    const cardId = String(cardDef.id || cardDef.def_id || cardDef.legacy_id || '').toLowerCase();
-    if (['yggdrasil', 'vanilla:yggdrasil'].includes(cardId)) {
-        return { includeSelf: true, candidates: 'all', aliveOnly: false };
+    const request = getCardPlayPayloads(cardDef)
+        .map(payload => findTargetRequest(payload, params => params.alive_only === false))
+        .find(Boolean);
+    if (request) {
+        return {
+            includeSelf: request.include_self !== false,
+            candidates: request.candidates || request.targets || request.target || 'all',
+            aliveOnly: false,
+        };
     }
     if (cardHasSelfOnlyFlag({}, cardDef) && cardDef.card_type !== 'thorn') {
         return { includeSelf: true, candidates: 'self', aliveOnly: true };
@@ -34853,19 +34859,22 @@ function cardPlayChoosesTarget(cardDef) {
     return getCardPlayPayloads(cardDef).some(effectTreeUsesEventTarget);
 }
 
-function effectTreeHasRequestTarget(value) {
-    if (!value) return false;
-    if (Array.isArray(value)) return value.some(effectTreeHasRequestTarget);
-    if (value && typeof value === 'object') {
-        const op = String(value.op || value.type || '');
-        if (op === 'request_target') return true;
-        return Object.values(value).some(effectTreeHasRequestTarget);
+function findTargetRequest(value, accepts = () => true) {
+    if (!value || typeof value !== 'object') return null;
+    const params = value.params || value;
+    const op = value.op || value.type;
+    if ((op === 'request_target' || (op === 'request' && params.type === 'target')) && accepts(params)) {
+        return params;
     }
-    return false;
+    for (const child of Object.values(value)) {
+        const found = findTargetRequest(child, accepts);
+        if (found) return found;
+    }
+    return null;
 }
 
 function cardPlayRequestsTarget(cardDef) {
-    return getCardPlayPayloads(cardDef).some(effectTreeHasRequestTarget);
+    return getCardPlayPayloads(cardDef).some(payload => findTargetRequest(payload));
 }
 
 function getRootEquipmentEventPayloads(cardDef) {
@@ -34897,7 +34906,7 @@ function getRootEquipmentEventPayloads(cardDef) {
 function rootEquipmentEventsNeedPlayTarget(cardDef) {
     if (!cardDef || cardDef.card_type !== 'root') return false;
     return getRootEquipmentEventPayloads(cardDef)
-        .some(payload => effectTreeUsesEventTarget(payload) || effectTreeHasRequestTarget(payload));
+        .some(payload => effectTreeUsesEventTarget(payload) || findTargetRequest(payload));
 }
 
 function rootCardNeedsPlayTargetByLegacyFields(cardDef) {

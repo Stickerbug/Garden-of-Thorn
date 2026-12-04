@@ -209,7 +209,7 @@ def cleanup_equipment_derived_effects(
             engine._bio_stem_cell_after_health_loss(effect_target_id, health_lost)
             engine._note_achievement_health(effect_target_id)
             engine.log_msg(f"海绵被摧毁！{engine.pn(effect_target_id)}去除{poison_layers}层中毒，受到{physical_dmg}点物理伤害")
-            engine._check_yggdrasil(effect_target_id)
+            engine._resolve_fatal_reactions(effect_target_id)
         else:
             engine.log_msg("海绵被摧毁！无中毒层数")
 

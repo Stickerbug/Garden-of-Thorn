@@ -1,14 +1,11 @@
 import json
-import shutil
-import subprocess
-import tempfile
 import zipfile
 from pathlib import Path
 
 import pytest
 
 from gtn.content.card_i18n import CARD_I18N
-from cards import CARD_DEFS, CardInstance, YGGDRASIL_HEAL
+from cards import CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 from mod_loader import load_mod
@@ -18,19 +15,31 @@ from gtn.content.story.story_content import STORY_RELICS
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def play_yggdrasil(engine, target_id):
+    engine.phase = 'action'
+    engine.current_player = 0
+    source = CardInstance('Yggdrasil')
+    engine.players[0].hand.append(source)
+    engine.players[0].elixir = 10
+    choice = {'target_player_id': target_id}
+    if isinstance(engine, GameEngine2v2):
+        result = engine.play_card(0, source.instance_id, target_id, choice)
+    else:
+        result = engine.play_card(0, source.instance_id, choice)
+    if (engine.pending_response or {}).get('forced_wait'):
+        result = engine.resolve_forced_response()
+    assert result['success'], result
+    return source
+
+
 @pytest.mark.parametrize('engine_type,target_id', ((GameEngine, 1), (GameEngine2v2, 2)))
 def test_yggdrasil_heals_living_target_for_twenty_five(engine_type, target_id):
     engine = engine_type()
     target = engine.players[target_id]
     target.health = 50
 
-    engine._effect_yggdrasil(
-        0,
-        CardInstance('Yggdrasil'),
-        {'target_player': target_id, 'target_player_id': target_id, 'target_id': target_id},
-    )
+    play_yggdrasil(engine, target_id)
 
-    assert YGGDRASIL_HEAL == 25
     assert target.health == 75
     assert any('回复25H' in line for line in engine.log)
 
@@ -38,23 +47,20 @@ def test_yggdrasil_heals_living_target_for_twenty_five(engine_type, target_id):
 def test_yggdrasil_heal_respects_health_cap_and_heal_block():
     engine = GameEngine()
     target = engine.players[1]
-    card = CardInstance('Yggdrasil')
-    choice = {'target_player': 1}
-
     target.health = 90
-    engine._effect_yggdrasil(0, card, choice)
+    play_yggdrasil(engine, 1)
     assert target.health == 100
 
     target.health = 50
     target.heal_block = 1
-    engine._effect_yggdrasil(0, card, choice)
+    play_yggdrasil(engine, 1)
     assert target.health == 62
     assert target.heal_block == 0
 
     target.health = 50
     target.heal_block = 1
     target.custom_statuses['status_immune'] = 1
-    engine._effect_yggdrasil(0, card, choice)
+    play_yggdrasil(engine, 1)
     assert target.health == 75
     assert target.heal_block == 0
 
@@ -68,16 +74,35 @@ def test_yggdrasil_dead_target_still_uses_the_distinct_five_health_revive():
     target.blind = 1
     target.deck = []
 
-    engine._effect_yggdrasil(
-        0,
-        CardInstance('Yggdrasil'),
-        {'target_player': 2},
-    )
+    source = play_yggdrasil(engine, 2)
 
     assert target.health == 5
     assert target.invincible
     assert target.heal_block == 0
     assert target.weakness == 0
+    assert [item.instance_id for item in engine.players[0].exile] == [source.instance_id]
+    assert target.invincible_until_player == 0
+    assert engine.players[0].custom_vars['achievement_revive_leaf_win'] == 1
+
+
+def test_fatal_event_uses_first_revival_card_before_match_ends():
+    engine = GameEngine()
+    engine.phase = 'action'
+    engine.current_player = 0
+    target = engine.players[1]
+    target.health = 1
+    first, second = CardInstance('Yggdrasil'), CardInstance('Yggdrasil')
+    drawn = CardInstance('Basic')
+    target.hand = [first, second]
+    target.deck = [drawn]
+
+    engine.deal_attack_damage(1, 8, attacker_id=0)
+
+    assert not engine.game_over
+    assert target.health == 5
+    assert target.hand == [second, drawn]
+    assert target.exile == [first]
+    assert target.invincible_until_player == 0
     assert target.blind == 0
 
 

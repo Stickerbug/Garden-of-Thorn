@@ -97,15 +97,15 @@ def _force_player_death_ignoring_saves(room, player_index, nickname='', reason='
             e._clear_invincible_state(player_index)
         except Exception:
             ps.invincible = False
-    old_ygg_check = getattr(e, '_yggdrasil_check', True)
+    fatal_reactions_enabled = getattr(e, '_fatal_reactions_enabled', True)
     try:
-        e._yggdrasil_check = False
+        e._fatal_reactions_enabled = False
         if getattr(room, 'mode', None) == '2v2' and hasattr(e, '_on_player_death'):
             e._on_player_death(player_index)
         elif check_game_over and hasattr(e, '_check_game_over'):
             e._check_game_over()
     finally:
-        e._yggdrasil_check = old_ygg_check
+        e._fatal_reactions_enabled = fatal_reactions_enabled
     ps.health = 0
     ps.invincible = False
     ps.bandage_active = False
