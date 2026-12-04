@@ -8,7 +8,7 @@ import random
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, NamedTuple, Optional
 
 from cards import CardInstance
-from gtn.rules.card_declarations import card_has_flag, equipment_projection_declaration
+from gtn.rules.card_declarations import card_has_flag, card_identity, equipment_projection_declaration
 from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
     valid_player_index as _valid_player,
@@ -61,7 +61,7 @@ def after_card_payment(engine: GameEngine, player_id: int, card: CardInstance) -
         )
 
     if bool(player.custom_vars.get('bio_blood_chromosome_active')):
-        played_count = int(player.cards_played_this_turn.get(card.def_id, 0) or 0)
+        played_count = player.cards_played_this_turn.get(card_identity(card), 0)
         if played_count >= 2 and not engine._bio_is_magic_card(card):
             dealt = engine.deal_attack_damage(
                 player_id, 3, 1, attacker_id=player_id, source_card=card, ignore_untargetable=True,

@@ -24,7 +24,7 @@ from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, de
 from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
     _get_choice_request, _would_heal,
-    builtin_play_requirement_failure, card_has_flag, card_has_mark, card_is_sublime, card_mark_flag,
+    builtin_play_requirement_failure, card_has_flag, card_has_mark, card_identity, card_is_sublime, card_mark_flag,
     card_play_requirements, card_selectable_by_action, chromosome_selectable_discard_exists,
     declared_card_value, fission_selectable_attacks_exist,
     fusion_same_name_pair_exists, registered_card_runtime_id, satisfies_play_requirements,
@@ -85,7 +85,7 @@ from gtn.rules.attack_damage import (
 )
 from gtn.rules.card_play import (
     can_play_card as check_card_play_allowed,
-    card_local_id_values, cards_played_this_turn_count, choice_is_cancelled, choice_request_satisfied,
+    card_local_id_values, choice_is_cancelled, choice_request_satisfied,
     commit_unpaid_choice_play, extra_elixir_cost, finish_negated_card_play,
     legacy_play_rule, play_from_hand, play_legacy_card_effect, remember_played_card, request_deck_reorder,
     resolve_deck_reorder, selection_costs, selection_payment_error, selection_price,
@@ -4331,7 +4331,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     can_play_card = check_card_play_allowed
     _get_extra_e_for_card = extra_elixir_cost
     _card_local_id_values = card_local_id_values
-    _cards_played_this_turn_count = cards_played_this_turn_count
 
     # The name based ``_card_is`` / ``_equipment_is`` predicates were removed in
     # round 5c: every branch below now goes through the data driven
@@ -4517,16 +4516,17 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _refund_pending_choice_cost(self, player_id: int, card: CardInstance):
         ps = self.players[player_id]
-        played_count = ps.cards_played_this_turn.get(card.def_id, 1)
+        identity = card_identity(card)
+        played_count = ps.cards_played_this_turn.get(identity, 1)
         paid_e = max(0, int(getattr(card, '_paid_e_this_play', 0) or 0))
         paid_m = max(0, int(getattr(card, '_paid_m_this_play', getattr(card, 'cost_m', 0)) or 0))
         ps.elixir += paid_e
         ps.magic += paid_m
         remaining_count = max(0, played_count - 1)
         if remaining_count > 0:
-            ps.cards_played_this_turn[card.def_id] = remaining_count
+            ps.cards_played_this_turn[identity] = remaining_count
         else:
-            ps.cards_played_this_turn.pop(card.def_id, None)
+            ps.cards_played_this_turn.pop(identity, None)
         instance_id = int(getattr(card, 'instance_id', 0) or 0)
         if instance_id:
             played_ids = getattr(ps, 'cards_played_this_turn_instance_ids', None)
@@ -5267,13 +5267,14 @@ class GameEngine(reality_events.RealityEngineMixin):
                 # #316/#318：选牌窗展示的是对方手牌（或流程已 reveal）——
                 # 信息收益收不回，整体撤销等于免费看牌。取消改为「费用照扣、
                 # 牌留在手中」直接收尾：主费按卡面结算并写战报，效果不再继续。
-                dup_count = ps.cards_played_this_turn.get(card.def_id, 0)
+                identity = card_identity(card)
+                dup_count = ps.cards_played_this_turn.get(identity, 0)
                 extra_e = self._get_extra_e_for_card(player_id, card)
                 total_e = max(0, int(getattr(card, 'cost_e', 0) or 0) + extra_e)
                 total_m = max(0, int(getattr(card, 'cost_m', 0) or 0))
                 self._spend_resource(player_id, 'elixir', total_e, card)
                 self._spend_resource(player_id, 'magic', total_m, card)
-                ps.cards_played_this_turn[card.def_id] = dup_count + 1
+                ps.cards_played_this_turn[identity] = dup_count + 1
                 if ps.find_hand_card(card.instance_id) is None:
                     ps.hand.insert(0, card)
                 self.log_msg(f"{self.pn(player_id)}取消了{card.name_cn}，{card.name_cn}留在手中")

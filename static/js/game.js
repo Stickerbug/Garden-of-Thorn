@@ -12277,9 +12277,7 @@ function getFlagLabel(flag) {
 
 const LIVE_CARD_COST_PHASES = new Set(['action', 'response', 'choice']);
 
-function getCardDisplayCosts(
-    cardDict, cardDef, ownerState = null, localIds = getCardLocalIds(cardDict, cardDef),
-) {
+function getCardDisplayCosts(cardDict, cardDef, ownerState = null) {
     const customVars = cardDict.custom_vars && typeof cardDict.custom_vars === 'object' ? cardDict.custom_vars : {};
     const baseE = customVars.formal_logic_temporary_cost_e != null
         ? Number(customVars.formal_logic_temporary_cost_e || 0)
@@ -12322,12 +12320,16 @@ function getCardDisplayCosts(
         0,
         baseE + fusionExtraE + heavyValue + tempHeavyValue - mimicDiscount - swiftValue - tempSwiftValue,
     );
-    let extraE = playedThisTurn && !flags.has('symbiosis')
-        ? localIds.reduce((sum, id) => sum + Number(playedThisTurn[id] || 0), 0)
-        : 0;
-    if (localIds.includes('Bamboo') || localIds.includes('jungle:bamboo')) {
-        const hand = Array.isArray(ownerState && ownerState.hand) ? ownerState.hand : [];
-        extraE -= hand.filter(c => c && c !== cardDict && cardMatchesAnyLocalId(c, getCardDef(c.def_id || ''), ['Bamboo', 'jungle:bamboo'])).length;
+    let extraE = 0;
+    if (playedThisTurn && !flags.has('symbiosis')) {
+        const identity = cardDef.resource_id || cardDef.v2_resource?.id || cardDict.def_id;
+        extraE = Number(playedThisTurn[identity] || 0);
+        if (identity !== cardDict.def_id) extraE += Number(playedThisTurn[cardDict.def_id] || 0);
+    }
+    if (flags.has('reduce_extra_e_per_copy')) {
+        const hand = Array.isArray(ownerState?.hand) ? ownerState.hand : [];
+        extraE -= hand.filter(other => other && other.instance_id !== cardDict.instance_id
+            && getEffectiveCardFlagSets(other, getCardDef(other.def_id) || {}).effective.has('reduce_extra_e_per_copy')).length;
     }
     if (ownerState && !isStatusImmune(ownerState)) {
         const custom = ownerState.custom_statuses && typeof ownerState.custom_statuses === 'object'
@@ -13291,7 +13293,7 @@ function createCardElement(cardDict, options = {}, battleCard = null) {
     const predictionOptions = options.prediction || options.predictionOptions || {};
     const cardOwnerState = options.ownerState || options.attackerState || predictionOptions.attackerState || getCardOwnerStateForPrediction(cardDict) || (gameState && gameState.you);
     const { totalE, totalM, flags } = resolved?.displayCosts
-        || getCardDisplayCosts(cardDict, cardDef, cardOwnerState, localIds);
+        || getCardDisplayCosts(cardDict, cardDef, cardOwnerState);
     const swiftValue = Number(cardDef.swift_value || cardDict.swift_value || 0);
     const magicSwiftValue = Number(cardDef.magic_swift_value || cardDict.magic_swift_value || 0);
     const heavyValue = Number(cardDict.heavy_value || 0);
@@ -13842,7 +13844,7 @@ function createClassicCardTile(cardDict, options = {}) {
     const hideTypeByBlind = blindLevel >= 2;
     const typeColor = getCardBlindDisplayColor(cardDef, blindLevel);
     const localIds = getCardLocalIds(cardDict, cardDef);
-    const costs = getCardDisplayCosts(cardDict, cardDef, ownerState, localIds);
+    const costs = getCardDisplayCosts(cardDict, cardDef, ownerState);
     const displayCostE = getCardDisplayCostELabel(cardDict, cardDef, costs.totalE, localIds);
     const imageUrl = getCardArtUrl(cardDict, cardDef) || `/static/cards/${encodeURIComponent(defId)}.webp`;
     tile.dataset.defId = defId;
@@ -31258,7 +31260,7 @@ function battleCardForTargeting(card) {
 function normalizeBattleCard(cardDict, ownerState) {
     const card = battleCardForTargeting(cardDict || {});
     const localIds = card.cardDef ? getCardLocalIds(card.raw, card.cardDef) : null;
-    const costs = card.cardDef ? getCardDisplayCosts(card.raw, card.cardDef, ownerState, localIds) : null;
+    const costs = card.cardDef ? getCardDisplayCosts(card.raw, card.cardDef, ownerState) : null;
     card.localIds = localIds;
     card.displayCosts = costs;
     card.cost_e = costs ? costs.totalE : 0;

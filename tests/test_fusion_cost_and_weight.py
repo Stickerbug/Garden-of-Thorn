@@ -181,8 +181,8 @@ function cardMatchesAnyLocalId() { return false; }
 function getCardDef() { return {}; }
 function isStatusImmune() { return false; }
 const gameState = { phase: 'action', game_over: false, current_player: 0 };
-const cardDef = { id: 'Cost', cost_e: 3, cost_m: 5, swift_value: 1, magic_swift_value: 1, flags: [] };
-const owner = { player_id: 0, cards_played_this_turn: { Cost: 2 }, hand: [], custom_statuses: {} };
+const cardDef = { id: 'Cost', resource_id: 'test:cost', cost_e: 3, cost_m: 5, swift_value: 1, magic_swift_value: 1, flags: [] };
+const owner = { player_id: 0, cards_played_this_turn: { 'test:cost': 2 }, hand: [], custom_statuses: {} };
 const ordinary = getCardDisplayCosts({
     def_id: 'Cost', fusion_level: 2, mimic_discount: 1,
     temp_swift_value: 1, temp_heavy_value: 1, temp_magic_heavy_value: 1,

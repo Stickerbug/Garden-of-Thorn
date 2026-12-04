@@ -10,6 +10,7 @@ from cards import (
     BASE_MAX_ELIXIR,
     BASE_MAX_HEALTH,
     BASE_MAX_MAGIC,
+    CARD_DEFS,
     DRAFT_REROLLS,
     ERROR_CARD_ID,
     HAND_LIMIT,
@@ -22,7 +23,7 @@ from cards import (
     clamp_card_layer,
     clamp_card_power,
 )
-from gtn.rules.card_declarations import card_has_flag, card_reset_properties
+from gtn.rules.card_declarations import card_has_flag, card_identity, card_reset_properties
 from gtn.rules.card_flags import card_flags_include
 from mod_runtime_v2 import LoopBreak, LoopContinue
 
@@ -751,8 +752,15 @@ class PlayerState:
             ps.exile = [CardInstance.from_dict(c) for c in d['exile']]
         if 'equipment' in d:
             ps.equipment = [EquipmentInstance.from_dict(e) for e in d['equipment']]
-        if 'cards_played_this_turn' in d:
-            ps.cards_played_this_turn = d['cards_played_this_turn']
+        if isinstance(saved_counts := d.get('cards_played_this_turn'), dict):
+            counts = {}
+            for name, value in saved_counts.items():
+                key = card_identity(CARD_DEFS.get(name)) or name
+                try:
+                    counts[key] = counts.get(key, 0) + int(value or 0)
+                except (TypeError, ValueError):
+                    continue
+            ps.cards_played_this_turn = counts
         if 'cards_played_this_turn_instance_ids' in d:
             ps.cards_played_this_turn_instance_ids = list(d.get('cards_played_this_turn_instance_ids') or [])
         ps.turn_damage_taken = int(d.get('turn_damage_taken', 0))

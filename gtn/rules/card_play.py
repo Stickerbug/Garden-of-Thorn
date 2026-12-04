@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cards import ERROR_CARD_ID, CardDef, CardInstance
-from gtn.rules.card_declarations import card_has_flag, card_resource_id
+from gtn.rules.card_declarations import card_has_flag, card_identity, card_resource_id
 from gtn.rules.card_movement import discard_or_exile_after_play
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
@@ -157,22 +157,6 @@ def card_local_id_values(engine: GameEngine, card_or_def: CardInstance | CardDef
     return values
 
 
-def cards_played_this_turn_count(engine: GameEngine, player: PlayerState, card: CardInstance) -> int:
-    played = getattr(player, 'cards_played_this_turn', None)
-    if not played:
-        return 0
-    identifiers = engine._card_local_id_values(card)
-    if not identifiers:
-        identifiers = {str(getattr(card, 'def_id', '') or '')}
-    total = 0
-    for identifier in identifiers:
-        try:
-            total += int(played.get(identifier, 0) or 0)
-        except Exception:
-            continue
-    return total
-
-
 def extra_elixir_cost(engine: GameEngine, player_id: int, card: CardInstance) -> int:
     """Apply the repeat-play surcharge, hand discounts and declared cost events."""
     player = engine.players[player_id]
@@ -183,7 +167,7 @@ def extra_elixir_cost(engine: GameEngine, player_id: int, card: CardInstance) ->
             else 'symbiosis' in card.flags
         )
         if not symbiosis:
-            extra = engine._cards_played_this_turn_count(player, card)
+            extra = player.cards_played_this_turn.get(card_identity(card), 0)
     if engine._card_has_flag(card, 'reduce_extra_e_per_copy'):
         try:
             copies_in_hand = sum(
@@ -519,12 +503,13 @@ def resolve_deck_reorder(engine: GameEngine, player_id: int, pending: dict, choi
     card = CardInstance.from_dict(card_data) if card_data and isinstance(card_data, dict) else None
     if card:
         player = engine.players[player_id]
-        dup_count = player.cards_played_this_turn.get(card.def_id, 0)
+        identity = card_identity(card)
+        dup_count = player.cards_played_this_turn.get(identity, 0)
         extra_e = engine._get_extra_e_for_card(player_id, card)
         total_e = max(0, card.cost_e + extra_e)
         engine._spend_resource(player_id, 'elixir', total_e, card)
         engine._spend_resource(player_id, 'magic', card.cost_m, card)
-        player.cards_played_this_turn[card.def_id] = dup_count + 1
+        player.cards_played_this_turn[identity] = dup_count + 1
         if getattr(card, 'card_type', '') == 'thorn':
             player.achievement_played_thorn = True
         if player.find_hand_card(card.instance_id):
@@ -556,14 +541,15 @@ def commit_unpaid_choice_play(
     engine: GameEngine, player: PlayerState, player_id: int, card: CardInstance, choice: dict | None,
 ) -> None:
     """Pay for a hand play once its last outstanding choice is filled."""
-    dup_count = player.cards_played_this_turn.get(card.def_id, 0)
+    identity = card_identity(card)
+    dup_count = player.cards_played_this_turn.get(identity, 0)
     extra_e = engine._get_extra_e_for_card(player_id, card)
     total_e = max(0, card.cost_e + extra_e)
     card._paid_e_this_play = int(total_e)
     card._paid_m_this_play = int(card.cost_m)
     engine._spend_resource(player_id, 'elixir', total_e, card)
     engine._spend_resource(player_id, 'magic', card.cost_m, card)
-    player.cards_played_this_turn[card.def_id] = dup_count + 1
+    player.cards_played_this_turn[identity] = dup_count + 1
     if getattr(card, 'card_type', '') == 'thorn':
         player.achievement_played_thorn = True
     hand_card = player.find_hand_card(card.instance_id)
@@ -599,7 +585,8 @@ def commit_card_play(
     engine._spend_resource(player_id, 'elixir', elixir, card)
     engine._spend_resource(player_id, 'magic', magic, card)
 
-    player.cards_played_this_turn[card.def_id] = player.cards_played_this_turn.get(card.def_id, 0) + 1
+    identity = card_identity(card)
+    player.cards_played_this_turn[identity] = player.cards_played_this_turn.get(identity, 0) + 1
     if getattr(card, 'card_type', '') == 'thorn':
         player.achievement_played_thorn = True
     engine._note_achievement_play(player_id, card)

@@ -79,6 +79,10 @@ def card_resource_id(card_or_def: Any) -> str:
     return identifier if is_namespaced_id(identifier) else ''
 
 
+def card_identity(card_or_def: Any) -> str:
+    return card_resource_id(card_or_def) or card_runtime_id(card_or_def)
+
+
 def registered_card_runtime_id(resource_id: str, loadout: Any = None) -> str | None:
     """Resolve namespaced IDs against the card's declared identity."""
     canonical = is_namespaced_id(resource_id)
