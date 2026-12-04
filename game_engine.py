@@ -148,7 +148,6 @@ from gtn.rules.game_engine_state import (
     card_flag_active,
     clear_spikeball_play_flags,
     compact_initial_deck_snapshot,
-    fresh_card_copy_from_dict,
     initialize_pvp_state,
     qualifies_backwater_achievement,
     reset_card_after_play,
@@ -5844,46 +5843,19 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 旧名见 ``mod_spec_v2.REMOVED_ATOMIC_OPS``。
 
     def _atomic_copy_card(self, player_id, card, params, log, choice, context):
-        """Copy a live card or its pre-play snapshot."""
-        mode = str(params.get('mode') or '').strip().lower()
-        if self._reject_unknown_enum(
-            'copy_card', 'mode', mode,
-            {'', 'plain', 'copy', 'copy_card', 'instance', 'copy_instance'},
-            player_id, card,
-        ):
-            return
-        as_instance = bool(params.get('as_instance')) or mode in ('instance', 'copy_instance')
-        if as_instance or any(
-            key in params for key in (
-                'base_instance', 'fission_level', 'setup_modifiers', 'unique_copy_penalty',
-                'reset_after_play', 'source_owned',
-            )
-        ):
-            return self._atomic_copy_card_instance(player_id, card, params, log, choice, context)
-        return self._copy_card_plain_payload(player_id, card, params, log, choice, context)
-
-    def _copy_card_plain_payload(self, player_id, card, params, log, choice, context):
-        """Copy a card (by reference) into the player's hand."""
+        if params.get('card') != {'ref': 'selected_card'} or not self._card_has_flag(card, 'mimic_special_cost'):
+            return card_movement.copy_cards(self, player_id, card, params, log, choice, context)
         ps = self.players[player_id]
         target = self._resolve_card_ref(player_id, params.get('card'), card)
-        if target is None and isinstance(context, dict):
-            context_target = context.get('chosen_card') or context.get('selected_card')
-            if isinstance(context_target, CardInstance):
-                target = context_target
         if choice and 'target_instance_id' in choice:
             target = ps.find_hand_card(choice['target_instance_id']) or self._find_card_by_instance_id(choice['target_instance_id'])
         if target and self._card_selectable_by_action(target) and ps.can_add_to_hand():
-            if card is not None and 'mimic_special_cost' in self._effective_card_flags(card) and self._has_uniqueness_flag(target):
-                # 设计 9.22：拟态无法复制唯一牌。
+            if self._has_uniqueness_flag(target):
                 self.log_msg(f"{self.pn(player_id)}的{card.name_cn}无法复制唯一牌{target.name_cn}")
                 return
-            if card is not None and 'mimic_special_cost' in self._effective_card_flags(card) and not self._pay_mimic_special_cost(player_id, target, card):
+            if not self._pay_mimic_special_cost(player_id, target, card):
                 return
-            if card is not None and 'mimic_special_cost' in self._effective_card_flags(card):
-                new_card = self._make_mimic_copy_card(target)
-            else:
-                new_card = target.copy()
-                self._apply_setup_modifiers_to_card(player_id, new_card)
+            new_card = self._make_mimic_copy_card(target)
             self._add_forced_copy_to_hand(
                 player_id,
                 new_card,
@@ -9967,94 +9939,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _atomic_add_tag_to_zone(self, player_id, card, params, log, choice, context):
         return self._tag_op_zone_payload(player_id, card, params, log, choice, context, legacy=True)
-
-    def _atomic_copy_card_instance(self, player_id, card, params, log, choice, context):
-        """Copy a card *instance* (optionally from its pre-play snapshot).
-
-        Unlike :meth:`_atomic_copy_card` this keeps the copied instance's own
-        upgrades, can reset it like a freshly played card, can stamp extra tags
-        and layers, and can drop the copy into hand, discard or deck. It backs
-        the "make an upgraded copy of myself" family of cards.
-        """
-        source_ref = params.get('source', params.get('card', {'ref': 'current_card'}))
-        from_snapshot = isinstance(source_ref, str) and source_ref in ('pre_play_snapshot', 'snapshot')
-        copied = None
-        if from_snapshot:
-            if card is not None:
-                snapshot = getattr(card, '_bio_pre_play_snapshot', None)
-                copied = fresh_card_copy_from_dict(
-                    snapshot if isinstance(snapshot, dict) else card.to_dict(),
-                    getattr(card, 'def_id', ''),
-                )
-        else:
-            source_card = self._resolve_card_ref(player_id, source_ref, card)
-            if source_card is not None:
-                if params.get('base_instance') or params.get('fresh_instance'):
-                    # "play another copy of <card>" spawns a plain instance: the
-                    # played card's power/layers/tags stay on the original.
-                    copied = CardInstance(source_card.def_id)
-                else:
-                    copied = source_card.copy()
-        if copied is None:
-            return
-        if params.get('reset_after_play'):
-            reset_card_after_play(copied)
-        copied.instance_flags = getattr(copied, 'instance_flags', set())
-        copied.disabled_flags = getattr(copied, 'disabled_flags', set())
-        for flag in normalize_card_flags(params.get('flags', []) or []):
-            copied.instance_flags.add(flag)
-            copied.disabled_flags.discard(flag)
-        for modifier in params.get('setup_modifiers', []) or []:
-            copied.setup_modifiers.add(str(modifier))
-        if params.get('fission_level') is not None:
-            copied.fission_level = clamp_card_layer(self._eval_int(player_id, params['fission_level'], card, 1))
-            copied.fission_count = max(0, copied.fission_level - 1)
-            copied.fission_hit = 0
-            # 双加数口径修正：造卡授予的裂变层数记**暂时位**——留存位回落到该
-            # 复制件卡面（reset_card_after_play 打出后恢复卡面层数，与「进入
-            # 弃牌堆后恢复默认裂变」规则一致），显示为「裂变:卡面+N」。
-            # 旧行为把授予值直接记进基线，打出后不回落且涂色显示为全留存。
-            copied.fission_base = clamp_card_layer(
-                getattr(getattr(copied, 'card_def', None), 'fission_level', 1) or 1
-            )
-        if params.get('swift_value') is not None:
-            copied.swift_value = max(0, self._eval_int(player_id, params['swift_value'], card, 0))
-        penalty_applied = False
-        if params.get('unique_copy_penalty'):
-            try:
-                # 2026-10-19 新规则命中（副本放逐+虚空入手）时不再落入原目标区域。
-                penalty_applied = self._apply_forced_unique_copy_penalty(player_id, copied)
-            except Exception:
-                pass
-        zone = str(params.get('zone', 'hand') or 'hand').lower()
-        position = str(params.get('position', 'top') or 'top').lower()
-        target_id = self._resolve_target(player_id, params.get('target', 'self'))
-        if not self._valid_player_id(target_id):
-            target_id = player_id
-        target = self.players[target_id]
-        if penalty_applied:
-            pass
-        elif zone == 'discard':
-            discard_position = 'random' if position == 'random' else 'bottom'
-            place_card_in_pile(target.discard, copied, discard_position, randint=random.randint)
-            self._note_achievement_enemy_card_total(player_id)
-        elif zone == 'deck':
-            place_card_in_pile(target.deck, copied, position, randint=random.randint)
-        elif params.get('forced') or str(params.get('hand_full') or '').strip().lower() == 'discard':
-            self._add_forced_copy_to_hand(
-                player_id, copied, source_owned=bool(params.get('source_owned', True)),
-            )
-        elif target.can_add_to_hand():
-            target.add_to_hand(copied)
-        else:
-            return
-        self._remember_created_card(copied, context)
-        self._last_created_card_instance_id = getattr(copied, 'instance_id', None)
-        if log is False or not log:
-            return
-        self.log_msg(self._format_step_log(
-            log, target=self.pn(player_id), source=self.pn(player_id), count=1,
-        ))
 
     def _atomic_equipment_op(self, player_id, card, params, log, choice, context):
         """Round 33 / 批次 AC：``equipment_op`` 伞（7 合 1）。

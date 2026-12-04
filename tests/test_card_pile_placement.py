@@ -13,8 +13,8 @@ from game_engine_2v2 import GameEngine2v2
 @pytest.mark.parametrize('effect,zone', (
     ({'op': 'move_card', 'zone': 'deck'}, 'deck'),
     ({'op': 'create_card', 'zone': 'deck', 'card': 'Basic'}, 'deck'),
-    ({'op': 'copy_card', 'as_instance': True, 'zone': 'deck'}, 'deck'),
-    ({'op': 'copy_card', 'as_instance': True, 'zone': 'discard'}, 'discard'),
+    ({'op': 'copy_card', 'zone': 'deck'}, 'deck'),
+    ({'op': 'copy_card', 'zone': 'discard'}, 'discard'),
 ))
 @pytest.mark.parametrize('position', ('top', 'bottom', 'random_top', 'random'))
 def test_single_card_placement_through_effects(engine_class, effect, zone, position):
@@ -39,7 +39,7 @@ def test_single_card_placement_through_effects(engine_class, effect, zone, posit
         placed = pile[1]
     else:
         randint.assert_not_called()
-        if zone == 'discard' or position == 'bottom':
+        if position == 'bottom':
             assert pile[:2] == existing
             placed = pile[-1]
         else:
@@ -68,11 +68,30 @@ def test_random_copy_consumes_one_draw_even_when_discard_is_empty(engine_class):
 
     with patch('game_engine.random.randint', return_value=0) as randint:
         engine._run_effect_list(0, source, [{
-            'op': 'copy_card', 'as_instance': True, 'zone': 'discard', 'position': 'random',
+            'op': 'copy_card', 'zone': 'discard', 'position': 'random',
         }], {}, {})
 
     randint.assert_called_once_with(0, 0)
     assert [card.def_id for card in player.discard] == ['Basic']
+
+
+def test_copy_inserts_at_an_instance_anchor_in_the_recipients_hand():
+    engine = GameEngine2v2()
+    source = CardInstance('Basic', power_value=3)
+    first, second = CardInstance('Basic'), CardInstance('Basic')
+    engine.players[0].hand = [source]
+    engine.players[2].hand = [first, second]
+    engine._run_effect_list(0, source, [{
+        'op': 'copy_card', 'target': 2, 'zone': 'hand',
+        'position': {'before': {'ref': 'card_instance', 'instance_id': second.instance_id}},
+        'basis': 'printed', 'properties': {'cost_e': 0}, 'tags': ['vanilla:exile'],
+    }], {'target_instance_id': first.instance_id}, {})
+
+    assert engine.players[0].hand == [source]
+    left, copy, right = engine.players[2].hand
+    assert (left, right) == (first, second)
+    assert copy.instance_id not in (source.instance_id, first.instance_id, second.instance_id)
+    assert (copy.def_id, copy.cost_e, copy.power_value, copy.instance_flags) == ('Basic', 0, 0, {'exile'})
 
 
 @pytest.mark.parametrize('engine_class', (GameEngine, GameEngine2v2))

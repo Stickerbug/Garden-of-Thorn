@@ -32,12 +32,18 @@ TURN_SCHEDULE_EVENTS = {
 SCHEDULE_EVENTS = frozenset((*TURN_SCHEDULE_EVENTS.values(), "card_played"))
 SCHEDULE_MAX_OCCURRENCES = 999
 CREATE_CARD_OVERFLOW = ("skip", "discard", "enter")
-CREATE_CARD_DUPLICATE_POLICIES = ("skip", "penalty")
+CREATE_CARD_DUPLICATE_POLICIES = ("skip", "penalty", "after_entry")
 CREATE_CARD_PROPERTIES = frozenset({
     "cost_e", "cost_m", "charge_value", "power_value", "power_base",
     "fusion_level", "fission_level", "extra_hits", "bonus_damage",
     "swift_value", "magic_swift_value", "heavy_value",
 })
+COPY_CARD_BASES = ("live", "printed", "before_play")
+COPY_CARD_FIELDS = frozenset({
+    "card", "basis", "zone", "target", "position", "overflow", "on_duplicate",
+    "properties", "tags", "reset_after_play", "setup_modifiers", "apply_setup", "filter",
+})
+QUEUED_COPY_FIELDS = COPY_CARD_FIELDS - {"card", "basis", "zone", "target", "position", "filter"}
 
 
 FORMAT_VERSION = 2
@@ -225,14 +231,12 @@ _CORE_LOGIC_OPS = {
     "auto_play",
     # Round 33 / 35：下面这几个旧名字已经退役（进 REMOVED_ATOMIC_OPS，写出来
     # 是显式报错），但它们的 ``_atomic_*`` 处理器**保留**给直接调用者：
-    # ``status_add_named`` / ``add_tag`` / ``add_tag_to_zone``（tests 直呼）、
-    # ``copy_card_instance``（实例复制及队列打出）。
+    # ``status_add_named`` / ``add_tag`` / ``add_tag_to_zone``（tests 直呼）。
     # 只有"退役 + 保留处理器"的名字才需要在这里额外登记，其余引擎原子
     # ``_CORE_LOGIC_OPS`` 已经全覆盖。
     "add_tag",
     "add_tag_to_zone",
     "status_add_named",
-    "copy_card_instance",
     "modify_event_value",
     "player_stat",
     "player_property",
@@ -1555,7 +1559,7 @@ REMOVED_ATOMIC_OPS = {
     "steal_enemy_card": '{"op":"move_card","mode":"steal","target":"enemy"}',
     "swap_hands": '{"op":"move_card","mode":"swap_hands","target1":"self","target2":"enemy"}',
     #   * 复制族 → copy_card 的 as_instance / to_zone / count
-    "copy_card_instance": '{"op":"copy_card","as_instance":true,"source":{"ref":"current_card"},"target":"self","zone":"hand"}',
+    "copy_card_instance": '{"op":"copy_card","card":{"ref":"current_card"},"zone":"hand"}',
     "create_copies_to_deck_top": '{"op":"create_card","card":"vanilla:basic","zone":"deck","position":"top"}',
     #   * 揭示族 → reveal(mode=card_set|enemy_hand|hand)
     "reveal_card_set": '{"op":"reveal","mode":"card_set","source":"initial_deck","target":"target","viewer":"self"}',

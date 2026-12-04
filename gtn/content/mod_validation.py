@@ -10,6 +10,8 @@ from mod_spec_v2 import (
     CARD_TYPES,
     CARD_ZONES,
     CONDITION_OPS,
+    COPY_CARD_BASES,
+    COPY_CARD_FIELDS,
     CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
@@ -21,6 +23,7 @@ from mod_spec_v2 import (
     PILE_POSITIONS,
     PILE_ZONES,
     PUBLIC_ATOMS,
+    QUEUED_COPY_FIELDS,
     REMOVED_ATOMIC_OPS,
     RENAMED_ATOMIC_OPS,
     RESERVED_NAMESPACES,
@@ -844,8 +847,10 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
     if op == "create_card":
         _validate_create_card(step, label, errors)
     if op == "copy_card":
-        for field in sorted(step.keys() & {"def_id", "count", "to_zone", "to"}):
-            errors.append(f"{label}.{field} 已移除，按定义批量生成请用 create_card")
+        fields = COPY_CARD_FIELDS | {"op", "log", "condition", "run_if", "unless"}
+        _validate_copy_card(step, label, errors, fields=fields)
+    if op == "auto_play" and step.get("mode") == "copy":
+        _validate_copy_card(step.get("copy"), f"{label}.copy", errors, fields=QUEUED_COPY_FIELDS)
     if op == "schedule":
         _validate_schedule(step, label, errors)
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
@@ -871,11 +876,36 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
         isinstance(reference, dict) and (reference.get("op") or reference.get("ref"))
     ):
         errors.append(f"{label}.card 必须是完整卡牌 ID 或返回 ID 的表达式")
-    if step.get("zone") not in PILE_ZONES:
-        errors.append(f"{label}.zone 必须是 {' / '.join(PILE_ZONES)}")
     amount = step.get("amount", 1)
     if not (type(amount) is int and amount >= 0 or isinstance(amount, dict)):
         errors.append(f"{label}.amount 必须是非负整数或数值表达式")
+    _validate_card_destination(step, label, errors, zone=step.get("zone"))
+
+
+def _validate_copy_card(step: Any, label: str, errors: list[str], *, fields: frozenset[str]) -> None:
+    if not isinstance(step, dict):
+        errors.append(f"{label} 必须是复制参数对象")
+        return
+    for field in sorted(step.keys() - fields):
+        errors.append(f"{label}.{field} 不是 copy_card 参数")
+    if step.get("basis", "live") not in COPY_CARD_BASES:
+        errors.append(f"{label}.basis 必须是 {' / '.join(COPY_CARD_BASES)}")
+    if "card" in step and not isinstance(step["card"], dict):
+        errors.append(f"{label}.card 必须是牌实例引用")
+    for field in ("reset_after_play", "apply_setup"):
+        if field in step and not isinstance(step[field], bool):
+            errors.append(f"{label}.{field} 必须是布尔值")
+    modifiers = step.get("setup_modifiers", [])
+    if not isinstance(modifiers, list) or not all(isinstance(item, str) for item in modifiers):
+        errors.append(f"{label}.setup_modifiers 必须是字符串数组")
+    if "filter" in step:
+        _validate_card_filter(step["filter"], f"{label}.filter", errors)
+    _validate_card_destination(step, label, errors, zone=step.get("zone", "hand"))
+
+
+def _validate_card_destination(step: dict, label: str, errors: list[str], *, zone: Any) -> None:
+    if zone not in PILE_ZONES:
+        errors.append(f"{label}.zone 必须是 {' / '.join(PILE_ZONES)}")
     position = step.get("position", "top")
     if not (
         position in PILE_POSITIONS or type(position) is int and position >= 1
@@ -884,7 +914,7 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
     ):
         errors.append(f"{label}.position 必须是合法位置、从 1 开始的序号或相对于一张牌的位置")
     if step.get("overflow", "skip") not in CREATE_CARD_OVERFLOW or (
-        "overflow" in step and step.get("zone") != "hand"
+        "overflow" in step and zone != "hand"
     ):
         errors.append(f"{label}.overflow 只适用于手牌，取值为 {' / '.join(CREATE_CARD_OVERFLOW)}")
     if step.get("on_duplicate", "skip") not in CREATE_CARD_DUPLICATE_POLICIES:
@@ -932,25 +962,28 @@ def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:
             errors.append(f"{path}.{field} 不是 zone_count 参数，筛选条件写在 filter")
         if value.get("zone") not in CARD_ZONES:
             errors.append(f"{path}.zone 必须是 {' / '.join(CARD_ZONES)}")
-        filters = value.get("filter", {})
-        if not isinstance(filters, dict):
-            errors.append(f"{path}.filter 必须是对象")
-        else:
-            for field in sorted(filters.keys() - CARD_QUERY_FILTERS):
-                errors.append(f"{path}.filter.{field} 不是牌区筛选条件")
-            if "card_type" in filters:
-                types = filters["card_type"]
-                types = types if isinstance(types, list) else [types]
-                if not types or any(item not in CARD_TYPES for item in types):
-                    errors.append(f"{path}.filter.card_type 必须是 {' / '.join(CARD_TYPES)}")
-            if "def_id" in filters:
-                ids = filters["def_id"]
-                ids = ids if isinstance(ids, list) else [ids]
-                if not ids or not all(is_namespaced_id(item) for item in ids):
-                    errors.append(f"{path}.filter.def_id 必须使用完整卡牌 ID")
+        _validate_card_filter(value.get("filter", {}), f"{path}.filter", errors)
     for key, child in value.items():
         if isinstance(child, (dict, list)):
             _validate_card_queries(child, f"{path}.{key}" if path else key, errors)
+
+
+def _validate_card_filter(filters: Any, path: str, errors: list[str]) -> None:
+    if not isinstance(filters, dict):
+        errors.append(f"{path} 必须是对象")
+        return
+    for field in sorted(filters.keys() - CARD_QUERY_FILTERS):
+        errors.append(f"{path}.{field} 不是牌区筛选条件")
+    if "card_type" in filters:
+        types = filters["card_type"]
+        types = types if isinstance(types, list) else [types]
+        if not types or any(item not in CARD_TYPES for item in types):
+            errors.append(f"{path}.card_type 必须是 {' / '.join(CARD_TYPES)}")
+    if "def_id" in filters:
+        ids = filters["def_id"]
+        ids = ids if isinstance(ids, list) else [ids]
+        if not ids or not all(is_namespaced_id(item) for item in ids):
+            errors.append(f"{path}.def_id 必须使用完整卡牌 ID")
 
 
 def _has_scripts_field(value: Any) -> bool:

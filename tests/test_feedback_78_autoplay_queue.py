@@ -119,7 +119,7 @@ class PineconeAutoPlayOrderTests(unittest.TestCase):
 
     def _trace_engine(self, engine, events, live_copies):
         """记录"复制"与"打出"的先后顺序，用来断言逐张结算。"""
-        original_copy = engine._atomic_copy_card_instance
+        original_copy = engine._atomic_copy_card
         original_play = engine.play_card
 
         def copy_spy(player_id, card, params, log, choice, context, _original=original_copy):
@@ -137,7 +137,7 @@ class PineconeAutoPlayOrderTests(unittest.TestCase):
             events.append(("play", card_instance_id))
             return original_play(*args, **kwargs)
 
-        engine._atomic_copy_card_instance = copy_spy
+        engine._atomic_copy_card = copy_spy
         engine.play_card = play_spy
 
     def test_fission_copies_resolve_one_by_one_with_enough_energy(self):

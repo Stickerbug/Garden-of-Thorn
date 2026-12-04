@@ -5,15 +5,15 @@ from __future__ import annotations
 import random
 from typing import Any, TYPE_CHECKING
 
-from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_layer
 from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
-from gtn.rules.game_engine_state import reset_card_after_play, reset_card_for_discard
+from gtn.rules.game_engine_state import fresh_card_copy_from_dict, reset_card_after_play, reset_card_for_discard
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, normalize_zone_name
 from mod_spec_v2 import (
-    CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW, CREATE_CARD_PROPERTIES,
+    COPY_CARD_BASES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW, CREATE_CARD_PROPERTIES,
     PILE_POSITIONS, PILE_ZONES,
 )
 
@@ -47,6 +47,61 @@ def _position(
                 if card is anchor:
                     return index + (side == 'after')
     raise V2ZoneError(f'位置 {requested!r} 不在目标牌区')
+
+
+def _card_destination(params: dict, *, default_zone: str, default_duplicate: str) -> tuple[str, str, str]:
+    zone = params.get('zone', default_zone)
+    overflow = params.get('overflow', 'skip')
+    duplicate = params.get('on_duplicate', default_duplicate)
+    if zone not in PILE_ZONES or overflow not in CREATE_CARD_OVERFLOW:
+        raise V2ZoneError(f'牌区或满手策略无效: {zone!r}, {overflow!r}')
+    if duplicate not in CREATE_CARD_DUPLICATE_POLICIES:
+        raise ValueError(f'唯一牌重复处理无效: {duplicate!r}')
+    return zone, overflow, duplicate
+
+
+def _new_card_positions(self: GameEngine, player_id: int, card: CardInstance | None,
+                        params: dict, context: dict | None, *, op: str, zone: str) -> list[tuple[int, str | int]]:
+    requested = params.get('position', 'top' if zone == 'deck' else 'bottom')
+    return [(target, _position(self, player_id, card, getattr(self.players[target], zone), requested))
+            for target in self._step_target_ids(player_id, card, params, context, op=op)]
+
+
+def _place_new_card(self: GameEngine, player: PlayerState, card: CardInstance, zone: str,
+                    position: str | int, overflow: str, duplicate: str, *, source_owned: bool) -> bool:
+    owner = player.player_id
+    if duplicate == 'skip' and not self._can_normally_acquire_card(owner, card):
+        self.log_msg(f"{self.pn(owner)}已拥有唯一牌{card.name_cn}，未获得额外实例")
+        return False
+    if duplicate == 'penalty' and self._apply_forced_unique_copy_penalty(owner, card, source_owned=source_owned):
+        return True
+    after_entry = duplicate == 'after_entry' and self._forced_unique_copy_needs_penalty(
+        owner, card, source_owned=source_owned,
+    )
+    if zone != 'hand':
+        place_card_in_pile(getattr(player, zone), card, position, randint=random.randint)
+    elif overflow == 'discard' and not player.can_add_to_hand():
+        player.discard.append(card)
+    else:
+        index = None
+        if isinstance(position, int):
+            index = position - 1
+        elif position == 'random':
+            index = random.randint(0, len(player.hand))
+        elif position != 'bottom':
+            index = 0
+        player.add_to_hand(card, index=index)
+    if after_entry:
+        self._apply_forced_unique_copy_penalty(owner, card, source_owned=True)
+    return True
+
+
+def card_initial_properties(engine: GameEngine, player_id: int, card: CardInstance | None, params: dict) -> dict[str, int]:
+    properties = params.get('properties', {})
+    invalid = properties.keys() - CREATE_CARD_PROPERTIES
+    if invalid:
+        raise ValueError(f'不能初始化的牌属性: {sorted(invalid)}')
+    return {prop: engine._eval_int(player_id, value, card) for prop, value in properties.items()}
 
 
 def _detach_for_destination(
@@ -712,16 +767,7 @@ def create_cards(
     log: str | bool | None, choice: dict | None, context: dict | None,
 ) -> None:
     """Initialize new instances before placing them into a player's zone."""
-    zone = params['zone']
-    overflow = params.get('overflow', 'skip')
-    duplicate = params.get('on_duplicate', 'skip')
-    if zone not in PILE_ZONES or overflow not in CREATE_CARD_OVERFLOW:
-        raise V2ZoneError(f'create_card 的牌区或满手策略无效: {zone!r}, {overflow!r}')
-    if duplicate not in CREATE_CARD_DUPLICATE_POLICIES:
-        raise ValueError(f'create_card 的唯一牌重复处理无效: {duplicate!r}')
-    properties = params.get('properties', {})
-    if properties.keys() - CREATE_CARD_PROPERTIES:
-        raise ValueError(f'不能初始化的牌属性: {sorted(properties.keys() - CREATE_CARD_PROPERTIES)}')
+    zone, overflow, duplicate = _card_destination(params, default_zone='', default_duplicate='skip')
 
     reference = self._step_text_value(player_id, card, params['card'])
     def_id = self._resolve_card_id_ref(player_id, reference, card)
@@ -736,55 +782,27 @@ def create_cards(
     amount = self._eval_int(player_id, params.get('amount', 1), card)
     if not 0 <= amount <= STEP_BUDGET:
         raise ValueError(f'create_card 的数量必须在 0–{STEP_BUDGET} 之间')
-    targets = self._step_target_ids(player_id, card, params, context, op='create_card')
-    if not amount or not targets:
+    if not amount:
         return
-    self._consume_action_work(amount * len(targets))
+    destinations = _new_card_positions(self, player_id, card, params, context, op='create_card', zone=zone)
+    if not destinations:
+        return
+    self._consume_action_work(amount * len(destinations))
     tags = normalize_card_flags(params.get('tags'))
-    initial_values = {
-        prop: self._eval_int(player_id, value, card) for prop, value in properties.items()
-    }
-    default_position = 'top' if zone == 'deck' else 'bottom'
-    destinations = [
-        (target, _position(self, player_id, card, getattr(self.players[target], zone),
-                           params.get('position', default_position)))
-        for target in targets
-    ]
+    initial_values = card_initial_properties(self, player_id, card, params)
     for target, position in destinations:
         player = self.players[target]
         created = 0
         source_owned = target == player_id and getattr(card, 'def_id', None) == def_id
         for _ in range(amount):
-            full = zone == 'hand' and not player.can_add_to_hand()
-            if full and overflow == 'skip':
+            if zone == 'hand' and overflow == 'skip' and not player.can_add_to_hand():
                 break
             new_card = CardInstance(def_id=def_id, instance_flags=tags.copy())
             for prop, value in initial_values.items():
                 self._apply_card_property_value(new_card, prop, value)
             self._apply_setup_modifiers_to_card(target, new_card)
-            if duplicate == 'penalty' and self._apply_forced_unique_copy_penalty(
-                target, new_card, source_owned=source_owned,
-            ):
-                self._remember_created_card(new_card, context)
-                created += 1
-                continue
-            if duplicate == 'skip' and not self._can_normally_acquire_card(target, new_card):
-                self.log_msg(f"{self.pn(target)}已拥有唯一牌{new_card.name_cn}，未获得额外实例")
+            if not _place_new_card(self, player, new_card, zone, position, overflow, duplicate, source_owned=source_owned):
                 break
-
-            if full and overflow == 'discard':
-                player.discard.append(new_card)
-            elif zone == 'hand':
-                index = None
-                if isinstance(position, int):
-                    index = position - 1
-                elif position == 'random':
-                    index = random.randint(0, len(player.hand))
-                elif position != 'bottom':
-                    index = 0
-                player.add_to_hand(new_card, index=index)
-            else:
-                place_card_in_pile(getattr(player, zone), new_card, position, randint=random.randint)
             self._remember_created_card(new_card, context)
             created += 1
         if log and created:
@@ -792,6 +810,62 @@ def create_cards(
                 log, target=self.pn(target), source=self.pn(player_id),
                 name=CARD_DEFS[def_id].name_cn, amount=created, count=created,
             ))
+
+
+def copy_cards(
+    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    source = self._resolve_card_ref(player_id, params.get('card') or {'ref': 'current_card'}, card)
+    if source is None:
+        if log is not False:
+            self.log_msg(log or f"{self.pn(player_id)}未选择要复制的牌")
+        return
+    filters = params.get('filter')
+    if filters is not None and not self._card_matches_filter(source, filters, player_id, card):
+        return
+    basis = params.get('basis', 'live')
+    if basis not in COPY_CARD_BASES:
+        raise ValueError(f'无效的牌复制来源: {basis!r}')
+    zone, overflow, duplicate = _card_destination(params, default_zone='hand', default_duplicate='after_entry')
+    destinations = _new_card_positions(self, player_id, card, params, context, op='copy_card', zone=zone)
+    initial_values = card_initial_properties(self, player_id, card, params)
+    tags = normalize_card_flags(params.get('tags'))
+    for target, position in destinations:
+        player = self.players[target]
+        if zone == 'hand' and overflow == 'skip' and not player.can_add_to_hand():
+            continue
+        self._consume_action_work()
+        if basis == 'printed':
+            copied = CardInstance(source.def_id)
+        elif basis == 'before_play':
+            snapshot = getattr(source, '_bio_pre_play_snapshot', None)
+            copied = fresh_card_copy_from_dict(snapshot if isinstance(snapshot, dict) else source.to_dict())
+        else:
+            copied = source.copy()
+        if params.get('reset_after_play'):
+            reset_card_after_play(copied)
+        # A copy inherits the source's tags. Copy overrides change the stated
+        # values, and only the explicit tags change the inherited tag set.
+        added, disabled = copied.instance_flags.copy(), copied.disabled_flags.copy()
+        for prop, value in initial_values.items():
+            self._apply_card_property_value(copied, prop, value)
+        copied.instance_flags = added | tags
+        copied.disabled_flags = disabled - tags
+        copied.setup_modifiers.update(params.get('setup_modifiers', ()))
+        if 'fission_level' in initial_values:
+            copied.fission_base = clamp_card_layer(copied.card_def.fission_level)
+            copied.fission_hit = 0
+        if params.get('apply_setup'):
+            self._apply_setup_modifiers_to_card(target, copied)
+        if not _place_new_card(self, player, copied, zone, position, overflow, duplicate,
+                               source_owned=(target == player_id and source is card)):
+            continue
+        if zone == 'discard' and copied in player.discard:
+            self._note_achievement_enemy_card_total(player_id)
+        self._remember_created_card(copied, context)
+        if log:
+            self.log_msg(self._format_step_log(log, target=self.pn(target), source=self.pn(player_id), count=1))
 
 
 def _move_card_remove_payload(

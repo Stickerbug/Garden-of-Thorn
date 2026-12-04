@@ -8,7 +8,9 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Optional
 
 from cards import CARD_DEFS, CardInstance
+from gtn.rules.card_movement import card_initial_properties
 from gtn.rules.game_engine_state import fresh_card_copy_from_dict
+from mod_spec_v2 import QUEUED_COPY_FIELDS
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -28,11 +30,6 @@ AUTO_PLAY_DYNAMIC_TARGETS = (
 
 
 _AUTO_PLAY_QUEUE_KEY = 'bio_auto_play_queue'
-_COPY_OPTIONS = frozenset({
-    'fission_level', 'swift_value', 'unique_copy_penalty', 'hand_full', 'flags', 'setup_modifiers',
-})
-
-
 def _auto_play_waiting(engine: GameEngine) -> bool:
     return (
         engine.pending_response is not None
@@ -121,13 +118,10 @@ def queue_copy_play(
     if not isinstance(copy_options, dict):
         raise ValueError('auto_play(mode="copy") requires an object in copy')
 
-    unknown = copy_options.keys() - _COPY_OPTIONS
+    unknown = copy_options.keys() - QUEUED_COPY_FIELDS
     if unknown:
         raise ValueError(f'unsupported auto_play copy option: {", ".join(sorted(unknown))}')
-    options = dict(copy_options, source='pre_play_snapshot', target='self', zone='hand')
-    for key, default in (('fission_level', 1), ('swift_value', 0)):
-        if options.get(key) is not None:
-            options[key] = engine._eval_int(player_id, options[key], card, default)
+    options = dict(copy_options, basis='before_play', properties=card_initial_properties(engine, player_id, card, copy_options))
     snapshot = getattr(card, '_bio_pre_play_snapshot', None)
     raw_choice = params.get('auto_choice')
     _append_play(engine, {
@@ -150,7 +144,7 @@ def _materialize_copy(engine: GameEngine, player_id: int, request: dict) -> int 
     source._bio_pre_play_snapshot = snapshot
     context = {}
     engine._consume_action_work(2)
-    engine._atomic_copy_card_instance(player_id, source, request['options'], False, None, context)
+    engine._atomic_copy_card(player_id, source, request['options'], False, None, context)
     instance_id = context.get('last_created_card_instance_id')
     if instance_id is not None and request['log']:
         name = engine.pn(player_id)
