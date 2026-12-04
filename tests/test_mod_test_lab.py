@@ -291,6 +291,17 @@ def test_lab_iterates_filtered_equipment_through_the_shared_card_query():
     ]
 
 
+def test_lab_random_equipment_exile_can_select_the_second_equipment():
+    report = run_lab('1v1', steps=[
+        {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:leaf', 'target': 'enemy'},
+        {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:yucca', 'target': 'enemy'},
+        {'op': 'equipment_op', 'mode': 'exile', 'pick': 'random', 'target': 'enemy'},
+    ])
+    assert report['success'], report['errors']
+    assert [card['def_id'] for card in report['after'][1]['equipment']] == ['Leaf']
+    assert [card['def_id'] for card in report['after'][1]['exile']] == ['Yucca']
+
+
 @pytest.mark.parametrize('step, field', [
     ({'op': 'create_card', 'card': 'lab:missing', 'zone': 'deck'}, 'card'),
     ({'op': 'move_card', 'mode': 'transform', 'into': 'lab:missing'}, 'into'),

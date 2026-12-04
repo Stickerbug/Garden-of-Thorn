@@ -10537,9 +10537,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                             self.log_msg(log or f"{self.pn(pid)}的{eq.card_def.name_cn}被放逐")
                             exiled_count += 1
                     continue
-                eq = self._destroy_equipment_choice_target(pid, card, params, choice)
-                if eq is None and pick == 'random' and self.players[pid].equipment:
-                    eq = random.choice(list(self.players[pid].equipment))
+                if pick == 'random':
+                    candidates = self.players[pid].equipment
+                    eq = random.choice(candidates) if candidates else None
+                else:
+                    eq = self._destroy_equipment_choice_target(pid, card, params, choice)
                 if eq is not None and self._exile_equipment_instance(pid, eq, source_id=source_id):
                     self.log_msg(log or f"{self.pn(pid)}的{eq.card_def.name_cn}被放逐")
                     exiled_count += 1
