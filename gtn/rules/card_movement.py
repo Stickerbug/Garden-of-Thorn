@@ -18,8 +18,8 @@ from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile, re
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, collection_source_items
 from mod_spec_v2 import (
-    CARD_ZONES, COPY_CARD_BASES, COPY_SCALE_PROPERTIES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW,
-    CREATE_CARD_PROPERTIES, MOVE_CARD_ZONES, PILE_POSITIONS, PILE_ZONES, is_namespaced_id,
+    CARD_ZONES, COPY_CARD_BASES, COPY_SCALE_PROPERTIES, CREATE_CARD_DUPLICATE_POLICIES,
+    CREATE_CARD_PROPERTIES, HAND_OVERFLOW, MOVE_CARD_ZONES, PILE_POSITIONS, PILE_ZONES, is_namespaced_id,
 )
 
 if TYPE_CHECKING:
@@ -31,7 +31,7 @@ def _card_destination(params: dict, *, default_zone: str, default_duplicate: str
     zone = params.get('zone', default_zone)
     overflow = params.get('overflow', 'skip')
     duplicate = params.get('on_duplicate', default_duplicate)
-    if zone not in CARD_ZONES or overflow not in CREATE_CARD_OVERFLOW:
+    if zone not in CARD_ZONES or overflow not in HAND_OVERFLOW:
         raise V2ZoneError(f'牌区或满手策略无效: {zone!r}, {overflow!r}')
     if 'effect_target' in params and zone != 'equipment':
         raise V2ZoneError('effect_target 只适用于装备栏')
@@ -271,16 +271,17 @@ def _move_card_to_hand(
         holder, _, _ = self._find_card_location(target_card)
         recipients = [player_id if holder is None else holder]
     requested = params.get('position')
+    overflow = params.get('overflow')
     target_id = -1
     reorder = False
     for candidate in recipients:
         player = self.players[candidate]
         reorder = requested is not None and target_card in player.hand
-        if reorder or player.can_add_to_hand():
+        if reorder or overflow == 'enter' or player.can_add_to_hand():
             target_id = candidate
             break
     if target_id < 0:
-        if params.get('overflow') == 'discard':
+        if overflow == 'discard':
             _move_card_to_pile(
                 self, player_id, card, {'card': target_card, 'zone': 'discard', 'count_as_active_discard': False},
                 False, context,

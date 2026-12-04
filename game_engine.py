@@ -80,6 +80,7 @@ from gtn.rules.attack_damage import (
     apply_damage_dealt_equipment_multiplier, deal_attack_damage, resume_deferred_attack_hits,
 )
 from gtn.rules.card_play import (
+    after_played_card_disposition,
     can_play_card as check_card_play_allowed,
     choice_is_cancelled, choice_request_satisfied,
     commit_unpaid_choice_play, extra_elixir_cost, finish_negated_card_play,
@@ -8644,7 +8645,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._deal_direct_damage(player_id, bleed_dmg, '流血', player_id,
                                      damage_type=DAMAGE_TYPE_MAGIC, damage_tag=DAMAGE_TAG_BLEED)
         settle_played_card_destination(self, player_id, card, choice)
-        self._garden_return_first_played_card(player_id, card)
+        after_played_card_disposition(self, player_id, card)
         target_id = first_numeric_player_target(choice)
         self._dispatch_card_event(
             'card_used', player_id, card, target_id=player_id if target_id is None else target_id, choice=choice,
@@ -11192,39 +11193,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         return self._valid_player_id(player_id) and bool(list(
             self._active_equipment_targeting_flag(player_id, 'shield_decay_immune'),
         ))
-
-    def _garden_return_first_played_card(self, player_id: int, card: CardInstance):
-        if not self._valid_player_id(player_id) or card is None:
-            return
-        # 操纵现实（2026-10-24）：出牌消耗公共汇点——事件13沉重+1、
-        # 15/16第三张牌触发、18打出的牌进对手弃牌堆。
-        if getattr(self, 'reality_events', None):
-            self.reality_after_card_played(player_id, card)
-            if self.reality_played_card_destination(player_id, card):
-                # 事件18接管去向：从本家弃牌堆移除（若已被丢入）。
-                try:
-                    self.players[player_id].discard.remove(card)
-                except ValueError:
-                    pass
-        if int(getattr(self, 'current_player', -1)) != player_id or self.phase != 'action':
-            return
-        marker = f"{int(getattr(self, '_turn_boundary_id', 0) or 0)}:{player_id}"
-        ps = self.players[player_id]
-        if str(ps.custom_vars.get('garden_cat_ears_return_marker', '')) == marker:
-            return
-        if not list(self._active_equipment_targeting_flag(player_id, 'return_first_play_each_turn')):
-            return
-        owner_id, zone_name, located = self._find_card_location(card)
-        if owner_id != player_id or zone_name not in ('deck', 'discard') or located is None:
-            return
-        zone = getattr(ps, zone_name)
-        try:
-            zone.remove(located)
-        except ValueError:
-            return
-        ps.add_to_hand(located)
-        ps.custom_vars['garden_cat_ears_return_marker'] = marker
-        self.log_msg(f"{self.pn(player_id)}的猫耳使{located.name_cn}回到手中")
 
     def _dispatch_own_card_countered(self, card_user_id: int, responder_id: int,
                                      countered_card: Optional[CardInstance] = None) -> bool:

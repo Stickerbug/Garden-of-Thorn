@@ -700,6 +700,36 @@ def test_lab_traces_combined_equipment_reactions_once_per_attack_hit():
     ) == 2
 
 
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_moves_the_settled_play_through_an_equipment_listener(mode, enemy):
+    listener = {
+        'id': 'lab:listener', 'card_type': 'root', 'events': {'on_target_card_settled': {
+            'require': {'during_own_turn': True, 'in_own_zone': True, 'event_card_zone': 'deck'},
+            'steps': [
+                {'op': 'move_card', 'card': {'ref': 'event_card'}, 'zone': 'hand', 'overflow': 'enter', 'log': False},
+                {'op': 'log', 'message': '{target}取回{event_card_name}'},
+            ],
+        }},
+    }
+    played = {'id': 'lab:played', 'name_cn': '归手测试牌', 'events': {'on_play': {'steps': [
+        {'op': 'move_card', 'card': {'ref': 'current_card'}, 'zone': 'deck', 'position': 1, 'log': False},
+    ]}}}
+    report = run_lab(mode, players=[{}, *[{} for _ in range(enemy - 1)], {'hand': ['lab:played']}], steps=[
+        {'op': 'create_card', 'card': 'lab:listener', 'zone': 'equipment', 'effect_target': enemy},
+    ], extra_cards=[listener, played], actions=[
+        {'action': 'end_turn', 'seat': 0},
+        {'action': 'play', 'seat': enemy, 'index': 0},
+    ])
+
+    assert report['success'], report['errors']
+    assert [card['def_id'] for card in report['after'][enemy]['hand']] == ['lab:played']
+    assert report['after'][enemy]['deck'] == []
+    assert f'玩家{enemy + 1}取回归手测试牌' in report['log']
+    assert [item['op'] for item in report['trace'] if item['event'] == 'on_target_card_settled'] == [
+        'move_card', 'log',
+    ]
+
+
 def test_lab_traces_executed_branches_bindings_and_skipped_steps():
     report = run_lab('1v1', None, steps=[
         {'op': 'set_var', 'name': 'gain', 'value': 3},

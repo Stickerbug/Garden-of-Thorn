@@ -21,7 +21,9 @@ from gtn.rules.runtime_inputs import (
     PLAYER_TARGET_KEYS, choice_card_instance_ids, first_numeric_player_target, iter_live_cards_by_instance_id,
 )
 from mod_runtime_v2 import run_v2_event
-from mod_spec_v2 import EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_COMBINE_COPIES, VALID_EVENT_HOOKS
+from mod_spec_v2 import (
+    EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_SETTLED_EVENT, EQUIPMENT_COMBINE_COPIES, VALID_EVENT_HOOKS,
+)
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -472,11 +474,11 @@ def run_v2_card_event(
         'current_action': {'choice': choice or {}, **extra_context},
     }
     context['vars']['listener_owner_id'] = player_id
-    # Response effects such as Mirror need the detached card object itself;
-    # an instance id cannot resolve it after the card has left its hand.
-    for response_key in ('original_card', 'original_card_instance_id', 'original_card_def_id'):
-        if response_key in extra_context:
-            context[response_key] = extra_context[response_key]
+    # A response may reference a detached card, while a listener may target
+    # the event card by its live instance ID.
+    for card_key in ('original_card', 'original_card_instance_id', 'original_card_def_id', 'event_card_instance_id'):
+        if card_key in extra_context:
+            context[card_key] = extra_context[card_key]
     # Cross-target equipment events run from the affected player's context,
     # but costs and choices still belong to the equipment owner.
     for equipment_key in (
@@ -698,6 +700,24 @@ def dispatch_card_event(
     hook_name = PACKAGE_HOOK_NAMES.get(event_name)
     if hook_name is not None:
         engine._run_card_event_package_hook(hook_name, event_card, source_id, target_id, extra_context)
+
+
+def dispatch_equipment_target_card_settled(engine: GameEngine, player_id: int, card: CardInstance) -> None:
+    """Let an active equipment react after its target's played card reaches a zone."""
+    event = EQUIPMENT_CARD_SETTLED_EVENT.removeprefix('on_')
+    for owner, equipment in engine._iter_equipment_targeting_player(player_id):
+        if (equipment not in engine.players[owner].equipment
+                or not engine._card_has_v2_event(equipment.card_def, EQUIPMENT_CARD_SETTLED_EVENT)):
+            continue
+        zone_owner, zone, placed = engine._find_card_location(card)
+        context = _listener_context(player_id, player_id, card, equipment, owner, None, {
+            'during_own_turn': engine.current_player == player_id and engine.phase == 'action',
+            'event_card_zone': zone,
+            'in_own_zone': zone_owner == player_id,
+            'event_card_name': (placed or card).name_cn,
+            'turn_key': f'{engine._turn_boundary_id}:{player_id}',
+        })
+        engine._run_card_event(owner, equipment.card_instance, event, None, context)
 
 
 def dispatch_zone_owner_events(

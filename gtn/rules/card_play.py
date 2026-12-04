@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from cards import ERROR_CARD_ID, CardInstance
 from gtn.rules.card_declarations import card_has_flag, card_identity, card_resource_id
+from gtn.rules.card_events import dispatch_equipment_target_card_settled
 from gtn.rules.card_movement import discard_or_exile_after_play
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
@@ -484,7 +485,7 @@ def resolve_deck_reorder(engine: GameEngine, player_id: int, pending: dict, choi
             engine._put_card_in_exile(player.player_id, card)
         else:
             engine._discard_card(player, card)
-        engine._garden_return_first_played_card(player_id, card)
+        after_played_card_disposition(engine, player_id, card)
         engine._log_card_play(player_id, card)
         engine._dispatch_card_event('card_used', player_id, card, target_id=player_id, choice=choice)
         engine._run_v2_play_hook('after_play_card', player_id, card, choice)
@@ -746,9 +747,20 @@ def finish_negated_card_play(
     """Finish an accepted play whose effect was negated."""
     engine._log_card_play(player_id, card)
     discard_or_exile_after_play(engine, player, player.player_id, card)
-    engine._garden_return_first_played_card(player_id, card)
+    after_played_card_disposition(engine, player_id, card)
     engine._dispatch_card_event('card_used', player_id, card, target_id=player_id, choice=choice)
     engine._run_v2_play_hook('after_play_card', player_id, card, choice)
+
+
+def after_played_card_disposition(engine: GameEngine, player_id: int, card: CardInstance) -> None:
+    """Apply play disposition overrides before equipment and ordinary play listeners."""
+    if engine.reality_events:
+        engine.reality_after_card_played(player_id, card)
+        if engine.reality_played_card_destination(player_id, card):
+            discard = engine.players[player_id].discard
+            if card in discard:
+                discard.remove(card)
+    dispatch_equipment_target_card_settled(engine, player_id, card)
 
 
 def settle_played_card_destination(

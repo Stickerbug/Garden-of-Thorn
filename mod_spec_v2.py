@@ -29,7 +29,7 @@ MOVE_CARD_DESTINATION_FIELDS = {
     "effect_target": "equipment", "overflow": "hand", "log_transfer": "hand",
     "count_as_active_discard": "discard",
 }
-MOVE_CARD_OVERFLOW = ("skip", "discard")
+HAND_OVERFLOW = ("skip", "discard", "enter")
 MOVE_CARD_FIELDS = {
     "move": _MOVE_STEP_FIELDS | _MOVE_TARGET_FIELDS | {
         "zone", "card", "position", "effect_target", "overflow", "count_as_active_discard", "log_transfer",
@@ -59,7 +59,6 @@ TURN_SCHEDULE_EVENTS = {
 }
 SCHEDULE_EVENTS = frozenset((*TURN_SCHEDULE_EVENTS.values(), "card_played"))
 SCHEDULE_MAX_OCCURRENCES = 999
-CREATE_CARD_OVERFLOW = ("skip", "discard", "enter")
 CREATE_CARD_DUPLICATE_POLICIES = ("skip", "penalty", "after_entry", "defer")
 CREATE_CARD_PROPERTIES = frozenset({
     "cost_e", "cost_m", "charge_value", "power_value", "power_base",
@@ -126,6 +125,7 @@ RETIRED_EQUIPMENT_TURN_START_EVENTS = frozenset({
 })
 EQUIPMENT_ATTACK_DAMAGE_EVENT = "on_attack_damage_dealt"
 EQUIPMENT_COMBINE_COPIES = "combine_copies"
+EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 RESPONSE_REQUIRES_LETHAL = "requires_lethal"
 EQUIPMENT_OP_MODES = (
     "armor", "destroy", "exile", "seal", "unprotect", "arm_draw_damage",
@@ -726,7 +726,7 @@ _CORE_LOGIC_OPS |= set(EXPRESSION_OPS) | set(CONDITION_OPS)
 EVENT_HOOK_OPS = frozenset({
     # 出牌 / 响应
     "play", "on_play", "on_exile", "card_used", "response",
-    "on_card_used", "on_response",
+    "on_card_used", "on_response", EQUIPMENT_CARD_SETTLED_EVENT,
     # 回合时点
     "owner_turn_end", "enemy_turn_start",
     "any_turn_start",
@@ -1989,7 +1989,7 @@ AUTHOR_SCHEMA = {
     "moveCardFields": {mode: sorted(fields) for mode, fields in MOVE_CARD_FIELDS.items()},
     "moveCardZones": {mode: list(zones) for mode, zones in MOVE_CARD_ZONES.items()},
     "moveCardDestinationFields": MOVE_CARD_DESTINATION_FIELDS,
-    "moveCardOverflow": list(MOVE_CARD_OVERFLOW),
+    "handOverflow": list(HAND_OVERFLOW),
     "valueStepFields": {op: sorted(fields) for op, fields in VALUE_STEP_FIELDS.items()},
     "valueStepModes": {op: list(modes) for op, modes in VALUE_STEP_MODES.items()},
     "resourceAmountFields": RESOURCE_AMOUNT_FIELDS,
@@ -2004,6 +2004,7 @@ AUTHOR_SCHEMA = {
         "event": EQUIPMENT_ATTACK_DAMAGE_EVENT,
         "combineCopies": EQUIPMENT_COMBINE_COPIES,
     },
+    "equipmentCardSettledEvent": EQUIPMENT_CARD_SETTLED_EVENT,
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
     "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),

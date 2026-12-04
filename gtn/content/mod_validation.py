@@ -14,7 +14,6 @@ from mod_spec_v2 import (
     COPY_SCALE_PROPERTIES,
     CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_FIELDS,
-    CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
     DAMAGE_TYPES,
     DRAW_LOG_AMOUNTS,
@@ -35,10 +34,10 @@ from mod_spec_v2 import (
     FORMAT_VERSION,
     FOR_EACH_BINDINGS,
     FOR_EACH_FIELDS,
+    HAND_OVERFLOW,
     INPUT_VALUE_TYPES,
     MOVE_CARD_DESTINATION_FIELDS,
     MOVE_CARD_FIELDS,
-    MOVE_CARD_OVERFLOW,
     MOVE_CARD_ZONES,
     PILE_POSITIONS,
     PILE_ZONES,
@@ -1332,8 +1331,8 @@ def _validate_move_card(step: dict, label: str, errors: list[str]) -> None:
     for field, destination in MOVE_CARD_DESTINATION_FIELDS.items():
         if field in step and zone != destination:
             errors.append(f"{label}.{field} 只适用于 {destination} 牌区")
-    if "overflow" in step and step["overflow"] not in MOVE_CARD_OVERFLOW:
-        errors.append(f"{label}.overflow 必须是 {' / '.join(MOVE_CARD_OVERFLOW)}")
+    if "overflow" in step and step["overflow"] not in HAND_OVERFLOW:
+        errors.append(f"{label}.overflow 必须是 {' / '.join(HAND_OVERFLOW)}")
     if "position" in step:
         if mode == "move":
             _validate_card_position(step["position"], label, errors)
@@ -1368,10 +1367,10 @@ def _validate_card_destination(step: dict, label: str, errors: list[str], *, zon
     if "effect_target" in step and zone != "equipment":
         errors.append(f"{label}.effect_target 只适用于装备栏")
     _validate_card_position(step.get("position", "top"), label, errors)
-    if step.get("overflow", "skip") not in CREATE_CARD_OVERFLOW or (
+    if step.get("overflow", "skip") not in HAND_OVERFLOW or (
         "overflow" in step and zone != "hand"
     ):
-        errors.append(f"{label}.overflow 只适用于手牌，取值为 {' / '.join(CREATE_CARD_OVERFLOW)}")
+        errors.append(f"{label}.overflow 只适用于手牌，取值为 {' / '.join(HAND_OVERFLOW)}")
     if step.get("on_duplicate", "skip") not in CREATE_CARD_DUPLICATE_POLICIES:
         errors.append(f"{label}.on_duplicate 必须是 {' / '.join(CREATE_CARD_DUPLICATE_POLICIES)}")
     tags = step.get("tags", [])
