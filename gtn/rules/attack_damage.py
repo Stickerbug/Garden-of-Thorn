@@ -7,7 +7,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cards import clamp_card_power, clamp_damage_hits
-from gtn.rules.damage_types import DAMAGE_TAG_BATTERY, DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL
+from gtn.rules.card_declarations import equipment_projection_declaration
+from gtn.rules.damage_types import (
+    DAMAGE_TAG_BATTERY, DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, is_status_damage_tag,
+)
 from gtn.rules.direct_damage import apply_health_loss
 
 if TYPE_CHECKING:
@@ -140,48 +143,33 @@ def _card_attack_power(card: CardInstance | None) -> int:
         return 0
 
 
-def _outgoing_equipment_bonus(
-    engine: GameEngine, source_id: int | None, include_dizzy: bool, include_cutter: bool,
-) -> tuple[int, int]:
+def apply_damage_dealt_equipment_multiplier(
+    engine: GameEngine, amount: int, source_id: int | None, *,
+    damage_type: str = DAMAGE_TYPE_PHYSICAL, damage_tag: str = DAMAGE_TAG_PHYSICAL,
+) -> int:
+    """Apply the active equipment's percentage and flat modifiers to one hit."""
+    amount = max(0, int(amount or 0))
     try:
         source_id = int(source_id)
-    except Exception:
-        return 0, 0
-    if not 0 <= source_id < len(engine.players):
-        return 0, 0
-    dizzy_count, cutter_bonus = 0, 0
-    for player in engine.players:
-        for equipment in getattr(player, 'equipment', []):
-            if not engine._non_stack_equipment_is_active(equipment):
-                continue
-            def_id = str(getattr(equipment, 'def_id', '') or '').lower()
-            target_id = int(getattr(equipment, 'effect_target', getattr(equipment, 'owner', source_id)))
-            if target_id != source_id:
-                continue
-            if include_dizzy and (def_id == 'dizzy' or def_id.endswith(':dizzy')):
-                dizzy_count += 1
-            elif include_cutter and (def_id == 'cutter' or def_id.endswith(':cutter')):
-                cutter_bonus += 2
-    return dizzy_count, cutter_bonus
-
-
-def apply_damage_dealt_equipment_multiplier(
-    engine: GameEngine, amount: int, source_id: int | None,
-    include_flat_bonus: bool = True, include_dizzy_multiplier: bool = True,
-) -> int:
-    if not include_dizzy_multiplier:
-        amount = max(0, int(amount or 0))
-        if include_flat_bonus:
-            _, cutter_bonus = _outgoing_equipment_bonus(engine, source_id, False, True)
-            amount += cutter_bonus
+    except (TypeError, ValueError, OverflowError):
         return amount
-    dizzy_count, cutter_bonus = _outgoing_equipment_bonus(
-        engine, source_id, True, include_flat_bonus,
+    if not 0 <= source_id < len(engine.players):
+        return amount
+    filters = (
+        ('damage_type', damage_type),
+        ('damage_tag', damage_tag),
+        ('status_damage', is_status_damage_tag(damage_tag)),
     )
-    amount = max(0, int(amount or 0))
-    if dizzy_count:
-        amount = int(math.ceil(float(amount) * (1.0 + 0.5 * dizzy_count)))
-    return amount + cutter_bonus
+    percent, flat = 100, 0
+    for _, equipment in engine._iter_equipment_targeting_player(source_id):
+        modifier = equipment_projection_declaration(equipment).get('outgoing_damage')
+        if not isinstance(modifier, dict) or any(modifier.get(key, value) != value for key, value in filters):
+            continue
+        percent_change, flat_change = modifier.get('percent', 0), modifier.get('flat', 0)
+        if type(percent_change) is int and type(flat_change) is int:
+            percent += percent_change
+            flat += flat_change
+    return max(0, (amount * max(0, percent) + 99) // 100 + flat)
 
 
 def scale_outgoing_attack_hit_after_power(

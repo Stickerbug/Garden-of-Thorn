@@ -2,9 +2,9 @@ from contextlib import ExitStack
 import unittest
 from unittest.mock import patch
 
-from cards import CardInstance
+from cards import CARD_DEFS, CardDef, CardInstance
 from compat.prediction.scenario import load_shipped_rules, sand_prediction_trace
-from game_engine import GameEngine
+from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
 
 
@@ -86,6 +86,29 @@ class DamageReductionOrderTests(unittest.TestCase):
         self.assertEqual(dealt, 5)
         self.assertEqual(engine.players[1].health, 95)
         self.assertEqual(engine.players[1].dodge, 0)
+
+    def test_outgoing_modifier_is_declared_by_equipment_and_applies_to_its_target(self):
+        modifier = CardDef.from_resource({
+            'id': 'test:lens', 'card_type': 'root',
+            'events': {'on_equipment_projection': {'outgoing_damage': {
+                'percent': 50, 'flat': 2, 'damage_tag': 'gtn:physical',
+            }}},
+        })
+        namesake = CardDef.from_resource({'id': 'test:cutter', 'card_type': 'root'})
+        with patch.dict(CARD_DEFS, {card.id: card for card in (modifier, namesake)}):
+            for engine_type, victim in ((GameEngine, 1), (GameEngine2v2, 2)):
+                with self.subTest(engine=engine_type.__name__):
+                    engine = engine_type()
+                    engine.players[victim].health = 100
+                    equipment = EquipmentInstance(CardInstance('test:lens'), victim)
+                    equipment.effect_target = 0
+                    engine.players[victim].equipment.append(equipment)
+                    engine.players[0].equipment.append(EquipmentInstance(CardInstance('test:cutter'), 0))
+
+                    self.assertEqual(engine.deal_attack_damage(victim, 5, attacker_id=0), 10)
+                    self.assertEqual(engine._deal_direct_damage(victim, 5, source_id=0), 5)
+                    equipment.custom_vars['sewers_sealed'] = 1
+                    self.assertEqual(engine.deal_attack_damage(victim, 5, attacker_id=0), 5)
 
     def test_precision_halves_only_the_hit_that_consumes_dodge(self):
         engine = self.build_engine(nazar=0)

@@ -50,6 +50,7 @@ from mod_spec_v2 import (
 )
 from gtn.content.mod_i18n import locale_validation_warnings, normalize_locales, placeholder_mismatches
 from gtn.rules import official_statuses
+from gtn.rules.damage_types import DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL
 
 
 MAX_CARDS = 300
@@ -565,6 +566,9 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         _validate_selection_price(event_def["selection_price"], steps, event_path, errors)
                     else:
                         errors.append(f"{event_path}.selection_price 只能用于卡牌的 on_play")
+                if registry == "cards" and event_name == "on_equipment_projection" and isinstance(event_def, dict):
+                    if "outgoing_damage" in event_def:
+                        _validate_outgoing_damage(event_def["outgoing_damage"], f"{event_path}.outgoing_damage", errors)
     if registry == "cards":
         if "engine_effect" in resource:
             errors.append(f"{label}.engine_effect 已移除，请在 events 中声明结算规则")
@@ -606,6 +610,23 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         continue
                     normalized_tags.append(tag.strip())
                 resource["tags"] = normalized_tags
+
+
+def _validate_outgoing_damage(modifier: Any, path: str, errors: list[str]) -> None:
+    if not isinstance(modifier, dict) or not modifier.keys() & {"percent", "flat"}:
+        errors.append(f"{path} 必须是包含 percent 或 flat 的对象")
+        return
+    for field in sorted(modifier.keys() - {"percent", "flat", "damage_type", "damage_tag", "status_damage"}):
+        errors.append(f"{path}.{field} 不是出伤加成参数")
+    for field in ("percent", "flat"):
+        if field in modifier and type(modifier[field]) is not int:
+            errors.append(f"{path}.{field} 必须是整数")
+    if "damage_type" in modifier and modifier["damage_type"] not in (DAMAGE_TYPE_PHYSICAL, DAMAGE_TYPE_MAGIC):
+        errors.append(f"{path}.damage_type 必须是 physical 或 magic")
+    if "damage_tag" in modifier and not is_namespaced_id(modifier["damage_tag"]):
+        errors.append(f"{path}.damage_tag 必须是完整伤害标签 id")
+    if "status_damage" in modifier and type(modifier["status_damage"]) is not bool:
+        errors.append(f"{path}.status_damage 必须是布尔值")
 
 
 def _validate_play_requirements(value: Any, label: str, errors: list[str]) -> None:

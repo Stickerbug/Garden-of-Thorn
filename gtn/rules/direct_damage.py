@@ -7,12 +7,10 @@ from typing import TYPE_CHECKING
 from gtn.rules.damage_types import (
     DAMAGE_TAG_DIRECT,
     DAMAGE_TAG_FIRE,
-    DAMAGE_TAG_PHYSICAL,
     DAMAGE_TAG_POISON,
     DAMAGE_TYPE_MAGIC,
     DAMAGE_TYPE_PHYSICAL,
     infer_damage_type,
-    is_status_damage_tag,
     status_damage_tag,
 )
 
@@ -82,8 +80,8 @@ def settle_direct_damage(
     actual = engine._apply_damage_dealt_equipment_multiplier(
         actual,
         source_id,
-        include_flat_bonus=(resolved_damage_type == DAMAGE_TYPE_PHYSICAL and resolved_damage_tag == DAMAGE_TAG_PHYSICAL),
-        include_dizzy_multiplier=not is_status_damage_tag(resolved_damage_tag),
+        damage_type=resolved_damage_type,
+        damage_tag=resolved_damage_tag,
     )
     if invincible:
         engine._record_achievement_damage_output(source_id, actual)
