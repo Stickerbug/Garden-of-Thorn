@@ -46,6 +46,8 @@ def redesigned_enemies() -> Mapping[str, Dict[str, Any]]:
         entry["max_health"] = int(override["max_health"])
         if override.get("lunatic_max_health"):
             entry["lunatic_max_health"] = int(override["lunatic_max_health"])
+        if override.get("traits"):
+            entry["traits"] = tuple(override["traits"])
         entry["moves"] = tuple(
             {"name": dict(move.get("name") or {}), "effects": [dict(effect) for effect in move.get("effects") or ()]}
             for move in override["moves"]

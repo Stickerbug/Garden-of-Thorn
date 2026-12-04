@@ -42,11 +42,13 @@ class EnemyRegistryTests(unittest.TestCase):
         cost = effect(hive["moves"][0]["effects"], "self_damage")
         self.assertEqual(cost["amount"], 50)
 
-    def test_traits_scripts_and_extra_moves_are_inherited(self):
+    def test_traits_and_scripts_follow_the_new_table(self):
         merged = enemy_registry.redesigned_enemies()
         for enemy_id, entry in merged.items():
             base = story_content.STORY_ENEMIES[enemy_id]
-            self.assertEqual(tuple(entry["traits"] or ()), tuple(base.get("traits") or ()), enemy_id)
+            override = enemy_catalog_v2.ENEMIES.get(enemy_id) or {}
+            expected = tuple(override.get("traits") or base.get("traits") or ())
+            self.assertEqual(tuple(entry["traits"] or ()), expected, enemy_id)
             self.assertEqual(entry["script"], base.get("script"), enemy_id)
             self.assertEqual(len(entry["moves"]), len(base.get("moves") or ()), enemy_id)
 

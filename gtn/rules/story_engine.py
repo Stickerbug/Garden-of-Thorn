@@ -2036,6 +2036,16 @@ def _player_damage(state, amount, hits, events, source, attacker=None, victim_se
             **({'seat': int((state.get('combat') or {}).get('mounted_seat') or 0)} if _seat_count(state) > 1 else {}),
         })
         if attacker and int(attacker.get('health') or 0) > 0:
+            if _enemy_has_trait(attacker, 'enrage') and not dealt:
+                attacker['power'] = int(attacker.get('power') or 0) + 1
+                events.append({
+                    'type': 'enemy_power_gained',
+                    'enemy_id': attacker.get('id'),
+                    'amount': 1,
+                    'source': 'enrage',
+                })
+            if _enemy_has_trait(attacker, 'sacrifice_strike') and dealt > 0:
+                _enemy_raw_damage(state, attacker, dealt, events, 'sacrifice_strike')
             for equipment, effect in list(_equipment_effects(state['combat'], 'static_on_attacked')):
                 _apply_static(
                     state,
@@ -2348,6 +2358,27 @@ def _enemy_raw_damage(
             )
             for target, share in zip(connected, _split_damage(amount, connected))
         )
+    if not propagate and not _enemy_has_trait(enemy, 'sacrifice_guard'):
+        guardian = None
+        for candidate in _living_enemies_with_trait(state['combat'], 'sacrifice_guard'):
+            if candidate.get('id') == enemy.get('id'):
+                continue
+            if int(candidate.get('health') or 0) <= 0:
+                continue
+            if int((state['combat'].get('sacrifice_guard_used') or {}).get(str(candidate.get('id')) if False else candidate.get('def_id') or '', 0)):
+                continue
+            guardian = candidate
+            break
+        if guardian is not None:
+            used = state['combat'].setdefault('sacrifice_guard_used', {})
+            used[str(guardian.get('def_id') or '')] = 1
+            events.append({
+                'type': 'sacrifice_guard',
+                'enemy_id': guardian.get('id'),
+                'protected_id': enemy.get('id'),
+                'amount': amount,
+            })
+            return _enemy_raw_damage(state, guardian, amount, events, source, player_caused=player_caused)
     if int(enemy.get('invincible') or 0) > 0:
         events.append({
             'type': 'enemy_damage',
@@ -8770,6 +8801,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     combat['temporary_swap_costs'] = False
     _clear_temporary_card_modifiers(combat)
     combat['sewage_active'] = False
+    combat['sacrifice_guard_used'] = {}
     combat['draw_shield_amount'] = 0
     skip_player_weak_decay = combat.pop('weak_skip_next_decay', False)
     for status in _TURN_START_DECAY_STATUSES:
