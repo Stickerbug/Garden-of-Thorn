@@ -51,6 +51,36 @@ def test_lab_pays_for_and_resolves_a_play_with_the_real_engine(mode, seats):
     assert trace['changes']['cards'][str(orb['instance_id'])]['after']['id'] == 'vanilla:manaorb'
 
 
+def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipment():
+    projections = {'lab:shield': {'armor': 3}, 'lab:ward': {'armor': 2, 'status_immunity': True}}
+    report = run_lab(
+        '2v2',
+        steps=[{'op': 'equipment_op', 'mode': 'give', 'card': card} for card in projections],
+        extra_cards=[{
+            'id': card, 'card_type': 'root',
+            'events': {'on_equipment_projection': {'while_equipped': projection}},
+        } for card, projection in projections.items()],
+    )
+    assert report['success'], report['errors']
+    first, second = [row['changes']['players']['0'] for row in report['trace']]
+    assert first['armor'] == {'before': 0, 'after': 3}
+    assert 'statuses' not in first
+    assert second['armor'] == {'before': 3, 'after': 5}
+    assert second['statuses']['status_immune'] == {'before': None, 'after': 1}
+
+
+def test_lab_reports_invalid_equipment_projection_fields_before_play():
+    report = run_lab('1v1', 'vanilla:manaorb', extra_cards=[{
+        'id': 'lab:ward', 'card_type': 'root', 'events': {'on_equipment_projection': {
+            'while_equipped': {'armor': -1, 'status_immunity': 1, 'unknown': False},
+        }},
+    }])
+    assert not report['success']
+    for field in ('armor', 'status_immunity', 'unknown'):
+        assert any(f'registries.cards[1].events.on_equipment_projection.while_equipped.{field}' in error
+                   for error in report['errors'])
+
+
 def test_lab_reports_real_runtime_errors_from_the_draft():
     report = run_lab('1v1', {'op': 'literal', 'value': 'lab:missing'})
     assert not report['success']

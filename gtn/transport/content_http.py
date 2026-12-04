@@ -601,16 +601,11 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             return ports._json_error('请求过于频繁，请稍后再试', 429)
         from gtn.rules import official_statuses
         from mod_spec_v2 import (
+            AUTHOR_SCHEMA,
             ENGINE_ATOM_OPS,
-            FOR_EACH_BINDINGS,
-            FOR_EACH_FIELDS,
             INTERNAL_HANDLERS,
             PUBLIC_ATOMS,
-            RETIRED_STEP_BODY_FIELDS,
-            STEP_BODY_FIELDS,
-            STEP_BODY_WHEN_LIST,
             VALID_LOGIC_OPS,
-            VALID_STEP_OPS,
             _CORE_LOGIC_OPS,
         )
 
@@ -622,12 +617,7 @@ def install_content_api(app: Flask, *, ports: ContentHttpPorts) -> dict[str, Cal
             'coreOps': sorted(curated),
             'engineAtoms': sorted(ENGINE_ATOM_OPS),
             'ops': sorted(valid),
-            'stepOps': sorted(VALID_STEP_OPS),
-            'stepBodyFields': STEP_BODY_FIELDS,
-            'stepBodiesWhenList': STEP_BODY_WHEN_LIST,
-            'retiredStepBodyFields': RETIRED_STEP_BODY_FIELDS,
-            'forEachFields': sorted(FOR_EACH_FIELDS),
-            'forEachBindings': FOR_EACH_BINDINGS,
+            **AUTHOR_SCHEMA,
             'publicAtoms': sorted(PUBLIC_ATOMS or ()),
             'internalHandlers': sorted(INTERNAL_HANDLERS or ()),
             # 只登记在引擎里、没进策展清单的原子：编辑器不必暴露给玩家

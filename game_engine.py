@@ -6340,7 +6340,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # ``remove_tag``（后者是超集：``add_tag`` 多支持 ``return_log`` / ``silent``），
     # 实现整体删除；旧名写出来会拿到 mod_spec_v2.REMOVED_ATOMIC_OPS 的显式报错。
     def _is_status_immune(self, player_id: int) -> bool:
-        if self._desert_topaz_count_targeting(player_id) > 0:
+        if equipment_placement.has_projected_status_immunity(self, player_id):
             return True
         ps = self.players[player_id]
         custom = getattr(ps, 'custom_statuses', None)
@@ -6357,10 +6357,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 if raw:
                     return True
         return False
-
-    _desert_topaz_count_targeting = equipment_placement.desert_topaz_count_targeting
-
-    _refresh_desert_topaz_bonuses = equipment_placement.refresh_desert_topaz_bonuses
 
     def _is_suppressed_status_var(self, player_id: int, name: str) -> bool:
         """Return true when a custom variable is an alias for a suppressed built-in status."""
@@ -6749,7 +6745,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             target_id = fallback_owner_id
         return target_id
 
-    _has_other_pill_targeting = equipment_removal.has_other_pill_targeting
+    _has_other_immunity_equipment_targeting = equipment_removal.has_other_immunity_equipment_targeting
     _has_other_sponge_targeting = equipment_removal.has_other_sponge_targeting
     _cleanup_equipment_derived_effects = equipment_removal.cleanup_equipment_derived_effects
     _destroy_equipment = equipment_removal.destroy_equipment

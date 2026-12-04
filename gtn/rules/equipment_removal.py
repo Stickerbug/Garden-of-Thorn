@@ -64,7 +64,7 @@ def _set_sealed_equipment_passives(
     apply_equipment_projection(engine, owner_id, eq, 'suspend' if suspend else 'resume')
     if engine._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment'):
         if suspend:
-            if not engine._has_other_pill_targeting(target_id, exclude_eq=eq):
+            if not engine._has_other_immunity_equipment_targeting(target_id, exclude_eq=eq):
                 engine._clear_status_immune_aliases(target_id)
         else:
             target.custom_statuses = getattr(target, 'custom_statuses', {}) or {}
@@ -152,7 +152,7 @@ def _has_other_equipment_targeting(
     return False
 
 
-def has_other_pill_targeting(
+def has_other_immunity_equipment_targeting(
     engine: GameEngine, target_id: int, exclude_eq: EquipmentInstance | None = None,
 ) -> bool:
     return _has_other_equipment_targeting(engine, target_id, 'status_immune_equipment', exclude_eq)
@@ -214,7 +214,7 @@ def cleanup_equipment_derived_effects(
             engine.log_msg("海绵被摧毁！无中毒层数")
 
     if is_pill:
-        other_pill_covers_target = engine._has_other_pill_targeting(
+        other_pill_covers_target = engine._has_other_immunity_equipment_targeting(
             effect_target_id,
             exclude_eq=eq,
         )
@@ -226,7 +226,7 @@ def cleanup_equipment_derived_effects(
             engine.log_msg("药丸被摧毁！状态免疫失效")
         # Clean up immunity that may have been applied to the equipment owner by older
         # owner-derived Pill logic. Keep it if another active Pill still targets them.
-        if owner_id != effect_target_id and not engine._has_other_pill_targeting(owner_id, exclude_eq=eq):
+        if owner_id != effect_target_id and not engine._has_other_immunity_equipment_targeting(owner_id, exclude_eq=eq):
             engine._clear_status_immune_aliases(owner_id)
 
     root_layers = 0

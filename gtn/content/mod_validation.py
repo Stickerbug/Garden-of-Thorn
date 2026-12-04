@@ -42,6 +42,7 @@ from mod_spec_v2 import (
     VALID_STEP_OPS,
     VALID_UI_CONTROL_TYPES,
     VALID_UI_COMPONENT_TYPES,
+    WHILE_EQUIPPED_FIELDS,
     damage_pipeline_warnings,
     inline_card_references,
     is_namespace,
@@ -578,6 +579,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                 if registry == "cards" and event_name == "on_equipment_projection":
                     if "outgoing_damage" in event_def:
                         _validate_outgoing_damage(event_def["outgoing_damage"], f"{event_path}.outgoing_damage", errors)
+                    if "while_equipped" in event_def:
+                        _validate_while_equipped(event_def["while_equipped"], f"{event_path}.while_equipped", errors)
     if registry == "cards":
         if "effects" in resource:
             errors.append(f"{label}.effects 已移除，请在 events 中声明结算规则")
@@ -623,6 +626,20 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         continue
                     normalized_tags.append(tag.strip())
                 resource["tags"] = normalized_tags
+
+
+def _validate_while_equipped(value: Any, path: str, errors: list[str]) -> None:
+    if not isinstance(value, dict):
+        errors.append(f"{path} 必须是对象")
+        return
+    for field, setting in value.items():
+        kind = WHILE_EQUIPPED_FIELDS.get(field)
+        if kind is None:
+            errors.append(f"{path}.{field} 不是装备持续效果参数")
+        elif kind == "nonnegative_integer" and (type(setting) is not int or setting < 0):
+            errors.append(f"{path}.{field} 必须是非负整数")
+        elif kind == "boolean" and not isinstance(setting, bool):
+            errors.append(f"{path}.{field} 必须是布尔值")
 
 
 def _validate_outgoing_damage(modifier: Any, path: str, errors: list[str]) -> None:

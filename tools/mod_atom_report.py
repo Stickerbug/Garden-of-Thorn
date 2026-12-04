@@ -552,15 +552,7 @@ def step_catalog_consistency(editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
     else:
         try:
             schema = json.loads(schema_path.read_text(encoding="utf-8"))
-            expected = {
-                "stepOps": sorted(mod_spec_v2.VALID_STEP_OPS),
-                "stepBodyFields": list(mod_spec_v2.STEP_BODY_FIELDS),
-                "stepBodiesWhenList": list(mod_spec_v2.STEP_BODY_WHEN_LIST),
-                "retiredStepBodyFields": mod_spec_v2.RETIRED_STEP_BODY_FIELDS,
-                "forEachFields": sorted(mod_spec_v2.FOR_EACH_FIELDS),
-                "forEachBindings": list(mod_spec_v2.FOR_EACH_BINDINGS),
-            }
-            if any(schema.get(key) != value for key, value in expected.items()):
+            if any(schema.get(key) != value for key, value in mod_spec_v2.AUTHOR_SCHEMA.items()):
                 problems.append(f"编辑器步骤词表需要更新：{schema_path}")
         except (AttributeError, ValueError, OSError) as error:
             problems.append(f"无法读取编辑器步骤词表 {schema_path}：{error}")

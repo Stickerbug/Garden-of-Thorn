@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING
 
+from gtn.rules.card_declarations import equipment_projection_declaration
 from gtn.rules.game_engine_state import EquipmentInstance
 
 if TYPE_CHECKING:
@@ -13,6 +14,11 @@ if TYPE_CHECKING:
 
 
 TRANSFORMED_EQUIPMENT_CARD_ID = '_transformed_equipment_card_id'
+
+# Keep the existing player-state keys used by snapshots and the wire format.
+_PROJECTED_ARMOR = 'desert_topaz_armor_applied'
+_PROJECTED_IMMUNITY = 'desert_topaz_immunity_applied'
+_PREEXISTING_IMMUNITY = 'desert_topaz_had_external_immunity'
 
 
 def initialize_equipment_durability(card: CardInstance) -> None:
@@ -185,49 +191,50 @@ def _count_targeted_flags(engine: GameEngine, *flags: str) -> tuple[list[int], .
     return counts
 
 
-def desert_topaz_count_targeting(engine: GameEngine, target_id: int) -> int:
+def _while_equipped_projection(equipment: EquipmentInstance) -> dict:
+    values = equipment_projection_declaration(equipment).get('while_equipped')
+    return values if isinstance(values, dict) else {}
+
+
+def has_projected_status_immunity(engine: GameEngine, target_id: int) -> bool:
     if not (0 <= target_id < len(engine.players)):
-        return 0
-    return sum(
-        1 for _, eq in engine._iter_equipment_targeting_player(target_id)
-        if engine._card_has_flag(getattr(eq, 'card_instance', None), 'armor_per_copy_immune')
-    )
+        return False
+    return bool(sum(
+        _while_equipped_projection(eq).get('status_immunity') is True
+        for _, eq in engine._iter_equipment_targeting_player(target_id)
+    ))
 
 
-def refresh_desert_topaz_bonuses(
-    engine: GameEngine, counts: Sequence[int] | None = None,
+def _refresh_projected_player_bonuses(
+    engine: GameEngine, armor_by_seat: Sequence[int], immunity_by_seat: Sequence[bool],
 ) -> None:
-    if counts is None:
-        counts, = _count_targeted_flags(engine, 'armor_per_copy_immune')
     for target_id, ps in enumerate(engine.players):
         custom_vars = getattr(ps, 'custom_vars', {}) or {}
         custom_statuses = getattr(ps, 'custom_statuses', {}) or {}
-        old_armor = max(0, int(custom_vars.get('desert_topaz_armor_applied', 0) or 0))
-        count = counts[target_id]
-        new_armor = count * 4
+        old_armor = max(0, int(custom_vars.get(_PROJECTED_ARMOR, 0) or 0))
+        new_armor = armor_by_seat[target_id]
         ps.armor = max(0, int(getattr(ps, 'armor', 0) or 0) - old_armor) + new_armor
         if new_armor > 0:
-            custom_vars['desert_topaz_armor_applied'] = new_armor
+            custom_vars[_PROJECTED_ARMOR] = new_armor
         else:
-            custom_vars.pop('desert_topaz_armor_applied', None)
+            custom_vars.pop(_PROJECTED_ARMOR, None)
 
-        topaz_immunity_applied = bool(custom_vars.get('desert_topaz_immunity_applied'))
-        if count > 0:
-            if not topaz_immunity_applied:
-                had_external = any(
+        projected_immunity = bool(custom_vars.get(_PROJECTED_IMMUNITY))
+        if immunity_by_seat[target_id]:
+            if not projected_immunity:
+                custom_vars[_PREEXISTING_IMMUNITY] = any(
                     int(custom_statuses.get(key, 0) or 0) > 0
                     for key in ('status_immune', 'immune', '状态免疫')
                 )
-                custom_vars['desert_topaz_had_external_immunity'] = bool(had_external)
-            custom_vars['desert_topaz_immunity_applied'] = True
+            custom_vars[_PROJECTED_IMMUNITY] = True
             custom_statuses['status_immune'] = max(
                 1,
                 int(custom_statuses.get('status_immune', 0) or 0),
             )
-        elif topaz_immunity_applied:
-            had_external = bool(custom_vars.pop('desert_topaz_had_external_immunity', False))
-            custom_vars.pop('desert_topaz_immunity_applied', None)
-            if not had_external and not engine._has_other_pill_targeting(target_id):
+        elif projected_immunity:
+            had_external = bool(custom_vars.pop(_PREEXISTING_IMMUNITY, False))
+            custom_vars.pop(_PROJECTED_IMMUNITY, None)
+            if not had_external and not engine._has_other_immunity_equipment_targeting(target_id):
                 engine._clear_status_immune_aliases(target_id)
         ps.custom_vars = custom_vars
         ps.custom_statuses = custom_statuses
@@ -325,12 +332,19 @@ def refresh_equipment_derived_player_flags(engine: GameEngine, player_id: int = 
             engine.players[target_id].sponge_active = True
 
     engine._refresh_jurassic_magic_soil_bonuses()
-    # Topaz changes armor and immunity. The disc must apply its shield-scaled
-    # adjustment afterward. Both count the same active, unsealed equipment.
-    topaz_counts, disc_counts = _count_targeted_flags(
-        engine, 'armor_per_copy_immune', 'armor_per_copy_shield_scaled',
-    )
-    refresh_desert_topaz_bonuses(engine, topaz_counts)
+    seats = len(engine.players)
+    armor_by_seat = [0] * seats
+    immunity_by_seat = [False] * seats
+    disc_counts = [0] * seats
+    for _, target_id, equipment in _active_equipment_targets(engine):
+        if not 0 <= target_id < seats:
+            continue
+        projection = _while_equipped_projection(equipment)
+        armor_by_seat[target_id] += projection.get('armor', 0)
+        immunity_by_seat[target_id] |= projection.get('status_immunity') is True
+        if engine._card_has_flag(getattr(equipment, 'card_instance', None), 'armor_per_copy_shield_scaled'):
+            disc_counts[target_id] += 1
+    _refresh_projected_player_bonuses(engine, armor_by_seat, immunity_by_seat)
     refresh_garden_magic_disc_bonuses(engine, disc_counts)
 
     # Pill applies status immunity through its card event to the chosen effect target.

@@ -52,6 +52,7 @@ COPY_SCALE_PROPERTIES = (CREATE_CARD_PROPERTIES - {"cost_e", "cost_m"}) | {
 }
 SELECTION_PRICE_RESOURCES = ("elixir", "magic")
 HEALTH_MODES = ("heal", "lose", "set", "swap", "revive")
+WHILE_EQUIPPED_FIELDS = {"armor": "nonnegative_integer", "status_immunity": "boolean"}
 
 
 FORMAT_VERSION = 2
@@ -1936,6 +1937,16 @@ INTERNAL_HANDLERS = frozenset(
 PUBLIC_ATOMS = frozenset((ENGINE_ATOM_OPS | RUNTIME_STEP_OPS) - INTERNAL_HANDLERS)
 
 VALID_STEP_OPS = (PUBLIC_ATOMS | INTERNAL_HANDLERS | DUAL_STEP_AND_EXPRESSION_OPS) & VALID_LOGIC_OPS
+
+AUTHOR_SCHEMA = {
+    "stepOps": sorted(VALID_STEP_OPS),
+    "stepBodyFields": list(STEP_BODY_FIELDS),
+    "stepBodiesWhenList": list(STEP_BODY_WHEN_LIST),
+    "retiredStepBodyFields": RETIRED_STEP_BODY_FIELDS,
+    "forEachFields": sorted(FOR_EACH_FIELDS),
+    "forEachBindings": list(FOR_EACH_BINDINGS),
+    "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
+}
 
 ATOM_LAYERS = (
     ("公开原子（卡数据可写的步骤 op）", PUBLIC_ATOMS),
