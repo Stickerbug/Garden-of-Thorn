@@ -1660,13 +1660,6 @@ def _draw_cards(state, count, seed, events, autoplay_depth=0, card_filter=None):
         _apply_active_turn_card_modifiers(state, card)
         combat['hand'].append(card)
         drawn.append(card['instance_id'])
-        if combat.get('draw_phase_complete'):
-            _apply_machine_learning_void(
-                state,
-                card,
-                events,
-                'machine_learning_draw',
-            )
         _on_card_drawn(state, card, seed, events, autoplay_depth)
         if state.get('combat') is combat and int(state.get('card_rules_version') or 0) >= 2:
             _run_draw_equipment(state, card, seed, events)
@@ -5727,6 +5720,7 @@ def _finalize_played_card(
             'source_definition_id': card['def_id'],
         })
 
+    _apply_machine_learning_played(state, card, values, events)
     destination_event_start = len(events)
     destination = _destination_for_card(values, card)
     if destination == 'equipment':
@@ -6935,7 +6929,9 @@ def _initialize_mechanical_track(state, enemy, events):
     if isinstance(enemy.get('mechanical_track'), list):
         return
     track = []
-    for card_id in ('mjolnir', 'cogwheel', 'bone'):
+    # 表11《爬塔怪物设计改版》R104：轨道初始只有 1 张[骨头]与 1 张[三角形]，
+    # 这两张是初始牌，不会因为轨道消耗。
+    for card_id in ('bone', 'triangle'):
         card = _new_card(state, card_id)
         card['track_persistent'] = True
         track.append(card)
@@ -6963,25 +6959,26 @@ def _resolve_enemy_entrance(state, enemy, events):
         )
 
 
-def _machine_learning_turn_start(state, seed, events):
+def _apply_machine_learning_played(state, card, values, events):
+    """机器学习（表11 R103）：玩家每回合打出的前 2 张牌被放逐并进入[机械轨道]。
+
+    旧实现是回合开始时随机标记 2 张手牌，和表格「打出的 2 张」不符，已改为
+    在出牌结算时按本回合出牌计数判定。
+    """
+    if int(state.get('card_rules_version') or 0) < 2:
+        return False
     combat = state.get('combat') or {}
-    flowers = _mechanical_flowers(combat)
-    if not flowers:
-        return
-    hand = list(combat.get('hand') or ())
-    if not hand:
-        return
-    selected = _rng(state, seed, 'machine_learning_hand').sample(
-        hand,
-        min(2, len(hand)),
-    )
-    for card in selected:
-        _apply_machine_learning_void(
-            state,
-            card,
-            events,
-            'machine_learning_turn_start',
-        )
+    if not _mechanical_flowers(combat):
+        return False
+    if str(values.get('type') or '') == 'root':
+        return False
+    if int(combat.get('cards_played_this_turn') or 0) >= 2:
+        return False
+    if not _apply_machine_learning_void(state, card, events, 'machine_learning_played'):
+        return False
+    # 表11 R103：「被放逐」——打出的牌立刻进放逐区，而不是留在弃牌堆等回合结束。
+    card.setdefault('modifiers', {})['force_exile'] = True
+    return True
 
 
 def _start_combat(state, node, seed, events, encounter_override=None):
@@ -7260,7 +7257,6 @@ def _apply_combat_start_seat_effects(state, seed, events):
             events,
         )
     _draw_cards(state, draw_count, seed, events)
-    _machine_learning_turn_start(state, seed, events)
     combat['draw_phase_complete'] = True
     # 表5《卡牌》R50：五彩石只在打出时按[闪击]结算，抽牌阶段结束不再自动弃置。
 
@@ -8337,6 +8333,9 @@ def _mechanical_flower_turn(state, enemy, seed, events):
         if recycled:
             _mechanical_track_gain_power(enemy, 1, events, 'recycling')
             pending_rotations += 1
+            # 表11 R104：骨头/三角形是初始牌，回收也不能把它们从轨道里消耗掉。
+            if card.get('track_persistent'):
+                track.append(card)
             events.append({
                 'type': 'mechanical_track_recycled',
                 'enemy_id': enemy['id'],
@@ -9172,7 +9171,6 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
                     'amount': _relic_count(state, 'nimble'),
                     'source': 'nimble',
                 })
-    _machine_learning_turn_start(state, seed, events)
     combat['draw_phase_complete'] = True
     if _has_relic(state, 'web_relic'):
         combat['cannot_draw'] = True
