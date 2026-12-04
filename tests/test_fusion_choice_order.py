@@ -89,7 +89,8 @@ class FusionChoiceOrderTests(unittest.TestCase):
         fusion = CardInstance("Fusion")
         basic = CardInstance("Basic")
         bone = CardInstance("Bone")
-        engine = self.engine_with_cards(fusion, basic, bone)
+        matching = CardInstance("Basic")
+        engine = self.engine_with_cards(fusion, basic, bone, matching)
 
         result = engine.play_card(
             0,
@@ -98,7 +99,7 @@ class FusionChoiceOrderTests(unittest.TestCase):
         )
 
         self.assertTrue(result.get("needs_choice"), result)
-        self.assertIn(fusion, engine.players[0].hand)
+        self.assertEqual(engine.players[0].hand, [fusion, basic, bone, matching])
 
     def test_fission_default_chooses_an_attack_from_the_hand(self):
         fission = CardInstance("Fission")

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from types import MethodType
+from collections import Counter
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
 from cards import CARD_DEFS, CardInstance
-from gtn.rules.card_flags import card_flags_include, card_flags_include_any, effective_card_flags, normalize_card_flags
+from gtn.rules.card_flags import card_flags_include, card_flags_include_any, normalize_card_flags
 from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
     card_event_declarations as _data_declarations,
@@ -37,20 +37,6 @@ BUILTIN_PROPERTY_CAPS: Dict[str, Dict[str, int]] = {
 BUILTIN_RESET_PROPERTIES: Dict[str, Tuple[str, ...]] = {
     "Tomato": ("bonus_damage", "held_turns"),
 }
-BUILTIN_PLAY_REQUIREMENT_FALLBACKS: Tuple[Tuple[str, str, str], ...] = (
-    ("ocean:sapphire", "_ocean_sapphire_selectable_attacks", "手中没有可选择的攻击牌"),
-    ("arctic:ruby", "_arctic_ruby_selectable_attacks", "手中没有可支付消耗的攻击牌"),
-    # 玩家反馈：空场也能打出污水白付费用 —— UI 拦了但服务端没有门槛。
-    # 同类目标选择牌一并补上服务端门槛（UI 已有对应提示，此处兜底协议端/AI 路径）。
-    ("sewage", "_sewage_destroyable_target_exists", "场上没有可摧毁的装备"),
-    ("magicsewage", "_sewage_destroyable_target_exists", "场上没有可摧毁的装备"),
-    ("fission", "_fission_selectable_attacks_exist", "手中没有可选择的目标牌"),
-    ("fusion", "_fusion_same_name_pair_exists", "手中没有2张同名攻击牌"),
-    ("chromosome", "_chromosome_selectable_discard_exists", "弃牌堆没有可选择的目标牌"),
-)
-_BUILTIN_PLAY_REQUIREMENT_FLAGS = frozenset(
-    f'mark:{mark}' for mark, _, _ in BUILTIN_PLAY_REQUIREMENT_FALLBACKS
-)
 
 
 def declared_card_value(card_or_def: Any, key: str, default: Any = None) -> Any:
@@ -338,13 +324,7 @@ def card_play_requirements(self, card: Optional[CardInstance]) -> list[dict]:
     """Card level ``play_requires`` gates declared by the card data."""
     if card is None:
         return []
-    card_def = getattr(card, 'card_def', None)
-    if card_def is None:
-        return []
-    resource = getattr(card_def, 'v2_resource', {}) or {}
-    raw = resource.get('play_requires') if isinstance(resource, dict) else None
-    if raw is None:
-        raw = getattr(card_def, 'play_requires', None)
+    raw = declared_card_value(card, 'play_requires')
     if isinstance(raw, dict):
         raw = [raw]
     if not isinstance(raw, list):
@@ -359,15 +339,14 @@ def satisfies_play_requirements(
     Requirement kinds (card data ``play_requires``):
 
     * ``{"filter": {...}, "min": N}`` -- at least *N* cards match the shared
-      filter spec (same spec the pickers use);
+      filter spec. ``target`` can query several players, and
+      ``group_by: "def_id"`` requires N copies of one definition;
     * ``{"zones": [...], "count_parity": "odd"|"even"}`` -- the total number
       of cards across the zones must match the parity;
     * ``{"zones": [...], "unique_names": true}`` -- no two cards in the zones
       share a name (``exclude_self`` skips the card being played).
     """
     for requirement in self._card_play_requirements(card):
-        if not isinstance(requirement, dict):
-            continue
         error = str(requirement.get('error') or '不满足使用条件')
         filter_spec = requirement.get('filter')
         if isinstance(filter_spec, dict):
@@ -375,7 +354,19 @@ def satisfies_play_requirements(
                 minimum = max(1, int(requirement.get('min', 1) or 1))
             except Exception:
                 minimum = 1
-            if len(self._filter_candidates(filter_spec, player_id, source_card=card)) >= minimum:
+            owners = self._resolve_targets(player_id, requirement['target']) if 'target' in requirement else [None]
+            candidates = (
+                candidate
+                for owner_id in owners
+                for candidate in self._filter_candidates(
+                    filter_spec, player_id, source_card=card, default_owner_id=owner_id,
+                )
+            )
+            if requirement.get('group_by') == 'def_id':
+                count = max(Counter(card_identity(candidate) for candidate in candidates).values(), default=0)
+            else:
+                count = sum(1 for _ in candidates)
+            if count >= minimum:
                 continue
             return False, str(requirement.get('error') or '没有可选择的牌')
         parity = str(requirement.get('count_parity') or '').strip().lower()
@@ -438,64 +429,6 @@ def card_has_mark(self: GameEngine, card_or_def: object, mark: object) -> bool:
     else:
         flags = normalize_card_flags(getattr(card_or_def, 'flags', set()) or set())
     return wanted in flags
-
-
-def builtin_play_requirement_failure(self: GameEngine, player_id: int, card: CardInstance) -> str:
-    """Refusal message of the built-in ``play_requires`` fallback, else ``''``."""
-    has_mark = self._card_has_mark
-    if (
-        type(card) is CardInstance
-        and type(has_mark) is MethodType and has_mark.__func__ is card_has_mark
-        and self._card_mark_flag is card_mark_flag
-    ):
-        flag_lookup = self._effective_card_flags
-        if type(flag_lookup) is MethodType and flag_lookup.__func__ is effective_card_flags:
-            # Skip the ordered fallback checks for the usual unmarked card.
-            try:
-                if flag_lookup(card).isdisjoint(_BUILTIN_PLAY_REQUIREMENT_FLAGS):
-                    return ''
-            except Exception:
-                # Custom flag containers still go through card_has_mark's fallback.
-                pass
-    for card_id, checker_name, reason in BUILTIN_PLAY_REQUIREMENT_FALLBACKS:
-        if not self._card_has_mark(card, card_id):
-            continue
-        checker = getattr(self, checker_name, None)
-        if checker is None:
-            continue
-        if not checker(player_id, card):
-            return reason
-    return ''
-
-def sewage_destroyable_target_exists(self: GameEngine, player_id: int, card: CardInstance) -> bool:
-    """污水门槛：场上（任意玩家）至少存在一件可摧毁装备。"""
-    for pid in range(len(self.players)):
-        for eq in self.players[pid].equipment:
-            if 'indestructible' not in self._effective_card_flags(eq.card_instance):
-                return True
-    return False
-
-def fission_selectable_attacks_exist(self: GameEngine, player_id: int, card: CardInstance) -> bool:
-    """裂变门槛：手中至少有一张可选（非超然）攻击牌。"""
-    ps = self.players[player_id]
-    return any(
-        getattr(c, 'card_type', '') == 'thorn' and self._card_selectable_by_action(c)
-        for c in ps.hand
-    )
-
-def fusion_same_name_pair_exists(self: GameEngine, player_id: int, card: CardInstance) -> bool:
-    """聚变门槛：手中存在2张同名可选攻击牌。"""
-    ps = self.players[player_id]
-    counts: dict = {}
-    for c in ps.hand:
-        if getattr(c, 'card_type', '') == 'thorn' and self._card_selectable_by_action(c):
-            counts[c.def_id] = counts.get(c.def_id, 0) + 1
-    return any(n >= 2 for n in counts.values())
-
-def chromosome_selectable_discard_exists(self: GameEngine, player_id: int, card: CardInstance) -> bool:
-    """染色体门槛：弃牌堆存在可选（非超然）目标牌。"""
-    ps = self.players[player_id]
-    return any(self._card_selectable_by_action(c) for c in ps.discard)
 
 
 _OPPONENT_AFFECTING_SELECTORS = frozenset({

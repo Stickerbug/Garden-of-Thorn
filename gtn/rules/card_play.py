@@ -99,11 +99,6 @@ def can_play_card(self: GameEngine, player_id: int, card: CardInstance) -> tuple
     requirements_ok, requirements_reason = self._satisfies_play_requirements(player_id, card)
     if not requirements_ok:
         return False, requirements_reason
-    if not self._card_play_requirements(card):
-        # Cards without a declaration can still opt into a built-in gate by mark.
-        fallback_reason = self._builtin_play_requirement_failure(player_id, card)
-        if fallback_reason:
-            return False, fallback_reason
     from gtn.rules.formal_logic_runtime import can_play_formal_card
     formal_allowed, formal_reason = can_play_formal_card(self, player_id, card)
     if not formal_allowed:

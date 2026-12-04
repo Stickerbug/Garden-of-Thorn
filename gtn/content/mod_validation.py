@@ -570,6 +570,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
             errors.append(f"{label}.runtime_id 已移除，请使用完整卡牌 id")
         if isinstance(events, dict) and "on_fatal_set_health_exile" in events:
             errors.append(f"{label}.events.on_fatal_set_health_exile 已移除，请用 on_fatal")
+        if "play_requires" in resource:
+            _validate_play_requirements(resource["play_requires"], f"{label}.play_requires", errors)
         tags = resource.get("tags", [])
         if tags is not None:
             if not isinstance(tags, list):
@@ -601,6 +603,28 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         continue
                     normalized_tags.append(tag.strip())
                 resource["tags"] = normalized_tags
+
+
+def _validate_play_requirements(value: Any, label: str, errors: list[str]) -> None:
+    if not isinstance(value, (dict, list)):
+        errors.append(f"{label} 必须是对象或对象数组")
+        return
+    rows = value if isinstance(value, list) else [value]
+    for index, rule in enumerate(rows):
+        path = f"{label}[{index}]" if isinstance(value, list) else label
+        if not isinstance(rule, dict):
+            errors.append(f"{path} 必须是对象")
+            continue
+        filters = rule.get("filter")
+        if "filter" in rule and not isinstance(filters, dict):
+            errors.append(f"{path}.filter 必须是对象")
+        if "group_by" in rule and (rule["group_by"] != "def_id" or not isinstance(filters, dict)):
+            errors.append(f"{path}.group_by 使用 def_id 时必须设置 filter")
+        if "target" in rule and (not isinstance(filters, dict) or "owner" in filters):
+            errors.append(f"{path}.target 需要 filter，牌区所有者写在 target")
+        minimum = rule.get("min", 1)
+        if type(minimum) is not int or minimum < 1:
+            errors.append(f"{path}.min 必须是正整数")
 
 
 def _resource_namespace(resource_id: Any) -> str:

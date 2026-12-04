@@ -24,11 +24,9 @@ from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, de
 from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
     _get_choice_request, _would_heal,
-    builtin_play_requirement_failure, card_has_flag, card_has_mark, card_identity, card_is_sublime, card_mark_flag,
-    card_play_requirements, card_selectable_by_action, chromosome_selectable_discard_exists,
-    declared_card_value, fission_selectable_attacks_exist,
-    fusion_same_name_pair_exists, registered_card_runtime_id, satisfies_play_requirements,
-    sewage_destroyable_target_exists,
+    card_has_flag, card_has_mark, card_identity, card_is_sublime, card_mark_flag,
+    card_play_requirements, card_selectable_by_action, declared_card_value,
+    registered_card_runtime_id, satisfies_play_requirements,
 )
 from gtn.rules.card_events import dispatch_card_event
 from gtn.rules.card_flags import card_flags_include, effective_card_flags
@@ -4441,11 +4439,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return any(self._effect_tree_allows_dead_target(item) for item in node)
         return False
 
-    _builtin_play_requirement_failure = builtin_play_requirement_failure
-    _sewage_destroyable_target_exists = sewage_destroyable_target_exists
-    _fission_selectable_attacks_exist = fission_selectable_attacks_exist
-    _fusion_same_name_pair_exists = fusion_same_name_pair_exists
-    _chromosome_selectable_discard_exists = chromosome_selectable_discard_exists
 
     def _equipment_uses_non_stack_rule(self, eq: Optional[EquipmentInstance]) -> bool:
         return card_has_flag(getattr(eq, 'card_instance', None), 'non_stackable')
