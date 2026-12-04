@@ -111,6 +111,26 @@ def test_lab_activates_magic_corruption_before_removing_the_unique_duplicate():
     assert effect_change == {'before': False, 'after': True}
 
 
+@pytest.mark.parametrize('mode, target', [('1v1', 1), ('2v2', 2)])
+@pytest.mark.parametrize('health, lethal', [(3, True), (30, False)])
+def test_lab_requires_a_lethal_unopposed_play_for_an_authored_response(mode, target, health, lethal):
+    players = [{} for _ in range(target + 1)]
+    players[target] = {'health': health, 'hand': ['lab:last_resort']}
+    report = run_lab(mode, card='vanilla:basic', players=players, steps=[],
+                     actions=[{'action': 'response', 'seat': target, 'index': 0}] if lethal else [],
+                     extra_cards=[{
+                         'id': 'lab:last_resort', 'card_type': 'guard', 'response_trigger': 'targeted',
+                         'events': {'on_response': {'requires_lethal': True,
+                                                   'steps': [{'op': 'log', 'message': '反制已结算'}]}},
+                     }])
+    assert report['success'], report['errors']
+    assert not report['pending']
+    assert bool(report['after'][target]['hand']) is not lethal
+    assert any('反制已结算' in line for line in report['log']) is lethal
+    if lethal:
+        assert report['replay'][-1]['success']
+
+
 def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipment():
     projections = {
         'lab:shield': {'armor': 3},

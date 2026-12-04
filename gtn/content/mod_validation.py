@@ -38,6 +38,7 @@ from mod_spec_v2 import (
     QUEUED_COPY_FIELDS,
     RESERVED_NAMESPACES,
     REQUEST_UI_ON_INVALID_VALUES,
+    RESPONSE_REQUIRES_LETHAL,
     SCHEDULE_EVENTS,
     SCHEDULE_MAX_OCCURRENCES,
     SELECTION_PRICE_RESOURCES,
@@ -586,6 +587,12 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     continue
                 if "effects" in event_def:
                     errors.append(f"{event_path}.effects 已移除，请使用 steps")
+                if RESPONSE_REQUIRES_LETHAL in event_def:
+                    field_path = f"{event_path}.{RESPONSE_REQUIRES_LETHAL}"
+                    if registry != "cards" or event_name != "on_response":
+                        errors.append(f"{field_path} 只能用于卡牌的 on_response")
+                    elif not isinstance(event_def[RESPONSE_REQUIRES_LETHAL], bool):
+                        errors.append(f"{field_path} 必须是布尔值")
                 if "timing" in event_def:
                     if registry != "cards" or event_name != "on_owner_turn_start":
                         errors.append(f"{event_path}.timing 只能用于卡牌的 on_owner_turn_start")

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Callable, Protocol
 from cards import CardInstance
 from gtn.rules.card_declarations import card_applies_hand_charge, response_resolution_declaration
 from gtn.rules.card_movement import discard_or_exile_after_play
+from gtn.rules.runtime_inputs import card_event_declaration
+from mod_spec_v2 import RESPONSE_REQUIRES_LETHAL
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -150,15 +152,18 @@ def can_pay_counter_card(self: GameEngine, player_id: int, card: CardInstance | 
     return int(getattr(card, 'cost_e', 0) or 0) <= int(ps.elixir or 0) and int(getattr(card, 'cost_m', 0) or 0) <= int(ps.magic or 0)
 
 
-def is_magic_antimatter_card(self: GameEngine, card: CardInstance | None) -> bool:
-    return self._card_has_flag(card, 'magic_antimatter')
-
-
 def counter_card_can_counter_pending(self: GameEngine, player_id: int, counter_card: CardInstance) -> bool:
-    destroys_equipment = getattr(getattr(counter_card, 'card_def', None), 'response_trigger', '') == 'equipment_destroy'
-    if not destroys_equipment and not self._is_magic_antimatter_card(counter_card):
+    card_def = counter_card.card_def
+    destroys_equipment = card_def.response_trigger == 'equipment_destroy'
+    response = card_event_declaration(card_def, 'on_response') or {}
+    requires_lethal = response.get(RESPONSE_REQUIRES_LETHAL) is True
+    if not destroys_equipment and not requires_lethal:
         return True
     pending = self.pending_response or getattr(self, '_pending_response_preview', None) or {}
+    try:
+        source_id = int(pending.get('player_id', -1))
+    except (TypeError, ValueError):
+        return False
     if destroys_equipment:
         played_card_data = pending.get('card')
         try:
@@ -167,7 +172,6 @@ def counter_card_can_counter_pending(self: GameEngine, player_id: int, counter_c
                 if isinstance(played_card_data, dict)
                 else None
             )
-            source_id = int(pending.get('player_id', -1))
         except (TypeError, ValueError, KeyError):
             return False
         if played_card is None:
@@ -177,12 +181,9 @@ def counter_card_can_counter_pending(self: GameEngine, player_id: int, counter_c
             played_card,
             pending.get('original_choice'),
         )
-        return player_id in eligible_owners
-    try:
-        source_id = int(pending.get('player_id', -1))
-    except Exception:
-        source_id = -1
-    return source_id != player_id and self._pending_response_would_be_lethal_for(player_id)
+        if player_id not in eligible_owners:
+            return False
+    return not requires_lethal or (source_id != player_id and self._pending_response_would_be_lethal_for(player_id))
 
 
 def execute_counter_effect(

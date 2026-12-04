@@ -230,25 +230,12 @@ class GameEngine2v2(GameEngine):
         self, counter_card: CardInstance, played_card: CardInstance,
         responder_id: int, *, responder_is_target: bool,
     ) -> bool:
-        trigger = counter_card.card_def.response_trigger
-        if not counter_trigger_matches(self, played_card, trigger, responder_is_target=responder_is_target):
-            return False
-        if trigger == 'equipment_destroy':
-            return self._counter_card_can_counter_pending(responder_id, counter_card)
-        if trigger != 'targeted' or not self._is_magic_antimatter_card(counter_card):
-            return True
-
-        previous_preview = getattr(self, '_pending_response_preview', None)
-        preview = dict(previous_preview or {})
-        if 'card' not in preview:
-            preview['card'] = played_card.to_dict()
-        preview.setdefault('player_id', -1)
-        preview['target_player_id'] = responder_id
-        self._pending_response_preview = preview
-        try:
-            return self._counter_card_can_counter_pending(responder_id, counter_card)
-        finally:
-            self._pending_response_preview = previous_preview
+        return (
+            counter_trigger_matches(
+                self, played_card, counter_card.card_def.response_trigger, responder_is_target=responder_is_target,
+            )
+            and self._counter_card_can_counter_pending(responder_id, counter_card)
+        )
 
     _pending_response_has_payable_counter = pending_team_response_has_payable_counter
     _pass_pending_response = pass_pending_team_response

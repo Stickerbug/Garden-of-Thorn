@@ -67,6 +67,7 @@ STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta
 TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
 EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
+RESPONSE_REQUIRES_LETHAL = "requires_lethal"
 EQUIPMENT_OP_MODES = (
     "armor", "destroy", "exile", "seal", "unprotect", "arm_draw_damage",
 )
@@ -1951,6 +1952,7 @@ AUTHOR_SCHEMA = {
     "moveToEquipmentFields": sorted(MOVE_TO_EQUIPMENT_FIELDS),
     "cardDuplicatePolicies": list(CREATE_CARD_DUPLICATE_POLICIES),
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
+    "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
     "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),
     "equipmentDestroyScopes": list(EQUIPMENT_DESTROY_SCOPES),

@@ -378,7 +378,10 @@ def pending_response_would_be_lethal_for(engine: GameEngine, player_id: int) -> 
         before = int(getattr(sim.players[player_id], 'health', 0) or 0)
         if before <= 0:
             return False
-        sim.handle_response(player_id, None)
+        # The preview can run before any seat is admitted to the response window.
+        sim.pending_response['forced_wait'] = True
+        if not sim.resolve_forced_response().get('success'):
+            return False
         after = int(getattr(sim.players[player_id], 'health', before) or 0)
         return after <= 0
     except Exception:

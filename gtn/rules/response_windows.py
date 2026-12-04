@@ -129,6 +129,7 @@ def _duel_response_needed(
         return targets_opponent and any(
             candidate.card_def.response_trigger in ('thorn', 'targeted')
             and self._can_pay_counter_card(opponent_id, candidate)
+            and self._counter_card_can_counter_pending(opponent_id, candidate)
             for candidate in hand
         )
     if not targets_opponent and card_type != 'thorn':

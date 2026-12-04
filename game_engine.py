@@ -91,7 +91,7 @@ from gtn.rules.card_play import (
 from gtn.rules.counter_resolution import (
     DEFERRED_COUNTER_FLAGS,
     can_pay_counter_card, clamp_response_props, counter_card_after_resolution,
-    counter_card_can_counter_pending, execute_counter_effect, is_magic_antimatter_card,
+    counter_card_can_counter_pending, execute_counter_effect,
     equipment_destroy_response_player_ids,
     equipment_owner_has_imminent_destruction,
     resolve_duel_response,
@@ -4750,7 +4750,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         return play_from_hand(self, player_id, card_instance_id, choice)
 
     _can_pay_counter_card = can_pay_counter_card
-    _is_magic_antimatter_card = is_magic_antimatter_card
     _pending_response_would_be_lethal_for = prediction.pending_response_would_be_lethal_for
     _counter_card_can_counter_pending = counter_card_can_counter_pending
 
