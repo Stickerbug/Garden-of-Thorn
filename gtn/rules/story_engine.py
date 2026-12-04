@@ -8922,6 +8922,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
             if enemy['wither'] <= 0:
                 enemy['health'] = 0
                 events.append({'type': 'enemy_withered', 'enemy_id': enemy['id']})
+                _apply_nourish(state, enemy, events)
         # 中毒已改为敌人行动前结算（_enemy_turn 开头），此处不再重复结算。
         if int(enemy.get('fire') or 0) > 0 and int(enemy.get('health') or 0) > 0:
             _enemy_raw_damage(
@@ -9847,6 +9848,30 @@ def _enemy_defeat_context(events, enemy_id):
                 'after': 0,
             }
     return {}
+
+
+def _apply_nourish(state, fallen, events):
+    """供养：友方因凋萎死亡时，持有该特性的蜂巢回复 40 生命。"""
+    if int(state.get('card_rules_version') or 0) < 2:
+        return
+    combat = state.get('combat') or {}
+    for ally in _living_enemies(combat):
+        if ally.get('id') == fallen.get('id'):
+            continue
+        if not _enemy_has_trait(ally, 'nourish'):
+            continue
+        before = int(ally.get('health') or 0)
+        cap = int(ally.get('max_health') or before)
+        ally['health'] = min(cap, before + 40)
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': ally['id'],
+            'effect_kind': 'health',
+            'amount': int(ally['health']) - before,
+            'before': before,
+            'after': int(ally['health']),
+            'source': 'nourish',
+        })
 
 
 def _apply_loyalty(state, fallen, events):

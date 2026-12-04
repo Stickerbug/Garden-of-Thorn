@@ -1,4 +1,4 @@
-﻿import unittest
+import unittest
 
 from gtn.content.story import enemy_registry
 from gtn.rules import story_engine as engine
@@ -88,6 +88,34 @@ class EnumTraitTests(RegistryCase):
         self.assertEqual(summoned['shield'], 0)
 
 
+    def test_nourish_heals_the_hive_when_a_friend_withers_away(self):
+        hive = enemy('e1', 'hive', health=40, max_health=80)
+        victim = enemy('e2', 'wasp', health=0, wither=0)
+        state = make_state(hive, victim)
+        events = []
+        engine._apply_nourish(state, victim, events)
+        self.assertEqual(hive['health'], 80)
+        self.assertEqual(events[-1]['effect_kind'], 'health')
+    def test_nourish_ignores_old_content(self):
+        hive = enemy('e1', 'hive', health=40, max_health=80)
+        state = make_state(hive, version=1)
+        engine._apply_nourish(state, {'id': 'e2', 'def_id': 'wasp'}, [])
+        self.assertEqual(hive['health'], 40)
+
 if __name__ == '__main__':
     unittest.main()
 
+    def test_nourish_heals_the_hive_when_a_friend_withers_away(self):
+        hive = enemy('e1', 'hive', health=40, max_health=80)
+        victim = enemy('e2', 'wasp', health=0, wither=0)
+        state = make_state(hive, victim)
+        events = []
+        engine._apply_nourish(state, victim, events)
+        self.assertEqual(hive['health'], 80)
+        self.assertEqual(events[-1]['effect_kind'], 'health')
+
+    def test_nourish_ignores_old_content(self):
+        hive = enemy('e1', 'hive', health=40, max_health=80)
+        state = make_state(hive, version=1)
+        engine._apply_nourish(state, {'id': 'e2', 'def_id': 'wasp'}, [])
+        self.assertEqual(hive['health'], 40)
