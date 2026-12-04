@@ -117,7 +117,13 @@ STATUS_ACTIONS = ("add", "set", "remove", "clear", "settle")
 STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta", "count", "health", "num"})
 TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
-EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
+EQUIPMENT_TURN_START_EVENT = "on_target_turn_start"
+EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "after_draw", "before_status_damage")
+RETIRED_EQUIPMENT_TURN_START_EVENTS = frozenset({
+    "owner_turn_start", "on_owner_turn_start", "target_turn_start",
+    "target_turn_before_draw", "on_target_turn_before_draw",
+    "target_turn_start_after_draw", "on_target_turn_start_after_draw",
+})
 EQUIPMENT_ATTACK_DAMAGE_EVENT = "on_attack_damage_dealt"
 EQUIPMENT_COMBINE_COPIES = "combine_copies"
 RESPONSE_REQUIRES_LETHAL = "requires_lethal"
@@ -491,9 +497,7 @@ _CORE_LOGIC_OPS = {
     "on_equipment_trigger",
     "on_hand_owner_turn_start",
     "on_hand_owner_turn_end",
-    "on_owner_turn_start",
     "on_target_turn_start",
-    "on_target_turn_before_draw",
     "on_owner_turn_end",
     # Round 41 / 批次 AE-5：``cogwheel_mark`` 半拆成"数据写标志位（``player_var_change``）
     # + 最小收牌例程"，例程原子改名 ``cogwheel_return``（旧名进 RENAMED_ATOMIC_OPS）；
@@ -724,10 +728,9 @@ EVENT_HOOK_OPS = frozenset({
     "play", "on_play", "on_exile", "card_used", "response",
     "on_card_used", "on_response",
     # 回合时点
-    "owner_turn_start", "target_turn_start", "owner_turn_end", "enemy_turn_start",
+    "owner_turn_end", "enemy_turn_start",
     "any_turn_start",
-    "on_owner_turn_start", "on_target_turn_start", "on_owner_turn_end", "on_target_turn_end",
-    "target_turn_before_draw", "on_target_turn_before_draw",
+    EQUIPMENT_TURN_START_EVENT, "on_owner_turn_end", "on_target_turn_end",
     "on_enemy_turn_start", "on_any_turn_start",
     # 手牌 / 弃牌堆 / 牌堆拥有者时点
     "hand_owner_turn_start", "hand_owner_turn_end",
@@ -1994,7 +1997,9 @@ AUTHOR_SCHEMA = {
     "snapshotActions": list(SNAPSHOT_ACTIONS),
     "drawLogAmounts": list(DRAW_LOG_AMOUNTS),
     "cardDuplicatePolicies": list(CREATE_CARD_DUPLICATE_POLICIES),
+    "equipmentTurnStartEvent": EQUIPMENT_TURN_START_EVENT,
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
+    "retiredEquipmentTurnStartEvents": sorted(RETIRED_EQUIPMENT_TURN_START_EVENTS),
     "equipmentAttackDamage": {
         "event": EQUIPMENT_ATTACK_DAMAGE_EVENT,
         "combineCopies": EQUIPMENT_COMBINE_COPIES,

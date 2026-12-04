@@ -1680,7 +1680,7 @@ def render(model: dict) -> str:
     lines.append("   能写成「数据步骤序列」的优先改数据，不要新增引擎原子（§12.1）。")
     lines.append("2. **两条路径同步实现**：`mod_runtime_v2.run_v2_step`（顶层步骤）与 `game_engine._atomic_<op>`")
     lines.append("   （嵌套 body / 定时器 / 旧写法走这条）；同名参数默认值必须一致，否则按 §5.4 改名或统一。")
-    lines.append("3. **能挂现成挂点就别造新词**：`on_play` / `on_owner_turn_start` / `on_equipment_trigger` /")
+    lines.append("3. **使用现有事件** `on_play` / `on_target_turn_start` / `on_equipment_trigger` /")
     lines.append("   `on_damage_taken` / `on_response` / `schedule` / `on_event`（§12.1 第 3 步）。")
     lines.append("4. **参数按通用约定写**：数值/文本参数直接吃取值表达式（§14.2 列出了已覆盖的 op 与参数键）；")
     lines.append("   步骤门控用 `condition`/`unless`（控制流 op 用 `run_if`/`unless`，§14.1）；")

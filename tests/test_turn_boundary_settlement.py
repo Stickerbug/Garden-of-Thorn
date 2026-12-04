@@ -129,18 +129,22 @@ class TurnBoundarySettlementTests(unittest.TestCase):
     def test_turn_start_equipment_follows_duel_order(self):
         observer_id = 'fixture:turn_start_use_observer'
         listener_id = 'fixture:non_stacking_turn_start_listener'
+        immediate_id = 'fixture:immediate_turn_start_listener'
         observer = replace(CARD_DEFS['Basic'], id=observer_id, v2_events={
             'on_any_turn_start': {'steps': [{
                 'op': 'player_var_change', 'mode': 'set', 'target': 'self', 'name': 'uses_before_reset',
                 'value': {'op': 'equipment_prop', 'equipment': 'current_equipment', 'prop': 'uses_this_turn'},
             }]},
         })
-        listener_messages = ['targeted equipment tick', 'owner equipment tick']
+        listener_messages = ['deferred equipment tick', 'immediate equipment tick']
         listener = replace(CARD_DEFS['Basic'], id=listener_id, flags=['non_stackable'], v2_events={
-            f'on_{event}_turn_start': {'steps': [{'op': 'log', 'message': message}]}
-            for event, message in zip(('target', 'owner'), listener_messages)
+            'on_target_turn_start': {'defer_after_draw_choice': True,
+                                     'steps': [{'op': 'log', 'message': listener_messages[0]}]},
         })
-        with patch.dict(CARD_DEFS, {observer_id: observer, listener_id: listener}):
+        immediate = replace(CARD_DEFS['Basic'], id=immediate_id, v2_events={
+            'on_target_turn_start': {'steps': [{'op': 'log', 'message': listener_messages[1]}]},
+        })
+        with patch.dict(CARD_DEFS, {observer_id: observer, listener_id: listener, immediate_id: immediate}):
             for engine_type in (GameEngine, GameEngine2v2):
                 for foresight in (False, True):
                     with self.subTest(engine=engine_type.__name__, foresight=foresight):
@@ -156,7 +160,7 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                         second = EquipmentInstance(CardInstance(listener_id), 0)
                         first.custom_vars['non_stack_equipped_order'] = 1
                         second.custom_vars['non_stack_equipped_order'] = 2
-                        player.equipment = [observer_eq, first, second]
+                        player.equipment = [observer_eq, first, second, EquipmentInstance(CardInstance(immediate_id), 0)]
 
                         engine._start_player_turn(0)
                         if foresight:

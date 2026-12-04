@@ -266,6 +266,7 @@ def test_lab_resolves_declared_equipment_at_each_turn_start_phase(mode, enemy):
     phases = {
         'before_draw': {'op': 'create_card', 'card': 'vanilla:manaorb', 'target': 'target',
                         'zone': 'deck', 'position': 'top'},
+        'after_draw': {'op': 'log', 'message': '{target}已抽牌'},
         'before_status_damage': {'op': 'health_op', 'mode': 'heal', 'target': 'target', 'amount': 3},
         'normal': {'op': 'health_op', 'mode': 'heal', 'target': 'target', 'amount': 2},
     }
@@ -275,13 +276,13 @@ def test_lab_resolves_declared_equipment_at_each_turn_start_phase(mode, enemy):
                      steps=[{'op': 'create_card', 'zone': 'equipment', 'card': f'lab:{timing}',
                              'effect_target': enemy} for timing in phases],
                      extra_cards=[{'id': f'lab:{timing}', 'card_type': 'root', 'events': {
-                         'on_owner_turn_start': {'timing': timing, 'steps': [effect]},
+                         'on_target_turn_start': {'timing': timing, 'steps': [effect]},
                      }} for timing, effect in phases.items()])
     assert report['success'], report['errors']
     assert report['after'][enemy]['hand'][0]['def_id'] == 'ManaOrb'
-    events = [event for event in report['trace'] if event['event'] == 'on_owner_turn_start']
-    assert [event['op'] for event in events] == ['create_card', 'health_op', 'health_op']
-    before_damage, normal = [event['changes']['players'][str(enemy)]['health'] for event in events[1:]]
+    events = [event for event in report['trace'] if event['event'] == 'on_target_turn_start']
+    assert [event['op'] for event in events] == ['create_card', 'log', 'health_op', 'health_op']
+    before_damage, normal = [event['changes']['players'][str(enemy)]['health'] for event in events[2:]]
     assert before_damage == {'before': 60, 'after': 63}
     assert normal['before'] < before_damage['after']
     assert normal['after'] == normal['before'] + 2
@@ -290,12 +291,25 @@ def test_lab_resolves_declared_equipment_at_each_turn_start_phase(mode, enemy):
 def test_lab_rejects_unsupported_equipment_turn_start_timing():
     report = run_lab('1v1', 'vanilla:manaorb', event_fields={'timing': 'before_draw'}, extra_cards=[{
         'id': 'lab:ward', 'card_type': 'root', 'events': {
-            'on_owner_turn_start': {'timing': 'after_draw', 'steps': []},
+            'on_target_turn_start': {'timing': 'draw_end', 'steps': []},
         },
     }])
     assert not report['success']
-    for event in ('on_play', 'on_owner_turn_start'):
+    for event in ('on_play', 'on_target_turn_start'):
         assert any(f'.events.{event}.timing' in error for error in report['errors'])
+
+
+def test_lab_rejects_retired_equipment_turn_start_events():
+    report = run_lab('1v1', 'vanilla:manaorb', extra_cards=[{
+        'id': 'lab:ward', 'card_type': 'root', 'events': {
+            'on_owner_turn_start': {'steps': []},
+            'on_target_turn_before_draw': {'steps': []},
+            'target_turn_start_after_draw': {'steps': []},
+        },
+    }])
+    assert not report['success']
+    for field in ('on_owner_turn_start', 'on_target_turn_before_draw', 'target_turn_start_after_draw'):
+        assert any(f'.events.{field} 已移除' in error for error in report['errors'])
 
 
 @pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
@@ -311,7 +325,7 @@ def test_lab_stacks_authored_draw_damage_as_one_hit_per_draw(mode, enemy):
             'on_equipment_projection': {
                 'draw_damage': {'amount': 3, 'damage_tag': 'lab:vine'},
             },
-            'on_owner_turn_start': {'timing': 'before_draw', 'steps': [
+            'on_target_turn_start': {'timing': 'before_draw', 'steps': [
                 {'op': 'equipment_op', 'mode': 'arm_draw_damage'},
             ]},
         }}],
@@ -321,7 +335,7 @@ def test_lab_stacks_authored_draw_damage_as_one_hit_per_draw(mode, enemy):
     assert [line for line in report['log'] if '点测试藤蔓伤害' in line] == [
         f'玩家{enemy + 1}受到6点测试藤蔓伤害（H=60→54）',
     ]
-    assert [row['op'] for row in report['trace'] if row['event'] == 'on_owner_turn_start'] == [
+    assert [row['op'] for row in report['trace'] if row['event'] == 'on_target_turn_start'] == [
         'equipment_op', 'equipment_op',
     ]
 
@@ -534,7 +548,7 @@ def test_lab_reports_invalid_card_links_in_text(reference, diagnostic):
     assert any('.message' in error and reference in error and diagnostic in error for error in report['errors'])
 
 
-@pytest.mark.parametrize('op, role', [('zone_count', '取值表达式'), ('on_owner_turn_start', '事件名')])
+@pytest.mark.parametrize('op, role', [('zone_count', '取值表达式'), ('on_target_turn_start', '事件名')])
 def test_lab_detects_non_step_operations_before_play(op, role):
     report = run_lab('1v1', steps=[{'op': op}])
     assert not report['success']
@@ -642,6 +656,14 @@ def test_lab_validates_event_patch_steps_before_applying_them():
     }])
     assert not invalid['success']
     assert any('patches[0].steps[0].params' in error for error in invalid['errors'])
+
+    retired = run_lab('1v1', steps=[original], patches=[
+        {**patch, 'event': 'on_owner_turn_start', 'steps': [inserted]},
+        {**patch, 'event_name': 'on_play', 'steps': [inserted]},
+    ])
+    assert not retired['success']
+    assert any('patches[0].event 的 on_owner_turn_start 已移除' in error for error in retired['errors'])
+    assert any('patches[1].event_name 已移除' in error for error in retired['errors'])
 
 
 def test_lab_can_advance_a_turn_and_observe_a_scheduled_effect():

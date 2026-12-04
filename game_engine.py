@@ -388,9 +388,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return -1
 
     TURN_BOUNDARY_CARD_EVENTS = frozenset({
-        'owner_turn_start',
         'target_turn_start',
-        'target_turn_before_draw',
         'enemy_turn_start',
         'any_turn_start',
         'owner_turn_end',
@@ -6424,7 +6422,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                         return self._choice_type_for_effect(e, card)
         return ''
     EVENT_EFFECT_TYPES = {
-        'on_owner_turn_start',
         'on_target_turn_start',
         'on_owner_turn_end',
         'on_enemy_turn_start',
@@ -6450,7 +6447,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     SCRIPT_ENTRY_ALIASES = {
         'play': ('onPlay', 'play', 'on_play'),
-        'owner_turn_start': ('onOwnerTurnStart', 'owner_turn_start', 'on_owner_turn_start'),
         'target_turn_start': ('onTargetTurnStart', 'target_turn_start', 'on_target_turn_start'),
         'owner_turn_end': ('onOwnerTurnEnd', 'owner_turn_end', 'on_owner_turn_end'),
         'enemy_turn_start': ('onEnemyTurnStart', 'enemy_turn_start', 'on_enemy_turn_start'),
@@ -7491,27 +7487,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _begin_timed_turn_event = timed_effects.begin_turn_event
     _register_timed_effect = timed_effects.register_timed_effect
 
-    def _run_target_turn_start_after_draw_equipment(self, current_player: int) -> None:
-        """Run equipment events that resolve after the target's turn-start draw."""
-        for owner_id, eq in list(self._iter_equipment_targeting_player(current_player)):
-            if self.game_over or getattr(self, 'pending_v2_ui', None) or self.pending_choice is not None:
-                return
-            if not self._has_card_event(eq.card_def, 'target_turn_start_after_draw'):
-                continue
-            try:
-                effect_target_id = int(getattr(eq, 'effect_target', owner_id))
-            except (TypeError, ValueError):
-                effect_target_id = current_player
-            if not (0 <= effect_target_id < len(self.players)):
-                effect_target_id = current_player
-            self._run_card_event(
-                owner_id,
-                eq.card_instance,
-                'target_turn_start_after_draw',
-                None,
-                {'source_id': owner_id, 'target_id': effect_target_id},
-            )
-
     _run_timed_effects_for_turn = timed_effects.run_timed_effects_for_turn
     _atomic_schedule = timed_effects.schedule_effect
 
@@ -8425,7 +8400,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         if returned:
             self.log_msg(f"{self.pn(player_id)}的齿轮效果：{len(returned)}张牌回到手中并获得共生")
 
-    _run_owner_turn_start_before_draw = turn_start.run_owner_turn_start_before_draw
+    _run_turn_start_before_draw = turn_start.run_turn_start_before_draw
 
     def _apply_turn_start_effects(self, player_id: int):
         ps = prepare_turn_start(self, player_id, run_reality_hooks=True)
@@ -10438,7 +10413,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # ``_deal_attack_damage`` 在每段伤害前调
     # ``_equipment_flag_or_legacy_mark(target_id, 'blocks_cheap_attacks')``，再看攻击牌
     # 是不是"荆棘牌且实际 E 消耗 ≤ 1"（game_engine.py 的 16810 段）。
-    # jungle:plank 的卡数据里该步已删（``on_owner_turn_start.steps`` 清空），
+    # jungle:plank 的卡数据不需要回合开始步骤，
     # 装备在场即生效，与卡面"装备在场时"一致。
 
     def _shuffle_hand_payload(self, player_id, card, params, log, choice, context):

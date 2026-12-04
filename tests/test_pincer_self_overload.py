@@ -17,12 +17,10 @@ def _make_engine():
 class PincerSelfOverloadTests(unittest.TestCase):
     @staticmethod
     def _place_pincer(engine, owner_id, effect_target):
-        card = ge.CardInstance('Pincer')
-        card.effect_target = effect_target
-        card.turns_equipped = 0
-        card.uses_this_turn = 0
-        engine.players[owner_id].equipment.append(card)
-        return card
+        equipment = ge.EquipmentInstance(ge.CardInstance('Pincer'), owner_id)
+        equipment.effect_target = effect_target
+        engine.players[owner_id].equipment.append(equipment)
+        return equipment
 
     def _place_self_pincer(self, engine, player_id):
         return self._place_pincer(engine, player_id, player_id)

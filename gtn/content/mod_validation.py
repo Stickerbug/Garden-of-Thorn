@@ -27,6 +27,7 @@ from mod_spec_v2 import (
     EQUIPMENT_OP_MODES,
     EQUIPMENT_OP_RETIRED_FIELDS,
     EQUIPMENT_STATUS_ARMOR_FIELDS,
+    EQUIPMENT_TURN_START_EVENT,
     EQUIPMENT_TURN_START_TIMINGS,
     EVENT_HOOK_OPS,
     EXPRESSION_OPS,
@@ -47,6 +48,7 @@ from mod_spec_v2 import (
     RESOURCE_AMOUNT_FIELDS,
     RESOURCE_TRANSFER_FIELDS,
     RESPONSE_REQUIRES_LETHAL,
+    RETIRED_EQUIPMENT_TURN_START_EVENTS,
     SCHEDULE_EVENTS,
     SCHEDULE_MAX_OCCURRENCES,
     SELECTION_PRICE_RESOURCES,
@@ -593,6 +595,9 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
         elif isinstance(events, dict):
             for event_name, event_def in events.items():
                 event_path = f"{label}.events.{event_name}"
+                if registry == "cards" and event_name in RETIRED_EQUIPMENT_TURN_START_EVENTS:
+                    errors.append(f"{event_path} 已移除，请使用 {EQUIPMENT_TURN_START_EVENT} 和 timing")
+                    continue
                 if not isinstance(event_def, dict):
                     errors.append(f"{event_path} 必须是对象，请把结算步骤写入 steps")
                     continue
@@ -610,11 +615,20 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{field_path} 只能用于卡牌的 {EQUIPMENT_ATTACK_DAMAGE_EVENT}")
                     elif not isinstance(event_def[EQUIPMENT_COMBINE_COPIES], bool):
                         errors.append(f"{field_path} 必须是布尔值")
-                if "timing" in event_def:
-                    if registry != "cards" or event_name != "on_owner_turn_start":
-                        errors.append(f"{event_path}.timing 只能用于卡牌的 on_owner_turn_start")
-                    elif event_def["timing"] not in EQUIPMENT_TURN_START_TIMINGS:
+                if registry == "cards" and event_name == EQUIPMENT_TURN_START_EVENT:
+                    timing = event_def.get("timing", "normal")
+                    if timing not in EQUIPMENT_TURN_START_TIMINGS:
                         errors.append(f"{event_path}.timing 必须是 {' / '.join(EQUIPMENT_TURN_START_TIMINGS)}")
+                    if "priority" in event_def and (timing == "normal" or type(event_def["priority"]) is not int):
+                        errors.append(f"{event_path}.priority 必须是提前阶段的整数顺序")
+                    if "defer_after_draw_choice" in event_def and (
+                        timing != "normal" or type(event_def["defer_after_draw_choice"]) is not bool
+                    ):
+                        errors.append(f"{event_path}.defer_after_draw_choice 必须是常规阶段的布尔值")
+                else:
+                    for field in ("timing", "defer_after_draw_choice"):
+                        if field in event_def:
+                            errors.append(f"{event_path}.{field} 只能用于卡牌的 {EQUIPMENT_TURN_START_EVENT}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0)
                 if total > MAX_EVENT_STEPS:
@@ -840,6 +854,13 @@ def _validate_patches(value: Any, mod_id: str, errors: List[str], warnings: List
         if item.get("op") in ("append_event_steps", "prepend_event_steps"):
             if "value" in item:
                 errors.append(f"{label}.value 已移除，请把补丁步骤写入 steps")
+            if "event_name" in item:
+                errors.append(f"{label}.event_name 已移除，请使用 event")
+            event = item.get("event", "on_play")
+            if not isinstance(event, str) or not event.strip():
+                errors.append(f"{label}.event 必须是非空字符串")
+            elif event.strip() in RETIRED_EQUIPMENT_TURN_START_EVENTS:
+                errors.append(f"{label}.event 的 {event.strip()} 已移除，请使用 {EQUIPMENT_TURN_START_EVENT}")
             steps = item.get("steps")
             if not isinstance(steps, list) or not steps:
                 errors.append(f"{label}.steps 必须是非空步骤数组")

@@ -121,8 +121,10 @@ def run(scenarios: object) -> dict:
 
                 for name in (PREHOOK, STATUS, *COMMON, EQUIPMENT):
                     attribute = name
-                    if name == EQUIPMENT and hasattr(trace.duel, '_run_owner_turn_start_before_draw'):
-                        attribute = '_run_owner_turn_start_before_draw'
+                    if name == EQUIPMENT:
+                        attribute = next((candidate for candidate in (
+                            '_run_turn_start_before_draw', '_run_owner_turn_start_before_draw',
+                        ) if hasattr(trace.duel, candidate)), name)
                     if name == JUNGLE and hasattr(trace.duel, '_expire_draw_damage'):
                         attribute = '_expire_draw_damage'
                     orig = getattr(trace.duel, attribute)

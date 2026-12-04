@@ -490,7 +490,7 @@ def _apply_patch(patch: Dict[str, Any], result: LoadoutResult) -> bool:
         return True
 
     if op in ("append_event_steps", "prepend_event_steps"):
-        event_name = str(patch.get("event") or patch.get("event_name") or "on_play").strip()
+        event_name = str(patch.get("event") or "on_play").strip()
         if not event_name:
             result.warnings.append("v2 event steps patch 缺少 event，已跳过")
             return False

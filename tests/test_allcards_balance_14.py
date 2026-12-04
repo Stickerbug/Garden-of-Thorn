@@ -6,6 +6,7 @@ from pathlib import Path
 from cards import CARD_DEFS, CardInstance
 from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
+from gtn.rules.turn_start import run_equipment_turn_start_phase
 from mod_loader import load_mod
 
 
@@ -370,7 +371,7 @@ class AllCardsBalance14Tests(unittest.TestCase):
         target.hand = [CardInstance("Basic") for _ in range(3)]
         target.deck = [CardInstance("Basic") for _ in range(6)]
 
-        engine._run_target_turn_start_after_draw_equipment(1)
+        run_equipment_turn_start_phase(engine, 1, 'after_draw')
 
         # Bugatti draws the target up to its (reduced) hand limit.
         self.assertEqual(target.hand_limit(), len(target.hand))

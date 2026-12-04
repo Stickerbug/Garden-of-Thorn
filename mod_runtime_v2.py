@@ -130,7 +130,7 @@ ADVANCED_ATOMIC_OPS = {
     # Round 42 / 批次 AF：``activate_corruption`` 已删除——同一个 setter 由
     # ``equipment_prop_set(property:"corruption_active")`` 覆盖。
     "on_any_turn_start",
-    "on_enemy_turn_start", "on_owner_turn_start", "on_owner_turn_end", "on_hand_owner_turn_start", "on_hand_owner_turn_end",
+    "on_enemy_turn_start", "on_target_turn_start", "on_owner_turn_end", "on_hand_owner_turn_start", "on_hand_owner_turn_end",
     "on_discard_owner_turn_start", "on_equipment_trigger", "on_equipment_destroy",
     "on_damage_taken",
     "cogwheel_return",
