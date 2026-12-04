@@ -6524,6 +6524,14 @@ def _enemy_intent(state, enemy):
                 'target': 'all_enemies',
             })
             parts.append(f"全体生物+{amount}{_story_term_name(stats[effect_type])}")
+        elif effect_type == 'allies_heal_percent':
+            entries.append({
+                'kind': 'heal',
+                'target': 'all_enemies',
+                'amount': amount,
+                'percent': True,
+            })
+            parts.append(f'全体生物回复{amount}%H')
         elif effect_type == 'allies_status':
             status = str(effect.get('status') or '')
             entries.append({
@@ -7648,6 +7656,19 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
         for ally in _living_enemies(combat):
             before = int(ally['health'])
             ally['health'] = min(int(ally['max_health']), before + amount)
+            events.append({
+                'type': 'enemy_heal',
+                'enemy_id': ally['id'],
+                'amount': int(ally['health']) - before,
+                'before': before,
+                'after': int(ally['health']),
+            })
+    elif effect_type == 'allies_heal_percent':
+        for ally in _living_enemies(combat):
+            cap = max(1, int(ally.get('max_health') or 1))
+            before = int(ally['health'])
+            healing = math.ceil(cap * amount / 100)
+            ally['health'] = min(cap, before + healing)
             events.append({
                 'type': 'enemy_heal',
                 'enemy_id': ally['id'],
