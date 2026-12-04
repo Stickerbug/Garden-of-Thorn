@@ -160,6 +160,22 @@ def test_lab_runs_nested_bodies_and_dispatches_each_schedule_in_order():
     assert not report['scheduled']
 
 
+@pytest.mark.parametrize('mode, donor_magic, balances', [
+    ('2v2', 2, [5, 0]),
+    ('2v2', 1, [2, 1]),
+    ('1v1', 2, [2, 2]),
+])
+def test_lab_transfers_resources_only_when_the_selected_donor_can_pay(mode, donor_magic, balances):
+    report = run_lab(mode, players=[{'elixir': 5, 'magic': 2}, {'magic': donor_magic}], steps=[{
+        'op': 'resource_op', 'mode': 'transfer', 'resource': 'm',
+        'source': 'teammate', 'target': 'self', 'amount': 2, 'receive': 3,
+    }])
+
+    assert report['success'], report['errors']
+    assert [player['magic'] for player in report['after'][:2]] == balances
+    assert report['trace'][0]['op'] == 'resource_op'
+
+
 def test_lab_validates_event_patch_steps_before_applying_them():
     patch = {'op': 'prepend_event_steps', 'target_type': 'card', 'target': 'lab:maker'}
     original = {'op': 'log', 'message': '本体'}

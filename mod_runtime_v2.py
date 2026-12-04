@@ -1185,7 +1185,6 @@ LISTENER_TRIGGER_ALIASES = {
     "owner_play": "play",
     "on_play": "play",
     "current_play": "this_play",
-    "on_equipment_trigger": "equipment_trigger",
     # Round 47 / 批次 AK：伤害响应窗口（``response`` 分支）认这两个时点名，
     # 也就是卡数据 ``events`` 里 ``on_damage_taken`` / ``on_response`` 的写法。
     "on_damage_taken": "damage_taken",
@@ -1196,11 +1195,8 @@ LISTENER_TRIGGER_ALIASES = {
     "on_attack": "attack_hit",
 }
 
-# The trigger vocabulary each listener op implements, after alias normalisation.
 LISTENER_TRIGGERS = {
-    # Round 47 / 批次 AK：``damage_taken`` / ``response`` 是 ``on_event`` 的
-    # ``response`` 分支（数据驱动的吸收 / 反弹窗口）认的时点。
-    "on_event": {"play", "this_play", "after_all", "equipment_trigger", "damage_taken", "response"},
+    "on_event": {"play", "this_play", "after_all"},
 }
 
 

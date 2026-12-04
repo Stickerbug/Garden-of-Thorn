@@ -5687,6 +5687,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             'resource_op', 'mode', mode,
             {'', 'gain', 'gain_e', 'gain_m', 'gain_elixir', 'gain_magic', 'add',
              'spend', 'consume', 'pay', 'cost',
+             'transfer',
              'aura', 'aura_recovery', 'aura_enemy_elixir_recovery'},
             player_id, card,
         ):
@@ -5703,6 +5704,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             player_id, card,
         ):
             return
+        if mode == 'transfer':
+            return stat_events.transfer_resource(self, player_id, card, params, resource, log, context)
         label = 'M' if resource == 'magic' else 'E'
         raw_delta = params.get('delta', params.get('amount', 1))
         if isinstance(raw_delta, dict) and raw_delta.get('ref') in ('context_var', 'temp_var') and resource == 'elixir':
@@ -11556,12 +11559,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             self._run_effect_list(owner_id, body_card, body, None, ctx)
         return True
 
-    # batch AM（a17d574）清理类属性时误删了定义，_atomic_on_event 里的
-    # self.ON_EVENT_EFFECTS 引用残留——魔法遗物触发必 AttributeError，
-    # 引擎记为 mod runtime error（2026-09-29 定位，恢复原定义）。
-    ON_EVENT_TRIGGERS = ('play', 'this_play', 'after_all', 'equipment_trigger')
-    ON_EVENT_EFFECTS = ('magic_relic',)
-
     def _atomic_on_event(self, player_id, card, params, log, choice, context):
         # Round 47 / 批次 AK：``response`` 分支——数据声明的伤害响应窗口。
         # 承接两条"管线钩子"原子（旧名见 `REMOVED_ATOMIC_OPS`）：
@@ -11586,18 +11583,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         if trigger == 'this_play':
             self._this_play_once_effect(player_id, card, params, log, choice, context)
             return
-        if trigger == 'after_all':
-            body = step_body(params)
-            if body:
-                self._run_effect_list(player_id, card, body, choice, context)
-            return
-        effect = str(params.get('effect') or params.get('preset') or '').strip().lower()
-        if not effect or effect in self.ON_EVENT_EFFECTS:
-            self._magic_relic_effect(player_id, card, params, log)
-            return
-        self._log_mod_runtime_error(
-            'on_event', RuntimeError(f'unsupported effect: {effect}'), player_id, card,
-        )
+        body = step_body(params)
+        if body:
+            self._run_effect_list(player_id, card, body, choice, context)
 
     # ------------------------------------------------------------------
     # Round 47 / 批次 AK：数据驱动的伤害响应窗口（``on_event`` 的 ``response`` 分支）
@@ -11880,24 +11868,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._mark_once_per_play(card, key)
         if body:
             self._run_effect_list(player_id, card, body, choice, context)
-
-    def _magic_relic_effect(self, player_id, card, params, log):
-        """``on_event(trigger:"equipment_trigger", effect:"magic_relic")``。"""
-
-        if not hasattr(self, 'get_teammate'):
-            return
-        try:
-            mate_id = self.get_teammate(player_id)
-        except Exception:
-            return
-        if not (0 <= mate_id < len(self.players)):
-            return
-        mate = self.players[mate_id]
-        if int(getattr(mate, 'magic', 0) or 0) < 2:
-            return
-        mate.magic -= 2
-        self.players[player_id].gain_magic(3)
-        self.log_msg(log or f"{self.pn(player_id)}的魔法遗物消耗{self.pn(mate_id)}2M，自己+3M")
 
     def _run_play_listeners(self, player_id: int, played_card: Optional[CardInstance]):
         """Fire every play listener registered by ``player_id`` for a played card."""

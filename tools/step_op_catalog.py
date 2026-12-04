@@ -94,8 +94,9 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
                   {"action": "add", "target": "target", "status": "fire", "amount": 2},
                   "action 也可写 remove/clear。无敌可指定 until:next_turn_start 与 turn_owner。"),
     # ---- 资源与生命 ----
-    "resource_op": ("资源增减（体力/魔力/生命）", "resource",
-                    {"resource": "e", "target": "self", "delta": 1}, "resource 认 e / m / health"),
+    "resource_op": ("资源增减与转移", "resource",
+                    {"resource": "e", "target": "self", "delta": 1},
+                    "resource 使用 e 或 m。mode 为 transfer 时填写 source、target、amount，可用 receive 指定到账量"),
     "health_op": ("生命操作", "resource", {"mode": "heal", "target": "self", "amount": 5},
                   "mode 为 heal / lose / set / swap / revive。复活成功触发该牌的 on_revive。"),
     "draw": ("抽牌", "resource", {"target": "self", "count": 1}, "count 可写表达式，as 记录实际抽牌数"),

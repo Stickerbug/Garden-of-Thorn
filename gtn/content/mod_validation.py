@@ -979,10 +979,15 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _validate_copy_card(step.get("copy"), f"{label}.copy", errors, fields=QUEUED_COPY_FIELDS)
     if op == "schedule":
         _validate_schedule(step, label, errors)
-    if op == "on_event" and "exclude_card_ids" in step:
-        ids = step["exclude_card_ids"]
-        if not isinstance(ids, list) or not all(is_namespaced_id(item) for item in ids):
-            errors.append(f"{label}.exclude_card_ids 必须是完整卡牌 ID 的数组")
+    if op == "on_event":
+        if step.get("trigger") in ("equipment_trigger", "on_equipment_trigger"):
+            errors.append(f"{label}.trigger 已移除，请在 events.on_equipment_trigger.steps 中声明触发效果")
+        if "exclude_card_ids" in step:
+            ids = step["exclude_card_ids"]
+            if not isinstance(ids, list) or not all(is_namespaced_id(item) for item in ids):
+                errors.append(f"{label}.exclude_card_ids 必须是完整卡牌 ID 的数组")
+    if op == "resource_op" and step.get("mode") == "transfer":
+        _validate_resource_transfer(step, label, errors)
     if op == "health_op" and step.get("mode", "heal") not in HEALTH_MODES:
         errors.append(f"{label}.mode 必须是 {' / '.join(HEALTH_MODES)}")
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
@@ -998,6 +1003,23 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         elif child is not None and key in STEP_BODY_FIELDS:
             errors.append(f"{label}.{key} 必须是数组")
     return count
+
+
+def _validate_resource_transfer(step: dict, label: str, errors: list[str]) -> None:
+    fields = {"op", "mode", "resource", "source", "target", "amount", "receive", "log",
+              "condition", "run_if", "unless"}
+    for field in sorted(step.keys() - fields):
+        errors.append(f"{label}.{field} 不是资源转移参数")
+    if step.get("resource") not in ("e", "m"):
+        errors.append(f"{label}.resource 必须是 e 或 m")
+    for field in ("source", "target"):
+        value = step.get(field)
+        if not (type(value) is int and value >= 0 or isinstance(value, str) and value.strip()
+                or isinstance(value, dict) and value):
+            errors.append(f"{label}.{field} 必须是玩家选择器")
+    for field, value in (("amount", step.get("amount")), ("receive", step.get("receive", 1))):
+        if not (type(value) is int and value > 0 or isinstance(value, dict) and value):
+            errors.append(f"{label}.{field} 必须是正整数或数值表达式")
 
 
 def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:

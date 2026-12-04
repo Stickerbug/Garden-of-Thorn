@@ -205,8 +205,7 @@ _CORE_LOGIC_OPS = {
     # reorder_deck）。旧名见 REMOVED_ATOMIC_OPS（写出来是显式报错）。
     "request",
     # Round 37 / 批次 AD-2：监听/收尾/触发四合一 —— ``once_per_play`` /
-    # ``register_play_listener`` / ``after_all`` / ``magic_relic_trigger`` 并进
-    # ``on_event``（``trigger`` 选 play/this_play/after_all/equipment_trigger）。
+    # ``on_event`` 监听出牌及本次结算的后续时点。
     "on_event",
     "deal_damage",
     # Round 32 / 批次 AA：生命族并进 ``health_op``、资源族并进 ``resource_op``、
@@ -432,8 +431,7 @@ _CORE_LOGIC_OPS = {
     # log），旧名进 REMOVED_ATOMIC_OPS。
     # Round 43 / 批次 AG：``plank_immunity``（实现是 ``return None`` 的空步骤）已删除
     # ——木板的机制由装备标签 ``blocks_cheap_attacks`` 承载，卡数据里那一步直接删掉。
-    # Round 37 / 批次 AD-2：``magic_relic_trigger`` 并进
-    # ``on_event(trigger:"equipment_trigger", effect:"magic_relic")``。
+    # 装备主动效果写入 ``events.on_equipment_trigger.steps``。
     # Round 44 / 批次 AH：``electric_web_arm`` 已删除——它写的三处状态
     # （玩家 ``electric_web_draw_damage``、装备 ``electric_web_armed_target`` /
     # ``electric_web_armed_amount``）本来就在 ``player_var_change`` 与
@@ -1645,7 +1643,7 @@ REMOVED_ATOMIC_OPS = {
     "once_per_play": '{"op":"on_event","trigger":"this_play","name":"<标识>","body":[…]}（本次出牌内结算一次；同名的 on_event(trigger:"this_play") 共享同一个标记）',
     "register_play_listener": '{"op":"on_event","trigger":"play","target":"target","duration":"turn","scope":"owner_turn","exclude_card_ids":[…],"body":[…]}（拥有者本回合每次出牌后触发；body 里可读 listener_target_id）',
     "after_all": '{"op":"on_event","trigger":"after_all","body":[…]}（也可写成 {"op":"on_event","after":true,"body":[…]}）',
-    "magic_relic_trigger": '{"op":"on_event","trigger":"equipment_trigger","effect":"magic_relic"}（消耗队友 2M、自己 +3M；1v1 无队友时按旧行为直接返回）',
+    "magic_relic_trigger": '请在 on_equipment_trigger 的 steps 中声明 resource_op(mode:"transfer")',
     "broadcast_event": '{"op":"log","message":"广播事件：<事件名>"}（emit_event 已删除：事件总线没有订阅方，'
                        '这一步本来就只是播报；要静默写 log:false）',
     "trigger_manual": '（占位步骤原本就没有实现体 = 什么都不做；Round 42 起 emit_event 删除，'

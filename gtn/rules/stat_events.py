@@ -218,6 +218,35 @@ def notify_resource_changed(
     )
 
 
+def transfer_resource(
+    engine: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    resource: str, log: str | bool | None, context: dict | None,
+) -> None:
+    """Move resources between two seats before dispatching either stat change."""
+    from mod_runtime_v2 import _as_player_list, resolve_v2_target
+
+    context = {**(context or {}), 'source_player': player_id}
+    sources = _as_player_list(engine, resolve_v2_target(engine, context, params['source']))
+    targets = _as_player_list(engine, resolve_v2_target(engine, context, params['target']))
+    if len(sources) != 1 or len(targets) != 1 or sources == targets:
+        return
+    amount = engine._eval_int(player_id, params['amount'], card)
+    received = engine._eval_int(player_id, params.get('receive', amount), card)
+    if amount <= 0 or received <= 0:
+        raise ValueError('resource transfer amounts must be positive')
+    donor, recipient = engine.players[sources[0]], engine.players[targets[0]]
+    available = getattr(donor, resource)
+    if available < amount:
+        return
+    setattr(donor, resource, available - amount)
+    if resource == 'magic':
+        recipient.gain_magic(received)
+    else:
+        recipient.gain_elixir(received)
+    if log:
+        engine.log_msg(engine._format_step_log(log, donor=engine.pn(sources[0]), received=received))
+
+
 def spend_resource(
     engine: GameEngine, player_id: int, resource: str, amount: int, source_card: CardInstance | None = None,
 ) -> int:
