@@ -7538,7 +7538,57 @@ def _summon_enemy(
         'source_definition_id': source_definition_id,
     })
     _resolve_enemy_entrance(state, enemy, events)
+    _apply_summon_traits(state, enemy, events, actor_id=actor_id)
     return enemy
+
+
+def _apply_summon_traits(state, enemy, events, actor_id=None):
+    """愤怒蜂群：召唤物初始 4 层凋萎；蜂巢狂暴越高，召唤物额外获得护盾/力量。"""
+    if int(state.get('card_rules_version') or 0) < 2:
+        return
+    combat = state['combat']
+    summoner = None
+    if actor_id:
+        for item in combat.get('enemies') or ():
+            if item.get('id') == actor_id:
+                summoner = item
+                break
+    if summoner is None:
+        return
+    if _enemy_has_trait(summoner, 'angry_swarm'):
+        enemy['wither'] = int(enemy.get('wither') or 0) + 4
+        events.append({
+            'type': 'enemy_status_gained',
+            'enemy_id': enemy['id'],
+            'status': 'wither',
+            'amount': 4,
+            'source': summoner['def_id'],
+        })
+    frenzy = int(summoner.get('frenzy') or 0)
+    if frenzy >= 1:
+        before = int(enemy.get('shield') or 0)
+        enemy['shield'] = before + 30
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': enemy['id'],
+            'effect_kind': 'shield',
+            'amount': 30,
+            'before': before,
+            'after': int(enemy['shield']),
+            'source': summoner['def_id'],
+        })
+    if frenzy >= 2:
+        before = int(enemy.get('power') or 0)
+        enemy['power'] = before + 10
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': enemy['id'],
+            'effect_kind': 'power',
+            'amount': 10,
+            'before': before,
+            'after': int(enemy['power']),
+            'source': summoner['def_id'],
+        })
 
 
 def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
@@ -9799,11 +9849,38 @@ def _enemy_defeat_context(events, enemy_id):
     return {}
 
 
+def _apply_loyalty(state, fallen, events):
+    """忠诚：其他白蚁死亡时，持有该特性的蚁后获得 1 层力量。"""
+    if int(state.get('card_rules_version') or 0) < 2:
+        return
+    def_id = str(fallen.get('def_id') or '')
+    if not def_id.startswith('termite_') or def_id == 'termite_overmind':
+        return
+    combat = state.get('combat') or {}
+    for queen in _living_enemies(combat):
+        if queen.get('def_id') != 'termite_overmind':
+            continue
+        if not _enemy_has_trait(queen, 'loyalty'):
+            continue
+        before = int(queen.get('power') or 0)
+        queen['power'] = before + 1
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': queen['id'],
+            'effect_kind': 'power',
+            'amount': 1,
+            'before': before,
+            'after': int(queen['power']),
+            'source': 'loyalty',
+        })
+
+
 def _emit_enemy_defeat(state, enemy, events, parallel_group=None):
     if enemy.get('defeat_event_emitted'):
         return
     context = _enemy_defeat_context(events, enemy['id'])
     enemy['defeat_event_emitted'] = True
+    _apply_loyalty(state, enemy, events)
     events.append({
         'type': 'enemy_defeated',
         'enemy_id': enemy['id'],
