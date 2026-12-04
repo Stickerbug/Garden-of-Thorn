@@ -670,3 +670,28 @@ html[data-ui-shell='experimental'] .garden-story-room-page :is(.story-choice-opt
   html[data-ui-shell='experimental'] .garden-story-header { min-height: 44px; }
   html[data-ui-shell='experimental'] #story-empty:not(.hidden) { grid-template-rows: minmax(155px, 1fr) auto auto; }
 }
+
+@media (orientation: portrait) {
+  html[data-ui-shell='experimental'] #story-combat .story-combat-controls {
+    inset-inline: max(7px, env(safe-area-inset-left)) max(7px, env(safe-area-inset-right));
+    bottom: 6px;
+    width: auto;
+    grid-template-columns: repeat(3, minmax(36px, auto)) minmax(0, 1fr);
+    align-items: center;
+    gap: 5px;
+    z-index: 6;
+  }
+
+  html[data-ui-shell='experimental'] #story-combat #story-end-turn {
+    grid-column: 4;
+    grid-row: 1;
+    min-height: 42px;
+    width: 100%;
+  }
+
+  html[data-ui-shell='experimental'] #story-combat #story-hand {
+    bottom: 55px;
+    left: 50%;
+    width: calc(100% - 12px);
+  }
+}

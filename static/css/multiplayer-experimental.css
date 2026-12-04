@@ -290,10 +290,10 @@ html[data-ui-shell='experimental'] #account-replay-playback-bar :is(button, inpu
 }
 
 #view-game.garden-match-layout #battle-classic:not(.hidden) {
-    --arena-hand-card-width: clamp(62px, min(8vw, 15dvh), 116px);
-    --arena-hand-row: clamp(114px, 24dvh, 214px);
-    --arena-hud-row: clamp(48px, 8dvh, 62px);
-    --arena-response-row: min(39dvh, 252px);
+    --arena-hand-card-width: clamp(62px, min(8cqw, 15cqh), 116px);
+    --arena-hand-row: clamp(104px, 24cqh, 214px);
+    --arena-hud-row: clamp(44px, 8cqh, 62px);
+    --arena-response-row: min(39cqh, 252px);
 }
 
 html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic:not(.hidden) {
@@ -382,10 +382,10 @@ html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic:
     min-height: clamp(36px, 8dvh, 58px);
 }
 
-@media (max-aspect-ratio: 1/1) {
+@container gtn-app (max-aspect-ratio: 1/1) {
     html:not(.landscape-mode-enabled) #view-game.garden-match-layout #battle-classic:not(.hidden) {
-        --arena-hand-card-width: clamp(64px, 19vw, 100px);
-        --arena-hand-row: clamp(116px, 19dvh, 176px);
+        --arena-hand-card-width: clamp(64px, 19cqw, 100px);
+        --arena-hand-row: clamp(110px, 19cqh, 176px);
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: 52px minmax(0, 1fr) var(--arena-hand-row) auto;
         grid-template-areas: "hud" "stage" "hand" "end";
@@ -586,18 +586,18 @@ html #view-game.garden-match-layout #battle-classic.has-response-dock:not(.hidde
     max-height: var(--arena-minimal-response-height, min(27dvh, 230px));
 }
 
-@media (max-aspect-ratio: 1/1) {
+@container gtn-app (max-aspect-ratio: 1/1) {
     html:not(.landscape-mode-enabled) #view-game.garden-match-layout #battle-classic.has-response-dock:not(.hidden) {
         grid-template-rows: 52px minmax(0, 1fr) auto var(--arena-hand-row) auto;
         grid-template-areas: "hud" "stage" "response" "hand" "end";
     }
 
     html:not(.landscape-mode-enabled) #view-game.garden-match-layout #battle-classic > #response-panel {
-        max-height: min(27dvh, 230px);
+        max-height: min(27cqh, 230px);
     }
 }
 
-@media (min-aspect-ratio: 5/3) {
+@container gtn-app (min-aspect-ratio: 5/3) {
     #view-game.garden-match-layout .game-container {
         --arena-minimal-rows: minmax(62px, auto) minmax(0, 1.2fr) minmax(0, .8fr) auto;
         --arena-minimal-response-column: 2;
@@ -662,13 +662,13 @@ html:is(.classic-mobile-canvas, .minimal-mobile-canvas) #view-game.garden-match-
 
 #view-game.garden-match-layout .garden-battle-log-button { display: none; }
 
-@media (min-aspect-ratio: 1/1) {
+@container gtn-app (orientation: landscape) {
     html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic:not(.hidden) {
-        grid-template-columns: clamp(45px, 5vw, 84px) minmax(0, 1fr) clamp(173px, 20vw, 297px);
+        grid-template-columns: clamp(43px, 5cqw, 84px) minmax(0, 1fr) clamp(152px, 20cqw, 297px);
     }
 }
 
-@media (max-aspect-ratio: 1/1) {
+@container gtn-app (max-aspect-ratio: 1/1) {
     html:not(.landscape-mode-enabled) #view-game.garden-match-layout .garden-battle-log-button {
         display: inline-flex;
         padding-inline: 6px;

@@ -39,3 +39,82 @@ html[data-ui-shell="experimental"] :where(input, textarea)::placeholder {
 html[data-ui-shell="experimental"] :where(.sk-page, .mg-page, .mh-page) {
     font-size: 14px;
 }
+
+/* A locked 16:9 stage can be much shorter than the browser viewport. */
+html[data-ui-shell="experimental"] #app {
+    container: gtn-app / size;
+    --gtn-panel-inline-gap: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --gtn-panel-top: max(10px, env(safe-area-inset-top));
+    --gtn-panel-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+html[data-ui-shell="experimental"] #app > .account-popover:not(#changelog-popover, #title-shop-popover) {
+    max-inline-size: calc(100% - 2 * var(--gtn-panel-inline-gap));
+    max-block-size: calc(100% - 62px - var(--gtn-panel-bottom));
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+html[data-ui-shell="experimental"] #app > #pass-popover {
+    inset-inline: 0;
+    margin-inline: auto;
+}
+
+html[data-ui-shell="experimental"] #app
+:is(.settings-panel > .settings-inner, #modal > .modal-inner, #game-alert > .game-alert-inner, #game-prompt > .game-prompt-inner) {
+    min-inline-size: 0;
+    max-inline-size: calc(100% - 2 * var(--gtn-panel-inline-gap));
+    max-block-size: calc(100% - var(--gtn-panel-top) - var(--gtn-panel-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+html[data-ui-shell="experimental"] #settings-panel .settings-tabs {
+    max-inline-size: 100%;
+    overflow-x: auto;
+}
+
+html[data-ui-shell="experimental"] #settings-panel .settings-tab { flex: 0 0 auto; }
+
+html[data-ui-shell="experimental"] #view-skin .skin-editor-page {
+    height: 100%;
+    min-height: 0;
+    padding: var(--gtn-panel-top) var(--gtn-panel-inline-gap) var(--gtn-panel-bottom);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+}
+
+html[data-ui-shell="experimental"] #view-skin .skin-editor-panel {
+    width: min(760px, 100%);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    max-block-size: 100%;
+}
+
+html[data-ui-shell="experimental"] #view-skin :is(.skin-editor-head, .skin-action-row, .skin-page-tabs) {
+    flex-wrap: wrap;
+}
+
+@container gtn-app (max-height: 560px) or (max-width: 680px) {
+    html[data-ui-shell="experimental"] #app > .account-popover:not(#changelog-popover, #title-shop-popover) {
+        inset-inline: 0 !important;
+        inset-block-start: var(--gtn-panel-top) !important;
+        max-block-size: calc(100% - var(--gtn-panel-top) - var(--gtn-panel-bottom));
+        margin-inline: auto;
+    }
+
+    html[data-ui-shell="experimental"] #view-skin .skin-editor-panel {
+        padding: 12px;
+    }
+
+    html[data-ui-shell="experimental"] #settings-panel .settings-inner {
+        padding: 12px;
+    }
+}
+
+@container gtn-app (max-width: 540px) {
+    html[data-ui-shell="experimental"] #view-skin .skin-editor-body {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+}

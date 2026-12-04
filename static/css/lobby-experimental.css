@@ -337,7 +337,7 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby
   align-items: center;
   gap: clamp(8px, 2vw, 25px);
   min-height: clamp(49px, 8.5dvh, 66px);
-  padding: 5px max(12px, env(safe-area-inset-left));
+  padding: 5px max(12px, env(safe-area-inset-right)) 5px max(12px, env(safe-area-inset-left));
   background: var(--pavilion-enamel);
   color: var(--pavilion-enamel-ink);
   border-bottom: 3px solid var(--pavilion-wood);
@@ -438,11 +438,11 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body {
   padding: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.41fr) minmax(0, .99fr) minmax(238px, .87fr);
-  grid-template-rows: minmax(0, 1fr) clamp(80px, 22dvh, 169px);
+  grid-template-rows: minmax(178px, 1fr) clamp(106px, 22cqh, 169px);
   grid-template-areas: "invitation players chat" "games games chat";
   gap: 0;
   align-items: stretch;
-  overflow: hidden;
+  overflow: auto;
   border: 0;
   border-radius: 0;
   background: var(--pavilion-paper);
@@ -562,6 +562,7 @@ html[data-ui-shell='experimental'] .garden-player-identity {
   display: grid;
   gap: 1px;
   font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 html[data-ui-shell='experimental'] .garden-player-identity small {
@@ -577,17 +578,18 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-games 
   grid-auto-flow: column;
   gap: 0;
   align-items: stretch;
-  overflow: auto hidden;
+  overflow: auto;
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-game-row {
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "names names" "info watch";
-  align-content: center;
+  grid-template-areas: "names watch" "info watch";
+  align-content: safe center;
   align-items: center;
-  gap: 6px;
+  min-height: 57px;
+  gap: 3px 8px;
   padding: 6px 10px;
   border: 0;
   border-inline-end: 1px solid var(--pavilion-edge);
@@ -710,9 +712,10 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
   width: 100%;
   margin: 0;
   padding: 4px 10px;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "leisure toolbar";
   align-items: center;
-  justify-content: space-between;
   gap: 7px;
   border: 0;
   border-top: 2px solid var(--pavilion-wood);
@@ -720,12 +723,21 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
   color: var(--pavilion-enamel-ink);
 }
 
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer #btn-lobby-leisure {
+  grid-area: leisure;
+  width: auto;
+  min-width: 0;
+  padding: 5px 9px;
+}
+
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
+  grid-area: toolbar;
   position: static;
   width: auto;
   min-width: 0;
-  max-width: none;
-  margin-inline-start: auto;
+  max-width: 100%;
+  justify-self: end;
+  margin: 0;
   padding: 0;
   display: flex;
   justify-content: flex-start;
@@ -744,7 +756,7 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav { display: none; }
 
-@media (orientation: portrait), (max-width: 686px) {
+@container gtn-app (orientation: portrait) or (max-width: 686px) {
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -766,15 +778,17 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout[data-garden-pane='chat'] :is(.garden-invite-stage, .lobby-left) { display: none; }
 
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-stage {
-    flex: 0 0 min(34dvh, 320px);
+    flex: 0 0 clamp(160px, 32cqh, 320px);
   }
 
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-avatar { width: min(24vw, 128px); }
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invite-avatar {
+    width: min(24cqw, max(68px, 16cqh), 128px);
+  }
 
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-section,
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-right {
-    flex: 1 1 auto;
-    min-height: 0;
+    flex: 1 0 150px;
+    min-height: 150px;
   }
 
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-games {
@@ -791,10 +805,12 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby
     min-height: 64px;
   }
 
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer { flex-wrap: wrap; }
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
+    grid-template-areas: "nav nav" "leisure toolbar";
+  }
 
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav {
-    flex: 1 1 100%;
+    grid-area: nav;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
@@ -833,7 +849,7 @@ html[data-ui-shell='experimental'] #view-draft #garden-draft-progress progress {
   accent-color: #58866a;
 }
 
-@media (orientation: portrait) {
+@container gtn-app (orientation: portrait) or (max-width: 686px) {
   html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel:not(.hidden) {
     width: calc(100% - 20px);
     height: clamp(95px, 17dvh, 137px);
@@ -855,12 +871,12 @@ html[data-ui-shell='experimental'] #view-draft > .garden-draft-board {
   margin: 0;
   padding: 0;
   grid-template-columns: minmax(0, 1fr) minmax(175px, 22%);
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(198px, 1fr) auto;
   grid-template-areas: "heading heading" "clock clock" "reality reality" "candidates sidebar" "deck deck";
   align-content: stretch;
   align-items: stretch;
   gap: 0;
-  overflow: hidden;
+  overflow: auto;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -942,7 +958,7 @@ html[data-ui-shell='experimental'] #view-draft .garden-draft-board #draft-option
   gap: clamp(5px, 1.3vw, 18px);
   justify-content: safe center;
   align-content: center;
-  align-items: center;
+  align-items: safe center;
   flex-wrap: nowrap;
   padding: 7px 5px;
   border: 0;
@@ -957,7 +973,7 @@ html[data-ui-shell='experimental'] #view-draft .garden-draft-board #draft-option
   width: var(--card-w);
 }
 
-@media (orientation: landscape) {
+@container gtn-app (orientation: landscape) and (min-width: 687px) {
   html[data-ui-shell='experimental'] #view-draft .garden-draft-board #draft-options {
     container-type: size;
   }
@@ -1068,6 +1084,11 @@ html[data-ui-shell='experimental'] .garden-draft-pick.card {
   min-width: 0;
 }
 
+html[data-ui-shell='experimental'] .garden-draft-board :is(#draft-options > .card, .garden-draft-pick.card):not(:has(*)) {
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
 html[data-ui-shell='experimental'] .garden-draft-counts {
   grid-area: stats;
   display: grid;
@@ -1099,7 +1120,7 @@ html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] {
   max-width: min(31vw, 390px);
 }
 
-@media (orientation: portrait) {
+@container gtn-app (orientation: portrait) or (max-width: 686px) {
   html[data-ui-shell='experimental'] #view-draft > .garden-draft-board {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "heading" "clock" "reality" "candidates" "sidebar" "deck";
@@ -1119,7 +1140,7 @@ html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] {
   }
 
   html[data-ui-shell='experimental'] .garden-draft-info {
-    max-height: 22dvh;
+    max-height: max(85px, 22cqh);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 3px 8px;
@@ -1177,7 +1198,7 @@ html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-
   font-size: 11px;
 }
 
-@media (orientation: landscape) and (max-height: 600px) {
+@container gtn-app (max-height: 600px) {
   html[data-ui-shell='experimental'] .garden-draft-deck {
     padding-block: 4px;
     gap: 2px 8px;
@@ -1185,4 +1206,27 @@ html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-
 
   html[data-ui-shell='experimental'] .garden-draft-review { padding: 4px 8px; }
   html[data-ui-shell='experimental'] .garden-draft-review .garden-draft-choose { min-height: 34px; }
+}
+
+@container gtn-app (max-height: 420px) {
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-heading {
+    min-height: 41px;
+  }
+
+  html[data-ui-shell='experimental'] #app:has(> :is(#view-mod-draw, #view-event-select, #view-draft):not(.hidden)) > #phase-chat-panel:not(.hidden) {
+    height: clamp(86px, 24cqh, 105px);
+  }
+
+  html[data-ui-shell='experimental'] .garden-prep-heading { min-height: 38px; }
+  html[data-ui-shell='experimental'] .garden-draft-clock { min-height: 36px; }
+}
+
+@container gtn-app (max-height: 350px) {
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-container {
+    overflow-y: auto;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-body {
+    flex: 1 0 150px;
+  }
 }

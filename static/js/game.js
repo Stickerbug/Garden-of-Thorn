@@ -23193,14 +23193,19 @@ function positionStatsPopover(anchor) {
     pop.style.left = '';
     if (!anchor || typeof anchor.getBoundingClientRect !== 'function') return;
     const rect = anchor.getBoundingClientRect();
+    const frame = isExperimentalUiEnabled() && aspectRatioLocked
+        ? $('app')?.getBoundingClientRect()
+        : null;
+    const frameWidth = frame?.width || window.innerWidth;
+    const frameHeight = frame?.height || window.innerHeight;
     const width = pop.offsetWidth || 380;
     const height = pop.offsetHeight || 0;
     const margin = 14;
-    const maxLeft = Math.max(margin, window.innerWidth - width - margin);
-    const left = Math.max(margin, Math.min(maxLeft, Math.round(rect.right - width)));
-    let top = Math.round(rect.bottom + 8);
-    if (height && top + height > window.innerHeight - margin) {
-        top = Math.max(margin, window.innerHeight - height - margin);
+    const maxLeft = Math.max(margin, frameWidth - width - margin);
+    const left = Math.max(margin, Math.min(maxLeft, Math.round(rect.right - (frame?.left || 0) - width)));
+    let top = Math.round(rect.bottom - (frame?.top || 0) + 8);
+    if (height && top + height > frameHeight - margin) {
+        top = Math.max(margin, frameHeight - height - margin);
     }
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;

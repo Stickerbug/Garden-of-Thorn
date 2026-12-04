@@ -1415,10 +1415,11 @@ html[data-ui-shell="experimental"] #changelog-popover:not(.hidden) {
     position: fixed;
     z-index: 2580;
     inset-inline: 0;
-    top: max(12px, env(safe-area-inset-top));
-    width: min(1080px, calc(100% - 24px)) !important;
-    height: min(740px, calc(100dvh - 24px));
-    max-height: none;
+    top: var(--gtn-panel-top);
+    bottom: var(--gtn-panel-bottom);
+    width: min(1080px, calc(100% - 2 * var(--gtn-panel-inline-gap))) !important;
+    height: auto;
+    max-height: 740px;
     margin-inline: auto;
     padding: 0 !important;
     gap: 0;
@@ -1641,7 +1642,7 @@ html[data-ui-shell="experimental"] .xui-ann-navigation button:disabled {
     cursor: default;
 }
 
-@media (max-width: 680px), (orientation: portrait) {
+@container gtn-app (max-width: 680px) or (orientation: portrait) {
     html[data-ui-shell="experimental"] .xui-ann-layout { grid-template-columns: minmax(0, 1fr); }
     html[data-ui-shell="experimental"] .xui-ann-directory { border-inline-end: 0; }
     html[data-ui-shell="experimental"] .xui-ann-layout:not(.has-article) .xui-ann-reader,
@@ -1825,7 +1826,7 @@ html[data-ui-shell="experimental"] .xui-gallery-inspector .term-intro-summary {
 
 html[data-ui-shell="experimental"] .xui-gallery-list-back { display: none; }
 
-@media (max-width: 680px), (orientation: portrait) {
+@container gtn-app (max-width: 680px) or (orientation: portrait) {
     html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1841,12 +1842,12 @@ html[data-ui-shell="experimental"] .xui-gallery-list-back { display: none; }
     html[data-ui-shell="experimental"] .xui-gallery-inspector { border-inline-start: 0; }
 
     html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) .gallery-card-grid {
-        --gallery-card-w: clamp(96px, 27vw, 158px);
+        --gallery-card-w: clamp(88px, 27cqw, 158px);
         place-content: start center;
     }
 
     html[data-ui-shell="experimental"] .xui-gallery-selected-card > .card {
-        --card-w: clamp(142px, 39vw, 228px);
+        --card-w: clamp(124px, 39cqw, 228px);
     }
 
     html[data-ui-shell="experimental"] .xui-gallery-inspector .term-intro-summary {
@@ -1857,21 +1858,22 @@ html[data-ui-shell="experimental"] .xui-gallery-list-back { display: none; }
 /* Shop category navigation and a selected offer on the same wooden counter. */
 html[data-ui-shell="experimental"] #title-shop-popover:not(.hidden) {
     inset-inline: 0;
-    top: max(12px, env(safe-area-inset-top));
-    width: min(1180px, calc(100% - 24px)) !important;
-    height: min(760px, calc(100dvh - 24px));
-    max-height: none !important;
+    top: var(--gtn-panel-top);
+    bottom: var(--gtn-panel-bottom);
+    width: min(1180px, calc(100% - 2 * var(--gtn-panel-inline-gap))) !important;
+    height: auto;
+    max-height: 760px !important;
     margin-inline: auto;
     padding: 0 !important;
     grid-template-columns: minmax(112px, 16%) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto minmax(104px, 1fr) auto auto;
     grid-template-areas:
         "head head"
         "tabs body"
         "tabs actions"
         "tabs status";
     gap: 0;
-    overflow: hidden;
+    overflow: auto;
     color: var(--garden-index-ink);
     background: var(--garden-index-page) !important;
 }
@@ -1883,7 +1885,9 @@ html[data-ui-shell="experimental"] #title-shop-popover :is(.title-shop-balance, 
 html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs {
     gap: 0;
     min-height: 0;
+    min-width: 0;
     padding: 6px 0;
+    overflow: auto;
     border-inline-end: 1px solid var(--garden-index-edge);
     background: var(--garden-index-paper);
 }
@@ -1892,6 +1896,7 @@ html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs .account
     margin: 0;
     width: auto;
     min-height: 38px;
+    flex-shrink: 0;
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -2012,10 +2017,10 @@ html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:ha
     grid-area: refresh;
 }
 
-@media (max-width: 680px), (orientation: portrait) {
+@container gtn-app (max-width: 680px) or (orientation: portrait) {
     html[data-ui-shell="experimental"] #title-shop-popover:not(.hidden) {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+        grid-template-rows: auto auto minmax(104px, 1fr) auto auto;
         grid-template-areas: "head" "tabs" "body" "actions" "status";
     }
 
@@ -2038,12 +2043,13 @@ html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:ha
     }
 }
 
-@media (orientation: portrait) {
+@container gtn-app (orientation: portrait) {
     html[data-ui-shell="experimental"] :is(#changelog-popover, #title-shop-popover):not(.hidden) {
         inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
         width: auto !important;
         height: auto;
         max-width: none;
+        max-height: none !important;
         margin: 0;
         border-radius: 0;
     }
@@ -2062,28 +2068,9 @@ html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:ha
         display: none;
     }
 
-    html[data-ui-shell="experimental"] #settings-panel .settings-inner {
-        width: calc(100% - 20px);
-        max-height: calc(100dvh - 24px);
-        padding: 14px;
-        overscroll-behavior: contain;
-    }
-
-    html[data-ui-shell="experimental"] #settings-panel .settings-tabs {
-        width: 100%;
-        overflow-x: auto;
-    }
-
-    html[data-ui-shell="experimental"] #view-skin .skin-editor-page {
-        padding: 8px;
-        place-items: start stretch;
-    }
-
+    html[data-ui-shell="experimental"] #settings-panel .settings-inner,
     html[data-ui-shell="experimental"] #view-skin .skin-editor-panel {
         width: 100%;
-        max-height: calc(100dvh - 44px);
-        padding: 12px;
-        overscroll-behavior: contain;
     }
 
     html[data-ui-shell="experimental"] #view-skin .skin-editor-body {
@@ -2101,8 +2088,76 @@ html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:ha
     }
 
     html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:not(:has(.xui-gallery-inspector)) .gallery-sidebar {
-        max-height: 30dvh;
+        max-height: 30cqh;
         min-height: 0;
         overflow: auto;
+    }
+}
+
+@container gtn-app (max-height: 400px) {
+    html[data-ui-shell="experimental"] :is(#changelog-popover, #title-shop-popover) .account-popover-head {
+        min-height: 39px;
+        padding-block: 4px;
+    }
+
+    html[data-ui-shell="experimental"] .xui-ann-reader {
+        padding: 7px 12px;
+        overflow: auto;
+    }
+
+    html[data-ui-shell="experimental"] .xui-ann-content {
+        flex: 1 1 24px;
+        min-height: 36px;
+    }
+
+    html[data-ui-shell="experimental"] .xui-ann-navigation {
+        flex: 0 0 auto;
+    }
+
+    html[data-ui-shell="experimental"] #view-card-gallery .gallery-container {
+        padding: 0;
+        overflow-y: auto;
+    }
+
+    html[data-ui-shell="experimental"] #view-card-gallery .gallery-body {
+        flex: 1 0 280px;
+    }
+}
+
+@container gtn-app (max-width: 900px) {
+    html[data-ui-shell="experimental"] #view-solo .solo-container {
+        min-width: 0;
+        padding: 10px;
+        overflow-y: auto;
+    }
+
+    html[data-ui-shell="experimental"] #view-solo .solo-builder {
+        flex: 1 0 auto;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    html[data-ui-shell="experimental"] #view-solo .solo-card-browser {
+        grid-column: 1 / -1;
+    }
+
+    html[data-ui-shell="experimental"] #view-solo :is(.solo-card-browser, .solo-deck-panel) {
+        min-width: 0;
+        max-height: clamp(174px, 42cqh, 350px);
+    }
+
+    html[data-ui-shell="experimental"] #view-solo .solo-deck-head {
+        flex-wrap: wrap;
+        padding: 6px;
+    }
+
+    html[data-ui-shell="experimental"] #view-solo .solo-deck-head h3 {
+        min-width: min(100%, 94px);
+        overflow-wrap: anywhere;
+    }
+}
+
+@container gtn-app (max-width: 410px) {
+    html[data-ui-shell="experimental"] #view-solo .solo-builder {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
