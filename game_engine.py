@@ -9057,8 +9057,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             result['card'] = card.to_dict()
             result['countered'] = True
             return result
-        if card.card_type == 'thorn' and (card.fission_level > 1 or card.fusion_level > 1):
-            self.log_msg(f"[特效] {card.name_cn} 聚变={card.fusion_level} 裂变={card.fission_level}")
         if self.negated_card and card.card_type == 'bloom':
             self.negated_card = False
             finish_negated_card_play(self, ps, player_id, card, choice)

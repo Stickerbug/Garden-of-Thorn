@@ -135,6 +135,7 @@ class FusionCostAndWeightTests(unittest.TestCase):
                     result = engine.play_card(0, card.instance_id, choice)
                 self.assertTrue(result.get("success"), result)
                 self.assertEqual(engine.players[0].elixir, 0)
+                self.assertNotIn(f"[特效] {card.name_cn} 聚变=2 裂变=1", engine.log)
 
     def test_fission_and_fusion_weights_are_doubled_in_builtin_and_package(self):
         self.assertEqual(CARD_DEFS["Fission"].count, 4)

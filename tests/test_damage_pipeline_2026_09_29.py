@@ -70,6 +70,7 @@ class DamagePipelineTests(unittest.TestCase):
         sand.fission_level = 3
         self.play(engine, sand)
         self.assertEqual(18, 100 - engine.players[1].health)
+        self.assertNotIn(f'[特效] {sand.name_cn} 聚变=1 裂变=3', engine.log)
 
     def test_power_applies_on_each_separate_play(self):
         """两张牌各自享受威力第一段：每张 (3+2)+3×3=14，共 28。"""
