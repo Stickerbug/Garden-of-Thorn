@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_图层_1" data-name="图层_1" xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="24.86 24.86 233.76 233.76">
+  <!-- Generator: Adobe Illustrator 30.2.1, SVG Export Plug-In . SVG Version: 2.1.1 Build 1)  -->
+  <defs>
+    <style>
+      .st0 {
+        stroke: #231815;
+        stroke-miterlimit: 10;
+        stroke-width: 3.4px;
+      }
+
+      .st0, .st1, .st2 {
+        fill: none;
+      }
+
+      .st3 {
+        clip-path: url(#clippath-1);
+      }
+
+      .st4 {
+        fill: #e59e20;
+      }
+
+      .st5 {
+        fill: #231815;
+      }
+
+      .st6 {
+        fill: #eea213;
+      }
+
+      .st2 {
+        stroke: #6d6c6c;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 10px;
+      }
+
+      .st7 {
+        clip-path: url(#clippath);
+      }
+    </style>
+    <clipPath id="clippath">
+      <rect class="st1" x="93.5" y="93.5" width="96.46" height="96.46"/>
+    </clipPath>
+    <clipPath id="clippath-1">
+      <rect class="st1" x="93.5" y="93.5" width="96.46" height="96.46"/>
+    </clipPath>
+  </defs>
+  <line class="st2" x1="102.97" y1="102.97" x2="37.38" y2="37.38"/>
+  <path class="st2" d="M60.92,176.23"/>
+  <polyline class="st2" points="104.36 76.01 104.36 104.36 76.01 104.36"/>
+  <path class="st2" d="M171.19,100.82"/>
+  <path class="st2" d="M141.73,242.32"/>
+  <path class="st2" d="M141.73,149.56"/>
+  <path class="st2" d="M141.73,147.6"/>
+  <line class="st2" x1="180.5" y1="180.5" x2="246.09" y2="246.09"/>
+  <polyline class="st2" points="179.11 207.45 179.11 179.11 207.45 179.11"/>
+  <g class="st7">
+    <g class="st3">
+      <path class="st5" d="M165.85,141.73c0,13.32-10.8,24.12-24.12,24.12s-24.12-10.8-24.12-24.12,10.8-24.12,24.12-24.12,24.12,10.8,24.12,24.12"/>
+      <circle class="st0" cx="141.73" cy="141.73" r="24.12"/>
+      <path class="st6" d="M152.81,158.87c-6.33,4.08-14.69,4.49-21.59.34l10.51-17.5,11.08,17.15Z"/>
+      <path class="st6" d="M151.04,123.54c6.7,3.44,11.23,10.48,11.09,18.53l-20.41-.36,9.32-18.17Z"/>
+      <path class="st6" d="M121.42,142.61c-.37-7.53,3.46-14.97,10.5-18.87l9.9,17.85-20.39,1.02Z"/>
+      <path class="st4" d="M149.79,141.68c0,4.46-3.61,8.07-8.07,8.07s-8.07-3.61-8.07-8.07,3.61-8.07,8.07-8.07,8.07,3.61,8.07,8.07"/>
+      <path class="st5" d="M146.59,141.68c0,2.66-2.16,4.82-4.82,4.82s-4.82-2.16-4.82-4.82,2.16-4.82,4.82-4.82,4.82,2.16,4.82,4.82"/>
+      <circle class="st0" cx="141.77" cy="141.68" r="4.82"/>
+    </g>
+  </g>
+</svg>

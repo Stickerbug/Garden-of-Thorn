@@ -431,6 +431,20 @@
         electric_damage: '/static/assets/ui-icons/electric_damage.svg',
     });
 
+    const STORY_INTENT_ICONS = Object.freeze({
+        card: '/static/assets/story-intent/card.svg',
+        debuff: '/static/assets/story-intent/debuff.svg',
+        buff: '/static/assets/story-intent/buff.svg',
+        shield: '/static/assets/story-intent/shield.svg',
+        stun: '/static/assets/story-intent/stun.svg',
+        charge: '/static/assets/story-intent/charge.svg',
+        special: '/static/assets/story-intent/special.svg',
+        'attack-light': '/static/assets/story-intent/attack-light.svg',
+        'attack-normal': '/static/assets/story-intent/attack-normal.svg',
+        'attack-heavy': '/static/assets/story-intent/attack-heavy.svg',
+        danger: '/static/assets/story-intent/danger.svg',
+    });
+
     const STORY_STATUS_ICONS = Object.freeze({
         shield: 'shield',
         power: 'triangle',
@@ -14286,17 +14300,95 @@
         }[key] || (lang === 'zh' ? '特殊效果' : key.replaceAll('_', ' '));
     }
 
+    function storyIntentCategory(entry) {
+        const kind = String(entry?.kind || 'special');
+        const amount = Math.max(0, Number(entry?.amount) || 0);
+        const hits = Math.max(1, Number(entry?.hits) || 1);
+        if (kind === 'attack' || kind === 'self_damage') {
+            if (entry?.lethal) return 'attack-heavy';
+            const total = amount * hits;
+            if (total <= 10) return 'attack-light';
+            if (total <= 30) return 'attack-normal';
+            return 'attack-heavy';
+        }
+        if (kind === 'defend') return 'shield';
+        if (kind === 'heal' || kind === 'buff' || kind === 'resource') return 'buff';
+        if (kind === 'clear_status') return 'buff';
+        if (kind === 'status') {
+            if (String(entry?.status || '') === 'stun') return 'stun';
+            const target = String(entry?.target || 'self');
+            return ['self', 'allies', 'ally', 'all_enemies', 'named_enemy',
+                'lowest_ally_shield', 'adjacent_shield'].includes(target)
+                ? 'buff'
+                : 'debuff';
+        }
+        if (kind === 'card') {
+            const effectType = String(entry?.effect_type || '');
+            if (effectType === 'all_cards_charge'
+                || effectType === 'delayed_hand_charge') return 'buff';
+            if (effectType === 'mechanical_track') return 'special';
+            return 'card';
+        }
+        if (kind === 'charge' || kind === 'charging') return 'charge';
+        if (kind === 'summon' || kind === 'consume'
+            || kind === 'consume_status') return 'special';
+        return 'special';
+    }
+
+    function storyIntentPrimary(entries) {
+        const order = [
+            'attack-heavy', 'attack-normal', 'attack-light', 'stun', 'debuff',
+            'card', 'shield', 'buff', 'charge', 'special',
+        ];
+        let best = '';
+        let bestRank = order.length;
+        (entries || []).forEach((entry) => {
+            const category = storyIntentCategory(entry);
+            const rank = order.indexOf(category);
+            if (rank >= 0 && rank < bestRank) {
+                best = category;
+                bestRank = rank;
+            }
+        });
+        return best;
+    }
+
+    function createStoryIntentHead(entries) {
+        const category = storyIntentPrimary(entries);
+        if (!category) return null;
+        const badge = document.createElement('span');
+        badge.className = `story-intent-head is-${category}`;
+        badge.dataset.intentCategory = category;
+        const icon = document.createElement('img');
+        icon.src = STORY_INTENT_ICONS[category] || STORY_INTENT_ICONS.special;
+        icon.alt = '';
+        icon.setAttribute('aria-hidden', 'true');
+        badge.append(icon);
+        const attack = (entries || []).find(
+            (entry) => ['attack', 'self_damage'].includes(String(entry?.kind)),
+        );
+        if (attack) {
+            const value = document.createElement('strong');
+            const amount = Math.max(0, Number(attack.amount) || 0);
+            const hits = Math.max(1, Number(attack.hits) || 1);
+            value.textContent = `${amount}${hits > 1 ? `×${hits}` : ''}`;
+            badge.append(value);
+        }
+        return badge;
+    }
+
     function createStoryIntentEntry(entry) {
         const item = document.createElement('span');
         const kind = String(entry?.kind || 'special');
+        const category = storyIntentCategory(entry);
         item.className = `story-intent-entry is-${kind}`;
         item.dataset.intentKind = kind;
+        item.dataset.intentCategory = category;
         const amount = Math.max(0, Number(entry?.amount) || 0);
         const hits = Math.max(1, Number(entry?.hits) || 1);
         let label = '';
-        let iconUrl = '';
+        let iconUrl = STORY_INTENT_ICONS[category] || STORY_INTENT_ICONS.special;
         if (kind === 'attack' || kind === 'self_damage') {
-            iconUrl = STORY_INLINE_ICONS.D;
             label = entry?.lethal
                 ? (lang === 'zh' ? '死亡' : 'Defeat self')
                 : `${amount}${hits > 1 ? `×${hits}` : ''}`;
@@ -14511,6 +14603,8 @@
             intentEntries.append(fallback);
         }
         intent.append(intentLabel, intentEntries);
+        const intentHead = createStoryIntentHead(structuredEntries);
+        if (intentHead) actor.append(intentHead);
         actor.append(name, portrait, health, effects, intent);
         const previewPrediction = () => setStoryPredictionTarget(enemy.id);
         const clearPrediction = (event) => {

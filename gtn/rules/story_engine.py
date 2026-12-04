@@ -1263,9 +1263,14 @@ def _apply_status(state, target, status, amount, events, source='card'):
             return
     if not status or not amount:
         return
-    if _has_relic(state, 'story_pill') and not target.get('id'):
+    if (
+        _has_relic(state, 'story_pill')
+        and not target.get('id')
+        and status not in ('shield',)
+    ):
         # 药丸（2026-10-12 终版）：玩家免疫任何来源的状态；
         # 对敌方目标施加状态（如玩家上毒）不受影响。
+        # 2026-12-05：护盾不是「被施加的状态」而是资源，必须照常获得。
         events.append({
             'type': 'status_blocked',
             'target_id': 'player',
