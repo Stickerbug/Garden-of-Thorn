@@ -125,11 +125,11 @@ html[data-ui-shell='experimental'] #view-lobby .lobby-player-actions .btn-primar
   min-height: 40px;
   padding-inline: 11px;
   border: 1px solid var(--pavilion-wood-dark);
-  border-radius: 8px;
+  border-radius: var(--xui-button-radius);
   background: var(--pavilion-enamel);
   color: var(--pavilion-enamel-ink);
   font-size: 14px;
-  box-shadow: inset 0 0 0 1px #ffffff27, 0 2px #312a224f;
+  box-shadow: none;
   white-space: nowrap;
 }
 
