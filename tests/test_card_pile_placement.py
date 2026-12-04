@@ -112,6 +112,42 @@ def test_move_reorders_a_full_hand_without_reentering_it():
     assert entered == []
 
 
+@pytest.mark.parametrize('zone', ('hand', 'deck', 'discard', 'exile', 'equipment'))
+def test_move_uses_the_same_target_field_for_every_zone(zone):
+    engine = GameEngine2v2()
+    card = CardInstance('Leaf')
+    engine.players[0].hand = [card]
+    engine._run_effect_list(0, card, [{
+        'op': 'move_card', 'zone': zone, 'target': 2, 'log': False,
+    }], None, {})
+
+    assert not engine.players[0].hand
+    received = getattr(engine.players[2], zone)[0]
+    assert (received.card_instance if zone == 'equipment' else received) is card
+    assert engine.log == []
+
+
+def test_batch_move_combines_a_zone_query_and_picked_cards_in_order():
+    engine = GameEngine()
+    player = engine.players[0]
+    from_discard, picked, untouched = [CardInstance('Basic') for _ in range(3)]
+    player.hand = [picked, untouched]
+    player.discard = [from_discard]
+    player.deck = []
+    engine._run_effect_list(0, None, [{
+        'op': 'move_card', 'mode': 'batch', 'zone': 'deck',
+        'cards': [
+            {'selector': 'zone_cards', 'zone': 'discard', 'owner': 'self'},
+            {'ref': 'selected_cards'},
+            {'ref': 'card_instance', 'instance_id': from_discard.instance_id},
+        ],
+    }], None, {'chosen_cards': [picked]})
+
+    assert player.deck == [from_discard, picked]
+    assert player.hand == [untouched]
+    assert player.discard == []
+
+
 @pytest.mark.parametrize('engine_class', (GameEngine, GameEngine2v2))
 @pytest.mark.parametrize('position', ('top', 'bottom', 'random_top', 'random'))
 def test_batch_move_preserves_pick_order_and_random_calls(engine_class, position):

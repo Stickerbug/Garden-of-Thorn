@@ -96,6 +96,32 @@ def test_lab_moves_and_reorders_the_same_equipment_instance():
     assert not any('装备了丝兰' in line for line in report['log'])
 
 
+def test_lab_randomly_moves_only_a_matching_card_and_applies_its_tags():
+    report = run_lab('1v1', steps=[{
+        'op': 'move_card', 'mode': 'random', 'zone': 'hand', 'source_zone': 'deck',
+        'amount': 1, 'filter': {'card_type': 'bloom'}, 'tags': ['vanilla:exile'], 'log': False,
+    }], players=[{'deck': ['vanilla:basic', 'vanilla:rose', 'vanilla:leaf']}])
+    assert report['success'], report['errors']
+    player = report['after'][0]
+    assert [card['def_id'] for card in player['deck']] == ['Basic', 'Leaf']
+    moved, = player['hand']
+    assert moved['def_id'] == 'Rose' and 'exile' in moved['instance_flags']
+
+
+def test_lab_rejects_ambiguous_and_retired_movement_fields():
+    report = run_lab('1v1', steps=[
+        {'op': 'move_card', 'mode': 'move_set', 'zone': 'deck'},
+        {'op': 'move_card', 'zone': 'deck', 'target_zone': 'discard', 'owner': 'self', 'silent': True},
+        {'op': 'move_card', 'mode': 'random', 'zone': 'hand', 'source_zone': 'deck', 'count': 2, 'tag': 'charge'},
+        {'op': 'move_card', 'mode': 'batch', 'zone': 'discard', 'source_zone': 'hand',
+         'cards': {'ref': 'selected_cards'}},
+    ])
+    assert not report['success']
+    for index, fields in enumerate((('mode',), ('target_zone', 'owner', 'silent'), ('count', 'tag'), ('cards',))):
+        for field in fields:
+            assert any(f'steps[{index}].{field}' in error for error in report['errors'])
+
+
 def test_lab_activates_magic_corruption_before_removing_the_unique_duplicate():
     report = run_lab('1v1', card='void:magic_corruption', steps=[],
                      players=[{'magic': 10, 'hand': ['vanilla:corruption']}])

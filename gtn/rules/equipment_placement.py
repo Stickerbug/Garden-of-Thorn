@@ -88,10 +88,14 @@ def place_equipment(
             engine._refresh_hand_limit_bonuses()
             engine._refresh_equipment_derived_player_flags(owner_id)
             return
-    owner_selector = params.get('target')
-    owner_id = engine._resolve_target(player_id, owner_selector) if owner_selector is not None else player_id
-    if not 0 <= owner_id < len(engine.players):
-        owner_id = player_id
+    if params.get('target') is not None:
+        owners = engine._step_target_ids(player_id, card, params, context, op='move_card', keys=('target',))
+        if not owners:
+            return
+        owner_id = owners[0]
+    else:
+        holder, _, _ = engine._find_card_location(target_card)
+        owner_id = player_id if holder is None else holder
 
     position = 'bottom'
     if (requested := params.get('position')) is not None:

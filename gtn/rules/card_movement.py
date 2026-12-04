@@ -8,28 +8,23 @@ from typing import Any, TYPE_CHECKING
 from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_extra_hits, clamp_card_layer, clamp_card_power
 from gtn.rules.card_declarations import registered_card_record_id
 from gtn.rules.card_events import dispatch_zone_entry_hook
-from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
-from gtn.rules.equipment_placement import initialize_equipment_durability, register_equipment
+from gtn.rules.card_flags import normalize_card_flags
+from gtn.rules.card_transform import transform_card
+from gtn.rules.equipment_placement import initialize_equipment_durability, place_equipment, register_equipment
 from gtn.rules.game_engine_state import (
     EquipmentInstance, fresh_card_copy_from_dict, reset_card_after_play, reset_card_for_discard,
 )
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile, resolve_card_position
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
-from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, normalize_zone_name
+from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, collection_source_items
 from mod_spec_v2 import (
     CARD_ZONES, COPY_CARD_BASES, COPY_SCALE_PROPERTIES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW,
-    CREATE_CARD_PROPERTIES, is_namespaced_id,
+    CREATE_CARD_PROPERTIES, MOVE_CARD_ZONES, PILE_POSITIONS, PILE_ZONES, is_namespaced_id,
 )
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
     from gtn.rules.game_engine_state import PlayerState
-
-
-_ACTIVE_DISCARD_OVERRIDES = {
-    'false': False, 'never': False, 'no': False, 'off': False,
-    'true': True, 'always': True, 'force': True, 'yes': True, 'on': True,
-}
 
 
 def _card_destination(params: dict, *, default_zone: str, default_duplicate: str) -> tuple[str, str, str]:
@@ -263,30 +258,32 @@ def read_active_discards(self: GameEngine, player_id: int) -> int:
 
 def _move_card_to_hand(
     self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None,
+    log: str | bool | None, context: dict | None,
 ) -> None:
-    self._assert_step_zone(params, 'hand', op='move_card')
-    target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'selected_card'}), card)
+    target_card = self._resolve_card_ref(player_id, params.get('card'), card)
     if target_card is None:
         return
+    if params.get('target') is not None:
+        recipients = self._step_target_ids(player_id, card, params, context, op='move_card', keys=('target',))
+        if not recipients:
+            return
+    else:
+        holder, _, _ = self._find_card_location(target_card)
+        recipients = [player_id if holder is None else holder]
     requested = params.get('position')
     target_id = -1
     reorder = False
-    for candidate in self._step_target_ids(
-        player_id, card, params, context, op='move_card', default='self',
-    ):
+    for candidate in recipients:
         player = self.players[candidate]
         reorder = requested is not None and target_card in player.hand
         if reorder or player.can_add_to_hand():
             target_id = candidate
             break
     if target_id < 0:
-        overflow = str(params.get('overflow') or '').strip().lower()
-        if overflow == 'discard':
-            self._move_card_to_discard(
-                player_id, card,
-                {'card': target_card, 'count_as_active_discard': False, 'silent': True},
-                False, choice, context,
+        if params.get('overflow') == 'discard':
+            _move_card_to_pile(
+                self, player_id, card, {'card': target_card, 'zone': 'discard', 'count_as_active_discard': False},
+                False, context,
             )
         return
     player = self.players[target_id]
@@ -324,106 +321,55 @@ def _move_card_to_hand(
             pass
 
 
-def _move_card_to_deck(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None,
+def _move_card_to_pile(
+    engine: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, context: dict | None,
 ) -> None:
-    # Round 14 / batch 2: 目的区自洽 + 位置词表（top/bottom/random/random_top）+
-    # 新增 ``owner``（目的玩家，缺省仍旧按牌的当前位置归堆）。
-    self._assert_step_zone(params, 'deck', op='move_card')
-    target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
-    if not target_card:
-        return
-    forced_owner_ids = self._step_target_ids(
-        player_id, card, params, context, op='move_card', keys=('owner',),
-    ) if params.get('owner') is not None else []
-    owner_id, position, _ = _detach_for_pile_move(
-        self, player_id, card, target_card, 'deck', forced_owner_ids, player_id, params.get('position'),
-    )
-    place_card_in_pile(
-        self.players[owner_id].deck, target_card, position, randint=random.randint,
-    )
-    if params.get('silent') or params.get('no_log'):
-        return
-    self.log_msg(log or f"{target_card.name_cn}移入牌堆{position}")
-
-
-def _move_card_to_discard(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None,
-) -> None:
-    self._assert_step_zone(params, 'discard', op='move_card')
-    target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
-    if not target_card:
-        return
-    has_explicit_owner = params.get('owner') is not None
-    # An explicit destination selector may move or remove the card. If the
-    # card disappears during resolution, use the holder recorded beforehand.
-    owner_before = self._find_card_location(target_card)[0] if has_explicit_owner else None
-    count_param = params.get('count_as_active_discard')
-    if isinstance(count_param, str):
-        count_param = _ACTIVE_DISCARD_OVERRIDES.get(count_param.strip().lower())
-    if count_param is None:
-        chosen_cards = context.get('chosen_cards') if isinstance(context, dict) else None
-        target_iid = getattr(target_card, 'instance_id', None)
-        note_active_discard = (
-            target_card is not card
-            and target_iid != getattr(card, 'instance_id', None)
-            and isinstance(chosen_cards, list)
-            and any(getattr(chosen, 'instance_id', None) == target_iid for chosen in chosen_cards)
-        )
-    else:
-        note_active_discard = bool(count_param)
-    forced_owner_ids = self._step_target_ids(
-        player_id, card, params, context, op='move_card', keys=('owner',),
-    ) if has_explicit_owner else []
-    fallback_owner_id = owner_before if owner_before is not None else player_id
-    owner_id, position, reorder = _detach_for_pile_move(
-        self, player_id, card, target_card, 'discard', forced_owner_ids, fallback_owner_id, params.get('position'),
-    )
-    if reorder:
-        place_card_in_pile(self.players[owner_id].discard, target_card, position, randint=random.randint)
-    else:
-        self._discard_card_and_note(owner_id, target_card, note_active_discard, position=position)
-    if params.get('silent') or params.get('hide_log') or (isinstance(context, dict) and context.get('suppress_detail_logs')):
-        return
-    self.log_msg(log or f"{target_card.name_cn}移入弃牌堆")
-
-
-def _move_card_to_exile(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None,
-) -> None:
-    """Move a card reference into the exile zone (``move_card(zone:"exile")``)."""
-    self._assert_step_zone(params, 'exile', op='move_card')
-    target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
+    zone = params['zone']
+    target_card = engine._resolve_card_ref(player_id, params.get('card'), card)
     if target_card is None:
         return
-    forced_owner_ids = self._step_target_ids(
-        player_id, card, params, context, op='move_card', keys=('owner',),
-    ) if params.get('owner') is not None else []
-    owner_id, position, reorder = _detach_for_pile_move(
-        self, player_id, card, target_card, 'exile', forced_owner_ids, player_id, params.get('position'),
+    owners = []
+    if params.get('target') is not None:
+        owners = engine._step_target_ids(player_id, card, params, context, op='move_card', keys=('target',))
+        if not owners:
+            return
+    active_discard = params.get('count_as_active_discard')
+    if zone == 'discard' and active_discard is None:
+        chosen = context.get('chosen_cards') if isinstance(context, dict) else None
+        active_discard = (
+            target_card is not card
+            and target_card.instance_id != getattr(card, 'instance_id', None)
+            and isinstance(chosen, list)
+            and any(getattr(item, 'instance_id', None) == target_card.instance_id for item in chosen)
+        )
+
+    owner, position, reorder = _detach_for_pile_move(
+        engine, player_id, card, target_card, zone, owners, player_id, params.get('position'),
     )
-    if reorder:
-        place_card_in_pile(self.players[owner_id].exile, target_card, position, randint=random.randint)
+    if zone == 'deck' or reorder:
+        place_card_in_pile(getattr(engine.players[owner], zone), target_card, position, randint=random.randint)
+    elif zone == 'discard':
+        engine._discard_card_and_note(owner, target_card, active_discard, position=position)
     else:
-        self._put_card_in_exile(owner_id, target_card, position=position)
-    if params.get('silent') or params.get('hide_log') or log is False:
+        engine._put_card_in_exile(owner, target_card, position=position)
+
+    suppress_details = isinstance(context, dict) and context.get('suppress_detail_logs')
+    if log is False or (zone == 'discard' and suppress_details):
         return
-    self.log_msg(log or f"{target_card.name_cn}被放逐")
+    placement = {'deck': f'移入牌堆{position}', 'discard': '移入弃牌堆', 'exile': '被放逐'}
+    engine.log_msg(log or f"{target_card.name_cn}{placement[zone]}")
 
 
-def _move_card_swap_hands_payload(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None,
-) -> None:
-    # Round 33 / 批次 AB：``move_card(mode:"swap_hands")`` 的实现体（旧
-    # ``swap_hands``：两名玩家的手牌互换，参数与战报不变）。
-    t1 = self._resolve_target(player_id, params.get('target1', 'self'))
-    t2 = self._resolve_target(player_id, params.get('target2', 'enemy'))
-    self.players[t1].hand, self.players[t2].hand = self.players[t2].hand, self.players[t1].hand
-    self.log_msg(log or f"{self.pn(t1)}与{self.pn(t2)}交换手牌")
+def _swap_hands(engine: GameEngine, player_id: int, params: dict, log: str | bool | None) -> None:
+    source = engine._resolve_target(player_id, params.get('source', 'self'))
+    target = engine._resolve_target(player_id, params.get('target', 'enemy'))
+    if not engine._valid_player_id(source) or not engine._valid_player_id(target):
+        return
+    first, second = engine.players[source], engine.players[target]
+    first.hand, second.hand = second.hand, first.hand
+    if log is not False:
+        engine.log_msg(log or f"{engine.pn(source)}与{engine.pn(target)}交换手牌")
 
 
 def _remove_card_from_current_zone(self: GameEngine, target_card: CardInstance) -> tuple[int | None, str]:
@@ -446,260 +392,137 @@ def _remove_card_from_current_zone(self: GameEngine, target_card: CardInstance) 
     return owner_id, zone_name
 
 
-def resolve_step_card_batch(
-    engine: GameEngine, player_id: int, card: CardInstance | None, selector: object,
-    context: dict | None = None, choice: dict | None = None,
+def _resolve_card_batch(
+    engine: GameEngine, player_id: int, card: CardInstance | None, reference: object,
+    choice: dict | None, context: dict | None,
 ) -> list[CardInstance]:
-    """Resolve a data-step card batch reference into card instances."""
-    if selector is None:
-        return []
-    if isinstance(selector, (list, tuple, set)):
-        batch = []
-        for item in selector:
-            for card_instance in engine._resolve_step_card_batch(player_id, card, item, context, choice):
-                if card_instance not in batch:
-                    batch.append(card_instance)
-        return batch
-    if isinstance(selector, CardInstance):
-        return [selector]
-    context = context if isinstance(context, dict) else (getattr(engine, '_active_effect_context', {}) or {})
-    choice = choice if isinstance(choice, dict) else (getattr(engine, '_active_choice', None) or {})
-
-    def _from_choice():
-        cards = []
-        for found in iter_live_cards_by_instance_id(engine, choice_card_instance_ids(choice)):
-            if found is not None and engine._card_selectable_by_action(found) and found not in cards:
-                cards.append(found)
-        return cards
-
-    def _named_cards(*keys):
-        for key in keys:
-            value = context.get(key) if isinstance(context, dict) else None
-            if isinstance(value, list):
-                cards = [item for item in value if isinstance(item, CardInstance)]
-                if cards:
-                    return cards
-            elif isinstance(value, CardInstance):
-                return [value]
-        return []
-
-    if isinstance(selector, dict):
-        ref = str(selector.get('ref') or selector.get('op') or selector.get('type') or '').strip().lower()
-        if engine._is_zone_card_pick_spec(selector):
-            # Round 46 / batch AJ: ``move_card`` 的 ``cards`` 也认通用选牌
-            # 选择器（``{"selector": "zone_card", …}``）。
-            picked = engine._resolve_zone_card_selector(player_id, selector, card)
-            return [picked] if isinstance(picked, CardInstance) else []
-        if ref in ('selected_cards', 'chosen_cards', 'selected_card_list'):
-            return _named_cards('chosen_cards', 'selected_cards') or _from_choice()
-        if ref in ('selected_card', 'chosen_card', 'choice_card'):
-            return _named_cards('chosen_card', 'selected_card') or _from_choice()[:1]
-        if ref == 'current_card':
-            return [card] if isinstance(card, CardInstance) else []
-        if ref == 'card':
-            found = engine._resolve_card_ref(player_id, selector.get('card'), card)
-            return [found] if isinstance(found, CardInstance) else []
-        context_vars = context.get('vars') if isinstance(context, dict) else None
-        if ref and isinstance(context_vars, dict):
-            # ``{"ref": "<name>"}``：复用 ``zone_card`` 早先绑好的那张牌。
-            bound = context_vars.get(ref)
-            if isinstance(bound, CardInstance):
-                return [bound]
-        return []
-    text = str(selector).strip().lower()
-    if text in ('selected_cards', 'chosen_cards', 'selected_card_list'):
-        return _named_cards('chosen_cards', 'selected_cards') or _from_choice()
-    if text in ('selected_card', 'chosen_card', 'choice_card'):
-        return _named_cards('chosen_card', 'selected_card') or _from_choice()[:1]
-    if text in ('current_card', 'this_card'):
-        return [card] if isinstance(card, CardInstance) else []
-    return []
+    if isinstance(reference, (list, tuple)):
+        return [
+            candidate for entry in reference
+            for candidate in _resolve_card_batch(engine, player_id, card, entry, choice, context)
+        ]
+    active = context or getattr(engine, '_active_effect_context', None) or {}
+    if reference == {'ref': 'selected_cards'}:
+        items = active.get('chosen_cards') or active.get('selected_cards')
+        if isinstance(items, CardInstance):
+            items = [items]
+        if not items:
+            selection = choice or getattr(engine, '_active_choice', None) or {}
+            items = [
+                item for item in iter_live_cards_by_instance_id(engine, choice_card_instance_ids(selection))
+                if item is not None and engine._card_selectable_by_action(item)
+            ]
+    elif isinstance(reference, dict) and reference.get('selector') == 'zone_card':
+        picked = engine._resolve_zone_card_selector(player_id, reference, card)
+        return [picked] if picked is not None else []
+    else:
+        scope = {**active, 'source_player': player_id, 'card': card}
+        items = collection_source_items(engine, scope, reference) or [reference]
+    selected = []
+    for item in items:
+        candidate = engine._resolve_card_ref(player_id, item, card)
+        if candidate is not None:
+            selected.append(candidate)
+    return selected
 
 
-def move_card_batch_payload(
+def _move_card_batch(
     engine: GameEngine, player_id: int, card: CardInstance | None, params: dict,
     log: str | bool | None, choice: dict | None, context: dict | None,
 ) -> None:
-    """Move a batch of cards into the owner's deck.
+    zone = _move_destination('batch', params)
+    source_zone = params.get('source_zone')
+    targets = {key: value for key, value in params.items() if key != 'filter'}
+    owners = engine._step_target_ids(player_id, card, targets, context, op='move_card', keys=('target',))
+    if not owners:
+        return
+    limit = params.get('amount')
+    amount = None if limit is None else max(0, engine._eval_int(player_id, limit, card, 0))
+    if source_zone is not None:
+        if source_zone not in PILE_ZONES or zone == 'deck' or 'cards' in params:
+            raise V2ZoneError('按来源牌区批量移动时，请使用 source_zone 并将牌移入弃牌堆或放逐区')
+        moved = _move_cards_from_zones(engine, player_id, card, params, zone, source_zone, owners, amount)
+        _log_batch_move(engine, player_id, player_id, params, zone, 'bottom', moved, log)
+        return
 
-    Round 33 / 批次 AB：``move_card(mode:"batch")`` 的实现体（旧
-    ``move_cards_to_deck``）——统一参数 ``cards``（一批牌，缺省
-    ``selected_cards``）、``target_zone``（固定 ``deck``）、``owner``/``target``、
-    ``position``、``silent``、``log``。
-
-    ``position`` is ``top`` (default), ``bottom``, ``random`` (one random slot
-    each) or ``random_top`` (shuffle the moved cards first, then put the whole
-    block on top - the desert compass order).
-    """
-    # Round 14 / batch 2: 目的区（deck）+ 位置词表（含 random_top 及其历史别名
-    # ``shuffled_top``）走统一校验；``owner``/``target`` 按选择器解析，一批牌
-    # 只能进一个牌堆，所以取第一个有效目标。
-    raw_zone = params.get('target_zone', params.get('zone', 'deck'))
-    zone_name = normalize_zone_name(
-        raw_zone, allow_equipment=False, op='move_card(mode:"batch")', param='target_zone',
-    )
-    if zone_name not in ('deck', 'discard', 'exile'):
-        raise V2ZoneError(
-            f'move_card(mode:"batch") 只能进 deck/discard/exile，收到 {raw_zone!r}'
-        )
-    engine._assert_step_zone(params, zone_name, op='move_card')
-    if zone_name == 'deck':
-        position = engine._step_zone_position(params, op='move_card')
-    else:
-        # 弃牌堆 / 放逐区没有位置概念；仍走词表校验（写了非法值会显式报错）。
-        engine._step_zone_position_or_none(params, op='move_card')
-        position = 'top'
-    # Round 40 / 批次 AE-4：``source_zone`` 存在时改走"按 filter 批量搬区域牌"的
-    # 形态（每人各搬自己的区域），``cards`` 选择器那条老路径逐字保持不变。
-    source_zone = str(params.get('source_zone') or '').strip().lower()
-    if source_zone:
-        return engine._move_card_batch_zone_payload(
-            player_id, card, params, log, choice, context,
-            source_zone=normalize_zone_name(
-                source_zone, allow_equipment=False,
-                op='move_card(mode:"batch")', param='source_zone',
-            ),
-            target_zone=zone_name,
-        )
-    owner_ids = engine._step_target_ids(
-        player_id, card, params, context, op='move_card',
-        default='self', keys=('owner', 'target'),
-    )
-    owner_id = owner_ids[0] if owner_ids else player_id
-    raw_ref = params.get('cards', 'selected_cards')
-    batch = engine._resolve_step_card_batch(player_id, card, raw_ref, context, choice)
-    if not batch and isinstance(raw_ref, str) and raw_ref.strip().lower() in ('hand', 'deck', 'discard', 'exile'):
-        zone = getattr(engine.players[owner_id], raw_ref.strip().lower(), None)
-        batch = list(zone) if isinstance(zone, list) else []
-    ps = engine.players[owner_id]
-    moved = []
-    for card_instance in batch:
-        if not isinstance(card_instance, CardInstance) or card_instance is card:
+    owner = owners[0]
+    position = params.get('position', 'top') if zone == 'deck' else 'bottom'
+    if position not in PILE_POSITIONS:
+        raise V2ZoneError(f'批量移动的位置必须是 {" / ".join(PILE_POSITIONS)}')
+    batch = _resolve_card_batch(engine, player_id, card, params.get('cards', {'ref': 'selected_cards'}), choice, context)
+    ready = []
+    seen = set()
+    for item in batch:
+        if amount is not None and len(ready) == amount:
+            break
+        if item is card:
             continue
-        holder_id, zone_name, _ = engine._find_card_location(card_instance)
-        if holder_id is None or zone_name not in ('hand', 'deck', 'discard', 'exile'):
-            continue
-        holder = engine.players[holder_id] if engine._valid_player_id(holder_id) else None
-        zone = getattr(holder, zone_name, None) if holder is not None else None
-        if isinstance(zone, list) and card_instance in zone:
-            zone.remove(card_instance)
-        if card_instance not in moved:
-            moved.append(card_instance)
-    if not moved:
-        if log and params.get('empty_log'):
-            engine.log_msg(engine._format_step_log(
-                params.get('empty_log'), target=engine.pn(owner_id), source=engine.pn(player_id),
-                amount=0, count=0,
-            ))
-        return
-    place_cards_in_pile(
-        ps.deck, moved, position, randint=random.randint, shuffle=random.shuffle,
-    )
-    if params.get('silent') or log is False:
-        return
-    if log:
-        engine.log_msg(engine._format_step_log(
-            log, target=engine.pn(owner_id), source=engine.pn(player_id), amount=len(moved), count=len(moved),
-        ))
-        return
-    if position == 'bottom':
-        engine.log_msg(f"{engine.pn(owner_id)}将{len(moved)}张牌置于抽牌堆底")
-    elif position == 'random_top':
-        engine.log_msg(f"{engine.pn(owner_id)}将{len(moved)}张牌随机置于抽牌堆顶")
-    elif position == 'random':
-        engine.log_msg(f"{engine.pn(owner_id)}将{len(moved)}张牌随机放入抽牌堆")
+        holder, source, live = engine._find_card_location(item)
+        if source in PILE_ZONES and live.instance_id not in seen:
+            seen.add(live.instance_id)
+            ready.append((getattr(engine.players[holder], source), live))
+    if zone == 'deck' and ready:
+        for pile, item in ready:
+            pile.remove(item)
+        place_cards_in_pile(
+            engine.players[owner].deck, [item for _, item in ready], position,
+            randint=random.randint, shuffle=random.shuffle,
+        )
     else:
-        engine.log_msg(f"{engine.pn(owner_id)}将{len(moved)}张牌置于抽牌堆顶")
+        for _, item in ready:
+            _move_card_to_pile(engine, player_id, card, {
+                'card': item, 'target': owner, 'zone': zone,
+                'count_as_active_discard': params.get('count_as_active_discard'),
+            }, False, context)
+    _log_batch_move(engine, player_id, owner, params, zone, position, len(ready), log)
 
 
-def move_card_batch_zone_payload(
+def _move_cards_from_zones(
     engine: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None, *,
-    source_zone: str, target_zone: str,
-) -> None:
-    """``move_card(mode:"batch", source_zone:…)``：按 ``filter`` 批量搬区域里的牌。
-
-    Round 40 / 批次 AE-4：通用能力先行 —— 旧 ``discard_hand_by_paid_e``
-    （"风吹走全场 E 消耗不超过 X 的手牌"）需要的"按条件批量弃手牌"在这里
-    下沉成数据：``owner``/``target`` 按**集合**语义解析（``all_players``
-    这类选择器每人各搬一次），``source_zone`` 选来源区，``filter`` 复用
-    选牌窗口那张规格表（``card_type``/``exclude_flags``/``max_cost_e``/
-    ``exclude_error``…），``amount``/``count`` 限定每人最多搬几张（默认全部）。
-
-    ``target_zone`` 只认 ``discard`` / ``exile``（进 ``hand``/``deck`` 的
-    批量搬牌仍走 ``cards`` 选择器那条老路径，顺序语义更明确）。弃牌走
-    :meth:`_discard_card_and_note`（``count_as_active_discard`` 默认 true，
-    与旧原子一致），放逐走 :meth:`_put_card_in_exile`；战报只在真的搬走了
-    牌时打印（``{source}``/``{target}``/``{count}``/``{amount}`` 由数据提供模板）。
-    """
-
-    if target_zone not in ('discard', 'exile'):
-        raise V2ZoneError(
-            f'move_card(mode:"batch") 的 source_zone 形态只支持 target_zone=discard/exile，'
-            f'收到 {target_zone!r}；进 hand/deck 请改用 cards 选择器'
-        )
-    # ``filter`` 在这里是**卡牌**筛选规格（与取牌窗口同一张表）。玩家集合
-    # 走 ``owner``/``target`` 选择器本身，不能交给 ``_step_target_ids``——
-    # 那条路会把 ``filter`` 当成"筛选玩家"的条件用。
-    owner_ids = engine._list_effect_targets(
-        player_id, card, params.get('owner', params.get('target', 'self')), context,
-    )
-    exclude_ids = set()
-    if params.get('exclude') is not None:
-        for target_id in engine._list_effect_targets(player_id, card, params.get('exclude'), context):
-            exclude_ids.add(target_id)
-    if exclude_ids:
-        owner_ids = [target_id for target_id in owner_ids if target_id not in exclude_ids]
-    if not owner_ids:
-        owner_ids = [player_id]
-    spec = params.get('filter')
-    spec = dict(spec) if isinstance(spec, dict) else {}
-    spec['zone'] = source_zone
-    limit_raw = params.get('amount', params.get('count'))
-    if limit_raw in (None, '', 'all', '全部'):
-        limit = None
-    else:
-        limit = max(0, engine._eval_int(player_id, limit_raw, card, 0))
-    count_as_active_discard = params.get('count_as_active_discard', True) is not False
+    zone: str, source_zone: str, owners: list[int], amount: int | None,
+) -> int:
+    """Apply the same source-zone filter independently to each selected player's cards."""
+    spec = {**(params.get('filter') or {}), 'zone': source_zone}
+    active_discard = params.get('count_as_active_discard', True)
     moved = 0
-    for owner_id in (owner_ids or [player_id]):
-        if not engine._valid_player_id(owner_id):
-            continue
-        zone = getattr(engine.players[owner_id], source_zone, None)
-        if not isinstance(zone, list) or not zone:
-            continue
+    for owner in owners:
+        pile = getattr(engine.players[owner], source_zone)
         candidates = engine._filter_candidates(
-            {**spec, 'owner': owner_id}, player_id,
-            source_card=card, default_owner_id=owner_id,
-        )
-        if limit is not None:
-            candidates = candidates[:limit]
-        for target_card in candidates:
-            if target_card not in zone:
+            {**spec, 'owner': owner}, player_id, source_card=card, default_owner_id=owner,
+        )[:amount]
+        for item in candidates:
+            if item not in pile:
                 continue
-            zone.remove(target_card)
-            if target_zone == 'discard':
-                engine._discard_card_and_note(owner_id, target_card, count_as_active_discard)
+            pile.remove(item)
+            if zone == 'discard':
+                engine._discard_card_and_note(owner, item, active_discard)
             else:
-                engine._put_card_in_exile(owner_id, target_card)
+                engine._put_card_in_exile(owner, item)
             moved += 1
-    if moved <= 0:
-        if log and params.get('empty_log'):
-            engine.log_msg(engine._format_step_log(
-                params.get('empty_log'), target=engine.pn(player_id), source=engine.pn(player_id),
-                amount=0, count=0,
-            ))
+    return moved
+
+
+def _log_batch_move(
+    engine: GameEngine, player_id: int, owner: int, params: dict, zone: str,
+    position: str, moved: int, log: str | bool | None,
+) -> None:
+    if log is False:
         return
-    if engine._step_silent(params, log) or params.get('hide_log'):
-        return
-    if log:
+    name = engine.pn(owner)
+    template = log if moved else params.get('empty_log')
+    if template:
         engine.log_msg(engine._format_step_log(
-            log, target=engine.pn(player_id), source=engine.pn(player_id),
-            amount=moved, count=moved,
+            template, target=name, source=engine.pn(player_id), amount=moved, count=moved,
         ))
-        return
-    label = '弃牌堆' if target_zone == 'discard' else '放逐区'
-    engine.log_msg(f"{engine.pn(player_id)}将{moved}张牌移入{label}")
+    elif moved:
+        if zone == 'deck':
+            label = {
+                'top': '置于抽牌堆顶', 'bottom': '置于抽牌堆底',
+                'random': '随机放入抽牌堆', 'random_top': '随机置于抽牌堆顶',
+            }[position]
+        else:
+            label = '移入弃牌堆' if zone == 'discard' else '移入放逐区'
+        engine.log_msg(f"{name}将{moved}张牌{label}")
 
 
 def _request_zone_payload(
@@ -891,147 +714,122 @@ def copy_cards(
     return created
 
 
-def _move_card_remove_payload(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+def _remove_card(
+    engine: GameEngine, player_id: int, card: CardInstance | None, params: dict, log: str | bool | None,
+) -> None:
+    reference = engine._resolve_card_ref(player_id, params.get('card'), card)
+    owner, zone, instance = engine._find_card_location(reference)
+    if owner is None:
+        return
+    if zone not in PILE_ZONES:
+        raise V2ZoneError('装备栏中的牌请用 equipment_op 处理')
+    getattr(engine.players[owner], zone).remove(instance)
+    if log is not False:
+        engine.log_msg(log or f"{engine.pn(owner)}的{instance.name_cn}从{zone}中被消除")
+
+
+def _move_random_cards(
+    engine: GameEngine, player_id: int, card: CardInstance | None, params: dict,
     log: str | bool | None, choice: dict | None, context: dict | None,
 ) -> None:
-    """``move_card(mode:"remove")``：把区域里的一张牌**直接移除**。
-
-    Round 53 / 批次 AQ：旧 ``remove_specific_card`` 的"真删除"分支（手牌 /
-    抽牌堆 / 弃牌堆 / 放逐区）并进 ``move_card``——逐行搬过来：
-    目标玩家走 ``target``、区域走 ``zone``（缺省手牌）、牌引用走 ``card``
-    （实例 / ``{"ref": …}`` / ``by_id`` 选择器都照旧，引用不在该区域时用
-    选择器回落取第一张匹配），删除后默认播报"X的Y从Z中被消除"。
-
-    装备区不在这里：那是 ``equipment_op(mode:"destroy")`` 的活（走
-    ``_destroy_equipment``，有护甲/装备保护判定与"摧毁"战报）。
-    """
-
-    target_id = self._resolve_target(player_id, params.get('target', 'self'))
-    if not self._valid_player_id(target_id):
+    _move_destination('random', params)
+    raw_zones = params['source_zone']
+    zone_names = tuple(raw_zones) if isinstance(raw_zones, (list, tuple)) else (raw_zones,)
+    if not zone_names or any(name not in PILE_ZONES for name in zone_names):
+        raise V2ZoneError('随机移动的 source_zone 必须指定手牌、抽牌堆、弃牌堆或放逐区')
+    selectors = {key: value for key, value in params.items() if key != 'filter'}
+    targets = engine._step_target_ids(player_id, card, selectors, context, op='move_card', keys=('target',))
+    if not targets:
         return
-    zone = str(params.get('zone', params.get('from', 'hand')) or 'hand')
-    card_ref = params.get('card', params.get('card_id', ''))
-    ts = self.players[target_id]
-    if zone == 'equipment':
-        raise V2ZoneError(
-            'move_card(mode:"remove") 不处理装备区；装备请用 '
-            'equipment_op(mode:"destroy", …)'
-        )
-    zone_map = {'hand': ts.hand, 'deck': ts.deck, 'discard': ts.discard, 'exile': ts.exile}
-    if zone not in zone_map:
-        raise V2ZoneError(
-            f'move_card(mode:"remove") 不支持区域 {zone!r}；只支持 '
-            f'{"/".join(sorted(zone_map))}（装备区走 equipment_op）'
-        )
-    target_zone = zone_map[zone]
-    target_card = self._resolve_card_ref(player_id, card_ref, card)
-    matched = [target_card] if target_card in target_zone else []
-    if not matched:
-        sel = card_ref if isinstance(card_ref, dict) and card_ref.get('selector') else {'selector': 'by_id', 'id': card_ref}
-        matched = self._match_card_selector(player_id, target_zone, sel, card)
-    if matched:
-        removed_card = matched[0]
-        target_zone.remove(removed_card)
-        self.log_msg(log or f"{self.pn(target_id)}的{removed_card.name_cn}从{zone}中被消除")
-
-
-def _move_card_random_payload(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
-    log: str | bool | None, choice: dict | None, context: dict | None,
-) -> None:
-    """Move random selectable cards from a zone into the target's hand.
-
-    Round 33 / 批次 AB：``move_card(mode:"random")`` 的实现体（旧
-    ``random_zone_card_to_hand``）——统一参数里来源区写 ``source_zone``，
-    目的区固定 ``hand``；旧 ``zone``/``zones`` 写法继续认。
-
-    ``zone``（或 ``zones``）接受 hand/deck/discard/exile，``count`` 是张数，
-    ``tag`` 是给每张移出的牌打的 flag（升华牌永远不可选，和其它"选一张牌"
-    的效果一致）。手牌满就停下，不会溢出。
-
-    Round 14 / batch 2: 区域名走统一词表（``draw``/``draw_pile``/
-    ``exile_pile`` 仍是别名），未知区域显式报错；``equipment`` 不是合法的
-    取牌区（要拆装备请用 ``destroy_equipment``）；``target`` 按选择器集合
-    解析，多目标时按顺序取第一个可用目标。
-    """
-    forwarded = dict(params)
-    source_zone = forwarded.get('source_zone', forwarded.get('from'))
-    if source_zone not in (None, ''):
-        forwarded['zone'] = source_zone
-        forwarded.pop('zones', None)
-    raw_zone_target = str(forwarded.get('target_zone', 'hand') or 'hand').strip().lower()
-    if normalize_zone_name(raw_zone_target, allow_equipment=False, op='move_card(mode:"random")', param='target_zone') != 'hand':
-        raise V2ZoneError(f'move_card(mode:"random") 只能取进 hand，收到 {raw_zone_target!r}')
-    target_ids = self._step_target_ids(
-        player_id, card, forwarded, context, op='move_card', default='target',
-    )
-    zone_names = self._step_zone_names(
-        forwarded, op='move_card', allow_equipment=False, default='discard',
-    )
-    if not target_ids or not zone_names:
+    target_id = targets[0]
+    amount = max(0, engine._eval_int(player_id, params.get('amount', 1), card, 1))
+    if amount <= 0:
         return
-    target_id = target_ids[0]
-    count = max(0, self._eval_int(player_id, params.get('count', 1), card, 1))
-    tag = str(params.get('tag', '') or '').strip()
-    tag = normalize_card_flag(tag) if tag else ''
-    target = self.players[target_id]
-    zones = [zone for zone_name in zone_names if isinstance(zone := getattr(target, zone_name, None), list)]
-    if count <= 0 or not zones:
-        return
-    single_zone = len(zones) == 1
+    tags = normalize_card_flags(params.get('tags'))
+    filters = params.get('filter')
+    per_card = params.get('per_card')
+    target = engine.players[target_id]
+    zones = [getattr(target, name) for name in dict.fromkeys(zone_names)]
     moved = 0
-    for _ in range(count):
+    for _ in range(amount):
         if not target.can_add_to_hand():
             break
-        # Preserve the flattened choice order without building a tuple for every card.
-        candidates_by_zone = [
-            [candidate for candidate in (zone if type(zone) is list else list(zone))
-             if self._card_selectable_by_action(candidate)]
-            for zone in zones
+        candidates = [
+            [candidate for candidate in pile if engine._card_matches_filter(candidate, filters, player_id, card)]
+            for pile in zones
         ]
-        if single_zone:
-            zone, candidates = zones[0], candidates_by_zone[0]
-            if not candidates:
+        if len(zones) == 1:
+            pile, selectable = zones[0], candidates[0]
+            if not selectable:
                 break
-            picked = random.choice(candidates)
+            picked = random.choice(selectable)
         else:
-            total = sum(map(len, candidates_by_zone))
-            if not total:
+            size = sum(map(len, candidates))
+            if not size:
                 break
-            index = random.choice(range(total))
-            for zone, candidates in zip(zones, candidates_by_zone):
-                if index < len(candidates):
-                    picked = candidates[index]
+            index = random.choice(range(size))
+            for pile, selectable in zip(zones, candidates):
+                if index < len(selectable):
+                    picked = selectable[index]
                     break
-                index -= len(candidates)
-        zone.remove(picked)
-        if tag:
-            picked.instance_flags.add(tag)
-            picked.disabled_flags.discard(tag)
+                index -= len(selectable)
+        pile.remove(picked)
+        picked.instance_flags.update(tags)
+        picked.disabled_flags.difference_update(tags)
         target.add_to_hand(picked)
         moved += 1
-        per_card = params.get('per_card')
-        if isinstance(per_card, list) and per_card:
-            # Blood chromosome deals 2 damage to itself after every random
-            # card it pulls out of the discard pile.
-            self._run_effect_list(player_id, card, per_card, choice, context)
-    if params.get('silent') or log is False:
+        if per_card:
+            engine._run_effect_list(player_id, card, per_card, choice, context)
+
+    if log is False:
         return
-    if log:
-        if moved > 0:
-            self.log_msg(self._format_step_log(
-                log, target=self.pn(target_id), source=self.pn(player_id), amount=moved, count=moved,
-            ))
-        elif params.get('empty_log'):
-            self.log_msg(self._format_step_log(
-                params.get('empty_log'), target=self.pn(target_id),
-                source=self.pn(player_id), amount=0, count=0,
-            ))
-        return
-    zone_label = '/'.join(self._zone_log_label(zone_name) for zone_name in zone_names)
-    if moved > 0:
-        extra = f"并使其获得{self._card_flag_log_text(tag)}" if tag else ''
-        self.log_msg(f"{self.pn(target_id)}从{zone_label}中随机获得{moved}张牌{extra}")
-    else:
-        self.log_msg(f"{self.pn(target_id)}的{zone_label}没有可加入手牌的牌")
+    template = log if moved else params.get('empty_log')
+    name = engine.pn(target_id)
+    if template:
+        engine.log_msg(engine._format_step_log(
+            template, target=name, source=engine.pn(player_id), amount=moved, count=moved,
+        ))
+    elif not log:
+        zone_label = '/'.join(engine._zone_log_label(zone) for zone in zone_names)
+        if moved:
+            labels = '、'.join(engine._card_flag_log_text(tag) for tag in sorted(tags))
+            extra = f"并使其获得{labels}" if labels else ''
+            engine.log_msg(f"{name}从{zone_label}中随机获得{moved}张牌{extra}")
+        else:
+            engine.log_msg(f"{name}的{zone_label}没有可加入手牌的牌")
+
+
+def _move_destination(mode: str, params: dict) -> str:
+    zone = params.get('zone')
+    allowed = MOVE_CARD_ZONES[mode]
+    if zone not in allowed:
+        raise V2ZoneError(f"move_card 的 zone 必须指定 {' / '.join(allowed)}")
+    return zone
+
+
+def move_cards(
+    engine: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, choice: dict | None, context: dict | None,
+) -> None:
+    """Resolve movement of existing card instances according to the selected mode."""
+    mode = params.get('mode', 'move')
+    match mode:
+        case 'move':
+            zone = _move_destination(mode, params)
+            if zone == 'equipment':
+                return place_equipment(engine, player_id, card, params, log, context)
+            if zone == 'hand':
+                return _move_card_to_hand(engine, player_id, card, params, log, context)
+            return _move_card_to_pile(engine, player_id, card, params, log, context)
+        case 'batch':
+            return _move_card_batch(engine, player_id, card, params, log, choice, context)
+        case 'random':
+            return _move_random_cards(engine, player_id, card, params, log, choice, context)
+        case 'transform':
+            return transform_card(engine, player_id, card, params, log)
+        case 'remove':
+            return _remove_card(engine, player_id, card, params, log)
+        case 'swap_hands':
+            return _swap_hands(engine, player_id, params, log)
+        case _:
+            raise ValueError(f'move_card.mode 不支持 {mode!r}')

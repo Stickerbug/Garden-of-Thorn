@@ -54,7 +54,6 @@ from mod_runtime_v2 import (
     ZONE_POSITIONS,
     normalize_zone_name,
     normalize_zone_names,
-    normalize_zone_position,
     listener_condition_from_params,
     listener_trigger_is_supported,
     step_body,
@@ -114,9 +113,8 @@ from gtn.rules.effect_targets import (
     wide_strike_target_ids,
 )
 from gtn.rules.card_transform import (
-    choose_weighted_card_id, dna_replacement_candidates, transform_card,
+    choose_weighted_card_id, dna_replacement_candidates,
 )
-from gtn.rules.equipment_placement import place_equipment
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.player_projection import (
     project_duel_state, public_pending_choice, reveal_card_set, reveal_cards,
@@ -5350,12 +5348,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _atomic_copy_card = card_movement.copy_cards
 
-    # Round 31 / 批次 Z：``put_card_to_deck``（把"已选中的那张手牌"放到牌堆顶/底）
-    # 已删除，由 ``move_card(zone:"deck", card:{"ref":"selected_card"})`` 承接——
-    # ``_resolve_card_ref`` 的 ``selected_card`` 正好读 ``choice.target_instance_id``，
-    # ``_move_card_to_deck`` 的 ``position`` 词表（top/bottom/random/random_top）
-    # 与 ``owner`` 缺省（按牌当前位置归堆）也比旧实现更完整。
-
     def _atomic_shuffle(self, player_id, card, params, log, choice, context):
         """Round 33 / 批次 AB：``shuffle`` 伞（``shuffle_discard_into_deck`` +
         ``shuffle_hand`` 两条同族原子合并）。
@@ -5693,11 +5685,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 写 ``card.custom_vars``（会被 ``to_dict`` 序列化、取值表达式也能读）。
     # 旧名进 ``mod_spec_v2.REMOVED_ATOMIC_OPS``，写出来是显式报错。
 
-    # Round 33 / 批次 AB：``exile_this`` 已删除——它的实现就是
-    # ``move_card(zone:"exile")(card:{"ref":"current_card"})``（``_move_card_to_exile``
-    # 是它的超集：同样读 ``card``/同样"被放逐"战报，额外支持 ``owner``/``silent``）。
-    # 旧名写出来拿到 mod_spec_v2.REMOVED_ATOMIC_OPS 的替代写法。
-
     # Round 31 / 批次 Z：``remove_tag_from_zone`` 已并入
     # ``add_tag_to_zone(mode:"remove")``（同一份区域遍历 + 计数 + 战报，
     # ``mode`` 缺省仍是"加标签"）。
@@ -5723,82 +5710,9 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         self._once_per_play_markers(card)[str(key)] = True
 
-    _move_card_to_hand = card_movement._move_card_to_hand
-    _move_card_to_deck = card_movement._move_card_to_deck
-    _move_card_to_discard = card_movement._move_card_to_discard
-    _move_card_to_exile = card_movement._move_card_to_exile
-    _move_card_swap_hands_payload = card_movement._move_card_swap_hands_payload
-    _request_zone_payload = card_movement._request_zone_payload
+    _atomic_move_card = card_movement.move_cards
     _atomic_create_card = card_movement.create_cards
-    _move_card_remove_payload = card_movement._move_card_remove_payload
-    _move_card_random_payload = card_movement._move_card_random_payload
-
-    def _atomic_move_card(self, player_id, card, params, log, choice, context):
-        """Move existing cards between zones with their live instances."""
-        mode = str(params.get('mode') or '').strip().lower()
-        if not mode:
-            if params.get('cards') is not None or params.get('cards_ref') is not None:
-                mode = 'batch'
-            elif params.get('random') and params.get('source_zone') is not None \
-                    and params.get('card') is None and params.get('card_id') is None:
-                mode = 'random'
-        elif self._reject_unknown_enum(
-            'move_card', 'mode', mode,
-            {'remove', 'delete', 'erase', 'destroy_card',
-             'transform',
-             'random', 'random_pick', 'random_card', 'batch', 'move_set', 'cards',
-             'swap_hands', 'swap',
-             'to_zone', 'zone', 'move'},
-            player_id, card,
-        ):
-            return
-        if mode in ('remove', 'delete', 'erase', 'destroy_card'):
-            # Round 53 / 批次 AQ：``remove_specific_card`` 的"真删除"半边并进来——
-            # 把区域里的某张牌**直接移除**（不进弃牌堆、不触发弃牌钩子），
-            # 装备区那是 ``equipment_op(mode:"destroy")`` 的活。
-            return self._move_card_remove_payload(player_id, card, params, log, choice, context)
-        if mode == 'transform':
-            # Round 55 / 批次 AS：``transform_cards`` 的牌堆那一半并进来——
-            # 区域里某张牌原地换成一个新定义（位置不变）。
-            return transform_card(self, player_id, card, params, log)
-        if mode in ('random', 'random_pick', 'random_card'):
-            return self._move_card_random_payload(player_id, card, params, log, choice, context)
-        if mode in ('batch', 'move_set', 'cards'):
-            return self._move_card_batch_payload(player_id, card, params, log, choice, context)
-        if mode in ('swap_hands', 'swap'):
-            return self._move_card_swap_hands_payload(player_id, card, params, log, choice, context)
-        raw_zone = params.get('target_zone', params.get('zone'))
-        if raw_zone in (None, ''):
-            raw_zone = params.get('to')
-        if raw_zone in (None, ''):
-            # Round 84 / 批次 CF：目的区**一个都没写**时，以前静默丢进弃牌堆
-            # （"忘写 zone"的卡会莫名其妙弃牌）。现在显式报错并中止这一步。
-            # 核查过：官方 58 个 move_card 步骤全部写了 mode 家族或 zone/to，
-            # 没有一步靠这个兜底，所以这条改动对现网行为是零变化。
-            self._log_mod_runtime_error(
-                'move_card',
-                RuntimeError(
-                    'move_card 需要目的区：写 zone/target_zone/to，'
-                    '或用 mode:"random"/"batch"/"swap_hands"/'
-                    '"remove"/"transform"'
-                ),
-                player_id,
-                card,
-            )
-            return
-        zone_name = normalize_zone_name(raw_zone, op='move_card', param='zone')
-        forwarded = dict(params)
-        forwarded.pop('to', None)
-        forwarded['zone'] = zone_name
-        if zone_name == 'equipment':
-            return place_equipment(self, player_id, card, forwarded, log, context)
-        if zone_name == 'hand':
-            return self._move_card_to_hand(player_id, card, forwarded, log, choice, context)
-        if zone_name == 'deck':
-            return self._move_card_to_deck(player_id, card, forwarded, log, choice, context)
-        if zone_name == 'exile':
-            return self._move_card_to_exile(player_id, card, forwarded, log, choice, context)
-        return self._move_card_to_discard(player_id, card, forwarded, log, choice, context)
+    _request_zone_payload = card_movement._request_zone_payload
 
     # Round 31 / 批次 Z：Round 29 留的六个"同名兼容垫片"
     # （``move_to_hand`` / ``var_set`` / ``player_prop_set`` / ``player_prop_add`` /
@@ -7485,13 +7399,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _step_silent(params, log) -> bool:
         """这一步要不要压掉**默认战报**。
 
-        ``log: false`` / ``silent: true`` / ``no_log: true`` 三个写法等价——同一个判断
-        在引擎里重复了十来处（Round 83 / 批次 CE 收敛成这一个助手，行为逐字不变）。
-        ``hide_log``（``move_card`` 独有的第四个写法）由调用方自己 ``or`` 进来；
-        运行时侧还有一份同名的 :func:`mod_runtime_v2.step_is_silent` 处理 ``step`` 形态。
-
-        注意 ``_move_card_to_deck`` 那处**故意不用**这个助手：它在 ``log is False`` 时
-        照旧播报默认文案（历史行为，改动会变成行为变更）。
+        运行时侧的 `mod_runtime_v2.step_is_silent` 处理步骤对象。
         """
 
         return log is False or bool(params.get('silent') or params.get('no_log'))
@@ -9330,16 +9238,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             )
         return expected
 
-    def _step_zone_position(self, params, *, op, default='top'):
-        """统一位置参数（``random_top`` 对单张牌等同 ``top``）。"""
-        return normalize_zone_position(params.get('position', default), op=op)
-
-    def _step_zone_position_or_none(self, params, *, op):
-        """给 hand/discard/exile 用的位置参数：只校验取值，不改变落点。"""
-        if params.get('position') in (None, ''):
-            return None
-        return normalize_zone_position(params.get('position'), op=op)
-
     def _step_target_ids(self, player_id, card, params, context=None, *,
                          op, default='self', keys=SELECTOR_TARGET_KEYS):
         """统一的玩家选择器解析：集合语义 + ``first``/``exclude``/``relation``/
@@ -9429,10 +9327,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                     except (TypeError, ValueError):
                         return default
         return self._eval_int(player_id, value, card, default)
-
-    _resolve_step_card_batch = card_movement.resolve_step_card_batch
-    _move_card_batch_payload = card_movement.move_card_batch_payload
-    _move_card_batch_zone_payload = card_movement.move_card_batch_zone_payload
 
     def _status_field_for(self, status: str) -> str:
         key = str(status or '').strip()

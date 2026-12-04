@@ -6,7 +6,6 @@ from typing import Any, Dict, List, Optional, Set
 from mod_spec_v2 import (
     API_VERSION,
     CARD_QUERY_FILTERS,
-    CARD_TRANSFORM_FIELDS,
     CARD_TYPES,
     CARD_ZONES,
     CONDITION_OPS,
@@ -33,8 +32,12 @@ from mod_spec_v2 import (
     FOR_EACH_FIELDS,
     HEALTH_MODES,
     INPUT_VALUE_TYPES,
-    MOVE_TO_EQUIPMENT_FIELDS,
+    MOVE_CARD_DESTINATION_FIELDS,
+    MOVE_CARD_FIELDS,
+    MOVE_CARD_OVERFLOW,
+    MOVE_CARD_ZONES,
     PILE_POSITIONS,
+    PILE_ZONES,
     QUEUED_COPY_FIELDS,
     RESERVED_NAMESPACES,
     REQUEST_UI_ON_INVALID_VALUES,
@@ -1119,23 +1122,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
             errors.append(f"{label}.{field} 已移除，请使用 {TAG_OP_RETIRED_FIELDS[field]}")
     if op == "equipment_op":
         _validate_equipment_op(step, label, errors)
-    if op == "move_card" and step.get("zone") == "equipment":
-        for field in sorted(step.keys() - MOVE_TO_EQUIPMENT_FIELDS):
-            errors.append(f"{label}.{field} 不是移动到装备栏的参数")
-        _validate_card_position(step.get("position", "bottom"), label, errors)
-    if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
-        errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
-    if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):
-        errors.append(f"{label}.mode 已移除，请用 request 选牌后移动该实例")
     if op == "move_card":
-        if step.get("mode") == "transform":
-            _validate_card_definition_reference(step.get("into"), f"{label}.into", errors)
-            for field in sorted(step.keys() - CARD_TRANSFORM_FIELDS):
-                errors.append(f"{label}.{field} 不是变形参数")
-            if "run_equip_effects" in step and not isinstance(step["run_equip_effects"], bool):
-                errors.append(f"{label}.run_equip_effects 必须是布尔值")
-        elif step.get("mode") in ("replace", "transmute"):
-            errors.append(f"{label}.mode 请使用 transform")
+        _validate_move_card(step, label, errors)
     if op == "request" and step.get("type") == "discount_copy":
         errors.append(f"{label}.type 已移除，请用 request 选牌后复制该实例")
     for key in (*STEP_BODY_FIELDS, *STEP_BODY_WHEN_LIST):
@@ -1260,6 +1248,60 @@ def _validate_card_position(position: Any, label: str, errors: list[str]) -> Non
         and ("before" in position or "after" in position)
     ):
         errors.append(f"{label}.position 必须是合法位置、从 1 开始的序号或相对于一张牌的位置")
+
+
+def _validate_move_card(step: dict, label: str, errors: list[str]) -> None:
+    mode = step.get("mode", "move")
+    if not isinstance(mode, str) or mode not in MOVE_CARD_FIELDS:
+        errors.append(f"{label}.mode 必须是 {' / '.join(MOVE_CARD_FIELDS)}")
+        return
+    for field in sorted(step.keys() - MOVE_CARD_FIELDS[mode]):
+        errors.append(f"{label}.{field} 不是 move_card 的 {mode} 参数")
+    if mode == "transform":
+        _validate_card_definition_reference(step.get("into"), f"{label}.into", errors)
+    if "card" in step and not isinstance(step["card"], dict):
+        errors.append(f"{label}.card 必须是牌实例引用")
+    if "cards" in step:
+        cards = step["cards"]
+        if not (isinstance(cards, dict) or isinstance(cards, list) and all(isinstance(item, dict) for item in cards)):
+            errors.append(f"{label}.cards 必须是牌组引用或牌实例引用数组")
+    for field in ("run_equip_effects", "count_as_active_discard"):
+        if field in step and not isinstance(step[field], bool):
+            errors.append(f"{label}.{field} 必须是布尔值")
+    zone = step.get("zone")
+    if mode in MOVE_CARD_ZONES and zone not in MOVE_CARD_ZONES[mode]:
+        errors.append(f"{label}.zone 必须是 {' / '.join(MOVE_CARD_ZONES[mode])}")
+    for field, destination in MOVE_CARD_DESTINATION_FIELDS.items():
+        if field in step and zone != destination:
+            errors.append(f"{label}.{field} 只适用于 {destination} 牌区")
+    if "overflow" in step and step["overflow"] not in MOVE_CARD_OVERFLOW:
+        errors.append(f"{label}.overflow 必须是 {' / '.join(MOVE_CARD_OVERFLOW)}")
+    if "position" in step:
+        if mode == "move":
+            _validate_card_position(step["position"], label, errors)
+        elif mode == "batch" and (zone != "deck" or step["position"] not in PILE_POSITIONS):
+            errors.append(f"{label}.position 只能指定批量移入抽牌堆的位置")
+    if "amount" in step:
+        amount = step["amount"]
+        if not (type(amount) is int and amount >= 0 or _is_value_expression(amount)):
+            errors.append(f"{label}.amount 必须是非负整数或数值表达式")
+    if "filter" in step:
+        _validate_card_filter(step["filter"], f"{label}.filter", errors)
+    if mode == "random":
+        zones = step.get("source_zone")
+        zones = zones if isinstance(zones, list) else [zones]
+        if not zones or any(source not in PILE_ZONES for source in zones):
+            errors.append(f"{label}.source_zone 必须指定至少一个来源牌区")
+        tags = step.get("tags", [])
+        if not isinstance(tags, list) or not all(is_namespaced_id(tag) for tag in tags):
+            errors.append(f"{label}.tags 必须是完整标签 ID 的数组")
+    if mode == "batch" and "source_zone" in step:
+        if zone == "deck" or step["source_zone"] not in PILE_ZONES:
+            errors.append(f"{label}.source_zone 适用于按牌区批量弃牌或放逐")
+        if "cards" in step:
+            errors.append(f"{label}.cards 与 source_zone 只能使用一个")
+    elif mode == "batch" and "filter" in step:
+        errors.append(f"{label}.filter 请写入 cards 选择器或使用 source_zone")
 
 
 def _validate_card_destination(step: dict, label: str, errors: list[str], *, zone: Any) -> None:

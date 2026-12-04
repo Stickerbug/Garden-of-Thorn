@@ -18,15 +18,35 @@ TEXT_INPUT_NORMALIZES = ("none", "trim", "lower", "trim_lower")
 PILE_ZONES = ("hand", "deck", "discard", "exile")
 CARD_ZONES = (*PILE_ZONES, "equipment")
 PILE_POSITIONS = ("top", "bottom", "random", "random_top")
-MOVE_TO_EQUIPMENT_FIELDS = frozenset({
-    "op", "zone", "card", "target", "effect_target", "position", "log", "condition", "run_if", "unless",
-})
+_MOVE_STEP_FIELDS = {"op", "mode", "log", "condition", "run_if", "unless"}
+_MOVE_TARGET_FIELDS = {"target", "first", "exclude", "allow_self", "relation", "target_filter"}
+MOVE_CARD_ZONES = {
+    "move": CARD_ZONES,
+    "batch": ("deck", "discard", "exile"),
+    "random": ("hand",),
+}
+MOVE_CARD_DESTINATION_FIELDS = {
+    "effect_target": "equipment", "overflow": "hand", "log_transfer": "hand",
+    "count_as_active_discard": "discard",
+}
+MOVE_CARD_OVERFLOW = ("skip", "discard")
+MOVE_CARD_FIELDS = {
+    "move": _MOVE_STEP_FIELDS | _MOVE_TARGET_FIELDS | {
+        "zone", "card", "position", "effect_target", "overflow", "count_as_active_discard", "log_transfer",
+    },
+    "batch": _MOVE_STEP_FIELDS | _MOVE_TARGET_FIELDS | {
+        "zone", "source_zone", "cards", "filter", "position", "amount", "count_as_active_discard", "empty_log",
+    },
+    "random": _MOVE_STEP_FIELDS | _MOVE_TARGET_FIELDS | {
+        "zone", "source_zone", "amount", "tags", "filter", "per_card", "empty_log",
+    },
+    "remove": _MOVE_STEP_FIELDS | {"card"},
+    "swap_hands": _MOVE_STEP_FIELDS | {"source", "target"},
+    "transform": _MOVE_STEP_FIELDS | {"card", "into", "run_equip_effects"},
+}
 CARD_TYPES = ("thorn", "bloom", "root", "guard")
-CARD_TRANSFORM_FIELDS = frozenset({
-    "op", "mode", "card", "into", "run_equip_effects", "log", "condition", "run_if", "unless",
-})
 CARD_QUERY_FILTERS = frozenset({
-    "card_type", "def_id", "require_selectable", "exclude_self",
+    "card_type", "def_id", "require_selectable", "exclude_self", "exclude_error",
     "require_flags", "exclude_flags", "condition",
     "max_base_cost_e", "min_cost_e", "max_cost_e",
 })
@@ -493,9 +513,9 @@ _CORE_LOGIC_OPS = {
     "crit_multiplier_add",
     "defer_game_over",
     # Round 33 / 批次 AB：``move_cards_to_deck`` 已并入
-    # ``move_card(mode:"batch", target_zone:"deck", cards:…)``。
+    # ``move_card(mode:"batch", zone:"deck", cards:…)``。
     # Round 33 / 批次 AB：``random_zone_card_to_hand`` 已并入
-    # ``move_card(mode:"random", source_zone:…, target_zone:"hand")``。
+    # ``move_card(mode:"random", source_zone:…, zone:"hand")``。
     # Round 37 / 批次 AD-2：``register_play_listener`` 并进
     # ``on_event(trigger:"play")``。
     # Round 33 / 批次 AB：``restore_card_props`` / ``reveal_card_set`` 已并入
@@ -1257,8 +1277,8 @@ REMOVED_ATOMIC_OPS = {
         '{"op":"player_prop_change","mode":"set","property":"attack_only","target":"enemy",'
         '"value":{"op":"max","a":{"op":"player_property","property":"attack_only","target":"enemy"},"b":1}}'
     ),
-    "random_move_card_to_hand": '{"op":"move_card","mode":"random","source_zone":"discard","target_zone":"hand","count":1,"target":"self"}',
-    "move_random_card_to_hand": '{"op":"move_card","mode":"random","source_zone":"discard","target_zone":"hand","count":1,"target":"self"}',
+    "random_move_card_to_hand": '{"op":"move_card","mode":"random","source_zone":"discard","zone":"hand","amount":1}',
+    "move_random_card_to_hand": '{"op":"move_card","mode":"random","source_zone":"discard","zone":"hand","amount":1}',
     "desert_wind_schedule": None,
     "garden_mecha_antennae": '{"op":"reveal","mode":"enemy_hand","target":"target"}',
 
@@ -1352,7 +1372,8 @@ REMOVED_ATOMIC_OPS = {
     ),
     "yin_yang_effect": (
         '[{"op":"set_var","name":"n","value":{"op":"zone_count","zone":"deck","target":"target"}},'
-        '{"op":"move_cards_to_deck","target":"target","cards":"hand","position":"bottom","silent":true},'
+        '{"op":"move_card","mode":"batch","zone":"deck","target":"target","position":"bottom","log":false,'
+        '"cards":{"selector":"zone_cards","zone":"hand","owner":"target","filter":{"require_selectable":false}}},'
         '{"op":"draw","target":"target","count":{"op":"var","name":"n"}}]'
     ),
     "flower_burst": (
@@ -1558,11 +1579,11 @@ REMOVED_ATOMIC_OPS = {
     "give_card_to_hand": '{"op":"create_card","card":"pack:card","zone":"hand"}',
     "give_card_to_deck": '{"op":"create_card","card":"pack:card","zone":"deck","position":"top"}',
     #   * 区域移动族
-    "random_zone_card_to_hand": '{"op":"move_card","mode":"random","source_zone":"discard","target_zone":"hand","count":1,"target":"self"}',
-    "move_cards_to_deck": '{"op":"move_card","mode":"batch","target_zone":"deck","cards":"selected_cards","position":"top"}',
+    "random_zone_card_to_hand": '{"op":"move_card","mode":"random","source_zone":"discard","zone":"hand","amount":1}',
+    "move_cards_to_deck": '{"op":"move_card","mode":"batch","zone":"deck","cards":{"ref":"selected_cards"},"position":"top"}',
     "exile_this": '{"op":"move_card","zone":"exile","card":{"ref":"current_card"}}',
-    "steal_enemy_card": 'request(type:"card", target:"enemy", zone:"hand") + move_card(card:{"ref":"selected_card"}, zone:"hand")',
-    "swap_hands": '{"op":"move_card","mode":"swap_hands","target1":"self","target2":"enemy"}',
+    "steal_enemy_card": 'request 点选对手手牌，再用 move_card(card:{"ref":"selected_card"}, zone:"hand", target:"self")',
+    "swap_hands": '{"op":"move_card","mode":"swap_hands","source":"self","target":"enemy"}',
     #   * 复制现有实例和按定义造牌
     "copy_card_instance": '{"op":"copy_card","card":{"ref":"current_card"},"zone":"hand"}',
     "create_copies_to_deck_top": '{"op":"create_card","card":"vanilla:basic","zone":"deck","position":"top"}',
@@ -1733,9 +1754,7 @@ REMOVED_ATOMIC_OPS = {
         '装备区 → {"op":"equipment_op","mode":"destroy","pick":"choice","target":"target",'
         '"require_selection":true}（唯一在用卡 vanilla:sewage 的写法；'
         '``require_selection:true`` 关掉"没选就拆第一件"的回落，与旧写法解析不到就什么都不做一致）；'
-        '手牌/牌堆/弃牌堆/放逐 → {"op":"move_card","mode":"remove","target":"target",'
-        '"zone":"hand|deck|discard|exile","card":<引用或 by_id 选择器>}'
-        '（Round 53 新加的 mode：真删除、不进弃牌堆，默认战报"X的Y从<zone>中被消除"与旧实现逐字相同）'
+        '手牌/牌堆/弃牌堆/放逐 → {"op":"move_card","mode":"remove","card":{"ref":"selected_card"}}'
     ),
 
     # Round 49 / 批次 AM（集合来源 + 取值表达式补完）：两条"逐张处理整片区域"
@@ -1801,30 +1820,10 @@ REMOVED_ATOMIC_OPS = {
                             '旧实现也只有"写标记 + 播报"）',
 
     # Round 40 / 批次 AE-2~4（三个卡专用原子下沉成通用能力/数据）：
-    #   * AE-2：``assembler_effect``（重构机）—— 选牌窗口、放逐、随机奖励表
-    #     全部改成通用步骤；奖励表本身留在卡数据里（``random_choice`` 的
-    #     ``values``），一次掷骰的结果存进上下文变量 ``assembler_reward`` 后
-    #     被造牌 / 迅捷 / 碎片 / 战报复用。
     "assembler_effect": (
-        '[{"op":"request","type":"card","target":"choice_target","cancellable":false,'
-        '"continue_on_cancel":true,"title":"重构机：选择一张手牌放逐",'
-        '"filter":{"zone":"hand","exclude_self":true,"require_selectable":true}},'
-        '{"op":"move_card","card":{"ref":"selected_card"},"target_zone":"exile","silent":true},'
-        '{"op":"log","message":"{source}用重构机放逐了{target}的1张手牌"},'
-        '{"op":"if_else","condition":{"op":"compare","a":{"op":"selected_cards_count"},"operator":">","b":0},'
-        '"then":[{"op":"set_var","name":"assembler_reward","value":{"op":"random_choice","values":['
-        '{"card":"Laser","swift":2,"log":"{source}的重构机：{target}获得激光器"},'
-        '{"card":"Sawblade","swift":2,"log":"{source}的重构机：{target}获得锯片"},'
-        '{"card":"Fragment","fragment_stacks":2,"log":"{source}的重构机：{target}获得2层碎片和1张碎片"}]}},'
-        '{"op":"if_else","condition":{"op":"compare","a":{"op":"get","from":{"op":"var","name":"assembler_reward"},"key":"fragment_stacks"},'
-        '"operator":">","b":0},"then":[{"op":"status_op","action":"add","status":"fragment_stacks",'
-        '"target":"choice_target","amount":{"op":"get","from":{"op":"var","name":"assembler_reward"},"key":"fragment_stacks"}}]},'
-        '{"op":"move_card","mode":"give","card_id":{"op":"get","from":{"op":"var","name":"assembler_reward"},"key":"card"},'
-        '"target":"choice_target","target_zone":"hand"},'
-        '{"op":"if_else","condition":{"op":"compare","a":{"op":"get","from":{"op":"var","name":"assembler_reward"},"key":"swift"},'
-        '"operator":">","b":0},"then":[{"op":"card_prop_change","card":{"ref":"last_created_card"},'
-        '"property":"swift_value","mode":"set","value":{"op":"get","from":{"op":"var","name":"assembler_reward"},"key":"swift"}}]},'
-        '{"op":"log","message":{"op":"get","from":{"op":"var","name":"assembler_reward"},"key":"log"}}]}]'
+        '见 factory:assembler 的数据，用 request 选牌，'
+        '用 {"op":"move_card","zone":"exile","card":{"ref":"selected_card"},"log":false} 放逐。'
+        '抽取的奖励用 create_card、status_op 和 log 结算。'
     ),
     #   * AE-3：``mark_original_card``（起诉书给"被响应的那张牌"打标记）——
     #     标记改写成被响应牌的 ``custom_vars``（读取方
@@ -1836,12 +1835,12 @@ REMOVED_ATOMIC_OPS = {
     ),
     #   * AE-4：``discard_hand_by_paid_e``（风）—— 通用能力先在引擎落地
     #     （``move_card(mode:"batch")`` 支持 ``source_zone`` + ``filter`` +
-    #     ``owner`` 集合 + ``count_as_active_discard``），原子随之删除。
+    #     ``target`` 集合 + ``count_as_active_discard``），原子随之删除。
     "discard_hand_by_paid_e": (
-        '{"op":"move_card","mode":"batch","owner":"all_players","source_zone":"hand",'
-        '"target_zone":"discard","count_as_active_discard":true,"log":"风吹走了{count}张牌",'
+        '{"op":"move_card","mode":"batch","target":"all_players","source_zone":"hand",'
+        '"zone":"discard","count_as_active_discard":true,"log":"风吹走了{count}张牌",'
         '"filter":{"require_selectable":false,"exclude_error":true,'
-        '"max_cost_e":{"op":"add","values":[{"op":"card_prop","card":"current_card","prop":"paid_e"},1]}}}'
+        '"max_cost_e":{"op":"add","values":[{"op":"card_prop","card":{"ref":"current_card"},"prop":"paid_e"},1]}}}'
     ),
 }
 
@@ -1948,8 +1947,12 @@ AUTHOR_SCHEMA = {
     "tagOpActions": {scope: list(actions) for scope, actions in TAG_OP_ACTIONS.items()},
     "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
     "cardZones": list(CARD_ZONES),
+    "pileZones": list(PILE_ZONES),
     "pilePositions": list(PILE_POSITIONS),
-    "moveToEquipmentFields": sorted(MOVE_TO_EQUIPMENT_FIELDS),
+    "moveCardFields": {mode: sorted(fields) for mode, fields in MOVE_CARD_FIELDS.items()},
+    "moveCardZones": {mode: list(zones) for mode, zones in MOVE_CARD_ZONES.items()},
+    "moveCardDestinationFields": MOVE_CARD_DESTINATION_FIELDS,
+    "moveCardOverflow": list(MOVE_CARD_OVERFLOW),
     "cardDuplicatePolicies": list(CREATE_CARD_DUPLICATE_POLICIES),
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
@@ -1962,7 +1965,6 @@ AUTHOR_SCHEMA = {
     "equipmentStatusArmorFields": sorted(EQUIPMENT_STATUS_ARMOR_FIELDS),
     "equipmentDrawDamageFields": sorted(EQUIPMENT_DRAW_DAMAGE_FIELDS),
     "damageTypes": list(DAMAGE_TYPES),
-    "cardTransformFields": sorted(CARD_TRANSFORM_FIELDS),
 }
 
 ATOM_LAYERS = (

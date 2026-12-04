@@ -912,7 +912,7 @@ OFFICIAL_STATUSES: tuple = (
                                 "card": {"ref": "current_card"},
                                 "zone": "discard",
                                 "count_as_active_discard": False,
-                                "silent": True,
+                                "log": False,
                             },
                             {
                                 "op": "status_op",
@@ -969,7 +969,7 @@ OFFICIAL_STATUSES: tuple = (
                                         "card": {"ref": "var", "name": "unable_counter_card"},
                                         "zone": "discard",
                                         "count_as_active_discard": False,
-                                        "silent": True,
+                                        "log": False,
                                     },
                                     {
                                         "op": "status_op",

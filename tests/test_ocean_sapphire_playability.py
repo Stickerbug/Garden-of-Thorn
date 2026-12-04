@@ -28,7 +28,7 @@ SAPPHIRE_MARK_STEPS = [
         'exile': True,
     },
     # Round 50 / 批次 AN：``move_to_exile`` 早已并进 ``move_card(zone:"exile")``。
-    {'op': 'move_card', 'zone': 'exile', 'card': {'ref': 'selected_card'}, 'silent': True},
+    {'op': 'move_card', 'zone': 'exile', 'card': {'ref': 'selected_card'}, 'log': False},
     {'op': 'log', 'message': '{source}的蓝宝石放逐1张攻击牌'},
 ]
 

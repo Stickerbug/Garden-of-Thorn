@@ -1405,7 +1405,7 @@ SAMPLE_SPOT_CHECKS = (
     ("for_each", "`source/items/targets/list/collection/values`、`as/var/name`、`limit` 默认 200", "一致"),
     ("schedule", "`event`/`target`/`after`/`repeat`/`when`/`body`。`when` 在到期时检查", "一致"),
     ("auto_play", "`mode`（card/zone_top）；`card`/`actor`/`target`/`auto_choice`/`no_cost`/`source_name`", "一致"),
-    ("move_card", "`mode`/`card`/`cards`/`zone`/`target_zone`/`position`/`target`（共享移动助手）", "一致"),
+    ("move_card", "`mode`、`card` 或 `cards`、`zone`、`position`、`target`", "一致"),
     ("move_card(zone:equipment)", "`card`、`target`、`effect_target`、`position`", "一致"),
     ("on_event", "`trigger`（play/this_play/after_all/equipment_trigger）+ `once`/`after`/`condition`/"
                  "`name`/`scope`/`duration`/`target`/`exclude_card_ids`/`effect`", "一致"),

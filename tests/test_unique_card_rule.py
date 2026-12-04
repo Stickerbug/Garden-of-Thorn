@@ -215,7 +215,7 @@ class UniqueCardRuleTests(unittest.TestCase):
         moved = run_v2_event(
             engine,
             context,
-            {'steps': [{'op': 'move_card', 'card': 'current_card', 'owner': 'source', 'to': 'deck'}]},
+            {'steps': [{'op': 'move_card', 'card': {'ref': 'current_card'}, 'target': 'source', 'zone': 'deck'}]},
         )
 
         self.assertTrue(moved.get('success'), moved)
