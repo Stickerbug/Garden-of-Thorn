@@ -5,14 +5,17 @@ from __future__ import annotations
 import random
 from typing import Any, TYPE_CHECKING
 
-from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_extra_hits, clamp_card_power
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance
 from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 from gtn.rules.game_engine_state import reset_card_after_play, reset_card_for_discard
 from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, normalize_zone_name
-from mod_spec_v2 import CREATE_CARD_OVERFLOW, CREATE_CARD_PROPERTIES, PILE_POSITIONS, PILE_ZONES
+from mod_spec_v2 import (
+    CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW, CREATE_CARD_PROPERTIES,
+    PILE_POSITIONS, PILE_ZONES,
+)
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -711,8 +714,11 @@ def create_cards(
     """Initialize new instances before placing them into a player's zone."""
     zone = params['zone']
     overflow = params.get('overflow', 'skip')
+    duplicate = params.get('on_duplicate', 'skip')
     if zone not in PILE_ZONES or overflow not in CREATE_CARD_OVERFLOW:
         raise V2ZoneError(f'create_card 的牌区或满手策略无效: {zone!r}, {overflow!r}')
+    if duplicate not in CREATE_CARD_DUPLICATE_POLICIES:
+        raise ValueError(f'create_card 的唯一牌重复处理无效: {duplicate!r}')
     properties = params.get('properties', {})
     if properties.keys() - CREATE_CARD_PROPERTIES:
         raise ValueError(f'不能初始化的牌属性: {sorted(properties.keys() - CREATE_CARD_PROPERTIES)}')
@@ -747,6 +753,7 @@ def create_cards(
     for target, position in destinations:
         player = self.players[target]
         created = 0
+        source_owned = target == player_id and getattr(card, 'def_id', None) == def_id
         for _ in range(amount):
             full = zone == 'hand' and not player.can_add_to_hand()
             if full and overflow == 'skip':
@@ -755,7 +762,13 @@ def create_cards(
             for prop, value in initial_values.items():
                 self._apply_card_property_value(new_card, prop, value)
             self._apply_setup_modifiers_to_card(target, new_card)
-            if not self._can_normally_acquire_card(target, new_card):
+            if duplicate == 'penalty' and self._apply_forced_unique_copy_penalty(
+                target, new_card, source_owned=source_owned,
+            ):
+                self._remember_created_card(new_card, context)
+                created += 1
+                continue
+            if duplicate == 'skip' and not self._can_normally_acquire_card(target, new_card):
                 self.log_msg(f"{self.pn(target)}已拥有唯一牌{new_card.name_cn}，未获得额外实例")
                 break
 
@@ -779,51 +792,6 @@ def create_cards(
                 log, target=self.pn(target), source=self.pn(player_id),
                 name=CARD_DEFS[def_id].name_cn, amount=created, count=created,
             ))
-
-
-def _copy_copies_to_deck_top_payload(
-    self: GameEngine, player_id: int, card: CardInstance | None, params: dict[str, Any],
-    log: str | bool | None, choice: dict | None, context: dict | None,
-) -> None:
-    """Create deck-top copies with their setup bonuses and uniqueness rules."""
-    target_id = self._resolve_target(player_id, params.get('target', 'self'))
-    def_id = str(params.get('def_id') or (getattr(card, 'def_id', '') if card else ''))
-    if not self._card_allowed(def_id):
-        return
-    count = min(20, max(0, self._eval_int(player_id, params.get('count', 1), card, 1)))
-    flags = normalize_card_flags(params.get('flags', []))
-    swift = self._eval_int(player_id, params.get('swift_value', 0), card, 0)
-    magic_swift = self._eval_int(player_id, params.get('magic_swift_value', 0), card, 0)
-    power = clamp_card_power(self._eval_int(player_id, params.get('power_value', 0), card, 0))
-    extra_hits = clamp_card_extra_hits(self._eval_int(player_id, params.get('extra_hits', 0), card, 0))
-    ps = self.players[target_id]
-    for _ in range(count):
-        new_card = CardInstance(def_id)
-        new_card.instance_flags.update(flags)
-        if swift > 0:
-            new_card.swift_value = swift
-            new_card.instance_flags.add('swift')
-        if magic_swift > 0:
-            new_card.magic_swift_value = magic_swift
-            new_card.instance_flags.add('magic_swift')
-        if power > 0:
-            new_card.power_value = power
-            new_card.instance_flags.add('power')
-        if extra_hits > 0:
-            new_card.extra_hits = extra_hits
-            new_card.setup_modifiers.add('explicit_extra_hits')
-        self._apply_setup_modifiers_to_card(target_id, new_card)
-        penalty_applied = self._apply_forced_unique_copy_penalty(
-            target_id,
-            new_card,
-            source_owned=(card is not None and getattr(card, 'def_id', None) == def_id),
-        )
-        if penalty_applied:
-            # 2026-10-19 新规则：副本已放逐并给虚空，不再进牌组。
-            continue
-        ps.deck.insert(0, new_card)
-    if log:
-        self.log_msg(log)
 
 
 def _move_card_remove_payload(

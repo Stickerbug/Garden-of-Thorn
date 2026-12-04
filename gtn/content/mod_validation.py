@@ -10,6 +10,7 @@ from mod_spec_v2 import (
     CARD_TYPES,
     CARD_ZONES,
     CONDITION_OPS,
+    CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
     DUAL_STEP_AND_EXPRESSION_OPS,
@@ -842,6 +843,9 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _request_ui_param_checks(step, label, errors, warnings if isinstance(warnings, list) else [])
     if op == "create_card":
         _validate_create_card(step, label, errors)
+    if op == "copy_card":
+        for field in sorted(step.keys() & {"def_id", "count", "to_zone", "to"}):
+            errors.append(f"{label}.{field} 已移除，按定义批量生成请用 create_card")
     if op == "schedule":
         _validate_schedule(step, label, errors)
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
@@ -857,7 +861,7 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
 
 def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
     fields = {
-        "op", "card", "zone", "target", "amount", "position", "overflow",
+        "op", "card", "zone", "target", "amount", "position", "overflow", "on_duplicate",
         "tags", "properties", "log", "condition", "run_if", "unless",
     }
     for field in sorted(step.keys() - fields):
@@ -883,6 +887,8 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
         "overflow" in step and step.get("zone") != "hand"
     ):
         errors.append(f"{label}.overflow 只适用于手牌，取值为 {' / '.join(CREATE_CARD_OVERFLOW)}")
+    if step.get("on_duplicate", "skip") not in CREATE_CARD_DUPLICATE_POLICIES:
+        errors.append(f"{label}.on_duplicate 必须是 {' / '.join(CREATE_CARD_DUPLICATE_POLICIES)}")
     tags = step.get("tags", [])
     if not isinstance(tags, list) or not all(is_namespaced_id(tag) for tag in tags):
         errors.append(f"{label}.tags 必须是完整标签 ID 的数组")

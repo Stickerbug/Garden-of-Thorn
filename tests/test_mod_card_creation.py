@@ -127,6 +127,48 @@ def test_mod_validation_reports_unsupported_creation_fields():
     ))
 
 
+@pytest.mark.parametrize('engine_type, enemy', [(GameEngine, 1), (GameEngine2v2, 2)])
+@pytest.mark.parametrize('source_id, extra_hits, count, swift, magic_swift', [
+    ('Grapes', 4, 7, 0, 0), ('MagicGrapes', 0, 3, 0, 0),
+    ('Peas', 30, 20, 0, 0), ('MagicPeas', 1, 4, 0, 0),
+    ('Seed', 0, 1, 2, 0), ('MagicSeed', 0, 1, 0, 3),
+])
+def test_jungle_cards_grow_new_instances_on_top_of_the_deck(
+    vanilla, monkeypatch, engine_type, enemy, source_id, extra_hits, count, swift, magic_swift,
+):
+    pack = load_mod(str(Path(__file__).resolve().parents[1] / 'mods' / 'Jungle Cards Addition.gtnmod'),
+                    resolve_assets=False)
+    assert not pack.errors, pack.errors
+    for definition in pack.cards:
+        monkeypatch.setitem(CARD_DEFS, definition.id, definition.to_card_def())
+    engine = engine_type()
+    engine.current_player = 0
+    engine.phase = 'action'
+    engine.round_num = 2
+    player = engine.players[0]
+    player.elixir = player.magic = 10
+    source = CardInstance(source_id, extra_hits=extra_hits, power_value=9)
+    player.hand = [source]
+    previous_top = CardInstance('Basic')
+    player.deck = [previous_top]
+    target = 0 if source_id in ('Seed', 'MagicSeed') else enemy
+    choice = {'target_player_id': target}
+    if engine_type is GameEngine2v2:
+        result = engine.play_card(0, source.instance_id, target, choice)
+    else:
+        result = engine.play_card(0, source.instance_id, choice)
+    assert result['success'], result
+    if result.get('needs_response'):
+        assert engine.resolve_forced_response()['success']
+    assert player.deck[-1] is previous_top
+    assert len(player.deck) == count + 1
+    for new_card in player.deck[:-1]:
+        assert new_card.def_id == source_id and new_card is not source
+        assert (new_card.extra_hits, new_card.power_value) == (0, 0)
+        assert (new_card.swift_value, new_card.magic_swift_value) == (swift, magic_swift)
+        assert {'sprout', 'exile'} <= new_card.flags
+
+
 @pytest.mark.parametrize('engine_type', [GameEngine, GameEngine2v2])
 def test_count_and_pick_use_the_same_resource_and_tag_filters(vanilla, engine_type):
     engine = engine_type()

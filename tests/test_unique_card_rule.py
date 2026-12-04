@@ -265,19 +265,15 @@ class UniqueCardRuleTests(unittest.TestCase):
         self.assertEqual([expected_void_id], [card.def_id for card in player.hand])
         self.assertEqual([], [card.def_id for card in player.deck])
 
-    def test_create_copies_to_deck_keeps_each_unique_copy_and_penalizes_each_extra(self):
+    def test_create_card_can_apply_the_duplicate_penalty_to_each_new_instance(self):
         engine = self.prepare_engine()
         player = engine.players[0]
         player.equipment.append(EquipmentInstance(CardInstance(UNIQUE_ID), 0))
 
-        engine._atomic_create_copies_to_deck_top(
-            0,
-            None,
-            {'target': 'self', 'def_id': UNIQUE_ID, 'count': 2},
-            '',
-            None,
-            {},
-        )
+        engine._run_effect_list(0, None, [{
+            'op': 'create_card', 'card': UNIQUE_ID, 'zone': 'deck', 'amount': 2,
+            'on_duplicate': 'penalty',
+        }], None, {})
 
         expected_void_id = engine._void_resolve_card_def_id('void:void')
         # 2026-10-19 设计：副本放逐，虚空加入手中（各2张）

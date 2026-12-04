@@ -32,6 +32,7 @@ TURN_SCHEDULE_EVENTS = {
 SCHEDULE_EVENTS = frozenset((*TURN_SCHEDULE_EVENTS.values(), "card_played"))
 SCHEDULE_MAX_OCCURRENCES = 999
 CREATE_CARD_OVERFLOW = ("skip", "discard", "enter")
+CREATE_CARD_DUPLICATE_POLICIES = ("skip", "penalty")
 CREATE_CARD_PROPERTIES = frozenset({
     "cost_e", "cost_m", "charge_value", "power_value", "power_base",
     "fusion_level", "fission_level", "extra_hits", "bonus_damage",
@@ -224,16 +225,14 @@ _CORE_LOGIC_OPS = {
     "auto_play",
     # Round 33 / 35：下面这几个旧名字已经退役（进 REMOVED_ATOMIC_OPS，写出来
     # 是显式报错），但它们的 ``_atomic_*`` 处理器**保留**给直接调用者：
-    # ``status_add_named`` / ``add_tag`` / ``add_tag_to_zone``（tests 直呼）、``copy_card_instance``
-    # （``copy_card`` 伞的 as_instance 段转交 + 测试 spy）、
-    # ``give_card_to_hand`` / ``create_copies_to_deck_top``（tests 直呼）。
+    # ``status_add_named`` / ``add_tag`` / ``add_tag_to_zone``（tests 直呼）、
+    # ``copy_card_instance``（实例复制及队列打出）。
     # 只有"退役 + 保留处理器"的名字才需要在这里额外登记，其余引擎原子
     # ``_CORE_LOGIC_OPS`` 已经全覆盖。
     "add_tag",
     "add_tag_to_zone",
     "status_add_named",
     "copy_card_instance",
-    "create_copies_to_deck_top",
     "modify_event_value",
     "player_stat",
     "player_property",
@@ -421,10 +420,8 @@ _CORE_LOGIC_OPS = {
     # ``turn_control(mode:"forced_action", …)``（旧名进 REMOVED_ATOMIC_OPS）。
     # Round 40 / 批次 AE-2：``assembler_effect``（重构机）下沉成卡数据里的
     # 通用步骤组合（request 选牌 → move_card 放逐 → random_choice 奖励表 →
-    # move_card(mode:"give") 造牌 → card_prop_change 迅捷 → status_op 碎片 →
+    # create_card 造牌 → card_prop_change 迅捷 → status_op 碎片 →
     # log），旧名进 REMOVED_ATOMIC_OPS。
-    # Round 33 / 批次 AB：``create_copies_to_deck_top`` 已并入
-    # ``copy_card(to_zone:"deck_top", count:N)``。
     # Round 43 / 批次 AG：``plank_immunity``（实现是 ``return None`` 的空步骤）已删除
     # ——木板的机制由装备标签 ``blocks_cheap_attacks`` 承载，卡数据里那一步直接删掉。
     # Round 37 / 批次 AD-2：``magic_relic_trigger`` 并进
@@ -1559,7 +1556,7 @@ REMOVED_ATOMIC_OPS = {
     "swap_hands": '{"op":"move_card","mode":"swap_hands","target1":"self","target2":"enemy"}',
     #   * 复制族 → copy_card 的 as_instance / to_zone / count
     "copy_card_instance": '{"op":"copy_card","as_instance":true,"source":{"ref":"current_card"},"target":"self","zone":"hand"}',
-    "create_copies_to_deck_top": '{"op":"copy_card","to_zone":"deck_top","count":1,"def_id":"<牌id>","target":"self"}',
+    "create_copies_to_deck_top": '{"op":"create_card","card":"vanilla:basic","zone":"deck","position":"top"}',
     #   * 揭示族 → reveal(mode=card_set|enemy_hand|hand)
     "reveal_card_set": '{"op":"reveal","mode":"card_set","source":"initial_deck","target":"target","viewer":"self"}',
     "reveal_enemy_hand": '{"op":"reveal","mode":"enemy_hand","target":"enemy"}',

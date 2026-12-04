@@ -5844,34 +5844,15 @@ class GameEngine(reality_events.RealityEngineMixin):
     # 旧名见 ``mod_spec_v2.REMOVED_ATOMIC_OPS``。
 
     def _atomic_copy_card(self, player_id, card, params, log, choice, context):
-        """Round 33 / 批次 AB：``copy_card`` 伞（``copy_card`` / ``copy_card_instance`` /
-        ``create_copies_to_deck_top`` 三合一）。
-
-        统一参数：``card``/``source``（复制哪张）、``target``（给谁）、``to_zone``
-        （``hand`` 缺省 / ``discard`` / ``deck`` / ``deck_top``）、``count``（造几张）、
-        ``as_instance``（true = 连实例升级一起复制，即旧 ``copy_card_instance``）。
-        """
-
-        raw_to = str(params.get('to_zone', params.get('to', '')) or '').strip().lower()
-        to_zone = {
-            'deck_top': 'deck_top', 'deck:top': 'deck_top', 'top': 'deck_top',
-            'deck': 'deck_top', 'draw_pile': 'deck_top', 'draw': 'deck_top',
-            'hand': 'hand', 'discard': 'discard', 'exile': 'exile',
-        }.get(raw_to, raw_to)
-        if to_zone not in ('', 'hand', 'discard', 'deck_top', 'exile'):
-            raise V2ZoneError(f"copy_card 的 to_zone 只认 hand/discard/deck(_top)/exile，收到 {raw_to!r}")
+        """Copy a live card or its pre-play snapshot."""
         mode = str(params.get('mode') or '').strip().lower()
         if self._reject_unknown_enum(
             'copy_card', 'mode', mode,
-            {'', 'plain', 'copy', 'copy_card', 'instance', 'copy_instance',
-             'copies', 'deck_top', 'top'},
+            {'', 'plain', 'copy', 'copy_card', 'instance', 'copy_instance'},
             player_id, card,
         ):
             return
         as_instance = bool(params.get('as_instance')) or mode in ('instance', 'copy_instance')
-        wants_copies = mode in ('copies', 'deck_top', 'top') or params.get('count') is not None
-        if wants_copies:
-            return self._copy_copies_to_deck_top_payload(player_id, card, params, log, choice, context)
         if as_instance or any(
             key in params for key in (
                 'base_instance', 'fission_level', 'setup_modifiers', 'unique_copy_penalty',
@@ -10075,11 +10056,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             log, target=self.pn(player_id), source=self.pn(player_id), count=1,
         ))
 
-    def _atomic_create_copies_to_deck_top(self, player_id, card, params, log, choice, context):
-        return self._copy_copies_to_deck_top_payload(player_id, card, params, log, choice, context)
-
-
-
     def _atomic_equipment_op(self, player_id, card, params, log, choice, context):
         """Round 33 / 批次 AC：``equipment_op`` 伞（7 合 1）。
 
@@ -12206,8 +12182,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     # Round 102 / 批次 CX-2：``_atomic_apply_turn_regen`` 已删除。整条「回合回复」现在是
     # **纯数据**：施加端=卡步骤（status_op + health_op/resource_op + log，见 Jungle 包两张
     # 大丽花），结算端=两个状态的 ``events.on_turn_start``。旧名进 REMOVED_ATOMIC_OPS。
-    _copy_copies_to_deck_top_payload = card_movement._copy_copies_to_deck_top_payload
-
     def _jungle_team_members(self, target_id: int) -> List[int]:
         teams = getattr(self, 'teams', None)
         if not isinstance(teams, list):

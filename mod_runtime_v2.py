@@ -161,7 +161,7 @@ ADVANCED_ATOMIC_OPS = {
     # 并进 ``reveal``；``steal_enemy_card`` / ``steal_card`` / ``give_card_to_hand`` /
     # ``give_card_to_deck`` / ``shuffle_discard_into_deck`` / ``shuffle_hand`` /
     # ``random_zone_card_to_hand`` / ``move_cards_to_deck`` / ``exile_this`` /
-    # ``swap_hands`` / ``copy_card_instance`` / ``create_copies_to_deck_top`` /
+    # ``swap_hands`` / ``copy_card_instance`` /
     # ``snapshot_card_props`` / ``restore_card_props`` / ``restore_*_stats``
     # 并进 ``move_card`` / ``copy_card`` / ``shuffle`` / ``snapshot`` / ``restore``。
     # Round 52 / 批次 AP：``restore`` 并进 ``snapshot(action:"load")``。
