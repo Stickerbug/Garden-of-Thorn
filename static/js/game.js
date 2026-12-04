@@ -4607,8 +4607,7 @@ function findCardDefIdByAnyName(name, defs = CARD_DEFS) {
     if (!needle) return null;
     if (defs[needle]) return needle;
     const { resources, aliases } = getCardCatalogueLookup(defs);
-    const resource = needle.includes(':') ? resources.get(needle) : undefined;
-    return resource ?? aliases.get(needle.toLowerCase()) ?? null;
+    return (needle.includes(':') ? resources.get(needle) : aliases.get(needle.toLowerCase())) ?? null;
 }
 
 function localizedCardTypeFromCn(typeName) {
@@ -12149,18 +12148,10 @@ function getGalleryCardDefs() {
 function getCardDef(defId) {
     const defs = getCardDefSource();
     if (defs[defId]) return defs[defId];
-    const raw = String(defId || '');
-    if (raw.includes(':')) {
-        const local = raw.split(':').pop();
-        if (defs[local]) return defs[local];
-        const pascal = local
-            .split(/[_-]+/)
-            .filter(Boolean)
-            .map(part => part.charAt(0).toUpperCase() + part.slice(1))
-            .join('');
-        if (defs[pascal]) return defs[pascal];
-    }
-    return null;
+    const key = String(defId || '');
+    if (!key.includes(':')) return null;
+    const definitionId = getCardCatalogueLookup(defs).resources.get(key);
+    return defs[definitionId] || null;
 }
 
 let cardDefsPayloadRefreshAt = 0;
