@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cards import ERROR_CARD_ID, CardDef, CardInstance
-from gtn.rules.card_declarations import card_has_flag
+from gtn.rules.card_declarations import card_has_flag, card_resource_id
 from gtn.rules.card_movement import discard_or_exile_after_play
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
@@ -569,7 +569,7 @@ def commit_card_play(
     magic = 0 if no_cost else int(card.cost_m)
     card._paid_e_this_play = int(elixir)
     card._paid_m_this_play = int(magic)
-    player.custom_vars['void_current_previous_def_id'] = str(player.custom_vars.get('void_last_played_def_id', '') or '')
+    player.custom_vars['previous_played_card_id'] = player.custom_vars.get('last_played_card_id', '')
     engine._spend_resource(player_id, 'elixir', elixir, card)
     engine._spend_resource(player_id, 'magic', magic, card)
 
@@ -584,6 +584,11 @@ def commit_card_play(
     _run_card_payment_hooks(engine, player_id, card, choice)
     card._play_was_countered_this_play = False
     return True, choice
+
+
+def remember_played_card(player: PlayerState, card: CardInstance) -> None:
+    player.custom_vars['last_played_card_id'] = card_resource_id(card)
+    player.custom_vars.pop('previous_played_card_id', None)
 
 
 def _prepare_duel_target(
@@ -748,8 +753,7 @@ def play_from_hand(
                 return response
         result = self._execute_card_effect(player_id, card, choice)
         if not team_mode:
-            player.custom_vars['void_last_played_def_id'] = getattr(card, 'def_id', '')
-            player.custom_vars.pop('void_current_previous_def_id', None)
+            remember_played_card(player, card)
         self._enforce_unique_cards_for_all()
         return result
     finally:

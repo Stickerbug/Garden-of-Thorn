@@ -11,6 +11,7 @@ from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
     card_event_declarations as _data_declarations,
 )
+from mod_spec_v2 import is_namespaced_id
 
 
 if TYPE_CHECKING:
@@ -77,20 +78,29 @@ def card_runtime_id(card_or_def: Any) -> str:
     return str(getattr(card_def, "id", "") or "")
 
 
+def card_resource_id(card_or_def: Any) -> str:
+    identifier = declared_card_value(card_or_def, 'id')
+    return identifier if is_namespaced_id(identifier) else ''
+
+
 def registered_card_runtime_id(resource_id: str, loadout: Any = None) -> str | None:
-    """Resolve an exact resource or legacy ID to its registered definition key."""
-    if resource_id in CARD_DEFS:
+    """Resolve namespaced IDs against the card's declared identity."""
+    canonical = is_namespaced_id(resource_id)
+    direct = CARD_DEFS.get(resource_id)
+    if direct is not None and (not canonical or card_resource_id(direct) == resource_id):
         return resource_id
     registry = (getattr(loadout, 'registries', None) or {}).get('cards', {})
     resource = registry.get(resource_id)
     if isinstance(resource, dict):
         runtime_id = str(resource.get('legacy_id') or resource.get('runtime_id') or resource_id)
         definition = CARD_DEFS.get(runtime_id)
-        if definition is not None and (definition.v2_resource or {}).get('id') == resource_id:
+        if definition is not None and card_resource_id(definition) == resource_id:
             return runtime_id
+    if canonical:
+        return next((key for key, definition in CARD_DEFS.items() if card_resource_id(definition) == resource_id), None)
     for runtime_id, definition in CARD_DEFS.items():
         resource = getattr(definition, 'v2_resource', None) or {}
-        if resource_id in (resource.get('id'), resource.get('legacy_id'), resource.get('runtime_id'), definition.id):
+        if resource_id in (resource.get('legacy_id'), resource.get('runtime_id'), definition.id):
             return runtime_id
     return None
 

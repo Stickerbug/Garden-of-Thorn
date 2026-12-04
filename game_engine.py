@@ -87,7 +87,7 @@ from gtn.rules.card_play import (
     can_play_card as check_card_play_allowed,
     card_local_id_values, cards_played_this_turn_count, choice_is_cancelled, choice_request_satisfied,
     commit_unpaid_choice_play, extra_elixir_cost, finish_negated_card_play,
-    legacy_play_rule, play_from_hand, play_legacy_card_effect, request_deck_reorder,
+    legacy_play_rule, play_from_hand, play_legacy_card_effect, remember_played_card, request_deck_reorder,
     resolve_deck_reorder, settle_played_card_destination, typed_hand_choice_matches,
 )
 from gtn.rules.counter_resolution import (
@@ -5280,7 +5280,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _clamp_response_props = clamp_response_props
 
     _discard_card = card_movement.discard_card
-    _is_void_antimatter = card_movement.is_void_antimatter
     _note_equipment_equipped = card_events.note_equipment_equipped
     _put_card_in_exile = card_movement.put_card_in_exile
     _handle_card_exiled = card_movement.handle_card_exiled
@@ -9879,11 +9878,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._check_game_over()
         if getattr(self, 'pending_v2_ui', None):
             result['needs_v2_ui'] = True
-        try:
-            ps.custom_vars['void_last_played_def_id'] = getattr(card, 'def_id', '')
-            ps.custom_vars.pop('void_current_previous_def_id', None)
-        except Exception:
-            pass
+        remember_played_card(ps, card)
         if (
             int(getattr(self, '_card_resolution_depth', 0) or 0) <= 1
             and not self.game_over
@@ -10091,7 +10086,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         else:
             hits = clamp_damage_hits(base_hits)
         is_precision = bool(params.get('is_precision', params.get('precision', False)))
-        is_precision = is_precision or 'precision' in self._effective_card_flags(card)
+        is_precision = is_precision or (
+            params.get('precision_inherit') is not False and 'precision' in self._effective_card_flags(card)
+        )
         amount = self._modified_attack_damage(amount, card)
         self._incoming_damage_hint[target_id] = int(amount)
         crit_bonus_multiplier = 1.0

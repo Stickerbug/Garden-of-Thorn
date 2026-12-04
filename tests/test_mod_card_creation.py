@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -125,6 +126,26 @@ def test_mod_validation_reports_unsupported_creation_fields():
     assert all(any(field in error for error in errors) for field in (
         'on_play[0].card', 'on_play[0].position', 'on_play[0].count', 'on_play[0].properties.typo',
     ))
+
+
+def test_creation_and_count_resolve_namespaced_ids_by_the_declared_resource(vanilla, monkeypatch):
+    monkeypatch.setitem(CARD_DEFS, 'fixture:alias', replace(
+        CARD_DEFS['ManaOrb'], id='fixture:alias', v2_resource={'id': 'fixture:orb'},
+    ))
+    engine = GameEngine()
+    errors = []
+    monkeypatch.setattr(engine, '_log_mod_runtime_error', lambda _, error, *args: errors.append(str(error)))
+    ctx = {'source_player': 0}
+
+    for reference in ('ManaOrb', 'fixture:alias', 'fixture:orb'):
+        run_v2_steps(engine, ctx, [{'op': 'create_card', 'zone': 'hand',
+                                    'card': {'op': 'const', 'value': reference}}])
+
+    assert [card.def_id for card in engine.players[0].hand] == ['fixture:alias']
+    wanted = {'op': 'zone_count', 'zone': 'hand', 'filter': {'def_id': 'fixture:orb'}}
+    assert eval_v2_value(engine, ctx, wanted) == 1
+    assert eval_v2_value(engine, ctx, {**wanted, 'filter': {'def_id': 'fixture:alias'}}) == 0
+    assert len(errors) == 2 and all(ref in err for ref, err in zip(('ManaOrb', 'fixture:alias'), errors))
 
 
 @pytest.mark.parametrize('engine_type, enemy', [(GameEngine, 1), (GameEngine2v2, 2)])

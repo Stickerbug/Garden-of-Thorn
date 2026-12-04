@@ -8,9 +8,10 @@ from types import MethodType
 from typing import TYPE_CHECKING, Any
 
 from cards import ERROR_CARD_ID, CardInstance
-from gtn.rules.card_declarations import declared_card_value
+from gtn.rules.card_declarations import card_resource_id
 from gtn.rules.card_flags import normalize_card_flag
 from mod_runtime_v2 import normalize_zone_name
+from mod_spec_v2 import is_namespaced_id
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -181,8 +182,9 @@ def card_matches_filter(
             allowed_ids = {str(item) for item in wanted_ids if str(item or '')}
         else:
             allowed_ids = {str(wanted_ids)}
-        if allowed_ids and card.def_id not in allowed_ids and declared_card_value(card, 'id') not in allowed_ids:
-            return False
+        if allowed_ids and card_resource_id(card) not in allowed_ids:
+            if card.def_id not in allowed_ids or is_namespaced_id(card.def_id):
+                return False
     name_filter = spec.get('name_contains', spec.get('name'))
     if name_filter:
         if str(name_filter) not in str(getattr(card, 'name_cn', '') or ''):

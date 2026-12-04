@@ -1432,7 +1432,7 @@ def category_sort_key(category: str) -> tuple:
 # 所以这里不再重复列它们；这张表只留**真的读不到**的（目前为空，保留结构给以后）。
 OUT_OF_ATOM_PARAMS = ()
 SAMPLE_SPOT_CHECKS = (
-    ("request", "`type`（target/card/confirm/zone/forced_target/discount_copy/reorder_deck）"
+    ("request", "`type`（target/card/confirm/zone/forced_target/reorder_deck）"
                 "选类别；`target` 类只写 `context['target_player']`", "一致"),
     ("deal_damage", "运行时 `amount` 默认 0 / 引擎默认 6，`target` 默认 `target` / `enemy`", "本表标 ⚠，见附录 C"),
     ("direct_damage", "`source_text` 三级回落（`source_text`→`source_name`→`label`）", "一致"),

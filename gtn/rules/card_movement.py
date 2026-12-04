@@ -6,6 +6,7 @@ import random
 from typing import Any, TYPE_CHECKING
 
 from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_layer
+from gtn.rules.card_declarations import registered_card_runtime_id
 from gtn.rules.card_events import dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
 from gtn.rules.game_engine_state import fresh_card_copy_from_dict, reset_card_after_play, reset_card_for_discard
@@ -14,7 +15,7 @@ from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_b
 from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, normalize_zone_name
 from mod_spec_v2 import (
     COPY_CARD_BASES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW, CREATE_CARD_PROPERTIES,
-    PILE_POSITIONS, PILE_ZONES,
+    PILE_POSITIONS, PILE_ZONES, is_namespaced_id,
 )
 
 if TYPE_CHECKING:
@@ -114,10 +115,25 @@ def _detach_for_destination(
     return fallback_owner_id if owner_id is None else owner_id
 
 
+def _detach_for_pile_move(self: GameEngine, player_id: int, source: CardInstance | None,
+                          card: CardInstance, zone: str, owners: list[int], fallback_owner: int,
+                          requested: object) -> tuple[int, str | int, bool]:
+    if requested is None:
+        position = 'top' if zone == 'deck' else 'bottom'
+        return _detach_for_destination(self, card, owners, fallback_owner), position, False
+    prior_owner, prior_zone, _ = self._find_card_location(card)
+    target = owners[0] if owners else prior_owner
+    if target is None:
+        target = fallback_owner
+    pile = getattr(self.players[target], zone)
+    position = _position(self, player_id, source, pile, requested, moving=card)
+    owner = _detach_for_destination(self, card, owners, fallback_owner)
+    return owner, position, owner == prior_owner and zone == prior_zone
 
-def discard_card(self: GameEngine, ps: PlayerState, card: CardInstance) -> None:
+
+def discard_card(self: GameEngine, ps: PlayerState, card: CardInstance, *, position: str | int = 'bottom') -> None:
     reset_card_for_discard(card)
-    ps.discard.append(card)
+    place_card_in_pile(ps.discard, card, position, randint=random.randint)
     dispatch_zone_entry_hook(self, 'on_card_discarded', ps.player_id, card)
     from gtn.rules.formal_logic_runtime import on_card_discarded as formal_logic_card_discarded
     formal_logic_card_discarded(
@@ -143,26 +159,22 @@ def discard_or_exile_after_play(
         engine._discard_card(player, card)
 
 
-def is_void_antimatter(self: GameEngine, card: CardInstance | None) -> bool:
-    return self._card_has_flag(card, 'void_antimatter')
-
-
-def put_card_in_exile(self: GameEngine, owner_id: int, card: CardInstance | None, trigger: bool = True) -> None:
+def put_card_in_exile(self: GameEngine, owner_id: int, card: CardInstance | None, trigger: bool = True,
+                      *, position: str | int = 'bottom') -> None:
     if card is None or not self._valid_player_id(owner_id):
         return
     ps = self.players[owner_id]
     if card in ps.exile:
         return
-    ps.exile.append(card)
+    place_card_in_pile(ps.exile, card, position, randint=random.randint)
     if trigger:
         self._handle_card_exiled(owner_id, card)
     dispatch_zone_entry_hook(self, 'on_card_exiled', owner_id, card)
 
 
 def handle_card_exiled(self: GameEngine, owner_id: int, card: CardInstance) -> None:
-    if self._is_void_antimatter(card):
-        for target_id in self._resolve_targets(owner_id, 'all_others'):
-            self.deal_attack_damage(target_id, 10, 1, attacker_id=owner_id, source_card=card)
+    if self._card_has_v2_event(card.card_def, 'on_exile'):
+        self._run_card_event(owner_id, card, 'exile', None, {'source_id': owner_id, 'target_id': owner_id})
 
 
 def record_ocean_active_discard(self: GameEngine, player_id: int, amount: int = 1) -> None:
@@ -171,9 +183,13 @@ def record_ocean_active_discard(self: GameEngine, player_id: int, amount: int = 
 
 def discard_card_and_note(
     self: GameEngine, owner_id: int, card: CardInstance, count_as_active_discard: bool = True,
+    *, position: str | int = 'bottom',
 ) -> None:
     """Finish the discard and its hooks before recording the active discard."""
-    self._discard_card(self.players[owner_id], card)
+    if position == 'bottom':
+        self._discard_card(self.players[owner_id], card)
+    else:
+        self._discard_card(self.players[owner_id], card, position=position)
     if count_as_active_discard:
         self._note_active_discard(owner_id, 1)
 
@@ -246,11 +262,12 @@ def _move_card_to_hand(
         place_card_in_pile(player.hand, target_card, position, randint=random.randint)
     else:
         player.add_to_hand(target_card, index=_hand_index(player.hand, position))
+    if log is None and owner_id is not None and owner_id != target_id:
+        log = params.get('log_transfer')
     if isinstance(log, str) and log:
         self.log_msg(self._format_step_log(
             log, target=self.pn(target_id), source=self.pn(player_id), card=target_card.name_cn,
-            moved_card=target_card.name_cn, from_owner=self.pn(owner_id if owner_id is not None else player_id),
-            amount=1, count=1,
+            from_owner=self.pn(owner_id if owner_id is not None else player_id), amount=1, count=1,
         ))
     if unique_penalty:
         try:
@@ -279,14 +296,9 @@ def _move_card_to_deck(
     forced_owner_ids = self._step_target_ids(
         player_id, card, params, context, op='move_card', keys=('owner',),
     ) if params.get('owner') is not None else []
-    raw_position = params.get('position')
-    if isinstance(raw_position, (int, dict)):
-        owner_id = forced_owner_ids[0] if forced_owner_ids else self._find_card_location(target_card)[0]
-        pile = self.players[player_id if owner_id is None else owner_id].deck
-        position = _position(self, player_id, card, pile, raw_position, moving=target_card)
-    else:
-        position = self._step_zone_position(params, op='move_card')
-    owner_id = _detach_for_destination(self, target_card, forced_owner_ids, player_id)
+    owner_id, position, _ = _detach_for_pile_move(
+        self, player_id, card, target_card, 'deck', forced_owner_ids, player_id, params.get('position'),
+    )
     place_card_in_pile(
         self.players[owner_id].deck, target_card, position, randint=random.randint,
     )
@@ -299,14 +311,7 @@ def _move_card_to_discard(
     self: GameEngine, player_id: int, card: CardInstance | None, params: dict,
     log: str | bool | None, choice: dict | None, context: dict | None,
 ) -> None:
-    # Round 14 / batch 2: 目的区自洽 + 位置词表校验（hand/discard/exile 无位置
-    # 概念，取值仍需合法）；``owner`` 是新增的目的玩家参数，旧数据不写它时
-    # 仍旧按牌的当前位置归堆。
-    #
-    # Round 29：本方法从"公开原子 move_to_discard"降为 ``move_card(zone:"discard")``
-    # 的实现体（私有名去掉 ``_atomic_`` 前缀，不再单独登记为 op）。
     self._assert_step_zone(params, 'discard', op='move_card')
-    self._step_zone_position_or_none(params, op='move_card')
     target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
     if not target_card:
         return
@@ -332,8 +337,13 @@ def _move_card_to_discard(
         player_id, card, params, context, op='move_card', keys=('owner',),
     ) if has_explicit_owner else []
     fallback_owner_id = owner_before if owner_before is not None else player_id
-    owner_id = _detach_for_destination(self, target_card, forced_owner_ids, fallback_owner_id)
-    self._discard_card_and_note(owner_id, target_card, note_active_discard)
+    owner_id, position, reorder = _detach_for_pile_move(
+        self, player_id, card, target_card, 'discard', forced_owner_ids, fallback_owner_id, params.get('position'),
+    )
+    if reorder:
+        place_card_in_pile(self.players[owner_id].discard, target_card, position, randint=random.randint)
+    else:
+        self._discard_card_and_note(owner_id, target_card, note_active_discard, position=position)
     if params.get('silent') or params.get('hide_log') or (isinstance(context, dict) and context.get('suppress_detail_logs')):
         return
     self.log_msg(log or f"{target_card.name_cn}移入弃牌堆")
@@ -345,15 +355,19 @@ def _move_card_to_exile(
 ) -> None:
     """Move a card reference into the exile zone (``move_card(zone:"exile")``)."""
     self._assert_step_zone(params, 'exile', op='move_card')
-    self._step_zone_position_or_none(params, op='move_card')
     target_card = self._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
     if target_card is None:
         return
     forced_owner_ids = self._step_target_ids(
         player_id, card, params, context, op='move_card', keys=('owner',),
     ) if params.get('owner') is not None else []
-    owner_id = _detach_for_destination(self, target_card, forced_owner_ids, player_id)
-    self._put_card_in_exile(owner_id, target_card)
+    owner_id, position, reorder = _detach_for_pile_move(
+        self, player_id, card, target_card, 'exile', forced_owner_ids, player_id, params.get('position'),
+    )
+    if reorder:
+        place_card_in_pile(self.players[owner_id].exile, target_card, position, randint=random.randint)
+    else:
+        self._put_card_in_exile(owner_id, target_card, position=position)
     if params.get('silent') or params.get('hide_log') or log is False:
         return
     self.log_msg(log or f"{target_card.name_cn}被放逐")
@@ -715,8 +729,10 @@ def create_cards(
     zone, overflow, duplicate = _card_destination(params, default_zone='', default_duplicate='skip')
 
     reference = self._step_text_value(player_id, card, params['card'])
-    def_id = self._resolve_card_id_ref(player_id, reference, card)
-    if def_id not in CARD_DEFS or def_id == ERROR_CARD_ID:
+    if not is_namespaced_id(reference):
+        raise ValueError(f'造牌必须使用完整卡牌 ID: {reference!r}')
+    def_id = registered_card_runtime_id(reference, getattr(self, 'v2_loadout', None))
+    if def_id is None or def_id == ERROR_CARD_ID:
         raise ValueError(f'找不到卡牌定义: {reference!r}')
     if isinstance(context, dict):
         context.pop('last_created_card_instance_id', None)

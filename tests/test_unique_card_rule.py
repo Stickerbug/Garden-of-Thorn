@@ -18,9 +18,9 @@ from mod_runtime_v2 import run_v2_event
 
 
 ROOT = Path(__file__).resolve().parents[1]
-UNIQUE_ID = 'test:unique-rule-card'
-VOID_ID = 'test:unique-rule-void'
-NORMAL_ID = 'test:unique-rule-normal'
+UNIQUE_ID = 'test:unique_rule_card'
+VOID_ID = 'test:unique_rule_void'
+NORMAL_ID = 'test:unique_rule_normal'
 
 
 def make_def(def_id, *, flags=(), legacy_id='', count=4):

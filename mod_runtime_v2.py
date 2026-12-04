@@ -17,6 +17,7 @@ from cards import (
     clamp_damage_hits,
 )
 from gtn.rules.damage_types import DAMAGE_TYPE_PHYSICAL
+from gtn.rules.effect_values import last_played_card_id
 from gtn.rules.runtime_inputs import find_live_card_by_instance_id as _find_card_by_instance_id
 from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
@@ -438,7 +439,7 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
 
     # Round 36 / 批次 AD-1：请求族四合一 —— ``request(type:"target")`` 是旧的
     # 运行时原生分支（选目标窗口的结果写进 ``context['target_player']``）；
-    # 其余类别（card / confirm / zone / forced_target / discount_copy /
+    # 其余类别（card / confirm / zone / forced_target /
     # reorder_deck）落到下面的引擎原子分派，由 ``_atomic_request`` 承接。
     if op == "request" and str(step.get("type") or "").strip().lower() == "target":
         choice = context.get("choice")
@@ -487,7 +488,9 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                 card_flags = engine._effective_card_flags(card) or card_flags
             except Exception:
                 pass
-        is_precision = bool(params.get("is_precision", params.get("precision", False))) or "precision" in card_flags
+        is_precision = bool(params.get("is_precision", params.get("precision", False))) or (
+            params.get("precision_inherit") is not False and "precision" in card_flags
+        )
         crit_bonus_multiplier = 1.0
         try:
             crit_bonus_multiplier = float(params.get("crit_bonus_multiplier", 1.0) or 1.0)
@@ -1761,6 +1764,9 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
     if op in ("card_prop", "card_property"):
         card = _resolve_card(engine, context, expr.get("card", "current_card"))
         return _card_prop(card, expr.get("prop", expr.get("property", expr.get("field", ""))))
+    if op == "last_played_card":
+        target = resolve_v2_target(engine, context, expr.get("target", "source"))
+        return last_played_card_id(engine, _player_id(engine, target))
     if op == "count":
         # 计数表达式（三叉戟"该卡牌标签数量×5"等）：对象可为集合/列表或数值。
         subject = eval_v2_value(engine, context, expr.get("of", expr.get("value")))
@@ -4237,7 +4243,7 @@ def _materialize_atomic_value(engine, context: Dict[str, Any], value: Any):
     if marker in {
         "const", "literal", "var", "temp_var", "player_var", "global_var", "player_stat",
         "player_property", "card_prop", "card_property", "equipment_prop", "equipment_property",
-        "zone_count",
+        "zone_count", "last_played_card",
         "equipment_count_targeting",
         "hand_full", "count", "add", "sub", "mul", "div", "+", "-",
         "*", "/", "min", "max", "clamp", "floor", "ceil", "last_damage", "event_value",

@@ -44,6 +44,13 @@ def _compare(a: Any, b: Any, operator: Any) -> bool:
     return a >= b
 
 
+def last_played_card_id(engine: GameEngine, player_id: int) -> str:
+    if not 0 <= player_id < len(engine.players):
+        return ''
+    state = engine.players[player_id].custom_vars
+    return state.get('previous_played_card_id', state.get('last_played_card_id', ''))
+
+
 def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance | None = None) -> Any:
     if not isinstance(expr, dict):
         if isinstance(expr, (int, float, bool)):
@@ -167,6 +174,8 @@ def _eval_expr(self: GameEngine, player_id: int, expr: Any, card: CardInstance |
     if ref == 'status_count':
         target_id = self._resolve_target(player_id, expr.get('target', 'self'))
         return self._get_status_count(target_id, expr.get('status', ''))
+    if ref == 'last_played_card':
+        return last_played_card_id(self, self._resolve_target(player_id, expr.get('target', 'self')))
     if ref == 'player_stat':
         # 设计 2026-09-29：引擎路径条件与运行时同口径——读玩家资源
         # （elixir/magic/health/max_* 等）。此前引擎求值器不认，条件恒 0。

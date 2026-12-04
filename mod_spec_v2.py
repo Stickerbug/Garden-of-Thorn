@@ -578,7 +578,7 @@ EXPRESSION_OPS = frozenset({
     "zone_count", "zone_top_ids", "zone_random_ids",
     "deck_top_ids", "equipment_count_targeting", "hand_full",
     # 卡与卡属性
-    "current_card", "this_card", "card_prop", "card_property", "card_cost",
+    "current_card", "this_card", "card_prop", "card_property", "card_cost", "last_played_card",
     "actual_card_cost", "card_var", "card_custom_var",
     "cards_played", "cards_played_this_turn", "played_cards_this_turn",
     # 选择/已选
@@ -652,7 +652,7 @@ _CORE_LOGIC_OPS |= set(EXPRESSION_OPS) | set(CONDITION_OPS)
 # "事件与声明键 = 12"指的是**规范时点数**，不是这张表的长度。
 EVENT_HOOK_OPS = frozenset({
     # 出牌 / 响应
-    "play", "on_play", "card_used", "response",
+    "play", "on_play", "on_exile", "card_used", "response",
     "on_card_used", "on_response",
     # 回合时点
     "owner_turn_start", "target_turn_start", "owner_turn_end", "enemy_turn_start",
@@ -825,7 +825,7 @@ DAMAGE_PARAM_PIPELINES = {
     "power_once": {"pipelines": (DAMAGE_PIPELINE_ATTACK,), "note": "只在第一段算力量"},
     "on_crit": {"pipelines": (DAMAGE_PIPELINE_ATTACK,), "note": "暴击回调（攻击侧独有）"},
     "inherit_bounce_extra_hits": {"pipelines": (DAMAGE_PIPELINE_ATTACK,), "note": "弹射链（``bounce`` 选择器）每段是否继承子瓣"},
-    "precision_inherit": {"pipelines": (DAMAGE_PIPELINE_ATTACK,), "note": "弹射链是否继承精准（旧的 ricochet_attack 口径）"},
+    "precision_inherit": {"pipelines": (DAMAGE_PIPELINE_ATTACK,), "note": "攻击是否继承来源卡牌的精准标签"},
     "per_target_amount": {"pipelines": (DAMAGE_PIPELINE_ATTACK,), "note": "弹射链后续每段伤害（省略 = 沿用主段的 ``amount``）"},
     "per_target_hits": {"pipelines": (DAMAGE_PIPELINE_ATTACK,), "note": "弹射链后续每段段数（省略 = 沿用主段的 ``hits``）"},
     # Round 42 / 批次 AF：``heal`` / ``heal_percent``（别名 ``ratio``）是
