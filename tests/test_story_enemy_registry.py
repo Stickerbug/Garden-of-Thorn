@@ -34,8 +34,9 @@ class EnemyRegistryTests(unittest.TestCase):
         self.assertEqual(entry["lunatic_max_health"], 94)
         bash = effect(entry["moves"][1]["effects"], "damage")
         self.assertEqual((bash["amount"], bash["lunatic_amount"]), (18, 22))
-        recoil = effect(entry["moves"][1]["effects"], "self_damage")
-        self.assertEqual((recoil["amount"], recoil["lunatic_amount"]), (18, 22))
+        # 「舍身突击」由特性承担，头锤本身不再写 self_damage。
+        self.assertIsNone(effect(entry["moves"][1]["effects"], "self_damage"))
+        self.assertIn("sacrifice_strike", entry.get("traits") or ())
 
     def test_summon_cost_uses_the_hp_the_sheet_declares(self):
         hive = enemy_registry.redesigned_enemies()["hive"]
