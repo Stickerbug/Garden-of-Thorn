@@ -61,8 +61,10 @@ TURN_CONTROL_MODES = ("end", "skip", "extra", "forced_action", "exclude_targets"
 TURN_EXCLUSION_SELECTORS = ("target", "exclude")
 TURN_EXCLUSION_FIELDS = frozenset({"op", "mode", "condition", "run_if", "unless", *TURN_EXCLUSION_SELECTORS})
 EQUIPMENT_CAPACITY_STATS = ("max_health", "max_elixir", "max_magic")
+EQUIPMENT_STATUS_ARMOR_FIELDS = frozenset({"status", "present", "absent"})
 WHILE_EQUIPPED_FIELDS = {
     **dict.fromkeys(("armor", *EQUIPMENT_CAPACITY_STATS), "nonnegative_integer"),
+    "armor_by_status": "status_armor",
     "status_immunity": "boolean",
 }
 
@@ -1961,6 +1963,7 @@ AUTHOR_SCHEMA = {
     "turnExclusionSelectors": list(TURN_EXCLUSION_SELECTORS),
     "turnExclusionFields": sorted(TURN_EXCLUSION_FIELDS),
     "whileEquippedFields": WHILE_EQUIPPED_FIELDS,
+    "equipmentStatusArmorFields": sorted(EQUIPMENT_STATUS_ARMOR_FIELDS),
     "cardTransformFields": {op: sorted(fields) for op, fields in CARD_TRANSFORM_FIELDS.items()},
 }
 

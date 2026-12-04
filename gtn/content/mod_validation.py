@@ -16,6 +16,7 @@ from mod_spec_v2 import (
     CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_OVERFLOW,
     CREATE_CARD_PROPERTIES,
+    EQUIPMENT_STATUS_ARMOR_FIELDS,
     EVENT_HOOK_OPS,
     EXPRESSION_OPS,
     FORMAT_VERSION,
@@ -644,6 +645,21 @@ def _validate_while_equipped(value: Any, path: str, errors: list[str]) -> None:
             errors.append(f"{path}.{field} 必须是非负整数")
         elif kind == "boolean" and not isinstance(setting, bool):
             errors.append(f"{path}.{field} 必须是布尔值")
+        elif kind == "status_armor":
+            _validate_equipment_status_armor(setting, f"{path}.{field}", errors)
+
+
+def _validate_equipment_status_armor(value: Any, path: str, errors: list[str]) -> None:
+    if not isinstance(value, dict):
+        errors.append(f"{path} 必须是对象")
+        return
+    for field in sorted(value.keys() - EQUIPMENT_STATUS_ARMOR_FIELDS):
+        errors.append(f"{path}.{field} 不是按状态提供护甲的参数")
+    if not is_namespaced_id(value.get("status")):
+        errors.append(f"{path}.status 必须是完整状态 ID")
+    for field, amount in (("present", value.get("present")), ("absent", value.get("absent", 0))):
+        if type(amount) is not int or amount < 0:
+            errors.append(f"{path}.{field} 必须是非负整数")
 
 
 def _validate_outgoing_damage(modifier: Any, path: str, errors: list[str]) -> None:

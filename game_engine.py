@@ -3526,8 +3526,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             if name != primary:
                 self._set_custom_status_value(player_id, name, 0)
         self._set_custom_status_value(player_id, primary, value)
-        if any(str(name) in ('jungle:shield', 'shield') for name in aliases):
-            self._refresh_garden_magic_disc_bonuses()
+        equipment_placement.refresh_armor_after_status_group_write(self, primary, aliases)
 
     def _hel_luck_keys(self) -> tuple:
         return ('hel:luck', 'luck', '幸运')
@@ -11988,8 +11987,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         return self._valid_player_id(player_id) and bool(list(
             self._active_equipment_targeting_flag(player_id, 'shield_decay_immune'),
         ))
-
-    _refresh_garden_magic_disc_bonuses = equipment_placement.refresh_garden_magic_disc_bonuses
 
     def _garden_magic_cutter_after_hit(self, attacker_id: int, target_id: int, damage: int):
         if damage <= 0 or not self._garden_players_are_enemies(attacker_id, target_id):

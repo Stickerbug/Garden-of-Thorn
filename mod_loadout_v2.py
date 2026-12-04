@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
+from gtn.rules.official_statuses import status_ids as official_status_ids
 from mod_spec_v2 import (
     CARD_TRANSFORM_FIELDS,
     RESERVED_NAMESPACES,
@@ -108,6 +109,7 @@ def build_v2_loadout(
                     result.patches.append(patch)
 
     _apply_patches(result)
+    _check_equipment_status_references(result)
     if known_card_ids is not None:
         _check_card_references(result, set(known_card_ids) | result.registries["cards"].keys())
 
@@ -127,6 +129,21 @@ def build_v2_loadout(
         "compatibility": _hashable_compatibility(result.compatibility),
     })
     return result
+
+
+def _check_equipment_status_references(result: LoadoutResult) -> None:
+    known_status_ids = set(official_status_ids()) | result.registries["statuses"].keys()
+    for card_id, card in result.registries["cards"].items():
+        events = card.get("events")
+        projection = events.get("on_equipment_projection") if isinstance(events, dict) else None
+        ongoing = projection.get("while_equipped") if isinstance(projection, dict) else None
+        condition = ongoing.get("armor_by_status") if isinstance(ongoing, dict) else None
+        status = condition.get("status") if isinstance(condition, dict) else None
+        if isinstance(status, str) and status not in known_status_ids:
+            result.errors.append(
+                f"cards.{card_id}.events.on_equipment_projection.while_equipped.armor_by_status.status "
+                f"引用了不存在的状态 {status}"
+            )
 
 
 def _check_card_references(result: LoadoutResult, known_ids: Set[str]) -> None:

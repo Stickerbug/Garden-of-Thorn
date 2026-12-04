@@ -91,6 +91,42 @@ def test_lab_reports_invalid_equipment_projection_fields_before_play():
                    for error in report['errors'])
 
 
+def test_lab_applies_armor_from_a_declared_status_and_keeps_spent_armor():
+    anchor = {'op': 'equipment_op', 'mode': 'give', 'card': 'lab:anchor'}
+    report = run_lab('2v2', steps=[
+        {'op': 'equipment_op', 'mode': 'give', 'card': 'lab:conditional'},
+        {'op': 'status_op', 'action': 'add', 'status': 'hel:luck', 'amount': 1},
+        anchor,
+        {'op': 'player_stat_change', 'mode': 'set', 'stat': 'armor', 'amount': 1},
+        anchor,
+    ], extra_cards=[
+        {'id': 'lab:conditional', 'card_type': 'root', 'events': {'on_equipment_projection': {
+            'while_equipped': {'armor_by_status': {'status': 'hel:luck', 'present': 5, 'absent': 2}},
+        }}},
+        {'id': 'lab:anchor', 'card_type': 'root'},
+    ])
+    assert report['success'], report['errors']
+    armor_changes = [
+        armor for row in report['trace']
+        if (armor := row['changes'].get('players', {}).get('0', {}).get('armor'))
+    ]
+    assert armor_changes == [
+        {'before': 0, 'after': 2}, {'before': 2, 'after': 5}, {'before': 5, 'after': 1},
+    ]
+    assert report['after'][0]['armor'] == 1
+
+
+def test_lab_links_conditioned_armor_to_a_known_status_before_play():
+    report = run_lab('1v1', 'vanilla:manaorb', extra_cards=[{
+        'id': 'lab:conditional', 'card_type': 'root', 'events': {'on_equipment_projection': {
+            'while_equipped': {'armor_by_status': {'status': 'lab:missing', 'present': 2}},
+        }},
+    }])
+    assert not report['success']
+    assert any('while_equipped.armor_by_status.status' in error and 'lab:missing' in error
+               for error in report['errors'])
+
+
 def test_lab_applies_next_turn_target_exclusions_from_authored_selectors():
     report = run_lab('2v2', steps=[{
         'op': 'turn_control', 'mode': 'exclude_targets', 'target': 'all_enemies',
