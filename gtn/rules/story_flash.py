@@ -2,8 +2,10 @@
 
 Design rules confirmed by the maintainer (2026-12-03):
 
-* A card's flash text fires when the card is among the first ``X`` cards the
-  player played **this turn**, counting from 1 and including the card itself.
+* A card's flash text fires while the number of cards played **before** this one
+  in the current turn is still below ``X`` (maintainer, 2026-12-04: 「当回合已
+  打出牌数小于 X」, 不含刚打出的这张牌).  With the 1-based position that counts
+  this card, that is ``position <= X`` — which is what :func:`pending` checks.
 * Every entry whose threshold is satisfied fires, in ascending threshold order.
 * The counter only advances for cards actually played from hand, and it resets
   at the start of every turn (extra turns included).
