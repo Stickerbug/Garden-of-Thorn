@@ -7565,7 +7565,11 @@ def _apply_summon_traits(state, enemy, events, actor_id=None):
             'source': summoner['def_id'],
         })
     frenzy = int(summoner.get('frenzy') or 0)
-    if frenzy >= 1:
+    if summoner.get('def_id') == 'spider_cave' and frenzy and not int(enemy.get('power') or 0):
+        # 狂暴（蜘蛛洞）：每层让召唤物初始获得 1 层力量。
+        enemy['power'] = frenzy
+    frenzy_buff = _enemy_has_trait(summoner, 'angry_swarm')
+    if frenzy_buff and frenzy >= 1:
         before = int(enemy.get('shield') or 0)
         enemy['shield'] = before + 30
         events.append({
@@ -7577,7 +7581,7 @@ def _apply_summon_traits(state, enemy, events, actor_id=None):
             'after': int(enemy['shield']),
             'source': summoner['def_id'],
         })
-    if frenzy >= 2:
+    if frenzy_buff and frenzy >= 2:
         before = int(enemy.get('power') or 0)
         enemy['power'] = before + 10
         events.append({
@@ -7897,17 +7901,9 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
         })
     elif effect_type == 'summon':
         for _ in range(amount):
-            frenzy = (
-                max(0, int(enemy.get('frenzy') or 0))
-                if enemy.get('def_id') == 'hive'
-                else 0
-            )
+            # 蜂巢的召唤加成统一由 `_apply_summon_traits` 按 v2 特性结算，
+            # 这里不再重复给护盾/力量（表5《怪物》R17：狂暴≥1 给 30 盾，≥2 给 10 力量）。
             summon_initial = {}
-            if enemy.get('def_id') == 'hive':
-                summon_initial = {
-                    'shield': 20 if frenzy >= 1 else 0,
-                    'power': 10 if frenzy >= 2 else 0,
-                }
             health_percent = max(0, int(effect.get('health_percent') or 0))
             if health_percent:
                 summon_definition = STORY_ENEMIES.get(effect.get('enemy_id')) or {}
