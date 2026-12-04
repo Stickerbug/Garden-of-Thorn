@@ -6,7 +6,10 @@ import copy
 import hashlib
 import mimetypes
 import zipfile
-from typing import TYPE_CHECKING, Dict, Iterator, List, Optional, Any
+from dataclasses import dataclass, field, fields
+from typing import Dict, Iterator, List, Optional, Any
+
+from gtn.content.card_definition import CardDef
 from gtn.content.mod_archive import (
     GTNMOD_ASSET_DIRS,
     GTNMOD_ASSET_EXTS,
@@ -18,10 +21,6 @@ from gtn.content.mod_archive import (
 )
 from gtn.content.mod_i18n import SUPPORTED_LANGUAGES, apply_mod_locales, normalize_locale_code
 from gtn.content.mod_validation import validate_owned_mod_v2
-from gtn.rules.card_flags import normalize_card_flag, normalize_card_flags
-
-if TYPE_CHECKING:
-    from cards import CardDef
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -290,154 +289,38 @@ def _attach_gtnmod_asset_urls(data: dict, filepath: str, zf: zipfile.ZipFile, me
         attach(card)
 
 
-class ModCard:
-    def __init__(self, data: dict):
-        self.id = data.get('id', '')
-        self.name_cn = data.get('name_cn', '')
-        self.name_en = data.get('name_en', '')
-        self.cost_e = data.get('cost_e', 0)
-        self.cost_m = data.get('cost_m', 0)
-        self.card_type = data.get('card_type', 'thorn')
-        try:
-            self.count = max(0, int(data.get('count', data.get('weight', 3))))
-        except (TypeError, ValueError):
-            self.count = 3
-        self.quality = data.get('quality', 'Common')
-        self.description = data.get('description', '')
-        self.effect_text = data.get('effect_text', '')
-        self.flags = normalize_card_flags(data.get('flags', []))
-        self.flags.update(normalize_card_flags(data.get('tags', [])))
-        self.effects = data.get('effects', [])
-        self.scripts = data.get('scripts', {}) if isinstance(data.get('scripts', {}), dict) else {}
-        self.trigger_cost_e = data.get('trigger_cost_e', -1)
-        self.trigger_cost_m = data.get('trigger_cost_m', 0)
-        self.trigger_effect_text = data.get('trigger_effect_text', '')
-        self.trigger_effects = data.get('trigger_effects', [])
-        self.damage = data.get('damage', 0)
-        self.hits = data.get('hits', 1)
-        self.heal = data.get('heal', 0)
-        self.draw = data.get('draw', 0)
-        self.gain_e = data.get('gain_e', 0)
-        self.gain_m = data.get('gain_m', 0)
-        self.armor = data.get('armor', 0)
-        self.dodge = data.get('dodge', 0)
-        self.poison = data.get('poison', 0)
-        self.burn = data.get('burn', 0)
-        self.response_trigger = data.get('response_trigger', '')
-        self.response_title = data.get('response_title', '')
-        self.response_content = data.get('response_content', '')
-        self.v2_events = data.get('v2_events', {}) if isinstance(data.get('v2_events', {}), dict) else {}
-        self.v2_resource = data.get('v2_resource', {}) if isinstance(data.get('v2_resource', {}), dict) else {}
-        self.v2_mod_id = data.get('v2_mod_id', '')
-        self.image = data.get('image', '')
-        self.image_url = data.get('image_url', self.image)
-        self.upgraded_image = data.get('upgraded_image', '')
-        self.upgraded_image_url = data.get('upgraded_image_url', self.upgraded_image)
-        self.copy_count = max(0, int(data.get('copy_count', 0)))
-        self.swift_value = max(0, int(data.get('swift_value', 0)))
-        self.magic_swift_value = max(0, int(data.get('magic_swift_value', 0)))
-        self.heavy_value = max(0, int(data.get('heavy_value', 0)))
-        self.charge_value = max(0, int(data.get('charge_value', 0)))
-        self.fission_level = max(1, int(data.get('fission_level', data.get('fission_count', 0) + 1) or 1))
-        self.fusion_level = max(1, int(data.get('fusion_level', data.get('fusion_multiplier', 1)) or 1))
-        self.ui_effect_size = str(data.get('ui_effect_size', '') or '').strip()
-        self.name_i18n = copy.deepcopy(data.get('name_i18n', {})) if isinstance(data.get('name_i18n'), dict) else {}
-        self.description_i18n = copy.deepcopy(data.get('description_i18n', {})) if isinstance(data.get('description_i18n'), dict) else {}
-        self.effect_text_i18n = copy.deepcopy(data.get('effect_text_i18n', {})) if isinstance(data.get('effect_text_i18n'), dict) else {}
-        self.trigger_effect_text_i18n = copy.deepcopy(data.get('trigger_effect_text_i18n', {})) if isinstance(data.get('trigger_effect_text_i18n'), dict) else {}
-        self.response_title_i18n = copy.deepcopy(data.get('response_title_i18n', {})) if isinstance(data.get('response_title_i18n'), dict) else {}
-        self.response_content_i18n = copy.deepcopy(data.get('response_content_i18n', {})) if isinstance(data.get('response_content_i18n'), dict) else {}
+_CARD_DEF_FIELDS = tuple(item.name for item in fields(CardDef))
+
+
+@dataclass
+class ModCard(CardDef):
+    # Published alongside the card definition for catalogue consumers.
+    heal: int = 0
+    draw: int = 0
+    gain_e: int = 0
+    gain_m: int = 0
+    armor: int = 0
+    dodge: int = 0
+    poison: int = 0
+    burn: int = 0
+    trigger_effects: list[dict] = field(default_factory=list)
+
+    @classmethod
+    def from_resource(cls, resource: dict[str, Any]) -> 'ModCard':
+        card = super().from_resource(resource)
+        for key in ('heal', 'draw', 'gain_e', 'gain_m', 'armor', 'dodge', 'poison', 'burn'):
+            setattr(card, key, resource.get(key, 0))
+        card.v2_events = copy.deepcopy(card.v2_events)
+        card.v2_resource = copy.deepcopy(card.v2_resource)
+        return card
 
     def to_dict(self) -> dict:
-        return {
-            'id': self.id, 'name_cn': self.name_cn, 'name_en': self.name_en,
-            'cost_e': self.cost_e, 'cost_m': self.cost_m,
-            'card_type': self.card_type, 'count': self.count,
-            'quality': self.quality, 'description': self.description,
-            'effect_text': self.effect_text, 'flags': list(self.flags),
-            'effects': self.effects, 'damage': self.damage, 'hits': self.hits,
-            'scripts': self.scripts,
-            'heal': self.heal, 'draw': self.draw, 'gain_e': self.gain_e,
-            'gain_m': self.gain_m, 'armor': self.armor, 'dodge': self.dodge,
-            'poison': self.poison, 'burn': self.burn,
-            'trigger_cost_e': self.trigger_cost_e,
-            'trigger_cost_m': self.trigger_cost_m,
-            'trigger_effect_text': self.trigger_effect_text,
-            'trigger_effects': self.trigger_effects,
-            'response_trigger': self.response_trigger,
-            'response_title': self.response_title,
-            'response_content': self.response_content,
-            'v2_events': self.v2_events,
-            'v2_resource': self.v2_resource,
-            'v2_mod_id': self.v2_mod_id,
-            'image': self.image,
-            'image_url': self.image_url,
-            'upgraded_image': self.upgraded_image,
-            'upgraded_image_url': self.upgraded_image_url,
-            'copy_count': self.copy_count,
-            'swift_value': self.swift_value,
-            'magic_swift_value': self.magic_swift_value,
-            'heavy_value': self.heavy_value,
-            'charge_value': self.charge_value,
-            'fission_level': self.fission_level,
-            'fusion_level': self.fusion_level,
-            'ui_effect_size': self.ui_effect_size,
-            'name_i18n': self.name_i18n,
-            'description_i18n': self.description_i18n,
-            'effect_text_i18n': self.effect_text_i18n,
-            'trigger_effect_text_i18n': self.trigger_effect_text_i18n,
-            'response_title_i18n': self.response_title_i18n,
-            'response_content_i18n': self.response_content_i18n,
-        }
+        return {**vars(self), 'flags': list(self.flags)}
 
-    def to_card_def(self):
-        from cards import CardDef
-        return CardDef(
-            id=self.id,
-            name_en=self.name_en,
-            name_cn=self.name_cn,
-            cost_e=self.cost_e,
-            cost_m=self.cost_m,
-            card_type=self.card_type,
-            count=self.count,
-            quality=self.quality,
-            description=self.description,
-            effect_text=self.effect_text,
-            # The mod cache is shared between requests now, so hand CARD_DEFS
-            # its own copies of every mutable container.
-            flags=set(self.flags or ()),
-            trigger_cost_e=self.trigger_cost_e,
-            trigger_effect_text=self.trigger_effect_text,
-            response_trigger=self.response_trigger,
-            effects=copy.deepcopy(self.effects or []),
-            scripts=copy.deepcopy(self.scripts or {}),
-            response_title=self.response_title,
-            response_content=self.response_content,
-            v2_events=copy.deepcopy(self.v2_events or {}),
-            v2_resource=copy.deepcopy(self.v2_resource or {}),
-            v2_mod_id=self.v2_mod_id,
-            image=self.image,
-            image_url=self.image_url,
-            upgraded_image=self.upgraded_image,
-            upgraded_image_url=self.upgraded_image_url,
-            copy_count=self.copy_count,
-            swift_value=self.swift_value,
-            magic_swift_value=self.magic_swift_value,
-            heavy_value=self.heavy_value,
-            charge_value=self.charge_value,
-            fission_level=self.fission_level,
-            fusion_level=self.fusion_level,
-            damage=self.damage,
-            hits=self.hits,
-            trigger_cost_m=self.trigger_cost_m,
-            ui_effect_size=self.ui_effect_size,
-            name_i18n=dict(self.name_i18n or {}),
-            description_i18n=dict(self.description_i18n or {}),
-            effect_text_i18n=dict(self.effect_text_i18n or {}),
-            trigger_effect_text_i18n=dict(self.trigger_effect_text_i18n or {}),
-            response_title_i18n=dict(self.response_title_i18n or {}),
-            response_content_i18n=dict(self.response_content_i18n or {}),
-        )
+    def to_card_def(self) -> CardDef:
+        # Installed packages are cached. Each definition owns its mutable data.
+        definition = {key: getattr(self, key) for key in _CARD_DEF_FIELDS}
+        return CardDef(**copy.deepcopy(definition))
 
 
 class ModEvent:
@@ -618,34 +501,6 @@ def _v2_event_steps(event_def: Any) -> List[dict]:
     return copy.deepcopy(steps) if isinstance(steps, list) else []
 
 
-def _v2_card_to_legacy_data(resource: dict) -> dict:
-    resource = resource or {}
-    # The legacy view reads v2_events and v2_resource as independent copies.
-    card = copy.deepcopy({key: value for key, value in resource.items() if key != 'events'})
-    runtime_id = str(card.get('legacy_id') or card.get('runtime_id') or card.get('id') or '').strip()
-    card['id'] = runtime_id
-    cost = card.get('cost') if isinstance(card.get('cost'), dict) else {}
-    if 'cost_e' not in card:
-        card['cost_e'] = cost.get('e', 0)
-    if 'cost_m' not in card:
-        card['cost_m'] = cost.get('m', 0)
-    flags = normalize_card_flags(card.get('flags', []) if isinstance(card.get('flags', []), list) else [])
-    for tag in card.get('tags', []) if isinstance(card.get('tags', []), list) else []:
-        tag_text = str(tag)
-        if tag_text.startswith('gtn:'):
-            tag_text = tag_text.split(':', 1)[1]
-        flags.add(normalize_card_flag(tag_text))
-    card['flags'] = list(flags)
-    events = resource.get('events') if isinstance(resource.get('events'), dict) else {}
-    card['v2_events'] = copy.deepcopy(events)
-    card['v2_resource'] = copy.deepcopy(resource)
-    card['v2_mod_id'] = str(card.get('_mod_id') or '')
-    card['effects'] = []
-    card['trigger_effects'] = []
-    card['scripts'] = {}
-    return card
-
-
 def load_v2_mod_from_data(data: dict, source: str = "memory", allow_reserved_namespaces: bool = False) -> V2Mod:
     mod = V2Mod(source or 'memory')
     if not isinstance(data, dict):
@@ -692,9 +547,8 @@ def load_v2_mod_from_data(data: dict, source: str = "memory", allow_reserved_nam
             if isinstance(resource, dict)
         ]
     for resource in mod.registries.get('cards', []):
-        card_data = _v2_card_to_legacy_data(resource.to_dict())
-        if card_data.get('id'):
-            mod.cards.append(ModCard(card_data))
+        if resource.id:
+            mod.cards.append(ModCard.from_resource(resource.data))
     for resource in mod.registries.get('opening_events', []):
         event_data = resource.to_dict()
         effects = _v2_event_steps((event_data.get('events') or {}).get('on_apply') if isinstance(event_data.get('events'), dict) else [])

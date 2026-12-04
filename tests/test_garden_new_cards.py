@@ -186,7 +186,7 @@ class GardenNewCardsTests(unittest.TestCase):
                 self.assertIsNone(root.get("height"), asset)
 
     def test_card_tags_survive_without_duplicate_flags(self):
-        card = ModCard({
+        card = ModCard.from_resource({
             "id": "TagOnlyCard",
             "flags": [],
             "tags": ["sprout", "arctic:ready"],

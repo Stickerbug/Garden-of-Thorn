@@ -2770,13 +2770,13 @@ def batch42_runtime_contract(svc, tree: Path) -> dict:
     assert type(runtime) is mod_loadout.ModLoadoutRuntime and type(ports) is mod_loadout.ModLoadoutPorts
     assert mod_loadout.ModLoadoutPorts.__dataclass_params__.frozen
     fields = tuple(mod_loadout.ModLoadoutPorts.__dataclass_fields__)
-    assert len(fields) == 44 and all(callable(getattr(ports, name)) for name in fields)
+    assert len(fields) == 41 and all(callable(getattr(ports, name)) for name in fields)
     assert ports.card_defs() is svc.CARD_DEFS
     assert ports.community_card_sources() is svc.COMMUNITY_CARD_SOURCES
     assert ports.content_disable_cache() is svc._CONTENT_DISABLE_CACHE
     assert ports.content_disable_lock() is svc._CONTENT_DISABLE_CACHE_LOCK
     direct = ('_community_source_hash', '_community_source_uploaded_at', '_community_source_upload_order',
-              '_v2_int', '_v2_card_type', '_v2_card_name_from_id', 'has_mod_loadout_payload')
+              'has_mod_loadout_payload')
     for name in direct:
         assert getattr(svc, name) is getattr(mod_loadout, name), name
     methods = (

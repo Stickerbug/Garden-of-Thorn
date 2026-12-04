@@ -15,7 +15,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cards import CARD_DEFS, ERROR_CARD_ID, CardDef, CardInstance, normalize_card_flag, normalize_card_flags
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 from gtn.application.mod_loadout_runtime import ModLoadoutRuntime
@@ -292,8 +292,7 @@ def run_test(request: dict) -> dict:
     if loadout.errors:
         return {'success': False, 'errors': loadout.errors, 'warnings': loadout.warnings}
     ports = SimpleNamespace(
-        card_defs=lambda: CARD_DEFS, card_def_type=lambda: CardDef,
-        normalize_card_flag=normalize_card_flag, normalize_card_flags=normalize_card_flags,
+        card_defs=lambda: CARD_DEFS,
         apply_card_i18n_defaults=apply_card_i18n_defaults,
     )
     with patch.dict(CARD_DEFS), patch.object(mod_loader, 'load_all_mods', return_value=mods):

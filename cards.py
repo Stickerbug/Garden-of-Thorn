@@ -4,6 +4,7 @@ import random
 import copy
 import copyreg
 
+from gtn.content.card_definition import CardDef
 from gtn.rules.card_flags import CARD_FLAG_ALIASES, normalize_card_flag, normalize_card_flags
 from gtn.rules.card_state_copy import copy_plain_attributes
 from gtn.rules.draft_options import (
@@ -90,60 +91,6 @@ def card_trigger_ready_turns(card_def: Any) -> int:
     their ``on_equipment_trigger`` event and can be triggered immediately.
     """
     return equipment_trigger_ready_turns(equipment_trigger_parameters(card_def))
-
-
-@dataclass
-class CardDef:
-    id: str
-    name_en: str
-    name_cn: str
-    cost_e: int
-    cost_m: int
-    card_type: str
-    count: int
-    quality: str
-    description: str
-    effect_text: str
-    flags: Set[str] = field(default_factory=set)
-    trigger_cost_e: int = -1
-    trigger_effect_text: str = ''
-    response_trigger: str = ''
-    effects: List[dict] = field(default_factory=list)
-    scripts: Dict[str, Any] = field(default_factory=dict)
-    response_title: str = ''
-    response_content: str = ''
-    v2_events: Dict[str, Any] = field(default_factory=dict)
-    v2_resource: Dict[str, Any] = field(default_factory=dict)
-    v2_mod_id: str = ''
-    image: str = ''
-    image_url: str = ''
-    upgraded_image: str = ''
-    upgraded_image_url: str = ''
-    copy_count: int = 0
-    swift_value: int = 0
-    magic_swift_value: int = 0
-    heavy_value: int = 0
-    charge_value: int = 0
-    fission_level: int = 1
-    fusion_level: int = 1
-    damage: int = 0
-    hits: int = 1
-    trigger_cost_m: int = 0
-    ui_effect_size: str = ''
-    name_i18n: Dict[str, str] = field(default_factory=dict)
-    description_i18n: Dict[str, str] = field(default_factory=dict)
-    effect_text_i18n: Dict[str, str] = field(default_factory=dict)
-    trigger_effect_text_i18n: Dict[str, str] = field(default_factory=dict)
-    response_title_i18n: Dict[str, str] = field(default_factory=dict)
-    response_content_i18n: Dict[str, str] = field(default_factory=dict)
-
-    @property
-    def display_name(self) -> str:
-        try:
-            from i18n import current_lang
-            return self.name_en if current_lang() == 'en_US' else self.name_cn
-        except Exception:
-            return self.name_cn
 
 
 _next_instance_id = 0

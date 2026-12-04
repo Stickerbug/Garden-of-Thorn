@@ -11,8 +11,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
+from gtn.content.card_definition import CardDef
+
 if TYPE_CHECKING:
-    from cards import CardDef
     from mod_loader import Mod, V2Mod
     from mod_loadout_v2 import LoadoutResult
 
@@ -74,7 +75,6 @@ class ModLoadoutPorts:
     vanilla_mod_filename: Callable[[], str]
     required_card_types: Callable[[], tuple[str, ...]]
     draft_ratio: Callable[[], Mapping[str, int]]
-    card_def_type: Callable[[], type[CardDef]]
     apply_card_i18n_defaults: Callable[[MutableMapping[str, CardDef]], None]
     deepcopy_names: Callable[[dict[str, str]], dict[str, str]]
     load_all_mods: Callable[[], list[Mod | V2Mod]]
@@ -91,8 +91,6 @@ class ModLoadoutPorts:
     normalize_pvp_match_mode: Callable[[object], str]
     player_match_mode: Callable[[Payload], str]
     pvp_match_mode_parts: Callable[[str], tuple[str, str, str]]
-    normalize_card_flags: Callable[[list[object]], set[str]]
-    normalize_card_flag: Callable[[str], str]
     build_v2_loadout: Callable[[list[Mod | V2Mod], set[str]], LoadoutResult]
     sha256_json: Callable[[Payload], str]
 
@@ -123,32 +121,6 @@ def _community_source_upload_order(source):
         except Exception:
             return 0.0
     return 0.0
-
-
-def _v2_int(value, default=0):
-    try:
-        return int(value)
-    except Exception:
-        return default
-
-
-def _v2_card_type(value):
-    text = str(value or '').strip().lower()
-    return {
-        'attack': 'thorn',
-        'skill': 'bloom',
-        'equipment': 'root',
-        'counter': 'guard',
-        'thorn': 'thorn',
-        'bloom': 'bloom',
-        'root': 'root',
-        'guard': 'guard',
-    }.get(text, 'bloom')
-
-
-def _v2_card_name_from_id(card_id):
-    path = str(card_id or '').split(':')[-1]
-    return ' '.join(part.capitalize() for part in path.replace('/', '_').split('_') if part) or str(card_id or 'Card')
 
 
 def _registered_card_ids(mod: Mod | V2Mod, card_defs: Mapping[str, CardDef]) -> Iterator[str]:
@@ -374,16 +346,9 @@ class ModLoadoutRuntime:
             if mod.filename in disabled:
                 continue
             has_enabled_mod = True
-            if getattr(mod, 'format_version', 1) == 2:
-                for card in getattr(mod, 'registries', {}).get('cards', []) or []:
-                    data = card.to_dict() if hasattr(card, 'to_dict') else dict(card or {})
-                    card_type = _v2_card_type(data.get('card_type', data.get('type', 'bloom')))
-                    if _v2_int(data.get('count', data.get('weight', 3)), 3) > 0 and card_type in counts:
-                        counts[card_type] += 1
-            else:
-                for card in mod.cards:
-                    if card.id in self._ports.card_defs() and card.count > 0 and card.card_type in counts:
-                        counts[card.card_type] += 1
+            for card in mod.cards:
+                if card.count > 0 and card.card_type in counts:
+                    counts[card.card_type] += 1
         if has_enabled_mod and 'Sewage' in self._ports.shared_card_ids() and 'Sewage' in self._ports.card_defs():
             counts['bloom'] += 1
         return counts
@@ -485,70 +450,17 @@ class ModLoadoutRuntime:
                 memberships[card_id].append(dict(entry))
         return memberships
 
-    def register_v2_loadout_cards(self, v2_loadout):
+    def register_v2_loadout_cards(self, v2_loadout: LoadoutResult | None) -> list[str]:
+        if not v2_loadout or not v2_loadout.ok:
+            return []
+        definitions = self._ports.card_defs()
         registered = []
-        if not v2_loadout or not getattr(v2_loadout, 'ok', False):
-            return registered
-        cards = getattr(v2_loadout, 'registries', {}).get('cards', {}) or {}
-        for card_id, resource in cards.items():
-            if not isinstance(resource, dict):
-                continue
-            runtime_id = str(resource.get('legacy_id') or resource.get('runtime_id') or card_id)
-            cost = resource.get('cost') if isinstance(resource.get('cost'), dict) else {}
-            flags = self._ports.normalize_card_flags(resource.get('flags', []) if isinstance(resource.get('flags', []), list) else [])
-            if isinstance(resource.get('tags'), list):
-                for tag in resource.get('tags') or []:
-                    tag_text = str(tag)
-                    if tag_text.startswith('gtn:'):
-                        tag_text = tag_text.split(':', 1)[1]
-                    flags.add(self._ports.normalize_card_flag(tag_text))
-            card_def = self._ports.card_def_type()(
-                id=runtime_id,
-                name_en=str(resource.get('name_en') or resource.get('name') or _v2_card_name_from_id(card_id)),
-                name_cn=str(resource.get('name_cn') or resource.get('name') or resource.get('name_en') or _v2_card_name_from_id(card_id)),
-                cost_e=_v2_int(resource.get('cost_e', cost.get('e', 0)), 0),
-                cost_m=_v2_int(resource.get('cost_m', cost.get('m', 0)), 0),
-                card_type=_v2_card_type(resource.get('card_type', resource.get('type', 'bloom'))),
-                count=max(0, _v2_int(resource.get('count', resource.get('weight', 3)), 3)),
-                quality=str(resource.get('quality') or 'Common'),
-                description=str(resource.get('description') or resource.get('description_cn') or ''),
-                effect_text=str(resource.get('effect_text') or resource.get('effect_text_cn') or ''),
-                name_i18n=dict(resource.get('name_i18n') or {}) if isinstance(resource.get('name_i18n'), dict) else {},
-                description_i18n=dict(resource.get('description_i18n') or {}) if isinstance(resource.get('description_i18n'), dict) else {},
-                effect_text_i18n=dict(resource.get('effect_text_i18n') or {}) if isinstance(resource.get('effect_text_i18n'), dict) else {},
-                flags=flags,
-                trigger_cost_e=_v2_int(resource.get('trigger_cost_e', -1), -1),
-                trigger_cost_m=_v2_int(resource.get('trigger_cost_m', 0), 0),
-                trigger_effect_text=str(resource.get('trigger_effect_text') or ''),
-                trigger_effect_text_i18n=dict(resource.get('trigger_effect_text_i18n') or {}) if isinstance(resource.get('trigger_effect_text_i18n'), dict) else {},
-                response_trigger=str(resource.get('response_trigger') or ''),
-                effects=[],
-                scripts={},
-                response_title=str(resource.get('response_title') or ''),
-                response_content=str(resource.get('response_content') or ''),
-                response_title_i18n=dict(resource.get('response_title_i18n') or {}) if isinstance(resource.get('response_title_i18n'), dict) else {},
-                response_content_i18n=dict(resource.get('response_content_i18n') or {}) if isinstance(resource.get('response_content_i18n'), dict) else {},
-                v2_events=resource.get('events') if isinstance(resource.get('events'), dict) else {},
-                v2_resource=dict(resource),
-                v2_mod_id=str(resource.get('_mod_id') or ''),
-                image=str(resource.get('image') or ''),
-                image_url=str(resource.get('image_url') or resource.get('image') or ''),
-                upgraded_image=str(resource.get('upgraded_image') or ''),
-                upgraded_image_url=str(resource.get('upgraded_image_url') or resource.get('upgraded_image') or ''),
-                copy_count=_v2_int(resource.get('copy_count', 0), 0),
-                swift_value=_v2_int(resource.get('swift_value', 0), 0),
-                magic_swift_value=_v2_int(resource.get('magic_swift_value', 0), 0),
-                charge_value=max(0, _v2_int(resource.get('charge_value', 0), 0)),
-                fission_level=max(1, _v2_int(resource.get('fission_level', _v2_int(resource.get('fission_count', 0), 0) + 1), 1)),
-                fusion_level=max(1, _v2_int(resource.get('fusion_level', resource.get('fusion_multiplier', 1)), 1)),
-                damage=_v2_int(resource.get('damage', 0), 0),
-                hits=_v2_int(resource.get('hits', 1), 1),
-                ui_effect_size=str(resource.get('ui_effect_size') or ''),
-            )
-            self._ports.card_defs()[runtime_id] = card_def
-            registered.append(runtime_id)
+        for resource in v2_loadout.registries.get('cards', {}).values():
+            card_def = CardDef.from_resource(resource)
+            definitions[card_def.id] = card_def
+            registered.append(card_def.id)
         if registered:
-            self._ports.apply_card_i18n_defaults(self._ports.card_defs())
+            self._ports.apply_card_i18n_defaults(definitions)
         return registered
 
     def build_mod_loadout(

@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from cards import CARD_DEFS, CardDef, CardInstance, normalize_card_flag, normalize_card_flags
+from cards import CARD_DEFS, CardInstance
 from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
 from gtn.application.mod_loadout_runtime import ModLoadoutRuntime
@@ -186,9 +186,6 @@ class VoidDlcCardTests(unittest.TestCase):
         definitions = {}
         runtime = ModLoadoutRuntime(SimpleNamespace(
             card_defs=lambda: definitions,
-            card_def_type=lambda: CardDef,
-            normalize_card_flag=normalize_card_flag,
-            normalize_card_flags=normalize_card_flags,
             apply_card_i18n_defaults=apply_card_i18n_defaults,
         ))
         loadout = LoadoutResult(registries={"cards": {resource.id: resource.to_dict()}})

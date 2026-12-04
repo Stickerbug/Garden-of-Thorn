@@ -92,6 +92,7 @@ def load_shipped_rules(stack, *, extra_mod=None, extra_data=None) -> EngineRules
     # database, external fetcher or per-player policy for synthetic rules.
     registration_ports = SimpleNamespace(
         card_defs=lambda: cards.CARD_DEFS,
+        # The fixed baseline still takes these definition-building ports.
         card_def_type=lambda: cards.CardDef,
         normalize_card_flag=cards.normalize_card_flag,
         normalize_card_flags=cards.normalize_card_flags,

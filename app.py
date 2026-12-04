@@ -196,9 +196,6 @@ from gtn.application.mod_loadout_runtime import (
     _community_source_hash,
     _community_source_uploaded_at,
     _community_source_upload_order,
-    _v2_int,
-    _v2_card_type,
-    _v2_card_name_from_id,
     has_mod_loadout_payload,
 )
 from gtn.application.match_outcome import collect_match_participants, resolve_match_outcome
@@ -211,12 +208,12 @@ from gtn.application.seat_refill import (
 )
 from gtn.application.team_profiles import add_duel_profile_fields, add_team_profile_fields
 from cards import (
-    CardDef, CardInstance, CARD_DEFS, DRAFT_RATIO, DECK_SIZE,
+    CardInstance, CARD_DEFS, DRAFT_RATIO, DECK_SIZE,
     fixed_same_type_draw_ratio, same_type_draw_probabilities,
     ALL_MOD_SHARED_CARD_IDS,
     INITIAL_HEALTH, INITIAL_ELIXIR, INITIAL_MAGIC, FIRST_PLAYER_ELIXIR,
     SECOND_PLAYER_HEALTH, INITIAL_HAND_SIZE, FIRST_PLAYER_HAND_SIZE, ERROR_CARD_ID,
-    normalize_card_flag, normalize_card_flags,
+    normalize_card_flag,
     card_trigger_ready_turns,
 )
 from mod_loader import (
@@ -5581,7 +5578,6 @@ _mod_loadout_runtime = ModLoadoutRuntime(ModLoadoutPorts(
     vanilla_mod_filename=lambda: VANILLA_MOD_FILENAME,
     required_card_types=lambda: REQUIRED_CARD_TYPES,
     draft_ratio=lambda: DRAFT_RATIO,
-    card_def_type=lambda: CardDef,
     apply_card_i18n_defaults=lambda cards: apply_card_i18n_defaults(cards),
     deepcopy_names=lambda names: copy.deepcopy(names),
     load_all_mods=lambda: load_all_mods(),
@@ -5598,8 +5594,6 @@ _mod_loadout_runtime = ModLoadoutRuntime(ModLoadoutPorts(
     normalize_pvp_match_mode=lambda value: normalize_pvp_match_mode(value),
     player_match_mode=lambda player: player_match_mode(player),
     pvp_match_mode_parts=lambda mode: pvp_match_mode_parts(mode),
-    normalize_card_flags=lambda flags: normalize_card_flags(flags),
-    normalize_card_flag=lambda flag: normalize_card_flag(flag),
     build_v2_loadout=lambda mods, known_cards: build_v2_loadout(mods, known_card_ids=known_cards),
     sha256_json=lambda payload: sha256_json(payload),
     resolve_community_loadout=lambda data: resolve_community_loadout(data),
