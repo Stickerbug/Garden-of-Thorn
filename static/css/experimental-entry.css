@@ -87,8 +87,6 @@ html[data-ui-shell="experimental"] #gtn-tips[data-view="view-login"] {
 
 html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons {
     --entry-nav-size: clamp(48px, calc(4.5 * var(--entry-vw, 1vw)), 68px);
-    --entry-pass-width: clamp(138px, calc(12.6 * var(--entry-vw, 1vw)), 204px);
-    --entry-pro-pass-width: clamp(178px, calc(16.8 * var(--entry-vw, 1vw)), 268px);
     left: max(12px, env(safe-area-inset-left));
     right: auto;
     top: max(12px, env(safe-area-inset-top));
@@ -140,36 +138,64 @@ html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-act
     zoom: var(--entry-text-zoom);
 }
 
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn {
+html[data-ui-shell="experimental"] #app .pass-top-btn {
+    --entry-pass-width: clamp(138px, 12.6cqw, 204px);
+    --entry-pro-pass-width: clamp(178px, 16.8cqw, 268px);
     --entry-pass-level-size: 39px;
     --entry-pass-reward-size: 10px;
     --entry-pass-xp-size: 9px;
-    position: absolute;
-    inset: calc(100% + 9px) 5px auto auto;
     width: var(--entry-pass-width) !important;
+    max-width: calc(100cqw - 24px);
 }
 
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
+html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn {
+    position: absolute;
+    inset: calc(100% + 9px) 5px auto auto;
+}
+
+html[data-ui-shell="experimental"] #app .pass-top-btn-pro {
     --entry-pass-level-size: 30px;
     --entry-pass-reward-size: 11px;
     width: var(--entry-pro-pass-width) !important;
 }
 
-@container garden-viewport (max-width: 700px) {
-    html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) > .top-action-buttons .pass-top-btn-pro {
+@container gtn-app (max-width: 700px) {
+    html[data-ui-shell="experimental"] #app .pass-top-btn-pro {
         --entry-pass-level-size: 26px;
     }
 }
 
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-level {
+@container gtn-app (orientation: portrait) {
+    html[data-ui-shell="experimental"] #app .pass-top-btn {
+        max-width: 56cqw;
+    }
+}
+
+@container gtn-app (orientation: landscape) and (max-height: 380px) {
+    html[data-ui-shell="experimental"] #app .pass-top-btn {
+        --entry-pass-width: 120px;
+        --entry-pro-pass-width: 146px;
+    }
+}
+
+@container gtn-app (max-height: 290px) or ((max-width: 360px) and (max-height: 500px)) {
+    html[data-ui-shell="experimental"] #app .pass-top-btn {
+        --entry-pass-width: 96px;
+        --entry-pro-pass-width: 122px;
+        --entry-pass-level-size: 24px;
+        max-width: calc(100cqw - 24px);
+    }
+}
+
+html[data-ui-shell="experimental"] #app .pass-hud-level {
     font-size: var(--entry-pass-level-size);
 }
 
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-xp {
+html[data-ui-shell="experimental"] #app .pass-hud-xp {
     font-size: var(--entry-pass-xp-size);
 }
 
-html[data-ui-shell="experimental"] #app:has(#view-login:not(.hidden)) .pass-hud-next-text {
+html[data-ui-shell="experimental"] #app .pass-hud-next-text {
     min-inline-size: 0;
     max-inline-size: 100%;
     overflow: hidden;
@@ -984,10 +1010,6 @@ html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portra
     padding-inline-end: max(5px, var(--entry-wallet-space, 0px));
 }
 
-html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-scene="portrait"]:not(.hidden)) > .top-action-buttons .pass-top-btn {
-    max-width: 56%;
-}
-
 html[data-ui-shell="experimental"] #view-login[data-entry-scene="portrait"]:not(.hidden) {
     --entry-edge: max(14px, env(safe-area-inset-left));
     --entry-title-top: max(118px, calc(env(safe-area-inset-top) + 107px));
@@ -1061,8 +1083,6 @@ html[data-ui-shell="experimental"] #view-login[data-entry-scene="wide"][data-ent
 
 html[data-ui-shell="experimental"] #app:has(#view-login[data-entry-tight]:not(.hidden)) > .top-action-buttons {
     --entry-nav-size: 48px;
-    --entry-pass-width: 120px;
-    --entry-pro-pass-width: 146px;
     width: min(58%, 520px);
 }
 
@@ -1165,8 +1185,6 @@ html[data-ui-shell="experimental"][data-ui-viewport] #view-login #garden-entry-s
 /* Keep every home action in reach when the scene has no room to project the signs. */
 html[data-ui-shell="experimental"] #app:has(> #view-login[data-entry-flow]:not(.hidden)) > .top-action-buttons {
     --entry-nav-size: 40px;
-    --entry-pass-width: 96px;
-    --entry-pro-pass-width: 122px;
     position: relative;
     inset: auto;
     flex: 0 0 auto;
@@ -1185,8 +1203,6 @@ html[data-ui-shell="experimental"] #app:has(> #view-login[data-entry-flow]:not(.
     position: relative;
     inset: auto;
     flex: 0 0 auto;
-    max-width: none;
-    --entry-pass-level-size: 24px;
 }
 
 html[data-ui-shell="experimental"] #view-login[data-entry-flow]:not(.hidden) {

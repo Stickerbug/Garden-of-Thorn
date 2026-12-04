@@ -320,7 +320,12 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-contai
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(29%, 196px);
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "modes modes"
+    "counts pass"
+    "season pass"
+    "ranked pass";
   flex: 0 0 auto;
   width: 100%;
   max-width: none;
@@ -345,7 +350,7 @@ html[data-ui-shell='experimental'] .garden-lobby-top {
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-heading {
   display: flex;
   align-items: center;
-  gap: clamp(8px, 2vw, 25px);
+  gap: clamp(8px, 2cqw, 25px);
   min-height: clamp(46px, 8cqh, 60px);
   padding: 5px max(12px, env(safe-area-inset-right)) 5px max(12px, env(safe-area-inset-left));
 }
@@ -357,7 +362,7 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby
   border-inline-start: 1px solid #c5ae8570;
   color: inherit;
   -webkit-text-fill-color: currentColor;
-  font-size: clamp(22px, 3vw, 34px);
+  font-size: clamp(22px, 3cqw, 34px);
   line-height: 1.15;
   text-shadow: none;
 }
@@ -375,7 +380,7 @@ html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-back {
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-mode-tabs {
   display: grid;
-  grid-column: 1;
+  grid-area: modes;
   width: min(760px, 100%);
   min-width: 0;
   padding: 4px clamp(7px, 2vw, 24px);
@@ -406,11 +411,10 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-mode-t
 }
 
 html[data-ui-shell='experimental'] .garden-lobby-counts {
-  grid-column: 2;
+  grid-area: counts;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: end;
   gap: 9px;
   padding: 4px 12px;
   color: var(--pavilion-note);
@@ -432,6 +436,14 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header
   color: var(--pavilion-ink);
   -webkit-text-fill-color: currentColor;
   text-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header > #season-countdown {
+  grid-area: season;
+}
+
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header > #ranked-availability {
+  grid-area: ranked;
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout #lobby-team-section:not(:empty),
@@ -724,10 +736,8 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-invit
 
 html[data-ui-shell='experimental'] .garden-lobby-tools {
   --lobby-tool-size: clamp(33px, 6.67cqw, 44px);
-  --lobby-pass-width: clamp(72px, 14cqw, 94px);
   display: flex;
   align-items: center;
-  gap: 8px;
   min-height: 44px;
   padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
   overflow-x: auto;
@@ -736,9 +746,10 @@ html[data-ui-shell='experimental'] .garden-lobby-tools {
   background: var(--pavilion-paper-shade);
 }
 
-html[data-ui-shell='experimental'] .garden-lobby-tools #btn-lobby-leisure {
+html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-leisure {
   flex: 0 0 auto;
-  min-height: var(--lobby-tool-size);
+  min-height: 34px;
+  margin-inline-start: auto;
   padding: 4px 8px;
   border: 1px solid var(--pavilion-edge);
   border-radius: 4px;
@@ -750,7 +761,7 @@ html[data-ui-shell='experimental'] .garden-lobby-tools #btn-lobby-leisure {
   box-shadow: none;
 }
 
-html[data-ui-shell='experimental'] .garden-lobby-tools #btn-lobby-leisure:hover:not(:disabled) {
+html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-leisure:hover:not(:disabled) {
   background: var(--pavilion-enamel-hover);
 }
 
@@ -764,42 +775,41 @@ html[data-ui-shell='experimental'] .garden-lobby-tools .top-action-buttons {
   gap: clamp(4px, .8cqw, 9px);
 }
 
-html[data-ui-shell='experimental'] .garden-lobby-tools .top-icon-btn:not(.pass-top-btn) {
+html[data-ui-shell='experimental'] .garden-lobby-tools .top-icon-btn {
   flex: 0 0 var(--lobby-tool-size);
   width: var(--lobby-tool-size);
   height: var(--lobby-tool-size);
+  overflow: visible;
   border: 0;
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
 
-html[data-ui-shell='experimental'] .garden-lobby-tools .top-icon-btn:not(.pass-top-btn)::before {
+html[data-ui-shell='experimental'] .garden-lobby-tools .top-icon-btn::before {
+  inset: 0;
   width: 100%;
   height: 100%;
+  border-radius: 0;
 }
 
-html[data-ui-shell='experimental'] .garden-lobby-tools .top-icon-btn:focus-visible {
+html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .top-icon-btn:focus-visible {
   outline: 2px solid var(--pavilion-focus);
   outline-offset: 1px;
 }
 
-html[data-ui-shell='experimental'] .garden-lobby-tools .pass-top-btn {
+html[data-ui-shell='experimental'] .garden-lobby-layout .lobby-header > .pass-top-btn {
   position: relative;
   inset: auto;
-  flex: 0 0 var(--lobby-pass-width);
-  width: var(--lobby-pass-width) !important;
+  grid-area: pass;
+  justify-self: end;
+  margin: 4px max(12px, env(safe-area-inset-right)) 4px 8px;
 }
 
 html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav { display: none; }
 
 @container gtn-app (orientation: portrait) or (max-width: 686px) {
-  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-header {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-counts {
-    grid-column: 1;
-    justify-content: start;
     padding-block: 3px;
   }
 
@@ -1209,6 +1219,10 @@ html[data-ui-shell='experimental'] .garden-lobby-heading .dew-hud {
   flex: 0 0 auto;
 }
 
+html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-leisure + .dew-hud {
+  margin-inline-start: 0;
+}
+
 html[data-ui-shell='experimental'] .garden-lobby-heading #btn-lobby-back {
   font-size: 14px;
 }
@@ -1257,7 +1271,6 @@ html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-
 @container gtn-app (max-height: 220px) {
   html[data-ui-shell='experimental'] .garden-lobby-tools {
     --lobby-tool-size: 32px;
-    --lobby-pass-width: 68px;
     min-height: 38px;
   }
 

@@ -26462,7 +26462,8 @@ function getGameShortcutContext() {
                 '#lobby-players .lobby-player-actions button:not(:disabled), '
                 + '#lobby-players .lobby-team-row button:not(:disabled), '
                 + '#lobby-games .spectate-btn:not(:disabled), '
-                + '#view-lobby :is(.lobby-footer, .garden-lobby-tools, .garden-lobby-nav) button:not(:disabled)'
+                + '#view-lobby :is(.lobby-footer, .garden-lobby-top, .garden-lobby-nav) button:not(:disabled), '
+                + '#view-lobby #btn-pass-top:not(:disabled)'
             ),
         ];
         addShortcutNavigationActions(scene, controls, { id: 'lobby-controls' });
@@ -28751,8 +28752,11 @@ function syncGardenLobbyLayout(enabled) {
     const container = tools.parentElement;
     const headline = header.querySelector('h2');
     const back = $('btn-lobby-back');
+    const leisure = $('btn-lobby-leisure');
     const online = $('lobby-online-count');
     const toolbar = document.querySelector('#app > .top-action-buttons');
+    const pass = toolbar?.querySelector('#btn-pass-top');
+    const passSibling = pass?.nextSibling;
     const playerPanel = $('lobby-players').parentElement;
     const tabs = $('lobby-mode-tabs');
     const originalModes = [...tabs.children];
@@ -28796,14 +28800,18 @@ function syncGardenLobbyLayout(enabled) {
     top.append(heading, tools);
     view.prepend(top);
     heading.append(back, headline);
+    if (leisure) heading.append(leisure);
     if (wallet) heading.append(wallet);
     counters.append(online, matches);
     tabs.append(...originalModes.filter(mode => mode.dataset.mode?.startsWith('ranked_')));
     tabs.after(counters);
+    if (pass) header.append(pass);
     header.append(nav);
     if (toolbar) tools.append(toolbar);
     restoreGardenLobby = () => {
+        if (pass) toolbar.insertBefore(pass, passSibling);
         if (toolbar) $('boot-loader')?.after(toolbar);
+        if (leisure) tools.prepend(leisure);
         tools.prepend(back);
         header.prepend(headline);
         playerPanel.append(online);
