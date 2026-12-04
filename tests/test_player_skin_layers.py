@@ -192,7 +192,28 @@ for (const uiShell of ['standard', 'experimental']) {
 assert.equal(skins.get('right_angle').faceRotate, -90);
 assert.equal(skins.get('brain_damage').faceRotate, 18);
 assert.ok(skins.get('corrupted').fixedColor);
-assert.ok(skins.textureUrl('ghost').includes(encodeURIComponent('fill-opacity=".1"')));
+for (const [id, filename] of [
+    ['ghost', 'ghost-body.svg'], ['faceless', 'faceless-body.svg'],
+    ['right_angle', 'right-angle-body.svg'], ['brain_damage', 'brain-damage-body.svg'],
+]) {
+    const [_, encodedArt] = skins.textureUrl(id).split(',');
+    const standalone = fs.readFileSync(`static/assets/player-avatars/${filename}`, 'utf8');
+    for (const svg of [decodeURIComponent(encodedArt), standalone]) {
+        const size = Number(svg.match(/viewBox="0 0 (\S+) /)[1]);
+        const stroke = Number(svg.match(/stroke-width="([^"]+)"/)[1]);
+        assert.ok(Math.abs(stroke / size * 100 - skins.SKIN_RIM_PERCENT) < 0.005, id);
+        if (id === 'ghost') {
+            assert.equal([...svg.matchAll(/opacity="[^"]+"/g)].length, 1);
+            assert.ok(svg.includes('<g opacity=".1">'));
+        }
+    }
+}
+for (const id of ['cat', 'smirk', 'angry']) {
+    const svg = fs.readFileSync(`static/assets/mouth-styles/${id}.svg`, 'utf8');
+    const stroke = Number(svg.match(/stroke-width="([^"]+)"/)[1]);
+    assert.ok(Math.abs(stroke - mouth.stroke * mouth.scaleY) < 0.005, id);
+    assert.equal(skins.faceGeometry('oval', id).mouth.stroke, mouth.stroke);
+}
 ''')
 
     def test_fixed_color_skins_use_original_palette(self):

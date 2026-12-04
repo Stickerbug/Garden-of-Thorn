@@ -3,17 +3,24 @@
 (() => {
   /* 玩家皮肤贴图版本号：换图/改 viewBox 时 bump，让浏览器的缓存失效。
      只跟玩家皮肤素材挂钩，不随整体静态版本每次部署变化。 */
-  const PLAYER_SKIN_ART_REVISION = 2;
+  const PLAYER_SKIN_ART_REVISION = 3;
 
   function withArtRevision(url) {
     if (!url || url.startsWith('data:')) return url || '';
     return `${url}${url.includes('?') ? '&' : '?'}v=${PLAYER_SKIN_ART_REVISION}`;
   }
 
+  const SKIN_RIM_PERCENT = 7.5;
+  const BODY_VIEWBOX_SIZE = 283.46;
+  const BODY_STROKE = BODY_VIEWBOX_SIZE * SKIN_RIM_PERCENT / 100;
+  const BODY_PAINT = `fill="__FILL__" stroke="__STROKE__" stroke-width="${BODY_STROKE.toFixed(2)}"`;
+  const BODY_CENTER = BODY_VIEWBOX_SIZE / 2;
+  const BODY_RADIUS = ((BODY_VIEWBOX_SIZE - BODY_STROKE) / 2).toFixed(2);
+  const CIRCLE_BODY = `<circle cx="${BODY_CENTER}" cy="${BODY_CENTER}" r="${BODY_RADIUS}" ${BODY_PAINT}/>`;
   const ART = Object.freeze({
-    circle: '<circle cx="141.73" cy="141.73" r="131.81" fill="__FILL__" stroke="__STROKE__" stroke-width="20"/>',
-    ghost: '<circle cx="141.73" cy="141.73" r="131.81" fill="__FILL__" fill-opacity=".1" stroke="__STROKE__" stroke-opacity=".1" stroke-width="20"/>',
-    brainDamage: '<path d="M268.64 148.08c-1.02 9.51-.41 18.51-2.43 26.36-7.32 28.45-18.11 41.86-37.05 71.18-10.1 15.64-41.19 11.17-76.57 18.96-26.39 5.81-33.58-6.33-68.3-31.09C24.25 190.67-12.87 123.42 27.14 91.66c21.86-17.35 34.71-33.2 45.25-44.94 17.92-19.95 10.04-25.57 36-30.84 9.94-2.01 37.39 6.37 62.81 14.32 47.82 14.94 89.27 31.31 97.87 57.03 7.79 23.31 1.97 38.42-.44 60.85Z" fill="__FILL__" stroke="__STROKE__" stroke-width="20" stroke-miterlimit="10"/>',
+    circle: CIRCLE_BODY,
+    ghost: `<g opacity=".1">${CIRCLE_BODY}</g>`,
+    brainDamage: `<path d="M268.64 148.08c-1.02 9.51-.41 18.51-2.43 26.36-7.32 28.45-18.11 41.86-37.05 71.18-10.1 15.64-41.19 11.17-76.57 18.96-26.39 5.81-33.58-6.33-68.3-31.09C24.25 190.67-12.87 123.42 27.14 91.66c21.86-17.35 34.71-33.2 45.25-44.94 17.92-19.95 10.04-25.57 36-30.84 9.94-2.01 37.39 6.37 62.81 14.32 47.82 14.94 89.27 31.31 97.87 57.03 7.79 23.31 1.97 38.42-.44 60.85Z" ${BODY_PAINT} stroke-miterlimit="10"/>`,
   });
   const definitions = [
     {
@@ -207,7 +214,7 @@
     const fill = normalizeColor(mainColor, '#F2EA00');
     const stroke = normalizeColor(borderColor, '#DCDC00');
     const art = definition.art.replace(/__FILL__/g, fill).replace(/__STROKE__/g, stroke);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 283.46 283.46">${art}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${BODY_VIEWBOX_SIZE} ${BODY_VIEWBOX_SIZE}">${art}</svg>`;
     return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
   }
 
@@ -273,7 +280,6 @@
 
   /* Geometry is relative to the inner circle. DOM avatars and the merge game's
      Canvas use these same proportions, including the inset on textured bodies. */
-  const SKIN_RIM_PERCENT = 7.5;
   const EYES = {
     oval: { width: 14.5, height: 27.2, top: 25.9, inset: 27.75 },
     rectangle: { width: 14.6, height: 24.4, top: 27.5, inset: 27.7, corner: 16 },
@@ -294,9 +300,10 @@
     hexagon: { width: 69, height: 58 },
   };
   const MOUTH_VIEWBOX = Object.freeze({ width: 100, height: 56 });
+  const originalMouth = { width: 38, height: 20, top: 65.25, stroke: 6.6, scaleX: 1.06, scaleY: 1.02 };
   const MOUTHS = {
-    original: { width: 38, height: 20, top: 65.25, stroke: 6.6, scaleX: 1.06, scaleY: 1.02 },
-    alternative: { width: 38, height: 20, top: 63, stroke: 5.6, scaleX: 1, scaleY: 1 },
+    original: originalMouth,
+    alternative: { ...originalMouth, top: 63 },
     phelren: { width: 33, height: 17, top: 62.5, stroke: 5.6, scaleX: 1, scaleY: 1 },
   };
   Object.values(EYES).forEach(Object.freeze);
