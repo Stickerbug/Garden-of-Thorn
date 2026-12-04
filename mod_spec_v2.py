@@ -18,6 +18,9 @@ TEXT_INPUT_NORMALIZES = ("none", "trim", "lower", "trim_lower")
 PILE_ZONES = ("hand", "deck", "discard", "exile")
 CARD_ZONES = (*PILE_ZONES, "equipment")
 PILE_POSITIONS = ("top", "bottom", "random", "random_top")
+MOVE_TO_EQUIPMENT_FIELDS = frozenset({
+    "op", "zone", "card", "target", "effect_target", "position", "log", "condition", "run_if", "unless",
+})
 CARD_TYPES = ("thorn", "bloom", "root", "guard")
 _CARD_TRANSFORM_COMMON_FIELDS = {"op", "mode", "into", "log", "condition", "run_if", "unless"}
 CARD_TRANSFORM_FIELDS = {
@@ -67,7 +70,7 @@ TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", 
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
 EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "before_status_damage")
 EQUIPMENT_OP_MODES = (
-    "place", "armor", "destroy", "exile", "seal", "transform", "unprotect", "arm_draw_damage",
+    "armor", "destroy", "exile", "seal", "transform", "unprotect", "arm_draw_damage",
 )
 EQUIPMENT_DISPOSAL_PICKS = ("choice", "random", "all", "self")
 EQUIPMENT_DESTROY_SCOPES = ("target", "field")
@@ -1175,7 +1178,7 @@ REMOVED_ATOMIC_OPS = {
     #     引擎按 ``_goggles_view_targets_for`` 读装备的 ``effect_target``。
     "goggles_enable": (
         '{"flags":["continuous_deck_reveal"]} + '
-        '{"op":"equipment_op","mode":"place","effect_target":"choice_target"}'
+        '{"op":"move_card","zone":"equipment","effect_target":"choice_target"}'
         '（装备在场即生效，与 garden:antennae 的 continuous_hand_reveal 同一套口径）'
     ),
     #   * 卡牌聚变倍率 → card_prop_change(mode:"mul")
@@ -1600,7 +1603,7 @@ REMOVED_ATOMIC_OPS = {
     # ``{"op":"add"}`` 的坏形状），Round 35 把数据补齐到伞原子并在这里登记旧名。
     # 同样带完整替代写法，写出来是"已移除 + 请改用"的显式报错。
     #   * 装备族 → equipment_op
-    "place_as_equip": '{"op":"equipment_op","mode":"place","owner":"self","effect_target":"target"}',
+    "place_as_equip": '{"op":"move_card","zone":"equipment","target":"self","effect_target":"target"}',
     "add_equipment_to_zone": '{"op":"create_card","card":"pack:card","zone":"equipment","target":"target"}',
     "add_equipment_armor": '{"op":"equipment_op","mode":"armor","target":"self","amount":2}',
     "destroy_equipment": '{"op":"equipment_op","mode":"destroy","pick":"choice","target":"enemy"}（pick 选 choice/random/all/self；指定装备写 equipment，整场用 scope:"field"，可加 filter:"destroyable" 与 record_count:true）',
@@ -1962,6 +1965,7 @@ AUTHOR_SCHEMA = {
     "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
     "cardZones": list(CARD_ZONES),
     "pilePositions": list(PILE_POSITIONS),
+    "moveToEquipmentFields": sorted(MOVE_TO_EQUIPMENT_FIELDS),
     "cardDuplicatePolicies": list(CREATE_CARD_DUPLICATE_POLICIES),
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
@@ -2056,7 +2060,7 @@ VALID_EVENT_HOOKS = {
     # ---- Round 64 / 批次 BB 新接线的 ----
     "on_resource_changed",  # resource_op 的 E/M 实际变化（获得/消耗/花光）
     # ---- Round 65 / 批次 BC 新接线的 ----
-    "on_equipment_equipped",  # 4 处 equipment.append 汇聚点（出牌装备 / equipment_op place / 造装备）
+    "on_equipment_equipped",  # Registering an equipment instance.
     # ---- Round 66 / 批次 BD（开局流程）新接线的 ----
     "on_draft_start",       # start_draft_for_player：某位玩家抽选真正开始
     "on_opening_event",     # _apply_opening_event：内置与 v2 开局事件的唯一汇聚点

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from gtn.rules.card_declarations import equipment_projection_declaration
 from gtn.rules.equipment_draw_damage import arm_draw_damage
 from gtn.rules.game_engine_state import EquipmentInstance
-from gtn.rules.pile_placement import place_card_in_pile
+from gtn.rules.pile_placement import place_card_in_pile, resolve_card_position
 from mod_spec_v2 import EQUIPMENT_CAPACITY_STATS
 
 if TYPE_CHECKING:
@@ -66,15 +66,16 @@ def equip_played_card(
 
 def _announce_equipment_placement(
     engine: GameEngine, owner_id: int, card: CardInstance, equipment: EquipmentInstance,
-    log: str | None = None,
+    log: str | bool | None = None,
 ) -> None:
-    engine.log_msg(log or f"{engine.pn(owner_id)}装备了{card.name_cn}")
+    if log is not False:
+        engine.log_msg(log or f"{engine.pn(owner_id)}装备了{card.name_cn}")
     arm_draw_damage(engine, equipment)
 
 
 def place_equipment(
-    engine: GameEngine, player_id: int, card: CardInstance, params: dict,
-    log: str | None, context: dict | None,
+    engine: GameEngine, player_id: int, card: CardInstance | None, params: dict,
+    log: str | bool | None, context: dict | None,
 ) -> None:
     target_card = engine._resolve_card_ref(player_id, params.get('card', {'ref': 'current_card'}), card)
     if target_card is None:
@@ -87,10 +88,20 @@ def place_equipment(
             engine._refresh_hand_limit_bonuses()
             engine._refresh_equipment_derived_player_flags(owner_id)
             return
-    owner_selector = params.get('owner')
+    owner_selector = params.get('target')
     owner_id = engine._resolve_target(player_id, owner_selector) if owner_selector is not None else player_id
     if not 0 <= owner_id < len(engine.players):
         owner_id = player_id
+
+    position = 'bottom'
+    if (requested := params.get('position')) is not None:
+        pile = engine._card_zone_cards(owner_id, 'equipment')
+        position = resolve_card_position(engine, player_id, card, pile, requested, moving=target_card)
+        if 'effect_target' not in params and (equipment := engine._find_equipment_for_card(owner_id, target_card)):
+            equipped = engine.players[owner_id].equipment
+            equipped.remove(equipment)
+            place_card_in_pile(equipped, equipment, position, randint=random.randint)
+            return
 
     hand = engine.players[player_id].hand
     if target_card in hand:
@@ -114,7 +125,7 @@ def place_equipment(
         if 0 <= target_id < len(engine.players):
             equipment.effect_target = target_id
 
-        register_equipment(engine, owner_id, equipment)
+        register_equipment(engine, owner_id, equipment, position=position)
         _announce_equipment_placement(engine, owner_id, target_card, equipment, log)
 
     if target_card is card:

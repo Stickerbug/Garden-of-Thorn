@@ -33,6 +33,7 @@ from mod_spec_v2 import (
     FOR_EACH_FIELDS,
     HEALTH_MODES,
     INPUT_VALUE_TYPES,
+    MOVE_TO_EQUIPMENT_FIELDS,
     PILE_POSITIONS,
     QUEUED_COPY_FIELDS,
     RESERVED_NAMESPACES,
@@ -999,7 +1000,7 @@ def _validate_play_choice_request(value: Any, label: str, errors: List[str], war
 
 
 def _validate_equipment_op(step: dict, label: str, errors: list[str]) -> None:
-    mode = step.get("mode", "place")
+    mode = step.get("mode")
     if mode not in EQUIPMENT_OP_MODES:
         errors.append(f"{label}.mode 必须是 {' / '.join(EQUIPMENT_OP_MODES)}")
     for field in sorted(step.keys() & EQUIPMENT_OP_RETIRED_FIELDS.keys()):
@@ -1111,6 +1112,10 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
             errors.append(f"{label}.{field} 已移除，请使用 {TAG_OP_RETIRED_FIELDS[field]}")
     if op == "equipment_op":
         _validate_equipment_op(step, label, errors)
+    if op == "move_card" and step.get("zone") == "equipment":
+        for field in sorted(step.keys() - MOVE_TO_EQUIPMENT_FIELDS):
+            errors.append(f"{label}.{field} 不是移动到装备栏的参数")
+        _validate_card_position(step.get("position", "bottom"), label, errors)
     if op == "move_card" and step.get("mode") in ("give", "create", "give_card", "orb", "give_orb", "magic_orb"):
         errors.append(f"{label}.mode 只处理现有卡牌，生成新牌请用 create_card")
     if op == "move_card" and step.get("mode") in ("steal", "steal_card", "steal_hand"):
@@ -1239,18 +1244,21 @@ def _validate_copy_scale(scale: Any, label: str, errors: list[str]) -> None:
         errors.append(f"{label}.printed_layers 必须是布尔值")
 
 
-def _validate_card_destination(step: dict, label: str, errors: list[str], *, zone: Any) -> None:
-    if zone not in CARD_ZONES:
-        errors.append(f"{label}.zone 必须是 {' / '.join(CARD_ZONES)}")
-    if "effect_target" in step and zone != "equipment":
-        errors.append(f"{label}.effect_target 只适用于装备栏")
-    position = step.get("position", "top")
+def _validate_card_position(position: Any, label: str, errors: list[str]) -> None:
     if not (
         position in PILE_POSITIONS or type(position) is int and position >= 1
         or isinstance(position, dict) and len(position) == 1
         and ("before" in position or "after" in position)
     ):
         errors.append(f"{label}.position 必须是合法位置、从 1 开始的序号或相对于一张牌的位置")
+
+
+def _validate_card_destination(step: dict, label: str, errors: list[str], *, zone: Any) -> None:
+    if zone not in CARD_ZONES:
+        errors.append(f"{label}.zone 必须是 {' / '.join(CARD_ZONES)}")
+    if "effect_target" in step and zone != "equipment":
+        errors.append(f"{label}.effect_target 只适用于装备栏")
+    _validate_card_position(step.get("position", "top"), label, errors)
     if step.get("overflow", "skip") not in CREATE_CARD_OVERFLOW or (
         "overflow" in step and zone != "hand"
     ):

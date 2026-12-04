@@ -5787,12 +5787,12 @@ class GameEngine(reality_events.RealityEngineMixin):
                 card,
             )
             return
-        zone_name = normalize_zone_name(
-            raw_zone, allow_equipment=False, op='move_card', param='zone',
-        )
+        zone_name = normalize_zone_name(raw_zone, op='move_card', param='zone')
         forwarded = dict(params)
         forwarded.pop('to', None)
         forwarded['zone'] = zone_name
+        if zone_name == 'equipment':
+            return place_equipment(self, player_id, card, forwarded, log, context)
         if zone_name == 'hand':
             return self._move_card_to_hand(player_id, card, forwarded, log, choice, context)
         if zone_name == 'deck':
@@ -8897,10 +8897,8 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _atomic_equipment_op(self, player_id, card, params, log, choice, context):
         """Apply the requested equipment operation."""
-        mode = params.get('mode', 'place')
+        mode = params.get('mode')
         match mode:
-            case 'place':
-                return place_equipment(self, player_id, card, params, log, context)
             case 'armor':
                 return self._equipment_op_armor_payload(player_id, card, params, log, choice, context)
             case 'destroy' | 'exile':

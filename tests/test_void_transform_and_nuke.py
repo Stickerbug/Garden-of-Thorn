@@ -83,7 +83,7 @@ class VoidTransformAndNukeTests(unittest.TestCase):
                         # Round 50 / 批次 AN：三条老写法都并进伞原子
                         # （``request`` / ``equipment_op`` / ``player_stat_change``）。
                         {'op': 'request', 'type': 'target', 'allowed': 'any'},
-                        {'op': 'equipment_op', 'mode': 'place', 'effect_target': 'target'},
+                        {'op': 'move_card', 'zone': 'equipment', 'effect_target': 'target'},
                         {'op': 'player_stat_change', 'mode': 'add', 'stat': 'armor',
                          'target': 'target', 'amount': 2},
                     ]
@@ -153,7 +153,7 @@ class VoidTransformAndNukeTests(unittest.TestCase):
             {'op': 'request_ui', 'component': {'id': 'continue-transform', 'type': 'confirm', 'controls': [],
                                                'buttons': [{'id': 'ok', 'role': 'confirm'}]}},
             {'op': 'if_else', 'condition': True, 'then': [
-                {'op': 'equipment_op', 'mode': 'place', 'effect_target': 'self'},
+                {'op': 'move_card', 'zone': 'equipment', 'effect_target': 'self'},
                 {'op': 'player_stat_change', 'mode': 'add', 'stat': 'armor', 'target': 'target', 'amount': 2},
             ]},
         ]

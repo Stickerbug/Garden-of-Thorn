@@ -107,7 +107,7 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     "copy_card": ("复制现有牌", "card", {"card": {"ref": "current_card"}, "zone": "hand"},
                   "basis 选择来源，scale 按比例向上取整。可复制到装备栏。pay_selection 支付选牌费用，then 在复制后执行。"),
     "move_card": ("移动牌", "card", {"zone": "discard", "card": {"ref": "current_card"}},
-                  "移动已有实例，用 zone 指定目的区"),
+                  "移动已有实例，用 zone 指定目的区。进入装备栏可分别指定 target 和 effect_target。"),
     "reveal": ("展示牌", "card", {"mode": "enemy_hand", "target": "enemy"},
                "可以用 mode:clear 结束本玩家的临时手牌展示"),
     "pick": ("挑选", "card", {"source": [], "amount": 1}, "通常配合 request 使用（source 写候选集合）"),

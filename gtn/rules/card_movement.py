@@ -13,12 +13,12 @@ from gtn.rules.equipment_placement import initialize_equipment_durability, regis
 from gtn.rules.game_engine_state import (
     EquipmentInstance, fresh_card_copy_from_dict, reset_card_after_play, reset_card_for_discard,
 )
-from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile
+from gtn.rules.pile_placement import place_card_in_pile, place_cards_in_pile, resolve_card_position
 from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, normalize_zone_name
 from mod_spec_v2 import (
     CARD_ZONES, COPY_CARD_BASES, COPY_SCALE_PROPERTIES, CREATE_CARD_DUPLICATE_POLICIES, CREATE_CARD_OVERFLOW,
-    CREATE_CARD_PROPERTIES, PILE_POSITIONS, is_namespaced_id,
+    CREATE_CARD_PROPERTIES, is_namespaced_id,
 )
 
 if TYPE_CHECKING:
@@ -30,27 +30,6 @@ _ACTIVE_DISCARD_OVERRIDES = {
     'false': False, 'never': False, 'no': False, 'off': False,
     'true': True, 'always': True, 'force': True, 'yes': True, 'on': True,
 }
-
-
-def _position(
-    engine: GameEngine, player_id: int, source: CardInstance | None,
-    pile: list[CardInstance], requested: object, moving: CardInstance | None = None,
-) -> str | int:
-    if isinstance(requested, str) and requested in PILE_POSITIONS:
-        return requested
-    if type(requested) is int:
-        last_slot = len(pile) + 1 - (moving is not None and moving in pile)
-        if 1 <= requested <= last_slot:
-            return requested
-    if isinstance(requested, dict) and len(requested) == 1:
-        side, ref = next(iter(requested.items()))
-        if side in ('before', 'after'):
-            anchor = engine._resolve_card_ref(player_id, ref, source)
-            cards = (card for card in pile if card is not moving)
-            for index, card in enumerate(cards, 1):
-                if card is anchor:
-                    return index + (side == 'after')
-    raise V2ZoneError(f'位置 {requested!r} 不在目标牌区')
 
 
 def _card_destination(params: dict, *, default_zone: str, default_duplicate: str) -> tuple[str, str, str]:
@@ -72,7 +51,7 @@ def _new_card_positions(self: GameEngine, player_id: int, card: CardInstance | N
     destinations = []
     for target in self._step_target_ids(player_id, card, {'target': params.get('target')}, context, op=op):
         pile = self._card_zone_cards(target, zone) if zone == 'equipment' else getattr(self.players[target], zone)
-        destinations.append((target, _position(self, player_id, card, pile, requested)))
+        destinations.append((target, resolve_card_position(self, player_id, card, pile, requested)))
     return destinations
 
 
@@ -188,7 +167,7 @@ def _detach_for_pile_move(self: GameEngine, player_id: int, source: CardInstance
     if target is None:
         target = fallback_owner
     pile = getattr(self.players[target], zone)
-    position = _position(self, player_id, source, pile, requested, moving=card)
+    position = resolve_card_position(self, player_id, source, pile, requested, moving=card)
     owner = _detach_for_destination(self, card, owners, fallback_owner)
     return owner, position, owner == prior_owner and zone == prior_zone
 
@@ -311,7 +290,7 @@ def _move_card_to_hand(
             )
         return
     player = self.players[target_id]
-    position = 'bottom' if requested is None else _position(
+    position = 'bottom' if requested is None else resolve_card_position(
         self, player_id, card, player.hand, requested, moving=target_card,
     )
     owner_id, _ = self._remove_card_from_current_zone(target_card)

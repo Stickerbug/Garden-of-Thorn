@@ -290,7 +290,7 @@ class DesertNewCardsTests(unittest.TestCase):
         definition = CARD_DEFS['Topaz']
         steps = [
             {'op': 'request', 'type': 'target', 'allowed': 'enemy'},
-            {'op': 'equipment_op', 'mode': 'place', 'effect_target': 'self'},
+            {'op': 'move_card', 'zone': 'equipment', 'effect_target': 'self'},
         ]
         definition = replace(definition, v2_events={**definition.v2_events, 'on_play': {'steps': steps}})
         with patch.dict(CARD_DEFS, {'Topaz': definition}):

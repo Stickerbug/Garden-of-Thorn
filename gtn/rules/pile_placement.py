@@ -1,10 +1,17 @@
 """Card placement and reordering within an ordered pile."""
 
+from __future__ import annotations
+
 import os
 from collections.abc import Callable
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from cards import CardInstance
+from mod_runtime_v2 import V2ZoneError
+from mod_spec_v2 import PILE_POSITIONS
+
+if TYPE_CHECKING:
+    from game_engine import GameEngine
 
 _Item = TypeVar('_Item')
 
@@ -43,6 +50,27 @@ def reorder_deck(pile: list[CardInstance], requested_ids: list[int]) -> list[Car
             ordered.append(by_id.pop(instance_id))
     ordered.extend(by_id.values())
     return ordered
+
+
+def resolve_card_position(
+    engine: GameEngine, player_id: int, source: CardInstance | None,
+    pile: list[CardInstance], requested: object, moving: CardInstance | None = None,
+) -> str | int:
+    if isinstance(requested, str) and requested in PILE_POSITIONS:
+        return requested
+    if type(requested) is int:
+        last_slot = len(pile) + 1 - (moving is not None and moving in pile)
+        if 1 <= requested <= last_slot:
+            return requested
+    if isinstance(requested, dict) and len(requested) == 1:
+        side, ref = next(iter(requested.items()))
+        if side in ('before', 'after'):
+            anchor = engine._resolve_card_ref(player_id, ref, source)
+            cards = (card for card in pile if card is not moving)
+            for index, card in enumerate(cards, 1):
+                if card is anchor:
+                    return index + (side == 'after')
+    raise V2ZoneError(f'位置 {requested!r} 不在目标牌区')
 
 
 def place_card_in_pile(

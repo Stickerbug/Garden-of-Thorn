@@ -72,6 +72,30 @@ def test_lab_creates_and_copies_equipment_at_an_instance_position():
         assert change['after']['equipment']['effect_target'] == target
 
 
+def test_lab_moves_and_reorders_the_same_equipment_instance():
+    destination = {'zone': 'equipment', 'target': 2}
+    instance = {'ref': 'last_created_card'}
+    report = run_lab('2v2', steps=[
+        {'op': 'create_card', 'card': 'vanilla:leaf', **destination},
+        {'op': 'create_card', 'card': 'vanilla:yucca', 'zone': 'hand'},
+        {'op': 'move_card', 'card': instance, **destination, 'effect_target': 3,
+         'position': 'top', 'log': False},
+        {'op': 'move_card', 'card': instance, **destination, 'position': 'bottom'},
+    ])
+    assert report['success'], report['errors']
+    leaf, yucca = report['after'][2]['equipment']
+    assert (leaf['def_id'], yucca['def_id']) == ('Leaf', 'Yucca')
+    card_key = str(yucca['instance_id'])
+    _, create_card, place_card, reorder_card = report['trace']
+    assert card_key in create_card['changes']['cards']
+    placed = place_card['changes']['cards'][card_key]
+    assert placed['zone'] == {'before': 'hand', 'after': 'equipment'}
+    assert placed['equipment']['after']['effect_target'] == 3
+    reordered = reorder_card['changes']['cards'][card_key]
+    assert reordered == {'index': {'before': 0, 'after': 1}}
+    assert not any('装备了丝兰' in line for line in report['log'])
+
+
 def test_lab_activates_magic_corruption_before_removing_the_unique_duplicate():
     report = run_lab('1v1', card='void:magic_corruption', steps=[],
                      players=[{'magic': 10, 'hand': ['vanilla:corruption']}])
@@ -209,7 +233,7 @@ def test_lab_stacks_authored_draw_damage_as_one_hit_per_draw(mode, enemy):
         actions=[{'action': 'play', 'seat': 0, 'target': enemy, 'index': 0},
                  {'action': 'end_turn', 'seat': 0}],
         extra_cards=[{'id': 'lab:trap', 'name_cn': '测试藤蔓', 'card_type': 'root', 'events': {
-            'on_play': {'steps': [{'op': 'equipment_op', 'mode': 'place', 'effect_target': enemy}]},
+            'on_play': {'steps': [{'op': 'move_card', 'zone': 'equipment', 'effect_target': enemy}]},
             'on_equipment_projection': {
                 'draw_damage': {'amount': 3, 'damage_tag': 'lab:vine'},
             },
@@ -300,10 +324,12 @@ def test_lab_rejects_legacy_equipment_operations_and_selection_fields():
         {'op': 'equipment_op', 'mode': 'each', 'body': []},
         {'op': 'equipment_op', 'mode': 'give', 'card': 'vanilla:leaf'},
         {'op': 'create_card', 'card': 'vanilla:leaf', 'zone': 'hand', 'effect_target': 'enemy'},
+        {'op': 'move_card', 'zone': 'equipment', 'owner': 'enemy', 'position': 0},
     ])
     assert not report['success']
     for index, fields in enumerate((('mode', 'destroy', 'action'), ('pick', 'scope', 'filter', 'card'),
-                                   ('pick', 'equip_owner'), ('mode',), ('mode',), ('effect_target',))):
+                                   ('mode', 'pick', 'equip_owner'), ('mode',), ('mode',), ('effect_target',),
+                                   ('owner', 'position'))):
         for field in fields:
             assert any(f'steps[{index}].{field}' in error for error in report['errors'])
 

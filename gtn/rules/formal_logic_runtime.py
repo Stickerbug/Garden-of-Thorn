@@ -748,7 +748,7 @@ def _run_formal_logic_actions(engine, state: dict) -> dict:
                     engine,
                     owner_id,
                     card,
-                    {"owner": owner_id, "effect_target": target_id},
+                    {"target": owner_id, "effect_target": target_id},
                     "",
                     {"target_id": target_id},
                 )

@@ -1406,7 +1406,7 @@ SAMPLE_SPOT_CHECKS = (
     ("schedule", "`event`/`target`/`after`/`repeat`/`when`/`body`。`when` 在到期时检查", "一致"),
     ("auto_play", "`mode`（card/zone_top）；`card`/`actor`/`target`/`auto_choice`/`no_cost`/`source_name`", "一致"),
     ("move_card", "`mode`/`card`/`cards`/`zone`/`target_zone`/`position`/`target`（共享移动助手）", "一致"),
-    ("equipment_op(mode:place)", "`card`/`owner`/`effect_target`，参见装备落位规则", "一致"),
+    ("move_card(zone:equipment)", "`card`、`target`、`effect_target`、`position`", "一致"),
     ("on_event", "`trigger`（play/this_play/after_all/equipment_trigger）+ `once`/`after`/`condition`/"
                  "`name`/`scope`/`duration`/`target`/`exclude_card_ids`/`effect`", "一致"),
     # Round 42 / 批次 AF：``emit_event`` 已删除（事件总线无订阅方，替代写法是一行
