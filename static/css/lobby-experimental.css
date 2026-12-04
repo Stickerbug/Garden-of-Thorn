@@ -660,3 +660,224 @@ html[data-ui-shell='experimental'] #gtn-tips[data-view='view-draft'] {
         -webkit-line-clamp: 2;
     }
 }
+
+/* Compact information strips around the invitation stage and draft table. */
+html[data-ui-shell='experimental'] #view-lobby .lobby-container {
+  width: min(1280px, 100%);
+  gap: 8px;
+  padding-block-start: 9px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-header {
+  padding: 7px 11px;
+  gap: 6px;
+  border-radius: 6px;
+  background: var(--pavilion-wood);
+  box-shadow: inset 0 -2px var(--pavilion-bead);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-header h2 {
+  font-size: clamp(20px, 3vw, 30px);
+  letter-spacing: 0;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .garden-invite-stage {
+  grid-area: invitation;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px 8px;
+  overflow: auto;
+  border: 2px solid var(--pavilion-wood);
+  background: var(--pavilion-page) var(--pavilion-image) center / cover no-repeat;
+  color: #35291f;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .garden-invite-stage h3 {
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 3px 12px;
+  border: 1px solid #b5966b;
+  background: #fff1d3;
+  font-size: clamp(15px, 2vw, 21px);
+  line-height: 1.3;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-seats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-seat {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-avatar {
+  width: min(100%, clamp(64px, min(12vw, 18dvh), 148px));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: transparent;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-avatar.is-empty {
+  border: 2px dashed #805c3c;
+  background: #fff1d388;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-seat > strong {
+  display: block;
+  max-width: 96%;
+  padding: 2px 6px;
+  background: #fff1d3;
+  font-size: clamp(12px, 1.45vw, 16px);
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell='experimental'] .garden-invite-vs {
+  width: clamp(22px, 4vw, 45px);
+  margin-block-start: clamp(16px, 4vh, 36px);
+}
+
+html[data-ui-shell='experimental'] #view-lobby .garden-invite-submit {
+  min-width: min(180px, 100%);
+  min-height: 34px;
+  margin: 0;
+  padding: 5px 12px;
+  color: #fff3d8;
+  border: 1px solid #b78d59;
+  background: #31594b;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .garden-invite-submit:disabled {
+  color: #3c3025;
+  background: #f4e5c3;
+  opacity: 1;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .garden-player-select {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+html[data-ui-shell='experimental'] .garden-lobby-avatar {
+  width: 29px;
+  height: 29px;
+  flex: 0 0 29px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-player-row.is-garden-selected {
+  background: color-mix(in srgb, #6a8a62 27%, var(--pavilion-page));
+  box-shadow: inset 3px 0 #54805d;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) {
+  grid-template-columns: minmax(192px, 1.18fr) minmax(198px, 1fr) minmax(184px, .94fr);
+  grid-template-rows: minmax(154px, 1fr) clamp(96px, 18dvh, 150px);
+  grid-template-areas: "invitation players chat" "games games chat";
+  min-height: 0;
+  gap: 8px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-left { display: contents; }
+html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-left > .lobby-section:first-child { grid-area: players; }
+html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-left > .lobby-section:nth-child(2) { grid-area: games; }
+html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-right { grid-area: chat; }
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-left > .lobby-section {
+  min-height: 0;
+  padding: 6px 9px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) #lobby-games {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(196px, 100%), 1fr));
+  align-items: start;
+  gap: 4px;
+}
+
+html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) .lobby-game-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+html[data-ui-shell='experimental'] #view-draft #garden-draft-progress {
+  grid-area: deck-heading;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--pavilion-ink);
+}
+
+html[data-ui-shell='experimental'] #view-draft #garden-draft-progress progress {
+  min-width: 70px;
+  max-width: 210px;
+  flex: 1;
+  height: 8px;
+  accent-color: #58866a;
+}
+
+html[data-ui-shell='experimental'] #view-draft .draft-container:has(#garden-draft-progress) {
+  grid-template-areas:
+    "title timer"
+    "reality reality"
+    "progress progress"
+    "offers events"
+    "deck-heading reroll"
+    "deck deck"
+    "team team";
+}
+
+@media (max-width: 860px) {
+  html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(175px, 1fr);
+    grid-template-areas: "invitation players" "games games" "chat chat";
+  }
+}
+
+@media (max-width: 600px) {
+  html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(155px, 1fr);
+    grid-template-areas: "invitation" "players" "games" "chat";
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby .lobby-body:has(.garden-invite-stage) #lobby-players {
+    max-height: min(31dvh, 205px);
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby .garden-invite-avatar { width: min(25vw, 111px); }
+}
+
+@media (max-aspect-ratio: 1/1) {
+  html[data-ui-shell='experimental'] #view-draft .draft-container:has(#garden-draft-progress) {
+    grid-template-areas:
+      "title timer"
+      "reality reality"
+      "progress progress"
+      "offers offers"
+      "events events"
+      "deck-heading reroll"
+      "deck deck"
+      "team team";
+  }
+}

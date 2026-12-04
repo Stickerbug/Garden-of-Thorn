@@ -535,3 +535,257 @@ html[data-ui-shell="experimental"] :is(.mg-chat-toggle, .sk-chat-toggle) {
 
   html[data-ui-shell="experimental"] .sk-next-row { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
+
+/* Group the existing Suika controls around the play field by available width. */
+html[data-ui-shell="experimental"] .sk-frame.garden-suika-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(1260px, 100%);
+  height: calc(100dvh - 30px);
+  min-height: 0;
+  margin-block: 30px 0;
+  padding: 0 clamp(7px, 1.6vw, 20px) 8px;
+  color: var(--leisure-ink);
+}
+
+html[data-ui-shell="experimental"] body:has(.garden-suika-layout) #leisure-timer-banner {
+  top: 3px !important;
+  inset-inline: max(7px, env(safe-area-inset-left)) auto !important;
+  padding: 2px 8px !important;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-topbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: start;
+  gap: 10px;
+  margin-block-end: 8px;
+  padding: 6px 8px;
+  background: #335548;
+  color: #fff2d7;
+  border-bottom: 2px solid var(--leisure-edge);
+  border-radius: 0 0 4px 4px;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-topbar-row {
+  padding: 0;
+  gap: 5px;
+  min-width: 0;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout :is(.sk-title, .sk-status) {
+  color: #fff2d7;
+  margin: 0;
+  text-shadow: none;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-title {
+  font-size: clamp(20px, 3vw, 34px);
+  line-height: 1.1;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-status {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-settings { position: relative; }
+
+html[data-ui-shell="experimental"] .garden-suika-settings-label {
+  min-height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 3px 8px;
+  border: 1px solid #91a58f;
+  cursor: pointer;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-settings > .sk-card {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: calc(100% + 5px);
+  inset-inline-end: 0;
+  width: min(220px, 72vw);
+  color: var(--leisure-ink);
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-main {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: minmax(142px, .72fr) minmax(0, 1.42fr) minmax(148px, .76fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "scores play sidebar";
+  align-items: stretch;
+  gap: 8px clamp(7px, 1.5vw, 18px);
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-col-left { grid-area: scores; }
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-play {
+  grid-area: play;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-main > .sk-col {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-col-right { grid-area: sidebar; }
+
+html[data-ui-shell="experimental"] .garden-suika-layout :is(.sk-col, .sk-play) { gap: 8px; }
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-scores {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr);
+  gap: 6px;
+  width: 100%;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-score-box {
+  min-width: 0;
+  padding: 5px 7px;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-score-value {
+  font-size: clamp(18px, 3vw, 38px);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-next {
+  display: flex;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 4px 8px;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-next h2 { margin: 0; white-space: nowrap; }
+
+html[data-ui-shell="experimental"] .garden-suika-next .sk-next-row {
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 5px;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-next .sk-next-ball {
+  flex: 0 0 29px;
+  width: 29px;
+  height: 29px;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-board {
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  min-height: 0;
+  container-type: size;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-layout .sk-canvas-holder {
+  width: min(100%, calc((100dvh - 174px) * .8), 592px);
+  width: min(100cqw, 80cqh, 592px);
+  max-width: none;
+  margin-inline: auto;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-rank .sk-rank-tabs {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-rank .sk-rank-body {
+  max-height: clamp(97px, 32dvh, 285px);
+  overflow-y: auto;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+html[data-ui-shell="experimental"] .garden-suika-tabs .garden-suika-tab { display: none; }
+
+html[data-ui-shell="experimental"] .garden-suika-tabs #sk-chat-toggle {
+  position: static;
+  min-height: 36px;
+  padding: 4px 12px;
+}
+
+@media (max-width: 850px) and (orientation: landscape) {
+  html[data-ui-shell="experimental"] .garden-suika-layout .sk-main {
+    grid-template-columns: minmax(105px, .68fr) minmax(0, 1.24fr) minmax(116px, .8fr);
+  }
+  html[data-ui-shell="experimental"] .garden-suika-layout .sk-score-value { font-size: clamp(17px, 2.5vw, 28px); }
+}
+
+@media (max-width: 700px) and (orientation: portrait) {
+  html[data-ui-shell="experimental"] .sk-frame.garden-suika-layout { height: auto; }
+
+  html[data-ui-shell="experimental"] .garden-suika-layout .sk-main {
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas: "score" "next" "board" "chain" "tabs" "rank" "help";
+  }
+
+  html[data-ui-shell="experimental"] .garden-suika-layout .sk-main > :is(.sk-col, .sk-play) { display: contents; }
+  html[data-ui-shell="experimental"] .garden-suika-layout .sk-scores { grid-area: score; }
+  html[data-ui-shell="experimental"] .garden-suika-board {
+    grid-area: board;
+    display: block;
+    container-type: normal;
+  }
+  html[data-ui-shell="experimental"] .garden-suika-chain { grid-area: chain; }
+  html[data-ui-shell="experimental"] .garden-suika-next { grid-area: next; }
+  html[data-ui-shell="experimental"] .garden-suika-help { grid-area: help; }
+  html[data-ui-shell="experimental"] .garden-suika-rank { grid-area: rank; }
+  html[data-ui-shell="experimental"] .garden-suika-tabs { grid-area: tabs; }
+
+  html[data-ui-shell="experimental"] .garden-suika-layout .sk-score-value {
+    font-size: clamp(27px, 8vw, 38px);
+  }
+
+  html[data-ui-shell="experimental"] .garden-suika-layout .sk-canvas-holder {
+    width: min(100%, 480px);
+  }
+
+  html[data-ui-shell="experimental"] .garden-suika-chain .sk-chain-list {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 5px;
+    padding-block-end: 2px;
+  }
+
+  html[data-ui-shell="experimental"] .garden-suika-chain .sk-chain-item {
+    display: grid;
+    flex: 0 0 68px;
+    align-content: start;
+    justify-items: center;
+    gap: 2px;
+    text-align: center;
+  }
+
+  html[data-ui-shell="experimental"] .garden-suika-tabs > :is(.garden-suika-tab, #sk-chat-toggle) {
+    display: inline-flex;
+    justify-content: center;
+    flex: 1 0 auto;
+    min-height: 42px;
+    margin: 0;
+  }
+
+  html[data-ui-shell="experimental"] .garden-suika-tabs .garden-suika-tab[aria-expanded="true"] {
+    box-shadow: inset 0 -3px #e3bd70;
+  }
+
+  html[data-ui-shell="experimental"] .garden-suika-layout :is(.garden-suika-rank, .garden-suika-help)[hidden] {
+    display: none;
+  }
+}

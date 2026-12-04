@@ -18,6 +18,9 @@ class ExperimentalCssTest(unittest.TestCase):
         body = re.sub(r'/\*.*?\*/', '', self.css, flags=re.S)
         selectors = []
         for block in re.findall(r'([^{}]+)\{[^{}]*\}', body):
+            # Commas within :is() and :has() belong to the same selector.
+            while re.search(r'\([^()]+\)', block):
+                block = re.sub(r'\([^()]+\)', '', block)
             for part in block.split(','):
                 part = part.strip()
                 if not part or part.startswith('@'):
@@ -54,8 +57,8 @@ class ExperimentalCssTest(unittest.TestCase):
         mobile = self.css.split('@media (max-width: 720px)', 1)[1]
         self.assertIn('#view-login .login-form', mobile)
         self.assertIn('grid-template-columns: minmax(0, 1fr);', mobile)
-        self.assertIn('#changelog-popover .ann-item[open] .ann-body', mobile)
-        self.assertIn('position: static;', mobile)
+        self.assertIn('.xui-ann-layout.has-article .xui-ann-directory { display: none; }', mobile)
+        self.assertIn('.gallery-card-grid-shell.is-reading-card .gallery-card-grid-main', mobile)
 
     def test_panel_style_matches_the_furniture_rules(self):
         self.assertIn('border: 2px solid var(--xui-line);', self.css)
@@ -150,14 +153,12 @@ class ExperimentalBatchTwoTest(unittest.TestCase):
         self.assertIn('button.dataset.xuiConfirmed', self.js)
 
     def test_announcement_toolbar_filter_search_and_per_item_read(self):
-        self.assertIn("var READ_KEY = 'gtn_ui_ann_read_v1';", self.js)
-        self.assertIn('function buildTools()', self.js)
-        self.assertIn("btn.dataset.annFilter = pair[0];", self.js)
-        self.assertIn('function applyFilter()', self.js)
-        self.assertIn('xui-ann-dot', self.js)
-        self.assertIn('function decorate()', self.js)
-        self.assertIn("item.addEventListener('toggle'", self.js)
-        for selector in ['.xui-ann-tools', '.xui-ann-tab', '.xui-ann-search', '.xui-ann-dot', '.ann-item.is-read']:
+        self.assertIn("const READ_KEY = 'gtn_ui_ann_read_v1';", self.js)
+        self.assertIn('function mountAnnouncementReader(pop, list)', self.js)
+        self.assertIn("search.addEventListener('input', refresh)", self.js)
+        self.assertIn('content.appendChild(body)', self.js)
+        self.assertIn('window.GTN_STORAGE.setItem(READ_KEY', self.js)
+        for selector in ['.xui-ann-tools', '.xui-ann-tab', '.xui-ann-search', '.xui-ann-content']:
             self.assertIn(selector, self.css)
 
     def test_lobby_empty_states_and_chat_surface(self):
@@ -217,22 +218,13 @@ class ExperimentalBatchTwoTest(unittest.TestCase):
         self.assertIn('white-space: nowrap;', self.css)
 
     def test_announcement_panel_has_an_explicit_close_button(self):
-        """公告面板要有一个显眼的关闭按钮，并且压在游戏遮罩之上。"""
-        self.assertIn('function ensureAnnClose()', self.js)
-        self.assertIn("btn.className = 'xui-ann-close';", self.js)
-        self.assertIn('window.toggleChangelogPopover(false)', self.js)
-        self.assertIn('function watchAnnClose()', self.js)
-        self.assertIn('#changelog-popover .xui-ann-close {', self.css)
+        index = INDEX.read_text(encoding='utf-8')
+        self.assertIn('id="btn-changelog-popover-close"', index)
+        self.assertIn('#changelog-popover, #title-shop-popover) .account-popover-head', self.css)
         self.assertIn('z-index: 2580;', self.css)
 
     def test_announcement_panel_stays_fixed_over_the_page(self):
-        """公告面板必须保持 fixed：一旦变成流内元素，整页会被挤下去、露出深色底。"""
-        block = self.css[self.css.index('/* 公告：目录两栏 + 右侧正文副本 */') if '/* 公告：目录两栏 + 右侧正文副本 */' in self.css else 0:]
-        self.assertIn('#changelog-popover {', self.css)
-        self.assertIn('/* 必须是 fixed', self.css)
-        self.assertNotIn("""html[data-ui-shell="experimental"] #changelog-popover {
-    position: relative;
-}""", self.css)
+        self.assertRegex(self.css, r'#changelog-popover:not\(\.hidden\) \{\s*position: fixed;')
 
     def test_version_bumped_to_batch_two(self):
         self.assertIn('-experimental-ui-2', VERSION.read_text(encoding='utf-8'))

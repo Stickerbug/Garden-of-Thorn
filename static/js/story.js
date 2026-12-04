@@ -1577,6 +1577,19 @@
             container.append(button);
         });
         const selected = characters[selectedStoryCharacterId];
+        if (document.documentElement.dataset.uiShell === 'experimental') {
+            let preview = $('garden-story-character');
+            if (!preview) {
+                preview = document.createElement('div');
+                preview.id = 'garden-story-character';
+                preview.setAttribute('aria-hidden', 'true');
+                const avatar = document.createElement('div');
+                avatar.className = 'garden-story-portrait';
+                avatar.innerHTML = renderSkinAvatarMarkup(normalizeSkinConfig(window.__STORY_ACCOUNT__?.skin));
+                preview.appendChild(avatar);
+                container.before(preview);
+            }
+        }
         setText('story-character-detail-name', localize(selected?.name) || selectedStoryCharacterId);
         setText('story-character-detail-design', String(selected?.design || ''));
         setText(
@@ -4528,6 +4541,10 @@
             }
             if (actionable) {
                 const choose = () => storyAction('enter_node', { node_id: node.id });
+                if (options.inspect) {
+                    group.addEventListener('pointerenter', () => options.inspect(node));
+                    group.addEventListener('focus', () => options.inspect(node));
+                }
                 group.addEventListener('click', choose);
                 group.addEventListener('keydown', (event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -10137,6 +10154,59 @@
         });
     }
 
+    function renderGardenNextStop(state, combatPreview) {
+        const panel = document.querySelector('#story-run .story-map-panel');
+        if (!panel) return null;
+        let next = panel.querySelector('.garden-map-next');
+        const enabled = document.documentElement.dataset.uiShell === 'experimental'
+            && !combatPreview && state.phase === 'map';
+        const available = enabled
+            ? (state.map?.floors || []).flatMap(floor => floor.nodes).filter(node => node.status === 'available')
+            : [];
+        if (!available.length) {
+            if (next) next.hidden = true;
+            return null;
+        }
+        if (!next) {
+            next = document.createElement('aside');
+            next.className = 'garden-map-next';
+            next.innerHTML = '<h3></h3><img alt="" hidden><select></select><button type="button" class="story-command story-command-primary"></button>';
+            panel.appendChild(next);
+        }
+        next.hidden = false;
+        const copy = {
+            zh: ['下一站', '前往所选房间'],
+            en: ['Next stop', 'Enter selected room'],
+            fr: ['Prochaine étape', 'Entrer dans la salle'],
+            ja: ['次の目的地', '選んだ部屋へ'],
+        }[lang] || ['Next stop', 'Enter selected room'];
+        next.querySelector('h3').textContent = copy[0];
+        const icon = next.querySelector('img');
+        const picker = next.querySelector('select');
+        picker.setAttribute('aria-label', copy[0]);
+        const go = next.querySelector('button');
+        go.textContent = copy[1];
+        function roomLabel(node) {
+            const boss = node.type === 'boss' ? storyContent?.enemies?.[String(node.boss_def_id || '')] : null;
+            return [t.floor(node.floor), t.rooms[node.type] || node.type, localize(boss?.name)].filter(Boolean).join(' · ');
+        }
+        const supported = new Map(available.map(node => [String(node.id), node]));
+        const initial = supported.get(picker.value) || available[0];
+        picker.replaceChildren(...available.map(node => new Option(roomLabel(node), String(node.id))));
+        function inspect(node) {
+            if (!node || !supported.has(String(node.id))) return;
+            picker.value = String(node.id);
+            const boss = node.type === 'boss' ? storyContent?.enemies?.[String(node.boss_def_id || '')] : null;
+            const art = boss?.image_url || STORY_MAP_ROOM_ICON_URLS[node.type];
+            icon.hidden = !art;
+            if (art) icon.src = art;
+            go.onclick = () => storyAction('enter_node', { node_id: node.id });
+        }
+        picker.onchange = () => inspect(supported.get(picker.value));
+        inspect(initial);
+        return inspect;
+    }
+
     function renderMapView(state, options = {}) {
         const player = state.player || {};
         const node = currentNode(state);
@@ -10166,6 +10236,7 @@
             && activeRun?.coopCoord?.votes) || {};
         renderMap(state.map, state.current_node_id, {
             readOnly: combatPreview,
+            inspect: renderGardenNextStop(state, combatPreview),
             votes: coopVotes,
             mySeat: STORY_COOP_DEMO ? storyCoopDemoSeat() : undefined,
         });

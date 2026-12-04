@@ -368,102 +368,6 @@ html[data-ui-shell="experimental"] #view-lobby .lobby-chat-log {
     border-radius: var(--xui-radius-sm);
 }
 
-/* ---------- 公告：左目录 + 右正文 ---------- */
-html[data-ui-shell="experimental"] #changelog-popover {
-    width: min(1000px, calc(100vw - 32px)) !important;
-    max-height: min(720px, calc(100vh - 72px)) !important;
-    padding: 14px 16px 12px !important;
-    background: var(--xui-panel) !important;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover-title {
-    color: var(--xui-ink);
-    font-size: 20px;
-    font-weight: 800;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-toolbar {
-    border-bottom: 2px dashed rgba(36, 60, 52, .3);
-    padding-bottom: 8px;
-    margin-bottom: 10px;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover #ann-list {
-    display: grid;
-    grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-    grid-auto-rows: min-content;
-    gap: 8px 16px;
-    position: relative;
-    align-items: start;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item {
-    grid-column: 1;
-    margin: 0;
-    border: 2px solid rgba(36, 60, 52, .35);
-    border-radius: var(--xui-radius-sm);
-    background: #fffcf2;
-    box-shadow: none;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] {
-    border-color: var(--xui-line);
-    background: var(--xui-select);
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item .ann-body {
-    display: none;
-}
-
-/* 展开时的正文搬到右栏：节点仍留在 #ann-list 内，投票按钮的事件委托不受影响 */
-html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] .ann-body {
-    display: block;
-    position: absolute;
-    left: calc(min(240px, 320px) + 28px);
-    top: 0;
-    width: calc(100% - min(240px, 320px) - 28px);
-    max-height: min(600px, calc(100vh - 220px));
-    overflow: auto;
-    background: #fffcf2;
-    border: 2px solid var(--xui-line);
-    border-radius: var(--xui-radius-sm);
-    padding: 12px 14px;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-summary {
-    padding: 8px 10px;
-    gap: 4px;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-title {
-    font-size: 14px;
-    color: var(--xui-ink);
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-meta {
-    color: #5b6b60;
-    font-size: 12.5px;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-pin {
-    background: var(--xui-accent);
-    color: #fffaf0;
-    border-radius: 4px;
-    padding: 1px 5px;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-body .changelog-content,
-html[data-ui-shell="experimental"] #changelog-popover .ann-body .community-card {
-    color: var(--xui-ink-soft);
-    font-size: 15px;
-    line-height: 1.7;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-empty {
-    grid-column: 1 / -1;
-    color: #5b6b60;
-}
-
 /* ---------- 商店：分类 | 货架 | 预览 ---------- */
 html[data-ui-shell="experimental"] #title-shop-popover {
     width: min(1080px, calc(100vw - 28px)) !important;
@@ -599,22 +503,6 @@ html[data-ui-shell="experimental"] #settings-experimental-ui-row label {
         margin-bottom: 10px;
     }
 
-    html[data-ui-shell="experimental"] #changelog-popover {
-        width: calc(100vw - 12px) !important;
-        padding: 10px !important;
-    }
-
-    html[data-ui-shell="experimental"] #changelog-popover #ann-list {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] .ann-body {
-        position: static;
-        width: auto;
-        max-height: none;
-        margin: 6px 0 2px;
-    }
-
     html[data-ui-shell="experimental"] #title-shop-popover {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas:
@@ -699,43 +587,6 @@ html[data-ui-shell="experimental"] :where(#gtn-tips:not([data-view="view-login"]
     text-decoration-color: rgba(77, 117, 81, .5);
 }
 
-/* 公告：目录单行 + 右侧正文浮层 */
-html[data-ui-shell="experimental"] #changelog-popover {
-    /* 必须是 fixed：改成 relative 会让面板变成 #app 的流内元素，把整页挤到下面、露出深色底 */
-    position: fixed;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 10px;
-    align-items: center;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] .ann-body {
-    position: absolute;
-    top: 86px;
-    bottom: 18px;
-    width: auto;
-    overflow: auto;
-    margin: 0;
-    padding: 16px 18px;
-    background: var(--xui-panel-alt);
-    border: 2px solid var(--xui-line);
-    border-radius: 10px;
-    box-shadow: var(--xui-shadow-sm);
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-toolbar {
-    padding-bottom: 6px;
-}
-
 /* 商店：工具条按钮与分类栏 */
 html[data-ui-shell="experimental"] #title-shop-popover .title-shop-toolbar .btn,
 html[data-ui-shell="experimental"] #title-shop-popover .account-popover-head .btn {
@@ -758,32 +609,6 @@ html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs .account
     text-align: left;
     padding: 0 12px;
     font-size: 14px;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item,
-html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] {
-    position: static;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] .ann-body {
-    top: 78px;
-    bottom: 16px;
-    height: auto;
-    max-height: calc(100% - 96px);
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] .ann-body {
-    top: 82px;
-    left: 352px;
-    right: 18px;
-    bottom: auto;
-    height: min(560px, calc(100vh - 240px));
-    max-height: none;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] .ann-body {
-    top: 70px;
-    height: min(470px, calc(100vh - 320px));
 }
 
 /* ---------- 第三轮修正：首页模式牌、页脚、提示条选择器 ---------- */
@@ -1066,77 +891,6 @@ html[data-ui-shell="experimental"] .status-bar #status-text {
     -webkit-text-fill-color: #f2ead2;
     -webkit-text-stroke: 0;
     text-shadow: none;
-}
-
-/* 公告工具条与已读标记（第二批） */
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-tools {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 2px 0 10px;
-    border-bottom: 2px solid rgba(36, 60, 52, .18);
-    margin-bottom: 10px;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-tab {
-    min-height: 34px;
-    padding: 0 14px;
-    background: var(--xui-panel-alt);
-    border: 2px solid var(--xui-line);
-    border-radius: 999px;
-    color: var(--xui-ink);
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-tab.is-active {
-    background: var(--xui-primary);
-    color: #fffaf0;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-search {
-    flex: 1;
-    min-width: 120px;
-    min-height: 34px;
-    padding: 0 10px;
-    background: #fffdf5;
-    border: 2px solid var(--xui-line);
-    border-radius: 8px;
-    color: var(--xui-ink);
-    font-size: 13px;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-count {
-    flex: 0 0 auto;
-    font-size: 12.5px;
-    color: #5b6b60;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-dot {
-    width: 8px;
-    height: 8px;
-    margin-left: 8px;
-    border-radius: 50%;
-    background: var(--xui-accent);
-    flex: 0 0 auto;
-    box-shadow: 0 0 0 2px rgba(197, 139, 56, .25);
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item.is-read .xui-ann-dot {
-    display: none;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .ann-item.is-read .ann-title {
-    color: rgba(36, 60, 52, .62);
-    font-weight: 500;
-}
-
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-empty {
-    grid-column: 1 / -1;
-    margin: 10px 0;
-    color: #5b6b60;
-    font-size: 13px;
 }
 
 /* 图鉴与其它子页（第二批收尾） */
@@ -1634,48 +1388,622 @@ html[data-ui-shell="experimental"] #view-login .login-form {
     margin: 0 auto;
 }
 /* 公告：面板压在游戏遮罩之上，并给一个显眼的关闭按钮 */
-html[data-ui-shell="experimental"] #changelog-popover {
+
+/* Shared surfaces for the printed directory, shop shelves and card catalogue. */
+html[data-ui-shell="experimental"] {
+    --garden-index-canopy: #27473f;
+    --garden-index-canopy-ink: #fff3d7;
+    --garden-index-page: #fff5dc;
+    --garden-index-paper: #f3e6c8;
+    --garden-index-ink: #35291f;
+    --garden-index-note: #5e4b37;
+    --garden-index-edge: #c3ab83;
+    --garden-index-active: #d8e3c9;
+}
+
+html[data-ui-shell="experimental"][data-theme="dark"] {
+    --garden-index-canopy: #20332f;
+    --garden-index-page: #43362c;
+    --garden-index-paper: #382c25;
+    --garden-index-ink: #fff1d4;
+    --garden-index-note: #e2c9a7;
+    --garden-index-edge: #8a694e;
+    --garden-index-active: #3f5544;
+}
+
+html[data-ui-shell="experimental"] #changelog-popover:not(.hidden) {
+    position: fixed;
     z-index: 2580;
+    inset-inline: 0;
+    top: max(12px, env(safe-area-inset-top));
+    width: min(1080px, calc(100% - 24px)) !important;
+    height: min(740px, calc(100dvh - 24px));
+    max-height: none;
+    margin-inline: auto;
+    padding: 0 !important;
+    gap: 0;
+    overflow: hidden;
+    background: var(--garden-index-page) !important;
+    color: var(--garden-index-ink);
 }
 
-html[data-ui-shell="experimental"] #changelog-popover .account-popover-head {
+html[data-ui-shell="experimental"] :is(#changelog-popover, #title-shop-popover) .account-popover-head {
+    min-height: 48px;
+    margin: 0;
+    padding: 7px 14px;
+    background: var(--garden-index-canopy);
+    color: var(--garden-index-canopy-ink);
+    border-bottom: 2px solid var(--garden-index-edge);
+}
+
+html[data-ui-shell="experimental"] :is(#changelog-popover, #title-shop-popover) .account-popover-head .account-popover-title {
+    color: inherit;
+    font-size: clamp(17px, 2.3vw, 23px);
+}
+
+html[data-ui-shell="experimental"] :is(#changelog-popover, #title-shop-popover) .account-popover-head .account-close-btn {
+    color: inherit;
+    background: transparent;
+    border-color: #91a58f;
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .ann-toolbar {
+    margin: 0;
+    padding: 4px 14px;
+    border-bottom: 1px solid var(--garden-index-edge);
+    background: var(--garden-index-paper);
+}
+
+html[data-ui-shell="experimental"] #changelog-popover :is(.ann-toolbar .muted, .ann-toolbar .account-close-btn, .xui-ann-meta, .xui-ann-count) {
+    color: var(--garden-index-note);
+}
+
+html[data-ui-shell="experimental"] .xui-ann-layout {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(200px, 34%) minmax(0, 1fr);
+    min-height: 0;
+}
+
+html[data-ui-shell="experimental"] .xui-ann-directory {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-inline-end: 1px solid var(--garden-index-edge);
+    background: var(--garden-index-paper);
+}
+
+html[data-ui-shell="experimental"] .xui-ann-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 10px;
+    gap: 6px 10px;
+    padding: 8px 12px;
 }
 
-html[data-ui-shell="experimental"] #changelog-popover .account-close-btn {
-    width: 32px;
-    height: 32px;
-    font-size: 20px;
-    line-height: 1;
-    color: var(--xui-ink);
-    background: var(--xui-panel-alt);
-    border: 2px solid var(--xui-line);
-    border-radius: 8px;
+html[data-ui-shell="experimental"] .xui-ann-tabs {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
 }
 
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-close {
-    margin-left: auto;
-    min-height: 32px;
-    padding: 0 14px;
-    font-size: 14px;
-    font-weight: 800;
-    color: #fff;
-    background: var(--xui-primary);
-    border: 2px solid var(--xui-line);
-    border-radius: 8px;
-    box-shadow: 2px 2px 0 rgba(23, 45, 42, .4);
+html[data-ui-shell="experimental"] #changelog-popover :is(.xui-ann-tab, .xui-ann-back, .xui-ann-navigation button) {
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    min-height: 36px;
+    padding: 3px 9px;
+    border: 1px solid var(--garden-index-edge);
+    border-radius: 4px;
+    background: var(--garden-index-page);
     cursor: pointer;
 }
 
-html[data-ui-shell="experimental"] #changelog-popover .xui-ann-close:hover {
-    background: var(--xui-primary-dark);
+html[data-ui-shell="experimental"] #changelog-popover .xui-ann-tab {
+    flex: 1 0 auto;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    background: transparent;
 }
 
-@media (max-width: 720px) {
-    html[data-ui-shell="experimental"] #changelog-popover .xui-ann-close {
-        min-height: 30px;
-        padding: 0 10px;
-        font-size: 13px;
+html[data-ui-shell="experimental"] #changelog-popover .xui-ann-tab[aria-pressed="true"] {
+    border-bottom-color: var(--xui-primary);
+    background: var(--garden-index-active);
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .xui-ann-search {
+    min-width: 0;
+    height: 36px;
+    padding: 5px 9px;
+    background: var(--garden-index-page);
+    color: var(--garden-index-ink);
+    border: 1px solid var(--garden-index-edge);
+    border-radius: 4px;
+}
+
+html[data-ui-shell="experimental"] #changelog-popover #ann-list {
+    gap: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .ann-item {
+    flex: 0 0 auto;
+    border: 0;
+    border-bottom: 1px solid var(--garden-index-edge);
+    border-radius: 0;
+    background: transparent;
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .ann-item[open] {
+    background: var(--garden-index-active);
+    box-shadow: inset 4px 0 var(--xui-primary);
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .ann-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1px 8px;
+    padding: 10px 32px 9px 13px;
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .ann-title {
+    min-width: 0;
+    color: var(--garden-index-ink);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .ann-meta {
+    flex-basis: 100%;
+    color: var(--garden-index-note);
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .ann-item:not(.is-read) > .ann-summary::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    align-self: center;
+    border-radius: 50%;
+    background: var(--xui-accent);
+}
+
+html[data-ui-shell="experimental"] #changelog-popover .ann-summary::after {
+    border-color: var(--garden-index-note);
+    transform: translateY(-50%) rotate(-45deg);
+}
+
+html[data-ui-shell="experimental"] .xui-ann-empty:not([hidden]) {
+    display: block;
+    padding: 10px 13px;
+    color: var(--garden-index-note);
+}
+
+html[data-ui-shell="experimental"] .xui-ann-reader {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: clamp(12px, 3vw, 32px);
+    gap: 7px;
+}
+
+html[data-ui-shell="experimental"] .xui-ann-heading {
+    margin: 0;
+    font-size: clamp(21px, 3vw, 34px);
+    line-height: 1.2;
+    outline: none;
+    overflow-wrap: anywhere;
+}
+
+html[data-ui-shell="experimental"] .xui-ann-meta { margin: 0; }
+html[data-ui-shell="experimental"] .xui-ann-back { display: none; }
+
+html[data-ui-shell="experimental"] .xui-ann-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+html[data-ui-shell="experimental"] .xui-ann-content .ann-body {
+    position: static;
+    margin: 0;
+    padding: 0;
+    color: var(--garden-index-ink);
+    background: transparent;
+    border: 0;
+}
+
+html[data-ui-shell="experimental"] .xui-ann-content :is(.changelog-content, .community-card) {
+    color: inherit;
+    font-size: 15px;
+    line-height: 1.65;
+}
+
+html[data-ui-shell="experimental"] .xui-ann-navigation:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    border-top: 1px solid var(--garden-index-edge);
+    padding-top: 7px;
+}
+
+html[data-ui-shell="experimental"] .xui-ann-navigation button:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+@media (max-width: 680px) {
+    html[data-ui-shell="experimental"] .xui-ann-layout { grid-template-columns: minmax(0, 1fr); }
+    html[data-ui-shell="experimental"] .xui-ann-directory { border-inline-end: 0; }
+    html[data-ui-shell="experimental"] .xui-ann-layout:not(.has-article) .xui-ann-reader,
+    html[data-ui-shell="experimental"] .xui-ann-layout.has-article .xui-ann-directory { display: none; }
+    html[data-ui-shell="experimental"] .xui-ann-back { display: block; align-self: start; }
+}
+
+/* The gallery keeps full game cards in the catalogue and reuses the term guide. */
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-container {
+    color: var(--garden-index-ink);
+    background: var(--garden-index-page);
+}
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-header {
+    padding: 6px clamp(10px, 2vw, 24px);
+    min-height: 48px;
+    color: var(--garden-index-canopy-ink);
+    background: var(--garden-index-canopy);
+    border-bottom: 2px solid var(--garden-index-edge);
+}
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-header h2 { color: inherit; }
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-tabs {
+    padding: 4px clamp(8px, 2vw, 24px) 0;
+    gap: 4px;
+    background: var(--garden-index-paper);
+    border-color: var(--garden-index-edge);
+    overflow-x: auto;
+}
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-tab {
+    min-width: max-content;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 3px solid transparent;
+    padding: 5px clamp(7px, 2.2vw, 20px);
+    color: var(--garden-index-ink);
+    background: none;
+}
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-tab.active {
+    background: var(--garden-index-active);
+    border-bottom-color: var(--xui-primary);
+}
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:has(.xui-gallery-inspector) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:has(.xui-gallery-inspector) .gallery-sidebar {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    height: auto;
+    gap: 6px 10px;
+    padding: 5px clamp(9px, 2vw, 20px);
+    border: 0;
+    border-bottom: 1px solid var(--garden-index-edge);
+    background: var(--garden-index-paper);
+    overflow: visible;
+    z-index: 4;
+}
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:has(.xui-gallery-inspector) #gallery-search {
+    flex: 1 1 160px;
+    margin: 0;
+    min-width: 0;
+    max-width: 360px;
+    font-size: 16px;
+    color: var(--garden-index-ink);
+    background: var(--garden-index-page);
+    border: 1px solid var(--garden-index-edge);
+}
+
+html[data-ui-shell="experimental"] .xui-gallery-mods,
+html[data-ui-shell="experimental"] .xui-gallery-types {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+html[data-ui-shell="experimental"] :is(.xui-gallery-mods, .xui-gallery-types) > summary {
+    cursor: pointer;
+    padding: 5px 8px;
+    border: 1px solid var(--garden-index-edge);
+    background: var(--garden-index-page);
+    color: var(--garden-index-ink);
+}
+
+html[data-ui-shell="experimental"] :is(.xui-gallery-mods > .gallery-card-list, .xui-gallery-types > .gallery-type-filter) {
+    position: absolute;
+    inset-block-start: calc(100% + 4px);
+    inset-inline-end: 0;
+    z-index: 5;
+    width: min(340px, 78vw);
+    min-height: 0;
+    max-height: min(48dvh, 360px);
+    padding: 8px;
+    overflow: auto;
+    background: var(--garden-index-page);
+    color: var(--garden-index-ink);
+    border: 1px solid var(--garden-index-edge);
+    box-shadow: 0 4px 0 #4a342a36;
+}
+
+html[data-ui-shell="experimental"] #view-card-gallery .gallery-card-grid-detail:has(.xui-gallery-inspector) {
+    padding: 0;
+    overflow: hidden;
+}
+
+html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) {
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 34%);
+}
+
+html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) .gallery-card-tools {
+    position: relative;
+    z-index: 3;
+    align-items: center;
+    gap: 6px;
+    padding: 5px clamp(8px, 2vw, 18px);
+    border-bottom: 1px solid var(--garden-index-edge);
+}
+
+html[data-ui-shell="experimental"] .xui-gallery-count {
+    margin-inline-end: auto;
+    color: var(--garden-index-note);
+    font-variant-numeric: tabular-nums;
+}
+
+html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) .gallery-card-grid {
+    --gallery-card-w: clamp(82px, 9vw, 136px);
+    padding: 10px clamp(8px, 2vw, 18px);
+    gap: 10px 6px;
+    overscroll-behavior: contain;
+    background: var(--garden-index-paper);
+}
+
+html[data-ui-shell="experimental"] .gallery-card-tile[aria-current="true"] {
+    outline: 2px solid var(--xui-primary);
+    outline-offset: 2px;
+    border-radius: 2px;
+    background: var(--garden-index-active);
+}
+
+html[data-ui-shell="experimental"] .xui-gallery-inspector {
+    min-width: 0;
+    min-height: 0;
+    padding: clamp(10px, 2vw, 24px);
+    border-inline-start: 1px solid var(--garden-index-edge);
+    overflow-y: auto;
+    background: var(--garden-index-page);
+    color: var(--garden-index-ink);
+}
+
+html[data-ui-shell="experimental"] .xui-gallery-inspector > h3 {
+    margin: 0 0 9px;
+    padding-block-end: 6px;
+    border-bottom: 1px solid var(--garden-index-edge);
+    font-size: clamp(20px, 3vw, 32px);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+html[data-ui-shell="experimental"] .xui-gallery-inspector > .btn { margin-block: 8px; }
+
+html[data-ui-shell="experimental"] .xui-gallery-selected-card {
+    display: flex;
+    justify-content: center;
+    padding-block: 5px;
+}
+
+html[data-ui-shell="experimental"] .xui-gallery-selected-card > .card {
+    --card-w: clamp(126px, 17vw, 194px);
+}
+
+html[data-ui-shell="experimental"] .xui-gallery-inspector .term-intro-summary {
+    color: var(--garden-index-ink);
+    background: transparent;
+}
+
+html[data-ui-shell="experimental"] .xui-gallery-list-back { display: none; }
+
+@media (max-width: 680px) {
+    html[data-ui-shell="experimental"] .gallery-card-grid-shell:has(.xui-gallery-inspector) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    html[data-ui-shell="experimental"] .gallery-card-grid-shell:not(.is-reading-card) .xui-gallery-inspector,
+    html[data-ui-shell="experimental"] .gallery-card-grid-shell.is-reading-card .gallery-card-grid-main {
+        display: none;
+    }
+
+    html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:has(.is-reading-card) > .gallery-sidebar { display: none; }
+    html[data-ui-shell="experimental"] #view-card-gallery .gallery-body:has(.is-reading-card) { grid-template-rows: minmax(0, 1fr); }
+    html[data-ui-shell="experimental"] .xui-gallery-list-back { display: inline-flex; }
+    html[data-ui-shell="experimental"] .xui-gallery-inspector { border-inline-start: 0; }
+}
+
+/* Shop category navigation and a selected offer on the same wooden counter. */
+html[data-ui-shell="experimental"] #title-shop-popover:not(.hidden) {
+    inset-inline: 0;
+    top: max(12px, env(safe-area-inset-top));
+    width: min(1180px, calc(100% - 24px)) !important;
+    height: min(760px, calc(100dvh - 24px));
+    max-height: none !important;
+    margin-inline: auto;
+    padding: 0 !important;
+    grid-template-columns: minmax(112px, 16%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 0;
+    overflow: hidden;
+    color: var(--garden-index-ink);
+    background: var(--garden-index-page) !important;
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover :is(.title-shop-balance, .title-shop-balance span) {
+    color: inherit;
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs {
+    gap: 0;
+    min-height: 0;
+    padding: 6px 0;
+    border-inline-end: 1px solid var(--garden-index-edge);
+    background: var(--garden-index-paper);
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs .account-mode-tab {
+    margin: 0;
+    width: auto;
+    min-height: 38px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--garden-index-ink);
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs .account-mode-tab.active {
+    box-shadow: inset 4px 0 var(--xui-primary);
+    background: var(--garden-index-active);
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .achievement-tab-panel {
+    min-height: 0;
+    max-height: none;
+    padding: 8px clamp(8px, 1.6vw, 18px);
+    background: var(--garden-index-page);
+    color: var(--garden-index-ink);
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover :is(.title-shop-toolbar, #title-shop-status) {
+    padding-inline: 12px;
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:has(.garden-shop-shelf) {
+    grid-template-columns: minmax(0, 1fr) minmax(178px, 37%);
+    grid-template-areas: "shelf preview" "refresh preview";
+    align-items: start;
+    gap: 6px 16px;
+}
+
+html[data-ui-shell="experimental"] .garden-shop-shelf {
+    grid-area: shelf;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    gap: 6px 9px;
+    color: var(--garden-index-ink);
+}
+
+html[data-ui-shell="experimental"] .garden-shelf-item {
+    min-width: 0;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    padding: 9px 5px 7px;
+    border: 1px solid transparent;
+    border-bottom: 3px solid var(--garden-index-edge);
+    background: var(--garden-index-paper);
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+html[data-ui-shell="experimental"] .garden-shelf-item[aria-pressed="true"] {
+    border-color: var(--xui-primary);
+    background: var(--garden-index-active);
+}
+
+html[data-ui-shell="experimental"] .garden-shelf-item :is(strong, small) {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .garden-shelf-item .player-skin-shop-avatar {
+    width: clamp(49px, 7vw, 99px);
+    height: auto;
+    aspect-ratio: 1;
+}
+
+html[data-ui-shell="experimental"] .garden-shop-preview { grid-area: preview; }
+
+html[data-ui-shell="experimental"] #title-shop-popover .garden-shop-preview .title-shop-item {
+    padding: 0;
+    overflow: hidden;
+    border-color: var(--garden-index-edge);
+    background: var(--garden-index-page);
+    box-shadow: none;
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .garden-shop-preview .player-skin-shop-preview {
+    min-height: clamp(114px, 28dvh, 230px);
+    padding: 12px;
+    display: grid;
+    place-items: center;
+    background: #d6d6ac url('/static/assets/story-backgrounds/garden-expedition-wide.svg') center / cover no-repeat;
+    border-bottom: 3px solid var(--garden-index-edge);
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .garden-shop-preview .player-skin-shop-avatar {
+    width: clamp(90px, 19vw, 180px);
+    height: auto;
+    aspect-ratio: 1;
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .garden-shop-preview .player-skin-shop-meta {
+    min-width: 0;
+    padding: 10px;
+    color: var(--garden-index-ink);
+}
+
+html[data-ui-shell="experimental"] #title-shop-popover .garden-shop-preview .player-skin-shop-actions { margin-top: 6px; }
+
+html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:has(.garden-shop-shelf) .card-skin-refresh-row {
+    grid-area: refresh;
+}
+
+@media (max-width: 680px) {
+    html[data-ui-shell="experimental"] #title-shop-popover:not(.hidden) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+        grid-template-areas: "head" "tabs" "body" "foot";
+    }
+
+    html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs {
+        flex-flow: row nowrap;
+        padding: 2px 4px 0;
+        border-inline-end: 0;
+        border-bottom: 1px solid var(--garden-index-edge);
+        overflow: auto;
+    }
+
+    html[data-ui-shell="experimental"] #title-shop-popover .title-shop-tabs .account-mode-tab {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+
+    html[data-ui-shell="experimental"] #title-shop-popover .player-skin-shop-grid:has(.garden-shop-shelf) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "preview" "shelf" "refresh";
     }
 }

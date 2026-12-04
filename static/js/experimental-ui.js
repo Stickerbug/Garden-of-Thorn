@@ -99,42 +99,6 @@
     apply();
     document.addEventListener('change', onToggle, true);
 
-    /* 公告面板：补一个显眼的「关闭」按钮，并保证它压在游戏各种遮罩之上 */
-    var annCloseBound = false;
-    function ensureAnnClose() {
-        var pop = document.getElementById('changelog-popover');
-        if (!pop || pop.dataset.xuiClose === '1') return;
-        var head = pop.querySelector('.account-popover-head');
-        if (!head) return;
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'xui-ann-close';
-        btn.textContent = '关闭';
-        btn.addEventListener('click', function (event) {
-            event.preventDefault();
-            event.stopPropagation();
-            if (typeof window.toggleChangelogPopover === 'function') window.toggleChangelogPopover(false);
-            else pop.classList.add('hidden');
-        });
-        head.appendChild(btn);
-        pop.dataset.xuiClose = '1';
-    }
-    function watchAnnClose() {
-        if (annCloseBound) return;
-        annCloseBound = true;
-        ensureAnnClose();
-        var pop = document.getElementById('changelog-popover');
-        if (pop && window.MutationObserver) {
-            new MutationObserver(ensureAnnClose).observe(pop, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
-        }
-        document.addEventListener('click', function (event) {
-            if (event.target && event.target.closest && event.target.closest('#btn-changelog-top')) {
-                window.setTimeout(ensureAnnClose, 0);
-            }
-        }, true);
-    }
-    watchAnnClose();
-
     window.GtnExperimentalUi = {
         KEY: SHELL_KEY,
         isEnabled: isEnabled,
@@ -150,139 +114,228 @@
 (function () {
     'use strict';
 
-    var READ_KEY = 'gtn_ui_ann_read_v1';
-    var state = { filter: 'all', query: '' };
-
-    function shellOn() {
-        return document.documentElement.getAttribute('data-ui-shell') === 'experimental';
-    }
+    const READ_KEY = 'gtn_ui_ann_read_v1';
+    const shellOn = () => document.documentElement.dataset.uiShell === 'experimental';
+    const labels = {
+        zh: ['全部', '公告', '更新', '活动', '搜索标题与正文', '没有符合条件的条目。', '选择一条消息', '消息目录', '上一条', '下一条'],
+        en: ['All', 'Notices', 'Updates', 'Events', 'Search titles and text', 'No matching messages.', 'Choose a message', 'Message list', 'Previous', 'Next'],
+        fr: ['Tout', 'Annonces', 'Mises à jour', 'Événements', 'Chercher un titre ou un texte', 'Aucun résultat.', 'Choisir un message', 'Liste des messages', 'Précédent', 'Suivant'],
+        ja: ['すべて', 'お知らせ', '更新', 'イベント', '見出しと本文を検索', '該当する項目がありません。', 'メッセージを選択', '一覧', '前へ', '次へ'],
+    };
 
     function readSet() {
         try {
-            var raw = window.GTN_STORAGE.getItem(READ_KEY);
-            var list = raw ? JSON.parse(raw) : [];
-            return new Set(Array.isArray(list) ? list : []);
-        } catch (err) {
+            const value = JSON.parse(window.GTN_STORAGE.getItem(READ_KEY) || '[]');
+            return new Set(Array.isArray(value) ? value : []);
+        } catch {
             return new Set();
         }
     }
 
-    function writeRead(set) {
-        try {
-            window.GTN_STORAGE.setItem(READ_KEY, JSON.stringify(Array.from(set).slice(-400)));
-        } catch (err) {
-            /* ignore */
-        }
-    }
-
     function itemKey(item) {
-        var title = item.querySelector('.ann-title');
-        return [item.dataset.kind || '', item.dataset.time || '', title ? title.textContent : ''].join('|');
+        const title = item.querySelector('.ann-title')?.textContent || '';
+        return [item.dataset.kind || '', item.dataset.time || '', title].join('|');
     }
 
-    function decorate() {
-        var list = document.getElementById('ann-list');
-        if (!list) return;
-        var read = readSet();
-        Array.from(list.querySelectorAll('details.ann-item')).forEach(function (item) {
-            var key = itemKey(item);
-            if (read.has(key)) {
-                item.classList.add('is-read');
-            } else {
-                item.classList.remove('is-read');
-            }
-            var summary = item.querySelector('summary.ann-summary');
-            if (summary && !summary.querySelector('.xui-ann-dot')) {
-                var dot = document.createElement('span');
-                dot.className = 'xui-ann-dot';
-                dot.setAttribute('aria-hidden', 'true');
-                summary.appendChild(dot);
-            }
-            if (!item.dataset.xuiAnnBound) {
-                item.dataset.xuiAnnBound = '1';
-                item.addEventListener('toggle', function () {
-                    if (!item.open) return;
-                    var set = readSet();
-                    set.add(itemKey(item));
-                    writeRead(set);
-                    item.classList.add('is-read');
-                });
-            }
-        });
-        applyFilter();
+    function element(tag, className, text) {
+        const node = document.createElement(tag);
+        node.className = className;
+        if (text) node.textContent = text;
+        if (tag === 'button') node.type = 'button';
+        return node;
     }
 
-    function applyFilter() {
-        var list = document.getElementById('ann-list');
-        if (!list) return;
-        var query = state.query.trim().toLowerCase();
-        var shown = 0;
-        Array.from(list.querySelectorAll('details.ann-item')).forEach(function (item) {
-            var kindOk = state.filter === 'all' || (item.dataset.kind || '') === state.filter;
-            var text = (item.textContent || '').toLowerCase();
-            var queryOk = !query || text.indexOf(query) >= 0;
-            var visible = kindOk && queryOk;
-            item.hidden = !visible;
-            if (visible) shown += 1;
-        });
-        var count = document.querySelector('.xui-ann-count');
-        if (count) count.textContent = shown + ' 条';
-        var empty = list.querySelector(':scope > .xui-ann-empty');
-        if (!shown) {
-            if (!empty) {
-                empty = document.createElement('p');
-                empty.className = 'xui-ann-empty';
-                empty.textContent = '没有符合条件的条目。';
-                list.appendChild(empty);
-            }
-        } else if (empty) {
-            empty.remove();
-        }
-    }
-
-    function buildTools() {
-        var pop = document.getElementById('changelog-popover');
-        var list = document.getElementById('ann-list');
-        if (!pop || !list || pop.querySelector('.xui-ann-tools')) return;
-        var tools = document.createElement('div');
-        tools.className = 'xui-ann-tools';
-
-        [['all', '全部'], ['announcement', '公告'], ['changelog', '更新']].forEach(function (pair) {
-            var btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'xui-ann-tab' + (pair[0] === 'all' ? ' is-active' : '');
-            btn.dataset.annFilter = pair[0];
-            btn.textContent = pair[1];
-            btn.addEventListener('click', function () {
-                state.filter = pair[0];
-                tools.querySelectorAll('.xui-ann-tab').forEach(function (node) {
-                    node.classList.toggle('is-active', node === btn);
-                });
-                applyFilter();
-            });
-            tools.appendChild(btn);
-        });
-
-        var search = document.createElement('input');
+    function mountAnnouncementReader(pop, list) {
+        const words = labels[document.documentElement.lang] || labels.en;
+        const layout = element('div', 'xui-ann-layout');
+        const directory = element('div', 'xui-ann-directory');
+        const controls = element('div', 'xui-ann-tools');
+        const tabs = element('div', 'xui-ann-tabs');
+        const search = element('input', 'xui-ann-search');
         search.type = 'search';
-        search.className = 'xui-ann-search';
-        search.placeholder = '搜索公告…';
-        search.addEventListener('input', function () {
-            state.query = search.value || '';
-            applyFilter();
-        });
-        tools.appendChild(search);
+        search.placeholder = words[4];
+        search.setAttribute('aria-label', words[4]);
+        const count = element('span', 'xui-ann-count');
+        const empty = element('p', 'xui-ann-empty', words[5]);
 
-        var count = document.createElement('span');
-        count.className = 'xui-ann-count';
-        tools.appendChild(count);
+        const reader = element('section', 'xui-ann-reader');
+        const back = element('button', 'xui-ann-back', `‹ ${words[7]}`);
+        const title = element('h3', 'xui-ann-heading', words[6]);
+        title.tabIndex = -1;
+        const meta = element('p', 'xui-ann-meta');
+        const content = element('div', 'xui-ann-content');
+        const footer = element('nav', 'xui-ann-navigation');
+        const previous = element('button', 'xui-ann-previous', `‹ ${words[8]}`);
+        const position = element('span', 'xui-ann-position');
+        const next = element('button', 'xui-ann-next', `${words[9]} ›`);
+        footer.append(previous, position, next);
+        reader.append(back, title, meta, content, footer);
 
-        list.parentNode.insertBefore(tools, list);
+        pop.insertBefore(layout, list);
+        controls.append(tabs, search, count);
+        directory.append(controls, list, empty);
+        layout.append(directory, reader);
 
-        if (window.MutationObserver) {
-            var observer = new MutationObserver(function () { decorate(); });
-            observer.observe(list, { childList: true });
+        let selected = null;
+        let filter = 'all';
+        let matches = [];
+        const read = readSet();
+        const rows = () => Array.from(list.querySelectorAll(':scope > details.ann-item'));
+
+        function select(item, focus = false) {
+            const old = selected;
+            const sameKey = old?.dataset.key === item?.dataset.key;
+            const scrollTop = sameKey ? content.scrollTop : 0;
+            if (old && old !== item) {
+                const body = content.firstElementChild;
+                if (body) old.appendChild(body);
+                old.open = false;
+            }
+            selected = item || null;
+            if (item) {
+                item.open = true;
+                const body = item.querySelector(':scope > .ann-body');
+                if (body) content.appendChild(body);
+                const key = itemKey(item);
+                if (!read.has(key)) {
+                    read.add(key);
+                    window.GTN_STORAGE.setItem(READ_KEY, JSON.stringify(Array.from(read).slice(-400)));
+                }
+                item.classList.add('is-read');
+            }
+            layout.classList.toggle('has-article', Boolean(item));
+            title.textContent = item?.querySelector('.ann-title')?.textContent || words[6];
+            meta.textContent = item?.querySelector('.ann-meta')?.textContent || '';
+            const index = matches.indexOf(item);
+            footer.hidden = index < 0;
+            previous.disabled = index <= 0;
+            next.disabled = index < 0 || index >= matches.length - 1;
+            position.textContent = index < 0 ? '' : `${index + 1} / ${matches.length}`;
+            content.scrollTop = scrollTop;
+            if (focus) title.focus({ preventScroll: true });
         }
+
+        function refresh() {
+            if (!shellOn()) return;
+            const query = search.value.trim().toLowerCase();
+            matches = rows().filter(item => {
+                const kind = item.dataset.kind;
+                const kindMatches = filter === 'all' || filter === kind
+                    || (filter === 'events' && (kind === 'poll' || kind === 'chain'));
+                const contentText = item === selected ? content.textContent : '';
+                const matches = kindMatches && (!query || `${item.textContent} ${contentText}`.toLowerCase().includes(query));
+                item.hidden = !matches;
+                item.classList.toggle('is-read', read.has(itemKey(item)));
+                return matches;
+            });
+            count.textContent = String(matches.length);
+            empty.hidden = matches.length > 0;
+            const current = selected && matches.find(item => item.dataset.key === selected.dataset.key);
+            rows().forEach(item => { if (item !== current && item.open) item.open = false; });
+            select(current);
+        }
+
+        ['all', 'announcement', 'changelog', 'events'].forEach((kind, index) => {
+            const button = element('button', 'xui-ann-tab', words[index]);
+            button.setAttribute('aria-pressed', String(kind === filter));
+            button.addEventListener('click', () => {
+                filter = kind;
+                Array.from(tabs.children).forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
+                refresh();
+            });
+            tabs.appendChild(button);
+        });
+        search.addEventListener('input', refresh);
+        list.addEventListener('click', event => {
+            const summary = event.target.closest('.ann-summary');
+            const item = summary?.parentElement;
+            if (!shellOn() || item?.parentElement !== list) return;
+            event.preventDefault();
+            select(item, true);
+        });
+        back.addEventListener('click', () => {
+            const summary = selected?.querySelector('.ann-summary');
+            select(null);
+            summary?.focus();
+        });
+        previous.addEventListener('click', () => select(matches[matches.indexOf(selected) - 1], true));
+        next.addEventListener('click', () => select(matches[matches.indexOf(selected) + 1], true));
+
+        const listObserver = new MutationObserver(refresh);
+        listObserver.observe(list, { childList: true });
+        const shellObserver = new MutationObserver(() => {
+            if (shellOn()) return;
+            select(null);
+            rows().forEach(item => { item.hidden = false; });
+            layout.before(list);
+            layout.remove();
+            listObserver.disconnect();
+            shellObserver.disconnect();
+        });
+        shellObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ui-shell'] });
+        refresh();
+    }
+
+    function mountSuikaLayout() {
+        const frame = document.querySelector('.sk-frame');
+        const board = frame?.querySelector('.sk-main');
+        const scores = frame?.querySelector('.sk-scores');
+        const next = document.getElementById('sk-next-chip')?.closest('.sk-card');
+        const chain = document.getElementById('sk-legend-grid')?.closest('.sk-card');
+        const rank = document.getElementById('sk-rank-body')?.closest('.sk-card');
+        const settings = document.getElementById('sk-anim')?.closest('.sk-card');
+        const help = next?.nextElementSibling;
+        const play = board?.querySelector('.sk-play');
+        const canvas = play?.querySelector('.sk-canvas-holder');
+        const chat = document.getElementById('sk-chat-toggle');
+        if (!canvas || !scores || !next || !chain || !rank || !help || !settings || !chat) return;
+        const viewport = window.matchMedia('(max-width: 700px) and (orientation: portrait)');
+
+        const controls = element('nav', 'garden-suika-tabs');
+        controls.setAttribute('aria-label', '排行榜、玩法和聊天');
+        controls.appendChild(chat);
+        rank.after(help, controls);
+        chain.before(scores);
+        const arena = element('div', 'garden-suika-board');
+        canvas.before(arena);
+        arena.appendChild(canvas);
+        play.prepend(next);
+
+        const preferences = element('details', 'garden-suika-settings');
+        const settingsLabel = element('summary', 'garden-suika-settings-label', settings.querySelector('h2').textContent);
+        preferences.append(settingsLabel, settings);
+        frame.querySelector('.sk-topbar').appendChild(preferences);
+
+        next.classList.add('garden-suika-next');
+        chain.classList.add('garden-suika-chain');
+        rank.classList.add('garden-suika-rank');
+        help.classList.add('garden-suika-help');
+        frame.classList.add('garden-suika-layout');
+
+        const buttons = [rank, help].map(panel => {
+            panel.id = panel === rank ? 'garden-suika-ranking' : 'garden-suika-rules';
+            const button = element('button', 'sk-btn garden-suika-tab', panel.querySelector('h2').textContent);
+            button.setAttribute('aria-controls', panel.id);
+            controls.insertBefore(button, chat);
+            return { panel, button };
+        });
+        let opened = null;
+        function showPanels() {
+            buttons.forEach(({ panel, button }) => {
+                const visible = !viewport.matches || opened === panel;
+                panel.hidden = !visible;
+                button.setAttribute('aria-expanded', String(visible));
+            });
+        }
+        buttons.forEach(({ panel, button }) => {
+            button.addEventListener('click', () => {
+                opened = opened === panel ? null : panel;
+                showPanels();
+                opened?.scrollIntoView({ block: 'nearest' });
+            });
+        });
+        viewport.addEventListener('change', showPanels);
+        showPanels();
     }
 
     var CONFIRM_SELECTOR = '[data-title-shop-buy], [data-player-skin-buy], [data-eye-style-buy], [data-mouth-style-buy], [data-background-buy]';
@@ -316,10 +369,13 @@
 
     function init() {
         if (!shellOn()) return;
-        buildTools();
-        decorate();
-        document.addEventListener('click', confirmPurchase, true);
-        window.GtnExperimentalUi.debug = { applyFilter: applyFilter, decorate: decorate };
+        const pop = document.getElementById('changelog-popover');
+        const list = document.getElementById('ann-list');
+        if (pop && list) mountAnnouncementReader(pop, list);
+        mountSuikaLayout();
+        document.addEventListener('click', event => {
+            if (shellOn()) confirmPurchase(event);
+        }, true);
     }
 
     if (document.readyState === 'loading') {

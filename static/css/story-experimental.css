@@ -308,3 +308,232 @@ html[data-ui-shell='experimental'] body[data-story-biome='garden'] #story-combat
     --story-exp-edge: CanvasText;
   }
 }
+
+/* Open the journal to the route, with the live destination beside it. */
+html[data-ui-shell='experimental'] #story-run {
+  padding-inline: clamp(7px, 2vw, 31px);
+}
+
+html[data-ui-shell='experimental'] #story-run .story-map-panel:has(.garden-map-next:not([hidden])) {
+  width: min(1220px, 100%);
+  grid-template-columns: minmax(0, 1fr) minmax(195px, 25%);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "heading heading" "map next";
+}
+
+html[data-ui-shell='experimental'] #story-run .story-map-panel:has(.garden-map-next:not([hidden])) .story-map-heading {
+  grid-area: heading;
+  display: flex;
+  gap: 7px;
+  min-height: 42px;
+  padding: 5px 11px;
+  border-inline-end: 0;
+  border-bottom: 1px solid var(--story-exp-edge);
+  box-shadow: none;
+}
+
+html[data-ui-shell='experimental'] #story-run .story-map-panel:has(.garden-map-next:not([hidden])) .story-map-heading-actions {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+html[data-ui-shell='experimental'] #story-run .story-map-panel:has(.garden-map-next:not([hidden])) .story-map-legend {
+  display: flex;
+  gap: 6px 11px;
+}
+
+html[data-ui-shell='experimental'] #story-run .story-map-panel:has(.garden-map-next:not([hidden])) .story-map-scroll {
+  grid-area: map;
+  overscroll-behavior: contain;
+}
+
+html[data-ui-shell='experimental'] #story-run .story-map-panel:has(.garden-map-next:not([hidden])) .story-map-scroll::after {
+  height: 14px;
+}
+
+html[data-ui-shell='experimental'] .garden-map-next:not([hidden]) {
+  grid-area: next;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 10px;
+  padding: clamp(9px, 2vw, 20px);
+  overflow: auto;
+  border-inline-start: 1px solid var(--story-exp-edge);
+  background: var(--story-exp-paper);
+}
+
+html[data-ui-shell='experimental'] .garden-map-next h3 {
+  margin: 0;
+  font-size: clamp(18px, 2.4vw, 28px);
+  line-height: 1.25;
+}
+
+html[data-ui-shell='experimental'] .garden-map-next img:not([hidden]) {
+  justify-self: center;
+  width: clamp(34px, 8.5vw, 92px);
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+html[data-ui-shell='experimental'] .garden-map-next select {
+  width: 100%;
+  min-height: 38px;
+  padding: 5px;
+  border: 1px solid var(--story-exp-edge);
+  color: var(--story-exp-ink);
+  background: var(--story-exp-page);
+  font: inherit;
+}
+
+html[data-ui-shell='experimental'] .garden-map-next .story-command {
+  min-height: 39px;
+  color: #fff1cf;
+  background: var(--story-exp-cloth);
+}
+
+/* The character portrait uses the same shape and equipped skin as the journey. */
+#garden-story-character, .garden-map-next { display: none; }
+
+html[data-ui-shell='experimental'] #story-empty:has(#garden-story-character) {
+  width: min(1160px, calc(100% - 24px));
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-areas: "title" "portrait" "choose" "characters" "detail" "notice" "options" "start" "history";
+  place-content: start stretch;
+  justify-items: stretch;
+  gap: 6px 16px;
+}
+
+html[data-ui-shell='experimental'] #story-empty.hidden { display: none !important; }
+
+html[data-ui-shell='experimental'] #story-empty:has(#garden-story-character) .story-empty-mark { display: none; }
+html[data-ui-shell='experimental'] #story-empty-title { grid-area: title; }
+html[data-ui-shell='experimental'] #story-character-title { grid-area: choose; }
+html[data-ui-shell='experimental'] #story-character-options { grid-area: characters; }
+html[data-ui-shell='experimental'] #story-character-detail { grid-area: detail; }
+html[data-ui-shell='experimental'] #story-character-not-ready { grid-area: notice; }
+html[data-ui-shell='experimental'] #story-dev-start-option { grid-area: options; }
+html[data-ui-shell='experimental'] #story-start { grid-area: start; }
+html[data-ui-shell='experimental'] #story-history-open { grid-area: history; }
+
+html[data-ui-shell='experimental'] #garden-story-character {
+  grid-area: portrait;
+  display: grid;
+  min-height: clamp(120px, 24dvh, 235px);
+  place-items: center;
+  padding: 14px;
+  border: 1px solid var(--story-exp-edge);
+  background: #63805c var(--story-exp-clearing) center / cover no-repeat;
+}
+
+html[data-ui-shell='experimental'] #garden-story-character .garden-story-portrait {
+  width: clamp(89px, 16vw, 182px);
+  aspect-ratio: 1;
+}
+
+html[data-ui-shell='experimental'] #story-empty:has(#garden-story-character) :is(.story-character-options, .story-character-detail) {
+  width: 100%;
+  min-width: 0;
+}
+
+html[data-ui-shell='experimental'] #story-empty:has(#garden-story-character) .story-character-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr));
+  gap: 5px;
+}
+
+html[data-ui-shell='experimental'] #story-empty:has(#garden-story-character) .story-character-option {
+  min-height: 52px;
+  padding: 5px;
+}
+
+/* The actual event scene, prose and choices occupy their own reading areas. */
+html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hidden)) {
+  padding: max(143px, calc(env(safe-area-inset-top) + 133px)) clamp(8px, 2vw, 22px) 10px;
+  gap: 8px;
+  background: var(--story-exp-paper);
+  color: var(--story-exp-ink);
+}
+
+html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hidden)) .story-choice-heading {
+  width: 100%;
+  padding: 0 0 6px;
+  color: var(--story-exp-ink);
+  border-bottom: 1px solid var(--story-exp-edge);
+  text-align: start;
+}
+
+html[data-ui-shell='experimental'] #story-room #story-event-context {
+  width: 100%;
+  min-height: 0;
+  grid-template-columns: clamp(48px, 9vw, 90px) minmax(0, 1fr);
+  align-content: start;
+  align-items: start;
+  gap: 10px;
+  padding: 9px;
+  border: 1px solid var(--story-exp-edge);
+  background: var(--story-exp-page);
+  overflow: auto;
+}
+
+html[data-ui-shell='experimental'] #story-room #story-event-context :is(.story-event-narrative > p, .story-event-narrative > strong, .story-event-history) {
+  color: var(--story-exp-ink);
+}
+
+html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hidden)) .story-room-browser {
+  width: 100%;
+}
+
+@media (min-width: 760px) {
+  html[data-ui-shell='experimental'] #story-empty:has(#garden-story-character) {
+    grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr);
+    grid-template-areas:
+      "title history"
+      "choose detail"
+      "portrait detail"
+      "characters detail"
+      "notice notice"
+      "options start";
+    align-items: start;
+  }
+
+  html[data-ui-shell='experimental'] #story-empty:has(#garden-story-character) .story-character-detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    align-self: stretch;
+  }
+
+  html[data-ui-shell='experimental'] #story-room:not(.hidden):has(#story-event-context:not(.hidden)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "heading heading" "narrative choices" "footer footer";
+    align-items: stretch;
+    justify-items: stretch;
+  }
+
+  html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hidden)) .story-choice-heading { grid-area: heading; }
+  html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hidden)) #story-event-context { grid-area: narrative; }
+  html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hidden)) .story-room-browser { grid-area: choices; }
+  html[data-ui-shell='experimental'] #story-room:has(#story-event-context:not(.hidden)) .story-room-footer { grid-area: footer; }
+}
+
+@media (max-width: 759px) {
+  html[data-ui-shell='experimental'] #story-run .story-map-panel:has(.garden-map-next:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "heading" "map" "next";
+  }
+
+  html[data-ui-shell='experimental'] .garden-map-next:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 7px;
+    border-inline-start: 0;
+    border-top: 1px solid var(--story-exp-edge);
+  }
+
+  html[data-ui-shell='experimental'] .garden-map-next h3 { grid-column: 1 / -1; }
+  html[data-ui-shell='experimental'] .garden-map-next img:not([hidden]) { display: none; }
+}

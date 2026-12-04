@@ -521,12 +521,12 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     byId('btn-community-refresh')?.addEventListener('click', () => loadFeed());
-    byId('ann-list')?.addEventListener('click', (event) => {
+    byId('changelog-popover')?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-poll-id][data-option-id]');
       if (!button || button.disabled) return;
       vote(button.dataset.pollId, button.dataset.optionId);
     });
-    byId('ann-list')?.addEventListener('click', (event) => {
+    byId('changelog-popover')?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-chain-id][data-chain-join]');
       if (!button || button.disabled) return;
       const article = button.closest('.community-chain');

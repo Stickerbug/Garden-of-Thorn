@@ -9216,10 +9216,106 @@ function scheduleRenderCardGallery(delay = 80) {
     }, delay);
 }
 
+function setGardenGalleryModDisclosure(list, enabled) {
+    const disclosure = list.closest('.xui-gallery-mods');
+    if (!enabled) {
+        if (disclosure) disclosure.replaceWith(list);
+        return;
+    }
+    if (disclosure) return;
+    const details = document.createElement('details');
+    details.className = 'xui-gallery-mods';
+    const summary = document.createElement('summary');
+    summary.textContent = lt({ zh: '模组筛选', en: 'Mods', fr: 'Mods', ja: 'Mod絞り込み' });
+    list.before(details);
+    details.append(summary, list);
+}
+
+function mountGardenGalleryInspector(grid, ids, defs, reading, typesOpen) {
+    const shell = grid.closest('.gallery-card-grid-shell');
+    const tools = shell.querySelector('.gallery-card-tools');
+    const typeFilter = shell.querySelector('#gallery-type-filter');
+    const types = document.createElement('details');
+    types.className = 'xui-gallery-types';
+    types.open = typesOpen;
+    const typeLabel = document.createElement('summary');
+    typeLabel.textContent = lt({ zh: '类型筛选', en: 'Card types', fr: 'Types', ja: 'カード種類' });
+    tools.appendChild(types);
+    types.append(typeLabel, typeFilter);
+
+    const count = document.createElement('span');
+    count.className = 'xui-gallery-count';
+    count.textContent = lt({ zh: `${ids.length} 张卡牌`, en: `${ids.length} cards`, fr: `${ids.length} cartes`, ja: `カード ${ids.length} 枚` });
+    tools.prepend(count);
+
+    const inspector = document.createElement('aside');
+    inspector.className = 'xui-gallery-inspector';
+    shell.appendChild(inspector);
+
+    function showCard(index, sourceEl, reveal = false) {
+        const id = ids[index];
+        const definition = defs[id];
+        if (!definition) {
+            inspector.replaceChildren();
+            shell.classList.remove('is-reading-card');
+            return;
+        }
+        gallerySelectedId = id;
+        grid.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');
+        if (sourceEl) sourceEl.setAttribute('aria-current', 'true');
+        else {
+            const selected = Array.from(grid.children).find(tile => tile.dataset.galleryCard === id);
+            selected?.setAttribute('aria-current', 'true');
+        }
+
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'btn btn-secondary xui-gallery-list-back';
+        back.textContent = lt({ zh: '‹ 卡牌目录', en: '‹ Card list', fr: '‹ Cartes', ja: '‹ カード一覧' });
+        back.addEventListener('click', () => {
+            shell.classList.remove('is-reading-card');
+            grid.querySelector('[aria-current="true"]')?.focus();
+        });
+        const heading = document.createElement('h3');
+        heading.tabIndex = -1;
+        heading.textContent = getCardName(definition);
+        const preview = createCardElement(makeGalleryCardPreviewDict(definition), {
+            small: false,
+            disableIntro: true,
+        });
+        const slot = document.createElement('div');
+        slot.className = 'xui-gallery-selected-card';
+        slot.appendChild(preview);
+        const explanation = document.createElement('div');
+        explanation.innerHTML = buildCardIntroSummaryHtml(definition);
+        bindInlineCardChips(explanation, { interactive: true });
+        const full = document.createElement('button');
+        full.type = 'button';
+        full.className = 'btn btn-primary';
+        full.textContent = lt({ zh: '卡牌与术语详情', en: 'Card and terms', fr: 'Carte et termes', ja: 'カードと用語の詳細' });
+        full.addEventListener('click', () => openGalleryTermIntro(ids, index, preview));
+        inspector.replaceChildren(back, heading, slot, full, explanation);
+        inspector.scrollTop = 0;
+
+        if (reveal) {
+            shell.classList.add('is-reading-card');
+            if (getComputedStyle(back).display !== 'none') heading.focus({ preventScroll: true });
+        }
+    }
+
+    const index = Math.max(0, ids.indexOf(gallerySelectedId));
+    showCard(index, null, reading);
+    return showCard;
+}
+
 function renderCardGallery() {
     const list = $('gallery-card-list');
     const detail = $('gallery-detail');
     if (!list || !detail) return;
+    const gardenCatalogue = isExperimentalUiEnabled() && galleryMode === 'cards';
+    const wasReading = detail.querySelector('.gallery-card-grid-shell')?.classList.contains('is-reading-card');
+    const typeFilterOpen = detail.querySelector('.xui-gallery-types')?.open || false;
+    setGardenGalleryModDisclosure(list, gardenCatalogue);
     const renderToken = ++galleryCardRenderToken;
     galleryCardArtObserver?.disconnect();
     galleryCardArtObserver = null;
@@ -9360,6 +9456,9 @@ function renderCardGallery() {
     `;
     const grid = $('gallery-card-grid');
     if (!grid) return;
+    const inspectCard = gardenCatalogue
+        ? mountGardenGalleryInspector(grid, ids, defs, wasReading, typeFilterOpen)
+        : null;
     $('gallery-multipetal-toggle')?.addEventListener('click', () => {
         galleryShowMultiPetalPreview = !galleryShowMultiPetalPreview;
         renderCardGallery();
@@ -9395,6 +9494,10 @@ function renderCardGallery() {
                 const wrap = document.createElement('button');
                 wrap.type = 'button';
                 wrap.className = 'gallery-card-tile';
+                if (inspectCard) {
+                    wrap.dataset.galleryCard = id;
+                    if (gallerySelectedId === id) wrap.setAttribute('aria-current', 'true');
+                }
                 wrap.title = getCardName(cd);
                 const deferGalleryArt = artObserver !== null && start > 0;
                 const cardEl = createCardElement(cardDict, { small: false, disableIntro: true, deferGalleryArt });
@@ -9430,7 +9533,8 @@ function renderCardGallery() {
                 };
                 wrap.addEventListener('click', (event) => {
                     if (suppressTouchSingleClick()) return;
-                    openIntro();
+                    if (inspectCard) inspectCard(i, wrap, true);
+                    else openIntro();
                 });
                 wrap.addEventListener('contextmenu', toggleIntro);
                 bindTouchDblclickToggle(wrap, toggleIntro);
@@ -19240,6 +19344,8 @@ async function loadPlayerSkinShop(force = false) {
     }
 }
 
+const gardenShopSelection = new Map();
+
 function renderPlayerSkinShop(kind = activePlayerShopKind()) {
     const grid = $(playerShopElementId(kind, 'shop-grid'));
     const status = $(playerShopElementId(kind, 'shop-status'));
@@ -19277,7 +19383,8 @@ function renderPlayerSkinShop(kind = activePlayerShopKind()) {
     })));
     const idKey = kind === 'player' ? 'skin_id' : `${kind}_shape`;
     const normalize = kind === 'eye' ? window.GTNEyeStyles.normalize : (kind === 'mouth' ? window.GTNMouthStyles.normalize : window.GTNPlayerSkins.normalize);
-    grid.innerHTML = items.map((item) => {
+    const gardenShelf = isExperimentalUiEnabled();
+    const offers = items.map(item => {
         const id = normalize(item[idKey]);
         const definition = kind === 'eye' ? window.GTNEyeStyles.get(id) : (kind === 'mouth' ? window.GTNMouthStyles.get(id) : window.GTNPlayerSkins.get(id));
         const name = lt(definition?.names || {}) || item.name || id;
@@ -19293,11 +19400,39 @@ function renderPlayerSkinShop(kind = activePlayerShopKind()) {
         } else {
             action = `<button type="button" class="title-shop-buy-btn" data-player-skin-equip="${id}" ${busy ? 'disabled' : ''}>${escapeHtml(lt({ zh: '装备', en: 'Equip', fr: 'Équiper', ja: '装備' }))}</button>`;
         }
-        return `<article class="title-shop-item player-skin-shop-item" data-player-skin-item="${id}" data-slot="${Number(item.slot || 0)}">
-            <div class="player-skin-shop-preview"><div class="player-skin-shop-avatar">${preview}</div></div>
-            <div class="player-skin-shop-meta"><strong>${escapeHtml(name)}</strong><div class="player-skin-shop-actions">${action}</div></div>
-        </article>`;
-    }).join('');
+        const label = escapeHtml(name);
+        const portrait = `<div class="player-skin-shop-preview"><div class="player-skin-shop-avatar">${preview}</div></div>`;
+        return { id, item, label, portrait, action };
+    });
+    const renderOffer = ({ id, item, label, portrait, action }) => `<article class="title-shop-item player-skin-shop-item" data-player-skin-item="${id}" data-slot="${Number(item.slot || 0)}">
+        ${portrait}
+        <div class="player-skin-shop-meta"><strong>${label}</strong><div class="player-skin-shop-actions">${action}</div></div>
+    </article>`;
+    const selected = gardenShelf && (offers.find(offer => offer.id === gardenShopSelection.get(kind)) || offers[0]);
+    if (selected) {
+        const shelf = offers.map(offer => {
+            const state = offer.item.equipped
+                ? lt({ zh: '已装备', en: 'Equipped', fr: 'Équipée', ja: '装備中' })
+                : offer.item.owned
+                    ? lt({ zh: '已拥有', en: 'Owned', fr: 'En stock', ja: '所持済み' })
+                    : '';
+            const price = state ? escapeHtml(state) : thornDewAmountHtml(offer.item.price, 'dew-amount');
+            return `<button type="button" class="garden-shelf-item" data-preview-offer="${offer.id}" aria-pressed="${offer === selected}">
+                ${offer.portrait}<strong>${offer.label}</strong><small>${price}</small></button>`;
+        }).join('');
+        grid.innerHTML = `<div class="garden-shop-shelf">${shelf}</div>
+            <aside class="garden-shop-preview">${renderOffer(selected)}</aside>`;
+        grid.querySelectorAll('[data-preview-offer]').forEach(button => {
+            button.addEventListener('click', () => {
+                if (button.dataset.previewOffer === selected.id) return;
+                gardenShopSelection.set(kind, button.dataset.previewOffer);
+                renderPlayerSkinShop(kind);
+                grid.querySelector('[data-preview-offer][aria-pressed="true"]')?.focus({ preventScroll: true });
+            });
+        });
+    } else {
+        grid.innerHTML = offers.map(renderOffer).join('');
+    }
     grid.querySelectorAll('[data-player-skin-buy]').forEach((button) => {
         button.addEventListener('click', () => {
             const item = items.find(entry => normalize(entry[idKey]) === button.dataset.playerSkinBuy);
@@ -28573,6 +28708,68 @@ function renderModDrawState(data = {}) {
     }
 }
 
+let gardenLobbyTargetSid = null;
+
+function renderGardenLobbyInvitation(list, localPlayer, choices, enabled) {
+    const body = list.closest('.lobby-body');
+    if (!body) return;
+    let stage = body.querySelector('.garden-invite-stage');
+    if (!enabled) {
+        stage?.remove();
+        return;
+    }
+    if (!stage) {
+        stage = document.createElement('section');
+        stage.className = 'garden-invite-stage';
+        stage.innerHTML = '<h3></h3><div class="garden-invite-seats"></div><button type="button" class="btn garden-invite-submit"></button>';
+        body.prepend(stage);
+    }
+    const heading = stage.querySelector('h3');
+    heading.textContent = lt({ zh: '对战邀请', en: 'Challenge', fr: 'Défi', ja: '対戦招待' });
+    const submit = stage.querySelector('.garden-invite-submit');
+    const seats = stage.querySelector('.garden-invite-seats');
+    const chooseOpponent = lt({ zh: '选择在线玩家', en: 'Select an online player', fr: 'Choisir un joueur', ja: 'オンラインの相手を選択' });
+    function update() {
+        const selected = choices.get(gardenLobbyTargetSid);
+        const seat = player => {
+            const item = document.createElement('div');
+            item.className = 'garden-invite-seat';
+            const avatar = document.createElement('div');
+            avatar.className = 'garden-invite-avatar';
+            const name = document.createElement('strong');
+            if (player) {
+                avatar.innerHTML = renderSkinAvatar(player.skin || DEFAULT_SKIN_CONFIG, { look: DEFAULT_SKIN_LOOK });
+                setPlayerNameContent(name, player, { adminPrefix: true });
+            } else {
+                avatar.classList.add('is-empty');
+                name.textContent = chooseOpponent;
+            }
+            item.append(avatar, name);
+            return item;
+        };
+        const icon = document.createElement('img');
+        icon.className = 'garden-invite-vs';
+        icon.src = '/static/assets/story-room-icons/combat.svg';
+        icon.alt = '';
+        seats.replaceChildren(seat(localPlayer), icon, seat(selected?.player));
+        submit.textContent = selected ? UI.invite : chooseOpponent;
+        submit.disabled = !selected;
+        submit.onclick = selected ? () => selected.button.click() : null;
+        choices.forEach(({ pick, button }) => {
+            pick.setAttribute('aria-pressed', String(button === selected?.button));
+            pick.closest('.lobby-player-row').classList.toggle('is-garden-selected', button === selected?.button);
+        });
+    }
+    if (!choices.has(gardenLobbyTargetSid)) gardenLobbyTargetSid = null;
+    choices.forEach(({ pick }, sid) => {
+        pick.addEventListener('click', () => {
+            gardenLobbyTargetSid = sid;
+            update();
+        });
+    });
+    update();
+}
+
 function renderLobby(data) {
     showView('view-lobby');
     renderSeasonCountdown(data.season);
@@ -28692,6 +28889,8 @@ function renderLobby(data) {
 
     const list = $('lobby-players');
     if (!list) return;
+    const gardenInvites = isExperimentalUiEnabled() && !isTwoVsTwoMatchMode(currentMode);
+    const inviteChoices = new Map();
     list.innerHTML = '';
     const renderPlayerRow = (p, buttonMode) => {
         const row = document.createElement('div');
@@ -28757,6 +28956,18 @@ function renderLobby(data) {
                 updateStatus(UI.invite_sent);
             };
             actions.appendChild(btn);
+            if (gardenInvites) {
+                const pick = document.createElement('button');
+                pick.type = 'button';
+                pick.className = 'garden-player-select';
+                pick.setAttribute('aria-label', `${UI.invite} · ${getPlayerBaseName(p)}`);
+                const icon = document.createElement('span');
+                icon.className = 'garden-lobby-avatar';
+                icon.innerHTML = renderSkinAvatar(p.skin || DEFAULT_SKIN_CONFIG, { look: DEFAULT_SKIN_LOOK });
+                pick.append(icon, nameSpan);
+                row.prepend(pick);
+                inviteChoices.set(p.sid, { player: p, pick, button: btn });
+            }
         }
         if (!isMe) {
             actions.appendChild(createReportButton({
@@ -28829,6 +29040,9 @@ function renderLobby(data) {
         }
     }
 
+    renderGardenLobbyInvitation(
+        list, playerBySid.get(mySid) || currentAccount || { nickname }, inviteChoices, gardenInvites,
+    );
     const gamesList = $('lobby-games');
     if (gamesList) {
         gamesList.innerHTML = '';
@@ -28897,6 +29111,29 @@ function updateDraftInfo(data) {
         : Number(Object.values(othersPicksCount)[0] || 0);
     const othersStatus = data.others_status || {};
     const info = $('draft-info');
+    if (isExperimentalUiEnabled()) {
+        const deck = $('draft-picks');
+        if (deck) {
+            let meter = $('garden-draft-progress');
+            if (!meter) {
+                meter = document.createElement('div');
+                meter.id = 'garden-draft-progress';
+                meter.innerHTML = '<strong></strong><progress></progress>';
+                deck.before(meter);
+            }
+            const label = lt({
+                zh: `已选牌组 · ${picks.length}/${totalRounds}`,
+                en: `Selected cards · ${picks.length}/${totalRounds}`,
+                fr: `Cartes choisies · ${picks.length}/${totalRounds}`,
+                ja: `選択済み · ${picks.length}/${totalRounds}`,
+            });
+            meter.querySelector('strong').textContent = label;
+            const progress = meter.querySelector('progress');
+            progress.max = totalRounds;
+            progress.value = picks.length;
+            progress.setAttribute('aria-label', label);
+        }
+    }
     updateSelectedEventsSummary(data);
     updatePregameTimerDisplay(data, 'draft');
     if (info) {
@@ -31973,6 +32210,35 @@ function renderClassicBattle(gs, preparedHand = null) {
     }
 }
 
+function syncGardenBattleControls(view, enabled) {
+    const board = view.querySelector('#battle-classic');
+    if (!board) return;
+    const draw = $('classic-deck-count');
+    if (draw) {
+        const piles = board.querySelector(enabled ? '.classic-piles-discard' : '.classic-left-rail .classic-piles');
+        if (piles && draw.parentElement !== piles) piles.prepend(draw);
+    }
+
+    let button = board.querySelector('.garden-battle-log-button');
+    if (!enabled) {
+        board.classList.remove('garden-log-open');
+        button?.remove();
+        return;
+    }
+    if (button) return;
+    button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'classic-icon-btn garden-battle-log-button';
+    button.textContent = lt({ zh: '战斗日志', en: 'Log', fr: 'Journal', ja: 'ログ' });
+    button.setAttribute('aria-controls', 'classic-log-drawer');
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => {
+        const open = board.classList.toggle('garden-log-open');
+        button.setAttribute('aria-expanded', String(open));
+    });
+    board.querySelector('.classic-top-hud').appendChild(button);
+}
+
 function renderGame(data) {
     cleanupDragState();
     showView('view-game');
@@ -32013,6 +32279,7 @@ function renderGame(data) {
         && !!gameContainer && !gameContainer.matches('.mode-solo, .mode-tutorial, .mode-spectate, .mode-replay');
     if (battleView.classList.contains('garden-match-layout') !== gardenLayout) {
         battleView.classList.toggle('garden-match-layout', gardenLayout);
+        syncGardenBattleControls(battleView, gardenLayout);
         updateClassicMobileCanvas();
     }
     const classicContainer = $('battle-classic');

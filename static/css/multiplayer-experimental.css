@@ -644,3 +644,47 @@ html:is(.classic-mobile-canvas, .minimal-mobile-canvas) #view-game.garden-match-
 html:is(.classic-mobile-canvas, .minimal-mobile-canvas) #view-game.garden-match-layout #response-panel .btn {
     min-height: 68px;
 }
+
+/* Read the common piles from one row. The portrait log opens inside the arena. */
+#view-game.garden-match-layout .classic-command-panel .classic-piles-discard {
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px clamp(6px, 1.7vw, 18px);
+    margin: 0;
+    padding: 3px 5px;
+}
+
+#view-game.garden-match-layout .classic-command-panel .classic-pile-btn.icon-counter {
+    min-width: 31px;
+    min-height: 32px;
+    font-size: clamp(19px, 2.5vw, 30px);
+}
+
+#view-game.garden-match-layout .garden-battle-log-button { display: none; }
+
+@media (min-aspect-ratio: 1/1) {
+    html:not(.classic-mobile-canvas) #view-game.garden-match-layout #battle-classic:not(.hidden) {
+        grid-template-columns: clamp(45px, 5vw, 84px) minmax(0, 1fr) clamp(173px, 20vw, 297px);
+    }
+}
+
+@media (max-aspect-ratio: 1/1) {
+    html:not(.landscape-mode-enabled) #view-game.garden-match-layout .garden-battle-log-button {
+        display: inline-flex;
+        padding-inline: 6px;
+        font-size: 13px;
+        color: var(--arena-header-ink);
+        white-space: nowrap;
+    }
+
+    html:not(.landscape-mode-enabled) #view-game.garden-match-layout #battle-classic.garden-log-open:not(.hidden) .classic-log-drawer {
+        display: flex;
+        grid-area: stage;
+        z-index: 5;
+        min-height: 0;
+        align-self: stretch;
+        margin: 4px;
+        padding: 4px;
+        background: var(--arena-paper);
+    }
+}
