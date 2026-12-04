@@ -101,7 +101,8 @@ const context = vm.createContext({ window });
 for (const script of ['player-skins', 'eye-styles', 'mouth-styles', 'player-identity']) {
     vm.runInContext(fs.readFileSync(`static/js/${script}.js`, 'utf8'), context);
 }
-const renderer = window.GTNPlayerIdentity;
+const renderer = window.GTNPlayerSkins;
+const identity = window.GTNPlayerIdentity;
 const skin = renderer.normalizeSkinConfig({
     skin_id: 'brain_damage', primary_color: '#DDEFF0', eye_shape: 'dizzy', mouth_shape: 'cat',
 });
@@ -111,10 +112,10 @@ assert.match(avatar, /skin-preset-brain_damage/);
 assert.match(avatar, /dizzy\.svg/);
 assert.match(avatar, /cat\.svg/);
 assert.match(avatar, /--skin-face-transform:rotate\(18deg\)/);
-const name = renderer.styledPlayerNameHtml({name_color: 'thorn'}, '花园<宾客>');
+const name = identity.styledPlayerNameHtml({name_color: 'thorn'}, '花园<宾客>');
 assert.match(name, /color:var\(--thorn\)/);
 assert.match(name, /花园&lt;宾客&gt;/);
-const title = renderer.styledTitleHtml({name:'称号', style:{segments:[
+const title = identity.styledTitleHtml({name:'称号', style:{segments:[
     {text:'测试', paint:{kind:'gradient', colors:['guard', '#FFE65D'], angle:75}},
 ]}});
 assert.match(title, /linear-gradient\(75deg,var\(--guard\),#ffe65d\)/);

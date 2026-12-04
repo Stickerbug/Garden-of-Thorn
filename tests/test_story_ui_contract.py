@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STORY_JS = (ROOT / 'static' / 'js' / 'story.js').read_text(encoding='utf-8')
 STORY_CSS = (ROOT / 'static' / 'css' / 'story.css').read_text(encoding='utf-8')
+SKINS_CSS = (ROOT / 'static' / 'css' / 'player-skins.css').read_text(encoding='utf-8')
 STORY_ENGINE = (ROOT / 'gtn' / 'rules' / 'story_engine.py').read_text(encoding='utf-8')
 STORY_JOURNAL = (ROOT / 'gtn' / 'rules' / 'story_journal.py').read_text(encoding='utf-8')
 SHARED_AFK_CSS = (ROOT / 'static' / 'css' / 'shared-afk.css').read_text(encoding='utf-8')
@@ -62,8 +63,8 @@ def test_story_lethal_enemy_damage_skips_hit_animation_before_defeat():
 
 
 def test_story_player_uses_classic_hurt_mouth_animation():
-    assert 'STORY_SKIN_MOUTH_NORMAL_POINTS = Object.freeze([20, 18, 36, 32, 64, 32, 80, 18])' in STORY_JS
-    assert 'STORY_SKIN_MOUTH_HURT_POINTS = Object.freeze([20, 26, 36, 12, 64, 12, 80, 26])' in STORY_JS
+    assert "setAttribute('d', skinMouthPathAt(amount))" in STORY_JS
+    assert "mouthT: damageMood ? 1 : 0," in STORY_JS
     assert 'const STORY_SKIN_DAMAGE_HOLD_MS = 3000;' in STORY_JS
     assert 'const duration = 360;' in STORY_JS
 
@@ -521,7 +522,7 @@ def test_story_player_eyes_follow_the_pointer():
     assert "'--skin-look-x'," in STORY_JS
     assert "'--skin-look-y'," in STORY_JS
     assert 'updateStorySkinEyeTracking(event.clientX, event.clientY);' in STORY_JS
-    assert 'transition: transform 300ms cubic-bezier(.22, .8, .24, 1);' in STORY_CSS
+    assert 'transition: transform 300ms cubic-bezier(.22, .8, .24, 1)' in SKINS_CSS
 
 
 def test_story_shortcut_slots_follow_visual_order_and_active_dialog():

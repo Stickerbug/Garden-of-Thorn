@@ -14,7 +14,6 @@ import db
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAYER_SKINS_JS = (ROOT / 'static/js/player-skins.js').read_text(encoding='utf-8')
-IDENTITY_JS = (ROOT / 'static/js/player-identity.js').read_text(encoding='utf-8')
 PLAYER_SKINS_CSS = (ROOT / 'static/css/player-skins.css').read_text(encoding='utf-8')
 STYLE_CSS = (ROOT / 'static/css/style.css').read_text(encoding='utf-8')
 GAME_JS = (ROOT / 'static/js/game.js').read_text(encoding='utf-8')
@@ -158,6 +157,8 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
             ('templates/story.html', 'story.js'),
             ('templates/minigame_suika.html', 'minigame_suika.js'),
             ('templates/feedback_center.html', 'feedback_center.js'),
+            ('templates/adminpage.html', 'admin.js'),
+            ('templates/admin_stats.html', 'admin.js'),
         ):
             page = (ROOT / relative).read_text(encoding='utf-8')
             self.assertIn('/static/css/player-skins.css', page, relative)
@@ -166,24 +167,50 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
         self.assertIn('id="skin-preset-list"', index)
         self.assertIn('role="radiogroup"', index)
 
+    @unittest.skipIf(NODE is None, 'Node is required for the shared face renderer')
+    def test_classic_face_geometry_is_shared_by_all_visible_presets_in_both_shells(self):
+        subprocess.run([NODE, '-'], cwd=ROOT, check=True, text=True, input=r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const window = { document: { documentElement: { dataset: {} } } };
+vm.runInNewContext(fs.readFileSync('static/js/player-skins.js', 'utf8'), { window });
+const skins = window.GTNPlayerSkins;
+const { eye, mouth } = skins.faceGeometry('oval', 'original');
+assert.deepEqual([eye.width, eye.height, eye.top, eye.inset], [14.5, 27.2, 25.9, 27.75]);
+assert.deepEqual([mouth.top, mouth.stroke, mouth.scaleX, mouth.scaleY], [65.25, 6.6, 1.06, 1.02]);
+for (const uiShell of ['standard', 'experimental']) {
+    window.document.documentElement.dataset.uiShell = uiShell;
+    for (const id of ['classic', 'ghost', 'right_angle', 'brain_damage', 'mark', 'corrupted']) {
+        const markup = skins.renderSkinAvatarMarkup(skins.normalizeSkinConfig({ skin_id: id }));
+        assert.ok(markup.includes(`skin-preset-${id}`));
+        assert.ok(markup.includes(`--skin-eye-width:${eye.width}%;--skin-eye-height:${eye.height}%;--skin-eye-top:${eye.top}%;--skin-eye-inset:${eye.inset}%;`));
+        assert.ok(markup.includes(`--skin-mouth-top:${mouth.top}%;--skin-mouth-stroke:${mouth.stroke};`));
+        assert.ok(markup.includes(skins.skinMouthPathAt(0)));
+    }
+}
+assert.equal(skins.get('right_angle').faceRotate, -90);
+assert.equal(skins.get('brain_damage').faceRotate, 18);
+assert.ok(skins.get('corrupted').fixedColor);
+assert.ok(skins.textureUrl('ghost').includes(encodeURIComponent('fill-opacity=".1"')));
+''')
+
     def test_fixed_color_skins_use_original_palette(self):
         self.assertEqual(PLAYER_SKINS_JS.count('fixedColor: true'), 11)
         self.assertIn('get(selected).fixedColor', GAME_JS)
         self.assertNotIn('get(selected).bodyArt', GAME_JS)
-        self.assertIn('renderLayers(skin.skin_id, { mainColor, borderColor: border }', IDENTITY_JS)
-        self.assertIn('renderLayers(skin.skinId, {', STORY_JS)
-        self.assertIn('renderLayers(seatSkin.skinId, {', STORY_JS)
-        self.assertIn('window.GTNPlayerSkins?.textureUrl', SUIKA_JS)
+        self.assertIn('renderLayers(skin.skin_id, { mainColor, borderColor: border }', PLAYER_SKINS_JS)
+        self.assertIn('window.GTNPlayerSkins.textureUrl', SUIKA_JS)
 
     def test_main_renderer_preserves_dynamic_face_and_battle_states(self):
         renderer = source_between(GAME_JS, 'function renderSkinAvatar', 'function renderSkinPresetList')
         for marker in ('renderSkinAvatarMarkup', 'damageMood', 'is-defeated'):
             self.assertIn(marker, renderer)
         for marker in ('skinLayers', 'skin-eye-left', 'skin-mouth-line', 'is-corrupted'):
-            self.assertIn(marker, IDENTITY_JS)
-        self.assertIn('skin-eye-left', STORY_JS)
-        self.assertIn('seatSkin.skinId', STORY_JS)
-        self.assertIn('storySkinMouthPathAt', STORY_JS)
+            self.assertIn(marker, PLAYER_SKINS_JS)
+        self.assertIn('renderSkinAvatarMarkup(skin, {', STORY_JS)
+        self.assertIn('renderSkinAvatarMarkup(seatSkin)', STORY_JS)
+        self.assertIn("setAttribute('d', skinMouthPathAt(amount))", STORY_JS)
         texture = SUIKA_JS.index('target.drawImage(playerSkinTexture')
         face = SUIKA_JS.index('drawSkinFace(', texture)
         decoration = SUIKA_JS.index('target.drawImage(playerSkinDecoration', face)
@@ -205,7 +232,6 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
         self.assertIn('if (!definition?.hideEyes || !definition?.hideMouth)', SUIKA_JS)
         self.assertIn('!definition?.hideEyes, !definition?.hideMouth', SUIKA_JS)
         self.assertIn('function lookRotation', PLAYER_SKINS_JS)
-        self.assertIn('window.GTNPlayerSkins?.lookRotation', IDENTITY_JS)
         self.assertIn('window.GTNPlayerSkins?.lookRotation', STORY_JS)
 
     def test_centipede_textures_are_calibrated_to_face_mouse(self):
@@ -252,7 +278,7 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
         self.assertIn('.skin-avatar .skin-texture-layer', PLAYER_SKINS_CSS)
         self.assertIn('.skin-avatar .skin-decoration-layer', PLAYER_SKINS_CSS)
         self.assertIn('z-index: 1;', source_between(PLAYER_SKINS_CSS, '.skin-avatar .skin-texture-layer {', '}'))
-        face = source_between(PLAYER_SKINS_CSS, '.skin-avatar .skin-eye,', '/* 外观')
+        face = source_between(PLAYER_SKINS_CSS, '.skin-avatar .skin-face {', '}')
         self.assertIn('z-index: 2;', face)
         self.assertIn('.skin-avatar .skin-decoration-layer {\n  z-index: 3;', PLAYER_SKINS_CSS)
 
@@ -283,9 +309,9 @@ class PlayerSkinRenderingContractTests(unittest.TestCase):
         # 其余「藏眼睛」皮肤（无脸、邪眼）同样以正上方为 0°。
         for skin_id in ('faceless', 'nazar'):
             self.assertIn('lookRotateOffset: 90,', skin_block(skin_id))
-        self.assertIn('skinLookCssVars(look, mirrorX, skin.skin_id)', IDENTITY_JS)
+        self.assertIn('skinLookCssVars(look, mirrorX, skin.skin_id)', PLAYER_SKINS_JS)
         self.assertIn('skinIdFromAvatarElement(avatar)', GAME_JS)
-        self.assertIn('lookRotation(PLAYER_LOOK, playerSkin.id)', SUIKA_JS)
+        self.assertIn('lookRotation(PLAYER_LOOK, playerSkin.skin_id)', SUIKA_JS)
 
 if __name__ == '__main__':
     unittest.main()

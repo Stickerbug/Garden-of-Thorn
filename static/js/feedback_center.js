@@ -332,8 +332,9 @@
   }
 
   const {
-    getEquippedTitles, styledTitleHtml, styledPlayerNameHtml, normalizeSkinConfig, renderSkinAvatarMarkup,
+    getEquippedTitles, styledTitleHtml, styledPlayerNameHtml,
   } = window.GTNPlayerIdentity;
+  const { normalizeSkinConfig, renderSkinAvatarMarkup } = window.GTNPlayerSkins;
 
   function identityHtml(player) {
     const titles = getEquippedTitles(player).map(title => styledTitleHtml(title)).join('');

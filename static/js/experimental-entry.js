@@ -193,12 +193,11 @@
         }
         shadowReceiver.style.setProperty('--entry-shadow-mask', `url("${art.shadow.receiverMask}")`);
         updateShadowContact = () => {
-            const artInset = avatarShadow.classList.contains('skin-tabletop-art-shadow') ? .85 : 1;
             const x = parseFloat(avatarShadow.style.getPropertyValue('--skin-shadow-contact-x')) || 0;
             const y = parseFloat(avatarShadow.style.getPropertyValue('--skin-shadow-contact'));
             const contact = [
-                (avatar.left + avatar.right) / 2 + x * avatarWidth * artInset,
-                (avatar.top + avatar.bottom) / 2 + (Number.isFinite(y) ? y : .5) * avatarHeight * artInset,
+                (avatar.left + avatar.right) / 2 + x * avatarWidth,
+                (avatar.top + avatar.bottom) / 2 + (Number.isFinite(y) ? y : .5) * avatarHeight,
             ];
             const transform = projectTabletop(art, placement, contact, width, height);
             shadowReceiver.hidden = !transform;

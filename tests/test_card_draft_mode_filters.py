@@ -168,7 +168,7 @@ class CardDraftModeFilterTests(unittest.TestCase):
         ):
             self.assertIn(f'<option value="{value}">', template)
             self.assertIn(label, template)
-        self.assertIn('/static/js/admin.js?v=33', template)
+        self.assertIn('/static/js/admin.js?v={{ static_version|', template)
         script = (ROOT / 'static/js/admin.js').read_text(encoding='utf-8')
         self.assertIn('function draftStatsModeLabel', script)
         self.assertIn('draftStatsModeLabel(item.mode)', script)

@@ -1,14 +1,8 @@
 /* 嘴型贴图：与原嘴同位同尺寸，受伤、战败和无嘴皮肤回退到原逻辑。 */
 .skin-mouth-art {
-  position: absolute;
-  left: 50%;
-  top: 63%;
   z-index: 2;
   display: block;
-  width: 38%;
-  height: 20%;
   object-fit: contain;
-  transform: translateX(-50%);
   pointer-events: none;
   user-select: none;
 }

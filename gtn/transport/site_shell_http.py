@@ -589,11 +589,11 @@ def install_legacy_admin_pages_api(app: Flask, *, ports: LegacyAdminPagesHttpPor
 
     @app.route('/adminpage')
     def admin_page():
-        return render_template('adminpage.html')
+        return render_template('adminpage.html', static_version=ports.gtn_static_version())
 
     @app.route('/admin-stats')
     def admin_stats_page():
-        return render_template('admin_stats.html')
+        return render_template('admin_stats.html', static_version=ports.gtn_static_version())
 
     @app.route('/adminconsole')
     def admin_console_page():

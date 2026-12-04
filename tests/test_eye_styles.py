@@ -253,24 +253,25 @@ const gameConfirm = () => new Promise(resolve => { confirmRefresh = resolve; });
             ('templates/story.html', 'story.js'),
             ('templates/minigame_suika.html', 'minigame_suika.js'),
             ('templates/feedback_center.html', 'feedback_center.js'),
+            ('templates/adminpage.html', 'admin.js'),
+            ('templates/admin_stats.html', 'admin.js'),
         ):
             page = (ROOT / template).read_text(encoding='utf-8')
             self.assertIn('/static/css/eye-styles.css', page)
             self.assertLess(page.index('/static/js/eye-styles.js'), page.index(f'/static/js/{renderer}'))
-        identity = (ROOT / 'static/js/player-identity.js').read_text(encoding='utf-8')
+        skin_render = (ROOT / 'static/js/player-skins.js').read_text(encoding='utf-8')
         story = (ROOT / 'static/js/story.js').read_text(encoding='utf-8')
         suika = (ROOT / 'static/js/minigame_suika.js').read_text(encoding='utf-8')
-        self.assertIn('window.GTNEyeStyles?.render(eyeShape)', identity)
-        self.assertIn('window.GTNEyeStyles?.render(skin.eyeShape)', story)
-        self.assertIn("insertAdjacentHTML('afterbegin', window.GTNEyeStyles?.render(seatSkin.eyeShape)", story)
-        self.assertIn('window.GTNEyeStyles?.render(shape)', suika)
+        self.assertIn('window.GTNEyeStyles?.render(eyeShape)', skin_render)
+        self.assertIn('renderSkinAvatarMarkup(skin', story)
+        self.assertIn('renderSkinAvatarMarkup(seatSkin)', story)
+        self.assertIn('renderSkinAvatarMarkup(playerSkin', suika)
         self.assertIn('playerEyeArt', suika)
         self.assertIn('playerEyeSocketArt', suika)
         self.assertIn('playerEyeWhiteArt', suika)
         self.assertIn('target.clip(playerEyeClipPath)', suika)
         self.assertIn('const artBaseY = y - radius + (eyeY - y)', suika)
-        self.assertIn('<div class="skin-face">\n                    ${eyeArt}', identity)
-        self.assertIn('<div class="skin-face">\n                ${eyeArt}', story)
+        self.assertRegex(skin_render, r'<div class="skin-face">\s+\$\{eyeArt\}')
         eye_catalog = (ROOT / 'static/js/eye-styles.js').read_text(encoding='utf-8')
         self.assertIn("id: 'coin', asset:", eye_catalog)
         self.assertIn("id: 'dizzy', asset:", eye_catalog)

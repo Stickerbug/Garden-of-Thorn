@@ -1,4 +1,160 @@
 /* 玩家皮肤：底层贴图 < 动态五官 < 顶层装饰。 */
+.skin-avatar {
+  --skin-main: #FFE763;
+  --skin-border: #CFBB50;
+  --skin-feature: #111;
+  --skin-pupil: #fff;
+  --skin-look-x: 0%;
+  --skin-look-y: 0%;
+  --skin-face-inset: calc(var(--skin-rim) * 1%);
+  --skin-design-size: 100%;
+  --skin-scale: 1;
+  position: relative;
+  width: var(--skin-design-size);
+  height: var(--skin-design-size);
+  box-sizing: border-box;
+  border-radius: 50%;
+  overflow: hidden;
+  transition: background-color 3000ms ease, filter 3000ms ease;
+  flex-shrink: 0;
+  container-type: inline-size;
+}
+
+/* Paint the ring and face separately so geometry keeps sub-pixel precision
+   and matches textured avatars, which have the same inset for their face. */
+.skin-preset-classic {
+  background-color: var(--skin-status-rim, var(--skin-border));
+}
+
+.skin-preset-classic::before {
+  content: '';
+  position: absolute;
+  inset: var(--skin-face-inset);
+  border-radius: inherit;
+  background-color: var(--skin-status-body, var(--skin-main));
+  transition: background-color 3000ms ease;
+  pointer-events: none;
+}
+
+.skin-avatar.is-inverted {
+  --skin-feature: #fff;
+  --skin-pupil: #111;
+}
+
+.skin-eye {
+  position: absolute;
+  top: var(--skin-eye-top);
+  width: var(--skin-eye-width);
+  height: var(--skin-eye-height);
+  background: var(--skin-feature);
+  overflow: hidden;
+  z-index: 1;
+  transition: background-color 3000ms ease, opacity 3000ms ease, transform 3000ms ease;
+}
+
+.skin-eye-left {
+  left: var(--skin-eye-inset);
+}
+
+.skin-eye-right {
+  right: var(--skin-eye-inset);
+}
+
+.skin-eye-shape-oval .skin-eye,
+.skin-eye-shape-oval .skin-pupil {
+  border-radius: 50% / 50%;
+}
+
+.skin-eye-shape-rectangle .skin-eye {
+  border-radius: 2px;
+}
+
+.skin-eye-shape-rectangle .skin-pupil {
+  border-radius: 1px;
+}
+
+.skin-eye-shape-diamond .skin-eye {
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.skin-eye-shape-diamond .skin-pupil {
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.skin-eye-shape-hexagon .skin-eye {
+  clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%);
+}
+
+.skin-eye-shape-hexagon .skin-pupil {
+  border-radius: 0;
+  clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%);
+}
+
+.skin-pupil {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--skin-pupil-width);
+  height: var(--skin-pupil-height);
+  border-radius: 50%;
+  background: var(--skin-pupil);
+  transform: translate(calc(-50% + var(--skin-look-x)), calc(-50% + var(--skin-look-y)));
+  transition: transform 300ms cubic-bezier(.22, .8, .24, 1), background-color 3000ms ease, opacity 3000ms ease;
+  will-change: transform;
+}
+
+.skin-mouth,
+.skin-mouth-art {
+  position: absolute;
+  left: 50%;
+  top: var(--skin-mouth-top);
+  width: var(--skin-mouth-width);
+  height: var(--skin-mouth-height);
+  transform: translateX(-50%);
+}
+
+.skin-mouth {
+  overflow: visible;
+}
+
+.skin-mouth-line {
+  fill: none;
+  stroke: var(--skin-feature);
+  stroke-width: var(--skin-mouth-stroke);
+  transform-box: view-box;
+  transform-origin: 50% var(--skin-mouth-pivot-y);
+  scale: var(--skin-mouth-scale);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 3000ms ease;
+}
+
+.skin-avatar.phelren-avatar {
+  --skin-main: #898989;
+  --skin-border: #727171;
+  --skin-feature: #231815;
+  --skin-face-inset: 0%;
+  --skin-pupil: #fff;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.phelren-avatar-frame {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
 .skin-avatar.skin-has-layers {
   overflow: visible;
 }
@@ -29,15 +185,10 @@
   object-fit: contain;
 }
 
-.skin-avatar .skin-eye,
-.skin-avatar .skin-mouth {
-  z-index: 2;
-}
-
 .skin-avatar .skin-face {
   position: absolute;
   z-index: 2;
-  inset: 0;
+  inset: var(--skin-face-inset);
   transform: var(--skin-face-transform, none);
   transform-origin: 50% 50%;
   pointer-events: none;
@@ -57,17 +208,7 @@
   transform-origin: 50% 50%;
 }
 
-/* 完整身体贴图替代圆形底色，但保留独立动态五官。 */
-.skin-avatar.skin-has-body-art {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-
 .skin-avatar.skin-has-body-art .skin-texture-layer {
-  inset: 0;
-  width: 100%;
-  height: 100%;
   object-fit: contain;
   border-radius: 0;
 }
@@ -77,30 +218,27 @@
   --skin-pupil: #111;
 }
 
-/* Use the furniture's front-left light to cast the skin's outline away from
-   the viewer. Keep the lowest point fixed on the tabletop. */
+/* The tabletop shadow follows the full-size avatar outline. */
 html[data-ui-shell="experimental"] #home-id-avatar {
-  --skin-tabletop-border: 7.5cqi;
   position: relative;
   isolation: isolate;
 }
 
+html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar {
+  z-index: 1;
+}
+
 html[data-ui-shell="experimental"] #garden-avatar-shadow {
-  --skin-tabletop-inset: 0px;
   position: absolute;
 }
 
 html[data-ui-shell="experimental"] #garden-avatar-shadow::before {
   content: '';
   position: absolute;
-  inset: var(--skin-tabletop-inset);
+  inset: 0;
   border-radius: 50%;
   background: #5e311b;
   filter: blur(calc(var(--home-avatar-size) * .014));
-}
-
-html[data-ui-shell="experimental"] #garden-avatar-shadow.skin-tabletop-art-shadow {
-  --skin-tabletop-inset: calc(var(--home-avatar-size) * .075);
 }
 
 html[data-ui-shell="experimental"] #garden-avatar-shadow.skin-tabletop-art-shadow::before {
@@ -108,38 +246,6 @@ html[data-ui-shell="experimental"] #garden-avatar-shadow.skin-tabletop-art-shado
   -webkit-mask: var(--skin-tabletop-image) center / contain no-repeat;
   mask: var(--skin-tabletop-image) center / contain no-repeat;
   transform: rotate(var(--skin-shadow-angle, 0deg));
-}
-
-html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar {
-  --skin-border-width: var(--skin-tabletop-border);
-  z-index: 1;
-}
-
-html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-tabletop-round:not(.skin-preset-classic) {
-  border-top-color: color-mix(in srgb, var(--skin-border) 83%, #fff3bd);
-  border-bottom-color: color-mix(in srgb, var(--skin-border) 77%, #7a3c22);
-  box-shadow: inset 3cqi 3cqi 8cqi #fff3bd6b, inset -4cqi -4cqi 10cqi #7a3c2245;
-}
-
-html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-art {
-  --skin-light-angle: var(--skin-tabletop-texture-angle, 0deg);
-}
-
-html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-art.skin-hide-eyes {
-  --skin-light-angle: calc(var(--skin-look-rotate, 0deg) + var(--skin-tabletop-texture-angle, 0deg));
-}
-
-html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-art::after {
-  z-index: 1;
-  padding: 0;
-  border-radius: 0;
-  background: linear-gradient(calc(145deg - var(--skin-light-angle)), #fff1bc8a, #fff1bc00 46%, #692f2261);
-  -webkit-mask: var(--skin-tabletop-image) center / contain no-repeat;
-  mask: var(--skin-tabletop-image) center / contain no-repeat;
-  transform: rotate(var(--skin-tabletop-texture-angle, 0deg));
-  mix-blend-mode: soft-light;
-  opacity: .55;
-  transition: none;
 }
 
 /* 外观 → 形象：款式选择。 */
@@ -279,45 +385,4 @@ html[data-ui-shell="experimental"] #home-id-avatar .skin-avatar.skin-has-body-ar
   .skin-preset-option {
     transition: none;
   }
-}
-
-/* Shared by player avatars and the merge game's Canvas renderer. */
-html[data-ui-shell='experimental'] {
-  --gtn-classic-eye-width: 1.45;
-  --gtn-classic-eye-height: 1.36;
-  --gtn-classic-eye-inset: 30%;
-  --gtn-classic-eye-top: 29.5%;
-  --gtn-classic-mouth-width: 1.06;
-  --gtn-classic-mouth-depth: 1.02;
-  --gtn-classic-mouth-top: 65.25%;
-  --gtn-classic-mouth-stroke: 6.6;
-}
-
-html[data-ui-shell='experimental'] .skin-avatar.skin-preset-classic:not(.is-corrupted, .skin-hit-poison, .skin-hit-fire) {
-  background-image: none;
-  box-shadow: none;
-}
-
-html[data-ui-shell='experimental'] .skin-preset-classic.skin-eye-shape-oval:not(.is-corrupted) .skin-eye {
-  top: var(--gtn-classic-eye-top);
-  scale: var(--gtn-classic-eye-width) var(--gtn-classic-eye-height);
-}
-
-html[data-ui-shell='experimental'] .skin-preset-classic.skin-eye-shape-oval:not(.is-corrupted) .skin-eye-left {
-  left: var(--gtn-classic-eye-inset);
-}
-
-html[data-ui-shell='experimental'] .skin-preset-classic.skin-eye-shape-oval:not(.is-corrupted) .skin-eye-right {
-  right: var(--gtn-classic-eye-inset);
-}
-
-html[data-ui-shell='experimental'] .skin-preset-classic.skin-mouth-shape-original:not(.is-corrupted) .skin-mouth {
-  top: var(--gtn-classic-mouth-top);
-}
-
-html[data-ui-shell='experimental'] .skin-preset-classic.skin-mouth-shape-original:not(.is-corrupted) .skin-mouth-line {
-  transform-box: view-box;
-  transform-origin: 50% 32.142857%; /* Corners sit at y=18 in the 56-unit viewBox. */
-  scale: var(--gtn-classic-mouth-width) var(--gtn-classic-mouth-depth);
-  stroke-width: var(--gtn-classic-mouth-stroke);
 }

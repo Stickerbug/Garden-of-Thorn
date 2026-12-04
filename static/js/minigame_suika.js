@@ -27,52 +27,12 @@ const SAVE_KEY = `gtn_suika.v1.save.u${USER_KEY}`;
 const BEST_KEY = `gtn_suika.v1.best.u${USER_KEY}`;
 const LEGEND_KEY = 'gtn_suika.v1.prefs';
 
-const DEFAULT_SKIN = Object.freeze({ primary: '#FFE763', shape: 'oval', mouth: 'original', kind: '', id: 'classic' });
-/* 玩家档的视线：与游戏 skinLookCssVars 同一套系数（look × 常量 = 瞳孔自身尺寸的偏移比例）。
-   游戏里 look 是动态的（看向目标），这里固定看向右上 45°，让球像在望向棋盘。 */
-const PLAYER_LOOK = Object.freeze({ x: 0.707, y: -0.707 });
-const SKIN_LOOK_OFFSET = Object.freeze({ x: 0.38, y: 0.56 });
-
-/* 玩家球的脸部几何——与游戏 .skin-avatar 的 CSS 逐项对齐。注意 CSS 的百分比
-   子元素（眼睛/嘴）都落在 **border 内侧的 content 盒**（直径的 85%）里，
-   所以这里的占比也都是相对"内圆"（radius - border）而非物理半径：
-   border 7.5cqi、眼睛 10%×20% @ top32%/inset33%、瞳孔 84%×54%、嘴 top63% 盒高 20%
-   （盒内 SVG viewBox 100×56、线宽 5.6 个单位）。菱形眼 12%×22% @ 31%/32%，
-   菱形/六边形瞳孔 62%×62%。drawPlayerBall（canvas）与 DOM 预览共用同一几何。 */
-const skinPresentation = getComputedStyle(document.documentElement);
-const CLASSIC_SKIN = {
-  eyeX: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-width')) || 1,
-  eyeY: Number(skinPresentation.getPropertyValue('--gtn-classic-eye-height')) || 1,
-  eyeTop: Number.parseFloat(skinPresentation.getPropertyValue('--gtn-classic-eye-top')) / 100,
-  eyeInset: Number.parseFloat(skinPresentation.getPropertyValue('--gtn-classic-eye-inset')) / 100,
-  mouthX: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-width')) || 1,
-  mouthY: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-depth')) || 1,
-  mouthTop: Number.parseFloat(skinPresentation.getPropertyValue('--gtn-classic-mouth-top')) / 100,
-  mouthStroke: Number(skinPresentation.getPropertyValue('--gtn-classic-mouth-stroke')),
-  flatBody: document.documentElement.dataset.uiShell === 'experimental',
-};
-
-const SKIN_FEATURES = Object.freeze({
-  eye: Object.freeze({ w: 0.10, h: 0.20, top: 0.32, inset: 0.33 }),
-  pupil: Object.freeze({ w: 0.84, h: 0.54 }),
-  diamondEye: Object.freeze({ w: 0.12, h: 0.22, top: 0.31, inset: 0.32 }),
-  smallPupil: Object.freeze({ w: 0.62, h: 0.62 }),
-  /* 嘴：top=盒顶（内圆占比）、h=盒高（内圆占比）、stroke=线宽（viewBox 单位）。
-     CSS 的 SVG 等比缩放（meet）：s=内圆直径×20%/56，有效线宽=5.6×s≈内圆的 2%
-     （球的 1.7%）——此前误按"整球直径×5.6%"画，粗了三倍多。 */
-  mouth: Object.freeze({ top: 0.63, h: 0.20, stroke: 5.6 }),
-  border: 0.075,
-});
-
-function skinFeatureGeometry(shape) {
-  if (shape === 'diamond') {
-    return { eye: SKIN_FEATURES.diamondEye, pupil: SKIN_FEATURES.smallPupil };
-  }
-  if (shape === 'hexagon') {
-    return { eye: SKIN_FEATURES.eye, pupil: SKIN_FEATURES.smallPupil };
-  }
-  return { eye: SKIN_FEATURES.eye, pupil: SKIN_FEATURES.pupil };
-}
+const {
+  DEFAULT_SKIN_CONFIG, DEFAULT_SKIN_LOOK: PLAYER_LOOK, SKIN_RIM_PERCENT,
+  SKIN_LOOK_OFFSET_X_PERCENT, SKIN_LOOK_OFFSET_Y_PERCENT, SKIN_MOUTH_NORMAL_POINTS,
+  MOUTH_VIEWBOX, faceGeometry, normalizeSkinConfig, deriveSkinBorderColor, skinLuminance,
+  renderSkinAvatarMarkup,
+} = window.GTNPlayerSkins;
 
 /* 每档的**兜底底色**：只在"贴图没加载出来"或"第 10 档玩家球"时用到。
    有贴图的档位不再画底色圆和描边——贴图本身就是这颗球的外框。 */
@@ -147,7 +107,9 @@ const aimToggle = document.getElementById('sk-aim');
 const Matter = window.Matter || null;
 const art = new Array(TIERS.length).fill(null);
 const pops = [];
-let playerSkin = { ...DEFAULT_SKIN };
+let playerSkin = DEFAULT_SKIN_CONFIG;
+let playerIsPhelren = false;
+let playerFace = faceGeometry(playerSkin.eye_shape, playerSkin.mouth_shape);
 let phelrenFrame = null;
 let playerSkinTexture = null;
 let playerSkinDecoration = null;
@@ -199,32 +161,6 @@ let cloudRestartPromise = null;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
-}
-
-function hexToRgb(color) {
-  const match = /^#?([0-9a-f]{6})$/i.exec(String(color || '').trim());
-  if (!match) return { r: 255, g: 231, b: 99 };
-  const value = parseInt(match[1], 16);
-  return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
-}
-
-function rgbToHex({ r, g, b }) {
-  const channel = (v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0');
-  return `#${channel(r)}${channel(g)}${channel(b)}`;
-}
-
-function skinBorder(color) {
-  const { r, g, b } = hexToRgb(color);
-  return rgbToHex({ r: r * 0.81, g: g * 0.81, b: b * 0.81 });
-}
-
-function skinLuminance(color) {
-  const { r, g, b } = hexToRgb(color);
-  const srgb = [r, g, b].map((v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
 }
 
 function readStored(key) {
@@ -371,25 +307,19 @@ function eyePath(target, shape, cx, cy, w, h) {
 
 /* 脸（眼睛+瞳孔+嘴），以球心 (x,y)、半径 radius 画。canvas 与 SVG 预览共用同一几何表。 */
 function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true, showMouth = true) {
-  const shape = playerSkin.shape || 'oval';
-  const classic = playerSkin.id === 'classic' && playerSkin.kind !== 'phelren';
-  const stockEyes = classic && shape === 'oval';
-  const eyeScaleX = stockEyes ? CLASSIC_SKIN.eyeX : 1;
-  const eyeScaleY = stockEyes ? CLASSIC_SKIN.eyeY : 1;
-  const { eye, pupil } = skinFeatureGeometry(shape);
-  const eyeInset = (stockEyes && CLASSIC_SKIN.eyeInset) || eye.inset;
-  const eyeW = radius * 2 * eye.w;
-  const eyeH = radius * 2 * eye.h;
-  const eyeTop = (stockEyes && CLASSIC_SKIN.eyeTop) || eye.top;
-  const eyeY = y - radius + radius * 2 * eyeTop + eyeH / 2;
-  const leftX = x - radius + radius * 2 * eyeInset + eyeW / 2;
-  const rightX = x + radius - radius * 2 * eyeInset - eyeW / 2;
+  const shape = playerIsPhelren ? 'oval' : playerSkin.eye_shape;
+  const { eye, pupil, mouth } = playerFace;
+  const unit = radius * 2 / 100;
+  const eyeW = unit * eye.width;
+  const eyeH = unit * eye.height;
+  const eyeY = y - radius + unit * eye.top + eyeH / 2;
+  const leftX = x - radius + unit * eye.inset + eyeW / 2;
+  const rightX = x + radius - unit * eye.inset - eyeW / 2;
 
-  const offsetX = PLAYER_LOOK.x * SKIN_LOOK_OFFSET.x * pupil.w * eyeScaleX;
-  const offsetY = PLAYER_LOOK.y * SKIN_LOOK_OFFSET.y * pupil.h * eyeScaleY;
-  const pupilW = eyeW * pupil.w * eyeScaleX;
-  const pupilH = eyeH * pupil.h * eyeScaleY;
-  const roundPupil = shape !== 'diamond' && shape !== 'hexagon';
+  const pupilW = eyeW * pupil.width / 100;
+  const pupilH = eyeH * pupil.height / 100;
+  const offsetX = PLAYER_LOOK.x * pupilW * SKIN_LOOK_OFFSET_X_PERCENT / 100;
+  const offsetY = PLAYER_LOOK.y * pupilH * SKIN_LOOK_OFFSET_Y_PERCENT / 100;
 
   const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
   const artSize = radius * 2;
@@ -412,117 +342,74 @@ function drawSkinFace(target, x, y, radius, feature, pupilColor, showEyes = true
     /* 金币、眩晕为无眼眶眼睛，整体遵循眼白位移，不做眼眶裁切。 */
     target.drawImage(playerEyeArt, artBaseX + artOffsetX, artBaseY + artOffsetY, artSize, artSize);
   } else if (showEyes) {
-    target.fillStyle = feature;
-    [leftX, rightX].forEach((eyeX) => {
-      eyePath(target, shape, eyeX, eyeY, eyeW * eyeScaleX, eyeH * eyeScaleY);
-      target.fill();
-    });
-    target.fillStyle = pupilColor;
-    [leftX, rightX].forEach((eyeX) => {
-      if (!roundPupil) {
-        eyePath(target, shape, eyeX + offsetX, eyeY + offsetY, pupilW, pupilH);
-        target.fill();
-        return;
-      }
+    for (const eyeX of [leftX, rightX]) {
       target.save();
-      if (shape === 'rectangle') {
-        const r = Math.min(pupilW, pupilH) * 0.16;
-        target.beginPath();
-        if (typeof target.roundRect === 'function') target.roundRect(eyeX + offsetX - pupilW / 2, eyeY + offsetY - pupilH / 2, pupilW, pupilH, r);
-        else target.rect(eyeX + offsetX - pupilW / 2, eyeY + offsetY - pupilH / 2, pupilW, pupilH);
-        target.fill();
-        target.restore();
-        return;
-      }
-      target.beginPath();
-      target.ellipse(eyeX + offsetX, eyeY + offsetY, pupilW / 2, pupilH / 2, 0, 0, Math.PI * 2);
+      eyePath(target, shape, eyeX, eyeY, eyeW, eyeH);
+      target.fillStyle = feature;
+      target.fill();
+      target.clip();
+      eyePath(target, shape, eyeX + offsetX, eyeY + offsetY, pupilW, pupilH);
+      target.fillStyle = pupilColor;
       target.fill();
       target.restore();
-    });
+    }
   }
 
   if (showMouth) {
-    /* 嘴：与游戏 .skin-mouth 同位同形（viewBox 100×56 的同一条曲线 M20,18 C36,32 64,32 80,18）。 */
-    const stockMouth = classic && playerSkin.mouth === 'original';
-    const top = (stockMouth && CLASSIC_SKIN.mouthTop) || SKIN_FEATURES.mouth.top;
-    const mouthScale = radius * 2 * SKIN_FEATURES.mouth.h / 56;
-    const mouthTop = y - radius + radius * 2 * top;
+    const { width, height } = MOUTH_VIEWBOX;
+    const scale = unit * Math.min(mouth.width / width, mouth.height / height);
+    const mouthTop = y - radius + unit * mouth.top + (unit * mouth.height - height * scale) / 2;
     if (playerMouthArt) {
-      target.drawImage(playerMouthArt, x - 50 * mouthScale, mouthTop, 100 * mouthScale, 56 * mouthScale);
+      target.drawImage(playerMouthArt, x - width * scale / 2, mouthTop, width * scale, height * scale);
     } else {
-      const width = stockMouth ? CLASSIC_SKIN.mouthX : 1;
-      const depth = stockMouth ? CLASSIC_SKIN.mouthY : 1;
-      const stroke = (stockMouth && CLASSIC_SKIN.mouthStroke) || SKIN_FEATURES.mouth.stroke;
-      const px = (v) => x + (v - 50) * mouthScale * width;
-      const py = (v) => mouthTop + (18 + (v - 18) * depth) * mouthScale;
+      const [startX, startY, controlX1, controlY1, controlX2, controlY2, endX, endY] = SKIN_MOUTH_NORMAL_POINTS;
+      target.save();
+      target.translate(x, mouthTop + startY * scale);
+      target.scale(scale * mouth.scaleX, scale * mouth.scaleY);
+      target.translate(-width / 2, -startY);
       target.beginPath();
-      target.moveTo(px(20), py(18));
-      target.bezierCurveTo(px(36), py(32), px(64), py(32), px(80), py(18));
-      target.lineWidth = Math.max(1.2, stroke * mouthScale);
+      target.moveTo(startX, startY);
+      target.bezierCurveTo(controlX1, controlY1, controlX2, controlY2, endX, endY);
+      target.lineWidth = mouth.stroke;
       target.strokeStyle = feature;
       target.lineCap = 'round';
       target.lineJoin = 'round';
       target.stroke();
+      target.restore();
     }
   }
 }
 
 function drawPlayerBall(target, x, y, radius) {
-  const color = playerSkin.primary || DEFAULT_SKIN.primary;
-  const edge = skinBorder(color);
-  const inverted = skinLuminance(color) < 0.22;
-  const definition = window.GTNPlayerSkins?.get(playerSkin.id);
+  const color = playerSkin.primary_color;
+  const definition = playerIsPhelren ? null : window.GTNPlayerSkins.get(playerSkin.skin_id);
   const hasBodyArt = !!definition?.bodyArt;
-  const feature = playerSkin.id === 'nazar' || inverted ? '#ffffff' : '#111111';
-  const pupil = playerSkin.id === 'nazar' || inverted ? '#111111' : '#ffffff';
+  const inverted = !playerIsPhelren && skinLuminance(color) < 0.22;
+  const feature = playerIsPhelren ? '#231815' : (inverted ? '#fff' : '#111');
+  const pupil = inverted ? '#111' : '#fff';
   const diameter = radius * 2;
+  const borderWidth = diameter * SKIN_RIM_PERCENT / 100;
 
   target.save();
-  const lookRotation = definition?.hideEyes ? (window.GTNPlayerSkins?.lookRotation(PLAYER_LOOK, playerSkin.id) || 0) : 0;
+  const lookRotation = definition?.hideEyes ? window.GTNPlayerSkins.lookRotation(PLAYER_LOOK, playerSkin.skin_id) : 0;
   if (lookRotation) {
     target.translate(x, y);
     target.rotate(lookRotation * Math.PI / 180);
     target.translate(-x, -y);
   }
-  const borderWidth = diameter * SKIN_FEATURES.border;
-  if (!hasBodyArt) {
+  if (playerIsPhelren && phelrenFrame) {
+    target.drawImage(phelrenFrame, x - radius, y - radius, diameter, diameter);
+  } else if (!hasBodyArt) {
     target.beginPath();
     target.arc(x, y, radius, 0, Math.PI * 2);
-    target.fillStyle = color;
+    target.fillStyle = playerIsPhelren ? '#898989' : color;
     target.fill();
-    /* 边框与游戏 .skin-avatar 的 7.5cqi 一致：CSS 的 border 在盒内（border-box），
-       而 canvas 的 stroke 以路径为中心线——路径必须缩到 radius-borderWidth/2，
-       整圈落在物理圆内。否则描边外溢 3.75% 直径，球看着比碰撞箱大。 */
-    if (borderWidth > 0) {
-      target.lineWidth = borderWidth;
-      target.strokeStyle = edge;
-      target.beginPath();
-      target.arc(x, y, radius - borderWidth / 2, 0, Math.PI * 2);
-      target.stroke();
-    }
-    const flatBody = CLASSIC_SKIN.flatBody && playerSkin.id === 'classic' && playerSkin.kind !== 'phelren';
-    if (!flatBody) {
-      const highlight = target.createLinearGradient(x, y - radius, x, y + radius);
-      highlight.addColorStop(0, 'rgba(255, 255, 255, 0.18)');
-      highlight.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
-      highlight.addColorStop(1, 'rgba(0, 0, 0, 0.08)');
-      target.fillStyle = highlight;
-      target.beginPath();
-      target.arc(x, y, radius - borderWidth / 2, 0, Math.PI * 2);
-      target.fill();
-    }
-  }
-
-  if (playerSkin.kind === 'phelren' && phelrenFrame) {
-    target.save();
+    // The stroke stays inside the collision circle, like the CSS border.
+    target.lineWidth = borderWidth;
+    target.strokeStyle = playerIsPhelren ? '#727171' : deriveSkinBorderColor(color);
     target.beginPath();
     target.arc(x, y, radius - borderWidth / 2, 0, Math.PI * 2);
-    target.clip();
-    const size = radius * 2;
-    target.drawImage(phelrenFrame, x - size / 2, y - size / 2, size, size);
-    target.restore();
-    target.restore();
-    return;
+    target.stroke();
   }
 
   /* 皮肤贴图在五官下方；装饰在五官上方，和主站 DOM 渲染层级一致。 */
@@ -543,15 +430,14 @@ function drawPlayerBall(target, x, y, radius) {
     target.restore();
   }
 
-  /* 脸画在边框内侧的 content 圆里（CSS 的百分比子元素同样只占 border 内侧），
-     否则眼睛/嘴会比游戏里的皮肤大一圈。完整贴图款式没有 CSS 边框，使用整个球面。 */
+  // The face occupies the inner circle on both painted and textured bodies.
   if (!definition?.hideEyes || !definition?.hideMouth) {
     target.save();
     target.translate(x, y);
     target.rotate((Number(definition?.faceRotate) || 0) * Math.PI / 180);
     target.translate(-x, -y);
     drawSkinFace(
-      target, x, y, radius - (hasBodyArt ? 0 : borderWidth), feature, pupil,
+      target, x, y, playerIsPhelren ? radius : radius - borderWidth, feature, pupil,
       !definition?.hideEyes, !definition?.hideMouth,
     );
     target.restore();
@@ -565,8 +451,8 @@ function drawPlayerBall(target, x, y, radius) {
 
 function tierColors(index) {
   if (index === MAX_TIER) {
-    const color = playerSkin.primary || DEFAULT_SKIN.primary;
-    return { bg: color, edge: skinBorder(color) };
+    const color = playerSkin.primary_color;
+    return { bg: color, edge: deriveSkinBorderColor(color) };
   }
   return TIER_COLORS[index] || TIER_COLORS[0];
 }
@@ -781,7 +667,7 @@ function updateScore() {
   }
 }
 
-function updateNextChip() {
+function updateNextChip(refreshPlayer = false) {
   if (!game) return;
   // 投放线上已经画着 queue[0]（这一枚）；"下一枚"芯片显示其后那颗（反馈：
   // 此前读 nextTier，显示的和手里那颗是同一颗）。
@@ -800,10 +686,9 @@ function updateNextChip() {
       nextChipEl.style.backgroundImage = 'none';
       nextChipEl.style.backgroundColor = 'transparent';
       nextChipEl.style.borderColor = 'transparent';
-      if (!nextChipEl.querySelector('.skin-avatar')) {
+      if (refreshPlayer || !nextChipEl.classList.contains('sk-player-preview')) {
         nextChipEl.classList.add('sk-player-preview');
-        nextChipEl.innerHTML = playerBallPreviewEl().innerHTML;
-        updatePlayerPreviews();
+        nextChipEl.innerHTML = renderSkinAvatarMarkup(playerSkin, { phelren: playerIsPhelren });
       }
     } else {
       nextChipEl.classList.remove('sk-player-preview');
@@ -825,49 +710,6 @@ function updateNextChip() {
   }
 }
 
-/** 玩家档的 DOM 预览：一个小 `.skin-avatar`（与游戏同一套 CSS 类渲染）。
-    合成路线/「下一枚」共用；皮肤加载完成后由 updatePlayerPreviews() 刷新。 */
-function playerBallPreviewEl() {
-  const span = document.createElement('span');
-  span.className = 'sk-chain-ball sk-player-preview';
-  span.innerHTML = '<div class="skin-avatar skin-eye-shape-oval">'
-    + '<div class="skin-face">'
-    + '<div class="skin-eye skin-eye-left"><span class="skin-pupil"></span></div>'
-    + '<div class="skin-eye skin-eye-right"><span class="skin-pupil"></span></div>'
-    + '<svg class="skin-mouth" viewBox="0 0 100 56" aria-hidden="true" focusable="false">'
-    + '<path class="skin-mouth-line" d="M 20 18 C 36 32 64 32 80 18"></path>'
-    + '</svg></div></div>';
-  return span;
-}
-
-/** 把页面上的玩家档预览（合成路线 + 下一枚）同步成当前皮肤。 */
-function updatePlayerPreviews() {
-  const color = playerSkin.primary || DEFAULT_SKIN.primary;
-  const shape = ['oval', 'rectangle', 'diamond', 'hexagon', 'angry', 'coin', 'dizzy'].includes(String(playerSkin.shape || '')) ? playerSkin.shape : 'oval';
-  const mouthShape = ['original', 'cat', 'smirk', 'open', 'angry'].includes(String(playerSkin.mouth || '')) ? playerSkin.mouth : 'original';
-  const border = skinBorder(color);
-  const isPhelren = playerSkin.kind === 'phelren';
-  const layerClass = isPhelren ? '' : (window.GTNPlayerSkins?.layerClass(playerSkin.id) || '');
-  const faceRotate = Number(window.GTNPlayerSkins?.get(playerSkin.id)?.faceRotate) || 0;
-  const inverted = playerSkin.id === 'nazar' || skinLuminance(color) < 0.22;
-  const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
-  document.querySelectorAll('.sk-player-preview .skin-avatar').forEach((avatar) => {
-    avatar.className = `skin-avatar skin-eye-shape-${shape} skin-mouth-shape-${mouthShape}${layerClass}`;
-    avatar.style.setProperty('--skin-main', color);
-    avatar.style.setProperty('--skin-border', border);
-    avatar.style.setProperty('--skin-feature', inverted ? '#ffffff' : '#111111');
-    avatar.style.setProperty('--skin-pupil', inverted ? '#111111' : '#ffffff');
-    avatar.style.setProperty('--skin-face-transform', `rotate(${isPhelren ? 0 : faceRotate}deg)`);
-    avatar.style.setProperty('--skin-look-rotate', `${(window.GTNPlayerSkins?.lookRotation(PLAYER_LOOK, playerSkin.id) || 0).toFixed(2)}deg`);
-    avatar.style.setProperty('--skin-eye-art-x', `${(PLAYER_LOOK.x * eyeLook.x).toFixed(3)}%`);
-    avatar.style.setProperty('--skin-eye-art-y', `${(PLAYER_LOOK.y * eyeLook.y).toFixed(3)}%`);
-    avatar.querySelectorAll('.skin-texture-layer, .skin-decoration-layer, .skin-eye-art, .skin-mouth-art').forEach((layer) => layer.remove());
-    if (!isPhelren) avatar.insertAdjacentHTML('afterbegin', window.GTNPlayerSkins?.renderLayers(playerSkin.id) || '');
-    if (!isPhelren) avatar.querySelector('.skin-face')?.insertAdjacentHTML('afterbegin', window.GTNEyeStyles?.render(shape) || '');
-    if (!isPhelren) avatar.querySelector('.skin-mouth')?.insertAdjacentHTML('beforebegin', window.GTNMouthStyles?.render(mouthShape) || '');
-  });
-}
-
 function buildLegend() {
   if (!legendEl) return;
   legendEl.textContent = '';
@@ -875,18 +717,16 @@ function buildLegend() {
     const item = document.createElement('div');
     item.className = 'sk-chain-item';
     item.dataset.tier = String(index);
-    let ball;
+    const ball = document.createElement('span');
+    ball.className = 'sk-chain-ball';
     if (def.art) {
-      ball = document.createElement('span');
-      ball.className = 'sk-chain-ball';
       ball.style.backgroundColor = 'transparent';
       ball.style.borderColor = 'transparent';
       ball.style.backgroundImage = `url("${def.art}")`;
     } else if (index === MAX_TIER) {
-      ball = playerBallPreviewEl();   // 玩家档：带脸预览，不再是一个裸底色圆
+      ball.classList.add('sk-player-preview');
+      ball.innerHTML = renderSkinAvatarMarkup(playerSkin, { phelren: playerIsPhelren });
     } else {
-      ball = document.createElement('span');
-      ball.className = 'sk-chain-ball';
       ball.style.backgroundColor = tierColors(index).bg;
       ball.style.borderRadius = '50%';
     }
@@ -899,7 +739,6 @@ function buildLegend() {
     item.append(ball, name, score);
     legendEl.append(item);
   });
-  updatePlayerPreviews();
   markNextInLegend();
 }
 
@@ -1458,29 +1297,22 @@ async function loadPlayerSkin() {
     const data = await response.json();
     const user = data && data.user ? data.user : null;
     if (!user) return;
-    const skin = user.skin || {};
-    playerSkin = {
-      primary: /^#[0-9a-fA-F]{6}$/.test(String(skin.primary_color || '')) ? String(skin.primary_color).toUpperCase() : DEFAULT_SKIN.primary,
-      shape: ['oval', 'rectangle', 'diamond', 'hexagon', 'angry', 'coin', 'dizzy'].includes(String(skin.eye_shape || '')) ? String(skin.eye_shape) : DEFAULT_SKIN.shape,
-      mouth: ['original', 'cat', 'smirk', 'open', 'angry'].includes(String(skin.mouth_shape || '')) ? String(skin.mouth_shape) : DEFAULT_SKIN.mouth,
-      kind: String(user.avatar_kind || '') === 'phelren' ? 'phelren' : '',
-      id: window.GTNPlayerSkins?.normalize(skin.skin_id || skin.skinId) || DEFAULT_SKIN.id,
-    };
-    if (playerSkin.kind === 'phelren') {
+    playerSkin = normalizeSkinConfig(user.skin);
+    playerIsPhelren = user.avatar_kind === 'phelren';
+    playerFace = faceGeometry(playerSkin.eye_shape, playerSkin.mouth_shape, playerIsPhelren);
+    if (playerIsPhelren) {
       phelrenFrame = await loadImage('/static/assets/player-avatars/phelren-frame.svg').catch(() => null);
     } else {
-      const definition = window.GTNPlayerSkins?.get(playerSkin.id);
-      if (definition) {
-        const textureUrl = window.GTNPlayerSkins?.textureUrl(
-          playerSkin.id, playerSkin.primary, skinBorder(playerSkin.primary),
-        ) || definition.texture;
-        [playerSkinTexture, playerSkinDecoration] = await Promise.all([
-          textureUrl ? loadImage(textureUrl).catch(() => null) : Promise.resolve(null),
-          definition.decoration ? loadImage(definition.decoration).catch(() => null) : Promise.resolve(null),
-        ]);
-      }
+      const definition = window.GTNPlayerSkins.get(playerSkin.skin_id);
+      const textureUrl = window.GTNPlayerSkins.textureUrl(
+        playerSkin.skin_id, playerSkin.primary_color, deriveSkinBorderColor(playerSkin.primary_color),
+      );
+      [playerSkinTexture, playerSkinDecoration] = await Promise.all([
+        textureUrl ? loadImage(textureUrl).catch(() => null) : Promise.resolve(null),
+        definition.decoration ? loadImage(definition.decoration).catch(() => null) : Promise.resolve(null),
+      ]);
     }
-    const eyeDefinition = window.GTNEyeStyles?.get(playerSkin.shape);
+    const eyeDefinition = playerIsPhelren ? null : window.GTNEyeStyles?.get(playerSkin.eye_shape);
     playerEyeArt = null;
     playerEyeSocketArt = null;
     playerEyeWhiteArt = null;
@@ -1501,15 +1333,14 @@ async function loadPlayerSkin() {
     if (!playerEyeSocketArt && eyeDefinition?.asset) {
       playerEyeArt = await loadImage(eyeDefinition.asset).catch(() => null);
     }
-    const mouthArtUrl = window.GTNMouthStyles?.url(playerSkin.mouth) || '';
+    const mouthArtUrl = playerIsPhelren ? '' : window.GTNMouthStyles?.url(playerSkin.mouth_shape);
     playerMouthArt = mouthArtUrl ? await loadImage(mouthArtUrl).catch(() => null) : null;
   } catch (error) {
     console.warn('[suika] 读取皮肤失败，用初始皮肤', error);
   }
   TIER_COLORS[MAX_TIER] = tierColors(MAX_TIER);
   buildLegend();
-  updateNextChip();
-  updatePlayerPreviews();
+  updateNextChip(true);
   markRenderDirty();   // 皮肤就绪后棋盘上的玩家球（若在场）要换新顔
 }
 

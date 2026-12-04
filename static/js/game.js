@@ -2545,6 +2545,9 @@ function isAdminPlayer(player) {
 const {
     DEFAULT_SKIN_CONFIG, DEFAULT_SKIN_LOOK, SKIN_LOOK_OFFSET_X_PERCENT, SKIN_LOOK_OFFSET_Y_PERCENT,
     normalizeSkinConfig, normalizeSkinLook, skinMouthPathAt, renderSkinAvatarMarkup,
+} = window.GTNPlayerSkins;
+
+const {
     titleColorCss, normalizeTitlePaint, titlePaintPresentation, applyTitlePaint,
     titleStyleSegments, appendStyledTitle, styledTitleHtml, getPlayerNamePaint, getEquippedTitles,
     styledPlayerNameHtml,

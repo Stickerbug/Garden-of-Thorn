@@ -11,6 +11,11 @@
         }
     });
 
+    const {
+        normalizeSkinConfig, renderSkinAvatarMarkup, skinMouthPathAt, deriveSkinBorderColor,
+        SKIN_LOOK_OFFSET_X_PERCENT, SKIN_LOOK_OFFSET_Y_PERCENT,
+    } = window.GTNPlayerSkins;
+
     // 合作引擎演示通道（?coopdemo=1）：run 读写改走 /api/coop-demo/*。
     // 2026-11-15：只认 URL 参数，不再把模式写进 localStorage。旧版会把这个
     // 标记永久留在浏览器里：普通账号刷新进 /story 仍被当成演示模式，点开始
@@ -177,8 +182,6 @@
     const STORY_PRESENCE_CLIENT_ID = globalThis.crypto?.randomUUID
         ? crypto.randomUUID()
         : `story-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const STORY_SKIN_LOOK_OFFSET_X_PERCENT = 38;
-    const STORY_SKIN_LOOK_OFFSET_Y_PERCENT = 56;
     const STORY_SKIN_DAMAGE_HOLD_MS = 3000;
     const STORY_MECHANICAL_TRACK_PERIOD_MS = 22000;
     const STORY_MECHANICAL_TRACK_TRIGGER_ANGLE = -90;
@@ -211,8 +214,6 @@
         ]),
     });
     const storyBackdropSignatures = new WeakMap();
-    const STORY_SKIN_MOUTH_NORMAL_POINTS = Object.freeze([20, 18, 36, 32, 64, 32, 80, 18]);
-    const STORY_SKIN_MOUTH_HURT_POINTS = Object.freeze([20, 26, 36, 12, 64, 12, 80, 26]);
 
     function storyBackdropHash(value) {
         let hash = 0x811c9dc5;
@@ -1034,47 +1035,10 @@
         return String(value[lang] || value.en || value.zh || '');
     }
 
-    function normalizeSkin(raw) {
-        const source = raw && typeof raw === 'object' ? raw : {};
-        const color = /^#[0-9a-f]{6}$/i.test(String(source.primary_color || ''))
-            ? String(source.primary_color).toUpperCase()
-            : '#FFE763';
-        const eyeShape = ['oval', 'rectangle', 'diamond', 'hexagon', 'angry', 'coin', 'dizzy'].includes(String(source.eye_shape || '').toLowerCase())
-            ? String(source.eye_shape).toLowerCase()
-            : 'oval';
-        const mouthShape = ['original', 'cat', 'smirk', 'open', 'angry'].includes(String(source.mouth_shape || '').toLowerCase())
-            ? String(source.mouth_shape).toLowerCase()
-            : 'original';
-        const skinId = window.GTNPlayerSkins?.normalize(source.skin_id || source.skinId) || 'classic';
-        return { primaryColor: color, eyeShape, mouthShape, skinId };
-    }
-
-    function skinBorderColor(color) {
-        const hex = String(color || '#FFE763').slice(1);
-        const channels = [0, 2, 4].map((offset) => Math.round(parseInt(hex.slice(offset, offset + 2), 16) * 0.81));
-        return `#${channels.map((value) => value.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
-    }
-
-    function skinIsDark(color) {
-        const hex = String(color || '#FFE763').slice(1);
-        const channels = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
-            .map((value) => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-        return (0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]) < 0.22;
-    }
-
-    function storySkinMouthPathAt(t) {
-        const amount = Math.max(0, Math.min(1, Number(t) || 0));
-        const values = STORY_SKIN_MOUTH_NORMAL_POINTS.map((base, index) => {
-            const next = STORY_SKIN_MOUTH_HURT_POINTS[index];
-            return Number((base + (next - base) * amount).toFixed(2));
-        });
-        return `M ${values[0]} ${values[1]} C ${values[2]} ${values[3]} ${values[4]} ${values[5]} ${values[6]} ${values[7]}`;
-    }
-
     function setStorySkinMouthT(avatar, t) {
         if (!avatar) return;
         const amount = Math.max(0, Math.min(1, Number(t) || 0));
-        avatar.querySelector('.skin-mouth-line')?.setAttribute('d', storySkinMouthPathAt(amount));
+        avatar.querySelector('.skin-mouth-line')?.setAttribute('d', skinMouthPathAt(amount));
         avatar.dataset.skinMouthT = String(amount);
     }
 
@@ -1129,34 +1093,13 @@
     function renderPlayerSkin() {
         const portrait = $('story-player-portrait');
         if (!portrait) return;
-        const skin = normalizeSkin(window.__STORY_ACCOUNT__?.skin);
-        const avatar = document.createElement('div');
+        const skin = normalizeSkinConfig(window.__STORY_ACCOUNT__?.skin);
         const damageMood = storySkinDamageUntil > Date.now();
-        const skinLayers = window.GTNPlayerSkins?.renderLayers(skin.skinId, {
-          mainColor: skin.primaryColor,
-          borderColor: skinBorderColor(skin.primaryColor),
-        }) || '';
-        const eyeArt = window.GTNEyeStyles?.render(skin.eyeShape) || '';
-        const mouthArt = window.GTNMouthStyles?.render(skin.mouthShape) || '';
-        const skinLayerClass = window.GTNPlayerSkins?.layerClass(skin.skinId) || '';
-        avatar.className = `skin-avatar skin-eye-shape-${skin.eyeShape} skin-mouth-shape-${skin.mouthShape}${skinIsDark(skin.primaryColor) ? ' is-inverted' : ''}${damageMood ? ' skin-mouth-hurt' : ''}${skinLayerClass}`;
-        avatar.style.setProperty('--skin-main', skin.primaryColor);
-        avatar.style.setProperty('--skin-border', skinBorderColor(skin.primaryColor));
-        avatar.style.setProperty('--skin-face-transform', `rotate(${Number(window.GTNPlayerSkins?.get(skin.skinId)?.faceRotate) || 0}deg)`);
-        avatar.innerHTML = `
-            ${skinLayers}
-            <div class="skin-face">
-                ${eyeArt}
-                <div class="skin-eye skin-eye-left"><span class="skin-pupil"></span></div>
-                <div class="skin-eye skin-eye-right"><span class="skin-pupil"></span></div>
-                ${mouthArt}
-                <svg class="skin-mouth" viewBox="0 0 100 56" aria-hidden="true" focusable="false">
-                    <path class="skin-mouth-line" d="${storySkinMouthPathAt(damageMood ? 1 : 0)}"></path>
-                </svg>
-            </div>
-        `;
-        avatar.dataset.skinMouthT = damageMood ? '1' : '0';
-        portrait.replaceChildren(avatar);
+        portrait.innerHTML = renderSkinAvatarMarkup(skin, {
+            classes: damageMood ? ' skin-mouth-hurt' : '',
+            mouthT: damageMood ? 1 : 0,
+        });
+        portrait.firstElementChild.dataset.skinMouthT = damageMood ? '1' : '0';
     }
 
     function storySkinIdFromAvatar(avatar) {
@@ -1177,11 +1120,11 @@
         const lookY = Math.max(-1, Math.min(1, dy / distance));
         avatar.style.setProperty(
             '--skin-look-x',
-            `${(lookX * STORY_SKIN_LOOK_OFFSET_X_PERCENT).toFixed(1)}%`,
+            `${(lookX * SKIN_LOOK_OFFSET_X_PERCENT).toFixed(1)}%`,
         );
         avatar.style.setProperty(
             '--skin-look-y',
-            `${(lookY * STORY_SKIN_LOOK_OFFSET_Y_PERCENT).toFixed(1)}%`,
+            `${(lookY * SKIN_LOOK_OFFSET_Y_PERCENT).toFixed(1)}%`,
         );
         const eyeLook = window.GTNEyeStyles?.lookOffset || { x: 3.192, y: 6.048 };
         avatar.style.setProperty('--skin-eye-art-x', `${(lookX * eyeLook.x).toFixed(3)}%`);
@@ -10120,27 +10063,13 @@
                 if (nameEl) nameEl.textContent = nameText;
             }
 
-            // 皮肤：按席位应用队友账号皮肤（服务端 seat_skins 投影；无数据时保持绿色占位）
-            const seatSkin = normalizeSkin((state.seat_skins || {})[seat] || null);
-            const skin = clone.querySelector('.skin-avatar');
-            if (skin) {
-                const skinLayerClass = window.GTNPlayerSkins?.layerClass(seatSkin.skinId) || '';
-                skin.className = `skin-avatar skin-eye-shape-${seatSkin.eyeShape} skin-mouth-shape-${seatSkin.mouthShape}${skinIsDark(seatSkin.primaryColor) ? ' is-inverted' : ''}${skinLayerClass}`;
-                skin.style.setProperty('--skin-main', seatSkin.primaryColor);
-                skin.style.setProperty('--skin-border', skinBorderColor(seatSkin.primaryColor));
-                skin.style.setProperty('--skin-face-transform', `rotate(${Number(window.GTNPlayerSkins?.get(seatSkin.skinId)?.faceRotate) || 0}deg)`);
-                skin.querySelectorAll('.skin-texture-layer, .skin-decoration-layer, .skin-eye-art, .skin-mouth-art').forEach((layer) => layer.remove());
-                skin.insertAdjacentHTML('afterbegin', window.GTNPlayerSkins?.renderLayers(seatSkin.skinId, {
-                  mainColor: seatSkin.primaryColor,
-                  borderColor: skinBorderColor(seatSkin.primaryColor),
-                }) || '');
-                skin.querySelector('.skin-face')?.insertAdjacentHTML('afterbegin', window.GTNEyeStyles?.render(seatSkin.eyeShape) || '');
-                skin.querySelector('.skin-mouth')?.insertAdjacentHTML('beforebegin', window.GTNMouthStyles?.render(seatSkin.mouthShape) || '');
-            }
-            const portrait = clone.querySelector('.story-portrait');
+            // 皮肤：按席位应用队友账号皮肤（服务端 seat_skins 投影）。
+            const seatSkin = normalizeSkinConfig((state.seat_skins || {})[seat]);
+            const portrait = clone.querySelector('.story-player-portrait');
             if (portrait) {
-                portrait.style.setProperty('--skin-main', seatSkin.primaryColor);
-                portrait.style.setProperty('--skin-border', skinBorderColor(seatSkin.primaryColor));
+                portrait.innerHTML = renderSkinAvatarMarkup(seatSkin);
+                portrait.style.setProperty('--skin-main', seatSkin.primary_color);
+                portrait.style.setProperty('--skin-border', deriveSkinBorderColor(seatSkin.primary_color));
             }
 
             // 血条

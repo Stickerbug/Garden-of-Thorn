@@ -6,7 +6,10 @@
 <title>Garden of Thorn 数据统计</title>
 <link rel="preload" href="/fonts/Kreadon-Regular.subset.woff2?v=3" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/Kreadon-Demi.subset.woff2?v=3" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/css/admin.css?v=19">
+<link rel="stylesheet" href="/static/css/player-skins.css?v={{ static_version|default('shared-skins-1')|urlencode }}">
+<link rel="stylesheet" href="/static/css/eye-styles.css?v={{ static_version|default('shared-skins-1')|urlencode }}">
+<link rel="stylesheet" href="/static/css/mouth-styles.css?v={{ static_version|default('shared-skins-1')|urlencode }}">
+<link rel="stylesheet" href="/static/css/admin.css?v={{ static_version|default('shared-skins-1')|urlencode }}">
 </head>
 <body class="admin-body" data-admin-view="stats">
 <div id="admin-login" class="admin-login">
@@ -230,6 +233,9 @@
     <span id="storage-last-result" hidden>-</span>
   </section>
 </main>
-<script src="/static/js/admin.js?v=33"></script>
+<script src="/static/js/player-skins.js?v={{ static_version|default('shared-skins-1')|urlencode }}"></script>
+<script src="/static/js/eye-styles.js?v={{ static_version|default('shared-skins-1')|urlencode }}"></script>
+<script src="/static/js/mouth-styles.js?v={{ static_version|default('shared-skins-1')|urlencode }}"></script>
+<script src="/static/js/admin.js?v={{ static_version|default('shared-skins-1')|urlencode }}"></script>
 </body>
 </html>

@@ -130,7 +130,7 @@ class CardDraftCopyCountTests(unittest.TestCase):
         self.assertIn('胜者选中（卡数）', script)
         self.assertIn('玩家×卡牌×对局去重', template)
         self.assertIn('同名卡副本数量累计', template)
-        self.assertIn('/static/js/admin.js?v=33', template)
+        self.assertIn('/static/js/admin.js?v={{ static_version|', template)
 
 
 if __name__ == '__main__':

@@ -1620,18 +1620,16 @@ def test_ai_match_uses_formal_controls_without_training_tools():
     assert "const aiMatch = !!(gs && gs.ai_test);" in source
     assert "&& (!soloMode || aiMatch)" in source
     assert "const PHELREN_AVATAR_KIND = 'phelren';" in source
-    assert "class=\"phelren-avatar-frame\"" in source
+    skins = (Path(gtn.__file__).parent / "static/js/player-skins.js").read_text(encoding="utf-8")
+    assert "class=\"phelren-avatar-frame\"" in skins
     assert "resolveBattlePlayerAvatarKind" in source
     avatar = Path(gtn.__file__).parent / "static" / "assets" / "player-avatars" / "phelren-frame.svg"
     assert avatar.is_file()
     assert "#898989" in avatar.read_text(encoding="utf-8")
-    css = (Path(gtn.__file__).parent / "static" / "css" / "style.css").read_text(encoding="utf-8")
-    assert ".skin-avatar.phelren-avatar .skin-eye" in css
-    assert ".skin-avatar.phelren-avatar .skin-mouth" in css
-    assert "top: 35%;" in css
-    assert "left: 35%;" in css
-    assert "right: 35%;" in css
-    assert "top: 62.5%;" in css
+    css = (Path(gtn.__file__).parent / "static/css/player-skins.css").read_text(encoding="utf-8")
+    assert ".skin-avatar.phelren-avatar" in css
+    assert "phelren: { width: 8.5, height: 17, top: 35, inset: 35 }" in skins
+    assert "phelren: { width: 33, height: 17, top: 62.5" in skins
 
 
 def test_ai_match_pregame_timeout_uses_formal_auto_selection():
