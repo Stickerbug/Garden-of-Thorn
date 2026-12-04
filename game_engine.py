@@ -19,7 +19,7 @@ from cards import (
     clamp_card_layer, clamp_card_extra_hits, clamp_card_power, clamp_damage_hits, _new_instance_id,
 )
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
-from mod_spec_v2 import HEALTH_MODES
+from mod_spec_v2 import HEALTH_MODES, retired_step_message
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
 from gtn.rules import official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
@@ -38,14 +38,11 @@ from gtn.rules.draft_options import (
 from gtn.rules import reality_events
 from gtn.rules import prediction_outcome as _prediction_outcome
 from mod_runtime_v2 import (
-    ATOMIC_OP_MACROS,
     apply_param_synonyms,
     FOR_EACH_LIMIT,
     LoopBreak,
     LoopContinue,
     PILE_ZONE_NAMES,
-    REMOVED_ATOMIC_OPS,
-    RENAMED_ATOMIC_OPS,
     SELECTOR_FILTER_KEYS,
     SELECTOR_FIRST_KEYS,
     SELECTOR_TARGET_KEYS,
@@ -381,36 +378,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._action_work_budget_remaining = remaining
         if remaining < 0:
             raise ActionWorkBudgetExceeded('isolated action work budget exceeded')
-
-    # Mod Spec defines the macros. Retired names report their migration errors below.
-    _EFFECT_ALIASES = dict(ATOMIC_OP_MACROS)
-
-    def _retired_atom_runtime_error(self, effect_type):
-        """旧名在**引擎路径**上的显式报错（不是旧名时返回 ``None``）。
-
-        Round 22 起挡 ``RENAMED_ATOMIC_OPS``（已改名），Round 24 起把
-        ``REMOVED_ATOMIC_OPS``（已移除 + 替代写法）也接上，Round 25 的长尾
-        登记残留（66 个旧名）沿用同一张表——引擎原子自己跑的 ``body`` /
-        ``on_hit`` 与 v2 运行时保持同一套文案，不退回 ``Unknown effect``。
-        Round 30 / 批次 Y 的三条状态旧写法与两条多段伤害旧名同样落在
-        ``REMOVED_ATOMIC_OPS`` 里，走的就是这条路径。
-        """
-
-        renamed_to = RENAMED_ATOMIC_OPS.get(effect_type)
-        if renamed_to:
-            return RuntimeError(
-                f'atomic op {effect_type!r} 已改名'
-                f'（Round 22/25/29/30/31 词汇表收敛）；请改用 {renamed_to!r}'
-            )
-        if effect_type in REMOVED_ATOMIC_OPS:
-            replacement = REMOVED_ATOMIC_OPS[effect_type]
-            hint = f'；请改用 {replacement}' if replacement else '；该 op 没有等价替代'
-            return RuntimeError(
-                f'atomic op {effect_type!r} 已移除'
-                f'（Round 20/24/25/29/30/31 原子与词汇表收敛）{hint}'
-            )
-        return None
-
 
     def _current_turn_marker(self) -> int:
         try:
@@ -7882,17 +7849,12 @@ class GameEngine(reality_events.RealityEngineMixin):
                     if request_kind:
                         pm = {**pm, 'type': request_kind}
                 lg = None if isinstance(eff, str) else eff.get('log')
-                # Round 22/24（别名收敛 + C 类合并）: 引擎路径（含引擎原子
-                # 自己跑的 body）也把旧名挡在实现名之前，给"已改名 / 已移除 +
-                # 替代写法"的显式报错，而不是静默跑掉或只报一句 Unknown effect。
-                retired_error = self._retired_atom_runtime_error(et)
-                if retired_error is not None:
-                    self._log_mod_runtime_error(et, retired_error, player_id, card)
+                if retired := retired_step_message(et):
+                    self._log_mod_runtime_error(et, RuntimeError(retired), player_id, card)
                     continue
-                rt = self._EFFECT_ALIASES.get(et, et)
                 # Round 55 / 批次 AS：写值族的参数同义词（value/amount/delta/count、
                 # stat/property/…）在这里补齐，两条路径共用同一张表。
-                pm = apply_param_synonyms(rt, pm)
+                pm = apply_param_synonyms(et, pm)
                 # Round 13: the engine path honours the same step gate as the v2
                 # runtime (``condition``/``run_if`` must hold, ``unless`` must
                 # not) but evaluates it with the engine's own expression language.
@@ -7901,7 +7863,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 # ``condition`` -- so a data typo can never silently disable a
                 # card effect or abort the play.
                 try:
-                    gate_allows = self._step_gate_allows(rt, eff, pm, player_id, card)
+                    gate_allows = self._step_gate_allows(et, eff, pm, player_id, card)
                 except (ActionWorkBudgetExceeded, ModLoopBreak, ModLoopContinue):
                     raise
                 except Exception as exc:
@@ -7909,7 +7871,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     gate_allows = True
                 if not gate_allows:
                     continue
-                if et in self.EVENT_EFFECT_TYPES or rt in self.EVENT_EFFECT_TYPES:
+                if et in self.EVENT_EFFECT_TYPES:
                     continue
                 if (
                     isinstance(choice, dict)
@@ -7918,10 +7880,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                     and not pm.get('continue_on_cancel')
                 ):
                     break
-                fn = getattr(self, f'_atomic_{rt}', None)
-                finish_trace = trace_step(self, rt, context_dict, card, player_id) if trace_step else None
+                fn = getattr(self, f'_atomic_{et}', None)
+                finish_trace = trace_step(self, et, context_dict, card, player_id) if trace_step else None
                 try:
-                    tracks_stats = rt not in stat_events.CONTAINER_EFFECTS
+                    tracks_stats = et not in stat_events.CONTAINER_EFFECTS
                     before_stats = (
                         self._snapshot_player_stats()
                         if tracks_stats or stat_events.needs_container_snapshot(self) else None
@@ -8213,14 +8175,12 @@ class GameEngine(reality_events.RealityEngineMixin):
                     log = effect.get('log', '')
                 if context_name == 'play' and eff_type in self.EVENT_EFFECT_TYPES:
                     continue
-                retired_error = self._retired_atom_runtime_error(eff_type)
-                if retired_error is not None:
-                    self._log_mod_runtime_error(eff_type, retired_error, player_id, card)
+                if retired := retired_step_message(eff_type):
+                    self._log_mod_runtime_error(eff_type, RuntimeError(retired), player_id, card)
                     continue
-                resolved_type = self._EFFECT_ALIASES.get(eff_type, eff_type)
-                handler = getattr(self, f'_atomic_{resolved_type}', None)
+                handler = getattr(self, f'_atomic_{eff_type}', None)
                 try:
-                    tracks_stats = resolved_type not in stat_events.CONTAINER_EFFECTS
+                    tracks_stats = eff_type not in stat_events.CONTAINER_EFFECTS
                     before_stats = (
                         self._snapshot_player_stats()
                         if tracks_stats or stat_events.needs_container_snapshot(self) else None

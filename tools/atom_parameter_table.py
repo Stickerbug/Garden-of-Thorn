@@ -588,14 +588,13 @@ def runtime_branch_index(source, function: str, objects, *, path_label: str,
 # 2. 引擎原子（``_atomic_*`` + 它们调用的共享助手）
 
 
-def engine_source_index(sources) -> tuple[dict, set[str], dict]:
-    """Index methods, card event hooks, and literal effect aliases."""
+def engine_source_index(sources) -> tuple[dict, set[str]]:
+    """Index methods and card event hooks."""
 
     index: dict[str, dict] = {}
     declarations: dict[str, list[ast.expr]] = {
         "SCRIPT_ENTRY_ALIASES": [],
         "EVENT_EFFECT_TYPES": [],
-        "_EFFECT_ALIASES": [],
     }
     for name, (tree, lines) in sources.items():
         for node in ast.walk(tree):
@@ -623,13 +622,7 @@ def engine_source_index(sources) -> tuple[dict, set[str], dict]:
         if isinstance(value, (ast.Set, ast.Tuple, ast.List)):
             event_hooks.update(item.value for item in value.elts
                                if isinstance(item, ast.Constant) and isinstance(item.value, str))
-    aliases: dict[str, str] = {}
-    for value in declarations["_EFFECT_ALIASES"]:
-        if isinstance(value, ast.Dict):
-            for key, replacement in zip(value.keys, value.values):
-                if isinstance(key, ast.Constant) and isinstance(replacement, ast.Constant) and key.value != replacement.value:
-                    aliases[key.value] = replacement.value
-    return index, event_hooks, aliases
+    return index, event_hooks
 
 
 def runtime_function_index(source) -> dict:
@@ -1108,7 +1101,7 @@ def build(model: dict | None = None) -> dict:
     runtime_cond = runtime_branch_index(runtime, "check_v2_condition", {"cond"},
                                         path_label="cond", constants=constants,
                                         functions=runtime_functions, constant_values=constant_values)
-    methods, event_hooks, engine_aliases = engine_source_index(engines)
+    methods, event_hooks = engine_source_index(engines)
     engine_atoms = engine_atom_index(methods, constants=constants,
                                      runtime_functions=runtime_functions,
                                      constant_values=constant_values)
@@ -1152,7 +1145,6 @@ def build(model: dict | None = None) -> dict:
     result = {
         "universe": universe,
         "engine_ops": engine_ops,
-        "engine_aliases": engine_aliases,
         "engine_event_hooks": event_hooks,
         "advanced": advanced,
         "runtime_step": runtime_step,
@@ -1171,34 +1163,17 @@ def build(model: dict | None = None) -> dict:
 
 
 def op_paths(model: dict, op: str) -> dict:
-    """一个 op 的执行路径：运行时原生 / 引擎原子 / 别名 / 表达式 / 条件 / 时点。"""
+    """一个 op 的执行路径：运行时原生 / 引擎原子 / 表达式 / 条件 / 时点。"""
 
     engine_ops = model["engine_ops"]
-    runtime_alias = mod_runtime_v2.ATOMIC_OP_ALIASES.get(op)
-    engine_alias = model["engine_aliases"].get(op)
-    resolved_runtime = runtime_alias or op
-    resolved_engine = engine_alias or resolved_runtime
     paths = {
         "runtime": op in model["runtime_step"],
-        "engine": op in engine_ops or resolved_engine in engine_ops,
+        "engine": op in engine_ops,
         "expr": op in model["runtime_expr"],
         "cond": op in model["runtime_cond"],
-        "alias": None,
         "hook": bool(model["doc"].get(op, {}).get("category", "").startswith(("1 ", "1.1"))),
     }
-    if runtime_alias and runtime_alias != op:
-        paths["alias"] = (runtime_alias, "ATOMIC_OP_ALIASES")
-    elif engine_alias and engine_alias != op:
-        paths["alias"] = (engine_alias, "_EFFECT_ALIASES")
-    paths["dispatchable"] = bool(
-        paths["runtime"]
-        or resolved_engine in engine_ops
-        or resolved_runtime in model["advanced"]
-        or resolved_engine in model["advanced"]
-        or paths["expr"]
-        or paths["cond"]
-        or paths["hook"]
-    )
+    paths["dispatchable"] = any(paths.values()) or op in model["advanced"]
     return paths
 
 
@@ -1210,16 +1185,9 @@ def op_params(model: dict, op: str) -> dict:
         entry = source.get(op)
         if entry:
             merge_hits(merged, entry["hits"])
-    names = [op]
-    runtime_alias = mod_runtime_v2.ATOMIC_OP_ALIASES.get(op)
-    engine_alias = model["engine_aliases"].get(op)
-    for alias in (runtime_alias, engine_alias):
-        if alias and alias not in names:
-            names.append(alias)
-    for name in names:
-        atom = model["engine_atoms"].get(name)
-        if atom:
-            merge_hits(merged, atom["hits"])
+    atom = model["engine_atoms"].get(op)
+    if atom:
+        merge_hits(merged, atom["hits"])
     return merged
 
 
@@ -1346,9 +1314,7 @@ def op_usage_cell(usage: dict, op: str, doc_entry: dict) -> tuple[str, str]:
     return count, case
 
 
-def op_badges(model: dict, op: str, paths: dict) -> str:
-    if paths["alias"]:
-        return f"别名→`{paths['alias'][0]}`"
+def op_badges(op: str, paths: dict) -> str:
     badges = []
     if paths["runtime"]:
         badges.append("运行时")
@@ -1360,10 +1326,6 @@ def op_badges(model: dict, op: str, paths: dict) -> str:
         badges.append("条件")
     if paths["hook"]:
         badges.append("时点")
-    if not badges:
-        resolved = model["engine_aliases"].get(op, op)
-        if resolved in model["engine_ops"]:
-            badges.append("引擎")
     if not badges:
         badges.append("⚠无实现")
     # Round 28：伤害族原子标出"这条 op 跑哪条管线"（词汇表见附录 H）。
@@ -1545,19 +1507,15 @@ def render(model: dict) -> str:
                  "（`move_card` 的偷取/交换模式两者不同）；`actor` 是「自动打出的执行者」；"
                  "`to` 是「目的区/观看者」。这些**不做别名**，写错了会走各自的默认值，别混用。")
     lines.append("")
-    lines.append("**Round 47：原子口径三层**（`mod_spec_v2`；\"原子有多少个\"看这里，")
-    lines.append("而不是 `_CORE_LOGIC_OPS` 那个 116 的历史并集）：")
+    lines.append("公开原子与内部处理器由 `mod_spec_v2` 定义。")
     lines.append("")
     lines.append("| 层 | 数量 | 口径 |")
     lines.append("|---|---|---|")
     lines.append(f"| 公开原子 `PUBLIC_ATOMS` | {summary['public_atoms']} | "
                  f"卡数据可写的步骤 op = 引擎 `_atomic_*` {summary['engine_ops']} + 运行时原生步骤 "
-                 f"{len(mod_spec_v2.RUNTIME_STEP_OPS)} − 内部处理器 − 宏 |")
+                 f"{len(mod_spec_v2.RUNTIME_STEP_OPS)} − 内部处理器 |")
     lines.append(f"| 内部处理器 `INTERNAL_HANDLERS` | {summary['internal_handlers']} | "
                  f"名字已退役、卡数据写出来是显式报错，实现留给引擎内部与老测试直呼 |")
-    lines.append(f"| 宏 `ATOMIC_OP_MACROS` | {summary['macros']} | "
-                 f"写出来即改写成规范 op：" +
-                 "、".join(f"`{k}` → `{v}`" for k, v in sorted(mod_spec_v2.ATOMIC_OP_MACROS.items())) + " |")
     lines.append("")
     lines.append("表达式算子 / 条件算子 / 事件时点写在**参数位**而不是步骤位，不是原子——"
                  "它们按下面的五类口径单独统计。")
@@ -1573,7 +1531,7 @@ def render(model: dict) -> str:
         "运行时原生步骤（`run_v2_step`）": "`RUNTIME_STEP_OPS`，引擎没有同名 `_atomic_*`",
         "表达式算子（`eval_v2_value`）": "`EXPRESSION_OPS`，只能写在取值位置",
         "条件算子（`check_v2_condition`）": "`CONDITION_OPS`，只能写在门控位置",
-        "事件与声明键（`events` / `_EFFECT_ALIASES`）": "`EVENT_HOOK_OPS`，事件时点与声明键",
+        "事件与声明键（`events`）": "`EVENT_HOOK_OPS`，事件时点与声明键",
         LEGACY_GROUP_LABEL: "`UNCLASSIFIED_LOGIC_OPS`，**应为 0**",
     }
     for label in group_labels():
@@ -1597,7 +1555,6 @@ def render(model: dict) -> str:
     lines.append("- **原子**列 = op 名 + 执行路径徽标：")
     lines.append("  `运行时` = `mod_runtime_v2.run_v2_step` 直接执行；`引擎` = `game_engine._atomic_*`；")
     lines.append("  `表达式` / `条件` = 只能出现在取值表达式 / 条件位置；`时点` = 卡数据 `events` 里的声明块键；")
-    lines.append("  `别名→X` = 先被别名表改写成 X 再执行（`ATOMIC_OP_ALIASES` 或 `_EFFECT_ALIASES`）。")
     lines.append("  `⚠无实现` = 白名单里有登记、但引擎与运行时都没有实现，写进卡数据会报 `unsupported v2 op`。")
     lines.append("- **参数**列 = 实现里真正读的键（`params.get('k', 默认值)` / `expr.get('k')` / `params['k']`）：")
     lines.append("  `默认` 取源码里的默认值；`可写表达式` = 该参数被 `eval_v2_value` / `_eval_int` / `_step_text_value` 包着求值；")
@@ -1640,7 +1597,7 @@ def render(model: dict) -> str:
             if not params:
                 params_cell = render_doc_only_params(entry)
             lines.append("| `{}`（{}） | {} | {} | {} | {} | {} |".format(
-                op, op_badges(model, op, paths), params_cell, semantics, case, count,
+                op, op_badges(op, paths), params_cell, semantics, case, count,
                 render_extensions(model, op, params, paths),
             ))
         lines.append("")
@@ -1750,28 +1707,14 @@ def render(model: dict) -> str:
     lines.append("4. **参数按通用约定写**：数值/文本参数直接吃取值表达式（§14.2 列出了已覆盖的 op 与参数键）；")
     lines.append("   步骤门控用 `condition`/`unless`（控制流 op 用 `run_if`/`unless`，§14.1）；")
     lines.append("   默认文案用 `log`，关掉用 `log: false` / `silent: true`（§14.3）。")
-    lines.append("5. **别名只加不删、且单向**：旧名进 `ATOMIC_OP_ALIASES`（运行时）或 `_EFFECT_ALIASES`（引擎），")
-    lines.append("   目标必须是真实实现；删除的名字进 `mod_spec_v2.REMOVED_ATOMIC_OPS` 并给显式报错（§5.4）。")
+    lines.append("5. **步骤使用规范名称**。退役名称由校验器和运行时报告，并给出替代写法。")
     lines.append("6. **登记与验收**：op 进 `mod_spec_v2._CORE_LOGIC_OPS`；跑")
     lines.append("   `python tools\\mod_atom_report.py --check --strict`、`python tools\\atom_parameter_table.py --check`、")
     lines.append("   `python tools\\op_long_tail_report.py`、`python tools\\atom_tools\\smoke_all_cards.py`，")
     lines.append("   并在 `.codex-tmp/roundNN/rdNN.md` 写报告（§8.3 的六步流程）。")
     lines.append("")
 
-    lines.append("## 附录 G：兼容别名（旧名 → 规范名）")
-    lines.append("")
-    lines.append("旧名照写仍然可用：运行时 `ATOMIC_OP_ALIASES` 或引擎 `_EFFECT_ALIASES` 会先改写再执行。")
-    lines.append("")
-    lines.append("| 旧名 | 规范名 | 别名表 |")
-    lines.append("|---|---|---|")
-    alias_rows = [(alias, target, "ATOMIC_OP_ALIASES")
-                  for alias, target in sorted(getattr(mod_runtime_v2, "ATOMIC_OP_ALIASES", {}).items())]
-    alias_rows += [(alias, target, "_EFFECT_ALIASES")
-                   for alias, target in sorted(model["engine_aliases"].items()) if target != alias]
-    for alias, target, source in alias_rows:
-        lines.append(f"| `{alias}` | `{target}` | `{source}` |")
-    lines.append("")
-    lines.append("已经撤销的旧名（Round 22 / Round 25 收敛，写出来报显式错误）：")
+    lines.append("## 附录 G：改名的步骤")
     lines.append("")
     lines.append("、".join(
         f"`{alias}` → `{target}`" for alias, target in sorted(mod_spec_v2.RENAMED_ATOMIC_OPS.items())
@@ -1826,7 +1769,7 @@ def check(model: dict, text: str, out_path: pathlib.Path) -> int:
     recomputed = mod_atom_report.build_summary(mod_atom_report.collect(MODS_DIR))
     for key in ("core_ops", "valid_ops", "engine_ops", "unregistered_atoms", "cards_total", "steps_total",
                 "distinct_ops_used", "legacy_step_count",
-                "public_atoms", "internal_handlers", "macros"):
+                "public_atoms", "internal_handlers"):
         if summary[key] != recomputed[key]:
             problems.append(f"{key}: {summary[key]} != {recomputed[key]}")
     # Round 47 / 批次 AK：三层口径（公开原子 / 内部处理器 / 宏）的不变量。

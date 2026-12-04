@@ -544,7 +544,7 @@ def step_catalog_consistency(editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
     47 个公开原子里有 33 个在界面上**根本加不出来**（用户实际反馈）。
     现在目录由 ``tools/step_op_catalog.py`` 生成，这条守门盯两件事：
 
-    * 覆盖：每个可写 op（公开原子 + 宏）都要有中文名 / 分组 / 最小可运行默认参数；
+    * 覆盖：每个可写 op 都要有中文名、分组和最小可运行默认参数；
     * 新鲜：编辑器里的 ``op-catalog.json`` 与重新生成的内容**逐字节一致**。
     """
 
@@ -564,11 +564,10 @@ def step_catalog_consistency(editor_root: pathlib.Path = EDITOR_ROOT) -> dict:
                 problems.append(f"编辑器步骤词表需要更新：{schema_path}")
         except (AttributeError, ValueError, OSError) as error:
             problems.append(f"无法读取编辑器步骤词表 {schema_path}：{error}")
-    visible = [op for op in step_op_catalog.writable_ops()
-               if op not in step_op_catalog.HIDDEN_OPS]
+    count = len(step_op_catalog.writable_ops())
     return {
-        "writable": len(step_op_catalog.writable_ops()),
-        "visible": len(visible),
+        "writable": count,
+        "visible": count,
         "groups": len(step_op_catalog.GROUPS),
         "problems": problems,
     }
@@ -1074,29 +1073,20 @@ def build_summary(report: dict, *, corpus=None, mods_dir: pathlib.Path | None = 
     usage = report["op_usage"]
     used_ops = set(usage)
     dangling = sorted(op for op in used_ops if op not in valid_ops)
-    # Round 47 / 批次 AK：口径分层——公开原子 / 内部处理器 / 宏。
+    # 公开步骤和内部处理器分别核对。
     public_atoms = set(getattr(mod_spec_v2, "PUBLIC_ATOMS", set()) or set())
     internal_handlers = set(getattr(mod_spec_v2, "INTERNAL_HANDLERS", set()) or set())
-    macros = dict(getattr(mod_spec_v2, "ATOMIC_OP_MACROS", {}) or {})
     runtime_steps = set(getattr(mod_spec_v2, "RUNTIME_STEP_OPS", set()) or set())
     secret_used = sorted(op for op in used_ops if op in internal_handlers)
-    macro_used = sorted(op for op in used_ops if op in macros)
     step_ops = engine_ops | runtime_steps
-    layer_missing = sorted(
-        op for op in step_ops
-        if op not in public_atoms and op not in internal_handlers and op not in macros
-    )
-    layer_overlap = sorted(
-        (public_atoms & internal_handlers)
-        | (public_atoms & set(macros))
-        | (internal_handlers & set(macros))
-    )
+    layer_missing = sorted(step_ops - public_atoms - internal_handlers)
+    layer_overlap = sorted(public_atoms & internal_handlers)
     retired_public = sorted(public_atoms & (set(mod_spec_v2.REMOVED_ATOMIC_OPS) | set(mod_spec_v2.RENAMED_ATOMIC_OPS)))
     layer_problems = []
     if layer_missing:
-        layer_problems.append(f"三层口径没铺满步骤 op（漏 {len(layer_missing)} 个）：{layer_missing[:6]}")
+        layer_problems.append(f"步骤分类遗漏 {len(layer_missing)} 个：{layer_missing[:6]}")
     if layer_overlap:
-        layer_problems.append(f"三层口径有重叠：{layer_overlap[:6]}")
+        layer_problems.append(f"步骤分类重叠：{layer_overlap[:6]}")
     if retired_public:
         layer_problems.append(f"公开原子里混进了已退役名字：{retired_public[:6]}")
     still_used = sorted(
@@ -1124,8 +1114,6 @@ def build_summary(report: dict, *, corpus=None, mods_dir: pathlib.Path | None = 
         "public_atom_names": sorted(public_atoms),
         "internal_handlers": len(internal_handlers),
         "internal_handler_names": sorted(internal_handlers),
-        "macros": len(macros),
-        "macro_map": dict(sorted(macros.items())),
         "layer_problems": layer_problems,
         "ui_types": ui_type_consistency(),
         "event_hooks": event_hook_consistency(),
@@ -1158,11 +1146,6 @@ def build_summary(report: dict, *, corpus=None, mods_dir: pathlib.Path | None = 
         "secret_ops_used": [
             {"op": op, "cards": usage[op]["cards"], "packages": sorted(usage[op]["packages"])}
             for op in secret_used
-        ],
-        "macro_ops_used": [
-            {"op": op, "cards": usage[op]["cards"], "replacement": macros[op],
-             "packages": sorted(usage[op]["packages"])}
-            for op in macro_used
         ],
         "unregistered_atoms": len(unregistered),
         "cards_total": report["resources_with_logic"],
@@ -1208,13 +1191,10 @@ def logic_group_lines() -> list:
 
 
 def atom_layer_lines(summary: dict) -> list:
-    """Round 47：三层口径——"原子到底有多少个"看这里，不看 `_CORE_LOGIC_OPS`。"""
-
-    lines = ["  原子口径分层（Round 47，卡数据只该写第一层 + 宏）:"]
-    lines.append(f"    公开原子（可写进卡数据的步骤 op）: {summary['public_atoms']}")
-    lines.append(f"    内部处理器（保留实现，数据写不出来）: {summary['internal_handlers']}")
-    lines.append(f"    宏（写出来即改写为规范 op）: {summary['macros']}")
-    return lines
+    return [
+        f"  公开原子: {summary['public_atoms']}",
+        f"  内部处理器: {summary['internal_handlers']}",
+    ]
 
 
 def render_text(summary: dict) -> str:
@@ -1242,16 +1222,8 @@ def render_text(summary: dict) -> str:
         lines.append(f"  {item['cards']:3d} 张卡  {item['op']:34s} {'、'.join(item['packages'])}")
     lines.append("")
 
-    lines.append(f"== 卡数据里的宏（建议改成规范 op）: {len(summary['macro_ops_used'])} ==")
-    for item in summary["macro_ops_used"]:
-        lines.append(
-            f"  {item['cards']:3d} 张卡  {item['op']:34s} → {item['replacement']}"
-            f"  {'、'.join(item['packages'])}"
-        )
-    lines.append("")
-
     if summary["layer_problems"]:
-        lines.append("== 三层口径不变量（Round 47）: 失败 ==")
+        lines.append("== 步骤分类检查失败 ==")
         for problem in summary["layer_problems"]:
             lines.append(f"  {problem}")
         lines.append("")

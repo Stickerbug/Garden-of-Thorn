@@ -23,8 +23,6 @@ from mod_spec_v2 import (
     PILE_POSITIONS,
     PILE_ZONES,
     QUEUED_COPY_FIELDS,
-    REMOVED_ATOMIC_OPS,
-    RENAMED_ATOMIC_OPS,
     RESERVED_NAMESPACES,
     REQUEST_UI_ON_INVALID_VALUES,
     SCHEDULE_EVENTS,
@@ -45,6 +43,7 @@ from mod_spec_v2 import (
     is_namespace,
     is_namespaced_id,
     normalize_resource_id,
+    retired_step_message,
     sha256_json,
     split_resource_id,
 )
@@ -907,19 +906,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         errors.append(f"{label}.op 必须是步骤名")
         return 1
     if op not in VALID_STEP_OPS:
-        if op in REMOVED_ATOMIC_OPS:
-            replacement = REMOVED_ATOMIC_OPS[op]
-            hint = f"，请改用 {replacement}" if replacement else "，该 op 没有等价替代"
-            errors.append(
-                f"{label}.op 已移除（Round 20 长尾清理 / Round 25 登记残留清理 / "
-                f"Round 30 零用量清理 / Round 31 真删真合）: {op}{hint}"
-            )
-        elif op in RENAMED_ATOMIC_OPS:
-            errors.append(
-                f"{label}.op 已改名（Round 22 别名收敛 / Round 25 登记残留清理 / "
-                f"Round 30 零用量清理 / Round 31 真删真合）: {op}，"
-                f"请改用 {RENAMED_ATOMIC_OPS[op]}"
-            )
+        if retired := retired_step_message(op):
+            errors.append(f"{label}.op {retired}")
         elif op in EXPRESSION_OPS:
             errors.append(f"{label}.op 是取值表达式算子，不能当步骤写: {op}（写在数值/文本参数位）")
         elif op in CONDITION_OPS:

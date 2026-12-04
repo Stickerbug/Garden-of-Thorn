@@ -8,7 +8,6 @@
 2. ``mods/*.gtnmod`` 的 ``mod.json`` —— 步骤级用量（复用 ``mod_atom_report`` 的遍历）
    与"任意位置"用量（含表达式/条件/UI 组件里的 op/ref）；
 3. ``game_engine*.py`` 的 ``def _atomic_<op>(`` 函数体 —— 形状相似度，用于找可合并族；
-4. ``mod_runtime_v2.ATOMIC_OP_ALIASES`` / ``game_engine._EFFECT_ALIASES`` —— 已登记别名组。
 
     python tools/op_long_tail_report.py              # 文本报告
     python tools/op_long_tail_report.py --json        # 机器可读
@@ -127,31 +126,6 @@ def similarity_pairs(bodies: dict, threshold: float, min_lines: int) -> list:
     return sorted(pairs, key=lambda item: (-item["score"], item["a"]))
 
 
-def alias_groups() -> list:
-    """别名表里"别名 → 正式名"的登记项（不含恒等项）。"""
-
-    import mod_runtime_v2
-
-    groups = []
-    seen = set()
-    for alias, target in sorted(getattr(mod_runtime_v2, "ATOMIC_OP_ALIASES", {}).items()):
-        if alias == target or (alias, target) in seen:
-            continue
-        seen.add((alias, target))
-        groups.append({"alias": alias, "target": target, "source": "ATOMIC_OP_ALIASES"})
-    engine = (ROOT / "game_engine.py").read_text(encoding="utf-8", errors="replace")
-    # ``_EFFECT_ALIASES`` 是类属性，闭合花括号带缩进；旧正则要求 ``\n}``
-    # 顶格，结果这条分支从来没匹配上（Round 24 修正）。
-    match = re.search(r"_EFFECT_ALIASES\s*=\s*\{(.*?)\n\s{0,8}\}", engine, re.DOTALL)
-    if match:
-        for alias, target in re.findall(r"'([A-Za-z0-9_]+)'\s*:\s*'([A-Za-z0-9_]+)'", match.group(1)):
-            if alias == target or (alias, target) in seen:
-                continue
-            seen.add((alias, target))
-            groups.append({"alias": alias, "target": target, "source": "_EFFECT_ALIASES"})
-    return groups
-
-
 def family_groups(ops: set) -> list:
     families = collections.defaultdict(list)
     for op in sorted(ops):
@@ -220,7 +194,6 @@ def build_report(mods_dir: pathlib.Path, threshold: float) -> dict:
             for op in single_point
         ],
         "merge": {
-            "aliases": alias_groups(),
             "similarHandlers": similarity_pairs(bodies, threshold, 6),
             "prefixFamilies": family_groups(set(step_usage) & valid_ops),
         },
@@ -266,20 +239,17 @@ def render(report: dict, threshold: float) -> str:
 
     merge = report["merge"]
     lines.append("== 可合并族 ==")
-    lines.append(f"  A. 别名组（别名表里已登记，数据可以统一写法）: {len(merge['aliases'])} 条")
-    for item in merge["aliases"]:
-        lines.append(f"     {item['alias']:34s} → {item['target']:28s} ({item['source']})")
-    lines.append(f"  B. 同形处理器（token Jaccard ≥ {threshold}，行数 ≥ 6）: {len(merge['similarHandlers'])} 对")
+    lines.append(f"  同形处理器（token Jaccard ≥ {threshold}，行数 ≥ 6）: {len(merge['similarHandlers'])} 对")
     for item in merge["similarHandlers"]:
         lines.append(f"     {item['score']:.2f}  {item['a']} ({item['lines'][0]} 行) ↔ "
                      f"{item['b']} ({item['lines'][1]} 行)")
-    lines.append(f"  C. 前缀族（步骤里用到 ≥4 个同前缀 op）: {len(merge['prefixFamilies'])} 族")
+    lines.append(f"  前缀族（步骤里用到 ≥4 个同前缀 op）: {len(merge['prefixFamilies'])} 族")
     for item in merge["prefixFamilies"]:
         lines.append(f"     {item['family']:16s} {item['size']:2d} 个: {'、'.join(item['ops'])}")
     lines.append("")
 
     lines.append(f"== 未登记原子（实现不在 _CORE_LOGIC_OPS，共 {counts['unregistered']}）==")
-    lines.append("  仍被卡数据引用（先并入通用清单或补别名）:")
+    lines.append("  仍被卡数据引用:")
     lines.append("    " + ("、".join(report["unregistered"]["stillUsed"]) or "（无）"))
     lines.append(f"  完全没用过: {len(report['unregistered']['idle'])}"
                  f"（其中被代码间接引用 {len(report['unregistered']['indirect'])}，"

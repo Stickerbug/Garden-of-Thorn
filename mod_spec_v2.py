@@ -158,10 +158,7 @@ VALID_UI_CONTROL_TYPES = {
     "preview_value", # -> text（同 dynamic_text）
 }
 
-# Round 47 / 批次 AK：这张表是"所有名字"的历史并集（步骤 op + 取值表达式 +
-# 条件算子 + 事件时点 + 内部处理器 + 宏），保留给校验器与编辑器当契约白名单。
-# 想知道**原子到底有多少个**请看下面 Round 47 的三层口径：
-# ``PUBLIC_ATOMS`` / ``INTERNAL_HANDLERS`` / ``ATOMIC_OP_MACROS``。
+# 校验器与编辑器共享的词表，包含步骤、取值表达式、条件、事件和内部处理器。
 _CORE_LOGIC_OPS = {
     "literal",
     "const",
@@ -212,7 +209,6 @@ _CORE_LOGIC_OPS = {
     # ``on_event``（``trigger`` 选 play/this_play/after_all/equipment_trigger）。
     "on_event",
     "deal_damage",
-    "damage",
     # Round 32 / 批次 AA：生命族并进 ``health_op``、资源族并进 ``resource_op``、
     # 抽牌族并进 ``draw``（``count`` + ``modifiers``）。旧名见两个旧名表。
     "health_op",
@@ -495,8 +491,7 @@ _CORE_LOGIC_OPS = {
 
     # Round 20: 上条的姊妹项——被代码/别名表引用（删掉会连带打断已登记
     # 的能力），或仍是某个家族唯一实现，因此保留并补登记。
-    #   * gain_dodge：``dodge_permanent`` 的引擎端实现
-    #     （game_engine._EFFECT_ALIASES 指过来）。
+    #   * gain_dodge 曾用于实现 ``dodge_permanent``。
     #     Round 24 起 ``poison`` / ``burn`` / ``toxic`` / ``add_armor`` /
     #     ``dodge_permanent`` 连同它们的实现名（``apply_poison`` /
     #     ``apply_toxic`` / ``gain_armor`` / ``gain_dodge``）一起并进
@@ -544,7 +539,7 @@ _CORE_LOGIC_OPS = {
 #   RUNTIME_STEP_OPS   ``mod_runtime_v2.run_v2_step`` 直接执行的步骤 op（无 ``_atomic_*``）
 #   EXPRESSION_OPS     取值表达式算子（``eval_v2_value`` 的 ``op`` 分支）
 #   CONDITION_OPS      条件算子（``check_v2_condition`` 的 ``op`` 分支）
-#   EVENT_HOOK_OPS     事件时点 / 声明键（引擎 ``_EFFECT_ALIASES``、被动钩子表）
+#   EVENT_HOOK_OPS     事件时点 / 声明键
 #
 # ``_CORE_LOGIC_OPS`` 仍是五类的并集：编辑器 ``op-schema.json``、校验器
 # ``mod_validator_v2`` 与 ``tools/*`` 读的都是它，这次拆分不改变任何可用名字。
@@ -645,7 +640,7 @@ MULTI_CLASS_EXPRESSION_AND_CONDITION_OPS = frozenset({"damage_type"})
 # 这条不变量继续成立（以前表里只登记了常用词，另外 74 个名字只在求值器分支里）。
 _CORE_LOGIC_OPS |= set(EXPRESSION_OPS) | set(CONDITION_OPS)
 
-# 事件时点与声明键：卡数据 ``events`` 里的钩子名，以及引擎 ``_EFFECT_ALIASES``
+# 事件时点与声明键：卡数据 ``events`` 里的钩子名。
 # 直接改写成实现名的声明写法（``damage`` → ``deal_damage`` 等）。
 #
 # Round 90 / 批次 CL：这张表以前只登记了 ``on_*`` 那 11 个写法，而引擎的
@@ -684,8 +679,6 @@ EVENT_HOOK_OPS = frozenset({
     "resource_spent", "on_resource_spent",
     "player_stat_changed", "on_player_stat_changed",
     "own_card_countered", "on_own_card_countered",
-    # 声明键（``_EFFECT_ALIASES`` 直接改写成实现名）
-    "damage",
 })
 
 # 分类的展示顺序（统计、参数表、报告都用这一份，别在别处再写一遍）。
@@ -694,7 +687,7 @@ LOGIC_OP_GROUPS = (
     ("运行时原生步骤（`run_v2_step`）", RUNTIME_STEP_OPS),
     ("表达式算子（`eval_v2_value`）", EXPRESSION_OPS),
     ("条件算子（`check_v2_condition`）", CONDITION_OPS),
-    ("事件与声明键（`events` / `_EFFECT_ALIASES`）", EVENT_HOOK_OPS),
+    ("事件与声明键（`events`）", EVENT_HOOK_OPS),
 )
 
 
@@ -750,11 +743,10 @@ UNCLASSIFIED_LOGIC_OPS = frozenset(
 DAMAGE_PIPELINE_ATTACK = "attack"
 DAMAGE_PIPELINE_DIRECT = "direct"
 
-# op → 它实际跑的伤害管线。别名与规范名同管线。
+# op → 它实际跑的伤害管线。
 DAMAGE_ATOM_PIPELINES = {
     # 攻击管线
     "deal_damage": DAMAGE_PIPELINE_ATTACK,
-    "damage": DAMAGE_PIPELINE_ATTACK,
     # 直伤管线
     "direct_damage": DAMAGE_PIPELINE_DIRECT,
     "lose_health": DAMAGE_PIPELINE_DIRECT,
@@ -1850,6 +1842,8 @@ REMOVED_ATOMIC_OPS = {
 # 规范名。与 ``REMOVED_ATOMIC_OPS`` 的区别：那些名字已经没有等价实现，这边的
 # 旧名只是改了称呼，规范名照常可用。
 RENAMED_ATOMIC_OPS = {
+    "damage": "deal_damage",
+    "defer_death_checks": "defer_game_over",
     # Round 41 / 批次 AE-5：齿轮的"标记"半边下沉成数据（``player_var_change`` 写
     # ``cogwheel_active`` / ``cogwheel_exclude_instance_id``），留在引擎里的收牌
     # 例程改名 ``cogwheel_return``——旧名写出来拿到"已改名 + 规范名"。
@@ -1891,6 +1885,16 @@ RENAMED_ATOMIC_OPS = {
     "draw_cards": "draw",
 }
 
+
+def retired_step_message(op: str) -> str | None:
+    if replacement := RENAMED_ATOMIC_OPS.get(op):
+        return f"已改名: {op}，请改用 {replacement}"
+    if op in REMOVED_ATOMIC_OPS:
+        replacement = REMOVED_ATOMIC_OPS[op]
+        hint = f"，请改用 {replacement}" if replacement else "，该 op 没有等价替代"
+        return f"已移除: {op}{hint}"
+    return None
+
 # Combine curated core ops with the declared engine atoms.
 # Round 22: 别名收敛删掉的旧名即使还有 ``_atomic_*`` 实现（如 apply_toxic）
 # 也不再对外登记，写出来会拿到 RENAMED_ATOMIC_OPS 的显式报错。
@@ -1904,36 +1908,6 @@ VALID_LOGIC_OPS = (
     - set(REMOVED_ATOMIC_OPS)
 )
 
-# ---------------------------------------------------------------------------
-# Round 47 / 批次 AK：对外口径分层——公开原子 / 内部处理器 / 宏
-# ---------------------------------------------------------------------------
-# Round 25 把登记名按"真实执行路径"分成五类之后，"这个游戏有多少个原子"这个
-# 问题仍然被 ``_CORE_LOGIC_OPS`` 的 116 糊住了：里面既有步骤、取值表达式、
-# 条件与事件时点（**名字**，不是原子），也有卡数据根本写不出来的内部处理器和
-# 别名宏。Round 47 起对内对外都用这三张表说话：
-#
-#   PUBLIC_ATOMS       公开原子：卡数据可以写、有真实实现的**步骤** op
-#                      （引擎 ``_atomic_*`` + 运行时原生步骤）。
-#   INTERNAL_HANDLERS  内部处理器：引擎/运行时自己调用的名字。名字已退役，
-#                      卡数据写出来拿到"已移除/已改名 + 替代写法"的显式报错，
-#                      但 ``_atomic_*`` 实现保留给引擎内部与老测试直呼；
-#                      再加一个只有运行时自己会发的恢复步骤。
-#   ATOMIC_OP_MACROS   宏：写出来会被改写成另一条规范 op 的别名。自己指自己
-#                      的空别名不算宏——那只是历史残留，Round 47 已清掉。
-#
-# 表达式算子 / 条件算子 / 事件时点仍然按 Round 25 的五类口径统计
-# （``EXPRESSION_OPS`` / ``CONDITION_OPS`` / ``EVENT_HOOK_OPS``）：它们写在
-# **参数位**（条件、取值）而不是步骤位，不是原子。
-#
-# ``_CORE_LOGIC_OPS`` 保持原样（契约白名单的历史并集），三张表与它的关系由
-# ``tools/mod_atom_report.py --check`` 的不变量守住。
-
-# 别名宏：唯一一份真相（引擎与 v2 运行时都读它，见 ``GameEngine._EFFECT_ALIASES``）。
-ATOMIC_OP_MACROS = {
-    "damage": "deal_damage",
-    "defer_death_checks": "defer_game_over",
-}
-
 # 内部处理器：退役名字里仍留着 ``_atomic_*`` 实现的（判据是真实分派代码，
 # 不写死名单——新增/删除实现会自动改变这张表），加上运行时自己发起的
 # ``deck_catalog_pick_resume``（``mod_runtime_v2`` 的挂起式牌堆挑选在恢复时
@@ -1946,37 +1920,15 @@ INTERNAL_HANDLERS = frozenset(
     | {"deck_catalog_pick_resume"}
 )
 
-# 公开原子 = 全部步骤 op（引擎真原子 + 运行时原生步骤）− 内部处理器 − 宏。
-PUBLIC_ATOMS = frozenset(
-    (set(ENGINE_ATOM_OPS) | set(RUNTIME_STEP_OPS))
-    - set(INTERNAL_HANDLERS)
-    - set(ATOMIC_OP_MACROS)
-)
+# 公开原子包括引擎步骤与运行时原生步骤。
+PUBLIC_ATOMS = frozenset((ENGINE_ATOM_OPS | RUNTIME_STEP_OPS) - INTERNAL_HANDLERS)
 
-VALID_STEP_OPS = PUBLIC_ATOMS.union(
-    INTERNAL_HANDLERS, ATOMIC_OP_MACROS, RUNTIME_STEP_OPS, DUAL_STEP_AND_EXPRESSION_OPS,
-) & VALID_LOGIC_OPS
+VALID_STEP_OPS = (PUBLIC_ATOMS | INTERNAL_HANDLERS | DUAL_STEP_AND_EXPRESSION_OPS) & VALID_LOGIC_OPS
 
-A_B_C_LAYERS = (
+ATOM_LAYERS = (
     ("公开原子（卡数据可写的步骤 op）", PUBLIC_ATOMS),
     ("内部处理器（保留实现，数据写不出来）", INTERNAL_HANDLERS),
-    ("宏（写出来即改写为规范 op）", frozenset(ATOMIC_OP_MACROS)),
 )
-
-
-def atom_layer(op: str) -> str:
-    """返回 op 属于哪一层（``A_B_C_LAYERS`` 的标签）；不在三层里返回 ``""``。"""
-
-    for label, names in A_B_C_LAYERS:
-        if op in names:
-            return label
-    return ""
-
-
-def atom_layer_counts() -> Dict[str, int]:
-    """``{层名: 数量}``，报告与文档都读这一份，避免每处各数一遍。"""
-
-    return {label: len(names) for label, names in A_B_C_LAYERS}
 
 
 # --- Round 33 recovery（Round 35 收尾后已删除）------------------------------

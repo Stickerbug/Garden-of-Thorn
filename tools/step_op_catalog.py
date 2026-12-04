@@ -2,7 +2,7 @@
 """「添加效果」选择器的数据源：**每个可写步骤 op 的中文名 + 分组 + 最小可运行默认参数**。
 
 背景（Round 101 / 批次 CW）：编辑器原来的「＋ 添加效果」按钮写死插入 ``deal_damage``，
-模板库只有 23 条、覆盖 17 个 op——引擎允许写的 **47 个公开原子 + 2 个宏**里，
+模板库只有 23 条、覆盖 17 个 op——引擎允许写的公开原子里，
 有 33 个在界面上**根本加不出来**（``request_ui`` / ``player_var_change`` / ``repeat`` …）。
 
 这份目录把"能不能加得出来"补成 100%：
@@ -10,8 +10,6 @@
 * ``ops[].defaults`` 是**最小可运行**的参数（不是"能过校验就行"——见
   ``.codex-tmp/round101/catalog_runtime_probe.py``：49 个默认参数逐个丢进
   ``run_v2_steps`` 真跑一遍）；
-* 旧名宏（``damage`` / ``defer_death_checks``）标 ``hidden``，选择器不显示，但目录里留着，
-  保证"可写名单 → 目录"的对拍不会漏；
 * 覆盖不到就要报错：``python tools/step_op_catalog.py --check`` 会在
   新增/删除可写 op 时失败，逼着人来补中文名与默认参数（第 7 处表对拍）。
 
@@ -183,19 +181,10 @@ CATALOG: dict[str, tuple[str, str, dict, str]] = {
     # ---- 标签 ----
     "tag_op": ("标签操作", "tag", {"action": "add", "card": {"ref": "current_card"}, "tag": "marked"},
                "action 认 add / remove / toggle / clear"),
-    # ---- 旧名宏（不显示在选择器里，但目录要对得上）----
-    "damage": ("（旧名）造成伤害", "damage", {"target": "target", "amount": 5}, "等价于 deal_damage，老数据用"),
-    "defer_death_checks": ("（旧名）延迟死亡判定", "turn",
-                           {"body": [{"op": "log", "message": "结算完再判定死亡"}]}, "等价于 defer_game_over，老数据用"),
 }
 
-HIDDEN_OPS = {"damage", "defer_death_checks"}
-
-
 def writable_ops() -> list:
-    """写卡数据能用的步骤 op：公开原子 + 宏（**不含**内部处理器）。"""
-
-    return sorted(set(mod_spec_v2.PUBLIC_ATOMS) | set(mod_spec_v2.ATOMIC_OP_MACROS))
+    return sorted(mod_spec_v2.PUBLIC_ATOMS)
 
 
 def build_catalog() -> dict:
@@ -209,7 +198,6 @@ def build_catalog() -> dict:
             "group": group,
             "defaults": defaults,
             "note": note,
-            "hidden": op in HIDDEN_OPS,
             "fields": FIELDS.get(op, []),
         })
     return {
@@ -270,9 +258,7 @@ def main(argv=None) -> int:
             problems.append(f"目录文件不是最新的：{out_path}（跑一次不带 --check 的命令）")
         if problems:
             return 1
-        visible = len([op for op in writable_ops() if op not in HIDDEN_OPS])
-        print(f"op 目录 OK：可写 {len(writable_ops())} 个（选择器显示 "
-              f"{visible} 个，隐藏旧名 {len(HIDDEN_OPS)} 个）")
+        print(f"op 目录 OK：可写 {len(writable_ops())} 个")
         return 0
 
     for problem in problems:

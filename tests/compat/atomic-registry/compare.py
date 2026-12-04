@@ -263,7 +263,7 @@ def make_package(steps):
     }
 
 
-def validator_cases(validator):
+def validator_cases(validator, *, current_spec=False):
     cases = (
         ('normal-atom', {'op': 'log', 'message': '离线日志'}, None),
         ('legacy-type', {'type': 'log', 'message': '离线日志'}, None),
@@ -272,9 +272,10 @@ def validator_cases(validator):
         ('condition-in-place', {'op': 'log', 'condition': {'op': 'has_status', 'status': '眩晕'}}, None),
         ('random-step', {'op': 'random', 'a': [], 'b': []}, None),
         ('random-value', {'op': 'set_var', 'name': 'v', 'value': {'op': 'random', 'a': 1, 'b': 2}}, None),
-        ('macro-damage', {'op': 'damage', 'amount': 1, 'target': 'target'}, None),
+        ('macro-damage', {'op': 'damage', 'amount': 1, 'target': 'target'}, '请改用 deal_damage' if current_spec else None),
         # Legacy publishes this macro in the macro map but does not accept it as an authored v2 step.
-        ('macro-defer', {'op': 'defer_death_checks', 'steps': [{'op': 'log', 'message': '离线日志'}]}, '不在 DSL 白名单中'),
+        ('macro-defer', {'op': 'defer_death_checks', 'steps': [{'op': 'log', 'message': '离线日志'}]},
+         '请改用 defer_game_over' if current_spec else '不在 DSL 白名单中'),
         ('internal-resume', {'op': 'deck_catalog_pick_resume'}, None),
         ('unlisted-resume-spelling', {'op': '_deck_catalog_pick_resume'}, '不在 DSL 白名单中'),
         ('renamed', {'op': 'cogwheel_mark'}, '已改名'),
@@ -353,7 +354,8 @@ def worker(tree: Path, *, candidate: bool) -> dict:
         'count': len(spec.VALID_LOGIC_OPS), 'coreOps': sorted(spec._CORE_LOGIC_OPS),
         'engineAtoms': names, 'ops': sorted(spec.VALID_LOGIC_OPS),
         'publicAtoms': sorted(spec.PUBLIC_ATOMS), 'internalHandlers': sorted(spec.INTERNAL_HANDLERS),
-        'macros': spec.ATOMIC_OP_MACROS, 'unregisteredAtoms': sorted(set(names) - set(spec._CORE_LOGIC_OPS)),
+        'macros': getattr(spec, 'ATOMIC_OP_MACROS', {}),
+        'unregisteredAtoms': sorted(set(names) - set(spec._CORE_LOGIC_OPS)),
     }
     if not candidate:
         for key, expected in ANCHORS.items():
@@ -365,13 +367,14 @@ def worker(tree: Path, *, candidate: bool) -> dict:
     )}
     groups = {name: sorted(members) for name, members in spec.logic_op_groups().items()}
     group_names = set().union(*map(set, groups.values()), set(spec._CORE_LOGIC_OPS))
+    atom_layers = spec.ATOM_LAYERS if candidate else spec.A_B_C_LAYERS
     trace = {'pin': PIN, 'schemaVocabularyOnly': schema, 'subsets': subsets,
              'firstClassification': {op: spec.logic_op_group(op) for op in sorted(group_names)},
              'fiveGroupOrder': [label for label, _ in spec.LOGIC_OP_GROUPS],
              'fiveGroupMembers': groups,
-             'layerNames': [[label, sorted(members)] for label, members in spec.A_B_C_LAYERS],
+             'layerNames': [[label, sorted(members)] for label, members in atom_layers],
              'renamed': dict(spec.RENAMED_ATOMIC_OPS), 'removed': dict(spec.REMOVED_ATOMIC_OPS),
-             'realModValidation': validator_cases(validator.validate_mod_v2),
+             'realModValidation': validator_cases(validator.validate_mod_v2, current_spec=candidate),
              'actualClassBindings': observe_bindings(classes, names)}
     require(not denied, f'worker attempted forbidden access: {denied!r}')
     require(not (set(sys.modules) & {'app', 'db', 'eventlet', 'flask', 'sqlite3', 'socketio',

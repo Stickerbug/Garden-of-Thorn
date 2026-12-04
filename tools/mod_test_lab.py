@@ -26,7 +26,7 @@ from gtn.rules.card_declarations import card_resource_id, registered_card_record
 import mod_loader
 import mod_runtime_v2
 from mod_loadout_v2 import build_v2_loadout
-from mod_spec_v2 import ATOMIC_OP_MACROS, PILE_ZONES
+from mod_spec_v2 import PILE_ZONES
 
 
 _MAX_INPUT_BYTES = 2 * 1024 * 1024
@@ -174,7 +174,7 @@ class RuleTrace:
     def wrap(self, run):
         def run_step(engine, context, step):
             raw_op = (step.get('op') or step.get('type')) if isinstance(step, dict) else ''
-            op = ATOMIC_OP_MACROS.get(raw_op, raw_op) if isinstance(raw_op, str) else ''
+            op = raw_op if isinstance(raw_op, str) else ''
             finish = self.start(engine, op, context, context.get('card'),
                                 context.get('source_player'), runtime=True)
             if finish is None:

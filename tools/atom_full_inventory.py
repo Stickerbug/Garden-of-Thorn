@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-from itertools import combinations
 from pathlib import Path
 import sys
 
@@ -49,22 +48,15 @@ def render(report: dict) -> str:
     groups = (
         ("公开原子", spec.PUBLIC_ATOMS),
         ("内部处理器", spec.INTERNAL_HANDLERS),
-        ("宏", spec.ATOMIC_OP_MACROS),
     )
     for label, names in groups:
         for name in sorted(names):
-            if name in spec.ATOMIC_OP_MACROS:
-                target = spec.ATOMIC_OP_MACROS[name]
-                implementation = f"`{target}`"
-            elif name in engine_ops:
-                implementation = "引擎"
-            else:
-                implementation = "运行时"
+            implementation = "引擎" if name in engine_ops else "运行时"
             lines.append(f"| `{name}` | {label} | {implementation} | {usage.get(name, {}).get('cards', 0)} |")
 
     lines.extend(("", "## 其他契约词表", ""))
     for group, names in spec.logic_op_groups(include_empty=False).items():
-        remaining = names - engine_ops - runtime_ops - spec.ATOMIC_OP_MACROS.keys()
+        remaining = names - engine_ops - runtime_ops
         if remaining:
             lines.append(f"- {group}（{len(remaining)}）："
                          + "、".join(f"`{name}`" for name in sorted(remaining)))
@@ -87,11 +79,9 @@ def check(report: dict, text: str, out_path: Path) -> int:
     engine_ops = spec.ENGINE_ATOM_OPS
     runtime_ops = spec.RUNTIME_STEP_OPS
     retired = retired_atoms().keys()
-    layers = (set(spec.PUBLIC_ATOMS), set(spec.INTERNAL_HANDLERS), set(spec.ATOMIC_OP_MACROS))
-    for left, right in combinations(layers, 2):
-        if overlap := left & right:
-            problems.append(f"步骤分类重叠：{sorted(overlap)}")
-    missing = (engine_ops | runtime_ops) - set.union(*layers)
+    if overlap := spec.PUBLIC_ATOMS & spec.INTERNAL_HANDLERS:
+        problems.append(f"步骤分类重叠：{sorted(overlap)}")
+    missing = (engine_ops | runtime_ops) - spec.PUBLIC_ATOMS - spec.INTERNAL_HANDLERS
     if missing:
         problems.append(f"未分类步骤：{sorted(missing)}")
     if engine_ops & retired != _PRIVATE_ATOMS or spec.INTERNAL_HANDLERS != _PRIVATE_ATOMS | _PRIVATE_RUNTIME_STEPS:

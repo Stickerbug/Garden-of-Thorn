@@ -23,17 +23,15 @@ from gtn.rules.runtime_inputs import find_live_card_by_instance_id as _find_card
 from gtn.rules.status_projection import STATUS_STORAGE_ATTRIBUTES
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from mod_spec_v2 import (
-    ATOMIC_OP_MACROS,
     CARD_ZONES as ZONE_NAMES,
     INPUT_VALUE_TYPES,
     PILE_POSITIONS as ZONE_POSITIONS,
     PILE_ZONES as PILE_ZONE_NAMES,
-    REMOVED_ATOMIC_OPS,
-    RENAMED_ATOMIC_OPS,
     REQUEST_UI_ON_INVALID_VALUES,
     TEXT_INPUT_HARD_MAX_LENGTH,
     TEXT_INPUT_MODERATIONS,
     TEXT_INPUT_NORMALIZES,
+    retired_step_message,
 )
 
 
@@ -249,26 +247,6 @@ ADVANCED_ATOMIC_OPS = {
     # 实现删除（见 REMOVED_ATOMIC_OPS 的替代写法）。
 }
 
-# 旧名 → 新名。只保留仍被卡数据、测试或工具引用的条目；已经没有任何引用
-# 的别名（add_card_tag / set_card_prop / equip_card / show_initial_deck 等
-# 12 条）在 Round 4 移除，见 .codex-tmp/round4/rd4_deadcode.md。
-#
-# Round 22（别名收敛：一个概念一个名字）：卡数据迁完后删掉 11 条——
-# apply_poison / apply_toxic / gain_armor / auto_play_queue_add /
-# queue_auto_play_card / kitty_auto_play / bounce_attack /
-# ocean_for_each_selectable_target / for_each_selectable_target /
-# garden_show_initial_deck / set_card_var。它们改用 mod_spec_v2.RENAMED_ATOMIC_OPS
-# 给"已改名 + 规范名"的显式报错（不再静默替换）；剩下 1 条 apply_burn 是
-# tests/ 锁着的（test_mod_atom_report.py 的步骤夹具写着它），保留不动。
-# 见 .codex-tmp/round22/rd22.md。
-#
-# Round 24：最后一条 ``apply_burn`` 也删掉了——它的规范名 ``burn`` 本身在 C 类
-# 合并里并进 ``status_add_named(status="burn")``，两个名字一起进
-# mod_spec_v2.REMOVED_ATOMIC_OPS（带完整替代写法）。表保留为空 dict，运行时的
-# 查表代码不变。
-ATOMIC_OP_ALIASES = {}
-
-
 class V2RuntimeError(Exception):
     pass
 
@@ -427,9 +405,7 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
     # An unreadable gate is logged and the step runs (pre-Round-13 behaviour);
     # a broken gate must never abort the event nor silently drop the step.
     try:
-        gate_allows = step_gate_allows(
-            engine, context, step, ATOMIC_OP_ALIASES.get(str(op), str(op)), params,
-        )
+        gate_allows = step_gate_allows(engine, context, step, str(op), params)
     except ActionWorkBudgetExceeded:
         raise
     except Exception as exc:
@@ -930,25 +906,8 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
     # Round 22: 别名收敛后的旧名给"已改名 + 规范名"的显式报错（不静默、
     # 也不退化成"什么也没发生"）。检查放在引擎原子分派之前，免得实现名
     # 仍带着 handler 时把旧名照跑。
-    renamed = RENAMED_ATOMIC_OPS.get(str(op))
-    if renamed:
-        raise V2RuntimeError(
-            f"atomic op {op!r} 已改名（Round 22/25/29/30/31 词汇表收敛）；"
-            f"请改用 {renamed!r}"
-        )
-
-    # Round 20 / Round 25: 已移除的原子给"显式 unsupported + 替代写法"，
-    # 不退化成静默跳过。
-    # Round 29 / 批次 X：这条检查挪到引擎原子分派**之前**——批次 X 给
-    # ``var_set`` / ``move_to_hand`` / ``player_prop_*`` / ``card_var_*`` 留了
-    # 同名兼容垫片（老测试与引擎内部直呼私有方法），若仍按老顺序分派，
-    # v2 运行时会把"已移除"的旧名照跑，与引擎路径的显式报错不一致。
-    if str(op) in REMOVED_ATOMIC_OPS:
-        replacement = REMOVED_ATOMIC_OPS[str(op)]
-        hint = f"；请改用 {replacement}" if replacement else "；该 op 没有等价替代"
-        raise V2RuntimeError(
-            f"atomic op {op!r} 已移除（Round 20/24/25/29/30/31 原子与词汇表收敛）{hint}"
-        )
+    if retired := retired_step_message(str(op)):
+        raise V2RuntimeError(retired)
 
     atomic_result = _try_run_engine_atomic_op(engine, context, op, params, step)
     if atomic_result is not None:
@@ -4138,17 +4097,7 @@ def _compare(a: Any, b: Any, operator: str) -> bool:
 def _try_run_engine_atomic_op(engine, context: Dict[str, Any], op: str, params: Dict[str, Any], step: Dict[str, Any]):
     if not op or not hasattr(engine, "_run_effect_list"):
         return None
-    effect_type = ATOMIC_OP_ALIASES.get(str(op), str(op))
-    # Round 47 / 批次 AK：别名宏的唯一来源是 ``mod_spec_v2.ATOMIC_OP_MACROS``，
-    # 引擎实例上的 ``_EFFECT_ALIASES`` 就是它；实例缺表时用同一份兜底。
-    engine_aliases = getattr(engine, "_EFFECT_ALIASES", {}) or ATOMIC_OP_MACROS
-    resolved_type = engine_aliases.get(effect_type, effect_type)
-    if (
-        effect_type not in ADVANCED_ATOMIC_OPS
-        and resolved_type not in ADVANCED_ATOMIC_OPS
-        and not callable(getattr(engine, f"_atomic_{resolved_type}", None))
-        and not callable(getattr(engine, f"_atomic_{effect_type}", None))
-    ):
+    if op not in ADVANCED_ATOMIC_OPS and not callable(getattr(engine, f"_atomic_{op}", None)):
         return None
 
     source_selector = step.get("source_player", params.get("source_player", step.get("actor", params.get("actor", "source"))))
@@ -4163,14 +4112,14 @@ def _try_run_engine_atomic_op(engine, context: Dict[str, Any], op: str, params: 
     # ``player_var_change`` 的 mode），这里曾经的"状态变量读取范围"垫片
     # （``_read_status_var_for_mutation``）随之一并删除——它只服务那五个名字，
     # 而 ``run_v2_step`` 在到达这里之前就会对它们抛"已移除 + 替代写法"。
-    engine_effect = _engine_effect_from_step(engine, context, step, effect_type)
+    engine_effect = _engine_effect_from_step(engine, context, step, op)
     engine_context = context
     try:
         engine._run_effect_list(source_id, card, [engine_effect], choice if isinstance(choice, dict) else None, engine_context)
     except (KeyboardInterrupt, SystemExit, ActionWorkBudgetExceeded):
         raise
     except Exception as exc:
-        _log_runtime_error(engine, context, effect_type, exc)
+        _log_runtime_error(engine, context, op, exc)
     return {"success": True}
 
 
@@ -4185,10 +4134,7 @@ def _engine_effect_from_step(
     effect_type: Optional[str] = None,
     defer_values: bool = False,
 ) -> Dict[str, Any]:
-    resolved_effect_type = effect_type or ATOMIC_OP_ALIASES.get(
-        str(step.get("op") or step.get("type") or ""),
-        str(step.get("op") or step.get("type") or ""),
-    )
+    resolved_effect_type = effect_type or str(step.get("op") or step.get("type") or "")
     # 键 ``type`` 有两种身份：旧写法 ``{"type": <op 名>}`` 里它是 op 名（要剔除），
     # 而伞原子 ``{"op":"request","type":"target"}`` 里它是判别参数（要保留）。
     reserved_keys = _ENGINE_STEP_FIELDS if isinstance(step.get("op"), str) else _LEGACY_ENGINE_STEP_FIELDS

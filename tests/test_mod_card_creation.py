@@ -8,7 +8,7 @@ from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
 from gtn.content.mod_validation import validate_mod_v2
 from mod_loader import load_mod
-from mod_runtime_v2 import eval_v2_value, run_v2_steps
+from mod_runtime_v2 import V2RuntimeError, eval_v2_value, run_v2_steps
 
 
 @pytest.fixture
@@ -126,6 +126,27 @@ def test_mod_validation_reports_unsupported_creation_fields():
     assert all(any(field in error for error in errors) for field in (
         'on_play[0].card', 'on_play[0].position', 'on_play[0].count', 'on_play[0].properties.typo',
     ))
+
+
+@pytest.mark.parametrize(('old_op', 'current_op'), [
+    ('damage', 'deal_damage'),
+    ('defer_death_checks', 'defer_game_over'),
+])
+def test_retired_operations_report_the_canonical_name_on_both_paths(monkeypatch, old_op, current_op):
+    step = {'op': old_op}
+    document = {
+        'format_version': 2, 'manifest': {'id': 'test', 'version': '1.0.0', 'name': 'Test'},
+        'registries': {'cards': [{'id': 'test:maker', 'events': {'on_play': {'steps': [step]}}}]},
+    }
+    expected = f'已改名: {old_op}，请改用 {current_op}'
+    assert any(expected in error for error in validate_mod_v2(document).errors)
+    engine = GameEngine()
+    with pytest.raises(V2RuntimeError, match=expected):
+        run_v2_steps(engine, {'source_player': 0}, [step])
+    errors = []
+    monkeypatch.setattr(engine, '_log_mod_runtime_error', lambda op, error, *_: errors.append((op, str(error))))
+    engine._run_effect_list(0, None, [step], None, {})
+    assert errors == [(old_op, expected)]
 
 
 def test_creation_and_count_resolve_namespaced_ids_by_the_declared_resource(vanilla, monkeypatch):
