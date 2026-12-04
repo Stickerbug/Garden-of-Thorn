@@ -50,7 +50,8 @@ class EnemyRegistryTests(unittest.TestCase):
             expected = tuple(override.get("traits") or base.get("traits") or ())
             self.assertEqual(tuple(entry["traits"] or ()), expected, enemy_id)
             self.assertEqual(entry["script"], base.get("script"), enemy_id)
-            self.assertEqual(len(entry["moves"]), len(base.get("moves") or ()), enemy_id)
+            # v2 按新表重写技能列表，数量可以比旧表少（例：白蚁丘只剩「号令」）。
+            self.assertLessEqual(len(entry["moves"]), len(base.get("moves") or ()), enemy_id)
 
     def test_only_the_three_shipping_biomes_are_overridden(self):
         merged = enemy_registry.redesigned_enemies()
