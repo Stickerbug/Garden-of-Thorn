@@ -140,7 +140,8 @@ const document = {
 let shell = 'experimental';
 const window = {
     CSS: { supports: () => true },
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    navigator: { userAgentData: { mobile: false }, maxTouchPoints: 5 },
+    matchMedia: query => ({ matches: query === '(pointer: coarse)', addEventListener() {} }),
     addEventListener: (type, handler) => events.set(type, handler),
     GTNClientStorage: { create: () => ({ getItem: () => shell, setItem: (_, next) => { shell = next; } }) },
     screen: { width: 1440, height: 900 },
@@ -148,6 +149,7 @@ const window = {
     visualViewport: { width: 880, height: 608, scale: 1 },
 };
 vm.runInNewContext(fs.readFileSync('static/js/experimental-ui.js', 'utf8'), { window, document, URL, CSSRule: { MEDIA_RULE: 4 } });
+assert.equal(root.dataset.uiViewport, undefined);
 assert.equal(props.get('--gtn-desktop-page-zoom'), '1.25');
 assert.equal(media.mediaText, '(max-width: 680px)');
 assert.equal(value, 'min(calc(100vw * var(--gtn-desktop-page-zoom)), calc(25dvh * var(--gtn-desktop-page-zoom)))');
@@ -166,6 +168,28 @@ window.visualViewport = { width: 1100 / 3, height: 760 / 3, scale: 2 };
 events.get('resize')();
 assert.equal(window.GtnExperimentalUi.layoutViewport().width, 1100);
 assert.equal(window.GtnExperimentalUi.layoutViewport().height, 760);
+
+// A browser sidebar changes the content width without changing the window width.
+window.innerWidth = 600;
+window.visualViewport = { width: 600, height: 760 / 1.5, scale: 1 };
+events.get('resize')();
+assert.equal(window.GtnExperimentalUi.layoutViewport().width, 900);
+
+window.devicePixelRatio = .75;
+window.innerWidth = 1800;
+window.innerHeight = 1520;
+window.visualViewport = { width: 1800, height: 1520, scale: 1 };
+events.get('resize')();
+assert.equal(props.get('--gtn-desktop-page-zoom'), '0.5');
+assert.equal(media.mediaText, '(max-width: 1700px)');
+assert.equal(window.GtnExperimentalUi.layoutViewport().width, 900);
+assert.equal(window.GtnExperimentalUi.layoutViewport().height, 760);
+
+window.screen = { width: 1920, height: 1080 };
+window.devicePixelRatio = .5;
+events.get('resize')();
+assert.equal(props.get('--gtn-desktop-page-zoom'), '0.5');
+assert.equal(window.GtnExperimentalUi.layoutViewport().width, 900);
 
 window.GtnExperimentalUi.syncAccount({ id: 1, role_type: 'none' });
 assert.equal(window.GtnExperimentalUi.layoutViewport(), null);

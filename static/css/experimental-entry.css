@@ -5,16 +5,10 @@
 }
 
 html[data-ui-shell="experimental"] body:has(> #app #view-login:not(.hidden)) {
-    --entry-vw: calc(1vw / var(--entry-stage-scale, 1));
-    --entry-vh: calc(1vh / var(--entry-stage-scale, 1));
+    --entry-vw: 1vw;
+    --entry-vh: 1vh;
     min-height: 0;
-    zoom: var(--entry-stage-scale, 1);
     container: garden-viewport / size;
-}
-
-html[data-ui-shell="experimental"].aspect-ratio-locked #app:has(#view-login:not(.hidden)) {
-    width: calc(var(--gtn-aspect-lock-width) / var(--entry-stage-scale, 1)) !important;
-    height: calc(var(--gtn-aspect-lock-height) / var(--entry-stage-scale, 1)) !important;
 }
 
 html[data-ui-shell="experimental"] body:has(#view-login:not(.hidden)) #dew-hud {

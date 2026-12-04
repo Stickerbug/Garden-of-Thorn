@@ -281,8 +281,9 @@
         if (!panel || !panel.offsetWidth) return;
         var style = window.getComputedStyle(panel);
         if (style.display === 'none' || style.visibility === 'hidden') return;
-        var panelRect = panel.getBoundingClientRect();
-        var tipRect = box.getBoundingClientRect();
+        var bounds = window.GtnExperimentalUi && window.GtnExperimentalUi.layoutBounds;
+        var panelRect = bounds ? bounds(panel) : panel.getBoundingClientRect();
+        var tipRect = bounds ? bounds(box) : box.getBoundingClientRect();
         if (!panelRect.height || !tipRect.height) return;
         var overlapsX = tipRect.left < panelRect.right && tipRect.right > panelRect.left;
         var overlapsY = tipRect.bottom > panelRect.top && tipRect.top < panelRect.bottom;

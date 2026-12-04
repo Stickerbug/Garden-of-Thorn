@@ -722,6 +722,7 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
   --lobby-tool-size: 34px;
   --lobby-pass-width: 88px;
   min-height: 44px;
+  max-height: 100%;
   width: 100%;
   margin: 0;
   padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
@@ -729,7 +730,10 @@ html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
   grid-template-columns: 86px minmax(0, 1fr);
   grid-template-areas: "leisure toolbar";
   align-items: center;
+  align-content: start;
   gap: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
   border: 0;
   border-top: 2px solid var(--pavilion-wood);
   background: var(--pavilion-enamel);
@@ -1262,5 +1266,46 @@ html[data-ui-shell='experimental'] #gtn-tips:is([data-view='view-lobby'], [data-
     min-height: 20px;
     height: 20px;
     padding-block: 0;
+  }
+}
+
+@container gtn-app (max-height: 250px) and (max-width: 686px) {
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) 76px;
+    grid-template-areas: 'nav leisure' 'toolbar toolbar';
+    gap: 2px 4px;
+    padding-block: 2px;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .garden-lobby-nav {
+    gap: 2px;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer
+  :is(.garden-lobby-nav button, #btn-lobby-leisure) {
+    min-width: 0;
+    min-height: 32px;
+    padding: 2px 3px;
+    font-size: 13px;
+    line-height: 1.15;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
+    justify-self: stretch;
+    justify-content: center;
+    gap: 3px;
+  }
+}
+
+@container gtn-app ((max-height: 150px) and (max-width: 212px)) or ((max-height: 110px) and (max-width: 686px)) {
+  html[data-ui-shell='experimental'] #view-lobby.garden-lobby-layout .lobby-footer .top-action-buttons {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
   }
 }

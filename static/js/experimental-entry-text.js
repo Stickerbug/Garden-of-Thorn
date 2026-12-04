@@ -6,8 +6,9 @@
 
     function paint(canvas, width, height, key, draw) {
         if (!(width > 0 && height > 0)) return false;
-        const stageScale = Number(document.documentElement.style.getPropertyValue('--entry-stage-scale')) || 1;
-        const scale = Math.max(1, Math.min((window.devicePixelRatio || 1) * stageScale, 2));
+        const pageZoom = window.GtnExperimentalUi?.layoutViewport()?.zoom || 1;
+        const density = Math.round((window.devicePixelRatio || 1) / pageZoom * 1000) / 1000;
+        const scale = Math.max(1, Math.min(density, 2));
         const previous = frames.get(canvas);
         if (previous && previous.key === key && previous.width === width && previous.height === height && previous.scale === scale) {
             return true;

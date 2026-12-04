@@ -11,23 +11,6 @@
     const scene = document.getElementById('garden-entry-scene');
     if (!view || !scene) return;
     const mobilePointer = window.matchMedia('(pointer: coarse)');
-    const initialScale = Number(document.querySelector('meta[name="viewport"]')?.content.match(/initial-scale=([\d.]+)/)?.[1]) || 1;
-    const stageScaleProperty = '--entry-stage-scale';
-    let stageScale = 1;
-
-    function syncStageScale() {
-        // Keep the stage in the phone's original viewport units even when browser zoom changes the layout viewport.
-        // Pinch zoom only changes the visual viewport and stays independent of the scene layout.
-        const scale = !root.dataset.uiViewport && mobilePointer.matches && CSS.supports('zoom', '1') && window.screen.width > 0
-            ? window.innerWidth * initialScale / window.screen.width : 1;
-        stageScale = Math.abs(scale - 1) < .005 || scale <= 0 ? 1 : scale;
-        const value = String(stageScale);
-        if (root.style.getPropertyValue(stageScaleProperty) !== value) {
-            root.style.setProperty(stageScaleProperty, value);
-            return true;
-        }
-        return false;
-    }
 
     const container = view.querySelector('.login-container');
     const app = view.closest('#app');
@@ -279,7 +262,7 @@
         const viewportWidth = window.GtnExperimentalUi?.layoutViewport()?.width || window.innerWidth;
         const fallbackSize = compact && stageHeight <= 380
             ? clamp(stageWidth * .033, 17, 21)
-            : clamp(viewportWidth / stageScale * .0245, 21, 32);
+            : clamp(viewportWidth * .0245, 21, 32);
         const { font, lines, spinnerWidth, inkWidth } = face?.caption
             ?? captionLayout(control, width, height, fallbackSize);
         const { fontFamily, fill } = control;
@@ -356,7 +339,6 @@
     function update() {
         frame = 0;
         if (root.dataset.uiShell !== 'experimental' || view.classList.contains('hidden')) return;
-        if (syncStageScale()) schedule();
         const stageWidth = app?.clientWidth ?? view.clientWidth;
         const stageHeight = app?.clientHeight ?? view.clientHeight;
         const compactFlow = stageHeight <= 290 || (stageWidth <= 360 && stageHeight <= 500);

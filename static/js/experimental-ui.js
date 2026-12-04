@@ -27,7 +27,14 @@
     const originalViewport = viewport?.content;
     const touchViewport = window.matchMedia('(pointer: coarse)');
     const portraitViewport = window.matchMedia('(orientation: portrait)');
-    let useTouchLayout = window.navigator?.userAgentData?.mobile === true || touchViewport.matches;
+    const client = window.navigator;
+    const agent = client?.userAgent || '';
+    const mobileBrowser = client?.userAgentData?.mobile === true
+        || /Android|iPhone|iPad|iPod/.test(agent)
+        || (client?.platform === 'MacIntel' && client.maxTouchPoints > 1);
+    const desktopBrowser = !mobileBrowser
+        && (client?.userAgentData?.mobile === false || /Windows NT|Macintosh|X11|CrOS/.test(agent));
+    let useTouchLayout = mobileBrowser;
     const viewportStyle = document.createElement('link');
     const viewportStyleUrl = new URL(document.currentScript.src);
     viewportStyleUrl.pathname = '/static/css/experimental-viewport.css';
@@ -48,6 +55,8 @@
     let desktopZoom = 1;
     let desktopDisplay = '';
     let desktopDensity = 1;
+    let desktopWidthRatio = 1;
+    let desktopResolution;
     const desktopSheets = new WeakMap();
     const viewportLength = /-?(?:\d*\.)?\d+(?:[dsl])?v(?:min|max|[whib])\b/g;
     const viewportCondition = /\([^()]*\)/g;
@@ -182,23 +191,28 @@
     }
 
     function desktopPageZoom() {
-        const { screen, devicePixelRatio, outerWidth, innerWidth } = window;
+        const { screen, devicePixelRatio, outerWidth, innerWidth, visualViewport } = window;
         if (!outerWidth || !innerWidth || !devicePixelRatio) return 1;
         const display = `${screen.width}:${screen.height}`;
-        const widthRatio = outerWidth / innerWidth;
-        const zoomFromDensity = devicePixelRatio / desktopDensity;
-        // Page zoom changes both the content width and the CSS pixel density. A resize can
-        // change the first alone, while moving across displays can change the second alone.
-        if (display === desktopDisplay && (Math.abs(zoomFromDensity - desktopZoom) < .001
-            || Math.abs(zoomFromDensity / widthRatio - 1) < .08)) {
-            return zoomFromDensity;
+        const contentWidth = visualViewport?.width * visualViewport?.scale || innerWidth;
+        const widthRatio = outerWidth / contentWidth;
+        if (!desktopDisplay) {
+            // The browser reports the full window here, including any sidebar.
+            const closest = zoomLevels.reduce((best, level) =>
+                Math.abs(level - widthRatio) < Math.abs(best - widthRatio) ? level : best, 1);
+            desktopDensity = devicePixelRatio / closest;
+        } else if (display !== desktopDisplay) {
+            const predictedChange = devicePixelRatio / desktopDensity / desktopZoom;
+            const widthChange = widthRatio / desktopWidthRatio;
+            if (Math.abs(widthChange / predictedChange - 1) > .08) {
+                // Moving to another display can change the base pixel density without page zoom.
+                desktopDensity = devicePixelRatio / desktopZoom;
+            }
         }
-        // On a fresh load the window width gives an estimate without assuming a monitor DPI.
-        const closest = zoomLevels.reduce((best, level) =>
-            Math.abs(level - widthRatio) < Math.abs(best - widthRatio) ? level : best, 1);
+        // Keep the density reference when the browser resizes its content area around a sidebar.
         desktopDisplay = display;
-        desktopDensity = devicePixelRatio / closest;
-        return closest;
+        desktopWidthRatio = widthRatio;
+        return devicePixelRatio / desktopDensity;
     }
 
     function desktopSheetRules(sheet) {
@@ -228,7 +242,14 @@
     }
 
     function syncDesktopViewport(enabled) {
+        if (!enabled || !desktopResolution?.matches) {
+            desktopResolution?.removeEventListener?.('change', syncPresentation);
+            desktopResolution = enabled && window.devicePixelRatio
+                ? window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`) : null;
+            desktopResolution?.addEventListener?.('change', syncPresentation);
+        }
         const zoom = enabled && window.CSS?.supports('zoom', '1') ? desktopPageZoom() : 1;
+        if (!enabled) desktopDisplay = '';
         if (Math.abs(zoom - 1) < .001 && desktopZoom === 1) return;
         desktopZoom = Math.abs(zoom - 1) < .001 ? 1 : zoom;
         const property = '--gtn-desktop-page-zoom';
@@ -264,8 +285,8 @@
         let content = originalViewport;
         // Font preferences and input devices can change the primary pointer during a session.
         // Keep the original mobile stage once the browser has reported touch input.
-        const usesMobileViewport = window.navigator?.maxTouchPoints > 0 && window.visualViewport?.scale < 1;
-        useTouchLayout ||= touchViewport.matches || usesMobileViewport;
+        const usesMobileViewport = client?.maxTouchPoints > 0 && window.visualViewport?.scale < 1;
+        useTouchLayout ||= !desktopBrowser && (touchViewport.matches || usesMobileViewport);
         syncDesktopViewport(enabled && !useTouchLayout);
         if (enabled && useTouchLayout) {
             const portrait = portraitViewport.matches;
