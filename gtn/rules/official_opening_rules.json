@@ -1,6 +1,114 @@
 {
+  "1": {
+    "id": "vanilla:life_boost",
+    "name": "生命强化",
+    "desc": "最大生命值+20",
+    "position": 1,
+    "order": 10,
+    "color": "#3FA66B",
+    "setup": {
+      "health_delta": 20
+    },
+    "events": {
+      "on_apply": {
+        "steps": [
+          {"op": "log", "message": "{source}【生命强化】：最大生命值+20"}
+        ]
+      }
+    }
+  },
+  "2": {
+    "id": "vanilla:mana_conversion",
+    "name": "魔力转化",
+    "desc": "将最多3张牌转化为[[card:ManaOrb|flag=sprout|flag=symbiosis]]",
+    "position": 2,
+    "order": 20,
+    "color": "#5B5FC7",
+    "setup": {
+      "deck": {
+        "mode": "replace",
+        "into": "vanilla:manaorb",
+        "selection": "conversions",
+        "source_field": "source_def_id",
+        "tags": ["vanilla:sprout", "vanilla:symbiosis"],
+        "min_log_count": 1,
+        "log": "{source}【魔力转化】：将最多3张牌转化为[[card:ManaOrb|flag=sprout|flag=symbiosis]]"
+      }
+    }
+  },
+  "3": {
+    "id": "vanilla:baptism_of_light",
+    "name": "光之洗礼",
+    "desc": "将最多5张攻击牌转化为[[card:Light|flag=sprout|flag=symbiosis]]",
+    "position": 2,
+    "order": 30,
+    "color": "#D7B84F",
+    "setup": {
+      "deck": {
+        "mode": "replace",
+        "into": "vanilla:light",
+        "selection": "convert_def_ids",
+        "source_type": "thorn",
+        "tags": ["vanilla:sprout", "vanilla:symbiosis"],
+        "limit": 5,
+        "exclude_replacements": true,
+        "log": "{source}【光之洗礼】：{count}张牌变为[[card:Light|flag=sprout|flag=symbiosis]]"
+      }
+    }
+  },
+  "8": {
+    "id": "vanilla:desperate_survival",
+    "name": "绝境求生",
+    "desc": "最大生命值-20，将一张牌变化为世界树之叶",
+    "position": 2,
+    "order": 40,
+    "color": "#5A8FCF",
+    "setup": {
+      "health_delta": -20,
+      "deck": {
+        "mode": "replace",
+        "into": "vanilla:yggdrasil",
+        "selection": "yggdrasil_convert_def_id",
+        "limit": 1,
+        "fallback_to_last": true,
+        "min_log_count": 1,
+        "log": "{source}【绝境求生】：最大生命值-20，{name}变为Yggdrasil",
+        "fallback_log": "{source}【绝境求生】：最大生命值-20，一张牌变为Yggdrasil"
+      }
+    }
+  },
+  "4": {
+    "id": "vanilla:flame_omen",
+    "name": "烈焰预兆",
+    "desc": "开局对随机1名敌方玩家施加3层灼烧",
+    "position": 3,
+    "order": 50,
+    "color": "#D96B3A"
+  },
+  "5": {
+    "id": "vanilla:fated_draw",
+    "name": "命运抽签",
+    "desc": "少抽1张牌，然后从总抽牌库选择1张牌洗入牌库",
+    "position": 3,
+    "order": 60,
+    "color": "#8B6FD8",
+    "setup": {
+      "draft_delta": -1,
+      "deck": {
+        "mode": "add",
+        "selection": "add_def_ids",
+        "limit": 1,
+        "log": "{source}【命运抽签】：少抽1张牌，{count}张牌洗入牌库"
+      }
+    }
+  },
   "6": {
     "id": "vanilla:energy_surge",
+    "name": "能量涌动",
+    "desc": "回合开始回复[[icon:E]]时，每剩余2[[icon:E]]（回复前），本回合额外回复1[[icon:E]]",
+    "position": 3,
+    "order": 70,
+    "color": "#3A8F68",
     "events": {
       "on_apply": {
         "steps": [
@@ -29,8 +137,60 @@
       }
     }
   },
+  "7": {
+    "id": "vanilla:first_strike_pressure",
+    "name": "先手压制",
+    "desc": "尽可能获得先手（多人同选时随机一人），第一回合多4E，起手多1张牌",
+    "position": 3,
+    "order": 80,
+    "color": "#C45151",
+    "setup": {
+      "prefer_first": true,
+      "hand_delta": 1,
+      "first_turn_elixir_delta": 4
+    },
+    "events": {
+      "on_apply": {
+        "steps": [
+          {"op": "log", "message": "{source}【先手压制】：第一回合多4E，起手多1张牌"}
+        ]
+      }
+    }
+  },
+  "10": {
+    "id": "vanilla:magic_acceleration",
+    "name": "魔力加速",
+    "desc": "每回合打出的第奇数张不消耗[[icon:M]]的牌，回复1[[icon:M]]",
+    "position": 1,
+    "order": 48,
+    "color": "#4E8FCF"
+  },
+  "11": {
+    "id": "vanilla:floral_arrangement",
+    "name": "花序编排",
+    "desc": "调整自己抽牌堆的顺序；本局始终可见抽牌堆顺序",
+    "position": 2,
+    "order": 65,
+    "color": "#6F8F5B",
+    "setup": {
+      "show_deck_order": true,
+      "deck": {
+        "mode": "order",
+        "selection": "deck_order_def_ids",
+        "partial_selection": "topdeck_def_ids",
+        "partial_limit": 3,
+        "log": "{source}【花序编排】：调整了{count}张牌的抽牌顺序",
+        "partial_log": "{source}【花序编排】：{count}张牌移至抽牌堆顶"
+      }
+    }
+  },
   "12": {
     "id": "vanilla:equal_suffering",
+    "name": "众生平等",
+    "desc": "自己回合结束时，对自己造成5[[icon:D]]，并对每名其他可选中玩家造成8[[icon:D]]",
+    "position": 3,
+    "order": 49,
+    "color": "#A34F5E",
     "events": {
       "on_apply": {
         "steps": [

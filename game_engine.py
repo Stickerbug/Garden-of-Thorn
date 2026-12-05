@@ -282,13 +282,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # These cards are internal products of built-in setup effects. They must be
     # constructible even when Vanilla Cards is disabled, without entering the
     # normal draft pool for that loadout.
-    # Which built-in product card each setup event creates (event id -> card).
-    SETUP_PRODUCT_CARDS = {2: 'ManaOrb', 3: 'Light', 8: 'Yggdrasil'}
-    BUILTIN_SETUP_CARD_IDS = frozenset(SETUP_PRODUCT_CARDS.values())
-    # Built-in fallback card of the world-tree protection family.
-    SETUP_CARD_YGGDRASIL = 'Yggdrasil'
-    # Built-in fallback card of ``add_equipment_to_zone`` when data omits it.
-    SETUP_CARD_LEAF = 'Leaf'
+    BUILTIN_SETUP_CARD_IDS = match_opening.BUILTIN_SETUP_CARD_IDS
     # 反制窗口节奏（设计 2026-09-28，仅真实对局启用——solo/AI 训练保持即时）：
     # 有人可反制的窗口最长 5s，到点服务端自动替未响应者「不反制」；
     # 无人可反制的非装备牌也开 2s 纯等待窗（不泄露时序信息）；
@@ -2405,40 +2399,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 getattr(self, 'reality_events', None) or set(),
             )
             total = sum(max(0, int(count or 0)) for count in adjusted_ratio.values())
-        try:
-            event_id = self.opening_event_picks[player_id]
-        except Exception:
-            event_id = None
-        if str(event_id) == '5':
-            return max(0, total - 1)
-        return total
+        return max(0, total + match_opening.opening_setup(self, player_id).get('draft_delta', 0))
 
     def opening_event_requires_sub_choice(self, player_id: int) -> bool:
         """Return whether the selected opening event has a post-draft choice."""
-        event_id = self.opening_event_picks[player_id]
-        if event_id is None:
-            return False
-        # Built-in events with post-draft setup choices.
-        if str(event_id) in ('2', '3', '5', '8', '11'):
-            return True
-        # Check v2 events that need sub-choices
-        resource = (getattr(self, 'v2_opening_event_defs', {}) or {}).get(str(event_id))
-        if isinstance(resource, dict):
-            events = resource.get('events', {})
-            if isinstance(events, dict) and events.get('on_apply'):
-                # Check if the v2 event has choose operations
-                on_apply = events.get('on_apply', [])
-                if isinstance(on_apply, list):
-                    for step in on_apply:
-                        # Round 29：取牌族合并成 choose_from_zone(zone=...)；
-                        # Round 36：再并进 request 伞，这里按 op 名（不是 choice_type）
-                        # 判断，所以跟着改读伞的 type。
-                        if isinstance(step, dict) and (
-                            (step.get('op') or step.get('type')) == 'request'
-                            and self._request_kind_of(step) in ('zone', 'card')
-                        ):
-                            return True
-        return False
+        return bool(match_opening.opening_setup(self, player_id).get('deck'))
 
     def needs_sub_choice(self, player_id: int) -> bool:
         """Check if the selected event still needs its post-draft choice."""
@@ -2520,7 +2485,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             self.opening_event_sub_choices = [None, None]
             self.first_player = 0
         else:
-            pressure_player = match_opening.roll_opening_pressure_player(self)
+            pressure_player = match_opening.roll_preferred_first_seat(self)
             self.first_player = pressure_player if pressure_player is not None else random.randint(0, 1)
         self.current_player = self.first_player
         match_opening.initialize_match_players(self, training_decks=training_decks, apply_duel_deck_rules=True)
@@ -2550,46 +2515,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _opening_event_enemy_targets(self, player_id: int):
         target_id = 1 - player_id
         return [target_id] if 0 <= target_id < len(self.players) else []
-
-    def _replace_first_card_in_setup_zones(
-        self,
-        player_id: int,
-        source_def_id: str,
-        replacement: CardInstance,
-        excluded_instance_ids=None,
-    ) -> bool:
-        """Replace one matching setup card after initial draw.
-
-        Setup choices are made from the drafted deck list, but initial hands are
-        drawn before setup effects are applied. Search both hand and deck so a
-        chosen card still converts when it was drawn into the opening hand.
-        """
-        ps = self.players[player_id]
-        excluded = set(excluded_instance_ids or ())
-        for zone_name in ('hand', 'deck'):
-            zone = getattr(ps, zone_name, None)
-            if not isinstance(zone, list):
-                continue
-            for idx, card in enumerate(zone):
-                if (
-                    getattr(card, 'def_id', None) == source_def_id
-                    and getattr(card, 'instance_id', None) not in excluded
-                ):
-                    zone[idx] = replacement
-                    return True
-        return False
-
-    def _replace_first_non_yggdrasil_setup_card(self, player_id: int) -> bool:
-        ps = self.players[player_id]
-        for zone_name in ('hand', 'deck'):
-            zone = getattr(ps, zone_name, None)
-            if not isinstance(zone, list):
-                continue
-            for idx in range(len(zone) - 1, -1, -1):
-                if getattr(zone[idx], 'def_id', None) != self.SETUP_CARD_YGGDRASIL:
-                    zone[idx] = CardInstance(def_id=self.SETUP_CARD_YGGDRASIL)
-                    return True
-        return False
 
     def _card_allowed_for_fated_draw(self, def_id: str) -> bool:
         card_def = CARD_DEFS.get(def_id)
@@ -2656,10 +2581,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         card.extra_hits = clamp_card_extra_hits(getattr(card, 'extra_hits', 0))
         return card
 
-    def _opening_light_source_allowed(self, def_id: str) -> bool:
-        def_id = str(def_id or '')
-        card_def = CARD_DEFS.get(def_id)
-        return card_def is not None and getattr(card_def, 'card_type', '') == 'thorn'
+    _opening_replacement_source_allowed = match_opening.opening_replacement_source_allowed
 
     def _player_has_magic_acceleration_setup(self, player_id: int) -> bool:
         if not (0 <= player_id < len(self.players)):
@@ -2720,68 +2642,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         return isinstance(event_id, int) or (isinstance(event_id, str) and event_id.isdigit())
 
     def preview_setup_cards(self, player_id: int) -> List[dict]:
-        if not (0 <= player_id < len(self.players)):
+        if not 0 <= player_id < len(self.players):
             return []
-        cards = []
-        for def_id in self.draft_picks[player_id]:
-            if self.allowed_card_ids is not None and def_id not in self.allowed_card_ids:
-                continue
-            cards.append(CardInstance(def_id=def_id))
-
-        def replace_first(source_def_id: str, replacement: CardInstance, excluded_instance_ids=None) -> bool:
-            excluded = set(excluded_instance_ids or ())
-            for idx, card in enumerate(cards):
-                if (
-                    getattr(card, 'def_id', None) == source_def_id
-                    and getattr(card, 'instance_id', None) not in excluded
-                ):
-                    cards[idx] = replacement
-                    return True
-            return False
-
-        event_id = self.opening_event_picks[player_id]
-        sub = self.opening_event_sub_choices[player_id]
-        if not self._is_builtin_opening_event(event_id):
-            return [c.to_dict() for c in cards]
-        try:
-            event_id = int(event_id)
-        except Exception:
-            return [c.to_dict() for c in cards]
-        if event_id == 2 and sub and 'conversions' in sub:
-            for conv in sub.get('conversions') or []:
-                source_def = conv.get('source_def_id')
-                if source_def and self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[2]):
-                    mana_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[2])
-                    mana_card.instance_flags = {'sprout', 'symbiosis'}
-                    replace_first(source_def, mana_card)
-        elif event_id == 3 and self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[3]) and sub and 'convert_def_ids' in sub:
-            converted = 0
-            generated_instance_ids = set()
-            for target_def in list(sub.get('convert_def_ids') or []):
-                if converted >= 5:
-                    break
-                if not self._opening_light_source_allowed(target_def):
-                    continue
-                light_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[3])
-                light_card.instance_flags = {'sprout', 'symbiosis'}
-                if replace_first(target_def, light_card, generated_instance_ids):
-                    converted += 1
-                    generated_instance_ids.add(light_card.instance_id)
-        elif event_id == 8:
-            if not self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[8]):
-                return [c.to_dict() for c in cards]
-            target_def = sub.get('yggdrasil_convert_def_id') if isinstance(sub, dict) else None
-            if target_def:
-                replace_first(target_def, CardInstance(def_id=self.SETUP_PRODUCT_CARDS[8]))
-        elif event_id == 5 and isinstance(sub, dict):
-            for def_id in list(sub.get('add_def_ids') or sub.get('def_ids') or [])[:1]:
-                if self._card_allowed_for_fated_draw(str(def_id)):
-                    cards.append(CardInstance(def_id=str(def_id)))
-        elif event_id == 11 and isinstance(sub, dict):
-            ordered_def_ids = list(sub.get('deck_order_def_ids') or [])
-            if ordered_def_ids:
-                self._apply_opening_event_deck_order(cards, ordered_def_ids)
-        return [c.to_dict() for c in cards]
+        cards = [CardInstance(def_id) for def_id in self.draft_picks[player_id] if self._card_allowed(def_id)]
+        match_opening.apply_opening_deck(self, player_id, cards, preview=True)
+        return [card.to_dict() for card in cards]
 
     def _apply_opening_event(self, player_id: int):
         if getattr(self, 'v2_event_hooks', None):
@@ -2802,123 +2667,33 @@ class GameEngine(reality_events.RealityEngineMixin):
             )
         ps = self.players[player_id]
         event_id = self.opening_event_picks[player_id]
-        sub = self.opening_event_sub_choices[player_id]
         if self._is_builtin_opening_event(event_id):
             event_id = int(event_id)
             self.opening_event_picks[player_id] = event_id
+        health_delta = match_opening.opening_setup(self, player_id).get('health_delta', 0)
+        if health_delta:
+            ps.max_health += health_delta
+            ps.base_max_health += health_delta
+            ps.health += health_delta
+            if health_delta < 0:
+                self._note_achievement_health(player_id)
+        match_opening.apply_opening_deck(self, player_id, ps.deck)
         if match_opening.run_opening_event(self, player_id, OPENING_APPLY_EVENT) is not None:
             return
-        if event_id == 1:
-            ps.max_health += 20
-            ps.base_max_health += 20
-            ps.health += 20
-            self.log_msg(f"{self.pn(player_id)}【生命强化】：最大生命值+20")
-        elif event_id == 2:
-            if sub and 'conversions' in sub:
-                conversions = sub['conversions']
-                converted = 0
-                for conv in conversions:
-                    source_def = conv.get('source_def_id')
-                    if source_def and self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[2]):
-                        mana_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[2])
-                        mana_card.instance_flags = {'sprout', 'symbiosis'}
-                        if self._replace_first_card_in_setup_zones(player_id, source_def, mana_card):
-                            converted += 1
-                if converted:
-                    self.log_msg(f"{self.pn(player_id)}【魔力转化】：将最多3张牌转化为[[card:ManaOrb|flag=sprout|flag=symbiosis]]")
-        elif event_id == 3:
-            converted = 0
-            if self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[3]) and sub and 'convert_def_ids' in sub:
-                target_def_ids = list(sub['convert_def_ids'])
-                converted = 0
-                generated_instance_ids = set()
-                for target_def in target_def_ids:
-                    if converted >= 5:
-                        break
-                    if not self._opening_light_source_allowed(target_def):
-                        continue
-                    light_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[3])
-                    light_card.instance_flags = {'sprout', 'symbiosis'}
-                    if self._replace_first_card_in_setup_zones(
-                        player_id,
-                        target_def,
-                        light_card,
-                        generated_instance_ids,
-                    ):
-                        converted += 1
-                        generated_instance_ids.add(light_card.instance_id)
-                self.log_msg(f"{self.pn(player_id)}【光之洗礼】：{converted}张牌变为[[card:Light|flag=sprout|flag=symbiosis]]")
-        elif event_id == 4:
+        if event_id == 4:
             target_ids = self._opening_event_enemy_targets(player_id)
             for target_id in target_ids:
                 if self._status_application_blocked(target_id, 'fire'):
                     continue
                 self.players[target_id].fire += 3
             self.log_msg(f"{self.pn(player_id)}【烈焰预兆】：随机敌方+3灼烧")
-        elif event_id == 5:
-            picked = []
-            if isinstance(sub, dict):
-                picked = list(sub.get('add_def_ids') or sub.get('def_ids') or [])
-            added = 0
-            for def_id in picked[:1]:
-                if self._card_allowed_for_fated_draw(str(def_id)):
-                    ps.deck.append(CardInstance(def_id=str(def_id)))
-                    added += 1
-            if added:
-                random.shuffle(ps.deck)
-            self.log_msg(f"{self.pn(player_id)}【命运抽签】：少抽1张牌，{added}张牌洗入牌库")
-        elif event_id == 7:
-            self.log_msg(f"{self.pn(player_id)}【先手压制】：第一回合多4E，起手多1张牌")
-        elif event_id == 8:
-            ps.max_health -= 20
-            ps.base_max_health -= 20
-            ps.health -= 20
-            self._note_achievement_health(player_id)
-            if not self._builtin_setup_card_available(self.SETUP_PRODUCT_CARDS[8]):
-                return
-            if sub and 'yggdrasil_convert_def_id' in sub:
-                target_def = sub['yggdrasil_convert_def_id']
-                yggdrasil_card = CardInstance(def_id=self.SETUP_PRODUCT_CARDS[8])
-                if self._replace_first_card_in_setup_zones(player_id, target_def, yggdrasil_card):
-                    target_name = CARD_DEFS.get(target_def, CardDef('', '', '', 0, 0, '', 0, '', '', '')).name_cn
-                    self.log_msg(f"{self.pn(player_id)}【绝境求生】：最大生命值-20，{target_name}变为Yggdrasil")
-                elif self._replace_first_non_yggdrasil_setup_card(player_id):
-                    self.log_msg(f"{self.pn(player_id)}【绝境求生】：最大生命值-20，一张牌变为Yggdrasil")
-            else:
-                if self._replace_first_non_yggdrasil_setup_card(player_id):
-                    self.log_msg(f"{self.pn(player_id)}【绝境求生】：最大生命值-20，一张牌变为Yggdrasil")
         elif event_id == 10:
             ps.custom_vars['setup_magic_acceleration'] = 1
             ps.custom_vars['setup_magic_acceleration_play_count'] = 0
             self.log_msg(f"{self.pn(player_id)}【魔力加速】：每回合打出的第奇数张不消耗M的牌回复1M")
-        elif event_id == 11:
-            ordered_def_ids = list(sub.get('deck_order_def_ids') or []) if isinstance(sub, dict) else []
-            if ordered_def_ids:
-                ordered_count = self._apply_opening_event_deck_order(ps.deck, ordered_def_ids)
-                self.log_msg(f"{self.pn(player_id)}【花序编排】：调整了{ordered_count}张牌的抽牌顺序")
-            else:
-                # Compatibility with choices recorded before full-deck ordering was introduced.
-                selected_def_ids = list(sub.get('topdeck_def_ids') or sub.get('def_ids') or [])[:3] if isinstance(sub, dict) else []
-                moved = []
-                for def_id in selected_def_ids:
-                    index = next((
-                        idx for idx, deck_card in enumerate(ps.deck)
-                        if deck_card.def_id == str(def_id) and self._card_selectable_by_action(deck_card)
-                    ), -1)
-                    if index >= 0:
-                        moved.append(ps.deck.pop(index))
-                if moved:
-                    ps.deck[0:0] = moved
-                self.log_msg(f"{self.pn(player_id)}【花序编排】：{len(moved)}张牌移至抽牌堆顶")
 
     def _player_has_own_deck_order_visibility(self, player_id: int) -> bool:
-        """花序编排（事件 11）：本局始终可见自己的抽牌堆顺序。"""
-        if not self._valid_player_id(player_id):
-            return False
-        picks = getattr(self, 'opening_event_picks', []) or []
-        if player_id >= len(picks):
-            return False
-        return picks[player_id] is not None and str(picks[player_id]) == '11'
+        return bool(match_opening.opening_setup(self, player_id).get('show_deck_order'))
 
     def _clear_turn_card_tracking(self, player_id: Optional[int] = None):
         if player_id is None:

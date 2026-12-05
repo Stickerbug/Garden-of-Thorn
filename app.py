@@ -13793,7 +13793,7 @@ def on_submit_event_sub_choice(data):
             valid_ids = []
             for def_id in raw_ids[:5]:
                 def_id = str(def_id)
-                if def_id not in remaining or not engine._opening_light_source_allowed(def_id):
+                if def_id not in remaining or not engine._opening_replacement_source_allowed(pidx, def_id):
                     continue
                 remaining.remove(def_id)
                 valid_ids.append(def_id)

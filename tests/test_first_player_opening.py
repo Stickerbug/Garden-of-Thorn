@@ -19,7 +19,7 @@ from cards import (
 )
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
-from gtn.rules.match_opening import roll_opening_pressure_player
+from gtn.rules.match_opening import roll_preferred_first_seat
 
 
 def _start_engine(opening=(1, 1), *, engine=None, mulligan=False):
@@ -155,13 +155,13 @@ class OpeningPressure2v2Tests(unittest.TestCase):
     def test_no_pressure_pickers_leaves_first_seat_open(self):
         engine = GameEngine2v2()
         engine.opening_event_picks = [1, 1, 1, 1]
-        self.assertIsNone(roll_opening_pressure_player(engine))
+        self.assertIsNone(roll_preferred_first_seat(engine))
 
     def test_first_seat_is_rolled_among_all_pressure_pickers(self):
         engine = GameEngine2v2()
         engine.opening_event_picks = [7, 1, 7, 7]
         with patch('gtn.rules.match_opening.random.choice', return_value=3) as choose:
-            self.assertEqual(roll_opening_pressure_player(engine), 3)
+            self.assertEqual(roll_preferred_first_seat(engine), 3)
         choose.assert_called_once_with([0, 2, 3])
 
 

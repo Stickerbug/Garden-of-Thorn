@@ -19,7 +19,7 @@ from gtn.rules.match_ending import check_team_game_over, surrender_team
 from gtn.rules.player_projection import project_team_state, public_ally_request, reveal_enemy_hand
 from gtn.rules.match_opening import (
     begin_match_setup, deal_opening_hands, enter_mulligan_or_start, initialize_match_players,
-    roll_opening_pressure_player, start_opening_turn,
+    roll_preferred_first_seat, start_opening_turn,
 )
 from gtn.rules.response_windows import build_team_response_window, open_team_response, team_response_target_ids
 from gtn.rules.runtime_inputs import first_player_target
@@ -110,7 +110,7 @@ class GameEngine2v2(GameEngine):
     def start_game(self, *, skip_pregame_validation: bool = False, mulligan: bool = True):
         if not begin_match_setup(self, skip_pregame_validation=skip_pregame_validation, mulligan=mulligan):
             return False
-        pressure_player = roll_opening_pressure_player(self)
+        pressure_player = roll_preferred_first_seat(self)
         if pressure_player is not None:
             self.first_player = pressure_player
         else:

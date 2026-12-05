@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 import os
 import random
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cards import (
     BASE_MAX_HEALTH, DRAW_PER_TURN, INITIAL_ELIXIR, INITIAL_HEALTH, INITIAL_MAGIC, SECOND_PLAYER_HEALTH,
-    ERROR_CARD_ID, CardInstance, create_deck_from_draft,
+    CARD_DEFS, ERROR_CARD_ID, CardInstance, create_deck_from_draft,
 )
+from gtn.content.card_record_ids import card_record_id
+from gtn.rules.card_declarations import registered_card_record_id
+from gtn.rules.card_flags import normalize_card_flags
 from gtn.rules.game_engine_state import PlayerState, recycle_discard_for_draw, reset_card_for_discard
 from gtn.rules.pile_placement import prepare_opening_exchange
 from mod_runtime_v2 import event_condition_allows, run_v2_event
@@ -26,45 +29,129 @@ if os.getenv('GTN_RUST_RULES') == '1':
     from _gtn_rules import MulliganPicks as _native_mulligan_type
 
 
-OPENING_EVENTS = {
-    1: {'id': 1, 'name': '生命强化', 'desc': '最大生命值+20', 'position': 1},
-    2: {'id': 2, 'name': '魔力转化', 'desc': '将最多3张牌转化为[[card:ManaOrb|flag=sprout|flag=symbiosis]]', 'position': 2},
-    3: {'id': 3, 'name': '光之洗礼', 'desc': '将最多5张攻击牌转化为[[card:Light|flag=sprout|flag=symbiosis]]', 'position': 2},
-    8: {'id': 8, 'name': '绝境求生', 'desc': '最大生命值-20，将一张牌变化为世界树之叶', 'position': 2},
-    4: {'id': 4, 'name': '烈焰预兆', 'desc': '开局对随机1名敌方玩家施加3层灼烧', 'position': 3},
-    5: {'id': 5, 'name': '命运抽签', 'desc': '少抽1张牌，然后从总抽牌库选择1张牌洗入牌库', 'position': 3},
-    6: {
-        'id': 6,
-        'name': '能量涌动',
-        'desc': '回合开始回复[[icon:E]]时，每剩余2[[icon:E]]（回复前），本回合额外回复1[[icon:E]]',
-        'position': 3,
-    },
-    7: {'id': 7, 'name': '先手压制', 'desc': '尽可能获得先手（多人同选时随机一人），第一回合多4E，起手多1张牌', 'position': 3},
-    10: {'id': 10, 'name': '魔力加速', 'desc': '每回合打出的第奇数张不消耗[[icon:M]]的牌，回复1[[icon:M]]', 'position': 1},
-    11: {'id': 11, 'name': '花序编排', 'desc': '调整自己抽牌堆的顺序；本局始终可见抽牌堆顺序', 'position': 2},
-    12: {'id': 12, 'name': '众生平等', 'desc': '自己回合结束时，对自己造成5[[icon:D]]，并对每名其他可选中玩家造成8[[icon:D]]', 'position': 3},
-}
-OPENING_EVENT_ORDER = {
-    1: 10, 2: 20, 3: 30, 8: 40,
-    10: 48, 12: 49, 4: 50, 5: 60, 11: 65, 6: 70, 7: 80,
-}
-OPENING_EVENT_COLORS = {
-    1: '#3FA66B',
-    2: '#5B5FC7',
-    3: '#D7B84F',
-    4: '#D96B3A',
-    5: '#8B6FD8',
-    6: '#3A8F68',
-    7: '#C45151',
-    8: '#5A8FCF',
-    10: '#4E8FCF',
-    11: '#6F8F5B',
-    12: '#A34F5E',
-}
-
 # The numeric IDs are kept in public match data. Each rule has one resource ID.
 _OFFICIAL_OPENING_RULES = json.loads(Path(__file__).with_name('official_opening_rules.json').read_text(encoding='utf-8'))
 OFFICIAL_OPENING_EVENT_PICKS = {rule['id']: int(pick) for pick, rule in _OFFICIAL_OPENING_RULES.items()}
+BUILTIN_SETUP_CARD_IDS = frozenset(
+    card_record_id(deck['into'])
+    for rule in _OFFICIAL_OPENING_RULES.values()
+    if (deck := rule.get('setup', {}).get('deck')) and deck['mode'] == 'replace'
+)
+OPENING_EVENTS = {
+    int(pick): {'id': int(pick), 'name': rule['name'], 'desc': rule['desc'], 'position': rule['position']}
+    for pick, rule in _OFFICIAL_OPENING_RULES.items()
+}
+OPENING_EVENT_ORDER = {int(pick): rule['order'] for pick, rule in _OFFICIAL_OPENING_RULES.items()}
+OPENING_EVENT_COLORS = {int(pick): rule['color'] for pick, rule in _OFFICIAL_OPENING_RULES.items()}
+
+
+def opening_setup(engine: GameEngine, player_id: int) -> dict:
+    if not 0 <= player_id < len(engine.opening_event_picks):
+        return {}
+    return _OFFICIAL_OPENING_RULES.get(str(engine.opening_event_picks[player_id]), {}).get('setup', {})
+
+
+def opening_replacement_source_allowed(engine: GameEngine, player_id: int, def_id: str) -> bool:
+    source_type = opening_setup(engine, player_id).get('deck', {}).get('source_type')
+    return not source_type or getattr(CARD_DEFS.get(def_id), 'card_type', None) == source_type
+
+
+def _opening_card_slots(
+    piles: Sequence[list[CardInstance]], *, reverse: bool = False,
+) -> Iterator[tuple[list[CardInstance], int, CardInstance]]:
+    for pile in piles:
+        indices = range(len(pile) - 1, -1, -1) if reverse else range(len(pile))
+        for index in indices:
+            yield pile, index, pile[index]
+
+
+def _replace_opening_cards(
+    engine: GameEngine, player_id: int, piles: Sequence[list[CardInstance]], rule: dict, choice: dict, *, preview: bool,
+) -> None:
+    """Apply the same selected replacements to a preview or the live opening piles."""
+    product = registered_card_record_id(rule['into'])
+    if product is None or not engine._builtin_setup_card_available(product):
+        return
+
+    raw_sources = choice.get(rule['selection'])
+    sources = raw_sources if isinstance(raw_sources, (list, tuple)) else [raw_sources]
+    source_field = rule.get('source_field')
+    excluded_ids = set()
+    limit = rule.get('limit', len(sources))
+    tags = normalize_card_flags(rule.get('tags'))
+    converted = 0
+    last_source = None
+    for source in sources:
+        if converted >= limit:
+            break
+        if source_field:
+            source = source.get(source_field) if isinstance(source, dict) else None
+        if not isinstance(source, str) or not source:
+            continue
+        source = registered_card_record_id(source) or source
+        if not opening_replacement_source_allowed(engine, player_id, source):
+            continue
+        replacement = CardInstance(product)
+        replacement.instance_flags = set(tags)
+        for pile, index, original in _opening_card_slots(piles):
+            if original.def_id == source and original.instance_id not in excluded_ids:
+                pile[index] = replacement
+                converted += 1
+                last_source = original
+                if rule.get('exclude_replacements'):
+                    excluded_ids.add(replacement.instance_id)
+                break
+
+    if preview:
+        return
+    if not converted and rule.get('fallback_to_last'):
+        for pile, index, original in _opening_card_slots(piles, reverse=True):
+            if original.def_id != product:
+                pile[index] = CardInstance(product)
+                engine.log_msg(engine._format_step_log(rule['fallback_log'], source=engine.pn(player_id)))
+                return
+    if rule['selection'] in choice and converted >= rule.get('min_log_count', 0):
+        engine.log_msg(engine._format_step_log(
+            rule['log'], source=engine.pn(player_id), count=converted, name=last_source.name_cn if last_source else '',
+        ))
+
+
+def apply_opening_deck(engine: GameEngine, player_id: int, deck: list[CardInstance], *, preview: bool = False) -> None:
+    rule = opening_setup(engine, player_id).get('deck')
+    if not rule:
+        return
+    raw_choice = engine.opening_event_sub_choices[player_id]
+    choice = raw_choice if isinstance(raw_choice, dict) else {}
+    if rule['mode'] == 'replace':
+        piles = (deck,) if preview else (engine.players[player_id].hand, deck)
+        _replace_opening_cards(engine, player_id, piles, rule, choice, preview=preview)
+        return
+
+    selection = choice.get(rule['selection'])
+    if rule['mode'] == 'add':
+        choices = list(selection or choice.get('def_ids') or [])[:rule['limit']]
+        added = [CardInstance(str(def_id)) for def_id in choices if engine._card_allowed_for_fated_draw(str(def_id))]
+        deck.extend(added)
+        if not preview:
+            if added:
+                random.shuffle(deck)
+            engine.log_msg(engine._format_step_log(rule['log'], source=engine.pn(player_id), count=len(added)))
+    elif rule['mode'] == 'order':
+        if selection:
+            count = engine._apply_opening_event_deck_order(deck, list(selection))
+            if not preview:
+                engine.log_msg(engine._format_step_log(rule['log'], source=engine.pn(player_id), count=count))
+        elif not preview:
+            # Older match choices record only the cards moved to the top.
+            chosen = list(choice.get(rule['partial_selection']) or choice.get('def_ids') or [])[:rule['partial_limit']]
+            moved = []
+            for def_id in chosen:
+                for idx, card in enumerate(deck):
+                    if card.def_id == str(def_id) and engine._card_selectable_by_action(card):
+                        moved.append(deck.pop(idx))
+                        break
+            deck[:0] = moved
+            engine.log_msg(engine._format_step_log(rule['partial_log'], source=engine.pn(player_id), count=len(moved)))
 
 
 def run_opening_event(engine: GameEngine, player_id: int, phase: str, value: int = 0) -> int | None:
@@ -78,7 +165,7 @@ def run_opening_event(engine: GameEngine, player_id: int, phase: str, value: int
         return None
     event = rule.get('events', {}).get(phase)
     if not event:
-        return value
+        return None
     context = {
         'source_player': player_id,
         'target_player': player_id,
@@ -258,9 +345,9 @@ def begin_match_setup(engine: GameEngine, *, skip_pregame_validation: bool, mull
     return True
 
 
-def roll_opening_pressure_player(engine: GameEngine) -> int | None:
-    """Resolve first seat among pressure pickers independently of their bonuses."""
-    pickers = [seat for seat in range(len(engine.players)) if engine.opening_event_picks[seat] == 7]
+def roll_preferred_first_seat(engine: GameEngine) -> int | None:
+    """Choose uniformly among seats whose opening event grants first-seat priority."""
+    pickers = [seat for seat in range(len(engine.players)) if opening_setup(engine, seat).get('prefer_first')]
     return random.choice(pickers) if pickers else None
 
 
@@ -388,8 +475,7 @@ def deal_opening_hands(engine: GameEngine, *, apply_opening_events: bool = True)
         player.elixir = 0
     for seat in range(len(engine.players)):
         hand_size = DRAW_PER_TURN + (0 if seat == engine.first_player else 2)
-        if str(engine.opening_event_picks[seat]) == '7':
-            hand_size += 1
+        hand_size += opening_setup(engine, seat).get('hand_delta', 0)
         engine._draw_opening_swap_cards(seat, hand_size)
 
     if apply_opening_events:

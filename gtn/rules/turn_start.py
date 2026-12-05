@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from cards import DRAW_PER_TURN, ELIXIR_RECOVERY
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
 from gtn.rules.damage_types import DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC
-from gtn.rules.match_opening import run_opening_event
+from gtn.rules.match_opening import opening_setup, run_opening_event
 from gtn.rules.runtime_inputs import card_event_declaration
 from gtn.rules.timed_effects import reset_turn_player_vars
 from mod_spec_v2 import EQUIPMENT_TURN_START_EVENT, OPENING_ELIXIR_RECOVERY_EVENT
@@ -397,9 +397,7 @@ def _recover_turn_start_elixir(engine: GameEngine, player_id: int) -> None:
     if engine.round_num <= 1:
         if player_id == engine.first_player:
             elixir_recovery = max(0, elixir_recovery - 2)
-        picks = getattr(engine, 'opening_event_picks', []) or []
-        if player_id < len(picks) and str(picks[player_id]) == '7':
-            elixir_recovery += 4
+        elixir_recovery += opening_setup(engine, player_id).get('first_turn_elixir_delta', 0)
     if engine.reality_active(5):
         elixir_recovery += 5
     extra_magic = engine.reality_extra_magic_recovery(player_id)

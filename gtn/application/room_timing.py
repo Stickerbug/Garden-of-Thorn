@@ -818,7 +818,7 @@ def _default_event_sub_choice(engine, pidx):
         candidates = list(getattr(engine, 'draft_picks', [[]])[pidx] or [])
         selected = [
             str(def_id) for def_id in candidates
-            if engine._opening_light_source_allowed(str(def_id))
+            if engine._opening_replacement_source_allowed(pidx, str(def_id))
         ][:5]
         return {'convert_def_ids': selected}
     if event_id == '5':
