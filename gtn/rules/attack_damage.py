@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from cards import clamp_card_power, clamp_damage_hits
 from gtn.rules.card_declarations import equipment_projection_declaration
-from gtn.rules.card_events import dispatch_damage_taken, dispatch_equipment_attack_damage
+from gtn.rules.card_events import dispatch_damage_taken, dispatch_equipment_attack_damage, run_damage_pre_hooks
 from gtn.rules.damage_types import (
     DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_PHYSICAL, is_status_damage_tag,
 )
@@ -345,15 +345,10 @@ def settle_attack_hit(
         engine._record_achievement_damage_output(attacker_id, original_dmg - dmg)
         if original_dmg >= 10:
             engine._set_nazar_status_value(target_id, nazar_stacks - 1)
-    if engine._bio_indictment_converts_damage(
-        target_id,
-        dmg,
-        DAMAGE_TYPE_PHYSICAL,
-        DAMAGE_TAG_PHYSICAL,
-        source_card,
-    ):
-        engine._record_achievement_damage_output(attacker_id, dmg)
-        return None
+    if dmg > 0:
+        dmg = run_damage_pre_hooks(engine, damage_context, dmg, attacker_id, source_card)
+        if dmg <= 0:
+            return None
     if ps.sponge_active and dmg > 0 and not immune:
         converted = min(10, dmg // 2)
         ps.poison += converted
@@ -393,7 +388,7 @@ def settle_attack_hit(
     if dmg > 0:
         dispatch_damage_taken(
             engine, target_id, attacker_id, dmg, kind='attack', damage_type=DAMAGE_TYPE_PHYSICAL,
-            damage_tag=DAMAGE_TAG_PHYSICAL, health_lost=health_lost, zone='hand',
+            damage_tag=DAMAGE_TAG_PHYSICAL, health_lost=health_lost, stage='settled',
         )
         dispatch_equipment_attack_damage(engine, attacker_id, target_id, source_card, dmg)
     engine._run_v2_after_damage_hooks(damage_context, dmg)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from gtn.rules.card_events import dispatch_damage_taken, dispatch_equipment_health_loss
+from gtn.rules.card_events import dispatch_damage_taken, dispatch_equipment_health_loss, run_damage_pre_hooks
 from gtn.rules.damage_types import (
     DAMAGE_TAG_DIRECT,
     DAMAGE_TAG_FIRE,
@@ -108,14 +108,8 @@ def settle_direct_damage(
         if not silent:
             engine.log_msg(f"{engine.pn(player_id)}的口罩免受{source}伤害")
         return 0
-    if engine._bio_indictment_converts_damage(
-        player_id,
-        actual,
-        resolved_damage_type,
-        resolved_damage_tag,
-        getattr(engine, '_active_v2_card', None),
-    ):
-        engine._record_achievement_damage_output(source_id, actual)
+    actual = run_damage_pre_hooks(engine, damage_context, actual, source_id)
+    if actual <= 0:
         return 0
     before_shields = max(0, int(actual or 0))
     actual = engine._apply_universal_damage_shields(
@@ -139,10 +133,8 @@ def settle_direct_damage(
     dispatch_damage_taken(
         engine, player_id, source_id, actual,
         kind='direct', damage_type=resolved_damage_type, damage_tag=resolved_damage_tag,
-        source=source, health_lost=health_lost, zone='hand',
+        source=source, health_lost=health_lost, stage='settled',
     )
-    if resolved_damage_tag == DAMAGE_TAG_POISON and health_lost > 0:
-        engine._sewers_neem_after_poison_health_loss(player_id, health_lost)
     engine._run_v2_after_damage_hooks(damage_context, actual)
     dispatch_damage_taken(
         engine, player_id, source_id, actual,

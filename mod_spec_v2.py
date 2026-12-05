@@ -118,6 +118,7 @@ VALUE_STEP_FIELDS = {
 SNAPSHOT_ACTIONS = ("save", "load")
 DRAW_LOG_AMOUNTS = ("drawn", "requested")
 STATUS_ACTIONS = ("add", "set", "remove", "clear", "settle")
+STATUS_MERGE_STACKS = "merge_stacks"
 STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta", "count", "health", "num"})
 TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
@@ -138,7 +139,8 @@ EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
 EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
 DAMAGE_TAKEN_EVENT = "on_damage_taken"
-DAMAGE_TAKEN_HAND_STAGES = ("record", "settled")
+DAMAGE_TAKEN_STAGES = {"hand": ("settled", "record"), "equipment": ("after_hooks", "settled")}
+DAMAGE_TAKEN_EQUIPMENT_SCOPES = ("target", "other_targets", "any_target")
 DAMAGE_PRE_EVENT = "on_damage_pre"
 DAMAGE_CARD_ZONES = ("hand", "equipment")
 DAMAGE_PRE_STAGES = ("before_status", "after_status")
@@ -1894,9 +1896,7 @@ REMOVED_ATOMIC_OPS = {
         '用 {"op":"move_card","zone":"exile","card":{"ref":"selected_card"},"log":false} 放逐。'
         '抽取的奖励用 create_card、status_op 和 log 结算。'
     ),
-    #   * AE-3：``mark_original_card``（起诉书给"被响应的那张牌"打标记）——
-    #     标记改写成被响应牌的 ``custom_vars``（读取方
-    #     ``_bio_indictment_converts_damage`` 同步改读 ``custom_vars``）。
+    # 通过被响应牌的变量筛选包级伤害钩子。
     "mark_original_card": (
         '{"op":"card_var_change","card":{"ref":"original_card"},'
         '"name":"_bio_indictment_target_id","mode":"set","value":{"op":"source_player"}}'
@@ -2013,6 +2013,7 @@ AUTHOR_SCHEMA = {
     "turnExclusionSelectors": list(TURN_EXCLUSION_SELECTORS),
     "turnExclusionFields": sorted(TURN_EXCLUSION_FIELDS),
     "statusActions": list(STATUS_ACTIONS),
+    "statusMergeStacks": STATUS_MERGE_STACKS,
     "statusOpRetiredFields": sorted(STATUS_OP_RETIRED_FIELDS),
     "tagOpActions": {scope: list(actions) for scope, actions in TAG_OP_ACTIONS.items()},
     "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
@@ -2052,7 +2053,8 @@ AUTHOR_SCHEMA = {
     "equipmentCardUsedEvent": EQUIPMENT_CARD_USED_EVENT,
     "equipmentHealthLossEvent": EQUIPMENT_HEALTH_LOSS_EVENT,
     "damageTakenEvent": DAMAGE_TAKEN_EVENT,
-    "damageTakenHandStages": list(DAMAGE_TAKEN_HAND_STAGES),
+    "damageTakenStages": {zone: list(stages) for zone, stages in DAMAGE_TAKEN_STAGES.items()},
+    "damageTakenEquipmentScopes": list(DAMAGE_TAKEN_EQUIPMENT_SCOPES),
     "damagePreEvent": DAMAGE_PRE_EVENT,
     "damageCardZones": list(DAMAGE_CARD_ZONES),
     "damagePreStages": list(DAMAGE_PRE_STAGES),
@@ -2134,6 +2136,7 @@ VALID_EVENT_HOOKS = {
     "after_play_card",
     "before_damage",
     "modify_damage",
+    DAMAGE_PRE_EVENT,
     "after_damage",
     "turn_start",
     "turn_end",

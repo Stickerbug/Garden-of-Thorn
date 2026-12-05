@@ -24,7 +24,8 @@ from mod_spec_v2 import (
     DAMAGE_PRE_EVENT,
     DAMAGE_PRE_EVENT_FIELDS,
     DAMAGE_PRE_STAGES,
-    DAMAGE_TAKEN_HAND_STAGES,
+    DAMAGE_TAKEN_EQUIPMENT_SCOPES,
+    DAMAGE_TAKEN_STAGES,
     DAMAGE_TYPES,
     DRAW_LOG_AMOUNTS,
     EQUIPMENT_ATTACK_DAMAGE_EVENT,
@@ -74,6 +75,7 @@ from mod_spec_v2 import (
     SELECTION_PRICE_RESOURCES,
     SNAPSHOT_ACTIONS,
     STATUS_ACTIONS,
+    STATUS_MERGE_STACKS,
     STATUS_OP_RETIRED_FIELDS,
     STEP_BODY_FIELDS,
     STEP_BODY_WHEN_LIST,
@@ -646,14 +648,18 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     errors.append(f"{event_path} 已移除，请使用 {DAMAGE_PRE_EVENT} 和 zone")
                 if event_name == DAMAGE_PRE_EVENT:
                     _validate_damage_pre_event(event_def, registry, event_path, errors)
-                hand_damage = event_name == DAMAGE_TAKEN_EVENT and event_def.get("zone") == "hand"
+                synchronous_damage = False
                 if registry == "cards" and event_name == DAMAGE_TAKEN_EVENT:
-                    if event_def.get("zone", "equipment") not in DAMAGE_CARD_ZONES:
+                    zone = event_def.get("zone", "equipment")
+                    if zone not in DAMAGE_CARD_ZONES:
                         errors.append(f"{event_path}.zone 必须是 {' / '.join(DAMAGE_CARD_ZONES)}")
-                    if "stage" in event_def and (not hand_damage or event_def["stage"] not in DAMAGE_TAKEN_HAND_STAGES):
-                        errors.append(f"{event_path}.stage 只用于手牌，可选 {' / '.join(DAMAGE_TAKEN_HAND_STAGES)}")
-                elif event_name == DAMAGE_TAKEN_EVENT and {"zone", "stage"} & event_def.keys():
-                    errors.append(f"{event_path}.zone 和 stage 只用于卡牌")
+                    elif "stage" in event_def and event_def["stage"] not in DAMAGE_TAKEN_STAGES[zone]:
+                        errors.append(f"{event_path}.stage 必须是 {' / '.join(DAMAGE_TAKEN_STAGES[zone])}")
+                    if "scope" in event_def and (zone != "equipment" or event_def["scope"] not in DAMAGE_TAKEN_EQUIPMENT_SCOPES):
+                        errors.append(f"{event_path}.scope 只用于装备，可选 {' / '.join(DAMAGE_TAKEN_EQUIPMENT_SCOPES)}")
+                    synchronous_damage = zone == "hand" or event_def.get("stage") == "settled"
+                elif event_name == DAMAGE_TAKEN_EVENT and {"zone", "stage", "scope"} & event_def.keys():
+                    errors.append(f"{event_path}.zone、stage 和 scope 只用于卡牌")
                 requirement = event_def.get("require")
                 if isinstance(requirement, dict) and "exile_reason" in requirement:
                     path = f"{event_path}.require.exile_reason"
@@ -703,7 +709,7 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{event_path}.limit 只能用于 {' / '.join(EQUIPMENT_LIMIT_EVENTS)}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0,
-                                        synchronous=event_name == DAMAGE_PRE_EVENT or hand_damage)
+                                        synchronous=event_name == DAMAGE_PRE_EVENT or synchronous_damage)
                 if total > MAX_EVENT_STEPS:
                     errors.append(f"{event_path} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
                 if "selection_price" in event_def:
@@ -1026,11 +1032,16 @@ def _validate_event_hooks(value: Any, errors: List[str], warnings: List[str]) ->
                 errors.append(f"{path} 只能用于 on_card_exiled")
             else:
                 _validate_exile_reasons(filter_spec["exile_reason"], path, errors)
+        if isinstance(filter_spec, dict) and "card_var" in filter_spec:
+            name = filter_spec["card_var"]
+            if not isinstance(name, str) or not name.strip():
+                errors.append(f"event_hooks[{i}].filter.card_var 必须是非空的牌内变量名")
         priority = row.get("priority", 0)
         if not isinstance(priority, int):
             errors.append(f"event_hooks[{i}].priority 必须是整数")
             row["priority"] = 0
-        total = _validate_steps(row.get("steps", []), f"event_hooks[{i}].steps", errors, warnings, depth=0)
+        total = _validate_steps(row.get("steps", []), f"event_hooks[{i}].steps", errors, warnings, depth=0,
+                                synchronous=hook_name == DAMAGE_PRE_EVENT)
         if total > MAX_EVENT_STEPS:
             errors.append(f"event_hooks[{i}].steps 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
         normalized.append(row)
@@ -1269,6 +1280,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
     if op == "status_op":
         if step.get("action", "add") not in STATUS_ACTIONS:
             errors.append(f"{label}.action 必须是 {' / '.join(STATUS_ACTIONS)}")
+        if STATUS_MERGE_STACKS in step and not isinstance(step[STATUS_MERGE_STACKS], bool):
+            errors.append(f"{label}.{STATUS_MERGE_STACKS} 必须是布尔值")
         for field in sorted(step.keys() & STATUS_OP_RETIRED_FIELDS):
             replacement = "action" if field == "mode" else "amount"
             errors.append(f"{label}.{field} 已移除，请使用 {replacement}")

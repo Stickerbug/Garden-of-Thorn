@@ -957,9 +957,10 @@ def test_lab_traces_hand_recording_and_clears_declared_variables_on_play():
     assert not report['after'][1]['discard'][0]['custom_vars']
 
 
-def test_lab_rejects_prompts_patched_into_hand_damage():
+@pytest.mark.parametrize('timing', [{'zone': 'hand'}, {'stage': 'settled', 'scope': 'other_targets'}])
+def test_lab_rejects_prompts_patched_into_synchronous_damage(timing):
     report = run_lab('1v1', steps=[], extra_cards=[{
-        'id': 'lab:marker', 'events': {'on_damage_taken': {'zone': 'hand', 'steps': []}},
+        'id': 'lab:marker', 'events': {'on_damage_taken': {**timing, 'steps': []}},
     }], patches=[{
         'target': 'lab:marker', 'target_type': 'card', 'op': 'append_event_steps', 'event': 'on_damage_taken',
         'steps': [{'op': 'request', 'type': 'target'}],
@@ -967,6 +968,49 @@ def test_lab_rejects_prompts_patched_into_hand_damage():
     assert not report['success']
     assert any('lab:marker.events.on_damage_taken.steps' in error and '同步结算' in error
                for error in report['errors'])
+
+
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_traces_poison_recovery_to_the_equipment_target(mode, enemy):
+    report = run_lab(mode, players=[{'health': 99}] + [{}] * (enemy - 1) + [{'health': 4}], steps=[
+        {'op': 'create_card', 'card': 'sewers:neem', 'zone': 'equipment', 'target': enemy, 'effect_target': 0},
+        {'op': 'create_card', 'card': 'sewers:neem', 'zone': 'equipment', 'effect_target': enemy},
+        {'op': 'direct_damage', 'target': enemy, 'amount': 10, 'damage_tag': 'gtn:poison'},
+    ])
+    assert report['success'], report['errors']
+    assert report['after'][0]['health'] == 100
+    assert report['after'][enemy]['health'] <= 0
+    assert report['log'].count(f'玩家{enemy + 1}的苦楝使玩家1回复1H') == 1
+    reactions = [row for row in report['trace'] if row['event'] == 'on_damage_taken']
+    assert [(row['op'], row['seat']) for row in reactions] == [('health_op', enemy)]
+
+
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_traces_indictment_conversion_per_hit_before_shields(mode, enemy):
+    report = run_lab(mode, card='lab:two_types', steps=[],
+                     players=[{}] * enemy + [{'hand': ['bio:indictment']}],
+                     actions=[{'action': 'response', 'seat': enemy, 'index': 0}],
+                     extra_cards=[{'id': 'lab:two_types', 'card_type': 'thorn', 'events': {'on_play': {'steps': [
+                         {'op': 'deal_damage', 'target': 'target', 'amount': 4, 'hits': 2},
+                         {'op': 'direct_damage', 'target': 'target', 'damage_tag': 'gtn:battery', 'amount': 5},
+                     ]}}}])
+    assert report['success'] and not report['pending'], report['errors']
+    assert report['after'][enemy]['health'] == report['before'][enemy]['health']
+    assert report['after'][enemy]['statuses']['jungle:shield'] == 13
+    conversions = [row for row in report['trace'] if row['event'] == 'on_damage_pre'
+                   and row['op'] == 'modify_event_value']
+    assert [row['changes']['variables']['local']['event_value']['before'] for row in conversions] == [4, 4, 5]
+
+
+def test_lab_validates_damage_scope_and_synchronous_package_hooks():
+    report = run_lab('1v1', steps=[], hooks=[{
+        'hook': 'on_damage_pre', 'filter': {'card_var': []}, 'steps': [{'op': 'request', 'type': 'target'}],
+    }], extra_cards=[{
+        'id': 'lab:listener', 'events': {'on_damage_taken': {'zone': 'hand', 'scope': 'any_target', 'stage': 'after_hooks'}},
+    }])
+    assert not report['success']
+    for detail in ('on_damage_taken.stage', 'on_damage_taken.scope', 'filter.card_var', '同步结算'):
+        assert any(detail in error for error in report['errors']), report['errors']
 
 
 @pytest.mark.parametrize('mode, seat', [('1v1', 1), ('2v2', 2)])

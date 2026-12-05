@@ -562,6 +562,18 @@ def test_official_shield_decay_condition_respects_sunflower(monkeypatch):
     assert engine._custom_status_value(0, 'jungle:shield', 'shield') == 4
 
 
+def test_status_op_can_add_to_the_primary_stack_without_merging_saved_keys():
+    engine = make_engine()
+    player = engine.players[1]
+    player.custom_statuses = {'shield': 5}
+    engine._run_effect_list(0, None, [{
+        'op': 'status_op', 'status': 'jungle:shield', 'target': 1, 'amount': 3, 'merge_stacks': False,
+    }], None, {})
+    assert player.custom_statuses == {'shield': 5, 'jungle:shield': 3}
+    assert engine._status_stack_value(1, 'jungle:shield') == 8
+    assert engine.players[0].achievement_max_enemy_status_types == 2
+
+
 def _with_jungle_root():
     from mod_loader import load_mod
 

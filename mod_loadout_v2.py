@@ -513,7 +513,7 @@ def _apply_patch(patch: Dict[str, Any], result: LoadoutResult) -> bool:
         if not isinstance(event_def, dict):
             event_def = {"steps": []}
             events[event_name] = event_def
-        if event_name == DAMAGE_TAKEN_EVENT and event_def.get("zone") == "hand":
+        if event_name == DAMAGE_TAKEN_EVENT and (event_def.get("zone") == "hand" or event_def.get("stage") == "settled"):
             errors: list[str] = []
             path = f"{owner} patch {target}.events.{event_name}.steps"
             _validate_steps(steps, path, errors, depth=0, synchronous=True)

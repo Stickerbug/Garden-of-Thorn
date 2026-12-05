@@ -24,7 +24,7 @@ from gtn.rules.runtime_inputs import (
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import (
     EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_EXILED_EVENT, EQUIPMENT_CARD_SETTLED_EVENT,
-    EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES, DAMAGE_TAKEN_EVENT,
+    EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES, DAMAGE_PRE_EVENT, DAMAGE_TAKEN_EVENT,
     EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
 )
 
@@ -103,6 +103,9 @@ def v2_hook_filter_matches(self: GameEngine, hook: dict, context: dict) -> bool:
                 return False
         elif key == 'card_id':
             if not card or str(getattr(card, 'def_id', '')) != str(expected):
+                return False
+        elif key == 'card_var':
+            if expected not in (getattr(card, 'custom_vars', None) or {}):
                 return False
         elif key in ('source', 'source_player'):
             if str(context.get('source_player')) != str(expected):
@@ -774,44 +777,67 @@ def dispatch_equipment_target_card_used(
 def dispatch_damage_taken(
     engine: GameEngine, player_id: int, source_id: int | None, damage: int, *,
     kind: str, damage_type: str, damage_tag: str, source: str = '', health_lost: int = 0,
-    zone: str = 'equipment', stage: str = 'settled',
+    stage: str = 'after_hooks',
 ) -> None:
     if damage <= 0 or not engine._valid_player_id(player_id):
         return
-    hand_player = engine.players[player_id] if zone == 'hand' else None
-    hand_listeners = []
-    if hand_player is not None:
-        for card in hand_player.hand:
-            declaration = card_event_declaration(card.card_def, DAMAGE_TAKEN_EVENT)
-            if declaration and declaration.get('zone') == 'hand' and declaration.get('stage', 'settled') == stage:
-                hand_listeners.append(card)
-        if not hand_listeners:
-            return
     event = DAMAGE_TAKEN_EVENT.removeprefix('on_')
-    context = {
-        'source_id': -1 if source_id is None else source_id,
-        'target_id': player_id, 'damage': damage, 'damage_amount': damage,
-        'damage_kind': kind, 'damage_type': damage_type, 'damage_tag': damage_tag,
-        'health_lost': health_lost,
-    }
-    if kind == 'direct':
-        context['damage_source_name'] = source
-    if isinstance(source_id, int) and source_id >= 0:
-        context['event_source_name'] = engine.pn(source_id)
-    if hand_player is not None:
-        for card in hand_listeners:
-            if card in hand_player.hand:
-                engine._run_card_event(player_id, card, event, None, context)
+    context = None
+    for actor, card, owner in _damage_taken_listeners(engine, player_id, event, stage):
+        if context is None:
+            context = {
+                'source_id': -1 if source_id is None else source_id,
+                'target_id': player_id, 'damage': damage, 'damage_amount': damage,
+                'damage_kind': kind, 'damage_type': damage_type, 'damage_tag': damage_tag,
+                'health_lost': health_lost,
+            }
+            if kind == 'direct':
+                context['damage_source_name'] = source
+            if isinstance(source_id, int) and source_id >= 0:
+                context['event_source_name'] = engine.pn(source_id)
+        extra = context if owner is None else {
+            **context, 'selected_equipment_instance_id': card.instance_id, 'selected_equipment_owner_id': owner,
+        }
+        engine._run_card_event(actor, card, event, None, extra)
+
+
+def _damage_taken_listeners(
+    engine: GameEngine, player_id: int, event: str, stage: str,
+) -> Iterable[tuple[int, CardInstance, int | None]]:
+    if stage in ('record', 'settled'):
+        player = engine.players[player_id]
+        for card in tuple(player.hand):
+            declaration = card_event_declaration(card.card_def, DAMAGE_TAKEN_EVENT)
+            if (declaration and declaration.get('zone') == 'hand'
+                    and declaration.get('stage', 'settled') == stage and card in player.hand):
+                yield player_id, card, None
+    if stage == 'record':
         return
-    for owner, equipment in list(engine._iter_equipment_targeting_player(player_id)):
-        declaration = card_event_declaration(equipment.card_def, DAMAGE_TAKEN_EVENT)
-        if declaration and declaration.get('zone') == 'hand':
-            continue
-        if engine._has_card_event(equipment.card_def, event):
-            engine._run_card_event(player_id, equipment.card_instance, event, None, {
-                **context, 'selected_equipment_instance_id': equipment.card_instance.instance_id,
-                'selected_equipment_owner_id': owner,
-            })
+    listeners = _equipment_damage_listeners(engine, player_id, event, stage)
+    if stage == 'after_hooks':
+        listeners = list(listeners)
+    for owner, actor, equipment in listeners:
+        yield actor, equipment.card_instance, owner
+
+
+def _equipment_damage_listeners(
+    engine: GameEngine, player_id: int, event: str, stage: str,
+) -> Iterable[tuple[int, int, EquipmentInstance]]:
+    for owner_id, owner in enumerate(engine.players):
+        for equipment in tuple(owner.equipment):
+            declaration = card_event_declaration(equipment.card_def, DAMAGE_TAKEN_EVENT)
+            if declaration is None:
+                if stage != 'after_hooks' or not engine._has_card_event(equipment.card_def, event):
+                    continue
+                declaration = {}
+            if declaration.get('zone', 'equipment') != 'equipment' or declaration.get('stage', 'after_hooks') != stage:
+                continue
+            scope = declaration.get('scope', 'target')
+            targets_victim = engine._equipment_effect_target_id(equipment, owner_id) == player_id
+            if (scope == 'target' and not targets_victim) or (scope == 'other_targets' and targets_victim):
+                continue
+            if engine._non_stack_equipment_is_active(equipment):
+                yield owner_id, player_id if scope == 'target' else owner_id, equipment
 
 
 def dispatch_equipment_health_loss(engine: GameEngine, player_id: int, amount: int) -> None:
@@ -1026,6 +1052,27 @@ def run_v2_after_damage_hooks(engine: GameEngine, context: dict, dealt: int) -> 
     context['current_action']['actual_damage'] = dealt
     context['current_event'] = 'after_damage'
     engine._run_v2_event_hooks('after_damage', context, dealt)
+
+
+def run_damage_pre_hooks(
+    engine: GameEngine, context: dict, amount: int, source_id: int | None, card: CardInstance | None = None,
+) -> int:
+    hooks = engine._v2_hooks_for(DAMAGE_PRE_EVENT)
+    if not hooks:
+        return amount
+    ctx = {
+        **context,
+        'card': card if card is not None else getattr(engine, '_active_v2_card', None),
+    }
+    if not any(engine._v2_hook_filter_matches(hook, ctx) for hook in hooks):
+        return amount
+    ctx['current_event'] = DAMAGE_PRE_EVENT
+    ctx['_defer_stat_events'] = True
+    ctx['vars'] = {**context['vars'], 'amount': amount}
+    ctx['current_action'] = {**context['current_action'], 'amount': amount}
+    result = engine._coerce_v2_damage_value(engine._run_v2_event_hooks('on_damage_pre', ctx, amount), amount)
+    engine._record_achievement_damage_output(source_id, amount - result)
+    return result
 
 
 def dispatch_equipment_attack_damage(

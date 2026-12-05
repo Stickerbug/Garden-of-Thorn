@@ -21,7 +21,7 @@ from cards import (
 from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_mod_runtime_error
 from mod_spec_v2 import (
     EQUIPMENT_DESTROY_FILTERS, EQUIPMENT_DESTROY_SCOPES, EQUIPMENT_DISPOSAL_PICKS, EQUIPMENT_OP_MODES,
-    HEALTH_MODES, RESOURCE_AMOUNT_FIELDS, SNAPSHOT_ACTIONS, STATUS_ACTIONS, TURN_CONTROL_MODES,
+    HEALTH_MODES, RESOURCE_AMOUNT_FIELDS, SNAPSHOT_ACTIONS, STATUS_ACTIONS, STATUS_MERGE_STACKS, TURN_CONTROL_MODES,
     VALUE_STEP_MODES, retired_step_message,
 )
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, damage_defenses, declared_card_effects
@@ -1480,7 +1480,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         card_events.dispatch_damage_taken(
             self, target_id, source_id, amount, kind=kind, damage_type=damage_type, damage_tag=damage_tag,
-            source=source, health_lost=health_lost, zone='hand', stage='record',
+            source=source, health_lost=health_lost, stage='record',
         )
         if 0 <= target_id < len(self.players):
             target = self.players[target_id]
@@ -5107,12 +5107,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             'auto_play', RuntimeError(f'unsupported mode: {mode}'), player_id, card,
         )
 
-    # Round 40 / 批次 AE-3：``mark_original_card``（给"被响应的那张牌"打标记）
-    # 已下沉为卡牌自定义变量 —— 数据写
-    # ``card_var_change(card:{"ref":"original_card"}, name:…, value:{"op":"source_player"})``，
-    # 读取方 :meth:`_bio_indictment_converts_damage` 改读 ``custom_vars``。
-    # 旧名见 ``mod_spec_v2.REMOVED_ATOMIC_OPS``。
-
     _atomic_copy_card = card_movement.copy_cards
 
     def _atomic_shuffle(self, player_id, card, params, log, choice, context):
@@ -5873,28 +5867,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _bio_queue_auto_play = queued_auto_play._bio_queue_auto_play
     _bio_drain_auto_play_queue = queued_auto_play._bio_drain_auto_play_queue
-
-    def _bio_indictment_converts_damage(self, target_id: int, amount: int,
-                                        damage_type: Optional[str], damage_tag: Optional[str],
-                                        source_card: Optional[CardInstance] = None) -> bool:
-        amount = max(0, int(amount or 0))
-        if amount <= 0 or not self._valid_player_id(target_id):
-            return False
-        source_card = source_card or getattr(self, '_active_v2_card', None)
-        if source_card is None:
-            return False
-        # Round 40 / 批次 AE-3：标记从实例属性搬进 ``custom_vars``（起诉书的数据
-        # 现在写 ``card_var_change``），读取方跟着换 ``custom_vars``。
-        marker = (getattr(source_card, 'custom_vars', None) or {}).get('_bio_indictment_target_id', -1)
-        if int(marker or -1) != target_id:
-            return False
-        is_physical = damage_type == DAMAGE_TYPE_PHYSICAL
-        is_electric = str(damage_tag or '') in (DAMAGE_TAG_BATTERY, 'electric', '电伤')
-        if not (is_physical or is_electric):
-            return False
-        self._add_custom_status_value(target_id, 'jungle:shield', amount)
-        self.log_msg(f"{self.pn(target_id)}的起诉书将{amount}点伤害转化为{amount}层护盾")
-        return True
 
     def _jurassic_redirect_healing(self, player_id: int, amount: int) -> int:
         amount = max(0, int(amount or 0))
@@ -9960,6 +9932,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                     target=self.pn(target_id),
                     amount=healed,
                     count=healed,
+                    healed=healed,
                     source=self.pn(player_id),
                     name=card.name_cn if card is not None else '',
                 ) or default_line)
@@ -10828,29 +10801,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         )
         return True
 
-    def _sewers_neem_after_poison_health_loss(self, victim_id: int, health_lost: int) -> None:
-        health_lost = max(0, int(health_lost or 0))
-        if health_lost <= 0:
-            return
-        amount = health_lost // 2
-        if amount <= 0:
-            return
-        for owner_id, owner in enumerate(self.players):
-            for eq in list(getattr(owner, 'equipment', []) or []):
-                if not self._card_has_flag(getattr(eq, 'card_instance', None), 'heals_target_on_poison_loss'):
-                    continue
-                if not self._non_stack_equipment_is_active(eq):
-                    continue
-                target_id = self._equipment_effect_target_id(eq, owner_id)
-                if target_id == victim_id or not self._valid_player_id(target_id):
-                    continue
-                target = self.players[target_id]
-                before = int(getattr(target, 'health', 0) or 0)
-                target.heal(amount)
-                healed = max(0, int(getattr(target, 'health', 0) or 0) - before)
-                if healed > 0:
-                    self.log_msg(f"{self.pn(owner_id)}的苦楝使{self.pn(target_id)}回复{healed}H")
-
     def _atomic_crit_multiplier_add(self, player_id, card, params, log, choice, context):
         amount = float(params.get('amount', 0.5) or 0.5)
         temporary = bool(params.get('temporary', False))
@@ -11100,6 +11050,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                 str(key) for key in raw_stack_keys
                 if str(key or '')
             ] if isinstance(raw_stack_keys, (list, tuple, set)) else []
+            unmerged_stacks = 0
+            if len(storage_keys) > 1 and params.get(STATUS_MERGE_STACKS) is False:
+                unmerged_stacks = self._custom_status_value(target_id, *storage_keys[1:])
+                storage_keys = storage_keys[:1]
             if storage_keys:
                 current = self._custom_status_value(target_id, *storage_keys)
             else:
@@ -11122,8 +11076,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                 max_stack = max(0, int(definition.get('max_stack') or 0))
             except (TypeError, ValueError):
                 max_stack = 0
-            if max_stack > 0 and value > max_stack:
-                value = max_stack
+            if max_stack > 0:
+                value = min(value, max(0, max_stack - unmerged_stacks))
             keep_zero = bool(
                 definition.get('keep_when_zero') or definition.get('keep_zero')
                 or self._status_keep_when_zero(status_text)
