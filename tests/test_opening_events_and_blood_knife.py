@@ -428,10 +428,12 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         self.assertEqual(OPENING_EVENT_I18N[12]['desc']['zh'], expected)
         leaf_text = CARD_DEFS['Leaf'].effect_text.replace('[[icon:H]]', 'H')
         magic_leaf_text = CARD_DEFS['MagicLeaf'].effect_text.replace('[[icon:M]]', 'M').replace('[[icon:D]]', 'D')
-        self.assertIn('装备拥有者回合开始时，回复目标1H', leaf_text)
+        self.assertIn('目标回合开始时，回复目标1H', leaf_text)
+        self.assertIn('目标回合开始时，回复目标1M', magic_leaf_text)
         self.assertIn('可花费3M', magic_leaf_text)
         self.assertIn('对其造成8D', magic_leaf_text)
-        self.assertIn('装备拥有者回合开始时，回复目标1H', CARD_I18N['Leaf']['effect']['zh'])
+        self.assertIn('目标回合开始时，回复目标1H', CARD_I18N['Leaf']['effect']['zh'])
+        self.assertIn('目标回合开始时，回复目标1M', CARD_I18N['MagicLeaf']['effect']['zh'])
         self.assertIn('可花费3M', CARD_I18N['MagicLeaf']['effect']['zh'])
 
         vanilla_path = Path(__file__).resolve().parents[1] / 'mods' / 'Vanilla Cards.gtnmod'
@@ -442,9 +444,10 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         for localized in (english, french, japanese):
             self.assertNotIn('12[[icon:D]]', localized['vanilla:magicleaf']['effect_text'])
             self.assertIn('8[[icon:D]]', localized['vanilla:magicleaf']['effect_text'])
-        self.assertIn("equipment owner's turn", english['vanilla:leaf']['effect_text'])
-        self.assertIn("propriétaire de l'équipement", french['vanilla:leaf']['effect_text'])
-        self.assertIn('装備の所有者', japanese['vanilla:leaf']['effect_text'])
+        for card_id in ('vanilla:leaf', 'vanilla:magicleaf'):
+            self.assertIn("the target's turn", english[card_id]['effect_text'])
+            self.assertIn('du tour de la cible', french[card_id]['effect_text'])
+            self.assertIn('対象のターン開始', japanese[card_id]['effect_text'])
 
     def test_equal_suffering_uses_team_damage_in_two_vs_two(self):
         engine = GameEngine2v2()
