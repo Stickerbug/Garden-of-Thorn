@@ -28,11 +28,15 @@ from mod_spec_v2 import (
     EQUIPMENT_DESTROY_SCOPES,
     EQUIPMENT_DISPOSAL_PICKS,
     EQUIPMENT_DRAW_DAMAGE_FIELDS,
+    EQUIPMENT_LIMIT_EVENTS,
     EQUIPMENT_OP_MODES,
     EQUIPMENT_OP_RETIRED_FIELDS,
     EQUIPMENT_STATUS_ARMOR_FIELDS,
     EQUIPMENT_TURN_START_EVENT,
     EQUIPMENT_TURN_START_TIMINGS,
+    EVENT_LIMIT_MODES,
+    EVENT_LIMIT_RESETS,
+    EVENT_LIMIT_SCOPES,
     EVENT_HOOK_OPS,
     EXPRESSION_OPS,
     FIRST_DRAFT_OFFER,
@@ -638,10 +642,13 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{event_path}.priority 必须是整数")
                     if "filter" in event_def:
                         _validate_card_filter(event_def["filter"], f"{event_path}.filter", errors)
-                    if "once_per_target_turn" in event_def and not is_namespaced_id(event_def["once_per_target_turn"]):
-                        errors.append(f"{event_path}.once_per_target_turn 必须使用完整资源 ID")
-                elif "once_per_target_turn" in event_def:
-                    errors.append(f"{event_path}.once_per_target_turn 只能用于卡牌的 {EQUIPMENT_CARD_USED_EVENT}")
+                if "once_per_target_turn" in event_def:
+                    errors.append(f"{event_path}.once_per_target_turn 已移除，请使用 limit")
+                if "limit" in event_def:
+                    if registry == "cards" and event_name in EQUIPMENT_LIMIT_EVENTS:
+                        _validate_event_limit(event_def["limit"], f"{event_path}.limit", errors)
+                    else:
+                        errors.append(f"{event_path}.limit 只能用于 {' / '.join(EQUIPMENT_LIMIT_EVENTS)}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0)
                 if total > MAX_EVENT_STEPS:
@@ -1137,6 +1144,12 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _validate_copy_card(step, label, errors, fields=fields)
     if op == "auto_play":
         _validate_auto_play(step, label, errors)
+    if op == "direct_damage" and "record_result" in step:
+        value = step["record_result"]
+        if not isinstance(value, bool) and not (
+            isinstance(value, dict) and isinstance(value.get("op"), str) and value["op"] in CONDITION_OPS
+        ):
+            errors.append(f"{label}.record_result 必须是布尔值或条件表达式")
     if op == "schedule":
         _validate_schedule(step, label, errors)
     if op == "for_each":
@@ -1261,6 +1274,31 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
     if not (type(amount) is int and amount >= 0 or isinstance(amount, dict)):
         errors.append(f"{label}.amount 必须是非负整数或数值表达式")
     _validate_card_destination(step, label, errors, zone=step.get("zone"))
+
+
+def _validate_event_limit(limit: Any, path: str, errors: list[str]) -> None:
+    if not isinstance(limit, dict):
+        errors.append(f"{path} 必须是对象")
+        return
+    for field in limit.keys() - {"key", "scope", "count", "reset"}:
+        errors.append(f"{path}.{field} 不是次数限制参数")
+    if not is_namespaced_id(limit.get("key")):
+        errors.append(f"{path}.key 必须使用完整资源 ID")
+    if limit.get("scope") not in EVENT_LIMIT_SCOPES:
+        errors.append(f"{path}.scope 必须是 {' / '.join(EVENT_LIMIT_SCOPES)}")
+    count = limit.get("count")
+    if type(count) is not int or count < 1:
+        errors.append(f"{path}.count 必须是正整数")
+    reset = limit.get("reset")
+    if isinstance(reset, dict) and reset.keys() != set(EVENT_LIMIT_MODES):
+        errors.append(f"{path}.reset 必须为 {' / '.join(EVENT_LIMIT_MODES)} 各声明重置时点")
+        return
+    resets = reset.items() if isinstance(reset, dict) else (("", reset),)
+    for mode, events in resets:
+        if (not isinstance(events, list) or not events or any(event not in EVENT_LIMIT_RESETS for event in events)
+                or len(events) != len(set(events))):
+            prefix = f"{path}.reset.{mode}" if mode else f"{path}.reset"
+            errors.append(f"{prefix} 必须是非空且无重复的时点数组，可选 {' / '.join(EVENT_LIMIT_RESETS)}")
 
 
 def _is_value_expression(value: Any) -> bool:

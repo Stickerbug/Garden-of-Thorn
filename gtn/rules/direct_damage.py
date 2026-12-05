@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from gtn.rules.card_events import dispatch_equipment_health_loss
+from gtn.rules.card_events import dispatch_equipment_damage_taken, dispatch_equipment_health_loss
 from gtn.rules.damage_types import (
     DAMAGE_TAG_DIRECT,
     DAMAGE_TAG_FIRE,
@@ -139,10 +139,9 @@ def settle_direct_damage(
     if resolved_damage_tag == DAMAGE_TAG_POISON and health_lost > 0:
         engine._sewers_neem_after_poison_health_loss(player_id, health_lost)
     engine._run_v2_after_damage_hooks(damage_context, actual)
-    engine._run_direct_damage_taken_equipment_events(
-        player_id,
-        source_id,
-        actual,
+    dispatch_equipment_damage_taken(
+        engine, player_id, source_id, actual,
+        kind='direct',
         damage_type=resolved_damage_type,
         damage_tag=resolved_damage_tag,
         source=source,

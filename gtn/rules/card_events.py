@@ -23,7 +23,7 @@ from gtn.rules.runtime_inputs import (
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import (
     EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_SETTLED_EVENT, EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES,
-    EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
+    EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
 )
 
 if TYPE_CHECKING:
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 
 _MISSING = object()
-EQUIPMENT_TURN_USES_KEY = '_equipment_turn_uses'
+_EVENT_USES = '_event_uses'
 PACKAGE_HOOK_NAMES = {
     'resource_spent': 'on_resource_spent',
     'player_stat_changed': 'on_player_stat_changed',
@@ -532,6 +532,30 @@ def run_v2_card_event(
     return result
 
 
+def reset_event_uses(engine: GameEngine, boundary: str, player_id: int | None = None) -> None:
+    players = engine.players if player_id is None else (engine.players[player_id],)
+    for player in players:
+        uses = player.custom_vars.get(_EVENT_USES)
+        if not uses:
+            continue
+        for key in [key for key, use in uses.items() if boundary in use['reset']]:
+            del uses[key]
+        if not uses:
+            del player.custom_vars[_EVENT_USES]
+
+
+def _event_use(
+    engine: GameEngine, limit: dict, owner_id: int, context: dict,
+) -> dict:
+    player_id = (context['target_id'] if limit['scope'] == 'target'
+                 else context.get('selected_equipment_owner_id', owner_id))
+    resets = limit['reset']
+    if isinstance(resets, dict):
+        resets = resets['2v2' if getattr(engine, 'teams', None) else '1v1']
+    uses = engine.players[player_id].custom_vars.setdefault(_EVENT_USES, {})
+    return uses.setdefault(limit['key'], {'count': 0, 'reset': resets})
+
+
 def run_card_event(
     engine: GameEngine, owner_id: int, card: CardInstance, event_name: str,
     choice: dict | None = None, extra_context: dict | None = None,
@@ -545,9 +569,16 @@ def run_card_event(
         if not engine._event_requirement_matches(event_def.get('require'), extra_context or {}):
             return False
     if event_def:
+        limit = event_def.get('limit') if isinstance(event_def, dict) else None
+        use = _event_use(engine, limit, owner_id, extra_context or {}) if limit else None
+        if use is not None and use['count'] >= limit['count']:
+            return False
         if not engine._claim_turn_boundary_card_event(owner_id, card, event_name, extra_context):
             return True
         engine._run_v2_card_event(owner_id, card, v2_event_name, choice, extra_context)
+        # Synchronous reactions finish before consuming this use.
+        if use is not None:
+            use['count'] += 1
         return True
     if engine._has_script_entry(card.card_def, event_name):
         effects = engine._get_script_effects(card.card_def, event_name)
@@ -732,14 +763,30 @@ def dispatch_equipment_target_card_used(
         equipment_card = equipment.card_instance
         if 'filter' in declaration and not engine._card_matches_filter(card, declaration['filter'], owner, equipment_card):
             continue
-        if key := declaration.get('once_per_target_turn'):
-            if not engine._event_requirement_matches(declaration.get('require'), context):
-                continue
-            used = engine.players[player_id].custom_vars.setdefault(EQUIPMENT_TURN_USES_KEY, {})
-            if key in used:
-                continue
-            used[key] = True
         engine._run_card_event(owner, equipment_card, event, None, context)
+
+
+def dispatch_equipment_damage_taken(
+    engine: GameEngine, player_id: int, source_id: int | None, damage: int, *,
+    kind: str, damage_type: str, damage_tag: str, source: str = '',
+) -> None:
+    if damage <= 0:
+        return
+    event = EQUIPMENT_DAMAGE_TAKEN_EVENT.removeprefix('on_')
+    context = {
+        'source_id': source_id, 'target_id': player_id, 'damage': damage, 'damage_amount': damage,
+        'damage_kind': kind, 'damage_type': damage_type, 'damage_tag': damage_tag,
+    }
+    if kind == 'direct':
+        context['damage_source_name'] = source
+    if isinstance(source_id, int) and source_id >= 0:
+        context['event_source_name'] = engine.pn(source_id)
+    for owner, equipment in list(engine._iter_equipment_targeting_player(player_id)):
+        if engine._has_card_event(equipment.card_def, event):
+            engine._run_card_event(player_id, equipment.card_instance, event, None, {
+                **context, 'selected_equipment_instance_id': equipment.card_instance.instance_id,
+                'selected_equipment_owner_id': owner,
+            })
 
 
 def dispatch_equipment_health_loss(engine: GameEngine, player_id: int, amount: int) -> None:

@@ -521,6 +521,7 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
         # Round 28: 走共享的 ``step_is_silent``，``no_log`` / ``hide_log`` 与
         # ``silent`` / ``log: false`` 在两条伤害管线上是同一个开关。
         silent_damage = step_is_silent(step, params)
+        record_result = check_v2_condition(engine, context, params.get("record_result", True))
         total = 0
         positive_hits = 0
         for target_id in _as_player_list(engine, resolve_v2_target(engine, context, params.get("target", "target"))):
@@ -545,7 +546,7 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                 target_total += dealt
                 if dealt > 0:
                     target_hits += 1
-            if hasattr(engine, "_last_damage_value"):
+            if record_result and hasattr(engine, "_last_damage_value"):
                 try:
                     engine._last_damage_value[target_id] = int(target_total)
                 except Exception:

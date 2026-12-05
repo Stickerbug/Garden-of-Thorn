@@ -789,6 +789,42 @@ def test_lab_checks_follow_up_event_scope_and_auto_play_parameters():
         assert any(f'.{field} ' in error for error in report['errors'])
 
 
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_traces_filtered_damage_reactions_with_a_shared_owner_limit(mode, enemy):
+    report = run_lab(mode, players=[{'magic': 0}], extra_cards=[{
+        'id': 'lab:listener', 'card_type': 'root', 'events': {'on_damage_taken': {
+            'require': {'damage_kind': 'attack'},
+            'limit': {'key': 'lab:shared', 'scope': 'owner', 'count': 3,
+                      'reset': {'1v1': ['round_start'], '2v2': ['turn_start']}},
+            'steps': [{'op': 'resource_op', 'target': 'equipment_owner', 'resource': 'm', 'delta': 1,
+                       'log': '{target}的测试装备：+1M'}],
+        }},
+    }], steps=[
+        {'op': 'create_card', 'card': 'lab:listener', 'zone': 'equipment', 'effect_target': enemy, 'amount': 2},
+        {'op': 'direct_damage', 'target': enemy, 'amount': 3, 'damage_type': 'physical'},
+        {'op': 'deal_damage', 'target': enemy, 'amount': 3, 'hits': 2},
+    ])
+    assert report['success'], report['errors']
+    assert report['after'][0]['magic'] == 3
+    assert report['after'][enemy]['magic'] == report['before'][enemy]['magic']
+    assert [item['op'] for item in report['trace'] if item['event'] == 'on_damage_taken'] == ['resource_op'] * 3
+    assert '玩家1的测试装备：+1M' in report['log']
+
+
+def test_lab_rejects_invalid_event_limits_and_damage_result_condition():
+    report = run_lab('1v1', steps=[{
+        'op': 'direct_damage', 'target': 'enemy', 'amount': 1, 'record_result': 'false',
+    }], event_fields={'limit': {}}, extra_cards=[{
+        'id': 'lab:listener', 'card_type': 'root', 'events': {'on_damage_taken': {
+            'limit': {'key': 'unnamed', 'scope': 'enemy', 'count': True, 'reset': ['turn_end', 'turn_end']},
+            'steps': [],
+        }},
+    }])
+    assert not report['success']
+    for field in ('on_play.limit', 'limit.key', 'limit.scope', 'limit.count', 'limit.reset', 'record_result'):
+        assert any(f'.{field} ' in error for error in report['errors'])
+
+
 def test_lab_traces_executed_branches_bindings_and_skipped_steps():
     report = run_lab('1v1', None, steps=[
         {'op': 'set_var', 'name': 'gain', 'value': 3},

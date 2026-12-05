@@ -13477,8 +13477,6 @@ function cardHasWideStrikeFlag(cardDict, cardDef = null) {
 const INTERNAL_CARD_FLAG_SET = new Set([
     'auto_play_no_queue',
     'owner_target',
-    'attack_hits_only',
-    'retaliate_on_attack_hit',
     'applies_hand_charge',
     'blocks_special_effect_damage',
     'blocks_special_effect_interference',

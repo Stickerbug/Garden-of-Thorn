@@ -430,7 +430,6 @@ class PlayerState:
         self.nazar_active: bool = False
         self.nazar_big_hits: int = 0
         self.equipment_protection: int = 0
-        self.magic_battery_m_this_turn: int = 0
         self.coffee_first_use: bool = True
         self.invincible: bool = False
         self.invincible_until_player: Optional[int] = None
@@ -545,7 +544,6 @@ class PlayerState:
         self.custom_vars: Dict[str, int] = {
             '\u5496\u5561\u9996\u6b21\u4f7f\u7528': 1,
             '\u4e09\u89d2\u5f62\u5c42\u6570': 0,
-            '\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54': 0,
         }
         self.custom_statuses: Dict[str, int] = {}
         self.negate_next_skill: bool = False
@@ -859,7 +857,6 @@ class PlayerState:
         if 'custom_statuses' in d:
             ps.custom_statuses = d.get('custom_statuses', {})
         ps.custom_vars.setdefault('\u5496\u5561\u9996\u6b21\u4f7f\u7528', 1 if ps.coffee_first_use else 0)
-        ps.custom_vars.setdefault('\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54', int(ps.magic_battery_m_this_turn))
         return ps
 
     def find_hand_card(self, instance_id: int) -> Optional[CardInstance]:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from gtn.rules.card_events import EQUIPMENT_TURN_USES_KEY, dispatch_zone_owner_events, drain_turn_boundary_sources
+from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources, reset_event_uses
 from gtn.rules.damage_types import DAMAGE_TAG_BATTERY, DAMAGE_TYPE_MAGIC
 from gtn.rules.effect_targets import ACTIVE_TARGET_EXCLUSIONS
 
@@ -187,7 +187,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
         engine.log_msg(f"{engine.pn(player_id)}的无敌效果结束")
     engine._decay_ocean_card_charge_turn_end(player_id)
     player.custom_vars.pop(ACTIVE_TARGET_EXCLUSIONS, None)
-    player.custom_vars.pop(EQUIPMENT_TURN_USES_KEY, None)
+    reset_event_uses(engine, 'turn_end', player_id)
     from gtn.rules.formal_logic_runtime import on_turn_end as formal_logic_turn_end
 
     formal_logic_turn_end(engine, player_id)

@@ -3,6 +3,7 @@ import math
 import time  # Response-window callers can patch the shared clock through this module.
 from typing import List, Optional, Tuple, Set
 from game_engine import GameEngine, EquipmentInstance
+from gtn.rules.card_events import reset_event_uses
 from gtn.rules.card_play import play_from_hand
 from gtn.rules.card_uniqueness import enforce_team_unique_cards
 from gtn.rules.counter_resolution import (
@@ -345,6 +346,7 @@ class GameEngine2v2(GameEngine):
                         self.log_msg(f"{self.pn(ps.player_id)}的血盾已失效")
 
     def _start_draw_phase(self):
+        reset_event_uses(self, 'round_start')
         self.log_msg(f"=== 第{self.round_num}回合 ===")
         self._decay_all_blood_shields_for_round()
         self._apply_late_round_fire_pressure()
@@ -542,8 +544,6 @@ class GameEngine2v2(GameEngine):
             self._antennae_reveal_targets[player_id] = None
         self._return_cogwheel_cards_now(player_id)
         self._clear_turn_card_tracking(player_id)
-        ps.magic_battery_m_this_turn = 0
-        ps.custom_vars['\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54'] = 0
         early_owner_turn_start_equipment = prepare_turn_start_draw(self, player_id, ps, stop_after_turn_hook=True)
         if early_owner_turn_start_equipment is None:
             return False

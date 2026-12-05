@@ -132,6 +132,11 @@ EQUIPMENT_COMBINE_COPIES = "combine_copies"
 EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
 EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
+EQUIPMENT_DAMAGE_TAKEN_EVENT = "on_damage_taken"
+EQUIPMENT_LIMIT_EVENTS = (EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_DAMAGE_TAKEN_EVENT)
+EVENT_LIMIT_SCOPES = ("owner", "target")
+EVENT_LIMIT_RESETS = ("round_start", "turn_start", "turn_end")
+EVENT_LIMIT_MODES = ("1v1", "2v2")
 RESPONSE_REQUIRES_LETHAL = "requires_lethal"
 EQUIPMENT_OP_MODES = (
     "armor", "destroy", "exile", "seal", "unprotect", "arm_draw_damage",
@@ -746,7 +751,7 @@ EVENT_HOOK_OPS = frozenset({
     # 区域流动
     "enter_hand", "on_enter_hand",
     # 受击 / 装备
-    "damage_taken", "on_damage_taken", EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT,
+    "damage_taken", EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipment_trigger", "on_equipment_trigger",
     "equipment_triggered", "on_equipment_triggered",
     "equipment_destroy", "on_equipment_destroy",
@@ -840,6 +845,10 @@ DAMAGE_PIPELINE_BOTH_LABEL = "两条管线"
 # 参数名 → 适用管线 + 等价别名 + 口径说明。
 # ``pipelines`` 是 (DAMAGE_PIPELINE_ATTACK, DAMAGE_PIPELINE_DIRECT) 的子集。
 DAMAGE_PARAM_PIPELINES = {
+    "record_result": {
+        "pipelines": (DAMAGE_PIPELINE_DIRECT,),
+        "note": "默认为 true。关闭时仅在本次事件内记录 last_damage，不覆盖全局伤害结果。",
+    },
     # ---- 两条管线共用（同一个名字、同一份语义）----
     "target": {
         "pipelines": (DAMAGE_PIPELINE_ATTACK, DAMAGE_PIPELINE_DIRECT),
@@ -1976,6 +1985,7 @@ VALID_STEP_OPS = (PUBLIC_ATOMS | INTERNAL_HANDLERS | DUAL_STEP_AND_EXPRESSION_OP
 
 AUTHOR_SCHEMA = {
     "stepOps": sorted(VALID_STEP_OPS),
+    "conditionOps": sorted(CONDITION_OPS),
     "stepBodyFields": list(STEP_BODY_FIELDS),
     "stepBodiesWhenList": list(STEP_BODY_WHEN_LIST),
     "retiredStepBodyFields": RETIRED_STEP_BODY_FIELDS,
@@ -2019,6 +2029,13 @@ AUTHOR_SCHEMA = {
     "equipmentCardSettledEvent": EQUIPMENT_CARD_SETTLED_EVENT,
     "equipmentCardUsedEvent": EQUIPMENT_CARD_USED_EVENT,
     "equipmentHealthLossEvent": EQUIPMENT_HEALTH_LOSS_EVENT,
+    "equipmentDamageTakenEvent": EQUIPMENT_DAMAGE_TAKEN_EVENT,
+    "equipmentEventLimit": {
+        "events": list(EQUIPMENT_LIMIT_EVENTS),
+        "scopes": list(EVENT_LIMIT_SCOPES),
+        "resets": list(EVENT_LIMIT_RESETS),
+        "modes": list(EVENT_LIMIT_MODES),
+    },
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
     "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),

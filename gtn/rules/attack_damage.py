@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 
 from cards import clamp_card_power, clamp_damage_hits
 from gtn.rules.card_declarations import equipment_projection_declaration
-from gtn.rules.card_events import dispatch_equipment_attack_damage
+from gtn.rules.card_events import dispatch_equipment_attack_damage, dispatch_equipment_damage_taken
 from gtn.rules.damage_types import (
-    DAMAGE_TAG_BATTERY, DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL, is_status_damage_tag,
+    DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_PHYSICAL, is_status_damage_tag,
 )
 from gtn.rules.direct_damage import apply_health_loss
 
@@ -387,39 +387,11 @@ def settle_attack_hit(
     engine._game_over_defer_depth += 1
     try:
         engine._resolve_fatal_reactions(target_id)
-        if dmg > 0 and not is_battery:
-            for equipment_owner_id, eq in list(engine._iter_equipment_targeting_player(target_id)):
-                if engine._card_has_flag(eq.card_instance, 'retaliate_on_attack_hit') and attacker_id >= 0:
-                    dealt = engine._deal_direct_damage(
-                        attacker_id, 3, '电池电击', target_id,
-                        damage_type=DAMAGE_TYPE_MAGIC,
-                        damage_tag=DAMAGE_TAG_BATTERY,
-                    )
-                    if dealt > 0:
-                        engine.log_msg(f"{engine.pn(target_id)}的电池效果：对{engine.pn(attacker_id)}造成{dealt}电伤")
-                    else:
-                        engine.log_msg(f"{engine.pn(target_id)}的电池触发，但{engine.pn(attacker_id)}未受到电伤")
-                elif engine._card_has_flag(eq.card_instance, 'mana_on_attack_hit'):
-                    owner_state = engine.players[equipment_owner_id]
-                    if owner_state.magic_battery_m_this_turn < 3:
-                        owner_state.gain_magic(1)
-                        owner_state.magic_battery_m_this_turn += 1
-                        owner_state.custom_vars['魔法电池本回合回魔'] = owner_state.magic_battery_m_this_turn
-                        engine.log_msg(f"{engine.pn(equipment_owner_id)}的魔法电池效果：+1M")
-                elif engine._has_card_event(eq.card_def, 'damage_taken') and engine._run_card_event(
-                        target_id, eq.card_instance, 'damage_taken', None,
-                        {
-                            'source_id': attacker_id,
-                            'target_id': target_id,
-                            'damage': dmg,
-                            'damage_amount': dmg,
-                            'damage_kind': 'attack',
-                            'damage_type': DAMAGE_TYPE_PHYSICAL,
-                            'damage_tag': DAMAGE_TAG_PHYSICAL,
-                            'selected_equipment_instance_id': eq.card_instance.instance_id,
-                            'selected_equipment_owner_id': equipment_owner_id,
-                        }):
-                    continue
+        if not is_battery:
+            dispatch_equipment_damage_taken(
+                engine, target_id, attacker_id, dmg,
+                kind='attack', damage_type=DAMAGE_TYPE_PHYSICAL, damage_tag=DAMAGE_TAG_PHYSICAL,
+            )
     finally:
         engine._game_over_defer_depth -= 1
     return dmg

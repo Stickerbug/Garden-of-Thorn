@@ -52,6 +52,7 @@ from mod_runtime_v2 import (
     V2ZoneError,
     ZONE_NAMES,
     ZONE_POSITIONS,
+    check_v2_condition,
     normalize_zone_name,
     normalize_zone_names,
     listener_condition_from_params,
@@ -3050,10 +3051,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _start_draw_phase(self):
         self.phase = 'draw'
         self._clear_turn_card_tracking()
-        for i in range(2):
-            ps = self.players[i]
-            ps.magic_battery_m_this_turn = 0
-            ps.custom_vars['\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54'] = 0
+        card_events.reset_event_uses(self, 'round_start')
         self.log_msg(f"=== 第{self.round_num}回合 ===")
         self._apply_late_round_fire_pressure()
         if self.game_over:
@@ -3245,50 +3243,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
 
     _expire_draw_damage = equipment_draw_damage.expire_draw_damage
-
-    def _run_direct_damage_taken_equipment_events(
-        self,
-        target_id: int,
-        source_id: Optional[int],
-        damage: int,
-        *,
-        damage_type: str,
-        damage_tag: str,
-        source: str = '',
-    ) -> None:
-        """Run generic equipment listeners for actual non-attack damage."""
-        if damage <= 0 or not (0 <= target_id < len(self.players)):
-            return
-        for equipment_owner_id, eq in list(self._iter_equipment_targeting_player(target_id)):
-            # Batteries intentionally react only to attack-card hits in deal_attack_damage.
-            if self._card_has_flag(eq.card_instance, 'attack_hits_only'):
-                continue
-            # GS-297：``physical_damage_only`` 装备（电池）对**任意来源**的物理
-            # 伤害触发（盐反伤、众生平等自伤、其他卡的物理直伤……），攻击牌
-            # 命中仍走 deal_attack_damage 的 retaliate 分支；电池电击本身是
-            # 魔法伤害，不会互相连锁。
-            if self._card_has_flag(eq.card_instance, 'physical_damage_only') and str(damage_type) != DAMAGE_TYPE_PHYSICAL:
-                continue
-            if not self._has_card_event(eq.card_def, 'damage_taken'):
-                continue
-            self._run_card_event(
-                target_id,
-                eq.card_instance,
-                'damage_taken',
-                None,
-                {
-                    'source_id': source_id,
-                    'target_id': target_id,
-                    'damage': damage,
-                    'damage_amount': damage,
-                    'damage_kind': 'direct',
-                    'damage_type': damage_type,
-                    'damage_tag': damage_tag,
-                    'damage_source_name': source,
-                    'selected_equipment_instance_id': eq.card_instance.instance_id,
-                    'selected_equipment_owner_id': equipment_owner_id,
-                },
-            )
 
     def _blood_shield_health_floor(self, player_id: int) -> int:
         """伤害后血量下限（2v2 血盾，按玩家各自持有）；1v1 恒为 0 即无保护。"""
@@ -6059,7 +6013,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _reset_player_turn_rules(self, player_id: int) -> None:
         begin_turn_target_exclusions(self, player_id)
-        self.players[player_id].custom_vars.pop(card_events.EQUIPMENT_TURN_USES_KEY, None)
+        card_events.reset_event_uses(self, 'turn_start', player_id)
 
     _bio_after_damage_hit = declared_card_effects.after_damage_hit
 
@@ -9466,7 +9420,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             total += dealt
             if dealt > 0:
                 positive_hits += 1
-        self._last_damage_value[target_id] = int(total)
+        if check_v2_condition(self, context or {}, params.get('record_result', True)):
+            self._last_damage_value[target_id] = int(total)
         if isinstance(context, dict):
             context['last_damage'] = int(total)
             context['last_positive_hits'] = int(positive_hits)

@@ -8422,7 +8422,6 @@ def _reset_player_for_solo(ps, deck_entries, is_first):
     ps.nazar_active = False
     ps.nazar_big_hits = 0
     ps.equipment_protection = 0
-    ps.magic_battery_m_this_turn = 0
     ps.coffee_first_use = True
     ps.invincible = False
     ps.skip_turn = False
@@ -8449,7 +8448,6 @@ def _reset_player_for_solo(ps, deck_entries, is_first):
     ps.custom_vars = {
         '\u5496\u5561\u9996\u6b21\u4f7f\u7528': 1,
         '\u4e09\u89d2\u5f62\u5c42\u6570': 0,
-        '\u9b54\u6cd5\u7535\u6c60\u672c\u56de\u5408\u56de\u9b54': 0,
     }
     ps.negate_next_skill = False
     ps.is_first_player = is_first
