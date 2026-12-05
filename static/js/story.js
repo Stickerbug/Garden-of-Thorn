@@ -404,6 +404,51 @@
         orbit: { className: 'custom story-orbit-tag', color: '#B06A00' },
     });
 
+    const STORY_CARD_MECHANICS = Object.freeze({
+        flash: {
+            name: { zh: '闪击', en: 'Flash' },
+            description: {
+                zh: '本回合第 X 张或更早打出此牌时，牌的主效果结算后触发闪击 X。符合条件的闪击按数值从小到大结算。',
+                en: 'When this is the Xth card or earlier played this turn, Flash X triggers after its main effect. Resolve eligible Flash effects from lowest to highest.',
+            },
+        },
+        sponge: {
+            name: { zh: '海绵', en: 'Sponge' },
+            description: {
+                zh: '受到物理伤害时，改为获得等同于伤害一半（向下取整）的中毒。',
+                en: 'When taking physical damage, gain Poison equal to half that damage, rounded down, instead.',
+            },
+        },
+        fission: {
+            name: { zh: '裂变', en: 'Fission' },
+            description: {
+                zh: '裂变使本回合下一张其他技能牌重复结算，重复结算不额外消耗能量。',
+                en: 'Fission makes the next other Skill played this turn resolve multiple times at no extra energy cost.',
+            },
+        },
+    });
+    const STORY_MARKED_CARD_TERMS = Object.freeze({
+        闪击: ['mechanic', 'flash', 'story-card-term-flash'],
+        flash: ['mechanic', 'flash', 'story-card-term-flash'],
+        海绵: ['mechanic', 'sponge', 'status-sponge'],
+        裂变: ['mechanic', 'fission', 'story-card-term-fission'],
+        护盾: ['status', 'shield', 'status-shield'],
+        力量: ['status', 'power', 'story-inline-status-power'],
+        暂时力量: ['status', 'temporary_power', 'story-inline-status-temporary_power'],
+        耐力: ['status', 'endurance', 'story-inline-status-endurance'],
+        易伤: ['status', 'vulnerable', 'status-fragile'],
+        虚弱: ['status', 'weak', 'status-weakness'],
+        眩晕: ['status', 'stun', 'status-stunned'],
+        无法抽牌: ['trait', 'cannot_draw', 'story-card-term-cannot-draw'],
+        放逐: ['tag', 'exile', 'tag-exile'],
+        虚无: ['tag', 'void', 'tag-void'],
+        固有: ['tag', 'innate', 'story-card-term-innate'],
+        威力: ['tag', 'power', 'tag-power'],
+        迅捷: ['tag', 'swift', 'tag-swift'],
+        暂时迅捷: ['tag', 'temporary_swift', 'tag-swift'],
+    });
+    const STORY_MARKED_CARD_TERM = /^(?:(?:\[([^\[\]]+)\]|［([^［］]+)］)([ \t]*\d+)?|(闪击|Flash\b)([ \t]*\d+)?)/i;
+
     const STORY_INLINE_ICONS = Object.freeze({
         D: '/static/assets/ui-icons/damage.svg',
         H: '/static/assets/ui-icons/hit-point.svg',
@@ -5311,12 +5356,31 @@
         attachStoryGenericTermAccess(token, 'resource', match.unit);
     }
 
-    function appendStoryValueRichText(container, value, index) {
+    function appendStoryValueRichText(container, value, index, cardDescription = false) {
         if (!container) return;
         const text = String(value || '');
         let cursor = 0;
         while (cursor < text.length) {
             const rest = text.slice(cursor);
+            const marker = cardDescription && STORY_MARKED_CARD_TERM.exec(rest);
+            if (marker) {
+                const label = marker[1] || marker[2] || marker[4];
+                const amount = marker[3] || marker[5] || '';
+                const term = STORY_MARKED_CARD_TERMS[label.toLowerCase()];
+                if (term) {
+                    const [kind, id, colorClass] = term;
+                    const token = document.createElement('span');
+                    token.className = `story-card-term ${colorClass}`;
+                    token.textContent = label + amount;
+                    if (id === 'flash') token.title = localize(STORY_CARD_MECHANICS.flash.description);
+                    attachStoryGenericTermAccess(token, kind, id);
+                    container.append(token);
+                } else {
+                    appendStoryValueRichText(container, label + amount, index);
+                }
+                cursor += marker[0].length;
+                continue;
+            }
             const cardNameHit = matchStoryCardNameAt(rest, index.cardNames);
             if (cardNameHit) {
                 const chip = createStoryInlineCardChip(cardNameHit.defId);
@@ -5503,7 +5567,7 @@
         return chip;
     }
 
-    function appendStoryRichText(container, value) {
+    function appendStoryRichText(container, value, cardDescription = false) {
         if (!container) return;
         const text = String(value || '');
         if (!text) return;
@@ -5512,7 +5576,9 @@
         let cursor = 0;
         let match = null;
         while ((match = pattern.exec(text))) {
-            if (match.index > cursor) appendStoryValueRichText(container, text.slice(cursor, match.index), index);
+            if (match.index > cursor) {
+                appendStoryValueRichText(container, text.slice(cursor, match.index), index, cardDescription);
+            }
             const kind = String(match[1]).toLowerCase();
             const id = match[2];
             const chip = kind === 'card'
@@ -5522,7 +5588,7 @@
             else appendStoryValueRichText(container, match[1], index);
             cursor = pattern.lastIndex;
         }
-        if (cursor < text.length) appendStoryValueRichText(container, text.slice(cursor), index);
+        if (cursor < text.length) appendStoryValueRichText(container, text.slice(cursor), index, cardDescription);
     }
 
     const pendingStoryCardEffectFits = new Set();
@@ -7196,7 +7262,7 @@
         typeWrap.append(typeLabel);
         const description = document.createElement('div');
         description.className = 'card-effect';
-        appendStoryRichText(description, blinded ? '?' : localize(values.description));
+        appendStoryRichText(description, blinded ? '?' : localize(values.description), true);
         element.append(typeWrap, description);
         const bottom = blinded ? null : createStoryCardBottom(
             card,
@@ -7322,6 +7388,14 @@
         const statusIds = new Set();
         collectStoryStatusIds(values.effects, statusIds);
         const description = localize(values.description);
+        const markedTermPattern = new RegExp(STORY_MARKED_CARD_TERM.source.slice(1), 'gi');
+        for (const match of description.matchAll(markedTermPattern)) {
+            const label = match[1] || match[2] || match[4];
+            const term = STORY_MARKED_CARD_TERMS[label.toLowerCase()];
+            if (!term) continue;
+            const [kind, id] = term;
+            add(kind, id, storyTermCatalog(kind, id));
+        }
         Object.entries(storyContent?.statuses || {}).forEach(([statusId, definition]) => {
             const localizedName = String(
                 definition?.name?.[lang]
@@ -7373,6 +7447,8 @@
         if (item.kind === 'tag') {
             const badge = storyTagElement(item.id);
             if (badge) heading.append(badge);
+        } else if (item.kind === 'mechanic') {
+            heading.textContent = localize(item.definition.name);
         } else if (item.kind === 'resource') {
             const badge = document.createElement('span');
             badge.className = `story-term-resource story-inline-token-${item.id.toLowerCase()}`;
@@ -7691,6 +7767,7 @@
             card_type: storyContent?.card_types,
             rarity: storyContent?.rarities,
             resource: STORY_RESOURCE_TERMS,
+            mechanic: STORY_CARD_MECHANICS,
         };
         const catalog = catalogs[key] || null;
         return catalog?.[String(id || '')] || null;
@@ -7709,6 +7786,7 @@
             blessing: lang === 'zh' ? '赐福' : 'Blessing',
             enemy: lang === 'zh' ? '生物' : 'Creature',
             resource: lang === 'zh' ? '资源' : 'Resource',
+            mechanic: lang === 'zh' ? '卡牌机制' : 'Card Mechanic',
         })[kind] || String(kind || '');
     }
 
@@ -8329,7 +8407,7 @@
 
             const effect = document.createElement('p');
             effect.className = 'story-card-terms-effect';
-            appendStoryRichText(effect, localize(values.description));
+            appendStoryRichText(effect, localize(values.description), true);
             const flavorText = localize(values.flavor).trim();
             const flavor = flavorText ? document.createElement('p') : null;
             if (flavor) {

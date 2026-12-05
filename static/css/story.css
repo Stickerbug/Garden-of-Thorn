@@ -4102,6 +4102,32 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
 .story-inline-token-g { color: var(--story-gold); }
 .story-inline-token-electric_damage { color: #c0392b; }
 
+.story-card-term { font-weight: 800; }
+.story-card-term.tag-exile, .story-card-term.status-sponge { color: #6c3483; }
+.story-card-term.tag-void { color: #37474f; }
+.story-card-term.tag-power, .story-card-term.status-stunned { color: #c0392b; }
+.story-card-term.tag-swift { color: #0ea5e9; }
+.story-card-term.status-shield { color: #2e7d7d; }
+.story-card-term.status-fragile { color: #8e5a2a; }
+.story-card-term.status-weakness { color: #8e44ad; }
+.story-card-term-flash { color: #a45a12; }
+.story-card-term-fission { color: #0f766e; }
+.story-card-term-innate { color: #8c700c; }
+.story-card-term-cannot-draw { color: #8a4265; }
+[data-theme="dark"] .story-card-term.tag-exile,
+[data-theme="dark"] .story-card-term.status-sponge,
+[data-theme="dark"] .story-card-term.status-weakness { color: #c58ddb; }
+[data-theme="dark"] .story-card-term.tag-void { color: #b8c4c9; }
+[data-theme="dark"] .story-card-term.tag-power,
+[data-theme="dark"] .story-card-term.status-stunned { color: #f0786c; }
+[data-theme="dark"] .story-card-term.tag-swift { color: #70d1f5; }
+[data-theme="dark"] .story-card-term.status-shield { color: #72cec9; }
+[data-theme="dark"] .story-card-term.status-fragile { color: #d7a36f; }
+[data-theme="dark"] .story-card-term-flash { color: #ffbb71; }
+[data-theme="dark"] .story-card-term-fission { color: #65d6c9; }
+[data-theme="dark"] .story-card-term-innate { color: #ecd37d; }
+[data-theme="dark"] .story-card-term-cannot-draw { color: #e99cbd; }
+
 .story-inline-status {
   font-weight: 800;
   white-space: normal;
