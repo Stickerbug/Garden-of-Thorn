@@ -1,8 +1,10 @@
 import unittest
+from pathlib import Path
 
 from cards import CARD_DEFS, MAX_CARD_POWER, CardDef, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
+from mod_loader import load_mod
 
 
 def make_card_def(def_id, card_type, *, v2_events=None, flags=None):
@@ -23,28 +25,18 @@ def make_card_def(def_id, card_type, *, v2_events=None, flags=None):
 
 
 class CardPowerRuleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        package = Path(__file__).resolve().parents[1] / 'mods' / 'Jurassic Cards Addition.gtnmod'
+        mod = load_mod(str(package), resolve_assets=False)
+        if mod.errors:
+            raise AssertionError(mod.errors)
+        cls.amber_def = next(card.to_card_def() for card in mod.cards if card.v2_resource['id'] == 'jurassic:amber')
+
     def setUp(self):
         self.test_ids = {'jurassic:amber', 'sewers:broccoli', 'test:ripening'}
         self.previous_defs = {key: CARD_DEFS.get(key) for key in self.test_ids}
-        CARD_DEFS['jurassic:amber'] = make_card_def(
-            'jurassic:amber',
-            'thorn',
-            # mirror the shipped ``mark:jurassic:amber`` data flag
-            flags={'mark:jurassic:amber'},
-            v2_events={
-                'on_enter_hand': {
-                    'steps': [{
-                        # Round 50 / 批次 AN：``card_prop_set`` 早已并进
-                        # ``card_prop_change(mode:"set")``。
-                        'op': 'card_prop_change',
-                        'mode': 'set',
-                        'card': {'ref': 'current_card'},
-                        'property': 'power_value',
-                        'value': 0,
-                    }],
-                },
-            },
-        )
+        CARD_DEFS['jurassic:amber'] = self.amber_def
         CARD_DEFS['sewers:broccoli'] = make_card_def(
             'sewers:broccoli',
             'thorn',
@@ -115,6 +107,18 @@ class CardPowerRuleTests(unittest.TestCase):
 
         self.assertEqual(remaining, 8)
         self.assertEqual(card.power_value, -6)
+
+    def test_amber_keeps_the_power_tag_when_reaching_exactly_zero(self):
+        engine = GameEngine()
+        card = CardInstance('jurassic:amber')
+        card.power_value = 6
+        engine.players[0].hand.append(card)
+
+        remaining = engine._apply_universal_damage_shields(0, 10, 1, '测试', 'physical')
+
+        self.assertEqual((remaining, card.power_value), (8, 0))
+        self.assertIn('power', card.instance_flags)
+        self.assertNotIn('power', card.disabled_flags)
 
     def test_broccoli_power_also_applies_to_counter_damage(self):
         engine = GameEngine()

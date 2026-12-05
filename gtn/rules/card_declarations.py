@@ -1,4 +1,4 @@
-"""Read card declarations, flags and fallbacks for older card data."""
+"""Read card declarations, flags and card identities."""
 
 from __future__ import annotations
 
@@ -24,11 +24,6 @@ PLAY_SUMMARY_EVENT = "on_play_summary"
 EQUIPMENT_PROJECTION_EVENT = "on_equipment_projection"
 HAND_CHARGE_FLAG = "applies_hand_charge"
 SUBLIME_FLAGS = frozenset(('sublime', 'vanilla:sublime', 'tag_sublime', 'tag_vanilla:sublime'))
-# Legacy identifiers used when the stored card lacks its current data declaration.
-BUILTIN_LEGACY_MARKS: Dict[str, Tuple[str, ...]] = {
-    "blocks_cheap_attacks": ("Plank", "jungle:plank"),
-    "absorb_damage_with_power": ("jurassic:amber",),
-}
 
 
 def declared_card_value(card_or_def: Any, key: str, default: Any = None) -> Any:
@@ -74,11 +69,6 @@ def registered_card_record_id(resource_id: str) -> str | None:
         return None
     definition = CARD_DEFS.get(record_id)
     return record_id if definition is not None and definition.id == resource_id else None
-
-
-def builtin_legacy_marks(key: str) -> Tuple[str, ...]:
-    """Marks that stood for the mechanism ``key`` before the data flag existed."""
-    return tuple(BUILTIN_LEGACY_MARKS.get(str(key), ()))
 
 
 def card_property_caps(card_or_def: Any) -> Dict[str, int]:

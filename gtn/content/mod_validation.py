@@ -48,12 +48,14 @@ from mod_spec_v2 import (
     FOR_EACH_BINDINGS,
     FOR_EACH_FIELDS,
     HAND_OVERFLOW,
+    HAND_DAMAGE_PRE_EVENT,
     INPUT_VALUE_TYPES,
     MOVE_CARD_DESTINATION_FIELDS,
     MOVE_CARD_FIELDS,
     MOVE_CARD_ZONES,
     PILE_POSITIONS,
     PILE_ZONES,
+    PROMPT_STEP_OPS,
     QUEUED_COPY_FIELDS,
     REQUEST_UI_ON_INVALID_VALUES,
     RESERVED_NAMESPACES,
@@ -627,6 +629,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{event_path} 只能用于卡牌")
                 if registry != "cards" and event_name == EQUIPMENT_CARD_EXILED_EVENT:
                     errors.append(f"{event_path} 只能用于卡牌")
+                if registry != "cards" and event_name == HAND_DAMAGE_PRE_EVENT:
+                    errors.append(f"{event_path} 只能用于卡牌")
                 requirement = event_def.get("require")
                 if isinstance(requirement, dict) and "exile_reason" in requirement:
                     path = f"{event_path}.require.exile_reason"
@@ -673,7 +677,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     else:
                         errors.append(f"{event_path}.limit 只能用于 {' / '.join(EQUIPMENT_LIMIT_EVENTS)}")
                 steps = event_def.get("steps", [])
-                total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0)
+                total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0,
+                                        synchronous=event_name == HAND_DAMAGE_PRE_EVENT)
                 if total > MAX_EVENT_STEPS:
                     errors.append(f"{event_path} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
                 if "selection_price" in event_def:
@@ -754,6 +759,8 @@ def _validate_while_equipped(value: Any, path: str, errors: list[str]) -> None:
             errors.append(f"{path}.{field} 必须是布尔值")
         elif kind == "status_armor":
             _validate_equipment_status_armor(setting, f"{path}.{field}", errors)
+        elif kind == "card_filter":
+            _validate_card_filter(setting, f"{path}.{field}", errors)
 
 
 def _validate_equipment_status_armor(value: Any, path: str, errors: list[str]) -> None:
@@ -907,8 +914,11 @@ def _validate_patches(value: Any, mod_id: str, errors: List[str], warnings: List
             steps = item.get("steps")
             if not isinstance(steps, list) or not steps:
                 errors.append(f"{label}.steps 必须是非空步骤数组")
-            elif _validate_steps(steps, f"{label}.steps", errors, warnings, depth=0) > MAX_EVENT_STEPS:
+            elif _validate_steps(steps, f"{label}.steps", errors, warnings, depth=0,
+                                 synchronous=event == HAND_DAMAGE_PRE_EVENT) > MAX_EVENT_STEPS:
                 errors.append(f"{label}.steps 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
+            if event == HAND_DAMAGE_PRE_EVENT and item.get("target_type") not in ("card", "cards"):
+                errors.append(f"{label}.event 的 {HAND_DAMAGE_PRE_EVENT} 只能用于卡牌")
         normalized.append(item)
     return normalized
 
@@ -1117,7 +1127,7 @@ def _validate_equipment_op(step: dict, label: str, errors: list[str]) -> None:
 
 
 def _validate_steps(value: Any, label: str, errors: List[str], warnings: Optional[List[str]] = None,
-                    *, depth: int) -> int:
+                    *, depth: int, synchronous: bool = False) -> int:
     if value is None:
         return 0
     if not isinstance(value, list):
@@ -1127,12 +1137,12 @@ def _validate_steps(value: Any, label: str, errors: List[str], warnings: Optiona
         errors.append(f"{label} 步骤数量超过上限 {MAX_EVENT_STEPS}")
     count = 0
     for i, step in enumerate(value):
-        count += _validate_step(step, f"{label}[{i}]", errors, warnings, depth=depth + 1)
+        count += _validate_step(step, f"{label}[{i}]", errors, warnings, depth=depth + 1, synchronous=synchronous)
     return count
 
 
 def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[List[str]] = None,
-                   *, depth: int) -> int:
+                   *, depth: int, synchronous: bool = False) -> int:
     if depth > MAX_LOGIC_DEPTH:
         errors.append(f"{label} 嵌套深度超过上限 {MAX_LOGIC_DEPTH}")
         return 1
@@ -1159,6 +1169,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         else:
             errors.append(f"{label}.op 不在 DSL 白名单中: {op}")
     count = 1
+    if synchronous and op in PROMPT_STEP_OPS:
+        errors.append(f"{label}.op 当前事件必须同步结算，不能请求选择")
     # Round 80 / 批次 BZ：``request_ui`` 的内联窗口文案检查（中文优先，见用户规则）。
     # 只是**警告**：英文窗口不算写错，但按项目口径应该补中文。
     if op == "request_ui" and isinstance(step.get("component"), dict):
@@ -1220,7 +1232,8 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
     for key in (*STEP_BODY_FIELDS, *STEP_BODY_WHEN_LIST):
         child = step.get(key)
         if isinstance(child, list):
-            count += _validate_steps(child, f"{label}.{key}", errors, warnings, depth=depth)
+            count += _validate_steps(child, f"{label}.{key}", errors, warnings, depth=depth,
+                                     synchronous=synchronous and op != "schedule")
         elif child is not None and key in STEP_BODY_FIELDS:
             errors.append(f"{label}.{key} 必须是数组")
     return count
@@ -1275,6 +1288,10 @@ def _validate_value_step(op: str, step: dict, label: str, errors: list[str]) -> 
         errors.append(f"{label}.mode 必须是 {' / '.join(modes)}")
     for field in sorted(step.keys() - fields):
         errors.append(f"{label}.{field} 不是 {op} 参数")
+    if op == "card_prop_change" and "tag" in step and (
+        not isinstance(step["tag"], str) or not step["tag"].strip()
+    ):
+        errors.append(f"{label}.tag 必须是非空标签")
     if op == "snapshot":
         action = step.get("action", "save")
         if action not in SNAPSHOT_ACTIONS:
@@ -1589,6 +1606,10 @@ def _validate_card_filter(filters: Any, path: str, errors: list[str]) -> None:
         return
     for field in sorted(filters.keys() - CARD_QUERY_FILTERS):
         errors.append(f"{path}.{field} 不是牌区筛选条件")
+    if "max_paid_e" in filters:
+        value = filters["max_paid_e"]
+        if not (type(value) is int and value >= 0 or isinstance(value, dict) and value):
+            errors.append(f"{path}.max_paid_e 必须是非负整数或数值表达式")
     if "card_type" in filters:
         types = filters["card_type"]
         types = types if isinstance(types, list) else [types]

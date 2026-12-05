@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 _CARD_EQUALITY = CardInstance.__eq__
 _PILE_NAMES = ('hand', 'deck', 'discard', 'exile')
 _LIVE_FILTER_FIELDS = frozenset({
-    'affordable', 'condition', 'exclude_self', 'max_cost_e', 'min_cost_e', 'max_e', 'min_e',
+    'affordable', 'condition', 'exclude_self', 'max_cost_e', 'min_cost_e', 'max_e', 'min_e', 'max_paid_e',
 })
 
 
@@ -140,6 +140,10 @@ def card_matches_filter(
     if spec.get('min_cost_e', spec.get('min_e')) is not None:
         floor = self._eval_int(player_id, spec.get('min_cost_e', spec.get('min_e')), source_card, 0)
         if int(getattr(card, 'cost_e', 0) or 0) < floor:
+            return False
+    if spec.get('max_paid_e') is not None:
+        limit = self._eval_int(player_id, spec['max_paid_e'], source_card, 0)
+        if self._actual_card_elixir_cost(card) > limit:
             return False
     if spec.get('exclude_error', spec.get('exclude_error_cards')):
         if str(getattr(card, 'def_id', '') or '') == ERROR_CARD_ID:

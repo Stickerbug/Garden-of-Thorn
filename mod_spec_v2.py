@@ -49,7 +49,7 @@ FIRST_DRAFT_OFFER = "first_draft_offer"
 CARD_QUERY_FILTERS = frozenset({
     "card_type", "def_id", "require_selectable", "exclude_self", "exclude_error",
     "require_flags", "exclude_flags", "condition",
-    "max_base_cost_e", "min_cost_e", "max_cost_e",
+    "max_base_cost_e", "min_cost_e", "max_cost_e", "max_paid_e",
 })
 CARD_POOL_FIELDS = frozenset({"card_type", "exclude", "base_cost_e"})
 TURN_SCHEDULE_EVENTS = {
@@ -101,7 +101,7 @@ VALUE_STEP_MODES = {
 _VALUE_STEP_FIELDS = {"op", "mode", "log", "condition", "run_if", "unless"}
 RESOURCE_TRANSFER_FIELDS = _VALUE_STEP_FIELDS | {"resource", "source", "target", "amount", "receive"}
 VALUE_STEP_FIELDS = {
-    "card_prop_change": _VALUE_STEP_FIELDS | {"card", "property", "value"},
+    "card_prop_change": _VALUE_STEP_FIELDS | {"card", "property", "value", "tag"},
     "equipment_prop_change": _VALUE_STEP_FIELDS | {"equipment", "property", "value"},
     "player_prop_change": _VALUE_STEP_FIELDS | {"target", "property", "value"},
     "player_stat_change": _VALUE_STEP_FIELDS | {"target", "stat", "value"},
@@ -137,6 +137,8 @@ EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
 EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
 EQUIPMENT_DAMAGE_TAKEN_EVENT = "on_damage_taken"
+HAND_DAMAGE_PRE_EVENT = "on_hand_damage_pre"
+PROMPT_STEP_OPS = ("request", "request_ui", "deck_catalog_pick")
 EQUIPMENT_CARD_EXILED_EVENT = "on_card_exiled"
 EQUIPMENT_LIMIT_EVENTS = (EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_CARD_EXILED_EVENT)
 EFFECT_EXILE_REASON = "effect"
@@ -167,6 +169,7 @@ WHILE_EQUIPPED_FIELDS = {
     **dict.fromkeys(("armor", *EQUIPMENT_CAPACITY_STATS), "nonnegative_integer"),
     "armor_by_status": "status_armor",
     "status_immunity": "boolean",
+    "block_attack": "card_filter",
 }
 
 
@@ -530,7 +533,7 @@ _CORE_LOGIC_OPS = {
     # create_card 造牌 → card_prop_change 迅捷 → status_op 碎片 →
     # log），旧名进 REMOVED_ATOMIC_OPS。
     # Round 43 / 批次 AG：``plank_immunity``（实现是 ``return None`` 的空步骤）已删除
-    # ——木板的机制由装备标签 ``blocks_cheap_attacks`` 承载，卡数据里那一步直接删掉。
+    # ——纯装备效果写在 on_equipment_projection.while_equipped。
     # 装备主动效果写入 ``events.on_equipment_trigger.steps``。
     # Round 47 / 批次 AK：``absorb_attack_damage`` / ``magic_salt_reflect``
     # 已删除——两条伤害响应窗口并进 ``on_event(response:"absorb"|"reflect",
@@ -757,7 +760,7 @@ EVENT_HOOK_OPS = frozenset({
     "on_hand_owner_turn_start", "on_hand_owner_turn_end",
     "on_discard_owner_turn_start", "on_deck_owner_turn_start",
     # 区域流动
-    "enter_hand", "on_enter_hand", EQUIPMENT_CARD_EXILED_EVENT,
+    "enter_hand", "on_enter_hand", HAND_DAMAGE_PRE_EVENT, EQUIPMENT_CARD_EXILED_EVENT,
     # 受击 / 装备
     "damage_taken", EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipment_trigger", "on_equipment_trigger",
@@ -1158,10 +1161,8 @@ REMOVED_ATOMIC_OPS = {
     # Round 43 / 批次 AG（"能组合就删"续扫）：3 个原子逐个验证后删除，
     # 替代写法如下。判定证据与"迁移前 / 迁移后"对拍见 `.codex-tmp/round43/rd43.md`。
     #   * 空步骤：实现就是 ``return None``，机制由装备标签承载。
-    "plank_immunity": '（无等价步骤：直接删掉这一步）木板机制由装备标签 '
-                      'blocks_cheap_attacks 承载——_deal_attack_damage 每段伤害前读 '
-                      '_equipment_flag_or_legacy_mark(target, "blocks_cheap_attacks")，'
-                      '再看攻击牌是"荆棘牌且实际 E 消耗 ≤ 1"',
+    "plank_immunity": '使用 on_equipment_projection.while_equipped.block_attack，'
+                      '例如 {"card_type":"thorn","max_paid_e":1}',
     #   * 费用修正：写的字段本来就在 card_prop_change 的白名单属性里。
     "modify_next_cost": '{"op":"card_prop_add_to_zone","target":"target","zone":"hand",'
                         '"property":"temp_heavy_value","amount":1,"require_selectable":false,'
@@ -2042,6 +2043,8 @@ AUTHOR_SCHEMA = {
     "equipmentCardUsedEvent": EQUIPMENT_CARD_USED_EVENT,
     "equipmentHealthLossEvent": EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipmentDamageTakenEvent": EQUIPMENT_DAMAGE_TAKEN_EVENT,
+    "handDamagePreEvent": HAND_DAMAGE_PRE_EVENT,
+    "promptStepOps": list(PROMPT_STEP_OPS),
     "equipmentCardExiledEvent": EQUIPMENT_CARD_EXILED_EVENT,
     "exileReasons": list(EXILE_REASONS),
     "equipmentEventLimit": {

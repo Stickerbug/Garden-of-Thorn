@@ -104,14 +104,28 @@ def guard_packages(tree: Path, dep, *, frozen: bool) -> None:
 
 
 def equipment_defs(trace, stack) -> dict[str, str]:
-    # Members are inert and local to this worker. They exercise real ID/flag code.
+    import mod_spec_v2
+
+    # The frozen oracle uses its original fixture. Current rules declare
+    # the same bonuses and blocking criteria on otherwise inert equipment.
+    outgoing = {'dizzy': {'percent': 50}, 'cutter': {'flat': 2}}
+    supports_projection = 'block_attack' in getattr(mod_spec_v2, 'WHILE_EQUIPPED_FIELDS', ())
     defs = {}
     ids = {}
     for name, flags in (('dizzy', set()), ('cutter', set()), ('corrupt', {'corruption_source'}),
                         ('plank', {'blocks_cheap_attacks'}), ('ordinary', set())):
         key = 'audit_damage:' + name
         ids[name] = key
-        defs[key] = trace.cards.CardDef(key, name, name, 1, 0, 'root', 1, 'test', '', '', flags=flags)
+        projection = {}
+        if supports_projection:
+            if name in outgoing:
+                projection['outgoing_damage'] = outgoing[name]
+            if name == 'plank':
+                flags = set()
+                projection['while_equipped'] = {'block_attack': {'card_type': 'thorn', 'max_paid_e': 1}}
+        events = {'on_equipment_projection': projection} if projection else {}
+        defs[key] = trace.cards.CardDef(key, name, name, 1, 0, 'root', 1, 'test', '', '', flags=flags,
+                                       v2_events=events)
     key = ids['cheap'] = 'audit_damage:cheap'
     defs[key] = trace.cards.CardDef(key, 'cheap', 'cheap', 1, 0, 'thorn', 1, 'test', '', '', damage=3)
     stack.enter_context(patch.dict(trace.cards.CARD_DEFS, defs))

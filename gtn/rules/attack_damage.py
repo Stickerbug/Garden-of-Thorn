@@ -12,6 +12,7 @@ from gtn.rules.card_events import dispatch_equipment_attack_damage, dispatch_equ
 from gtn.rules.damage_types import (
     DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_PHYSICAL, is_status_damage_tag,
 )
+from gtn.rules.declared_card_effects import _effect_context
 from gtn.rules.direct_damage import apply_health_loss
 
 if TYPE_CHECKING:
@@ -25,7 +26,7 @@ class _PreparedHit:
     before_modifiers: int
     context: dict
     precision_dodged: bool
-    plank_blocks_attack: bool
+    blocked: bool
 
 
 @dataclass(slots=True)
@@ -197,6 +198,25 @@ def scale_outgoing_attack_hit_after_power(
     return dmg
 
 
+def _equipment_blocks_attack(
+    engine: GameEngine, target_id: int, attacker_id: int, source_card: CardInstance | None,
+) -> bool:
+    if source_card is None:
+        return False
+    for owner_id, equipment in engine._iter_equipment_targeting_player(target_id):
+        projection = equipment_projection_declaration(equipment).get('while_equipped')
+        if not isinstance(projection, dict) or not isinstance(projection.get('block_attack'), dict):
+            continue
+        filters = {'require_selectable': False, **projection['block_attack']}
+        with _effect_context(engine, {
+            'source_player': attacker_id, 'target_player': target_id, 'target_player_explicit': True,
+            'selected_equipment_owner_id': owner_id, 'card': source_card,
+        }):
+            if engine._card_matches_filter(source_card, filters, attacker_id, source_card):
+                return True
+    return False
+
+
 def _resolve_attack(engine: GameEngine, attack: _Attack) -> int:
     target_id = attack.target_id
     attacker_id = attack.attacker_id
@@ -225,7 +245,7 @@ def _resolve_attack(engine: GameEngine, attack: _Attack) -> int:
             damage_context['room'] = getattr(engine, 'room', None)
             damage_context['loadout'] = getattr(engine, 'v2_loadout', None)
             precision_dodged = prepared.precision_dodged
-            plank_blocks_attack = prepared.plank_blocks_attack
+            blocked = prepared.blocked
             if damage_context.get('current_event') == 'before_damage':
                 dmg = engine._run_v2_damage_modifiers(damage_context, dmg, resume_at_modify_damage=True)
         else:
@@ -250,14 +270,7 @@ def _resolve_attack(engine: GameEngine, attack: _Attack) -> int:
                 continue
             if attack.amount <= 0 and attack.hits <= 1 and _card_attack_power(source_card) <= 0:
                 break
-            plank_blocks_attack = False
-            if source_card is not None and engine._equipment_flag_or_legacy_mark(target_id, 'blocks_cheap_attacks'):
-                try:
-                    plank_blocks_attack = (
-                        source_card.card_type == 'thorn' and engine._actual_card_elixir_cost(source_card) <= 1
-                    )
-                except Exception:
-                    pass
+            blocked = _equipment_blocks_attack(engine, target_id, attacker_id, source_card)
             dmg = attack.amount
             # Power belongs to segment zero of the first fission iteration.
             if hit_index == 0:
@@ -265,7 +278,7 @@ def _resolve_attack(engine: GameEngine, attack: _Attack) -> int:
                 if power and int(getattr(source_card, 'fission_hit', 0) or 0) == 0:
                     dmg = max(0, dmg + power)
             dmg = scale_outgoing_attack_hit_after_power(engine, dmg, attacker_id)
-            if plank_blocks_attack:
+            if blocked:
                 engine._record_achievement_damage_output(attacker_id, dmg)
                 dmg = 0
             damage_context = engine._v2_damage_context(
@@ -277,14 +290,14 @@ def _resolve_attack(engine: GameEngine, attack: _Attack) -> int:
             dmg = engine._run_v2_damage_modifiers(damage_context, dmg)
         if getattr(engine, 'pending_v2_ui', None):
             _suspend_attack(engine, attack, hit_index, _PreparedHit(
-                dmg, before_v2_modifiers, damage_context, precision_dodged, plank_blocks_attack,
+                dmg, before_v2_modifiers, damage_context, precision_dodged, blocked,
             ))
             break
         engine._record_achievement_damage_output(attacker_id, max(0, before_v2_modifiers - max(0, int(dmg or 0))))
         dealt = settle_attack_hit(
             engine, target_id, attacker_id, dmg, source_card, damage_context,
             immune=immune, precision_dodged=precision_dodged, is_battery=attack.is_battery,
-            plank_blocks_attack=plank_blocks_attack,
+            blocked=blocked,
             crit_bonus_damage=attack.crit_bonus_damage, crit_bonus_multiplier=attack.crit_bonus_multiplier,
         )
         if dealt is not None:
@@ -302,7 +315,7 @@ def settle_attack_hit(
     engine: GameEngine, target_id: int, attacker_id: int, dmg: int,
     source_card: CardInstance | None, damage_context: dict,
     *, immune: bool, precision_dodged: bool, is_battery: bool,
-    plank_blocks_attack: bool,
+    blocked: bool,
     crit_bonus_damage: int, crit_bonus_multiplier: float,
 ) -> int | None:
     """Apply defenses and damage events in order. None means the hit was absorbed or converted."""
@@ -320,9 +333,9 @@ def settle_attack_hit(
     before_halving = max(0, int(dmg or 0))
     dmg = engine._apply_attack_damage_halving(target_id, dmg, precision_dodged)
     engine._record_achievement_damage_output(attacker_id, max(0, before_halving - dmg))
-    # Armor can be negative. A hit blocked by Plank still deals zero damage.
+    # Negative armor must not restore a hit blocked by equipment.
     before_armor = max(0, int(dmg or 0))
-    dmg = 0 if plank_blocks_attack else max(0, dmg - engine._effective_armor(target_id))
+    dmg = 0 if blocked else max(0, dmg - engine._effective_armor(target_id))
     engine._record_achievement_damage_output(attacker_id, max(0, before_armor - dmg))
     # Nazar transforms the physical damage remaining after armor and Fragile.
     nazar_stacks = 0 if immune else engine._nazar_status_value(target_id)

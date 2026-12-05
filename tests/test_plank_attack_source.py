@@ -5,7 +5,7 @@ from game_engine import EquipmentInstance, GameEngine
 from game_engine_2v2 import GameEngine2v2
 
 
-def make_card_def(def_id, card_type, *, cost_e=0, damage=0, response_trigger='', flags=None):
+def make_card_def(def_id, card_type, *, cost_e=0, damage=0, response_trigger='', v2_events=None):
     return CardDef(
         def_id,
         def_id,
@@ -19,28 +19,27 @@ def make_card_def(def_id, card_type, *, cost_e=0, damage=0, response_trigger='',
         '',
         response_trigger=response_trigger,
         damage=damage,
-        flags=set(flags or []),
+        v2_events=v2_events or {},
     )
 
 
 class PlankAttackSourceTests(unittest.TestCase):
     def setUp(self):
         self.test_ids = {
-            'jungle:plank',
+            'test:barrier',
             'test:low_cost_attack',
             'test:high_cost_attack',
             'test:low_cost_non_attack',
             'test:thorn_counter',
         }
         self.previous_defs = {key: CARD_DEFS.get(key) for key in self.test_ids}
-        # The shipped Jungle plank package declares ``mark:jungle:plank``; the
-        # synthetic definition has to carry the same data mark or the engine
-        # can no longer recognise the card.
-        CARD_DEFS['jungle:plank'] = make_card_def(
-            'jungle:plank',
+        CARD_DEFS['test:barrier'] = make_card_def(
+            'test:barrier',
             'root',
             cost_e=3,
-            flags={'mark:jungle:plank'},
+            v2_events={'on_equipment_projection': {
+                'while_equipped': {'block_attack': {'card_type': 'thorn', 'max_paid_e': 1}},
+            }},
         )
         CARD_DEFS['test:low_cost_attack'] = make_card_def(
             'test:low_cost_attack',
@@ -70,7 +69,7 @@ class PlankAttackSourceTests(unittest.TestCase):
 
     @staticmethod
     def equip_plank(engine, owner_id, effect_target=None):
-        equipment = EquipmentInstance(CardInstance('jungle:plank'), owner_id)
+        equipment = EquipmentInstance(CardInstance('test:barrier'), owner_id)
         equipment.effect_target = owner_id if effect_target is None else effect_target
         engine.players[owner_id].equipment.append(equipment)
 

@@ -827,6 +827,41 @@ def test_lab_rejects_invalid_event_limits_and_damage_result_condition():
 
 
 @pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_composes_declared_damage_changes_in_hand_order(mode, enemy):
+    report = run_lab(mode, players=[{}] * enemy + [{'hand': ['lab:brace', 'lab:cushion']}], steps=[
+        {'op': 'deal_damage', 'target': enemy, 'amount': 12},
+    ], extra_cards=[
+        {'id': 'lab:brace', 'events': {'on_hand_damage_pre': {'steps': [
+            {'op': 'modify_event_value', 'mode': 'sub', 'value': 4},
+        ]}}},
+        {'id': 'lab:cushion', 'events': {'on_hand_damage_pre': {'steps': [
+            {'op': 'modify_event_value', 'mode': 'div', 'value': 2},
+        ]}}},
+    ])
+    assert report['success'], report['errors']
+    assert report['after'][enemy]['health'] == report['before'][enemy]['health'] - 4
+    assert [entry['op'] for entry in report['trace'] if entry['event'] == 'on_hand_damage_pre'] == [
+        'modify_event_value', 'modify_event_value',
+    ]
+
+
+def test_lab_validates_attack_block_filters_and_synchronous_damage_steps():
+    report = run_lab('1v1', steps=[], extra_cards=[{'id': 'lab:invalid', 'events': {
+        'on_equipment_projection': {'while_equipped': {'block_attack': {'max_paid_e': -1}}},
+        'on_hand_damage_pre': {'steps': [{'op': 'if_else', 'condition': True, 'then': [
+            {'op': 'request', 'type': 'target'},
+        ]}]},
+    }}], patches=[{
+        'op': 'append_event_steps', 'target_type': 'cards', 'target': 'lab:maker',
+        'event': 'on_hand_damage_pre', 'steps': [{'op': 'request', 'type': 'target'}],
+    }])
+    assert not report['success']
+    assert any('block_attack.max_paid_e' in error for error in report['errors'])
+    for path in ('on_hand_damage_pre.steps[0].then[0]', 'patches[0].steps[0]'):
+        assert any(path in error and '同步结算' in error for error in report['errors'])
+
+
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
 def test_lab_resolves_exile_by_cause_then_notifies_equipment_in_order(mode, enemy):
     report = run_lab(mode, turns=2, steps=[
         {'op': 'create_card', 'card': 'lab:listener', 'zone': 'equipment', 'effect_target': enemy, 'amount': 2},

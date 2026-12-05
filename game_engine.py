@@ -3620,22 +3620,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 before = damage
                 damage = max(0, int(math.floor(damage / 2)))
                 self.log_msg(f"{self.pn(target_id)}的鳞甲将{before}点伤害减半为{damage}点")
-        if damage > 0:
-            for hand_card in list(getattr(ps, 'hand', []) or []):
-                if not self._card_flag_or_legacy_mark(hand_card, 'absorb_damage_with_power'):
-                    continue
-                power = int(getattr(hand_card, 'power_value', 0) or 0)
-                if power <= -12:
-                    continue
-                before_amber = max(0, int(damage))
-                after_amber = max(0, before_amber - before_amber // 5)
-                prevented = before_amber - after_amber
-                if prevented <= 0:
-                    continue
-                damage = after_amber
-                apply_card_power_value(hand_card, power - prevented * 3)
-                self.log_msg(f"{self.pn(target_id)}的琥珀减免{prevented}点伤害，暂时威力变为{hand_card.power_value}")
-        return max(0, int(damage))
+        return card_events.run_hand_damage_modifiers(self, target_id, damage, source_id, source, damage_type)
 
     _has_equipment = equipment_placement.has_equipment
 
@@ -3822,7 +3807,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         'card_type', 'card_types', 'require_selectable', 'selectable',
         'exclude_flags', 'exclude_tags', 'require_flags', 'include_flags',
         'require_tags', 'exclude_self', 'source_card', 'max_base_cost_e',
-        'max_cost_e', 'max_e', 'min_cost_e', 'min_e', 'exclude_error',
+        'max_cost_e', 'max_e', 'min_cost_e', 'min_e', 'max_paid_e', 'exclude_error',
         'exclude_error_cards', 'affordable', 'pay_ratio', 'reserve_source_cost',
         # Round 55 / 批次 AS：选牌规格表补三样写卡最常缺的——
         # ``def_id``/``def_ids``（按牌名/定义 id 选）、``name``（中文名，可写子串）、
@@ -4096,23 +4081,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                     candidates.add(text)
                     candidates.add(text.split(':')[-1])
         return bool(candidates & wanted)
-
-    # ------------------------------------------------------------------
-    # Round 10: declarative reads + engine built-in fallbacks (docs §13.1)
-    # ------------------------------------------------------------------
-    def _card_flag_or_legacy_mark(self, card_or_def, key: str) -> bool:
-        """Card declares the data flag ``key``, else it carries a legacy mark."""
-        if self._card_has_flag(card_or_def, key):
-            return True
-        from gtn.rules.card_declarations import builtin_legacy_marks
-        return any(self._card_has_mark(card_or_def, mark) for mark in builtin_legacy_marks(key))
-
-    def _equipment_flag_or_legacy_mark(self, player_id: int, key: str) -> bool:
-        """Active equipment attached to ``player_id``: data flag, else legacy marks."""
-        if self._has_flag_equipment(player_id, key):
-            return True
-        from gtn.rules.card_declarations import builtin_legacy_marks
-        return self._has_equipment(player_id, *builtin_legacy_marks(key))
 
     def _card_property_cap(self, card_or_def, prop: str):
         """Declared ``property_caps`` value for ``prop`` (``None`` when uncapped)."""
@@ -9403,7 +9371,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return None
         return self._apply_card_property_value(target_card, str(params.get('property', 'fusion_level')), value)
 
-    def _apply_card_property_value(self, target_card, prop, value):
+    def _apply_card_property_value(self, target_card, prop, value, *, tag=''):
         if prop == 'cost_e':
             prop = 'cost_e_override'
         elif prop == 'cost_m':
@@ -9532,6 +9500,9 @@ class GameEngine(reality_events.RealityEngineMixin):
             # ``{"ref":"card_property"}`` 的读侧回落配套；以前写出来是静默无效。
             target_card.custom_vars = getattr(target_card, 'custom_vars', {}) or {}
             target_card.custom_vars[prop] = int(value)
+        if tag:
+            target_card.instance_flags.add(tag)
+            target_card.disabled_flags.discard(tag)
         return target_card
 
     def _get_card_property_numeric_value(self, target_card, prop):
@@ -9580,7 +9551,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             operand = self._eval_int(player_id, params.get('value', default), card, default)
             value = current * operand if mode == 'mul' else current + operand
         if target is not None:
-            self._apply_card_property_value(target, prop, value)
+            self._apply_card_property_value(target, prop, value, tag=normalize_card_flag(params.get('tag')))
             if log:
                 self.log_msg(self._card_prop_change_log(log, player_id, target, operand, prop))
 
@@ -10170,14 +10141,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 and int(getattr(self.players[member_id], 'health', 0) or 0) > 0
             ]
         return []
-
-    # Round 43 / 批次 AG：``plank_immunity`` 已删除——它的实现就是 ``return None``
-    # （空步骤），木板真正的机制是装备标签 ``blocks_cheap_attacks``：
-    # ``_deal_attack_damage`` 在每段伤害前调
-    # ``_equipment_flag_or_legacy_mark(target_id, 'blocks_cheap_attacks')``，再看攻击牌
-    # 是不是"荆棘牌且实际 E 消耗 ≤ 1"（game_engine.py 的 16810 段）。
-    # jungle:plank 的卡数据不需要回合开始步骤，
-    # 装备在场即生效，与卡面"装备在场时"一致。
 
     def _shuffle_hand_payload(self, player_id, card, params, log, choice, context):
         # Round 33 / 批次 AB：``shuffle(zone:"hand")`` 的实现体（``target`` 走
