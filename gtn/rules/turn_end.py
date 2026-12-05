@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources, reset_event_uses
 from gtn.rules.effect_targets import ACTIVE_TARGET_EXCLUSIONS
+from gtn.rules.queued_auto_play import HAND_AUTO_PLAY_QUEUE
 from mod_spec_v2 import VOID_EXILE_REASON
 
 if TYPE_CHECKING:
@@ -126,7 +127,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
         engine.log_msg(f"{engine.pn(player_id)}的临时暴击倍率结束")
     engine._decay_end_turn_layer_statuses(player_id)
     engine._apply_declared_status_decay(player_id, 'turn_end')
-    player.custom_vars.pop('arctic_ready_queue', None)
+    player.custom_vars.pop(HAND_AUTO_PLAY_QUEUE, None)
     engine._clear_turn_scoped_effects(player_id)
     player.m_gained_last_turn = player.m_gained_this_turn
     player.m_gained_this_turn = False

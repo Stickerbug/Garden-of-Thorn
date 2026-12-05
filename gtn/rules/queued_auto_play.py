@@ -8,9 +8,10 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Optional
 
 from cards import CardInstance
+from gtn.rules.card_flags import OFFICIAL_TAGS
 from gtn.rules.card_movement import card_initial_properties
 from gtn.rules.game_engine_state import fresh_card_copy_from_dict
-from mod_spec_v2 import AUTO_PLAY_COST_PROPERTIES, AUTO_PLAY_SOURCE_ZONES, QUEUED_COPY_FIELDS
+from mod_spec_v2 import AUTO_PLAY_COST_PROPERTIES, AUTO_PLAY_SOURCE_ZONES, QUEUED_COPY_FIELDS, TAG_TURN_START_AUTO_PLAY
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 
 
 AUTO_PLAY_QUEUE_KEY = 'auto_play_queue'
+HAND_AUTO_PLAY_QUEUE = 'turn_start_hand_auto_plays'
 AUTO_PLAY_QUEUE_LEGACY_KEYS = ('ocean_auto_cards',)
 AUTO_PLAY_QUEUE_MARKER = 'auto_play_no_queue'
 AUTO_PLAY_QUEUE_MAX_ENTRIES = 32
@@ -324,31 +326,39 @@ def _remove_turn_start_entry(entries: list, entry) -> None:
             return
 
 
-def run_arctic_ready_cards_turn_start(self: GameEngine, player_id: int) -> None:
+def run_hand_auto_plays_turn_start(self: GameEngine, player_id: int) -> None:
     if not self._valid_player_id(player_id) or self.game_over or self.phase != 'action':
         return
     ps = self.players[player_id]
-    queue = ps.custom_vars.get('arctic_ready_queue')
+    auto_play_tags = {
+        tag for tag, definition in (OFFICIAL_TAGS | self.v2_tag_defs).items()
+        if definition.get(TAG_TURN_START_AUTO_PLAY) is True
+    }
+    queue = ps.custom_vars.get(HAND_AUTO_PLAY_QUEUE)
     if not isinstance(queue, list):
         queue = [
-            int(card.instance_id)
-            for card in list(ps.hand)
-            if 'arctic:ready' in self._effective_card_flags(card)
+            card.instance_id for card in ps.hand
+            if not auto_play_tags.isdisjoint(self._effective_card_flags(card))
         ]
-        ps.custom_vars['arctic_ready_queue'] = queue
+        if not queue:
+            return
+        ps.custom_vars[HAND_AUTO_PLAY_QUEUE] = queue
     while queue and not self.game_over and self.phase == 'action':
         if _auto_play_waiting(self):
             return
         instance_id = int(queue.pop(0))
         card = ps.find_hand_card(instance_id)
-        if card is None or 'arctic:ready' not in self._effective_card_flags(card):
+        if card is None:
+            continue
+        flags = self._effective_card_flags(card)
+        if auto_play_tags.isdisjoint(flags):
             continue
         can_play, _ = self.can_play_card(player_id, card)
         if not can_play:
             continue
         target_id = self._default_auto_target_choice(
             player_id,
-            allow_self='self_target' in self._effective_card_flags(card),
+            allow_self='self_target' in flags,
         )
         choice = {}
         if target_id >= 0:
@@ -359,7 +369,7 @@ def run_arctic_ready_cards_turn_start(self: GameEngine, player_id: int) -> None:
             continue
         if _play_needs_input(result):
             return
-    ps.custom_vars.pop('arctic_ready_queue', None)
+    ps.custom_vars.pop(HAND_AUTO_PLAY_QUEUE, None)
 
 
 def register_turn_start_auto_play(self: GameEngine, player_id, card, params, log, choice, context) -> None:

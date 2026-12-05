@@ -3096,7 +3096,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         if self._has_pending_action():
             return
-        self._run_arctic_ready_cards_turn_start(player_id)
+        self._run_hand_auto_plays_turn_start(player_id)
         if self._has_pending_action():
             return
         self._run_ocean_auto_cards_turn_start(player_id)
@@ -3108,7 +3108,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         self._finish_turn_boundary()
         self._continue_honey_control_if_needed(player_id)
 
-    _run_arctic_ready_cards_turn_start = queued_auto_play.run_arctic_ready_cards_turn_start
+    _run_hand_auto_plays_turn_start = queued_auto_play.run_hand_auto_plays_turn_start
 
     def _first_auto_attack_target(self, player_id: int) -> int:
         if 0 <= player_id < len(self.players):
@@ -4627,8 +4627,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             ):
                 self._continue_turn_start_auto_settlement(player_id)
                 return result
-            if isinstance(self.players[player_id].custom_vars.get('arctic_ready_queue'), list):
-                self._run_arctic_ready_cards_turn_start(player_id)
+            if isinstance(self.players[player_id].custom_vars.get(queued_auto_play.HAND_AUTO_PLAY_QUEUE), list):
+                self._run_hand_auto_plays_turn_start(player_id)
                 if self._has_pending_action():
                     return result
             self._continue_honey_control_if_needed(player_id)

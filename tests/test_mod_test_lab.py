@@ -11,7 +11,7 @@ RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'mod_test_lab.py'
 
 def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
             card='lab:maker', players=None, actions=(), components=(), event_fields=None, extra_cards=(),
-            patches=(), hooks=()):
+            patches=(), hooks=(), tags=()):
     create = {'op': 'create_card', 'card': generated_card, 'zone': 'deck', 'position': 2,
               'tags': ['vanilla:exile'], 'properties': {'charge_value': 2}}
     step = {'op': 'schedule', 'event': 'target_turn_end', 'body': [create]} if delayed else create
@@ -24,7 +24,7 @@ def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
             'registries': {'cards': [{
                 'id': 'lab:maker', 'name_cn': '试作', 'cost_e': 2,
                 'events': {'on_play': {**(event_fields or {}), 'steps': [step] if steps is None else steps}},
-            }, *extra_cards], 'ui_components': components},
+            }, *extra_cards], 'ui_components': components, 'tags': tags},
             'patches': patches,
             'event_hooks': hooks,
         },
@@ -967,6 +967,31 @@ def test_lab_rejects_prompts_patched_into_hand_damage():
     assert not report['success']
     assert any('lab:marker.events.on_damage_taken.steps' in error and '同步结算' in error
                for error in report['errors'])
+
+
+@pytest.mark.parametrize('mode, seat', [('1v1', 1), ('2v2', 2)])
+def test_lab_uses_declared_tags_to_play_affordable_hand_cards_at_turn_start(mode, seat):
+    tag = 'lab:ready'
+    report = run_lab(mode, steps=[], turns=1, tags=[{'id': tag, 'turn_start_auto_play': True}],
+                     players=[{}] * seat + [{'hand': ['lab:blocked', 'lab:ready_card', 'lab:ordinary']}],
+                     extra_cards=[
+                         {'id': 'lab:blocked', 'cost_e': 40, 'tags': [tag]},
+                         {'id': 'lab:ordinary'},
+                         {'id': 'lab:ready_card', 'cost_e': 1, 'tags': [tag], 'events': {'on_play': {
+                             'steps': [{'op': 'log', 'message': '手牌在回合初自动打出'}],
+                         }}},
+                     ])
+    assert report['success'] and not report['pending'], report['errors']
+    assert [card['def_id'] for card in report['after'][seat]['hand']] == ['lab:blocked', 'lab:ordinary']
+    assert [card['def_id'] for card in report['after'][seat]['discard']] == ['lab:ready_card']
+    assert report['log'].count('手牌在回合初自动打出') == 1
+    assert any(row['event'] == 'on_play' and row['seat'] == seat for row in report['trace'])
+
+
+def test_lab_rejects_a_non_boolean_automatic_play_tag():
+    report = run_lab('1v1', steps=[], tags=[{'id': 'lab:ready', 'turn_start_auto_play': 'yes'}])
+    assert not report['success']
+    assert any('turn_start_auto_play' in error and '布尔值' in error for error in report['errors'])
 
 
 @pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])

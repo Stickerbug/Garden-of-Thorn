@@ -311,7 +311,7 @@ class GardenNewCardsTests(unittest.TestCase):
         engine = self.action_engine()
         candle = CardInstance("Candle")
         engine.players[0].hand = [candle]
-        engine._run_arctic_ready_cards_turn_start(0)
+        engine._run_hand_auto_plays_turn_start(0)
         self.assertEqual(engine.players[1].bleed, 2)
         self.assertEqual(engine.players[1].vulnerable, 3)
         self.assertIn(candle, engine.players[0].discard)

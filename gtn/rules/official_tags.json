@@ -1,0 +1,10 @@
+[
+  {
+    "id": "arctic:ready",
+    "name_cn": "蓄势待发",
+    "name_en": "Ready",
+    "description": "自己回合开始时，若此牌满足打出条件，则自动打出。",
+    "color": "#3F83B8",
+    "turn_start_auto_play": true
+  }
+]

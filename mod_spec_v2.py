@@ -121,6 +121,7 @@ STATUS_ACTIONS = ("add", "set", "remove", "clear", "settle")
 STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta", "count", "health", "num"})
 TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
+TAG_TURN_START_AUTO_PLAY = "turn_start_auto_play"
 EQUIPMENT_TURN_START_EVENT = "on_target_turn_start"
 EQUIPMENT_TURN_START_CHOICE_EVENT = "on_turn_start_choice"
 TURN_START_HAND_PICKER = "card_picker"
@@ -2067,6 +2068,7 @@ AUTHOR_SCHEMA = {
     },
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
     "responseAutomatic": RESPONSE_AUTOMATIC,
+    "tagTurnStartAutoPlay": TAG_TURN_START_AUTO_PLAY,
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
     "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),
     "equipmentDestroyScopes": list(EQUIPMENT_DESTROY_SCOPES),

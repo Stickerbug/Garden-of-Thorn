@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Set
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from mod_spec_v2 import TAG_OP_ACTIONS, tag_op_scope
@@ -10,6 +12,10 @@ from mod_spec_v2 import TAG_OP_ACTIONS, tag_op_scope
 if TYPE_CHECKING:
     from cards import CardInstance
     from game_engine import GameEngine
+
+OFFICIAL_TAGS = {
+    tag['id']: tag for tag in json.loads(Path(__file__).with_name('official_tags.json').read_text(encoding='utf-8'))
+}
 
 CARD_FLAG_ALIASES = {
     'tag_troll_cards:exile': 'exile',

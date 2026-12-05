@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from gtn.content.mod_validation import _validate_steps
+from gtn.rules.card_flags import OFFICIAL_TAGS
 from gtn.rules.official_statuses import status_ids as official_status_ids
 from mod_spec_v2 import (
     DAMAGE_PRE_EVENT,
@@ -52,6 +53,7 @@ def build_v2_loadout(
     result = LoadoutResult(
         registries={key: {} for key in MERGED_REGISTRY_KEYS},
     )
+    result.registries["tags"] = {tag_id: dict(tag) for tag_id, tag in OFFICIAL_TAGS.items()}
     enabled_filter = set(str(mid).strip() for mid in enabled_mod_ids or [] if str(mid).strip())
     mod_map: Dict[str, Dict[str, Any]] = {}
 

@@ -266,7 +266,7 @@ class ArcticFactoryNewCardsTests(unittest.TestCase):
         self.assertNotIn(ruby, engine.players[0].hand)
         self.assertIn(ruby, engine.players[0].exile)
 
-    def test_lithium_damages_on_play_and_owner_turn_start(self):
+    def test_lithium_damages_on_play_and_at_the_equipped_targets_turn_start(self):
         engine = self.action_engine()
         lithium = CardInstance("Lithium")
         engine.players[0].hand = [lithium]
@@ -279,13 +279,9 @@ class ArcticFactoryNewCardsTests(unittest.TestCase):
         equipment = engine.players[0].equipment[0]
         self.assertEqual(equipment.effect_target, 1)
 
-        engine._run_card_event(
-            0,
-            equipment.card_instance,
-            "owner_turn_start",
-            None,
-            {"source_id": 0, "target_id": 1},
-        )
+        ended = engine.end_turn(0)
+        self.assertTrue(ended.get("success"), ended)
+        self.assertEqual(engine.current_player, 1)
         self.assertEqual(engine.players[1].health, 90)
 
     def test_assembler_choice_keeps_only_one_card_use_log(self):

@@ -79,6 +79,7 @@ from mod_spec_v2 import (
     STEP_BODY_WHEN_LIST,
     TAG_OP_ACTIONS,
     TAG_OP_RETIRED_FIELDS,
+    TAG_TURN_START_AUTO_PLAY,
     TEXT_INPUT_HARD_MAX_LENGTH,
     TEXT_INPUT_MODERATIONS,
     TEXT_INPUT_NORMALIZES,
@@ -592,6 +593,12 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                              errors: List[str], warnings: List[str]) -> None:
     if "legacy_id" in resource:
         errors.append(f"{label}.legacy_id 已移除，请使用完整资源 id")
+    if TAG_TURN_START_AUTO_PLAY in resource:
+        path = f"{label}.{TAG_TURN_START_AUTO_PLAY}"
+        if registry != "tags":
+            errors.append(f"{path} 只能用于标签")
+        elif not isinstance(resource[TAG_TURN_START_AUTO_PLAY], bool):
+            errors.append(f"{path} 必须是布尔值")
     if registry == "ui_components":
         comp_type = resource.get("type")
         if comp_type not in VALID_UI_COMPONENT_TYPES:
