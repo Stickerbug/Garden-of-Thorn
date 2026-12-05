@@ -26,7 +26,7 @@ BATCH6 = (
 
 ENGINE_NEEDLES = (
     "conditional_power",
-    "copy_self_to_draw_pile",
+    "copy_card",
     "shield_with_power_and_endurance",
     "copy_self_to_hand_penalty",
     "discard_all_for_shield",
@@ -56,7 +56,11 @@ class Batch6RuntimeTests(unittest.TestCase):
         from gtn.rules import story_engine
 
         source = inspect.getsource(story_engine)
-        missing = [name for name in ENGINE_NEEDLES if f"effect_type == '{name}'" not in source]
+        missing = [
+            name for name in ENGINE_NEEDLES
+            if name not in story_engine._STORY_CARD_SHARED_EFFECT_TYPES
+            and f"effect_type == '{name}'" not in source
+        ]
         self.assertEqual(missing, [])
         self.assertIn("_equipment_effects(state['combat'], 'rna_debuff_shield')", source)
 

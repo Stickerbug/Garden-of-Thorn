@@ -34,6 +34,7 @@ from gtn.content.story import enchant_registry as _enchant_registry
 from gtn.content.story import relic_registry as _relic_registry
 from gtn.content.story import enemy_registry as _enemy_registry
 from gtn.content.story import enemy_danger as _enemy_danger
+from gtn.content.story.status_rules import COUNTED_STATUSES, NEGATIVE_STATUSES, STACK_LIMITS, TURN_DECAY
 
 # 天赋表按 `card_rules_version` 切换（v1 只有旧表，v2 是「旧表 ∪ 新表」的合并视图）。
 STORY_CARDS = _card_registry.STORY_CARDS
@@ -62,10 +63,25 @@ from gtn.rules.story_cards import (
     _relic_amount,
     _relic_count,
     _relic_multiplier,
+    apply_enchantment_modifiers,
+    card_in_zone,
+    clear_used_enchantment_modifiers,
 )
 from gtn.rules import story_flash as flash_effects
 from gtn.rules import story_relics as relic_effects
+from gtn.rules.story_effects import (
+    advance_counter,
+    apply_queued_statuses,
+    apply_story_effects,
+    change_number,
+    modify_card,
+    move_story_card,
+    place_story_card,
+    place_story_copy,
+    take_turn_bonus,
+)
 from gtn.rules.story_errors import StoryActionError, _fail
+from gtn.rules.pile_order import place_card_in_pile
 from gtn.rules.story_journal import (
     _capture_floor_entry_checkpoint,
     _capture_recovery_checkpoint,
@@ -86,18 +102,8 @@ from gtn.rules.story_journal import (
 )
 
 
-_NEGATIVE_STATUSES = frozenset({
-    'attack_blocked', 'blind', 'bleed', 'blockade', 'broken', 'entangle',
-    'fire', 'fragile', 'poison', 'stagnation', 'stun', 'toxic_poison',
-    'vulnerable', 'weak',
-})
-# GS-277：眩晕补入负面向表——敌人施加的眩晕此前不在表内，药丸拦不住，
-# 实战观感是"什么都不免疫"（其余敌人负面 12 种本就能拦，单测验证）
+_STORY_CARD_SHARED_EFFECT_TYPES = frozenset({'shield', 'elixir', 'magic', 'heal', 'draw', 'schedule', 'copy_card'})
 
-# The story workbook defines these as start-of-turn decay. Keep the smaller
-# end-of-turn list explicit so unrelated statuses never decay by default.
-_TURN_START_DECAY_STATUSES = ('weak', 'vulnerable', 'fragile')
-_TURN_END_DECAY_STATUSES = ('attack_blocked',)
 
 # 开发表格14《爬塔怪物设计》R64：灵能绑定改写为「最大生命值减半、生命值不会低于1，
 # 若是生命值=2则眩晕1回合并失去所有力量」。落地取上界语义：伤害把生命值打进
@@ -119,7 +125,7 @@ _SEAT_META_KEYS = frozenset({'seat_states', 'mounted_seat'})
 
 
 def _seat_players(state):
-    """席位化后的玩家列表；v9 存量惰性迁移为单席。"""
+    """返回旅程的全部席位，为单人旅程初始化当前席位。"""
     players = state.get('players')
     if isinstance(players, list) and players:
         return players
@@ -356,10 +362,7 @@ def _enchantment_card_selection(state, payload, target_kind):
         instance_id = str(raw_id or '')
         if not instance_id or instance_id in seen:
             continue
-        card = next((
-            item for item in combat.get('hand', [])
-            if str(item.get('instance_id') or '') == instance_id
-        ), None)
+        card = card_in_zone(combat.get('hand', ()), instance_id)
         if card is None:
             _fail('INVALID_ENCHANTMENT_CARD', '所选卡牌不在手牌中')
         selected.append(card)
@@ -447,76 +450,7 @@ def _use_enchantment_book(state, payload, seed, events):
     selected = _enchantment_card_selection(state, payload, definition.get('target'))
     book_id = book['book_id']
     for card in selected:
-        modifiers = card.setdefault('modifiers', {})
-        labels = modifiers.setdefault('enchantment_labels', {})
-        labels[str(definition.get('script') or book_id)] = book_id
-        amount = max(0, int(definition.get('amount') or 0))
-        if script == 'damage_bonus':
-            modifiers['damage_bonus'] = int(modifiers.get('damage_bonus') or 0) + amount
-            # 卡牌威力（[[tag:power]]）在打出后消耗，只有增幅类效果才保留。
-            # 单独记账，便于出牌结算时只清掉附魔书给的那部分威力。
-            modifiers['enchantment_power'] = (
-                int(modifiers.get('enchantment_power') or 0) + amount
-            )
-        elif script == 'shield_bonus_once':
-            modifiers['enchantment_shield_bonus_once'] = int(modifiers.get('enchantment_shield_bonus_once') or 0) + amount
-        elif script == 'remove_exile':
-            modifiers['remove_exile'] = True
-        elif script == 'swift':
-            modifiers['swift'] = int(modifiers.get('swift') or 0) + amount
-        elif script == 'temporary_swift':
-            modifiers['swift'] = int(modifiers.get('swift') or 0) + amount
-            modifiers['temporary_swift'] = int(modifiers.get('temporary_swift') or 0) + amount
-        elif script == 'wide':
-            extra_tags = set(modifiers.get('extra_tags') or ())
-            extra_tags.add('wide')
-            modifiers['extra_tags'] = sorted(extra_tags)
-        elif script == 'armor_break':
-            modifiers['enchantment_armor_break'] = True
-        elif script == 'electric_damage':
-            modifiers['enchantment_electric_damage'] = int(modifiers.get('enchantment_electric_damage') or 0) + amount
-        elif script == 'retain':
-            modifiers['retain'] = True
-        elif script == 'exile_void':
-            modifiers['force_exile'] = True
-            modifiers['force_void'] = True
-        elif script == 'dense':
-            modifiers['damage_bonus'] = int(modifiers.get('damage_bonus') or 0) + amount
-            # 致密给的威力是卡牌威力，打出后清除；改版把沉重提到 2 层。
-            modifiers['enchantment_power'] = (
-                int(modifiers.get('enchantment_power') or 0) + amount
-            )
-            heavy = max(0, int(definition.get('heavy') or 1))
-            modifiers['cost_e_delta'] = int(modifiers.get('cost_e_delta') or 0) + heavy
-            modifiers['temporary_heavy'] = int(modifiers.get('temporary_heavy') or 0) + heavy
-        elif script == 'health_cost':
-            values = _card_values(card)
-            if values.get('cost_e') != 'X' and int(values.get('cost_e') or 0) > 0:
-                modifiers['cost_e_delta'] = int(modifiers.get('cost_e_delta') or 0) - 1
-            else:
-                modifiers['cost_m_delta'] = int(modifiers.get('cost_m_delta') or 0) - 1
-            modifiers['enchantment_health_cost'] = int(modifiers.get('enchantment_health_cost') or 0) + amount
-        elif script == 'rebound':
-            modifiers['enchantment_rebound'] = True
-        else:
-            one_shot_keys = {
-                'draw_to_full_once': 'enchantment_draw_to_full_once',
-                'disc_once': 'enchantment_disc_once',
-                'fire_on_hit_once': 'enchantment_fire_on_hit_once',
-                'immunity_once': 'enchantment_immunity_once',
-                'repeat_on_kill': 'enchantment_repeat_on_kill',
-                'weak_once': 'enchantment_weak_once',
-                'double_reward_on_kill': 'enchantment_double_reward_on_kill',
-                'repeat_once': 'enchantment_repeat_once',
-                'power_once': 'enchantment_power_once',
-                'impact_once': 'enchantment_impact_once',
-                'retrieve_once': 'enchantment_retrieve_once',
-                'reflection_once': 'enchantment_reflection_once',
-                'vulnerable_once': 'enchantment_vulnerable_once',
-            }
-            key = one_shot_keys.get(script)
-            if key:
-                modifiers[key] = max(1, amount) if amount else True
+        apply_enchantment_modifiers(card, definition, book_id)
     _remove_enchantment_book(state, book['instance_id'], events, reason='used')
     events.append({
         'type': 'enchantment_book_used',
@@ -1182,8 +1116,7 @@ def _spend_elixir(state, amount, events, source='card'):
     })
     for equipment, effect in _equipment_effects(combat, 'elixir_spend_magic'):
         threshold = max(1, int(effect.get('amount') or 1))
-        previous = max(0, int(equipment.get('elixir_spend_progress') or 0))
-        triggers, equipment['elixir_spend_progress'] = divmod(previous + spent, threshold)
+        triggers = advance_counter(equipment, 'elixir_spend_progress', spent, threshold)
         if triggers:
             _gain_magic(
                 state,
@@ -1194,21 +1127,15 @@ def _spend_elixir(state, amount, events, source='card'):
 
 
 def _status_count(unit):
-    keys = (
-        'shield', 'power', 'temporary_power', 'endurance', 'weak',
-        'vulnerable', 'fragile', 'evade', 'poison',
-        'reflection', 'wither', 'broken', 'rockfall', 'blind', 'entangle',
-        'negative_status_immunity', 'evil_eye', 'toxic_poison', 'stagnation',
-        'bleed', 'fire', 'blockade', 'attack_blocked', 'fragment',
-        'overload', 'magic_overload', 'static', 'untargetable',
-    )
-    return sum(1 for key in keys if int(unit.get(key) or 0) > 0)
+    return sum(1 for key in COUNTED_STATUSES if int(unit.get(key) or 0) > 0)
+
 
 
 def _apply_status(state, target, status, amount, events, source='card'):
     amount = int(amount)
-    if status == 'stun' and amount > 0 and _card_registry.active_version() == 2:
-        amount = min(amount, max(0, 1 - int(target.get('stun') or 0)))
+    cap = STACK_LIMITS.get(_card_registry.active_version(), {}).get(status)
+    if cap is not None and amount > 0:
+        amount = min(amount, max(0, cap - int(target.get(status) or 0)))
     if not status or not amount:
         return
     if (
@@ -1230,7 +1157,7 @@ def _apply_status(state, target, status, amount, events, source='card'):
             'blocked_source': source,
         })
         return
-    if status in _NEGATIVE_STATUSES and int(target.get('negative_status_immunity') or 0) > 0:
+    if status in NEGATIVE_STATUSES and int(target.get('negative_status_immunity') or 0) > 0:
         before_immunity = int(target['negative_status_immunity'])
         target['negative_status_immunity'] = before_immunity - 1
         events.append({
@@ -1259,14 +1186,14 @@ def _apply_status(state, target, status, amount, events, source='card'):
                 'source': 'orbit_poison_modifier',
             })
             amount = adjusted
-    target[status] = max(0, before + amount)
+    _, after = change_number(target, status, amount, minimum=0)
     events.append({
         'type': 'status',
         'target_id': target_id,
         'status': status,
         'amount': amount,
         'before': before,
-        'after': int(target[status]),
+        'after': after,
         'source': source,
         'category': 'action' if status == 'stun' else 'status',
     })
@@ -1424,7 +1351,7 @@ def _apply_active_turn_card_modifiers(state, card):
         card.setdefault('modifiers', {})['temporary_swap_costs'] = True
 
 
-def _put_in_hand(state, card, events):
+def _put_in_hand(state, card, events, *, position=None, rng=None):
     combat = state['combat']
     if len(combat['hand']) >= int(STORY_RULES['hand_limit']):
         combat['discard_pile'].append(card)
@@ -1433,7 +1360,10 @@ def _put_in_hand(state, card, events):
     if combat.get('sewage_active'):
         card.setdefault('modifiers', {})['temporary_free_e'] = True
     _apply_active_turn_card_modifiers(state, card)
-    combat['hand'].append(card)
+    place_card_in_pile(
+        combat['hand'], card, 'bottom' if position is None else position,
+        randint=rng.randint if rng is not None else None,
+    )
     events.append({
         'type': 'card_created',
         'card_instance_id': card['instance_id'],
@@ -1513,9 +1443,7 @@ def _record_cards_drawn(state, card_instance_ids, events):
     ) + count
     for equipment, effect in _equipment_effects(combat, 'draw_power'):
         threshold = max(1, int(effect.get('amount') or 1))
-        previous = max(0, int(equipment.get('draw_progress') or 0))
-        total = previous + count
-        triggers, equipment['draw_progress'] = divmod(total, threshold)
+        triggers = advance_counter(equipment, 'draw_progress', count, threshold)
         if triggers:
             before = int(combat.get('power') or 0)
             combat['power'] = before + triggers
@@ -3356,17 +3284,10 @@ def _resolve_pending_card_choice(state, payload, seed, events):
         pile_name = str(selected_option.get('source_pile') or '')
         if pile_name not in ('draw_pile', 'discard_pile'):
             _fail('INVALID_CARD_SELECTION', '卡牌来源无效')
-        selected = next(
-            (
-                item for item in combat.get(pile_name, [])
-                if str(item.get('instance_id') or '') == instance_id
-            ),
-            None,
-        )
+        selected = card_in_zone(combat.get(pile_name, ()), instance_id)
         if selected is None:
             _fail('INVALID_CARD_SELECTION', '所选卡牌已不在牌堆中')
-        combat[pile_name].remove(selected)
-        _put_in_hand(state, selected, events)
+        move_story_card(state, selected, seed, events, origin=pile_name, destination='hand')
         events.append({
             'type': 'card_choice_resolved',
             'kind': kind,
@@ -3390,14 +3311,10 @@ def _resolve_pending_card_choice(state, payload, seed, events):
         for option in selected_options:
             instance_id = str(option.get('instance_id') or '')
             pile_name = str(option.get('source_pile') or '')
-            selected = next((
-                item for item in combat.get(pile_name, [])
-                if str(item.get('instance_id') or '') == instance_id
-            ), None)
+            selected = card_in_zone(combat.get(pile_name, ()), instance_id)
             if selected is None:
                 _fail('INVALID_CARD_SELECTION', '所选卡牌已不在牌堆中')
-            combat[pile_name].remove(selected)
-            _put_in_hand(state, selected, events)
+            move_story_card(state, selected, seed, events, origin=pile_name, destination='hand')
         events.append({
             'type': 'card_choice_resolved',
             'kind': kind,
@@ -3415,7 +3332,7 @@ def _resolve_pending_card_choice(state, payload, seed, events):
         for selected_card in selected:
             combat['hand'].remove(selected_card)
         for selected_card in reversed(selected):
-            combat['draw_pile'].append(selected_card)
+            place_story_card(state, selected_card, events, zone='draw_pile')
         events.append({
             'type': 'card_choice_resolved',
             'kind': kind,
@@ -4122,10 +4039,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             events,
         )
         return
-    if effect_type == 'delayed_shield_next_turn':
-        combat['next_turn_shield'] = int(combat.get('next_turn_shield') or 0) + max(0, int(amount or 0))
-        events.append({'type': 'next_turn_shield_queued', 'amount': max(0, int(amount or 0))})
-        return
     if effect_type == 'date_palm_strike':
         bonus = 0
         orbit_vars = context.get('orbit_vars') if isinstance(context.get('orbit_vars'), dict) else {}
@@ -4210,9 +4123,16 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
                     break
                 _apply_status(state, target, str(effect.get('status') or ''), int(amount), events)
     elif effect_type == 'status_self':
-        _apply_status(state, combat, str(effect.get('status') or ''), int(amount), events)
-    elif effect_type == 'shield':
-        _gain_shield(state, int(amount), events)
+        apply_story_effects(
+            state, ({'type': 'status', 'status': str(effect.get('status') or ''), 'amount': amount},),
+            events, source='card',
+        )
+    elif effect_type in _STORY_CARD_SHARED_EFFECT_TYPES:
+        apply_story_effects(
+            state, (effect,), events, seed=seed,
+            source=(card.get('def_id') or 'card') if effect_type == 'heal' else 'card',
+            autoplay_depth=context.get('autoplay_depth', 0), source_card=card,
+        )
     elif effect_type == 'power':
         combat['power'] = int(combat.get('power') or 0) + int(amount)
         events.append({'type': 'status', 'target_id': 'player', 'status': 'power', 'amount': int(amount)})
@@ -4220,14 +4140,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         used = combat.setdefault('card_use_counts', {}).get(card['def_id'], 0)
         if used == 0:
             combat['power'] = int(combat.get('power') or 0) + int(amount)
-    elif effect_type == 'elixir':
-        _gain_elixir(state, int(amount), events)
-    elif effect_type == 'magic':
-        _gain_magic(state, int(amount), events)
-    elif effect_type == 'heal':
-        _heal_player(state, int(amount), events, source=card.get('def_id') or 'card')
-    elif effect_type == 'draw':
-        _draw_cards(state, int(amount), seed, events, context.get('autoplay_depth', 0))
     elif effect_type == 'draw_selected':
         _draw_cards(
             state,
@@ -4249,9 +4161,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         selected = _selected_cards(combat, payload, card)
         context['selected_count'] = len(selected)
         for selected_card in selected:
-            combat['hand'].remove(selected_card)
-            combat['exile_pile'].append(selected_card)
-            _notify_exiled(state, selected_card, events, seed)
+            move_story_card(state, selected_card, seed, events, origin='hand', destination='exile_pile')
     elif effect_type == 'active_discard':
         selected = _selected_cards(combat, payload, card)
         if not selected and effect.get('exact'):
@@ -4318,15 +4228,11 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
     elif effect_type == 'random_exile':
         candidates = [item for item in combat['hand'] if item is not card]
         for selected_card in _rng(state, seed, 'random_exile').sample(candidates, min(int(amount), len(candidates))):
-            combat['hand'].remove(selected_card)
-            combat['exile_pile'].append(selected_card)
-            _notify_exiled(state, selected_card, events, seed)
+            move_story_card(state, selected_card, seed, events, origin='hand', destination='exile_pile')
     elif effect_type == 'exile_hand_for_shield':
         victims = [item for item in list(combat['hand']) if item is not card]
         for selected_card in victims:
-            combat['hand'].remove(selected_card)
-            combat['exile_pile'].append(selected_card)
-            _notify_exiled(state, selected_card, events, seed)
+            move_story_card(state, selected_card, seed, events, origin='hand', destination='exile_pile')
         _gain_shield(state, len(victims) * int(amount), events)
     elif effect_type == 'copy_hand_card':
         selected = _selected_cards(combat, payload, card)
@@ -4350,16 +4256,12 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         )
         for selected_card in selected:
             combat['exile_pile'].remove(selected_card)
-            modifiers = selected_card.setdefault('modifiers', {})
-            modifiers['force_exile'] = True
-            modifiers['force_void'] = True
+            modify_card(selected_card, assign={'force_exile': True, 'force_void': True})
             _put_in_hand(state, selected_card, events)
     elif effect_type == 'make_card_free':
         selected = _selected_cards(combat, payload, card)
         if selected:
-            modifiers = selected[0].setdefault('modifiers', {})
-            modifiers['free_play'] = True
-            modifiers['force_exile'] = True
+            modify_card(selected[0], assign={'free_play': True, 'force_exile': True})
             events.append({
                 'type': 'card_modified',
                 'card_instance_id': selected[0]['instance_id'],
@@ -4393,17 +4295,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
                 'card_instance_id': card.get('instance_id'),
                 'power_bonus': bonus,
             })
-    elif effect_type == 'copy_self_to_draw_pile':
-        copied = _new_card(state, card['def_id'], card.get('upgraded'), dict(card.get('modifiers') or {}))
-        combat['draw_pile'].append(copied)
-        events.append({
-            'type': 'card_created',
-            'card_instance_id': copied['instance_id'],
-            'def_id': copied['def_id'],
-            'destination': 'draw_pile',
-            'actor_id': 'player',
-            'source_card_instance_id': card.get('instance_id'),
-        })
     elif effect_type == 'shield_with_power_and_endurance':
         bonus = (
             int(combat.get('power') or 0)
@@ -4473,25 +4364,12 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         delta = int(card.get('modifiers', {}).get('shield_value_delta') or 0)
         _gain_shield(state, max(0, int(amount) + delta), events)
         card.setdefault('modifiers', {})['shield_value_delta'] = delta - int(effect.get('decay') or 0)
-    elif effect_type == 'delayed_copy':
-        modifiers = card.get('modifiers') or {}
-        # Preserve the instance's tags without carrying turn bonuses or consumed enchantments forward.
-        tag_modifiers = {
-            key: copy.deepcopy(modifiers[key])
-            for key in ('extra_tags', 'remove_exile', 'force_exile', 'force_void', 'retain')
-            if key in modifiers
-        }
-        combat.setdefault('delayed_copies', []).append({
-            'def_id': card['def_id'],
-            'upgraded': bool(card.get('upgraded')),
-            'modifiers': tag_modifiers,
-            'turns': 1,
-        })
     elif effect_type == 'delayed_player_status':
-        combat.setdefault('delayed_player_statuses', []).append({
-            'status': str(effect.get('status') or ''),
-            'amount': int(amount),
-        })
+        apply_story_effects(
+            state, ({'type': 'status', 'status': str(effect.get('status') or ''),
+                     'amount': amount, 'timing': 'turn_start'},),
+            events, source='delayed',
+        )
     elif effect_type == 'draw_attack_power':
         drawn_ids = _draw_cards(
             state,
@@ -4695,8 +4573,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         )
         events.append({'type': 'piles_swapped'})
         _draw_cards(state, int(amount), seed, events, context.get('autoplay_depth', 0))
-    elif effect_type == 'next_turn_draw':
-        combat['next_turn_draw_delta'] = int(combat.get('next_turn_draw_delta') or 0) + int(amount)
     elif effect_type == 'immediate_extra_turn':
         combat['immediate_extra_turn'] = True
         combat.setdefault('pending_extra_turn_statuses', []).append({
@@ -4706,7 +4582,7 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
     elif effect_type == 'discard_to_draw_top':
         selected = context.get('reserved_discard_cards') or []
         if selected:
-            combat['draw_pile'].append(selected[0])
+            place_story_card(state, selected[0], events, zone='draw_pile')
     elif effect_type == 'replay_last_turn_cards':
         previous = [
             def_id for def_id in (combat.get('last_turn_played_def_ids') or [])
@@ -5478,40 +5354,7 @@ def _apply_enchantment_post_card_use(
             events,
         )
 
-    # 附魔书赋予的威力与卡牌威力同规则：打出后清除（永久的竹子类加成不受影响）。
-    enchantment_power = max(0, int(modifiers.pop('enchantment_power', 0) or 0))
-    if enchantment_power:
-        remaining_power = int(modifiers.get('damage_bonus') or 0) - enchantment_power
-        if remaining_power > 0:
-            modifiers['damage_bonus'] = remaining_power
-        else:
-            modifiers.pop('damage_bonus', None)
-    retrieve = bool(modifiers.get('enchantment_retrieve_once'))
-    for key in (
-        'enchantment_shield_bonus_once', 'enchantment_draw_to_full_once',
-        'enchantment_disc_once', 'enchantment_immunity_once',
-        'enchantment_repeat_once', 'enchantment_power_once',
-        'enchantment_impact_once', 'enchantment_retrieve_once',
-        'enchantment_reflection_once', 'enchantment_vulnerable_once',
-        'enchantment_weak_once',
-    ):
-        modifiers.pop(key, None)
-    enchantment_label_keys = (
-        'shield_bonus_once', 'draw_to_full_once', 'disc_once',
-        'fire_on_hit_once', 'immunity_once', 'repeat_on_kill',
-        'weak_once', 'double_reward_on_kill', 'repeat_once',
-        'power_once', 'impact_once', 'retrieve_once', 'damage_bonus',
-        'reflection_once', 'vulnerable_once',
-    )
-    labels = modifiers.get('enchantment_labels')
-    if isinstance(labels, dict):
-        for label_key in enchantment_label_keys:
-            labels.pop(label_key, None)
-        if not labels:
-            modifiers.pop('enchantment_labels', None)
-    if not modifiers:
-        card.pop('modifiers', None)
-    return retrieve
+    return clear_used_enchantment_modifiers(card, modifiers)
 
 
 def _finalize_played_card(
@@ -5530,9 +5373,10 @@ def _finalize_played_card(
             card.get('upgraded'),
             {'generated': True, 'force_exile': True},
         )
-        draw_pile = combat['draw_pile']
-        insert_at = _rng(state, seed, 'light_sprout').randrange(len(draw_pile) + 1)
-        draw_pile.insert(insert_at, generated)
+        place_story_card(
+            state, generated, events, zone='draw_pile', position='random',
+            rng=_rng(state, seed, 'light_sprout'),
+        )
         events.append({
             'type': 'card_created',
             'card_instance_id': generated['instance_id'],
@@ -7461,6 +7305,43 @@ def _apply_summon_traits(state, enemy, events, actor_id=None):
         })
 
 
+_ENEMY_UNIT_EFFECTS = {
+    'gain_power': ('self', {'type': 'enemy_gain', 'field': 'power'}),
+    'allies_power': ('allies', {'type': 'enemy_gain', 'field': 'power'}),
+    'named_allies_power': ('named', {'type': 'enemy_gain', 'field': 'power', 'report_source': True}),
+    'gain_shield': ('self', {'type': 'shield', 'source': 'enemy'}),
+    'allies_shield': ('allies', {'type': 'shield', 'source': 'enemy'}),
+    'lowest_ally_shield': ('lowest', {'type': 'shield', 'source': 'enemy'}),
+    'adjacent_shield': ('adjacent', {'type': 'shield', 'source': 'enemy'}),
+    'self_heal': ('self', {'type': 'heal'}),
+    'allies_heal': ('allies', {'type': 'heal'}),
+    'allies_heal_percent': ('allies', {'type': 'heal', 'percent': True, 'minimum_cap': 1}),
+    'heal_named_ally_percent': ('named', {
+        'type': 'heal', 'percent': True, 'minimum_cap': 1, 'report_source': True,
+    }),
+    'gain_status': ('self', {'type': 'status', 'timing': 'turn_start'}),
+    'allies_status': ('allies', {'type': 'status', 'timing': 'turn_start'}),
+    **{
+        name: ('self', {'type': 'status', 'timing': 'turn_start', 'status': status})
+        for name, status in _ENEMY_DELAYED_STATUS_TYPES.items()
+    },
+}
+
+
+def _enemy_effect_targets(combat, actor, scope, definition):
+    if scope == 'self':
+        return (actor,)
+    if scope == 'adjacent':
+        index = combat['enemies'].index(actor)
+        return [ally for ally in combat['enemies'][max(0, index - 1):index + 2] if int(ally.get('health') or 0) > 0]
+    living = _living_enemies(combat)
+    if scope == 'named':
+        return [ally for ally in living if ally.get('def_id') == definition.get('enemy_id')]
+    if scope == 'lowest':
+        return (min(living, key=lambda ally: (int(ally['health']), ally['id'])),) if living else ()
+    return living
+
+
 def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
     combat = state['combat']
     effect_type = effect['type']
@@ -7486,40 +7367,16 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
             })
     elif effect_type == 'self_damage':
         _enemy_raw_damage(state, enemy, amount, events, 'self_damage')
-    elif effect_type == 'gain_power':
-        before = int(enemy.get('power') or 0)
-        enemy['power'] = before + amount
-        events.append({
-            'type': 'enemy_gain',
-            'enemy_id': enemy['id'],
-            'effect_kind': 'power',
-            'amount': amount,
-            'before': before,
-            'after': int(enemy['power']),
-        })
-    elif effect_type == 'gain_shield':
-        _gain_shield(state, amount, events, source='enemy', enemy=enemy)
-    elif effect_type == 'gain_status':
-        status = str(effect.get('status') or '')
-        if effect.get('immediate') and status:
-            # 表格14 R49-R51：决意＝「这回合无敌 XX D 击杀自己」。无敌必须在本
-            # 动作内立刻生效——delayed 队列要等回合结束才应用，而决意随后就自毁。
-            _apply_status(state, enemy, status, amount, events, source=enemy.get('def_id') or 'enemy')
-        else:
-            combat.setdefault('delayed_enemy_statuses', []).append({
-                'target_id': enemy['id'],
-                'status': status,
-                'amount': amount,
-                'source': enemy['def_id'],
-            })
-    elif effect_type == 'allies_status':
-        for ally in _living_enemies(combat):
-            combat.setdefault('delayed_enemy_statuses', []).append({
-                'target_id': ally['id'],
-                'status': str(effect.get('status') or ''),
-                'amount': amount,
-                'source': enemy['def_id'],
-            })
+    elif effect_type in _ENEMY_UNIT_EFFECTS:
+        scope, recipe = _ENEMY_UNIT_EFFECTS[effect_type]
+        step = {**recipe, 'amount': amount}
+        if step['type'] == 'status':
+            step.setdefault('status', str(effect.get('status') or ''))
+            if effect_type == 'gain_status' and effect.get('immediate') and step['status']:
+                step.pop('timing')
+        source = recipe.get('source') or enemy['def_id']
+        for target in _enemy_effect_targets(combat, enemy, scope, effect):
+            apply_story_effects(state, (step,), events, source=source, target=target)
     elif effect_type == 'clear_status':
         status = str(effect.get('status') or '')
         before = int(enemy.get(status) or 0)
@@ -7532,87 +7389,21 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
                 'before': before,
                 'source': enemy['def_id'],
             })
-    elif effect_type in _ENEMY_DELAYED_STATUS_TYPES:
-        status = _ENEMY_DELAYED_STATUS_TYPES[effect_type]
-        combat.setdefault('delayed_enemy_statuses', []).append({
-            'target_id': enemy['id'],
-            'status': status,
-            'amount': amount,
-            'source': enemy['def_id'],
-        })
     elif effect_type == 'player_status':
+        step = {
+            'type': 'status', 'status': str(effect.get('status') or ''),
+            'amount': amount, 'timing': 'turn_start',
+        }
         for target_seat in _enemy_player_target_seats(state):
             with (_seat_scope(state, target_seat) if target_seat is not None else nullcontext()):
-                combat.setdefault('delayed_player_statuses', []).append({
-                    'status': str(effect.get('status') or ''),
-                    'amount': amount,
-                    'source': enemy['def_id'],
-                })
-    elif effect_type == 'allies_power':
-        for ally in _living_enemies(combat):
-            before = int(ally.get('power') or 0)
-            ally['power'] = before + amount
-            events.append({
-                'type': 'enemy_gain',
-                'enemy_id': ally['id'],
-                'effect_kind': 'power',
-                'amount': amount,
-                'before': before,
-                'after': int(ally['power']),
-            })
-    elif effect_type == 'allies_shield':
-        for ally in _living_enemies(combat):
-            _gain_shield(state, amount, events, source='enemy', enemy=ally)
-    elif effect_type == 'allies_heal':
-        for ally in _living_enemies(combat):
-            _heal_enemy(ally, amount, events, max_health=int(ally['max_health']))
-    elif effect_type == 'allies_heal_percent':
-        for ally in _living_enemies(combat):
-            cap = max(1, int(ally.get('max_health') or 1))
-            _heal_enemy(ally, math.ceil(cap * amount / 100), events, max_health=cap)
-    elif effect_type == 'lowest_ally_shield':
-        living = _living_enemies(combat)
-        if living:
-            ally = min(living, key=lambda item: (int(item['health']), item['id']))
-            _gain_shield(state, amount, events, source='enemy', enemy=ally)
-    elif effect_type == 'named_allies_power':
-        for ally in _living_enemies(combat):
-            if ally.get('def_id') != effect.get('enemy_id'):
-                continue
-            before = int(ally.get('power') or 0)
-            ally['power'] = before + amount
-            events.append({
-                'type': 'enemy_gain',
-                'enemy_id': ally['id'],
-                'effect_kind': 'power',
-                'amount': amount,
-                'before': before,
-                'after': int(ally['power']),
-                'source': enemy['def_id'],
-            })
-    elif effect_type == 'heal_named_ally_percent':
-        for ally in _living_enemies(combat):
-            if ally.get('def_id') != effect.get('enemy_id'):
-                continue
-            max_health = int(ally.get('max_health') or 1)
-            _heal_enemy(
-                ally, math.ceil(max_health * amount / 100), events,
-                max_health=max_health, source=enemy['def_id'],
-            )
-    elif effect_type == 'adjacent_shield':
-        index = combat['enemies'].index(enemy)
-        for ally_index in (index - 1, index, index + 1):
-            if 0 <= ally_index < len(combat['enemies']):
-                ally = combat['enemies'][ally_index]
-                if int(ally.get('health') or 0) > 0:
-                    _gain_shield(state, amount, events, source='enemy', enemy=ally)
+                apply_story_effects(state, (step,), events, source=enemy['def_id'])
     elif effect_type == 'add_draw_card':
         created_ids = []
         for target_seat in _enemy_player_target_seats(state):
             with (_seat_scope(state, target_seat) if target_seat is not None else nullcontext()):
                 for _ in range(amount):
                     card = _new_card(state, effect.get('card_id'))
-                    combat['draw_pile'].append(card)
+                    place_story_card(state, card, events, zone='draw_pile')
                     created_ids.append(card['instance_id'])
                 _rng(state, seed, 'enemy_add_draw').shuffle(combat['draw_pile'])
         if created_ids:
@@ -7626,8 +7417,6 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
                 'count': len(created_ids),
                 'destination': 'draw_pile',
             })
-    elif effect_type == 'self_heal':
-        _heal_enemy(enemy, amount, events, max_health=int(enemy['max_health']))
     elif effect_type in _ENEMY_ADJUSTED_ATTACKS:
         base = _enemy_adjusted_attack_amount(state, enemy, effect, amount, events=events)
         _player_damage(state, base, 1, events, _localized(move['name']), enemy)
@@ -8537,8 +8326,8 @@ def _settle_enemy_round_boundary(state, events):
         combat['sacrifice_guard_used'] = {}
     for enemy in combat['enemies']:
         enemy['temporary_power'] = 0
-        for status in _TURN_START_DECAY_STATUSES:
-            enemy[status] = max(0, int(enemy.get(status) or 0) - 1)
+        for status in TURN_DECAY['start']:
+            change_number(enemy, status, -1, minimum=0)
         if int(enemy.get('wither') or 0) > 0:
             enemy['wither'] -= 1
             if enemy['wither'] <= 0:
@@ -8569,24 +8358,7 @@ def _settle_enemy_round_boundary(state, events):
         regeneration = max(0, int(enemy.get('regeneration') or 0))
         if regeneration:
             _heal_enemy(enemy, regeneration, events, source='regeneration', report_unchanged=False)
-    for delayed in combat.pop('delayed_enemy_statuses', []):
-        target = next(
-            (
-                enemy for enemy in combat.get('enemies', [])
-                if enemy.get('id') == delayed.get('target_id')
-                and int(enemy.get('health') or 0) > 0
-            ),
-            None,
-        )
-        if target is not None:
-            _apply_status(
-                state,
-                target,
-                delayed.get('status'),
-                int(delayed.get('amount') or 0),
-                events,
-                source=str(delayed.get('source') or 'enemy'),
-            )
+    apply_queued_statuses(state, events, enemies=True)
     shelter_sources = [
         enemy for enemy in _living_enemies(combat)
         if int(enemy.get('shelter') or 0) > 0
@@ -8620,10 +8392,10 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     _clear_temporary_card_modifiers(combat)
     combat['sewage_active'] = False
     skip_player_weak_decay = combat.pop('weak_skip_next_decay', False)
-    for status in _TURN_START_DECAY_STATUSES:
+    for status in TURN_DECAY['start']:
         if skip_player_weak_decay and status == 'weak':
             continue
-        combat[status] = max(0, int(combat.get(status) or 0) - 1)
+        change_number(combat, status, -1, minimum=0)
     if _card_registry.active_version() == 2:
         combat['draw_shield_amount'] = 0
     if not extra:
@@ -8650,16 +8422,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     if int(combat.get('fire') or 0) > 0:
         _player_raw_damage(state, int(combat['fire']), events, 'fire')
     combat['stagnation'] = max(0, int(combat.get('stagnation') or 0) - 1)
-    for delayed in combat.get('delayed_player_statuses', []):
-        _apply_status(
-            state,
-            combat,
-            delayed.get('status'),
-            int(delayed.get('amount') or 0),
-            events,
-            source=str(delayed.get('source') or 'delayed'),
-        )
-    combat['delayed_player_statuses'] = []
+    apply_queued_statuses(state, events)
     for delayed in list(combat.get('delayed_all_enemy_damages', [])):
         amount = max(0, int(delayed.get('amount') or 0))
         if amount:
@@ -8690,10 +8453,9 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     for delayed in list(combat.get('delayed_copies', [])):
         delayed['turns'] = int(delayed.get('turns') or 0) - 1
         if delayed['turns'] <= 0:
-            copied = _new_card(
-                state, delayed['def_id'], delayed.get('upgraded'), modifiers=delayed.get('modifiers'),
+            place_story_copy(
+                state, delayed['card'], events, zone=delayed['zone'], position=delayed.get('position'),
             )
-            _put_in_hand(state, copied, events)
             combat['delayed_copies'].remove(delayed)
     _check_combat_end(state, seed, events)
     if state.get('phase') != 'combat':
@@ -8751,7 +8513,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
         combat['shield'] = 0
     # 泡泡炸弹类「下回合开始时获得的护盾」必须在护盾清零之后入账，
     # 否则一进回合就被清空，玩家永远看不到这层盾（GB-402）。
-    next_turn_shield = int(combat.pop('next_turn_shield', 0) or 0)
+    next_turn_shield = take_turn_bonus(combat, 'shield')
     if next_turn_shield > 0:
         _gain_shield(state, next_turn_shield, events)
     # Restore the per-turn baseline, then add explicitly retained E.
@@ -8815,7 +8577,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
         turn_draw += _relic_count(state, 'grab_every_card')
     if _has_relic(state, 'easy_tiger'):
         turn_draw += _relic_amount(state, 'easy_tiger')
-    turn_draw += int(combat.pop('next_turn_draw_delta', 0) or 0)
+    turn_draw += take_turn_bonus(combat, 'draw')
     _draw_cards(state, turn_draw, seed, events)
     if state.get('phase') != 'combat' or state.get('combat') is not combat:
         return
@@ -8915,8 +8677,8 @@ def _prepare_player_turn_end(state, seed, events, reason=None):
             int(combat.get('elixir') or 0),
             max(retain_limits),
         )
-    for status in _TURN_END_DECAY_STATUSES:
-        combat[status] = max(0, int(combat.get(status) or 0) - 1)
+    for status in TURN_DECAY['end']:
+        change_number(combat, status, -1, minimum=0)
     for enemy in combat.get('enemies', []):
         enemy['magic_shield_disabled'] = 0
     if int(combat.get('broken') or 0) > 0:
@@ -11409,7 +11171,8 @@ def _giftpack_offer_ids(state, seed, event_id):
 
 
 def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
-    hint = events12.event_12_action_hint(event_id, option_id)
+    option = events12.event_12_option(event_id, option_id)
+    hint = option.get('action_hint')
     player = state['player']
     if hint == 'leave':
         return
@@ -11800,7 +11563,9 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
             _gain_deck_card(state, 'fatigued', events, source=event_id)
         return
     rng = _rng(state, seed, f'event12:{event_id}:{option_id}')
-    if hint == 'copy_card_many':
+    if option.get('effects'):
+        apply_story_effects(state, option['effects'], events, source=event_id, seed=seed, rng=rng)
+    elif hint == 'copy_card_many':
         if payload.get('card_instance_id'):
             card = _deck_card(player, payload)
         else:
@@ -11812,10 +11577,10 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
                 events,
                 source=event_id,
             )
-        _gain_deck_card(state, 'rose', events, source=event_id)
-        _gain_deck_card(state, 'rose', events, source=event_id)
-        _gain_deck_card(state, 'basic', events, source=event_id)
-        _gain_deck_card(state, 'basic', events, source=event_id)
+        apply_story_effects(state, (
+            {'type': 'gain_card', 'card': 'rose', 'count': 2},
+            {'type': 'gain_card', 'card': 'basic', 'count': 2},
+        ), events, source=event_id)
     elif hint == 'gain_enchantment_books':
         amount = 2 if event_id == 'library' else 1
         for _ in range(amount):
@@ -11861,17 +11626,6 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
             'zh': f'触碰金币：最大生命值-{loss}，获得60G（第{touches + 1}次）。',
             'en': f'Touched the coin: -{loss} maximum H and +60 G (touch {touches + 1}).',
         })
-    elif hint == 'health_loss_6':
-        _event_player_health_loss(state, 6, events, event_id)
-    elif hint == 'heal_16':
-        _heal_player(state, 16, events, source=event_id)
-    elif hint == 'heal_29':
-        _heal_player(state, 29, events, source=event_id)
-    elif hint == 'corruption_and_gold':
-        _gain_deck_card(state, 'corruption', events, source=event_id)
-        player['gold'] = int(player.get('gold') or 0) + 273
-    elif hint == 'gain_training':
-        _gain_relic(state, 'training', seed, events)
     elif hint == 'full_heal_max_health_loss':
         _heal_player(state, int(player.get('max_health') or 1), events, source=event_id)
         player['max_health'] = max(1, int(player['max_health']) - 10)
@@ -11908,41 +11662,13 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
     elif hint == 'heal_20_30':
         _heal_player(state, rng.randint(20, 30), events, source=event_id)
         room = state.get('room') or {}
-        room['choices'] = [
-            {
-                'id': 'pay_leave',
-                'label': {'zh': '交钱离开', 'en': 'Pay and Leave'},
-                'description': {
-                    'zh': '失去30G',
-                    'en': 'Lose 30 G',
-                },
-            },
-            {
-                'id': 'refuse',
-                'label': {
-                    'zh': '拒不付钱',
-                    'en': 'Refuse to Pay',
-                },
-                'description': {
-                    'zh': '离开此处，下场战斗开始时获得1层虚弱',
-                    'en': 'Leave; your next battle starts with 1 Weak',
-                },
-            },
-        ]
+        room['choices'] = [dict(choice) for choice in events12.BBQ_FOLLOWUP]
         room['options'] = room['choices']
         room['keep_open'] = True
         _record_event_progress(room, option_id, {
             'zh': '你吃下了烤虫子，老板开始向你收费……',
             'en': 'You ate the roasted bug and the owner asks for payment...',
         })
-    elif hint == 'gold_40_60':
-        player['gold'] = int(player.get('gold') or 0) + rng.randint(40, 60)
-    elif hint == 'pay_30_leave':
-        if int(player.get('gold') or 0) < 30:
-            _fail('NOT_ENOUGH_GOLD', '金币不足')
-        player['gold'] -= 30
-    elif hint == 'refuse_pay_weak':
-        state.setdefault('next_battle_weak', 1)
     elif hint == 'forge_two_cards':
         room = state.get('room') or {}
         counts = {}
@@ -11972,14 +11698,6 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
             _fail('NO_FORGE_PAIR', '牌组中没有两张相同类型的牌可以聚合')
         room['complete_when_deck_operation_resolved'] = True
         room['keep_open'] = True
-    elif hint == 'random_ultra_card':
-        _gain_deck_card(state, _event_random_card(state, seed, event_id, rarity='ultra'), events, source=event_id)
-    elif hint == 'lose_16_gain_relic':
-        _event_player_health_loss(state, 16, events, event_id)
-        _gain_relic(state, _random_relic(state, seed), seed, events)
-    elif hint == 'heal_and_random_card':
-        _heal_player(state, 15, events, source=event_id)
-        _gain_deck_card(state, _event_random_card(state, seed, event_id), events, source=event_id)
     elif hint == 'health_loss_and_remove':
         if payload.get('card_instance_id'):
             card = _deck_card(player, payload)
@@ -11988,17 +11706,6 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
         else:
             _remove_random_deck_cards(state, 1, events, source=event_id, rng=rng)
         _event_player_health_loss(state, 8, events, event_id)
-    elif hint in {'make_equipment', 'make_attack', 'make_skill', 'make_rare', 'make_ultra'}:
-        price = {'make_equipment': 25, 'make_attack': 25, 'make_skill': 25, 'make_rare': 50, 'make_ultra': 75}[hint]
-        if int(player.get('gold') or 0) < price:
-            _fail('NOT_ENOUGH_GOLD', '金币不足')
-        player['gold'] -= price
-        card_type = {'make_equipment': 'root', 'make_attack': 'thorn', 'make_skill': 'bloom'}.get(hint)
-        rarity = 'ultra' if hint == 'make_ultra' else ('rare' if hint == 'make_rare' else None)
-        _gain_deck_card(state, _event_random_card(state, seed, event_id, rarity=rarity, card_type=card_type), events, source=event_id)
-    elif hint == 'secret_passage_reward':
-        state['next_battle_reward_multiplier'] = 2
-        state['next_battle_weak'] = 99
     elif event_id == 'card_giftpack' and option_id == 'buy_confirm':
         offers = room.get('giftpack_offers')
         if not isinstance(offers, list) or len(offers) != 5:
@@ -12033,11 +11740,6 @@ def _resolve_new_event_12(state, event_id, option_id, payload, seed, events):
             'zh': '商人展示了大礼包中的5张牌，确认后支付50G。',
             'en': 'The merchant displays the 5 pack cards; confirm to pay 50 G.',
         })
-    elif hint == 'buy_random_relic':
-        if int(player.get('gold') or 0) < 150:
-            _fail('NOT_ENOUGH_GOLD', '金币不足')
-        player['gold'] -= 150
-        _gain_relic(state, _random_relic(state, seed), seed, events)
     elif hint == 'scale_toward_player':
         for card in player.get('deck', []):
             card['upgraded'] = False
@@ -12561,7 +12263,7 @@ def _resolve_room(state, payload, seed, events):
 
 def _deck_card(player, payload):
     instance_id = str(payload.get('card_instance_id') or '')
-    card = next((item for item in player['deck'] if item['instance_id'] == instance_id), None)
+    card = card_in_zone(player['deck'], instance_id)
     if not card:
         _fail('INVALID_DECK_CARD', '请选择卡组中的牌')
     return card
@@ -13146,7 +12848,7 @@ def _apply_story_action(source_state, action_type, payload, seed):
     if not handler:
         _fail('UNKNOWN_ACTION', '未知故事操作')
     handler()
-    # A checkpoint restored by this action can itself come from an older run.
+    # Restored checkpoints also need their player and combat aliases rebound.
     _bind_story_seats(state)
     _refresh_combat_projections(state)
     # 反馈 #363：卡组变化日志只记旅程级变化。战斗内的获取/放逐（虚无放逐、

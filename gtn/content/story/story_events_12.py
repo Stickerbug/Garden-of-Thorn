@@ -1,21 +1,22 @@
 """Solo event data for Garden of Thorn 卡牌数据12, workbook sheet 爬塔事件设计 rows 13-31.
 
-Each event carries option ids and a compact action hint consumed by story_engine.
-The workbook remains the authoritative Chinese design text; English labels are
-working localizations.
+Options declare shared effects or a handler for their interactive flow.
 """
 
 
 def _opts(*items):
     parsed = []
     for item in items:
+        action = item[3] if len(item) > 3 else ''
         option = {
             'id': str(item[0]),
             'label': {'zh': str(item[1]), 'en': str(item[2] if len(item) > 2 and item[2] else item[1])},
-            'action_hint': str(item[3]) if len(item) > 3 else '',
+            'action_hint': action if isinstance(action, str) else '',
             'needs_confirmation': bool(item[4]) if len(item) > 4 else True,
             'selection': str(item[5]) if len(item) > 5 and item[5] else '',
         }
+        if not isinstance(action, str):
+            option['effects'] = action
         if len(item) > 6 and isinstance(item[6], dict) and (item[6].get('zh') or item[6].get('en')):
             option['description'] = {
                 'zh': str(item[6].get('zh') or ''),
@@ -104,7 +105,7 @@ STORY_EVENTS_12 = {
                 'zh': '失去1点最大生命值，获得60金币；可以反复选择，第二次失去5点，第三次及以后每次失去10点',
                 'en': 'Lose 1 maximum H and gain 60 G. Repeatable; the second touch costs 5 and later touches cost 10',
             }),
-            ('smash', '砸碎金币', 'Smash the Coin', 'health_loss_6', True, '', {
+            ('smash', '砸碎金币', 'Smash the Coin', ({'type': 'health_loss', 'amount': 6},), True, '', {
                 'zh': '受到6D',
                 'en': 'Take 6 D',
             }),
@@ -119,11 +120,11 @@ STORY_EVENTS_12 = {
         },
         'speaker': {'zh': '世界树之枝', 'en': 'World Tree Branch'},
         'options': _opts(
-            ('bless', '接受祝福', 'Accept the Blessing', 'heal_29', True, '', {
+            ('bless', '接受祝福', 'Accept the Blessing', ({'type': 'heal', 'amount': 29},), True, '', {
                 'zh': '回复29H',
                 'en': 'Recover 29 H',
             }),
-            ('break_branch', '折下枝干', 'Break the Branch', 'corruption_and_gold', True, '', {
+            ('break_branch', '折下枝干', 'Break the Branch', ({'type': 'gain_card', 'card': 'corruption'}, {'type': 'add', 'scope': 'player', 'field': 'gold', 'amount': 273}), True, '', {
                 'zh': '获得一张[[card:corruption]]和273G',
                 'en': 'Gain a [[card:corruption]] and 273 G',
             }),
@@ -138,7 +139,7 @@ STORY_EVENTS_12 = {
         },
         'speaker': {'zh': '紫色跑者', 'en': 'Purple Runner'},
         'options': _opts(
-            ('learn', '请教技巧', 'Ask for Tips', 'gain_training', True, '', {
+            ('learn', '请教技巧', 'Ask for Tips', ({'type': 'gain_relic', 'relic': 'training'},), True, '', {
                 'zh': '学习天赋[[talent:training]]',
                 'en': 'Learn the [[talent:training]] talent',
             }),
@@ -196,7 +197,7 @@ STORY_EVENTS_12 = {
                 'zh': '回复20-30H',
                 'en': 'Recover 20-30 H',
             }),
-            ('steal', '偷钱', 'Steal the Money', 'gold_40_60', True, '', {
+            ('steal', '偷钱', 'Steal the Money', ({'type': 'add', 'scope': 'player', 'field': 'gold', 'amount': (40, 60)},), True, '', {
                 'zh': '获得40-60G',
                 'en': 'Gain 40-60 G',
             }),
@@ -230,11 +231,11 @@ STORY_EVENTS_12 = {
         },
         'speaker': {'zh': '枝干深处', 'en': 'Deep Branches'},
         'options': _opts(
-            ('near', '翻找近处', 'Search Nearby', 'random_ultra_card', True, '', {
+            ('near', '翻找近处', 'Search Nearby', ({'type': 'gain_card', 'rarity': 'ultra'},), True, '', {
                 'zh': '获得一张随机的Ultra卡',
                 'en': 'Gain a random Ultra card',
             }),
-            ('far', '翻找远处', 'Search Farther', 'lose_16_gain_relic', True, '', {
+            ('far', '翻找远处', 'Search Farther', ({'type': 'health_loss', 'amount': 16}, {'type': 'gain_relic'}), True, '', {
                 'zh': '失去16H，获得一个随机天赋',
                 'en': 'Lose 16 H and gain a random talent',
             }),
@@ -249,7 +250,7 @@ STORY_EVENTS_12 = {
         },
         'speaker': {'zh': '凋萎的世界树残块', 'en': 'Withered Trunk'},
         'options': _opts(
-            ('eat', '吃下', 'Eat It', 'heal_and_random_card', True, '', {
+            ('eat', '吃下', 'Eat It', ({'type': 'heal', 'amount': 15}, {'type': 'gain_card'}), True, '', {
                 'zh': '回复15H，随机获得一张卡牌',
                 'en': 'Recover 15 H and gain a random card',
             }),
@@ -294,11 +295,11 @@ STORY_EVENTS_12 = {
         },
         'speaker': {'zh': '密道', 'en': 'Secret Passage'},
         'options': _opts(
-            ('enter', '穿过密道', 'Enter the Passage', 'secret_passage_reward', True, '', {
+            ('enter', '穿过密道', 'Enter the Passage', ({'type': 'set', 'scope': 'run', 'field': 'next_battle_reward_multiplier', 'amount': 2}, {'type': 'set', 'scope': 'run', 'field': 'next_battle_weak', 'amount': 99}), True, '', {
                 'zh': '下次战斗奖励翻倍，但下次战斗开始时获得99层虚弱',
                 'en': 'Double the next battle reward, but start the next battle with 99 Weak',
             }),
-            ('rest', '原地休息', 'Rest Here', 'heal_16', True, '', {
+            ('rest', '原地休息', 'Rest Here', ({'type': 'heal', 'amount': 16},), True, '', {
                 'zh': '回复16H',
                 'en': 'Recover 16 H',
             }),
@@ -387,32 +388,23 @@ STORY_EVENTS_12 = {
 }
 
 
-def event_12_action_hint(event_id, option_id):
-    definition = STORY_EVENTS_12.get(str(event_id))
-    if not definition:
-        return ''
-    legacy = {
-        'card_machine': {
-            'make_equipment': 'make_equipment',
-            'make_attack': 'make_attack',
-            'make_skill': 'make_skill',
-            'make_rare': 'make_rare',
-            'make_ultra': 'make_ultra',
-        },
-        'talent_lottery': {
-            'buy_random_relic': 'buy_random_relic',
-        },
-        'bbq': {
-            'pay_leave': 'pay_30_leave',
-            'refuse': 'refuse_pay_weak',
-        },
-    }
-    if str(event_id) in legacy and str(option_id) in legacy[str(event_id)]:
-        return legacy[str(event_id)][str(option_id)]
-    for option in definition.get('options') or ():
-        if str(option.get('id') or '') == str(option_id):
-            return str(option.get('action_hint') or '')
-    return ''
+BBQ_FOLLOWUP = _opts(
+    ('pay_leave', '交钱离开', 'Pay and Leave', ({'type': 'pay_gold', 'amount': 30},), False, '', {
+        'zh': '失去30G', 'en': 'Lose 30 G',
+    }),
+    ('refuse', '拒不付钱', 'Refuse to Pay',
+     ({'type': 'set_default', 'scope': 'run', 'field': 'next_battle_weak', 'amount': 1},), False, '', {
+         'zh': '离开此处，下场战斗开始时获得1层虚弱',
+         'en': 'Leave; your next battle starts with 1 Weak',
+     }),
+)
+
+
+def event_12_option(event_id, option_id):
+    options = STORY_EVENTS_12.get(event_id, {}).get('options', ())
+    if event_id == 'bbq':
+        options = (*options, *BBQ_FOLLOWUP)
+    return next((option for option in options if option['id'] == option_id), {})
 
 
 def event_12_ids():

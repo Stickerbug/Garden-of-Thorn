@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING
 
 from cards import CardInstance
+from gtn.rules.pile_order import place_card_in_pile as place_card_in_pile
 from mod_runtime_v2 import V2ZoneError
 from mod_spec_v2 import PILE_POSITIONS
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
-
-_Item = TypeVar('_Item')
 
 
 def _load_native_opening_exchange():
@@ -71,24 +70,6 @@ def resolve_card_position(
                 if card is anchor:
                     return index + (side == 'after')
     raise V2ZoneError(f'位置 {requested!r} 不在目标牌区')
-
-
-def place_card_in_pile(
-    pile: list[_Item],
-    card: _Item,
-    position: str | int,
-    *,
-    randint: Callable[[int, int], int],
-) -> None:
-    if isinstance(position, int):
-        pile.insert(position - 1, card)
-    elif position == 'random':
-        pile.insert(randint(0, len(pile)), card)
-    elif position == 'bottom':
-        pile.append(card)
-    else:
-        # A single card placed at random_top needs no shuffle.
-        pile.insert(0, card)
 
 
 def place_cards_in_pile(

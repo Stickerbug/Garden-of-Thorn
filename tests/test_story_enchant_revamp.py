@@ -96,7 +96,7 @@ class EnchantRevampTests(unittest.TestCase):
             "STORY_ENCHANTMENT_BOOKS = _enchant_registry.BOOKS",
             "enchant_token = _enchant_registry.activate(version)",
             "_enchant_registry.deactivate(enchant_token)",
-            "heavy = max(0, int(definition.get('heavy') or 1))",
+            "apply_enchantment_modifiers(card, definition, book_id)",
         ) if n not in source]
         self.assertEqual(missing, [])
 

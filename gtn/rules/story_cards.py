@@ -9,6 +9,7 @@ from gtn.content.story.story_content import (
     STORY_PLAYER_ATTACK_EFFECT_TYPES,
     STORY_RELICS,
 )
+from gtn.rules.story_effects import modify_card
 from gtn.rules.story_errors import _fail
 
 
@@ -19,13 +20,86 @@ _STORY_SHIELD_EFFECT_TYPES = frozenset({
 })
 
 
+_ENCHANTMENT_POWER_FIELDS = ('damage_bonus', 'enchantment_power')
+_ENCHANTMENT_ADDITIONS = {
+    'damage_bonus': _ENCHANTMENT_POWER_FIELDS,
+    'shield_bonus_once': ('enchantment_shield_bonus_once',),
+    'swift': ('swift',),
+    'temporary_swift': ('swift', 'temporary_swift'),
+    'electric_damage': ('enchantment_electric_damage',),
+    'dense': _ENCHANTMENT_POWER_FIELDS,
+    'health_cost': ('enchantment_health_cost',),
+}
+_ENCHANTMENT_FLAGS = {
+    'remove_exile': ('remove_exile',),
+    'armor_break': ('enchantment_armor_break',),
+    'retain': ('retain',),
+    'exile_void': ('force_exile', 'force_void'),
+    'rebound': ('enchantment_rebound',),
+}
+_ENCHANTMENT_TAGS = {'wide': ('wide',)}
+_ENCHANTMENT_CLEARED_ON_USE = (
+    'shield_bonus_once', 'draw_to_full_once', 'disc_once', 'immunity_once', 'weak_once',
+    'repeat_once', 'power_once', 'impact_once', 'retrieve_once', 'reflection_once', 'vulnerable_once',
+)
+_ENCHANTMENT_CONDITIONAL = ('fire_on_hit_once', 'repeat_on_kill', 'double_reward_on_kill')
+_ENCHANTMENT_SET_ON_APPLY = frozenset((*_ENCHANTMENT_CLEARED_ON_USE, *_ENCHANTMENT_CONDITIONAL)) - {
+    'shield_bonus_once',
+}
+
+
+def apply_enchantment_modifiers(card, definition, book_id):
+    script = str(definition.get('script') or '')
+    modifiers = card.setdefault('modifiers', {})
+    modifiers.setdefault('enchantment_labels', {})[script or book_id] = book_id
+    amount = max(0, int(definition.get('amount') or 0))
+    add = [(field, amount) for field in _ENCHANTMENT_ADDITIONS.get(script, ())]
+    assign = dict.fromkeys(_ENCHANTMENT_FLAGS.get(script, ()), True)
+    if script == 'dense':
+        heavy = max(0, int(definition.get('heavy') or 1))
+        add.extend((('cost_e_delta', heavy), ('temporary_heavy', heavy)))
+    elif script == 'health_cost':
+        cost_e = _card_values(card).get('cost_e')
+        field = 'cost_e_delta' if cost_e != 'X' and int(cost_e or 0) > 0 else 'cost_m_delta'
+        add.insert(0, (field, -1))
+    elif script in _ENCHANTMENT_SET_ON_APPLY:
+        assign['enchantment_' + script] = amount or True
+    modify_card(card, add=add, assign=assign, tags=_ENCHANTMENT_TAGS.get(script, ()))
+
+
+def clear_used_enchantment_modifiers(card, modifiers):
+    power = max(0, int(modifiers.pop('enchantment_power', 0) or 0))
+    if power:
+        remaining = int(modifiers.get('damage_bonus') or 0) - power
+        if remaining > 0:
+            modifiers['damage_bonus'] = remaining
+        else:
+            modifiers.pop('damage_bonus', None)
+    retrieve = bool(modifiers.get('enchantment_retrieve_once'))
+    for script in _ENCHANTMENT_CLEARED_ON_USE:
+        modifiers.pop('enchantment_' + script, None)
+    labels = modifiers.get('enchantment_labels')
+    if isinstance(labels, dict):
+        for script in (*_ENCHANTMENT_CLEARED_ON_USE, *_ENCHANTMENT_CONDITIONAL, 'damage_bonus'):
+            labels.pop(script, None)
+        if not labels:
+            modifiers.pop('enchantment_labels', None)
+    if not modifiers:
+        card.pop('modifiers', None)
+    return retrieve
+
+
+def card_in_zone(cards, instance_id):
+    return next((card for card in cards if str(card.get('instance_id') or '') == instance_id), None)
+
+
 def _next_card_serial(player):
     serial = int(player.get('next_card_serial') or 1)
     player['next_card_serial'] = serial + 1
     return serial
 
 
-def _copy_card_instance(state, card):
+def _copy_card_instance(state, card, *, preserve_modifiers=False):
     """按原卡复制新实例（反馈 #368 根因：锻造卡 def_id 是 titan:XXXX 且依赖
     generated 字段，走 _new_card 会报「未知故事卡牌」把对局卡死——generated
     卡直接深拷贝原卡并换新 instance_id；普通卡维持旧行为按 def_id 重建）。"""
@@ -40,6 +114,7 @@ def _copy_card_instance(state, card):
         state,
         str((card or {}).get('def_id') or ''),
         bool((card or {}).get('upgraded')),
+        card.get('modifiers') if preserve_modifiers else None,
     )
 
 

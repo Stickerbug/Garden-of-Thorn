@@ -1,4 +1,4 @@
-from gtn.content.story.story_events_12 import STORY_EVENTS_12, event_12_action_hint
+from gtn.content.story.story_events_12 import STORY_EVENTS_12, event_12_option
 from gtn.rules.story_engine import _card_values, _resolve_new_event_12
 from gtn.rules.story_mode import build_initial_story_state
 
@@ -53,13 +53,13 @@ def test_option_ids_are_unique_and_leave_has_hint():
         assert len(ids) == len(set(ids)), event_id
         for option in definition['options']:
             if str(option['id']) == 'leave':
-                assert event_12_action_hint(event_id, 'leave') == 'leave'
+                assert event_12_option(event_id, 'leave')['action_hint'] == 'leave'
             else:
-                assert event_12_action_hint(event_id, str(option['id']))
+                assert event_12_option(event_id, str(option['id']))
 
 
 def test_action_hint_unknown_is_empty():
-    assert event_12_action_hint('missing', 'x') == ''
+    assert event_12_option('missing', 'x') == {}
 
 
 def test_scale_judgement_offers_a_balance_option_matching_the_workbook():
@@ -71,7 +71,7 @@ def test_scale_judgement_offers_a_balance_option_matching_the_workbook():
     assert balance['label']['zh'] == '平衡'
     assert '随机降级一张牌' in balance['description']['zh']
     assert '20H' in balance['description']['zh']
-    assert event_12_action_hint('scale_judgement', 'scale_balance') == 'scale_balance'
+    assert event_12_option('scale_judgement', 'scale_balance')['action_hint'] == 'scale_balance'
 
 
 def test_scale_balance_downgrades_exactly_one_card_and_heals_twenty():

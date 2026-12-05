@@ -15,6 +15,7 @@ import math
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from gtn.content.story.relic_catalog import RELICS, RELICS_BY_ID
+from gtn.rules.story_effects import apply_story_effects
 
 # --------------------------------------------------------------------------------------
 # 机器可读参数：只放数值与开关，文案仍以 relic_catalog 为准
@@ -115,7 +116,7 @@ HOOKS = (
 )
 
 Handler = Callable[..., None]
-REGISTRY: Dict[str, List[tuple]] = {hook: [] for hook in HOOKS}
+REGISTRY: Dict[str, List[tuple[str, Handler | tuple[dict, ...]]]] = {hook: [] for hook in HOOKS}
 HANDLED: set = set()
 PENDING: Dict[str, str] = {}
 
@@ -217,6 +218,11 @@ def register(hook: str, relic_id: str) -> Callable[[Handler], Handler]:
     return decorator
 
 
+def register_steps(hook: str, relic_id: str, *steps: dict) -> None:
+    REGISTRY[hook].append((relic_id, steps))
+    HANDLED.add(relic_id)
+
+
 def emit(state: Dict[str, Any], hook: str, **ctx: Any) -> None:
     """触发某个钩子；玩家未持有该遗物时直接跳过，单个处理函数异常不影响引擎主流程。"""
     if hook not in REGISTRY:
@@ -228,11 +234,19 @@ def emit(state: Dict[str, Any], hook: str, **ctx: Any) -> None:
     if not owned:
         return
     gained_id = ctx.get('gained_id')
-    for relic_id, fn in REGISTRY[hook]:
+    for relic_id, handler in REGISTRY[hook]:
         if relic_id not in owned or (hook == 'on_gain' and relic_id != gained_id):
             continue
         try:
-            fn(state, PARAMS[relic_id], **ctx)
+            params = PARAMS[relic_id]
+            if isinstance(handler, tuple):
+                apply_story_effects(
+                    state, handler, ctx.setdefault('events', []),
+                    source=relic_id, seed=ctx.get('seed'), parameters=params,
+                    stacks=relic_count(state, relic_id),
+                )
+            else:
+                handler(state, params, **ctx)
         except Exception as exc:  # 遗物效果不能拖垮整局
             ctx.setdefault("events", []).append(
                 {
@@ -270,27 +284,23 @@ def _engine():
     return story_engine
 
 
-@register("on_combat_start", "ruthless_strike")
-def _ruthless_strike(state, params, events=None, **_):
-    combat = state["combat"]
-    stacks = relic_count(state, "ruthless_strike")
-    combat["power"] = int(combat.get("power") or 0) + int(params["power"]) * stacks
-    combat["temporary_power"] = int(combat.get("temporary_power") or 0) + int(
-        params["temporary_power"]
-    ) * stacks
+register_steps(
+    'on_combat_start', 'ruthless_strike',
+    {'type': 'add', 'scope': 'combat', 'field': 'power', 'amount': 'power', 'per_stack': True},
+    {'type': 'add', 'scope': 'combat', 'field': 'temporary_power', 'amount': 'temporary_power', 'per_stack': True},
+)
 
 
-@register("on_combat_start", "steady_guard")
-def _steady_guard(state, params, events=None, **_):
-    combat = state["combat"]
-    stacks = relic_count(state, "steady_guard")
-    combat["endurance"] = int(combat.get("endurance") or 0) + int(params["endurance"]) * stacks
+register_steps(
+    'on_combat_start', 'steady_guard',
+    {'type': 'add', 'scope': 'combat', 'field': 'endurance', 'amount': 'endurance', 'per_stack': True},
+)
 
 
-@register("on_combat_start", "dandelion_blessing")
-def _dandelion_blessing(state, params, events, **_):
-    amount = int(params["shield"]) * relic_count(state, "dandelion_blessing")
-    _engine()._gain_shield(state, amount, events, source="dandelion_blessing")
+register_steps(
+    'on_combat_start', 'dandelion_blessing',
+    {'type': 'shield', 'amount': 'shield', 'per_stack': True},
+)
 
 
 @register("on_combat_start", "opening_thunder")
@@ -316,62 +326,48 @@ def _more_is_better(state, params, events=None, **_):
     )
 
 
-@register("on_combat_start", "rigid")
-def _rigid(state, params, events=None, **_):
-    combat = state["combat"]
-    stacks = relic_count(state, "rigid")
-    combat["blockade"] = int(combat.get("blockade") or 0) + int(params["blockade"]) * stacks
-    combat["elixir"] = int(combat.get("elixir") or 0) + int(params["elixir"]) * stacks
+register_steps(
+    'on_combat_start', 'rigid',
+    {'type': 'add', 'scope': 'combat', 'field': 'blockade', 'amount': 'blockade', 'per_stack': True},
+    {'type': 'add', 'scope': 'combat', 'field': 'elixir', 'amount': 'elixir', 'per_stack': True},
+)
 
 
-@register("on_combat_start", "first_strike")
-def _first_strike(state, params, events=None, **_):
-    combat = state["combat"]
-    combat["elixir"] = int(combat.get("elixir") or 0) + int(params["elixir"]) * relic_count(
-        state, "first_strike"
-    )
+register_steps(
+    'on_combat_start', 'first_strike',
+    {'type': 'add', 'scope': 'combat', 'field': 'elixir', 'amount': 'elixir', 'per_stack': True},
+)
 
 
-@register("on_turn_start", "mana_spring")
-def _mana_spring(state, params, events, **_):
-    _engine()._gain_magic(state, int(params["magic"]) * relic_count(state, "mana_spring"), events)
+register_steps(
+    'on_turn_start', 'mana_spring',
+    {'type': 'magic', 'amount': 'magic', 'per_stack': True},
+)
 
 
-@register("on_turn_start", "serenity")
-def _serenity(state, params, events, **_):
-    engine = _engine()
-    stacks = relic_count(state, "serenity")
-    engine._heal_player(state, int(params["heal"]) * stacks, events, source="serenity")
-    engine._gain_shield(state, int(params["shield"]) * stacks, events, source="serenity")
+register_steps(
+    'on_turn_start', 'serenity',
+    {'type': 'heal', 'amount': 'heal', 'per_stack': True},
+    {'type': 'shield', 'amount': 'shield', 'per_stack': True},
+)
 
 
-@register("on_turn_start", "pollen")
-def _pollen(state, params, events, **_):
-    engine = _engine()
-    stacks = relic_count(state, "pollen")
-    engine._apply_status(
-        state,
-        state["combat"],
-        "broken",
-        int(params["broken"]) * stacks,
-        events,
-        source="pollen",
-    )
+register_steps(
+    'on_turn_start', 'pollen',
+    {'type': 'status', 'status': 'broken', 'amount': 'broken', 'per_stack': True},
+)
 
 
-@register("on_turn_start", "quantum")
-def _quantum(state, params, events=None, **_):
-    combat = state["combat"]
-    combat["elixir"] = int(combat.get("elixir") or 0) + int(params["elixir"]) * relic_count(
-        state, "quantum"
-    )
+register_steps(
+    'on_turn_start', 'quantum',
+    {'type': 'add', 'scope': 'combat', 'field': 'elixir', 'amount': 'elixir', 'per_stack': True},
+)
 
 
-@register("on_turn_start", "miracle")
-def _miracle(state, params, events=None, **_):
-    combat = state["combat"]
-    stacks = relic_count(state, "miracle")
-    combat["elixir"] = int(combat.get("elixir") or 0) + int(params["elixir"]) * stacks
+register_steps(
+    'on_turn_start', 'miracle',
+    {'type': 'add', 'scope': 'combat', 'field': 'elixir', 'amount': 'elixir', 'per_stack': True},
+)
 
 
 @register("on_turn_end", "orbit_ring")
@@ -382,10 +378,10 @@ def _orbit_ring(state, params, events, seed=None, **_):
         engine._rotate_orbit(state, times, seed, events, source="orbit_ring")
 
 
-@register("on_turn_end", "backup")
-def _backup(state, params, events, **_):
-    amount = int(params["shield"]) * relic_count(state, "backup")
-    _engine()._gain_shield(state, amount, events, source="backup")
+register_steps(
+    'on_turn_end', 'backup',
+    {'type': 'shield', 'amount': 'shield', 'per_stack': True},
+)
 
 
 PENDING.update({
@@ -449,11 +445,10 @@ PENDING.update({
 })
 
 
-@register("on_floor", "energetic")
-def _energetic(state, params, events, **_):
-    amount = int(params["heal"]) * relic_count(state, "energetic")
-    if amount:
-        _engine()._heal_player(state, amount, events, source="energetic")
+register_steps(
+    'on_floor', 'energetic',
+    {'type': 'heal', 'amount': 'heal', 'per_stack': True},
+)
 
 
 @register("on_floor", "gluttony")
@@ -493,9 +488,10 @@ def _body_training(state, params, events=None, **_):
     )
 
 
-@register("on_gain", "wealthy")
-def _wealthy(state, params, events=None, **_):
-    state["player"]["gold"] = int(state["player"].get("gold") or 0) + int(params["gold"])
+register_steps(
+    'on_gain', 'wealthy',
+    {'type': 'add', 'scope': 'player', 'field': 'gold', 'amount': 'gold'},
+)
 
 
 @register("on_gain", "comfort")
@@ -577,12 +573,10 @@ def _fixed_thought_gain(state, params, events=None, **_):
         events.append({"type": "deck_operation_required", "operation_id": operation["id"]})
 
 
-@register("on_combat_start", "fixed_thought")
-def _fixed_thought_start(state, params, events=None, **_):
-    combat = state["combat"]
-    combat["draw_bonus_first"] = int(combat.get("draw_bonus_first") or 0) + int(
-        params["draw"]
-    )
+register_steps(
+    'on_combat_start', 'fixed_thought',
+    {'type': 'add', 'scope': 'combat', 'field': 'draw_bonus_first', 'amount': 'draw'},
+)
 
 
 @register("on_combat_start", "strive")
@@ -621,11 +615,10 @@ def _beloved(state, params, events=None, seed=None, **_):
 
 
 
-@register("on_use_enchant", "enchanter")
-def _enchanter(state, params, events=None, **_):
-    amount = int(params["heal"])
-    if amount:
-        _engine()._heal_player(state, amount, events, source="enchanter")
+register_steps(
+    'on_use_enchant', 'enchanter',
+    {'type': 'heal', 'amount': 'heal'},
+)
 
 
 # 「操控现实」的效果全在商店结算里（见 story_engine._pay_shop_price 与刷新分支），
