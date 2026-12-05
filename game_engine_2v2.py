@@ -376,14 +376,14 @@ class GameEngine2v2(GameEngine):
             return
         if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
             return
-        dna_resume = '_bio_enter_player_action_phase' if resumed_after_foresight else '_bio_continue_start_player_turn'
+        hand_resume = '_resume_turn_start_action_phase' if resumed_after_foresight else '_continue_start_player_turn'
         if queue_turn_start_action_inputs(
-            self, player_id, '_bio_enter_player_action_phase', dna_resume_handler=dna_resume,
+            self, player_id, '_resume_turn_start_action_phase', hand_resume_handler=hand_resume,
         ):
             return
         self._enter_player_action_phase(player_id)
 
-    def _bio_continue_start_player_turn(self, player_id: int):
+    def _continue_start_player_turn(self, player_id: int):
         ps = self.players[player_id]
         if self.current_player != player_id or ps.health <= 0:
             return

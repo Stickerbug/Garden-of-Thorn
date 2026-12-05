@@ -6,10 +6,8 @@ import random
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from cards import CARD_DEFS, ERROR_CARD_ID, CardDef, CardInstance, _new_instance_id, clamp_card_layer
-from gtn.rules.card_declarations import (
-    card_is_sublime, card_selectable_by_action, definition_is_sublime, registered_card_record_id,
-)
+from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_layer
+from gtn.rules.card_declarations import registered_card_record_id
 from gtn.rules.card_flags import card_flags_include_any
 from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 
@@ -20,20 +18,24 @@ if TYPE_CHECKING:
 
 _TEAM_EXCLUDED_FLAGS = frozenset({'sublime'})
 _NON_TEAM_EXCLUDED_FLAGS = frozenset({'sublime', 'team_limited'})
-_FRESH_CARD_INIT = CardInstance.__init__
-_FRESH_CARD_POST_INIT = CardInstance.__post_init__
-_FRESH_CARD_DEFINITION = CardInstance.card_def
-_FRESH_CARD_FLAGS = CardInstance.flags
-_FRESH_CARD_INSTANCE_ID = _new_instance_id
 
 
 def choose_weighted_card_id(
     card_type: str | None, exclude: set[str] | None, allowed_ids: Iterable[str] | None, *, for_teams: bool,
 ) -> str | None:
     """Choose from the live registry in definition order, with one entry per copy."""
+    excluded_flags = _TEAM_EXCLUDED_FLAGS if for_teams else _NON_TEAM_EXCLUDED_FLAGS
+    weighted = weighted_card_pool(card_type, exclude, allowed_ids, excluded_flags=excluded_flags)
+    return random.choice(weighted) if weighted else None
+
+
+def weighted_card_pool(
+    card_type: str | None, exclude: set[str] | None, allowed_ids: Iterable[str] | None, *,
+    base_cost_e: int | None = None, excluded_flags: frozenset[str] = _TEAM_EXCLUDED_FLAGS,
+) -> list[str]:
+    """Read eligible definitions without allocating instances or consuming randomness."""
     exclude = exclude or set()
     allowed_ids = set(allowed_ids or ()) if allowed_ids is not None else None
-    excluded_flags = _TEAM_EXCLUDED_FLAGS if for_teams else _NON_TEAM_EXCLUDED_FLAGS
     weighted = []
     for def_id, card_def in CARD_DEFS.items():
         if def_id == ERROR_CARD_ID or def_id in exclude:
@@ -42,63 +44,18 @@ def choose_weighted_card_id(
             continue
         if card_type and getattr(card_def, 'card_type', '') != card_type:
             continue
+        if base_cost_e is not None and int(getattr(card_def, 'cost_e', 0) or 0) != base_cost_e:
+            continue
         count = int(getattr(card_def, 'count', 0) or 0)
         if count > 0 and not card_flags_include_any(getattr(card_def, 'flags', None), excluded_flags):
             weighted.extend([def_id] * count)
-    return random.choice(weighted) if weighted else None
+    return weighted
 
 
-def dna_replacement_candidates(engine: GameEngine, card: CardInstance | None) -> list[str]:
-    """List allowed replacements at one more energy, with one entry per copy."""
-    if card is None or not engine._card_selectable_by_action(card):
-        return []
-    current_elixir = max(0, int(getattr(card, 'cost_e', 0) or 0))
-    if current_elixir > 4:
-        return []
-    replacement_cost = current_elixir + 1
-    can_read_definitions = (
-        CardInstance.__init__ is _FRESH_CARD_INIT
-        and CardInstance.__post_init__ is _FRESH_CARD_POST_INIT
-        and CardInstance.card_def is _FRESH_CARD_DEFINITION
-        and CardInstance.flags is _FRESH_CARD_FLAGS
-        and _new_instance_id is _FRESH_CARD_INSTANCE_ID
-    )
-    candidates = []
-    for def_id, definition in CARD_DEFS.items():
-        if not engine._card_allowed(def_id) or def_id == ERROR_CARD_ID:
-            continue
-        cost = getattr(definition, 'cost_e', 0)
-        if type(cost) is int and cost != replacement_cost:
-            # Previously an unused temporary card occupied this instance ID.
-            # Keep later visible IDs in the same sequence.
-            _new_instance_id()
-            continue
-        if (
-            can_read_definitions and type(cost) is int and type(def_id) is str and def_id
-            and type(definition) is CardDef
-            and type(definition.fission_level) is int and type(definition.fusion_level) is int
-            and type(definition.charge_value) is int
-            and type(definition.flags) is set and all(type(flag) is str for flag in definition.flags)
-            and getattr(engine._card_selectable_by_action, '__func__', None) is card_selectable_by_action
-            and getattr(engine._card_is_sublime, '__func__', None) is card_is_sublime
-        ):
-            # Matching definitions used to occupy a temporary ID too.
-            _new_instance_id()
-            selectable = not definition_is_sublime(definition)
-        else:
-            # Keep the selectability check before converting non-integer legacy costs.
-            selectable = engine._card_selectable_by_action(CardInstance(def_id))
-        if not selectable:
-            continue
-        if int(cost or 0) != replacement_cost:
-            continue
-        weight = max(0, int(getattr(definition, 'count', 0) or 0))
-        candidates.extend([def_id] * weight)
-    return candidates
-
-
-def _replacement_card(def_id: str) -> CardInstance:
+def _replacement_card(def_id: str, instance_id: int | None = None) -> CardInstance:
     card = CardInstance(def_id)
+    if instance_id is not None:
+        card.instance_id = instance_id
     card_def = card.card_def
     card.fission_level = clamp_card_layer(getattr(card_def, 'fission_level', 1) or 1)
     card.fusion_level = clamp_card_layer(getattr(card_def, 'fusion_level', 1) or 1)
@@ -134,10 +91,12 @@ def transform_card(
             return
         _replace_equipment(
             engine, owner_id, equipment, new_def_id, replay_effects=params.get('run_equip_effects') is not False,
+            preserve_instance_id=params.get('preserve_instance_id') is True,
         )
     else:
         pile = getattr(engine.players[owner_id], zone)
-        pile[pile.index(target_card)] = _replacement_card(new_def_id)
+        instance_id = target_card.instance_id if params.get('preserve_instance_id') is True else None
+        pile[pile.index(target_card)] = _replacement_card(new_def_id, instance_id)
     engine._refresh_hand_limit_bonuses()
     if log:
         engine.log_msg(log)
@@ -145,12 +104,14 @@ def transform_card(
 
 def _replace_equipment(
     engine: GameEngine, owner_id: int, equipment: EquipmentInstance, def_id: str, *, replay_effects: bool,
+    preserve_instance_id: bool = False,
 ) -> None:
     """Keep the equipment slot and armor while replacing the card and resetting its state."""
     armor = getattr(equipment, 'armor', 0)
     target = getattr(equipment, 'effect_target', owner_id)
     engine._cleanup_equipment_derived_effects(owner_id, equipment, run_destroy_event=False)
-    equipment.card_instance = _replacement_card(def_id)
+    instance_id = equipment.card_instance.instance_id if preserve_instance_id else None
+    equipment.card_instance = _replacement_card(def_id, instance_id)
     equipment.armor = armor
     equipment.turns_equipped = 0
     equipment.uses_this_turn = 0

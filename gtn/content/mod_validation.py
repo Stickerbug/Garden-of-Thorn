@@ -9,6 +9,7 @@ from mod_spec_v2 import (
     AUTO_PLAY_MODES,
     AUTO_PLAY_SOURCE_ZONES,
     API_VERSION,
+    CARD_POOL_FIELDS,
     CARD_QUERY_FILTERS,
     CARD_TYPES,
     CARD_ZONES,
@@ -33,6 +34,7 @@ from mod_spec_v2 import (
     EQUIPMENT_OP_MODES,
     EQUIPMENT_OP_RETIRED_FIELDS,
     EQUIPMENT_STATUS_ARMOR_FIELDS,
+    EQUIPMENT_TURN_START_CHOICE_EVENT,
     EQUIPMENT_TURN_START_EVENT,
     EQUIPMENT_TURN_START_TIMINGS,
     EVENT_LIMIT_MODES,
@@ -72,6 +74,8 @@ from mod_spec_v2 import (
     TEXT_INPUT_HARD_MAX_LENGTH,
     TEXT_INPUT_MODERATIONS,
     TEXT_INPUT_NORMALIZES,
+    TURN_START_CHOICE_CONTROLS,
+    TURN_START_HAND_PICKER,
     VALID_CAPABILITIES,
     VALID_EVENT_HOOKS,
     VALID_PATCH_OPS,
@@ -616,6 +620,11 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     continue
                 if "effects" in event_def:
                     errors.append(f"{event_path}.effects 已移除，请使用 steps")
+                if event_name == EQUIPMENT_TURN_START_CHOICE_EVENT:
+                    if registry == "cards":
+                        _validate_turn_start_choice(event_def, event_path, errors)
+                    else:
+                        errors.append(f"{event_path} 只能用于卡牌")
                 if registry != "cards" and event_name == EQUIPMENT_CARD_EXILED_EVENT:
                     errors.append(f"{event_path} 只能用于卡牌")
                 requirement = event_def.get("require")
@@ -1297,6 +1306,25 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
     _validate_card_destination(step, label, errors, zone=step.get("zone"))
 
 
+def _validate_turn_start_choice(value: dict, path: str, errors: list[str]) -> None:
+    control = value.get("control")
+    if not isinstance(control, dict):
+        errors.append(f"{path}.control 必须是对象")
+        return
+    kind = control.get("type", "select")
+    if kind not in TURN_START_CHOICE_CONTROLS:
+        errors.append(f"{path}.control.type 必须是 {' / '.join(TURN_START_CHOICE_CONTROLS)}")
+    if "filter" in control:
+        if kind == TURN_START_HAND_PICKER:
+            _validate_card_filter(control["filter"], f"{path}.control.filter", errors)
+        else:
+            errors.append(f"{path}.control.filter 只能用于 {TURN_START_HAND_PICKER}")
+    if kind == TURN_START_HAND_PICKER and "choices" in value:
+        errors.append(f"{path}.choices 请改用 steps 读取已选的牌")
+    if "cancellable" in value and type(value["cancellable"]) is not bool:
+        errors.append(f"{path}.cancellable 必须是布尔值")
+
+
 def _validate_exile_reasons(value: Any, path: str, errors: list[str]) -> None:
     reasons = value if isinstance(value, list) else [value]
     if not reasons or any(reason not in EXILE_REASONS for reason in reasons):
@@ -1426,7 +1454,7 @@ def _validate_move_card(step: dict, label: str, errors: list[str]) -> None:
         cards = step["cards"]
         if not (isinstance(cards, dict) or isinstance(cards, list) and all(isinstance(item, dict) for item in cards)):
             errors.append(f"{label}.cards 必须是牌组引用或牌实例引用数组")
-    for field in ("run_equip_effects", "count_as_active_discard"):
+    for field in ("run_equip_effects", "count_as_active_discard", "preserve_instance_id"):
         if field in step and not isinstance(step[field], bool):
             errors.append(f"{label}.{field} 必须是布尔值")
     zone = step.get("zone")
@@ -1531,9 +1559,10 @@ def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:
         if (not isinstance(above, dict) or not above or above.keys() - COPY_SCALE_PROPERTIES
                 or any(type(floor) is not int for floor in above.values())):
             errors.append(f"{path}.above 必须设置至少一个可缩放牌属性及其整数下限")
-    if op == "random_card":
-        for field in sorted(value.keys() - {"op", "ref", "card_type", "exclude"}):
-            errors.append(f"{path}.{field} 不是 random_card 参数")
+    if op in ("random_card", "card_pool"):
+        fields = CARD_POOL_FIELDS if op == "card_pool" else {"card_type", "exclude"}
+        for field in sorted(value.keys() - fields - {"op", "ref"}):
+            errors.append(f"{path}.{field} 不是 {op} 参数")
         card_type = value.get("card_type")
         if card_type is not None and card_type not in CARD_TYPES and not _is_value_expression(card_type):
             errors.append(f"{path}.card_type 必须是 {' / '.join(CARD_TYPES)} 或返回牌型的表达式")
@@ -1543,6 +1572,10 @@ def _validate_card_queries(value: Any, path: str, errors: list[str]) -> None:
                 _validate_card_definition_reference(reference, f"{path}.exclude[{index}]", errors)
         elif not _is_value_expression(exclude):
             errors.append(f"{path}.exclude 必须是数组或返回数组的表达式")
+        if op == "card_pool" and "base_cost_e" in value:
+            cost = value["base_cost_e"]
+            if not (type(cost) is int and cost >= 0 or _is_value_expression(cost)):
+                errors.append(f"{path}.base_cost_e 必须是非负整数或数值表达式")
     if op in ("weighted_card", "random_card_id"):
         errors.append(f"{path} 请使用 random_card")
     for key, child in value.items():

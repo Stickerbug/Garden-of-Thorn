@@ -42,7 +42,7 @@ MOVE_CARD_FIELDS = {
     },
     "remove": _MOVE_STEP_FIELDS | {"card"},
     "swap_hands": _MOVE_STEP_FIELDS | {"source", "target"},
-    "transform": _MOVE_STEP_FIELDS | {"card", "into", "run_equip_effects"},
+    "transform": _MOVE_STEP_FIELDS | {"card", "into", "run_equip_effects", "preserve_instance_id"},
 }
 CARD_TYPES = ("thorn", "bloom", "root", "guard")
 FIRST_DRAFT_OFFER = "first_draft_offer"
@@ -51,6 +51,7 @@ CARD_QUERY_FILTERS = frozenset({
     "require_flags", "exclude_flags", "condition",
     "max_base_cost_e", "min_cost_e", "max_cost_e",
 })
+CARD_POOL_FIELDS = frozenset({"card_type", "exclude", "base_cost_e"})
 TURN_SCHEDULE_EVENTS = {
     "normal": "target_turn_start",
     "after_status_clear": "target_turn_start_after_status_clear",
@@ -121,6 +122,9 @@ STATUS_OP_RETIRED_FIELDS = frozenset({"mode", "stack", "layers", "value", "delta
 TAG_OP_ACTIONS = {"card": ("add", "remove", "clear"), "zone": ("add", "remove", "toggle")}
 TAG_OP_RETIRED_FIELDS = {"mode": "action", "summary_log": "summary", "log_mode": "summary"}
 EQUIPMENT_TURN_START_EVENT = "on_target_turn_start"
+EQUIPMENT_TURN_START_CHOICE_EVENT = "on_turn_start_choice"
+TURN_START_HAND_PICKER = "card_picker"
+TURN_START_CHOICE_CONTROLS = ("select", "player_picker", TURN_START_HAND_PICKER)
 EQUIPMENT_TURN_START_TIMINGS = ("normal", "before_draw", "after_draw", "before_status_damage")
 RETIRED_EQUIPMENT_TURN_START_EVENTS = frozenset({
     "owner_turn_start", "on_owner_turn_start", "target_turn_start",
@@ -661,7 +665,7 @@ EXPRESSION_OPS = frozenset({
     # 集合聚合/变换（实现在 ``eval_collection_op``）
     "collection_op",
     # 随机
-    "random", "random_card", "random_choice",
+    "random", "random_card", "card_pool", "random_choice",
     # 区域计数 / 区域内容
     "zone_count", "zone_top_ids", "zone_random_ids",
     "deck_top_ids", "equipment_count_targeting", "hand_full",
@@ -745,7 +749,7 @@ EVENT_HOOK_OPS = frozenset({
     # 回合时点
     "owner_turn_end", "enemy_turn_start",
     "any_turn_start",
-    EQUIPMENT_TURN_START_EVENT, "on_owner_turn_end", "on_target_turn_end",
+    EQUIPMENT_TURN_START_EVENT, EQUIPMENT_TURN_START_CHOICE_EVENT, "on_owner_turn_end", "on_target_turn_end",
     "on_enemy_turn_start", "on_any_turn_start",
     # 手牌 / 弃牌堆 / 牌堆拥有者时点
     "hand_owner_turn_start", "hand_owner_turn_end",
@@ -2004,6 +2008,7 @@ AUTHOR_SCHEMA = {
     "tagOpRetiredFields": TAG_OP_RETIRED_FIELDS,
     "cardZones": list(CARD_ZONES),
     "cardFilterFields": sorted(CARD_QUERY_FILTERS),
+    "cardPoolFields": sorted(CARD_POOL_FIELDS),
     "cardTypes": list(CARD_TYPES),
     "firstDraftOfferField": FIRST_DRAFT_OFFER,
     "pileZones": list(PILE_ZONES),
@@ -2024,6 +2029,9 @@ AUTHOR_SCHEMA = {
     "drawLogAmounts": list(DRAW_LOG_AMOUNTS),
     "cardDuplicatePolicies": list(CREATE_CARD_DUPLICATE_POLICIES),
     "equipmentTurnStartEvent": EQUIPMENT_TURN_START_EVENT,
+    "equipmentTurnStartChoiceEvent": EQUIPMENT_TURN_START_CHOICE_EVENT,
+    "turnStartHandPicker": TURN_START_HAND_PICKER,
+    "turnStartChoiceControls": list(TURN_START_CHOICE_CONTROLS),
     "equipmentTurnStartTimings": list(EQUIPMENT_TURN_START_TIMINGS),
     "retiredEquipmentTurnStartEvents": sorted(RETIRED_EQUIPMENT_TURN_START_EVENTS),
     "equipmentAttackDamage": {

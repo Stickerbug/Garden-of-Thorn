@@ -1,11 +1,6 @@
 """反馈 #167：装备多个 DNA 时每回合只能变换一次。
 
-根因：``_bio_resolve_dna_choice`` 在排队第二个 DNA 选择时只返回
-``{'success': True, 'needs_choice': True}``，服务端据此再发一次
-``choice_request``，内容是空的；客户端上刚弹出的真实选择窗口被这份空请求
-顶掉（并可能立刻按取消回传），于是多个 DNA 每回合只完成一次变换。
-
-这里验证引擎侧的返回值和服务端实际发出的第二次选择请求。
+回合初连开两次手牌选择时，第二次请求也需要完整的候选牌和装备信息。
 """
 
 from pathlib import Path
@@ -13,6 +8,7 @@ from unittest.mock import patch
 
 from cards import CARD_DEFS, CardInstance
 from game_engine import EquipmentInstance, GameEngine
+from gtn.rules.turn_start import queue_turn_start_action_inputs
 from mod_loader import load_mod
 
 
@@ -20,15 +16,13 @@ ROOT = Path(__file__).resolve().parents[1]
 BIO_PACKAGE = ROOT / "mods" / "Bio Cards Addition.gtnmod"
 
 
-def _register_dna():
-    mod = load_mod(str(BIO_PACKAGE))
-    if mod.errors:
-        raise AssertionError(mod.errors)
-    cards = {}
-    for card in mod.cards:
-        CARD_DEFS[card.id] = card.to_card_def()
-        cards[card.id] = card
-    return cards
+def _dna_test_definitions():
+    definitions = {}
+    for package in (BIO_PACKAGE, ROOT / "mods" / "Vanilla Cards.gtnmod"):
+        mod = load_mod(str(package), resolve_assets=False)
+        assert not mod.errors, mod.errors
+        definitions.update({card.id: card.to_card_def() for card in mod.cards})
+    return definitions
 
 
 def _engine_with_dnas(count: int, engine: GameEngine | None = None) -> GameEngine:
@@ -51,11 +45,9 @@ def _engine_with_dnas(count: int, engine: GameEngine | None = None) -> GameEngin
 
 
 def test_each_equipped_dna_asks_for_its_own_transform():
-    previous = CARD_DEFS.get("DNA")
-    try:
-        _register_dna()
+    with patch.dict(CARD_DEFS, _dna_test_definitions()):
         engine = _engine_with_dnas(2)
-        assert engine._bio_queue_dna_turn_start(0, "") is True
+        assert queue_turn_start_action_inputs(engine, 0, "") is True
         prompts = 0
         while engine.pending_choice is not None and prompts < 5:
             prompts += 1
@@ -68,28 +60,16 @@ def test_each_equipped_dna_asks_for_its_own_transform():
             else:
                 assert result.get("success"), result
         assert prompts == 2
-    finally:
-        if previous is None:
-            CARD_DEFS.pop("DNA", None)
-        else:
-            CARD_DEFS["DNA"] = previous
 
 
 def test_only_one_dna_still_asks_once():
-    previous = CARD_DEFS.get("DNA")
-    try:
-        _register_dna()
+    with patch.dict(CARD_DEFS, _dna_test_definitions()):
         engine = _engine_with_dnas(1)
-        assert engine._bio_queue_dna_turn_start(0, "") is True
+        assert queue_turn_start_action_inputs(engine, 0, "") is True
         target = engine.pending_choice["hand_cards"][0]["instance_id"]
         result = engine.resolve_choice(0, {"target_instance_id": target})
         assert result.get("success") and not result.get("needs_choice"), result
         assert engine.pending_choice is None
-    finally:
-        if previous is None:
-            CARD_DEFS.pop("DNA", None)
-        else:
-            CARD_DEFS["DNA"] = previous
 
 
 def test_server_emits_second_dna_choice_payload():
@@ -104,11 +84,10 @@ def test_server_emits_second_dna_choice_payload():
             login = next(event for event in client.get_received() if event['name'] == 'login_ok')
             sids.append(login['args'][0]['sid'])
 
-        with patch.dict(CARD_DEFS):
-            _register_dna()
+        with patch.dict(CARD_DEFS, _dna_test_definitions()):
             room = gtn.GameRoom(room_id, sids, None, mode='1v1', match_mode='casual_1v1')
             engine = _engine_with_dnas(2, room.engine)
-            assert engine._bio_queue_dna_turn_start(0, '')
+            assert queue_turn_start_action_inputs(engine, 0, '')
             with gtn._lock:
                 gtn.rooms[room_id] = room
                 for sid in sids:

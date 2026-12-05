@@ -114,9 +114,8 @@ from gtn.rules.effect_targets import (
     resolve_mode_targets, resolve_step_targets, secondary_attack_target_ids, target_is_excluded,
     wide_strike_target_ids,
 )
-from gtn.rules.card_transform import (
-    choose_weighted_card_id, dna_replacement_candidates,
-)
+from gtn.rules.card_transform import choose_weighted_card_id
+from gtn.rules.pending_card_effects import TURN_START_CARD_CHOICE, resolve_turn_start_card_choice
 from gtn.rules.equipment_triggers import activate_equipment_trigger
 from gtn.rules.player_projection import (
     project_duel_state, public_pending_choice, reveal_card_set, reveal_cards,
@@ -3071,15 +3070,15 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
             return
-        if queue_turn_start_action_inputs(self, player_id, '_bio_continue_start_player_turn'):
+        if queue_turn_start_action_inputs(self, player_id, '_continue_start_player_turn'):
             return
-        self._bio_continue_start_player_turn(player_id)
+        self._continue_start_player_turn(player_id)
 
-    def _bio_continue_start_player_turn(self, player_id: int):
+    def _continue_start_player_turn(self, player_id: int):
         if settle_before_duel_action(self, player_id, self.players[player_id]):
             self._enter_player_action_phase(player_id)
 
-    def _bio_enter_player_action_phase(self, player_id: int):
+    def _resume_turn_start_action_phase(self, player_id: int):
         if not self.game_over and self._valid_player_id(player_id) and self.players[player_id].health > 0:
             drain_turn_start_event_sources(self, player_id)
             if self.pending_choice is not None or getattr(self, 'pending_v2_ui', None):
@@ -4812,10 +4811,8 @@ class GameEngine(reality_events.RealityEngineMixin):
         if pending.get('kind') == 'reality_draw':
             return self._resolve_reality_draw_choice(player_id, pending, choice)
         choice_type = pending.get('choice_type', '')
-        if pending.get('bio_dna_turn_start'):
-            if int(pending.get('player_id', -1)) != int(player_id):
-                return {'success': False, 'error': '不是你的选择操作'}
-            return self._bio_resolve_dna_choice(player_id, pending, choice)
+        if pending.get('kind') == TURN_START_CARD_CHOICE:
+            return resolve_turn_start_card_choice(self, choice)
         if choice_type == 'foresight_replace':
             return resolve_foresight_choice(self, player_id, choice)
         if choice_type == 'reorder_deck':
@@ -5977,11 +5974,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         keys = aliases.get(name, (name,))
         self._set_custom_status_alias_group(player_id, keys[0], keys, max(0, int(value or 0)))
 
-    def _bio_active_equipment_targeting(self, target_id: int, *marks: str):
-        for owner_id, eq in self._iter_equipment_targeting_player(target_id):
-            if any(self._equipment_has_mark(eq, mark) for mark in marks):
-                yield owner_id, eq
-
     def _active_equipment_targeting_flag(self, target_id: int, flag: str) -> Iterator[tuple[int, EquipmentInstance]]:
         """Yield active equipment with the flag affecting the selected seat."""
         for owner_id, eq in self._iter_equipment_targeting_player(target_id):
@@ -6015,106 +6007,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         card_events.reset_event_uses(self, 'turn_start', player_id)
 
     _bio_after_damage_hit = declared_card_effects.after_damage_hit
-
-    _bio_dna_candidates_for_card = dna_replacement_candidates
-
-    def _bio_queue_dna_turn_start(self, player_id: int, resume_handler: str) -> bool:
-        if not self._valid_player_id(player_id):
-            return False
-        ps = self.players[player_id]
-        queue = []
-        dna_equipment = list(self._active_equipment_targeting_flag(player_id, 'dna_turn_transform'))
-        if not dna_equipment:
-            # Round 10 built-in fallback: definitions/records that only carry the
-            # historical ``mark:bio:dna`` still transform a card each turn.
-            from gtn.rules.card_declarations import builtin_legacy_marks
-            dna_equipment = list(self._bio_active_equipment_targeting(
-                player_id, *builtin_legacy_marks('dna_turn_transform')))
-        for owner_id, eq in dna_equipment:
-            if any(self._bio_dna_candidates_for_card(hand_card) for hand_card in ps.hand):
-                queue.append({
-                    'owner_id': owner_id,
-                    'equipment_instance_id': getattr(eq.card_instance, 'instance_id', None),
-                    'card': eq.card_instance.to_dict(),
-                })
-        if not queue:
-            return False
-        self.custom_vars['bio_dna_turn_queue'] = queue
-        self.custom_vars['bio_dna_resume_handler'] = str(resume_handler or '')
-        return self._bio_queue_next_dna_choice(player_id)
-
-    def _bio_queue_next_dna_choice(self, player_id: int) -> bool:
-        queue = self.custom_vars.get('bio_dna_turn_queue')
-        if not isinstance(queue, list):
-            return False
-        ps = self.players[player_id]
-        while queue:
-            entry = queue.pop(0)
-            eligible = [card for card in ps.hand if self._bio_dna_candidates_for_card(card)]
-            if not eligible:
-                continue
-            self._fire_window_open_hook(
-                'on_choice_window', player_id, player_id, None,
-                window='choice', choice_type='choose_card_from_hand', def_id='',
-            )
-            self.pending_choice = {
-                'player_id': player_id,
-                'choice_type': 'choose_card_from_hand',
-                'choice_params': {
-                    'cancellable': False,
-                    'title': 'DNA：选择要变换的手牌',
-                    'message': '选择1张当前E消耗不超过4E的手牌',
-                },
-                'card': entry.get('card'),
-                'hand_cards': [card.to_dict() for card in eligible],
-                'target_player_id': player_id,
-                'bio_dna_turn_start': True,
-            }
-            return True
-        self.custom_vars.pop('bio_dna_turn_queue', None)
-        return False
-
-    def _bio_finish_dna_turn_start(self, player_id: int):
-        resume_handler = str(self.custom_vars.pop('bio_dna_resume_handler', '') or '')
-        if resume_handler:
-            handler = getattr(self, resume_handler, None)
-            if callable(handler):
-                handler(player_id)
-
-    def _bio_resolve_dna_choice(self, player_id: int, pending: dict, choice: Optional[dict]) -> dict:
-        self.pending_choice = None
-        selected = None
-        try:
-            selected = self.players[player_id].find_hand_card(int((choice or {}).get('target_instance_id')))
-        except Exception:
-            selected = None
-        candidates = self._bio_dna_candidates_for_card(selected) if selected is not None else []
-        if selected is not None and candidates:
-            replacement = CardInstance(random.choice(candidates))
-            replacement.instance_id = selected.instance_id
-            replacement.temp_swift_value = max(0, int(getattr(replacement, 'temp_swift_value', 0) or 0)) + 1
-            replacement.instance_flags.add('temp_swift')
-            ps = self.players[player_id]
-            index = ps.hand.index(selected)
-            ps.hand[index] = replacement
-            self.log_msg(f"{self.pn(player_id)}的DNA完成一次手牌变换，并使该牌获得1层暂时迅捷")
-        if self._bio_queue_next_dna_choice(player_id):
-            # 反馈 #167：这里必须把「下一个 DNA 选择」的完整内容一起返回。
-            # 只回 ``needs_choice`` 的话，服务端会再发一次空的 choice_request
-            # （下一个选择的实际内容是从 broadcast 里带过去的），客户端会被这个
-            # 空请求顶掉真实窗口，于是多个 DNA 每回合只能变换一次。
-            pending = self.pending_choice or {}
-            return {
-                'success': True,
-                'needs_choice': True,
-                'choice_type': pending.get('choice_type', ''),
-                'choice_params': pending.get('choice_params', {}),
-                'card': pending.get('card', {}),
-                'target_player_id': pending.get('target_player_id'),
-                'hand_cards': pending.get('hand_cards', []),
-            }
-        self._bio_finish_dna_turn_start(player_id)
-        return {'success': True}
 
     _bio_queue_auto_play = queued_auto_play._bio_queue_auto_play
     _bio_drain_auto_play_queue = queued_auto_play._bio_drain_auto_play_queue
@@ -8326,7 +8218,7 @@ class GameEngine(reality_events.RealityEngineMixin):
             return
         if not settle_before_duel_action(self, player_id, ps):
             return
-        if queue_turn_start_action_inputs(self, player_id, '_bio_enter_player_action_phase'):
+        if queue_turn_start_action_inputs(self, player_id, '_resume_turn_start_action_phase'):
             return
         self._enter_player_action_phase(player_id)
 

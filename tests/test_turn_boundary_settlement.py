@@ -1064,9 +1064,14 @@ class TurnBoundarySettlementTests(unittest.TestCase):
         self.assertEqual(engine.phase, 'action')
 
     def test_dna_choice_pauses_and_resumes_boundary(self):
+        definitions = {}
+        for name in ('Bio Cards Addition.gtnmod', 'Vanilla Cards.gtnmod'):
+            package = load_mod(str(ROOT / 'mods' / name), resolve_assets=False)
+            self.assertFalse(package.errors, package.errors)
+            definitions.update({card.id: card.to_card_def() for card in package.cards})
         for engine_type in (GameEngine, GameEngine2v2):
             for foresight in (False, True):
-                with self.subTest(engine=engine_type.__name__, foresight=foresight):
+                with self.subTest(engine=engine_type.__name__, foresight=foresight), patch.dict(CARD_DEFS, definitions):
                     engine = engine_type()
                     engine.round_num = 2
                     player = engine.players[0]
@@ -1074,10 +1079,7 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                     player.hand = [selected]
                     player.deck = [CardInstance('Bone') for _ in range(3)]
                     player.foresight = int(foresight)
-                    dna_equipment = EquipmentInstance(CardInstance('Basic'), 0)
-                    player.equipment = [dna_equipment]
-                    engine._bio_active_equipment_targeting = lambda *_args: [(0, dna_equipment)]
-                    engine._bio_dna_candidates_for_card = lambda _card: ['Basic']
+                    player.equipment = [EquipmentInstance(CardInstance('DNA'), 0)]
 
                     with patch.object(engine, '_enter_player_action_phase', wraps=engine._enter_player_action_phase) as enter:
                         engine._start_player_turn(0)
@@ -1085,7 +1087,8 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                             self.assertEqual(engine.pending_choice['choice_type'], 'foresight_replace')
                             self.assertTrue(engine.resolve_choice(0, {'selected_instance_ids': []})['success'])
 
-                        self.assertTrue(engine.pending_choice.get('bio_dna_turn_start'))
+                        self.assertEqual(engine.pending_choice['choice_type'], 'choose_card_from_hand')
+                        self.assertEqual(engine.pending_choice['card']['def_id'], 'DNA')
                         self.assertTrue(engine._turn_boundary_active)
                         enter.assert_not_called()
 

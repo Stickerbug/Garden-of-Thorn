@@ -894,6 +894,58 @@ def test_lab_turn_end_skips_cards_already_exiled_by_an_earlier_effect(mode, enem
     ]
 
 
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_resumes_equipment_hand_picks_and_keeps_the_selected_instance(mode, enemy):
+    report = run_lab(mode, players=[{}] * enemy + [{'hand': ['vanilla:basic', 'vanilla:bone']}], steps=[
+        {'op': 'create_card', 'card': 'bio:dna', 'zone': 'equipment', 'effect_target': enemy, 'amount': 2},
+    ], actions=[
+        {'action': 'end_turn', 'seat': 0},
+        {'action': 'choice', 'seat': enemy, 'select': {'index': 0}},
+        {'action': 'choice', 'seat': enemy, 'select': {'index': 0}},
+    ])
+    assert report['success'], report['errors']
+    assert report['pending'] == []
+    before, after = [report[phase][enemy]['hand'] for phase in ('before', 'after')]
+    assert [card['instance_id'] for card in after] == [card['instance_id'] for card in before]
+    assert after[0]['def_id'] != 'Basic' and after[0]['temp_swift_value'] == 1
+    assert after[1]['def_id'] == 'Bone'
+    assert [item['op'] for item in report['trace'] if item['event'] == 'on_turn_start_choice'] == [
+        'move_card', 'card_prop_change', 'log',
+    ] * 2
+
+
+def test_lab_validates_hand_choice_filters_and_weighted_pool_arguments():
+    report = run_lab('1v1', steps=[], extra_cards=[{'id': 'lab:picker', 'card_type': 'root', 'events': {
+        'on_turn_start_choice': {
+            'control': {'type': 'card_picker', 'filter': {'card_type': 'any'}},
+            'steps': [{'op': 'move_card', 'mode': 'transform', 'card': {'ref': 'selected_card'},
+                       'preserve_instance_id': 'yes', 'into': {'op': 'random_choice', 'values': {
+                           'op': 'card_pool', 'base_cost_e': -2, 'exclude': ['Bone'],
+                       }}}],
+        },
+    }}])
+    assert not report['success']
+    for field in ('control.filter.card_type', 'preserve_instance_id', 'base_cost_e', 'exclude[0]'):
+        assert any(field in error for error in report['errors'])
+
+
+def test_lab_hand_picker_filter_reads_the_equipment_target():
+    report = run_lab('1v1', players=[{'health': 40}, {'health': 70, 'hand': ['vanilla:basic']}], steps=[
+        {'op': 'create_card', 'card': 'lab:picker', 'zone': 'equipment', 'effect_target': 1},
+    ], extra_cards=[{'id': 'lab:picker', 'card_type': 'root', 'events': {'on_turn_start_choice': {
+        'control': {'type': 'card_picker', 'filter': {'condition': {
+            'op': 'compare', 'operator': '==',
+            'a': {'op': 'player_stat', 'target': 'target', 'stat': 'health'}, 'b': 70,
+        }}},
+        'steps': [{'op': 'log', 'target': 'target', 'message': '{target}完成选择'}],
+    }}}], actions=[
+        {'action': 'end_turn', 'seat': 0},
+        {'action': 'choice', 'seat': 1, 'select': {'index': 0}},
+    ])
+    assert report['success'], report['errors']
+    assert '玩家2完成选择' in report['log']
+
+
 def test_lab_traces_executed_branches_bindings_and_skipped_steps():
     report = run_lab('1v1', None, steps=[
         {'op': 'set_var', 'name': 'gain', 'value': 3},

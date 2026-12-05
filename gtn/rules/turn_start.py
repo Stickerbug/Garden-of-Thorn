@@ -211,14 +211,16 @@ def drain_turn_start_event_sources(engine: GameEngine, player_id: int) -> None:
 
 
 def queue_turn_start_action_inputs(
-    engine: GameEngine, player_id: int, equipment_resume_handler: str, *, dna_resume_handler: str | None = None,
+    engine: GameEngine, player_id: int, equipment_resume_handler: str, *, hand_resume_handler: str | None = None,
 ) -> bool:
-    """Pause for an equipment choice or DNA before entering the action phase."""
+    """Offer equipment prompts before entering the action phase."""
     from gtn.rules.pending_card_effects import queue_turn_start_choices
 
     if queue_turn_start_choices(engine, player_id, equipment_resume_handler):
         return True
-    return engine._bio_queue_dna_turn_start(player_id, dna_resume_handler or equipment_resume_handler)
+    return queue_turn_start_choices(
+        engine, player_id, hand_resume_handler or equipment_resume_handler, hand_cards=True,
+    )
 
 
 def _queue_foresight_choice(engine: GameEngine, player_id: int, draw_count: int, resume_handler: str) -> bool:

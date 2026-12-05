@@ -1744,19 +1744,28 @@ def eval_v2_value(engine, context: Dict[str, Any], expr: Any):
         if hi < lo:
             lo, hi = hi, lo
         return random.randint(lo, hi)
-    if op == "random_card":
+    if op in ("random_card", "card_pool"):
         card_type = eval_v2_value(engine, context, expr.get("card_type"))
         if card_type is not None and card_type not in CARD_TYPES:
-            raise ValueError(f"random_card 的牌型无效: {card_type!r}")
+            raise ValueError(f"{op} 的牌型无效: {card_type!r}")
         references = eval_v2_value(engine, context, expr.get("exclude", []))
         if not isinstance(references, list):
-            raise ValueError("random_card.exclude 必须返回卡牌 ID 数组")
+            raise ValueError(f"{op}.exclude 必须返回卡牌 ID 数组")
         excluded = set()
         for reference in references:
             def_id = registered_card_record_id(reference)
             if def_id is None:
-                raise ValueError(f"random_card.exclude 找不到卡牌定义: {reference!r}")
+                raise ValueError(f"{op}.exclude 找不到卡牌定义: {reference!r}")
             excluded.add(def_id)
+        if op == "card_pool":
+            from gtn.rules.card_transform import weighted_card_pool
+
+            base_cost = eval_v2_value(engine, context, expr.get("base_cost_e"))
+            if base_cost is not None and type(base_cost) is not int:
+                raise ValueError("card_pool.base_cost_e 必须返回整数")
+            pool = weighted_card_pool(card_type, excluded, getattr(engine, "allowed_card_ids", None),
+                                      base_cost_e=base_cost)
+            return [resource_id for key in pool if (resource_id := card_resource_id(CARD_DEFS[key]))]
         picker = getattr(engine, "_weighted_card_id", None)
         picked = picker(card_type, excluded) if callable(picker) else None
         return card_resource_id(CARD_DEFS.get(picked)) if picked else ""
@@ -4032,7 +4041,7 @@ def _materialize_atomic_value(engine, context: Dict[str, Any], value: Any):
         "last_positive_hits", "positive_hits",
         "hit_count", "damage_hits",
         "status_stack", "get", "deck_top_ids", "zone_top_ids", "zone_random_ids",
-        "collection_op", "random_card",
+        "collection_op", "random_card", "card_pool",
         "last_crit_hits", "crit_hits", "status_count", "visible_status_count",
         "status_tag_count", "statuses_with_tag", "status_tag_layers",
         "status_layers_with_tag", "status_tags",

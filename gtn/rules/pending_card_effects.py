@@ -8,6 +8,7 @@ from typing import Any, Iterable, Iterator, List, Optional
 
 from cards import CARD_DEFS, CardInstance
 from gtn.rules.card_declarations import VOID_CARD_ID
+from gtn.rules.card_play import choice_is_cancelled
 from gtn.rules.declared_card_effects import (
     _active_equipment,
     _can_pay_resources,
@@ -24,11 +25,12 @@ from gtn.rules.runtime_inputs import (
     card_event_declaration as _data_declaration,
     valid_player_index as _valid_player,
 )
+from mod_spec_v2 import EQUIPMENT_TURN_START_CHOICE_EVENT, TURN_START_HAND_PICKER
 
 
 # Serialized key shared with previously suspended games.
 DAMAGE_QUEUE_KEY = "void_dlc_deferred_damage_queue"
-TURN_START_CHOICE_EVENT = "on_turn_start_choice"
+TURN_START_CARD_CHOICE = "turn_start_card_choice"
 DAMAGE_QUEUE_RESPONSE_TRIGGERS = {
     "self_or_sourceless_damage": "sourceless_or_self",
 }
@@ -369,16 +371,16 @@ def _finish_resume_handler(engine, state: dict) -> dict:
     return {"success": True}
 
 
-def _turn_start_choice_declaration(engine, equipment) -> Optional[dict]:
+def _turn_start_choice_declaration(equipment) -> Optional[dict]:
     """The equipment card's passive ``on_turn_start_choice`` block, if any."""
     if equipment is None:
         return None
     card_def = getattr(getattr(equipment, "card_instance", None), "card_def", None)
-    return _data_declaration(card_def, TURN_START_CHOICE_EVENT)
+    return _data_declaration(card_def, EQUIPMENT_TURN_START_CHOICE_EVENT)
 
 
 def _turn_start_choice_id(declaration: dict) -> str:
-    return str(declaration.get("id") or TURN_START_CHOICE_EVENT)
+    return str(declaration.get("id") or EQUIPMENT_TURN_START_CHOICE_EVENT)
 
 
 def _turn_start_choice_allowed_players(engine, owner_id: int, declaration: dict) -> List[int]:
@@ -445,7 +447,7 @@ def _turn_start_choice_ready(engine, owner_id: int, turn_player_id: int, declara
         source_id=owner_id,
         target_id=turn_player_id,
         card=getattr(equipment, "card_instance", None),
-        event=TURN_START_CHOICE_EVENT,
+        event=EQUIPMENT_TURN_START_CHOICE_EVENT,
     )
     with _effect_context(engine, context):
         return bool(check_v2_condition(engine, context, when))
@@ -461,12 +463,12 @@ def _turn_start_choice_branch(declaration: dict, value: Any) -> Optional[dict]:
     return None
 
 
-def queue_turn_start_choices(engine, player_id: int, resume_handler: str) -> bool:
+def queue_turn_start_choices(engine, player_id: int, resume_handler: str, *, hand_cards: bool = False) -> bool:
     """Queue every ``on_turn_start_choice`` equipment attached to *player_id*.
 
     The declaration (card data) owns the UI control, the cost, the optional
     ``when`` condition and the effect steps; the engine only schedules the
-    entries, pauses for the owner and resumes them one by one.
+    entries, pauses for the seat making each choice and resumes the queue.
     """
     if not _valid_player(engine, player_id):
         return False
@@ -475,8 +477,8 @@ def queue_turn_start_choices(engine, player_id: int, resume_handler: str) -> boo
         for equipment in list(getattr(owner, "equipment", []) or []):
             if not _active_equipment(engine, equipment):
                 continue
-            declaration = _turn_start_choice_declaration(engine, equipment)
-            if not declaration:
+            declaration = _turn_start_choice_declaration(equipment)
+            if not declaration or _turn_start_picks_hand_card(declaration) != hand_cards:
                 continue
             target_id = _equipment_target(engine, equipment, owner_id)
             if target_id != player_id:
@@ -497,7 +499,52 @@ def queue_turn_start_choices(engine, player_id: int, resume_handler: str) -> boo
         "entries": entries,
     }
     result = _run_turn_start_state(engine, state, resume_if_empty=False)
-    return bool(isinstance(result, dict) and result.get("needs_v2_ui"))
+    return bool(result.get("needs_v2_ui") or result.get("needs_choice"))
+
+
+def _turn_start_picks_hand_card(declaration: dict) -> bool:
+    control = declaration.get("control")
+    return isinstance(control, dict) and control.get("type") == TURN_START_HAND_PICKER
+
+
+def _hand_choice_candidates(
+    engine, entry: dict, equipment, declaration: dict, cards: Iterable[CardInstance],
+) -> list[CardInstance]:
+    owner_id, target_id = entry["owner_id"], entry["target_id"]
+    source = equipment.card_instance
+    context = _v2_context(engine, source_id=owner_id, target_id=target_id, card=source,
+                          event=EQUIPMENT_TURN_START_CHOICE_EVENT, choice={"target_player_id": target_id})
+    filters = declaration["control"].get("filter")
+    with _effect_context(engine, context):
+        return [item for item in cards if engine._card_matches_filter(item, filters, owner_id, source)]
+
+
+def _pause_for_hand_card(engine, state: dict, entry: dict, equipment, declaration: dict) -> dict | None:
+    player_id = entry["target_id"]
+    candidates = _hand_choice_candidates(engine, entry, equipment, declaration, engine.players[player_id].hand)
+    if not candidates:
+        return None
+    engine._fire_window_open_hook(
+        'on_choice_window', player_id, player_id, None,
+        window='choice', choice_type='choose_card_from_hand', def_id='',
+    )
+    state["active_entry"] = entry
+    engine._pending_turn_start_card_choice = state
+    pending = {
+        "kind": TURN_START_CARD_CHOICE,
+        "player_id": player_id,
+        "choice_type": "choose_card_from_hand",
+        "choice_params": {
+            "cancellable": bool(declaration.get("cancellable")),
+            "title": declaration.get("title_cn", ""),
+            "message": declaration.get("text_cn", ""),
+        },
+        "card": equipment.card_instance.to_dict(),
+        "hand_cards": [card.to_dict() for card in candidates],
+        "target_player_id": player_id,
+    }
+    engine.pending_choice = pending
+    return {"success": True, "needs_choice": True, **pending}
 
 
 def _run_turn_start_state(engine, state: dict, *, resume_if_empty: bool = True) -> dict:
@@ -514,10 +561,14 @@ def _run_turn_start_state(engine, state: dict, *, resume_if_empty: bool = True) 
             or _equipment_target(engine, equipment, owner_id) != target_id
         ):
             continue
-        declaration = _turn_start_choice_declaration(engine, equipment)
+        declaration = _turn_start_choice_declaration(equipment)
         if not declaration:
             continue
         if not _turn_start_choice_ready(engine, owner_id, target_id, declaration, equipment):
+            continue
+        if _turn_start_picks_hand_card(declaration):
+            if result := _pause_for_hand_card(engine, state, entry, equipment, declaration):
+                return result
             continue
         control = _turn_start_choice_control(engine, owner_id, declaration)
         if control is None:
@@ -554,10 +605,23 @@ def _resume_turn_start(engine, state: dict, purpose: str, value: Any, cancelled:
         and equipment_owner == owner_id
         and _active_equipment(engine, equipment)
     )
-    declaration = _turn_start_choice_declaration(engine, equipment) if valid_equipment else None
+    declaration = _turn_start_choice_declaration(equipment) if valid_equipment else None
     if declaration and not cancelled and _valid_player(engine, owner_id):
         _apply_turn_start_choice(engine, entry, declaration, equipment, value)
     return _run_turn_start_state(engine, state)
+
+
+def resolve_turn_start_card_choice(engine, choice: dict) -> dict:
+    state = getattr(engine, "_pending_turn_start_card_choice", None)
+    cancellable = engine.pending_choice["choice_params"]["cancellable"]
+    engine.pending_choice = None
+    engine._pending_turn_start_card_choice = None
+    if state is None:
+        return {"success": False, "error": "没有待选择操作"}
+    return _resume_turn_start(
+        engine, state, "", (choice or {}).get("target_instance_id"),
+        cancellable and choice_is_cancelled(choice),
+    )
 
 
 def _apply_turn_start_choice(engine, entry: dict, declaration: dict, equipment, value: Any) -> None:
@@ -566,6 +630,7 @@ def _apply_turn_start_choice(engine, entry: dict, declaration: dict, equipment, 
     turn_player_id = int(entry.get("target_id", -1))
     branch = _turn_start_choice_branch(declaration, value)
     target_id = turn_player_id
+    choice = {}
     if branch is None:
         control = declaration.get("control") if isinstance(declaration.get("control"), dict) else {}
         kind = str(control.get("type") or "select").strip().lower()
@@ -576,6 +641,14 @@ def _apply_turn_start_choice(engine, entry: dict, declaration: dict, equipment, 
                 return
             if target_id not in _turn_start_choice_allowed_players(engine, owner_id, declaration):
                 return
+        elif kind == TURN_START_HAND_PICKER:
+            try:
+                selected = engine.players[target_id].find_hand_card(int(value))
+            except (TypeError, ValueError):
+                return
+            if selected is None or not _hand_choice_candidates(engine, entry, equipment, declaration, (selected,)):
+                return
+            choice["target_instance_id"] = selected.instance_id
         elif not any(
             str(option.get("value")) == str(value)
             for option in (control.get("options") or [])
@@ -600,8 +673,8 @@ def _apply_turn_start_choice(engine, entry: dict, declaration: dict, equipment, 
         source_id=owner_id,
         target_id=target_id,
         card=equipment.card_instance,
-        event=TURN_START_CHOICE_EVENT,
-        choice={"target_player_id": target_id},
+        event=EQUIPMENT_TURN_START_CHOICE_EVENT,
+        choice={"target_player_id": target_id, **choice},
     )
     _run_declared_steps(engine, context, steps)
 

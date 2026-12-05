@@ -13481,7 +13481,6 @@ const INTERNAL_CARD_FLAG_SET = new Set([
     'blocks_special_effect_damage',
     'blocks_special_effect_interference',
     'destroys_equipment',
-    'dna_turn_transform',
 ]);
 
 const INTERNAL_CARD_FLAG_PREFIXES = [

@@ -28,7 +28,6 @@ SUBLIME_FLAGS = frozenset(('sublime', 'vanilla:sublime', 'tag_sublime', 'tag_van
 BUILTIN_LEGACY_MARKS: Dict[str, Tuple[str, ...]] = {
     "blocks_cheap_attacks": ("Plank", "jungle:plank"),
     "absorb_damage_with_power": ("jurassic:amber",),
-    "dna_turn_transform": ("bio:dna",),
 }
 
 
@@ -244,11 +243,6 @@ def card_applies_hand_charge(card: Optional[CardInstance]) -> bool:
     hard coded list of charge-adding ops.
     """
     return card_has_flag(card, HAND_CHARGE_FLAG)
-
-
-def definition_is_sublime(definition: Any) -> bool:
-    """Read the flags a fresh card instance would inherit."""
-    return card_flags_include_any(definition.flags, SUBLIME_FLAGS)
 
 
 def card_is_sublime(engine: GameEngine, card: CardInstance | None) -> bool:
