@@ -114,7 +114,7 @@ def resolve_bound_target(
     ):
         return engine._random_selectable_target(player_id, selector if isinstance(selector, dict) else {})
     if ref in engine.LOWEST_HEALTH_ENEMY_SELECTORS:
-        return engine._jurassic_lowest_selectable_enemy(player_id)
+        return engine._lowest_health_selectable_enemy(player_id)
     if ref in engine.EQUIPMENT_TARGET_SELECTORS:
         return engine._resolve_equipment_target_selector(player_id, selector)
     if ref in engine.EQUIPMENT_OWNER_SELECTORS:

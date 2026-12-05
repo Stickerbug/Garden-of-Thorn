@@ -1013,6 +1013,32 @@ def test_lab_validates_damage_scope_and_synchronous_package_hooks():
         assert any(detail in error for error in report['errors']), report['errors']
 
 
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_traces_capped_gain_conversion_in_a_fresh_match(mode, enemy):
+    report = run_lab(mode, players=[{'elixir': 5, 'magic': 2}] + [{}] * (enemy - 1) + [{'health': 45}], steps=[
+        {'op': 'create_card', 'card': 'jurassic:magic_tooth', 'zone': 'equipment',
+         'target': enemy, 'effect_target': 0},
+        *[{'op': 'resource_op', 'mode': 'gain', 'resource': 'm', 'delta': 5} for _ in range(3)],
+    ])
+    assert report['success'] and not report['pending'], report['errors']
+    assert report['after'][0]['magic'] == 7
+    assert report['after'][enemy]['health'] == 25
+    attacks = [row for row in report['trace'] if row['event'] == 'on_gain_pre' and row['op'] == 'deal_damage']
+    assert [row['changes']['players'][str(enemy)]['health']['after'] for row in attacks] == [30, 25]
+
+
+def test_lab_requires_synchronous_gain_events_and_player_scoped_expiry():
+    report = run_lab('1v1', steps=[], extra_cards=[{
+        'id': 'lab:listener', 'events': {'on_gain_pre': {'resource': 'life', 'steps': [
+            {'op': 'request', 'type': 'target'},
+            {'op': 'player_var_change', 'target': 'team', 'name': 'total', 'value': 1, 'reset': 'turn_end'},
+        ]}},
+    }])
+    assert not report['success']
+    for detail in ('on_gain_pre.resource', '同步结算', '.reset 必须', '.reset 只能用于玩家变量'):
+        assert any(detail in error for error in report['errors']), report['errors']
+
+
 @pytest.mark.parametrize('mode, seat', [('1v1', 1), ('2v2', 2)])
 def test_lab_uses_declared_tags_to_play_affordable_hand_cards_at_turn_start(mode, seat):
     tag = 'lab:ready'

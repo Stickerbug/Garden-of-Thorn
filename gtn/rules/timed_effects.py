@@ -13,6 +13,12 @@ if TYPE_CHECKING:
 
 
 _MAX_PENDING = 200
+PLAYER_VARS_RESET_ON_TURN_START = '_turn_reset_vars'
+
+
+def reset_turn_player_vars(player) -> None:
+    for name in player.custom_vars.pop(PLAYER_VARS_RESET_ON_TURN_START, ()):
+        player.custom_vars.pop(name, None)
 
 
 def begin_turn_event(self: GameEngine, player_id: int, phase: str = 'normal') -> None:

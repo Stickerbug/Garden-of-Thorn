@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Optional
 
 from gtn.rules import official_statuses
 from mod_runtime_v2 import check_v2_condition, event_condition_allows, run_v2_event
-from mod_spec_v2 import DAMAGE_PRE_EVENT
+from mod_spec_v2 import DAMAGE_PRE_EVENT, GAIN_PRE_EVENT
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -264,7 +264,7 @@ def run_status_phase_context(
 
     This is the numeric-hook counterpart of ``_trigger_v2_status_events_for_player``:
     the declaration reads and writes variables in the same ``context['vars']``
-    (``heal_amount`` / ``event_value`` / ``cost_extra``), so events compose
+    (``gain_amount`` / ``event_value`` / ``cost_extra``), so events compose
     like atoms.  Events run by ``priority`` (default 0, lower first) and then
     by canonical status id for deterministic ordering.  Re-entering the same
     phase is blocked so a badly-authored event cannot recurse forever.
@@ -275,10 +275,11 @@ def run_status_phase_context(
     phase = str(phase or '').strip()
     if not phase:
         return None
+    resource = (extra_vars or {}).get('resource') if phase == GAIN_PRE_EVENT else None
     candidates = []
     for status_id, _layers in self._canonical_status_entries(player_id):
         event_def = self._get_v2_status_event(status_id, phase)
-        if event_def:
+        if event_def and (resource is None or event_def.get('resource') == resource):
             candidates.append((self._status_event_priority(event_def), status_id, event_def))
     if not candidates:
         return None
@@ -286,9 +287,10 @@ def run_status_phase_context(
     if not isinstance(active, set):
         active = set()
         self._active_status_phases = active
-    if phase in active:
+    phase_key = (phase, player_id, resource) if resource is not None else phase
+    if phase_key in active:
         return None
-    active.add(phase)
+    active.add(phase_key)
     statuses_snapshot = None
     if dry_run:
         try:
@@ -324,42 +326,10 @@ def run_status_phase_context(
             if getattr(self, 'game_over', False) or getattr(self, 'pending_v2_ui', None):
                 break
     finally:
-        active.discard(phase)
+        active.discard(phase_key)
         if dry_run and statuses_snapshot is not None:
             self.players[player_id].custom_statuses = statuses_snapshot
     return context
-
-
-def run_declared_heal_modifiers(self: GameEngine, player_id: int, amount: int) -> int:
-    """Run ``on_heal_pre`` status events and return the modified heal amount.
-
-    Declarations read/write the shared ``heal_amount`` variable, e.g.::
-
-        {"op": "add_var", "name": "heal_amount",
-         "value": {"op": "status_stack", "status": "bio:extra_healing"}}
-
-    This is the data-driven replacement for the old hardcoded extra-healing
-    and shield-conversion lines in the Jurassic heal callback, and it runs at
-    the same point: after ``heal_block`` and before the tooth redirect.
-    """
-
-    try:
-        amount = max(0, int(amount or 0))
-    except (TypeError, ValueError):
-        amount = 0
-    if amount <= 0:
-        return amount
-    context = self._run_status_phase_context(
-        player_id, 'on_heal_pre',
-        {'heal_amount': amount},
-        {'amount': amount},
-    )
-    if context is None:
-        return amount
-    try:
-        return max(0, int(context.get('vars', {}).get('heal_amount', amount) or 0))
-    except (TypeError, ValueError):
-        return amount
 
 
 def run_declared_cost_modifiers(self: GameEngine, player_id: int, card, currency: str = 'e') -> int:

@@ -72,12 +72,11 @@ class PlayPredictionSimTests(unittest.TestCase):
         foreign = engine._handle_draw_callback
         replacement = snapshot._handle_draw_callback
         player._draw_callback = foreign
-        player._magic_gain_callback = replacement
+        player._enter_hand_callback = replacement
         snapshot._release_prediction_player_callbacks()
         self.assertIs(player._draw_callback, foreign)
-        self.assertIs(player._magic_gain_callback, replacement)
-        self.assertIsNone(player._enter_hand_callback)
-        self.assertIsNone(player._heal_callback)
+        self.assertIs(player._enter_hand_callback, replacement)
+        self.assertIsNone(player._gain_callback)
         self.assertIs(engine.players[0]._draw_callback.__self__, engine)
 
     def test_team_response_prediction_releases_default_callback_cycles(self):

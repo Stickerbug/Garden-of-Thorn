@@ -106,7 +106,7 @@ VALUE_STEP_FIELDS = {
     "player_prop_change": _VALUE_STEP_FIELDS | {"target", "property", "value"},
     "player_stat_change": _VALUE_STEP_FIELDS | {"target", "stat", "value"},
     "card_var_change": _VALUE_STEP_FIELDS | {"card", "name", "value", "minimum", "maximum"},
-    "player_var_change": _VALUE_STEP_FIELDS | {"target", "name", "value"},
+    "player_var_change": _VALUE_STEP_FIELDS | {"target", "name", "value", "reset"},
     "health_op": _VALUE_STEP_FIELDS | {"target", "source", "source_text", "amount", "log_positive_only"},
     "resource_op": _VALUE_STEP_FIELDS | {"resource", "target", "log_positive_only", "all"},
     "draw": (_VALUE_STEP_FIELDS - {"mode"}) | {"target", "amount", "hooks", "log_amount", "reason", "as"},
@@ -135,6 +135,13 @@ RETIRED_EQUIPMENT_TURN_START_EVENTS = frozenset({
 })
 EQUIPMENT_ATTACK_DAMAGE_EVENT = "on_attack_damage_dealt"
 EQUIPMENT_COMBINE_COPIES = "combine_copies"
+GAIN_PRE_EVENT = "on_gain_pre"
+GAIN_PRE_RESOURCES = ("h", "e", "m")
+GAIN_PRE_EVENT_FIELDS = {
+    "statuses": ("steps", "resource", "priority", "condition"),
+    "cards": ("steps", "resource", "priority", "condition", EQUIPMENT_COMBINE_COPIES),
+}
+PLAYER_VAR_RESETS = ("turn_start",)
 EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
 EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
@@ -868,7 +875,7 @@ DAMAGE_PIPELINE_BOTH_LABEL = "两条管线"
 # ``pipelines`` 是 (DAMAGE_PIPELINE_ATTACK, DAMAGE_PIPELINE_DIRECT) 的子集。
 DAMAGE_PARAM_PIPELINES = {
     "record_result": {
-        "pipelines": (DAMAGE_PIPELINE_DIRECT,),
+        "pipelines": (DAMAGE_PIPELINE_ATTACK, DAMAGE_PIPELINE_DIRECT),
         "note": "默认为 true。关闭时仅在本次事件内记录 last_damage，不覆盖全局伤害结果。",
     },
     # ---- 两条管线共用（同一个名字、同一份语义）----
@@ -2056,6 +2063,10 @@ AUTHOR_SCHEMA = {
     "damageTakenStages": {zone: list(stages) for zone, stages in DAMAGE_TAKEN_STAGES.items()},
     "damageTakenEquipmentScopes": list(DAMAGE_TAKEN_EQUIPMENT_SCOPES),
     "damagePreEvent": DAMAGE_PRE_EVENT,
+    "gainPreEvent": GAIN_PRE_EVENT,
+    "gainPreResources": list(GAIN_PRE_RESOURCES),
+    "gainPreEventFields": {registry: list(fields) for registry, fields in GAIN_PRE_EVENT_FIELDS.items()},
+    "playerVarResets": list(PLAYER_VAR_RESETS),
     "damageCardZones": list(DAMAGE_CARD_ZONES),
     "damagePreStages": list(DAMAGE_PRE_STAGES),
     "damagePreEventFields": {registry: list(fields) for registry, fields in DAMAGE_PRE_EVENT_FIELDS.items()},

@@ -88,7 +88,7 @@ def check_clone(check, live, clone):
         if hasattr(src, '_infinite_engine'):
             check.assertIs(src._infinite_engine, live)
             check.assertIs(dst._infinite_engine, clone)
-        for attr in ('_enter_hand_callback', '_draw_callback', '_heal_callback', '_magic_gain_callback'):
+        for attr in ('_enter_hand_callback', '_draw_callback', '_gain_callback', '_heal_callback', '_magic_gain_callback'):
             cb = getattr(dst, attr)
             check.assertIs(cb.__self__, clone, attr)
             check.assertIs(cb.__func__, getattr(src, attr).__func__, attr)

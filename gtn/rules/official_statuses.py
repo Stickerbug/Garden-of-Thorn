@@ -145,12 +145,13 @@ OFFICIAL_STATUSES: tuple = (
         "stack_keys": ["bio:extra_healing", "extra_healing", "额外回复"],
         # 在 heal_block 之后、shield_conversion 之前修改本次治疗量。
         "events": {
-            "on_heal_pre": {
+            "on_gain_pre": {
+                "resource": "h",
                 "priority": 10,
                 "steps": [
                     {
                         "op": "add_var",
-                        "name": "heal_amount",
+                        "name": "gain_amount",
                         "value": {"op": "status_stack", "status": "bio:extra_healing"},
                     }
                 ],
@@ -182,7 +183,8 @@ OFFICIAL_STATUSES: tuple = (
         "stack_keys": ["bio:shield_conversion", "shield_conversion", "护盾转化"],
         # 治疗量修正：先让额外回复（priority 10）加完，再把整段回复转成护盾。
         "events": {
-            "on_heal_pre": {
+            "on_gain_pre": {
+                "resource": "h",
                 "priority": 20,
                 "steps": [
                     {
@@ -202,7 +204,7 @@ OFFICIAL_STATUSES: tuple = (
                             {
                                 "op": "set_var",
                                 "name": "converted_heal",
-                                "value": {"op": "var", "name": "heal_amount"},
+                                "value": {"op": "var", "name": "gain_amount"},
                             },
                             {
                                 "op": "set_var",
@@ -210,12 +212,12 @@ OFFICIAL_STATUSES: tuple = (
                                 "value": {
                                     "op": "mul",
                                     "values": [
-                                        {"op": "var", "name": "heal_amount"},
+                                        {"op": "var", "name": "gain_amount"},
                                         {"op": "var", "name": "conversion_stacks"},
                                     ],
                                 },
                             },
-                            {"op": "set_var", "name": "heal_amount", "value": 0},
+                            {"op": "set_var", "name": "gain_amount", "value": 0},
                             {
                                 "op": "status_op",
                                 "action": "add",

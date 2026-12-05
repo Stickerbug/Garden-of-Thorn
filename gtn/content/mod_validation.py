@@ -54,6 +54,9 @@ from mod_spec_v2 import (
     FORMAT_VERSION,
     FOR_EACH_BINDINGS,
     FOR_EACH_FIELDS,
+    GAIN_PRE_EVENT,
+    GAIN_PRE_EVENT_FIELDS,
+    GAIN_PRE_RESOURCES,
     HAND_OVERFLOW,
     INPUT_VALUE_TYPES,
     MOVE_CARD_DESTINATION_FIELDS,
@@ -61,6 +64,7 @@ from mod_spec_v2 import (
     MOVE_CARD_ZONES,
     PILE_POSITIONS,
     PILE_ZONES,
+    PLAYER_VAR_RESETS,
     PROMPT_STEP_OPS,
     QUEUED_COPY_FIELDS,
     REQUEST_UI_ON_INVALID_VALUES,
@@ -646,8 +650,12 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     errors.append(f"{event_path} 只能用于卡牌")
                 if event_name == "on_hand_damage_pre":
                     errors.append(f"{event_path} 已移除，请使用 {DAMAGE_PRE_EVENT} 和 zone")
+                if event_name in ("on_heal_pre", "gain_pre"):
+                    errors.append(f"{event_path} 已移除，请使用 {GAIN_PRE_EVENT} 和 resource")
                 if event_name == DAMAGE_PRE_EVENT:
                     _validate_damage_pre_event(event_def, registry, event_path, errors)
+                if event_name == GAIN_PRE_EVENT:
+                    _validate_gain_pre_event(event_def, registry, event_path, errors)
                 synchronous_damage = False
                 if registry == "cards" and event_name == DAMAGE_TAKEN_EVENT:
                     zone = event_def.get("zone", "equipment")
@@ -677,8 +685,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{field_path} 必须是布尔值")
                 if EQUIPMENT_COMBINE_COPIES in event_def:
                     field_path = f"{event_path}.{EQUIPMENT_COMBINE_COPIES}"
-                    if registry != "cards" or event_name != EQUIPMENT_ATTACK_DAMAGE_EVENT:
-                        errors.append(f"{field_path} 只能用于卡牌的 {EQUIPMENT_ATTACK_DAMAGE_EVENT}")
+                    if registry != "cards" or event_name not in (EQUIPMENT_ATTACK_DAMAGE_EVENT, GAIN_PRE_EVENT):
+                        errors.append(f"{field_path} 只能用于卡牌的 {EQUIPMENT_ATTACK_DAMAGE_EVENT} / {GAIN_PRE_EVENT}")
                     elif not isinstance(event_def[EQUIPMENT_COMBINE_COPIES], bool):
                         errors.append(f"{field_path} 必须是布尔值")
                 if registry == "cards" and event_name == EQUIPMENT_TURN_START_EVENT:
@@ -709,7 +717,7 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{event_path}.limit 只能用于 {' / '.join(EQUIPMENT_LIMIT_EVENTS)}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0,
-                                        synchronous=event_name == DAMAGE_PRE_EVENT or synchronous_damage)
+                                        synchronous=event_name in (DAMAGE_PRE_EVENT, GAIN_PRE_EVENT) or synchronous_damage)
                 if total > MAX_EVENT_STEPS:
                     errors.append(f"{event_path} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
                 if "selection_price" in event_def:
@@ -813,6 +821,22 @@ def _validate_damage_pre_event(event: dict, registry: str, path: str, errors: li
             errors.append(f"{path}.group 必须使用完整资源 ID 的格式")
     for field in sorted(event.keys() - set(fields)):
         errors.append(f"{path}.{field} 不是 {DAMAGE_PRE_EVENT} 参数")
+    _validate_event_order_and_condition(event, path, errors)
+
+
+def _validate_gain_pre_event(event: dict, registry: str, path: str, errors: list[str]) -> None:
+    fields = GAIN_PRE_EVENT_FIELDS.get(registry)
+    if fields is None:
+        errors.append(f"{path} 只能用于卡牌和状态")
+        return
+    for field in sorted(event.keys() - set(fields)):
+        errors.append(f"{path}.{field} 不是 {GAIN_PRE_EVENT} 参数")
+    if event.get("resource") not in GAIN_PRE_RESOURCES:
+        errors.append(f"{path}.resource 必须是 {' / '.join(GAIN_PRE_RESOURCES)}")
+    _validate_event_order_and_condition(event, path, errors)
+
+
+def _validate_event_order_and_condition(event: dict, path: str, errors: list[str]) -> None:
     if type(event.get("priority", 0)) is not int:
         errors.append(f"{path}.priority 必须是整数")
     if "condition" in event and not _is_condition(event["condition"]):
@@ -977,10 +1001,12 @@ def _validate_patches(value: Any, mod_id: str, errors: List[str], warnings: List
             if not isinstance(steps, list) or not steps:
                 errors.append(f"{label}.steps 必须是非空步骤数组")
             elif _validate_steps(steps, f"{label}.steps", errors, warnings, depth=0,
-                                 synchronous=event == DAMAGE_PRE_EVENT) > MAX_EVENT_STEPS:
+                                 synchronous=event in (DAMAGE_PRE_EVENT, GAIN_PRE_EVENT)) > MAX_EVENT_STEPS:
                 errors.append(f"{label}.steps 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
-            if event == DAMAGE_PRE_EVENT and item.get("target_type") not in ("card", "cards", "status", "statuses"):
-                errors.append(f"{label}.event 的 {DAMAGE_PRE_EVENT} 只能用于卡牌和状态")
+            if event in (DAMAGE_PRE_EVENT, GAIN_PRE_EVENT) and item.get("target_type") not in ("card", "cards", "status", "statuses"):
+                errors.append(f"{label}.event 的 {event} 只能用于卡牌和状态")
+            if event in ("on_heal_pre", "gain_pre"):
+                errors.append(f"{label}.event 已移除，请使用 {GAIN_PRE_EVENT}")
         normalized.append(item)
     return normalized
 
@@ -1253,9 +1279,9 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _validate_copy_card(step, label, errors, fields=fields)
     if op == "auto_play":
         _validate_auto_play(step, label, errors)
+    if op in ("deal_damage", "direct_damage") and "record_result" in step and not _is_condition(step["record_result"]):
+        errors.append(f"{label}.record_result 必须是布尔值或条件表达式")
     if op == "direct_damage":
-        if "record_result" in step and not _is_condition(step["record_result"]):
-            errors.append(f"{label}.record_result 必须是布尔值或条件表达式")
         if "reason" in step and not is_namespaced_id(step["reason"]):
             errors.append(f"{label}.reason 必须使用完整资源 ID 的格式")
     if op == "schedule":
@@ -1360,6 +1386,11 @@ def _validate_value_step(op: str, step: dict, label: str, errors: list[str]) -> 
         not isinstance(step["tag"], str) or not step["tag"].strip()
     ):
         errors.append(f"{label}.tag 必须是非空标签")
+    if op == "player_var_change" and "reset" in step:
+        if step["reset"] not in PLAYER_VAR_RESETS:
+            errors.append(f"{label}.reset 必须是 {' / '.join(PLAYER_VAR_RESETS)}")
+        if step.get("target") in ("global", "team"):
+            errors.append(f"{label}.reset 只能用于玩家变量")
     if op == "snapshot":
         action = step.get("action", "save")
         if action not in SNAPSHOT_ACTIONS:

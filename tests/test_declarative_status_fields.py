@@ -202,36 +202,40 @@ def test_custom_status_stack_keys_sum_and_canonicalize_on_write():
     assert engine._get_status_count(0, STATUS_ID) == 5
 
 
-def test_custom_status_on_heal_pre_can_modify_heal_amount():
+def test_custom_status_on_gain_pre_only_modifies_the_declared_resource():
     engine = make_engine()
     engine.v2_status_defs = {
         'probe:bandage': {
             'id': 'probe:bandage',
             'stacking': 'stack',
             'events': {
-                'on_heal_pre': [
-                    {
+                'on_gain_pre': {
+                    'resource': 'h',
+                    'steps': [{
                         'op': 'add_var',
-                        'name': 'heal_amount',
+                        'name': 'gain_amount',
                         'value': {'op': 'status_stack', 'status': 'probe:bandage'},
-                    }
-                ],
+                    }],
+                },
             },
         },
     }
     player = engine.players[1]
     player.health = 50
+    player.magic = 0
     player.custom_statuses['probe:bandage'] = 3
 
     player.heal(5)
 
     assert player.health == 58
+    player.gain_magic(1)
+    assert player.magic == 1
 
 
 def test_official_extra_healing_declares_pre_heal_modifier():
     definition = official_statuses.engine_status_def('bio:extra_healing')
     assert definition['stack_keys'] == ['bio:extra_healing', 'extra_healing', '额外回复']
-    assert definition['events']['on_heal_pre']
+    assert definition['events']['on_gain_pre']['resource'] == 'h'
 
     engine = make_engine()
     player = engine.players[1]
@@ -337,7 +341,7 @@ def test_official_value_hooks_are_declared():
     shield = official_statuses.engine_status_def('jungle:shield')
     assert shield['events']['on_damage_pre']['priority'] == 10
     conversion = official_statuses.engine_status_def('bio:shield_conversion')
-    assert conversion['events']['on_heal_pre']['priority'] == 20
+    assert conversion['events']['on_gain_pre']['priority'] == 20
 
 
 def test_official_frost_cost_and_shield_absorb_through_declarations():

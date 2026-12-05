@@ -10,6 +10,7 @@ from cards import DRAW_PER_TURN, ELIXIR_RECOVERY
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
 from gtn.rules.damage_types import DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC
 from gtn.rules.runtime_inputs import card_event_declaration
+from gtn.rules.timed_effects import reset_turn_player_vars
 from mod_spec_v2 import EQUIPMENT_TURN_START_EVENT
 
 if TYPE_CHECKING:
@@ -36,11 +37,8 @@ def consume_coral_turn_skip(player: PlayerState) -> bool:
 
 
 def prepare_turn_start(engine: GameEngine, player_id: int, *, run_reality_hooks: bool) -> PlayerState:
-    # Magic Tooth's damage cap and Magic Acceleration's play count reset on each own turn.
-    try:
-        engine.players[player_id].custom_vars.pop('jurassic_magic_tooth_damage_this_turn', None)
-    except Exception:
-        pass
+    player = engine.players[player_id]
+    reset_turn_player_vars(player)
     if run_reality_hooks:
         engine.reality_turn_start_before_recovery(player_id)
         engine.reality_turn_start_tokens(player_id)
@@ -49,7 +47,6 @@ def prepare_turn_start(engine: GameEngine, player_id: int, *, run_reality_hooks:
     for expiring_id in engine._expiring_invincible_player_ids_on_turn_start(player_id):
         engine._clear_invincible_state(expiring_id)
         engine.log_msg(f"{engine.pn(expiring_id)}的无敌效果结束")
-    player = engine.players[player_id]
     engine._decay_sealed_equipment_for_owner_turn(player_id)
     engine._activate_pending_corruption()
     engine._clear_forced_target_at_turn_start(player_id)

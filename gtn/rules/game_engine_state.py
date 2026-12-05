@@ -23,6 +23,7 @@ from cards import (
     clamp_card_layer,
     clamp_card_power,
 )
+from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from gtn.rules.card_declarations import card_has_flag, card_identity, card_reset_properties, declared_card_value
 from gtn.rules.card_flags import card_flags_include
 from gtn.rules import draw_damage_snapshot
@@ -542,7 +543,7 @@ class PlayerState:
             'elixir': self.elixir,
             'magic': self.magic,
         }
-        self.custom_vars: Dict[str, int] = {
+        self.custom_vars: dict[str, object] = {
             '\u5496\u5561\u9996\u6b21\u4f7f\u7528': 1,
             '\u4e09\u89d2\u5f62\u5c42\u6570': 0,
         }
@@ -551,6 +552,7 @@ class PlayerState:
         self.is_first_player: bool = False
         self._enter_hand_callback = None
         self._draw_callback = None
+        self._gain_callback = None
 
     def __getstate__(self) -> dict:
         if DRAW_DAMAGE_TOTALS not in self.custom_vars:
@@ -1044,12 +1046,7 @@ class PlayerState:
                 reduction = min(1.0, 0.5 * self.heal_block)
                 amount = max(0, int(amount * (1.0 - reduction)))
             self.heal_block = max(0, self.heal_block - 1)
-        callback = getattr(self, '_heal_callback', None)
-        if amount > 0 and callable(callback):
-            try:
-                amount = max(0, int(callback(self.player_id, amount)))
-            except Exception:
-                amount = max(0, int(amount))
+        amount = self._modified_gain('h', amount)
         self.health = min(self.health + amount, self.base_max_health)
         try:
             self.achievement_total_healed += max(0, int(self.health) - int(before))
@@ -1062,6 +1059,7 @@ class PlayerState:
 
     def gain_elixir(self, amount: int):
         before = self.elixir
+        amount = self._modified_gain('e', amount)
         self.elixir = min(self.elixir + amount, self.max_elixir)
         try:
             gained = max(0, int(self.elixir) - int(before))
@@ -1074,12 +1072,18 @@ class PlayerState:
             pass
 
     def gain_magic(self, amount: int):
-        callback = getattr(self, '_magic_gain_callback', None)
-        if amount > 0 and callable(callback):
-            try:
-                amount = max(0, int(callback(self.player_id, amount)))
-            except Exception:
-                amount = max(0, int(amount))
+        amount = self._modified_gain('m', amount)
         self.magic = min(self.magic + amount, self.max_magic)
         if amount > 0:
             self.m_gained_this_turn = True
+
+    def _modified_gain(self, resource: str, amount: int) -> int:
+        callback = getattr(self, '_gain_callback', None)
+        if amount > 0 and callable(callback):
+            try:
+                return max(0, int(callback(self.player_id, resource, amount)))
+            except ActionWorkBudgetExceeded:
+                raise
+            except Exception:
+                return max(0, int(amount))
+        return amount

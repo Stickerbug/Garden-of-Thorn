@@ -258,8 +258,7 @@ STATUS_FIELD_ALIASES = {
 _PLAYER_CALLBACK_BINDINGS = (
     ('_enter_hand_callback', '_handle_card_enter_hand'),
     ('_draw_callback', '_handle_draw_callback'),
-    ('_heal_callback', '_jurassic_redirect_healing'),
-    ('_magic_gain_callback', '_jurassic_redirect_magic_gain'),
+    ('_gain_callback', '_modify_resource_gain'),
 )
 
 
@@ -1574,7 +1573,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _same_status_definition = status_events.same_status_definition
     _status_event_priority = staticmethod(status_events.status_event_priority)
     _run_status_phase_context = status_events.run_status_phase_context
-    _run_declared_heal_modifiers = status_events.run_declared_heal_modifiers
     _run_declared_cost_modifiers = status_events.run_declared_cost_modifiers
     _run_declared_damage_pre = status_events.run_declared_damage_pre
     _run_declared_damage_roll = status_events.run_declared_damage_roll
@@ -5824,7 +5822,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _refresh_equipment_derived_player_flags = equipment_placement.refresh_equipment_derived_player_flags
 
-    def _jurassic_lowest_selectable_enemy(self, player_id: int) -> int:
+    def _lowest_health_selectable_enemy(self, player_id: int) -> int:
         if not self._valid_player_id(player_id):
             return -1
         if hasattr(self, 'get_enemies'):
@@ -5868,73 +5866,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     _bio_queue_auto_play = queued_auto_play._bio_queue_auto_play
     _bio_drain_auto_play_queue = queued_auto_play._bio_drain_auto_play_queue
 
-    def _jurassic_redirect_healing(self, player_id: int, amount: int) -> int:
-        amount = max(0, int(amount or 0))
-        if amount <= 0:
-            return 0
-        amount = self._run_declared_heal_modifiers(player_id, amount)
-        if amount <= 0:
-            return 0
-        # 护盾转化也走 ``on_heal_pre``（priority 20），转换后 heal_amount 归 0，
-        # 因此这里直接返回，不会走到牙齿改判。
-        tooth = next(self._active_equipment_targeting_flag(player_id, 'heal_redirect_to_attack'), None)
-        if tooth is None:
-            return amount
-        enemy_id = self._jurassic_lowest_selectable_enemy(player_id)
-        if enemy_id < 0:
-            return amount
-        _, eq = tooth
-        dealt = self.deal_attack_damage(
-            enemy_id,
-            amount,
-            1,
-            attacker_id=player_id,
-            source_card=eq.card_instance,
-        )
-        self.log_msg(
-            f"{self.pn(player_id)}的{self._equipment_card_label(eq)}将{amount}H转为对{self.pn(enemy_id)}的{dealt}D")
-        return 0
-
-    def _jurassic_redirect_magic_gain(self, player_id: int, amount: int) -> int:
-        amount = max(0, int(amount or 0))
-        if amount <= 0:
-            return 0
-        if amount > 1:
-            magic_dna = list(self._active_equipment_targeting_flag(player_id, 'magic_gain_to_elixir'))
-            if magic_dna:
-                gained_e = 2 * len(magic_dna)
-                self.players[player_id].gain_elixir(gained_e)
-                self.log_msg(
-                    f"{self.pn(player_id)}的{self._equipment_card_label(magic_dna[0][1])}阻止{amount}M回复并回复{gained_e}E")
-                return 0
-        tooth = next(self._active_equipment_targeting_flag(player_id, 'magic_gain_to_attack'), None)
-        if tooth is None:
-            return amount
-        enemy_id = self._jurassic_lowest_selectable_enemy(player_id)
-        if enemy_id < 0:
-            return amount
-        _, eq = tooth
-        # 设计 9.22：每回合因此造成的伤害至多 20D，超出部分照常回魔。
-        tooth_key = 'jurassic_magic_tooth_damage_this_turn'
-        tooth_ps = self.players[player_id]
-        tooth_dealt = max(0, int((getattr(tooth_ps, 'custom_vars', {}) or {}).get(tooth_key, 0) or 0))
-        if tooth_dealt >= 20:
-            return amount
-        damage = min(amount * 3, 20 - tooth_dealt)
-        dealt = self.deal_attack_damage(
-            enemy_id,
-            damage,
-            1,
-            attacker_id=player_id,
-            source_card=eq.card_instance,
-        )
-        try:
-            tooth_ps.custom_vars[tooth_key] = tooth_dealt + int(dealt or 0)
-        except Exception:
-            pass
-        self.log_msg(
-            f"{self.pn(player_id)}的{self._equipment_card_label(eq)}将{amount}M转为对{self.pn(enemy_id)}的{dealt}D")
-        return 0
+    _modify_resource_gain = card_events._modify_resource_gain
 
     def _hel_rebound_discard_after_crit(self, player_id: int, source_card=None):
         """设计 9.22（筹码）：回转牌在其他卡牌暴击时进入弃牌堆。"""
@@ -8400,13 +8332,15 @@ class GameEngine(reality_events.RealityEngineMixin):
         no_luck_crit = bool(params.get('no_luck_crit', False))
         old_force = getattr(card, '_hel_force_crit', False) if card is not None else False
         old_no_luck = getattr(card, '_hel_no_luck_crit', False) if card is not None else False
+        record_result = check_v2_condition(self, context or {}, params.get('record_result', True))
         prev_crit_hits = getattr(self, '_hel_current_crit_hits', 0)
         if card is not None:
             if force_crit:
                 card._hel_force_crit = True
             if no_luck_crit:
                 card._hel_no_luck_crit = True
-        self._hel_current_crit_hits = 0
+        if record_result:
+            self._hel_current_crit_hits = 0
         try:
             dealt = self.deal_attack_damage(
                 target_id,
@@ -8430,14 +8364,17 @@ class GameEngine(reality_events.RealityEngineMixin):
             except Exception:
                 pass
         crit_hits = int(getattr(self, '_hel_current_crit_hits', 0) or 0)
-        self._hel_current_crit_hits = prev_crit_hits
+        if record_result:
+            self._hel_current_crit_hits = prev_crit_hits
+            self._last_attack_crit_hits = crit_hits
+            self._last_damage_value[target_id] = int(dealt)
+        else:
+            crit_hits -= prev_crit_hits
         if card is not None:
             if force_crit and not old_force:
                 card.__dict__.pop('_hel_force_crit', None)
             if no_luck_crit and not old_no_luck:
                 card.__dict__.pop('_hel_no_luck_crit', None)
-        self._last_attack_crit_hits = crit_hits
-        self._last_damage_value[target_id] = int(dealt)
         on_crit = params.get('on_crit')
         if crit_hits > 0 and isinstance(on_crit, list):
             child_context = dict(context or {})
@@ -11196,6 +11133,10 @@ class GameEngine(reality_events.RealityEngineMixin):
                     divisor = int(value)
                     store[name] = current if divisor == 0 else current // divisor
             if isinstance(target_ref, int):
+                if params.get('reset') == 'turn_start':
+                    names = store.setdefault(timed_effects.PLAYER_VARS_RESET_ON_TURN_START, [])
+                    if name not in names:
+                        names.append(name)
                 self._sync_custom_var_alias(self.players[target_ref], name)
 
     # Round 31 / 批次 Z：``var_set`` 兼容垫片已删除（``player_var_change(mode:"set")``

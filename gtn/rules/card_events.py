@@ -21,11 +21,11 @@ from gtn.rules.runtime_inputs import (
     PLAYER_TARGET_KEYS, card_event_declaration, choice_card_instance_ids, first_numeric_player_target,
     iter_live_cards_by_instance_id,
 )
-from mod_runtime_v2 import run_v2_event
+from mod_runtime_v2 import event_condition_allows, run_v2_event
 from mod_spec_v2 import (
     EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_EXILED_EVENT, EQUIPMENT_CARD_SETTLED_EVENT,
     EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES, DAMAGE_PRE_EVENT, DAMAGE_TAKEN_EVENT,
-    EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
+    EQUIPMENT_HEALTH_LOSS_EVENT, GAIN_PRE_EVENT, VALID_EVENT_HOOKS,
 )
 
 if TYPE_CHECKING:
@@ -753,6 +753,83 @@ def _target_equipment_listeners(
             yield owner, equipment, declaration
 
 
+def _grouped_target_equipment(engine: GameEngine, player_id: int, listeners):
+    """Group listeners and check that each copy is still active before it runs."""
+    batches = {}
+    for owner, equipment, declaration in listeners:
+        batch_id = equipment.def_id if declaration.get(EQUIPMENT_COMBINE_COPIES) else equipment.card_instance.instance_id
+        if batch_id not in batches:
+            batches[batch_id] = (declaration, [])
+        batches[batch_id][1].append((owner, equipment))
+    for declaration, candidates in batches.values():
+        live = [(owner, eq) for owner, eq in candidates
+                if eq in engine.players[owner].equipment and engine._non_stack_equipment_is_active(eq)
+                and engine._equipment_effect_target_id(eq, owner) == player_id]
+        if live:
+            owner, equipment = live[0]
+            yield owner, equipment, declaration, len(live)
+
+
+def _modify_resource_gain(engine: GameEngine, player_id: int, resource: str, amount: int) -> int:
+    """Settle a positive gain in status order, then in equipment order."""
+    if not engine.players[player_id].custom_statuses and not any(player.equipment for player in engine.players):
+        return amount
+    active = getattr(engine, '_active_resource_gains', None)
+    if active is None:
+        active = engine._active_resource_gains = set()
+    key = (player_id, resource)
+    if key in active:
+        return amount
+    active.add(key)
+    try:
+        event_vars = {'resource': resource, 'gain_amount': amount}
+        action = {'player_id': player_id, 'resource': resource, 'amount': amount}
+        status_context = engine._run_status_phase_context(player_id, GAIN_PRE_EVENT, event_vars, action)
+        if status_context is not None:
+            amount = _gain_amount(status_context, amount)
+        if not amount or engine.game_over:
+            return amount
+
+        listeners = sorted(
+            (item for item in _target_equipment_listeners(engine, player_id, GAIN_PRE_EVENT)
+             if item[2].get('resource') == resource),
+            key=lambda item: item[2].get('priority', 0),
+        )
+        for owner, equipment, declaration, copies in _grouped_target_equipment(engine, player_id, listeners):
+            card = equipment.card_instance
+            context = {
+                'source_player': player_id,
+                'target_player': player_id,
+                'source_id': player_id,
+                'target_id': player_id,
+                'card': card,
+                'current_equipment': equipment,
+                'room': getattr(engine, 'room', None),
+                'loadout': getattr(engine, 'v2_loadout', None),
+                'current_event': GAIN_PRE_EVENT,
+                'current_action': action,
+                'selected_equipment_owner_id': owner,
+                'selected_equipment_instance_id': card.instance_id,
+                'vars': {**event_vars, 'gain_amount': amount, 'equipment_copies': copies},
+                '_defer_stat_events': True,
+            }
+            if event_condition_allows(engine, context, declaration):
+                run_v2_event(engine, context, declaration)
+                amount = _gain_amount(context, amount)
+                if not amount or engine.game_over:
+                    break
+        return amount
+    finally:
+        active.remove(key)
+
+
+def _gain_amount(context: dict, previous: int) -> int:
+    try:
+        return max(0, int(context['vars'].get('gain_amount', previous) or 0))
+    except (TypeError, ValueError):
+        return previous
+
+
 def dispatch_equipment_target_card_used(
     engine: GameEngine, player_id: int, card: CardInstance, choice: dict | None,
 ) -> None:
@@ -1081,11 +1158,8 @@ def dispatch_equipment_attack_damage(
     """Dispatch positive physical attack hits to equipment affecting the attacker."""
     if damage <= 0 or not engine._valid_player_id(attacker):
         return
-    batches = {}
-    for owner, equipment, declaration in _target_equipment_listeners(engine, attacker, EQUIPMENT_ATTACK_DAMAGE_EVENT):
-        key = equipment.def_id if declaration.get(EQUIPMENT_COMBINE_COPIES) else equipment.card_instance.instance_id
-        batches.setdefault(key, []).append((owner, equipment))
-    if not batches:
+    listeners = list(_target_equipment_listeners(engine, attacker, EQUIPMENT_ATTACK_DAMAGE_EVENT))
+    if not listeners:
         return
     relation = 'enemy' if engine._opposite_timer_side(attacker, defender) else 'ally'
     context = _listener_context(attacker, defender, card, None, None, None, {
@@ -1097,13 +1171,7 @@ def dispatch_equipment_attack_damage(
         'relation': 'self' if attacker == defender else relation,
     })
     event_name = EQUIPMENT_ATTACK_DAMAGE_EVENT.removeprefix('on_')
-    for batch in batches.values():
-        live = [(owner, eq) for owner, eq in batch
-                if eq in engine.players[owner].equipment and engine._non_stack_equipment_is_active(eq)
-                and engine._equipment_effect_target_id(eq, owner) == attacker]
-        if not live:
-            continue
-        owner, equipment = live[0]
+    for owner, equipment, _declaration, copies in _grouped_target_equipment(engine, attacker, listeners):
         engine._run_card_event(owner, equipment.card_instance, event_name, None, {
-            **context, 'equipment_copies': len(live),
+            **context, 'equipment_copies': copies,
         })

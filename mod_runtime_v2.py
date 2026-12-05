@@ -26,6 +26,7 @@ from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from mod_spec_v2 import (
     CARD_TYPES,
     CARD_ZONES as ZONE_NAMES,
+    GAIN_PRE_EVENT,
     INPUT_VALUE_TYPES,
     PILE_POSITIONS as ZONE_POSITIONS,
     PILE_ZONES as PILE_ZONE_NAMES,
@@ -305,7 +306,8 @@ def run_v2_steps(engine, context: Dict[str, Any], steps: Iterable[Any]):
                 nested_remaining = pause.get("remaining_steps") if isinstance(pause.get("remaining_steps"), list) else []
                 pause["remaining_steps"] = list(nested_remaining) + list(steps[idx + 1:])
                 return {"success": True, "needs_v2_ui": True, "v2_ui_pause": pause}
-            if getattr(engine, "game_over", False):
+            # The current gain still needs to finish accounting after lethal damage.
+            if getattr(engine, "game_over", False) and context.get("current_event") != GAIN_PRE_EVENT:
                 break
         except V2UIPause as pause_exc:
             pause = dict(pause_exc.payload)
@@ -409,6 +411,7 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                 is_precision = True
         force_crit = bool(params.get("force_crit", False))
         no_luck_crit = bool(params.get("no_luck_crit", False))
+        record_result = check_v2_condition(engine, context, params.get("record_result", True))
         prev_crit_hits = getattr(engine, "_hel_current_crit_hits", 0)
         old_force = getattr(card, "_hel_force_crit", False) if card is not None else False
         old_no_luck = getattr(card, "_hel_no_luck_crit", False) if card is not None else False
@@ -417,14 +420,19 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                 card._hel_force_crit = True
             if no_luck_crit:
                 card._hel_no_luck_crit = True
-        engine._hel_current_crit_hits = 0
+        if record_result:
+            engine._hel_current_crit_hits = 0
         targets = _as_player_list(engine, resolve_v2_target(engine, context, params.get("target", "target")))
         total = 0
         positive_hits = 0
         for target_id in targets:
             if not _valid_player(engine, target_id):
                 continue
-            engine._hel_current_crit_hits = 0
+            crit_base = 0
+            if record_result:
+                engine._hel_current_crit_hits = 0
+            else:
+                crit_base = int(getattr(engine, "_hel_current_crit_hits", 0) or 0)
             # 设计 2026-09-29：删除"威力按裂变份数切分"的旧口径——威力现在
             # 由 deal_attack_damage 统一加在整次出牌的第一段上（跨裂变迭代、
             # 跨多目标只加一次，靠 _power_applied_this_play 标记），本层不再改 power。
@@ -442,14 +450,15 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                 )
             except TypeError:
                 dealt = engine.deal_attack_damage(target_id, amount, hits, is_precision=is_precision)
-            crit_hits = int(getattr(engine, "_hel_current_crit_hits", 0) or 0)
-            engine._last_attack_crit_hits = crit_hits
+            crit_hits = int(getattr(engine, "_hel_current_crit_hits", 0) or 0) - crit_base
             damage = int(dealt or 0)
-            if hasattr(engine, "_last_damage_value"):
-                try:
-                    engine._last_damage_value[target_id] = damage
-                except Exception:
-                    pass
+            if record_result:
+                engine._last_attack_crit_hits = crit_hits
+                if hasattr(engine, "_last_damage_value"):
+                    try:
+                        engine._last_damage_value[target_id] = damage
+                    except Exception:
+                        pass
             total += damage
             target_positive_hits = 0
             try:
@@ -489,7 +498,8 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                 })
                 run_v2_steps(engine, child_context, on_crit)
             _log_damage_step(engine, step, params, source, target_id, damage, hits)
-        engine._hel_current_crit_hits = prev_crit_hits
+        if record_result:
+            engine._hel_current_crit_hits = prev_crit_hits
         if card is not None:
             if force_crit and not old_force:
                 card.__dict__.pop("_hel_force_crit", None)
@@ -2219,18 +2229,10 @@ def resolve_v2_target(engine, context: Dict[str, Any], selector: Any):
             return _find_card_by_instance_id(engine, eval_v2_value(engine, context, selector.get("instance_id")))
         if ref == "equipment_by_instance_id":
             return _find_equipment_by_instance_id(engine, eval_v2_value(engine, context, selector.get("instance_id")))[1]
-        if ref == "current_equipment":
-            return resolve_v2_target(engine, context, "current_equipment")
+        if ref in ("current_equipment", "lowest_health_enemy", "lowest_health_enemy_player", "equipment_owner", "equip_owner"):
+            return resolve_v2_target(engine, context, ref)
         if ref in ("random_selectable", "random_selectable_player"):
             return _resolve_random_selectable(engine, context, selector)
-        if ref in ("lowest_health_enemy", "lowest_health_enemy_player"):
-            resolver = getattr(engine, "_jurassic_lowest_selectable_enemy", None)
-            if callable(resolver):
-                try:
-                    return resolver(int(context.get("source_player", 0)))
-                except Exception:
-                    return -1
-            return -1
         if ref in ("equipment_target", "equip_target", "equipment_effect_target"):
             resolver = getattr(engine, "_resolve_equipment_target_selector", None)
             if callable(resolver):
@@ -2239,14 +2241,6 @@ def resolve_v2_target(engine, context: Dict[str, Any], selector: Any):
                 except Exception:
                     return -1
             return int(context.get("target_id", -1))
-        if ref in ("equipment_owner", "equip_owner"):
-            resolver = getattr(engine, "_resolve_equipment_owner_selector", None)
-            if callable(resolver):
-                try:
-                    return resolver(int(context.get("source_player", 0)))
-                except Exception:
-                    return int(context.get("source_player", 0))
-            return int(context.get("source_player", 0))
         if ref in ("team_members", "team_member", "target_team_members"):
             resolver = getattr(engine, "_resolve_team_members_selector", None)
             if callable(resolver):
@@ -2277,7 +2271,7 @@ def resolve_v2_target(engine, context: Dict[str, Any], selector: Any):
     if text in ("source", "self"):
         return int(context.get("source_player", 0))
     if text in ("lowest_health_enemy", "lowest_health_enemy_player"):
-        resolver = getattr(engine, "_jurassic_lowest_selectable_enemy", None)
+        resolver = getattr(engine, "_lowest_health_selectable_enemy", None)
         if callable(resolver):
             try:
                 return resolver(int(context.get("source_player", 0)))
@@ -2288,11 +2282,15 @@ def resolve_v2_target(engine, context: Dict[str, Any], selector: Any):
         resolver = getattr(engine, "_resolve_equipment_target_selector", None)
         if callable(resolver):
             try:
-                return resolver(int(context.get("source_player", 0)), None)
+                scope = context if context.get("current_equipment") is not None else None
+                return resolver(int(context.get("source_player", 0)), None, scope)
             except Exception:
                 return -1
         return int(context.get("target_id", -1))
     if text in ("equipment_owner", "equip_owner"):
+        owner = context.get("selected_equipment_owner_id")
+        if _valid_player(engine, owner):
+            return int(owner)
         resolver = getattr(engine, "_resolve_equipment_owner_selector", None)
         if callable(resolver):
             try:
