@@ -876,6 +876,24 @@ def test_lab_rejects_retired_exile_events_and_unknown_exile_reasons():
         assert any(field in error for error in report['errors'])
 
 
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_turn_end_skips_cards_already_exiled_by_an_earlier_effect(mode, enemy):
+    report = run_lab(mode, turns=1, players=[{'hand': [
+        'void:magic_blood_scythe', 'void:relativity', 'void:zodiac', 'void:scar',
+    ]}], steps=[
+        {'op': 'create_card', 'card': 'void:singularity', 'zone': 'equipment', 'effect_target': enemy},
+    ])
+    assert report['success'], report['errors']
+    assert [card['def_id'] for card in report['after'][0]['exile']] == [
+        'MagicBloodScythe', 'Relativity', 'Zodiac', 'Scar',
+    ]
+    assert [card['def_id'] for card in report['after'][0]['hand']] == ['Void', 'Void']
+    assert report['after'][enemy]['health'] == report['before'][enemy]['health'] - 4
+    assert [item['op'] for item in report['trace'] if item['event'] == 'on_card_exiled'] == [
+        'direct_damage', 'direct_damage',
+    ]
+
+
 def test_lab_traces_executed_branches_bindings_and_skipped_steps():
     report = run_lab('1v1', None, steps=[
         {'op': 'set_var', 'name': 'gain', 'value': 3},

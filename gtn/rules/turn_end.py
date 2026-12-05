@@ -134,6 +134,8 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     engine._return_cogwheel_cards_now(player_id)
     void_cards = [card for card in player.hand if _has_turn_end_exile_flag(card)]
     for card in void_cards:
+        if card not in player.hand:
+            continue
         player.hand.remove(card)
         engine._put_card_in_exile(player_id, card, reason=VOID_EXILE_REASON)
     engine._decay_action_limit_status(player_id, 'attack_blocked', 'attack_blocked', '禁攻')
