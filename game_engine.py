@@ -3374,9 +3374,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     def _hel_luck_keys(self) -> tuple:
         return ('hel:luck', 'luck', '幸运')
 
-    def _hel_blazing_fire_keys(self) -> tuple:
-        return ('hel:blazing_fire', 'blazing_fire', '烈火')
-
     def _hel_luck_value(self, player_id: int) -> int:
         if self._is_status_immune(player_id):
             return 0
@@ -3479,15 +3476,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             attacker_id, estimated, source_card, 0, dry_run=True,
         )
         return bool(is_crit)
-
-    def _hel_apply_blazing_fire_turn_start(self, player_id: int):
-        stacks = self._custom_status_value(player_id, *self._hel_blazing_fire_keys())
-        if stacks <= 0 or self._is_status_immune(player_id):
-            return
-        self.players[player_id].fire += stacks
-        self._normalize_status_value(self.players[player_id], 'fire')
-        self._note_achievement_status_peak(player_id)
-        self.log_msg(f"{self.pn(player_id)}的烈火施加{stacks}层灼烧")
 
     def _unable_counter_keys(self) -> tuple:
         return ('ocean:unable_counter', 'unable_counter', '无法反制')
@@ -5862,23 +5850,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         tied = [pid for pid in candidates if int(getattr(self.players[pid], 'health', 0) or 0) == lowest_health]
         return random.choice(tied)
 
-    def _bio_status_value(self, player_id: int, name: str) -> int:
-        aliases = {
-            'debt': ('bio:debt', 'debt', '负债'),
-            'extra_healing': ('bio:extra_healing', 'extra_healing', '额外回复'),
-            'shield_conversion': ('bio:shield_conversion', 'shield_conversion', '护盾转化'),
-        }
-        return self._custom_status_value(player_id, *aliases.get(name, (name,)))
-
-    def _bio_set_status_value(self, player_id: int, name: str, value: int):
-        aliases = {
-            'debt': ('bio:debt', 'debt', '负债'),
-            'extra_healing': ('bio:extra_healing', 'extra_healing', '额外回复'),
-            'shield_conversion': ('bio:shield_conversion', 'shield_conversion', '护盾转化'),
-        }
-        keys = aliases.get(name, (name,))
-        self._set_custom_status_alias_group(player_id, keys[0], keys, max(0, int(value or 0)))
-
     def _active_equipment_targeting_flag(self, target_id: int, flag: str) -> Iterator[tuple[int, EquipmentInstance]]:
         """Yield active equipment with the flag affecting the selected seat."""
         for owner_id, eq in self._iter_equipment_targeting_player(target_id):
@@ -5893,19 +5864,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         return str(getattr(card, 'name_cn', '') or getattr(equipment, 'def_id', '') or '')
 
     _bio_after_card_payment = declared_card_effects.after_card_payment
-
-    def _bio_apply_debt_after_recovery(self, player_id: int):
-        debt = self._bio_status_value(player_id, 'debt')
-        if debt <= 0:
-            return
-        ps = self.players[player_id]
-        lost = 0
-        if not self._is_status_immune(player_id):
-            lost = min(1, max(0, int(ps.elixir or 0)))
-            ps.elixir = max(0, int(ps.elixir or 0) - lost)
-        self._bio_set_status_value(player_id, 'debt', debt - 1)
-        if lost > 0:
-            self.log_msg(f"{self.pn(player_id)}的负债使其失去1E")
 
     def _reset_player_turn_rules(self, player_id: int) -> None:
         begin_turn_target_exclusions(self, player_id)
@@ -10838,11 +10796,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             owner.custom_vars.pop(str(marker), None)
         if log is not False and log:
             self.log_msg(self._format_step_log(log, target=self.pn(owner_id), source=self.pn(player_id)))
-
-    def _garden_has_sunflower_targeting(self, player_id: int) -> bool:
-        return self._valid_player_id(player_id) and bool(list(
-            self._active_equipment_targeting_flag(player_id, 'shield_decay_immune'),
-        ))
 
     def _dispatch_own_card_countered(self, card_user_id: int, responder_id: int,
                                      countered_card: Optional[CardInstance] = None) -> bool:

@@ -236,7 +236,7 @@ def test_official_extra_healing_declares_pre_heal_modifier():
     engine = make_engine()
     player = engine.players[1]
     player.health = 50
-    engine._bio_set_status_value(1, 'extra_healing', 2)
+    engine._set_custom_status_value(1, 'bio:extra_healing', 2)
 
     player.heal(5)
 
@@ -387,14 +387,14 @@ def test_official_shield_conversion_uses_pre_heal_hook():
     engine = make_engine()
     player = engine.players[1]
     player.health = 50
-    engine._bio_set_status_value(1, 'extra_healing', 2)
-    engine._bio_set_status_value(1, 'shield_conversion', 2)
+    engine._set_custom_status_value(1, 'bio:extra_healing', 2)
+    engine._set_custom_status_value(1, 'bio:shield_conversion', 2)
 
     player.heal(5)
 
     assert player.health == 50
     assert engine._custom_status_value(1, 'jungle:shield', 'shield') == 14
-    assert engine._bio_status_value(1, 'shield_conversion') == 0
+    assert engine._custom_status_value(1, 'bio:shield_conversion') == 0
 
 
 def test_official_luck_declares_damage_roll_and_consumes_layers():

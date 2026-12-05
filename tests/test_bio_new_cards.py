@@ -176,32 +176,32 @@ class BioNewCardsTests(unittest.TestCase):
         engine = self.action_engine()
         target = engine.players[1]
         target.health = 50
-        engine._bio_set_status_value(1, "extra_healing", 2)
-        engine._bio_set_status_value(1, "shield_conversion", 2)
+        engine._set_custom_status_value(1, "bio:extra_healing", 2)
+        engine._set_custom_status_value(1, "bio:shield_conversion", 2)
 
         target.heal(5)
 
         self.assertEqual(target.health, 50)
         self.assertEqual(engine._custom_status_value(1, "jungle:shield", "shield"), 14)
-        self.assertEqual(engine._bio_status_value(1, "shield_conversion"), 0)
+        self.assertEqual(engine._custom_status_value(1, "bio:shield_conversion"), 0)
 
         target.heal_block = 2
-        engine._bio_set_status_value(1, "shield_conversion", 2)
+        engine._set_custom_status_value(1, "bio:shield_conversion", 2)
         target.heal(5)
-        self.assertEqual(engine._bio_status_value(1, "shield_conversion"), 2)
+        self.assertEqual(engine._custom_status_value(1, "bio:shield_conversion"), 2)
         self.assertEqual(engine._custom_status_value(1, "jungle:shield", "shield"), 14)
 
     def test_status_immunity_suspends_but_does_not_clear_shield_conversion(self):
         engine = self.action_engine()
         target = engine.players[1]
         target.health = 50
-        engine._bio_set_status_value(1, "shield_conversion", 2)
+        engine._set_custom_status_value(1, "bio:shield_conversion", 2)
         target.custom_statuses["status_immune"] = 1
 
         target.heal(5)
 
         self.assertEqual(target.health, 55)
-        self.assertEqual(engine._bio_status_value(1, "shield_conversion"), 2)
+        self.assertEqual(engine._custom_status_value(1, "bio:shield_conversion"), 2)
         self.assertEqual(engine._custom_status_value(1, "jungle:shield", "shield"), 0)
 
     def test_blood_sugar_prompts_after_target_and_respects_damage_assignment(self):

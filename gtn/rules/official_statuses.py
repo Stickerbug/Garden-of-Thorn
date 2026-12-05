@@ -90,8 +90,7 @@ OFFICIAL_STATUSES: tuple = (
         "stacking": "stack",
         "visible": True,
         "stack_keys": ["bio:debt", "debt", "负债"],
-        # 「正常回 E 之后失去 1E，再减 1 层」——旧实现是引擎函数
-        # ``_bio_apply_debt_after_recovery``，现在由回合阶段事件执行。
+        # 正常回 E 之后失去 1E，再减 1 层。
         "events": {
             "on_turn_start_after_recovery": [
                 {
@@ -144,9 +143,7 @@ OFFICIAL_STATUSES: tuple = (
         "stacking": "stack",
         "visible": True,
         "stack_keys": ["bio:extra_healing", "extra_healing", "额外回复"],
-        # 旧实现是治疗回调里的 ``_bio_status_value(player_id, 'extra_healing')``。
-        # 现在由 ``on_heal_pre`` 修改本次治疗量；触发点在 heal_block 之后、
-        # shield_conversion 之前，与旧顺序逐字一致。
+        # 在 heal_block 之后、shield_conversion 之前修改本次治疗量。
         "events": {
             "on_heal_pre": {
                 "priority": 10,
@@ -360,8 +357,7 @@ OFFICIAL_STATUSES: tuple = (
         "stacking": "stack",
         "visible": True,
         "stack_keys": ["hel:blazing_fire", "blazing_fire", "烈火"],
-        # 自己回合开始（状态伤害结算前）把层数转成灼烧。旧实现是引擎函数
-        # ``_hel_apply_blazing_fire_turn_start``。
+        # 自己回合开始（状态伤害结算前）按层数施加灼烧。
         "events": {
             "on_turn_start_before_status_damage": [
                 {
