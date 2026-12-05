@@ -458,7 +458,7 @@ OFFICIAL_STATUSES: tuple = (
                             "op": "min",
                             "values": [
                                 {"op": "status_stack", "status": "jungle:shield"},
-                                {"op": "var", "name": "damage_amount"},
+                                {"op": "event_value"},
                             ],
                         },
                     },
@@ -472,21 +472,9 @@ OFFICIAL_STATUSES: tuple = (
                         },
                         "then": [
                             {
-                                "op": "set_var",
-                                "name": "damage_amount",
-                                "value": {
-                                    "op": "max",
-                                    "values": [
-                                        0,
-                                        {
-                                            "op": "sub",
-                                            "values": [
-                                                {"op": "var", "name": "damage_amount"},
-                                                {"op": "var", "name": "shield_absorb"},
-                                            ],
-                                        },
-                                    ],
-                                },
+                                "op": "modify_event_value",
+                                "mode": "sub",
+                                "value": {"op": "var", "name": "shield_absorb"},
                             },
                             {
                                 "op": "status_op",

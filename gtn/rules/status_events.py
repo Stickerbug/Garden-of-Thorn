@@ -6,7 +6,8 @@ import copy
 from typing import TYPE_CHECKING, Optional
 
 from gtn.rules import official_statuses
-from mod_runtime_v2 import check_v2_condition, run_v2_event
+from mod_runtime_v2 import check_v2_condition, event_condition_allows, run_v2_event
+from mod_spec_v2 import DAMAGE_PRE_EVENT
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -263,7 +264,7 @@ def run_status_phase_context(
 
     This is the numeric-hook counterpart of ``_trigger_v2_status_events_for_player``:
     the declaration reads and writes variables in the same ``context['vars']``
-    (``heal_amount`` / ``damage_amount`` / ``cost_extra``), so events compose
+    (``heal_amount`` / ``event_value`` / ``cost_extra``), so events compose
     like atoms.  Events run by ``priority`` (default 0, lower first) and then
     by canonical status id for deterministic ordering.  Re-entering the same
     phase is blocked so a badly-authored event cannot recurse forever.
@@ -301,7 +302,7 @@ def run_status_phase_context(
         'target_player': player_id,
         'source_id': player_id,
         'target_id': player_id,
-        'damage_source': player_id,
+        'damage_source': (extra_action or {}).get('damage_source', player_id),
         'card': card,
         'room': getattr(self, 'room', None),
         'loadout': getattr(self, 'v2_loadout', None),
@@ -314,6 +315,8 @@ def run_status_phase_context(
         for _priority, status_id, event_def in sorted(candidates, key=lambda item: (item[0], item[1])):
             context['vars']['status_id'] = status_id
             context['vars']['status_stack'] = self._get_status_count(player_id, status_id)
+            if not event_condition_allows(self, context, event_def):
+                continue
             result = run_v2_event(self, context, event_def)
             if isinstance(result, dict) and result.get('needs_v2_ui'):
                 self._store_v2_ui_pause(result.get('v2_ui_pause') or {})
@@ -379,13 +382,9 @@ def run_declared_cost_modifiers(self: GameEngine, player_id: int, card, currency
 
 def run_declared_damage_pre(
     self: GameEngine, target_id: int, damage: int, source_id: Optional[int] = None, source: str = '',
-    damage_type: str = '', damage_tag: str = '',
+    damage_type: str = '', damage_tag: str = '', reason: str = '',
 ) -> int:
-    """Run ``on_damage_pre`` status events; return the modified damage.
-
-    Hooked at the post-armor damage-shield point (``_apply_universal_damage_shields``),
-    which is where the old hardcoded shield absorption lived.
-    """
+    """Apply status defenses in the shared incoming-damage event."""
 
     try:
         damage = max(0, int(damage or 0))
@@ -394,11 +393,12 @@ def run_declared_damage_pre(
     if damage <= 0:
         return damage
     context = self._run_status_phase_context(
-        target_id, 'on_damage_pre',
+        target_id, DAMAGE_PRE_EVENT,
         {
-            'damage_amount': damage,
+            'event_value': damage,
             'damage_type': str(damage_type or ''),
             'damage_tag': str(damage_tag or ''),
+            'damage_reason': reason,
             'source_label': str(source or ''),
         },
         {
@@ -406,14 +406,12 @@ def run_declared_damage_pre(
             'damage_type': str(damage_type or ''),
             'damage_tag': str(damage_tag or ''),
             'source_player': source_id,
+            'damage_source': source_id,
         },
     )
     if context is None:
         return damage
-    try:
-        return max(0, int(context.get('vars', {}).get('damage_amount', damage) or 0))
-    except (TypeError, ValueError):
-        return damage
+    return self._coerce_v2_damage_value(context.get('event_value', damage), damage)
 
 
 def run_declared_damage_roll(

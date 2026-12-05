@@ -18,14 +18,13 @@ from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 from gtn.rules.game_engine_state import apply_card_power_value
 from gtn.rules.timed_effects import run_scheduled_event
 from gtn.rules.runtime_inputs import (
-    PLAYER_TARGET_KEYS, card_event_declaration, choice_card_instance_ids, first_numeric_player_target,
-    iter_live_cards_by_instance_id,
+    PLAYER_TARGET_KEYS, choice_card_instance_ids, first_numeric_player_target, iter_live_cards_by_instance_id,
 )
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import (
     EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_EXILED_EVENT, EQUIPMENT_CARD_SETTLED_EVENT,
     EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES, EQUIPMENT_DAMAGE_TAKEN_EVENT,
-    EQUIPMENT_HEALTH_LOSS_EVENT, HAND_DAMAGE_PRE_EVENT, VALID_EVENT_HOOKS,
+    EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
 )
 
 if TYPE_CHECKING:
@@ -968,41 +967,6 @@ def coerce_v2_damage_value(engine: GameEngine, value: object, fallback: int) -> 
             return max(0, int(fallback))
         except Exception:
             return 0
-
-
-def run_hand_damage_modifiers(
-    engine: GameEngine, target_id: int, damage: int, source_id: int | None,
-    source: str, damage_type: str,
-) -> int:
-    """Apply the receiving hand's synchronous damage modifiers in hand order."""
-    hand = engine.players[target_id].hand
-    if damage <= 0 or not hand or getattr(engine, '_running_hand_damage_modifiers', False):
-        return damage
-    for card in tuple(hand):
-        if damage <= 0:
-            break
-        event = card_event_declaration(card.card_def, HAND_DAMAGE_PRE_EVENT)
-        if not event or card not in engine.players[target_id].hand:
-            continue
-        variables = {'event_value': damage, 'damage_type': damage_type, 'source_label': source}
-        context = {
-            'source_player': target_id, 'target_player': target_id, 'target_player_explicit': True,
-            'source_id': source_id, 'target_id': target_id, 'damage_source': source_id,
-            'card': card, 'room': getattr(engine, 'room', None), 'loadout': getattr(engine, 'v2_loadout', None),
-            'vars': variables, 'event_value': damage, 'current_event': HAND_DAMAGE_PRE_EVENT,
-        }
-        engine._running_hand_damage_modifiers = True
-        try:
-            result = run_v2_event(engine, context, event)
-        finally:
-            engine._running_hand_damage_modifiers = False
-        if result.get('needs_v2_ui'):
-            engine._log_mod_runtime_error(
-                HAND_DAMAGE_PRE_EVENT, ValueError('damage modifiers cannot wait for a choice'), target_id, card,
-            )
-        else:
-            damage = engine._coerce_v2_damage_value(context['event_value'], damage)
-    return damage
 
 
 def run_v2_damage_modifiers(

@@ -20,6 +20,10 @@ from mod_spec_v2 import (
     CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_FIELDS,
     CREATE_CARD_PROPERTIES,
+    DAMAGE_PRE_CARD_ZONES,
+    DAMAGE_PRE_EVENT,
+    DAMAGE_PRE_EVENT_FIELDS,
+    DAMAGE_PRE_STAGES,
     DAMAGE_TYPES,
     DRAW_LOG_AMOUNTS,
     EQUIPMENT_ATTACK_DAMAGE_EVENT,
@@ -48,7 +52,6 @@ from mod_spec_v2 import (
     FOR_EACH_BINDINGS,
     FOR_EACH_FIELDS,
     HAND_OVERFLOW,
-    HAND_DAMAGE_PRE_EVENT,
     INPUT_VALUE_TYPES,
     MOVE_CARD_DESTINATION_FIELDS,
     MOVE_CARD_FIELDS,
@@ -629,8 +632,10 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{event_path} 只能用于卡牌")
                 if registry != "cards" and event_name == EQUIPMENT_CARD_EXILED_EVENT:
                     errors.append(f"{event_path} 只能用于卡牌")
-                if registry != "cards" and event_name == HAND_DAMAGE_PRE_EVENT:
-                    errors.append(f"{event_path} 只能用于卡牌")
+                if event_name == "on_hand_damage_pre":
+                    errors.append(f"{event_path} 已移除，请使用 {DAMAGE_PRE_EVENT} 和 zone")
+                if event_name == DAMAGE_PRE_EVENT:
+                    _validate_damage_pre_event(event_def, registry, event_path, errors)
                 requirement = event_def.get("require")
                 if isinstance(requirement, dict) and "exile_reason" in requirement:
                     path = f"{event_path}.require.exile_reason"
@@ -678,7 +683,7 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{event_path}.limit 只能用于 {' / '.join(EQUIPMENT_LIMIT_EVENTS)}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0,
-                                        synchronous=event_name == HAND_DAMAGE_PRE_EVENT)
+                                        synchronous=event_name == DAMAGE_PRE_EVENT)
                 if total > MAX_EVENT_STEPS:
                     errors.append(f"{event_path} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
                 if "selection_price" in event_def:
@@ -761,6 +766,33 @@ def _validate_while_equipped(value: Any, path: str, errors: list[str]) -> None:
             _validate_equipment_status_armor(setting, f"{path}.{field}", errors)
         elif kind == "card_filter":
             _validate_card_filter(setting, f"{path}.{field}", errors)
+
+
+def _validate_damage_pre_event(event: dict, registry: str, path: str, errors: list[str]) -> None:
+    fields = DAMAGE_PRE_EVENT_FIELDS.get(registry)
+    if fields is None:
+        errors.append(f"{path} 只能用于卡牌和状态")
+        return
+    if registry == "cards":
+        zone = event.get("zone")
+        if zone not in DAMAGE_PRE_CARD_ZONES:
+            errors.append(f"{path}.zone 必须是 {' / '.join(DAMAGE_PRE_CARD_ZONES)}")
+        if "stage" in event and (zone != "equipment" or event["stage"] not in DAMAGE_PRE_STAGES):
+            errors.append(f"{path}.stage 只用于装备，可选 {' / '.join(DAMAGE_PRE_STAGES)}")
+        if "group" in event and not is_namespaced_id(event["group"]):
+            errors.append(f"{path}.group 必须使用完整资源 ID 的格式")
+    for field in sorted(event.keys() - set(fields)):
+        errors.append(f"{path}.{field} 不是 {DAMAGE_PRE_EVENT} 参数")
+    if type(event.get("priority", 0)) is not int:
+        errors.append(f"{path}.priority 必须是整数")
+    if "condition" in event and not _is_condition(event["condition"]):
+        errors.append(f"{path}.condition 必须是布尔值或条件表达式")
+
+
+def _is_condition(value: Any) -> bool:
+    return isinstance(value, bool) or (
+        isinstance(value, dict) and isinstance(value.get("op"), str) and value["op"] in CONDITION_OPS
+    )
 
 
 def _validate_equipment_status_armor(value: Any, path: str, errors: list[str]) -> None:
@@ -915,10 +947,10 @@ def _validate_patches(value: Any, mod_id: str, errors: List[str], warnings: List
             if not isinstance(steps, list) or not steps:
                 errors.append(f"{label}.steps 必须是非空步骤数组")
             elif _validate_steps(steps, f"{label}.steps", errors, warnings, depth=0,
-                                 synchronous=event == HAND_DAMAGE_PRE_EVENT) > MAX_EVENT_STEPS:
+                                 synchronous=event == DAMAGE_PRE_EVENT) > MAX_EVENT_STEPS:
                 errors.append(f"{label}.steps 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
-            if event == HAND_DAMAGE_PRE_EVENT and item.get("target_type") not in ("card", "cards"):
-                errors.append(f"{label}.event 的 {HAND_DAMAGE_PRE_EVENT} 只能用于卡牌")
+            if event == DAMAGE_PRE_EVENT and item.get("target_type") not in ("card", "cards", "status", "statuses"):
+                errors.append(f"{label}.event 的 {DAMAGE_PRE_EVENT} 只能用于卡牌和状态")
         normalized.append(item)
     return normalized
 
@@ -1186,12 +1218,11 @@ def _validate_step(step: Any, label: str, errors: List[str], warnings: Optional[
         _validate_copy_card(step, label, errors, fields=fields)
     if op == "auto_play":
         _validate_auto_play(step, label, errors)
-    if op == "direct_damage" and "record_result" in step:
-        value = step["record_result"]
-        if not isinstance(value, bool) and not (
-            isinstance(value, dict) and isinstance(value.get("op"), str) and value["op"] in CONDITION_OPS
-        ):
+    if op == "direct_damage":
+        if "record_result" in step and not _is_condition(step["record_result"]):
             errors.append(f"{label}.record_result 必须是布尔值或条件表达式")
+        if "reason" in step and not is_namespaced_id(step["reason"]):
+            errors.append(f"{label}.reason 必须使用完整资源 ID 的格式")
     if op == "schedule":
         _validate_schedule(step, label, errors)
     if op == "for_each":

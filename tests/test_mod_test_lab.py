@@ -831,16 +831,16 @@ def test_lab_composes_declared_damage_changes_in_hand_order(mode, enemy):
     report = run_lab(mode, players=[{}] * enemy + [{'hand': ['lab:brace', 'lab:cushion']}], steps=[
         {'op': 'deal_damage', 'target': enemy, 'amount': 12},
     ], extra_cards=[
-        {'id': 'lab:brace', 'events': {'on_hand_damage_pre': {'steps': [
+        {'id': 'lab:brace', 'events': {'on_damage_pre': {'zone': 'hand', 'steps': [
             {'op': 'modify_event_value', 'mode': 'sub', 'value': 4},
         ]}}},
-        {'id': 'lab:cushion', 'events': {'on_hand_damage_pre': {'steps': [
+        {'id': 'lab:cushion', 'events': {'on_damage_pre': {'zone': 'hand', 'steps': [
             {'op': 'modify_event_value', 'mode': 'div', 'value': 2},
         ]}}},
     ])
     assert report['success'], report['errors']
     assert report['after'][enemy]['health'] == report['before'][enemy]['health'] - 4
-    assert [entry['op'] for entry in report['trace'] if entry['event'] == 'on_hand_damage_pre'] == [
+    assert [entry['op'] for entry in report['trace'] if entry['event'] == 'on_damage_pre'] == [
         'modify_event_value', 'modify_event_value',
     ]
 
@@ -848,17 +848,68 @@ def test_lab_composes_declared_damage_changes_in_hand_order(mode, enemy):
 def test_lab_validates_attack_block_filters_and_synchronous_damage_steps():
     report = run_lab('1v1', steps=[], extra_cards=[{'id': 'lab:invalid', 'events': {
         'on_equipment_projection': {'while_equipped': {'block_attack': {'max_paid_e': -1}}},
-        'on_hand_damage_pre': {'steps': [{'op': 'if_else', 'condition': True, 'then': [
+        'on_damage_pre': {'zone': 'hand', 'stage': 'before_status', 'group': 'short_id',
+                          'steps': [{'op': 'if_else', 'condition': True, 'then': [
             {'op': 'request', 'type': 'target'},
         ]}]},
     }}], patches=[{
         'op': 'append_event_steps', 'target_type': 'cards', 'target': 'lab:maker',
-        'event': 'on_hand_damage_pre', 'steps': [{'op': 'request', 'type': 'target'}],
+        'event': 'on_damage_pre', 'steps': [{'op': 'request', 'type': 'target'}],
     }])
     assert not report['success']
     assert any('block_attack.max_paid_e' in error for error in report['errors'])
-    for path in ('on_hand_damage_pre.steps[0].then[0]', 'patches[0].steps[0]'):
+    assert any('on_damage_pre.stage' in error for error in report['errors'])
+    assert any('on_damage_pre.group' in error for error in report['errors'])
+    for path in ('on_damage_pre.steps[0].then[0]', 'patches[0].steps[0]'):
         assert any(path in error and '同步结算' in error for error in report['errors'])
+
+
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_runs_the_same_pre_damage_event_across_equipment_statuses_and_hand(mode, enemy):
+    report = run_lab(mode, players=[{}] * enemy + [{'hand': ['lab:hand_guard']}], steps=[
+        {'op': 'create_card', 'card': 'lab:reducer', 'zone': 'equipment', 'effect_target': enemy},
+        {'op': 'create_card', 'card': 'lab:redirector', 'zone': 'equipment', 'effect_target': enemy, 'amount': 2},
+        {'op': 'status_op', 'status': 'jungle:shield', 'target': enemy, 'amount': 4},
+        {'op': 'deal_damage', 'target': enemy, 'amount': 16},
+    ], extra_cards=[
+        {'id': 'lab:redirector', 'card_type': 'root', 'events': {'on_damage_pre': {
+            'zone': 'equipment', 'stage': 'before_status', 'group': 'lab:one_reduction',
+            'steps': [{'op': 'modify_event_value', 'mode': 'div', 'value': 2}],
+        }}},
+        {'id': 'lab:reducer', 'card_type': 'root', 'events': {'on_damage_pre': {
+            'zone': 'equipment', 'steps': [{'op': 'modify_event_value', 'mode': 'sub', 'value': 1}],
+        }}},
+        {'id': 'lab:hand_guard', 'events': {'on_damage_pre': {
+            'zone': 'hand', 'steps': [{'op': 'modify_event_value', 'mode': 'div', 'value': 3}],
+        }}},
+    ])
+    assert report['success'], report['errors']
+    assert report['after'][enemy]['health'] == report['before'][enemy]['health'] - 1
+    modifiers = [item for item in report['trace'] if item['event'] == 'on_damage_pre'
+                 and item['op'] == 'modify_event_value']
+    assert len(modifiers) == 4
+    assert [item['changes']['variables']['local']['event_value']['after'] for item in modifiers] == [8, 4, 3, 1]
+
+
+def test_lab_keeps_the_damage_reason_across_a_response():
+    scenario = dict(players=[{'elixir': 9, 'hand': ['void:horn', 'lab:ward']}], steps=[
+        {'op': 'direct_damage', 'target': 'self', 'amount': 8, 'reason': 'lab:echo'},
+    ], extra_cards=[{'id': 'lab:ward', 'events': {'on_damage_pre': {
+        'zone': 'hand',
+        'condition': {'op': 'compare', 'a': {'op': 'var', 'name': 'damage_reason'},
+                      'operator': '==', 'b': 'lab:echo'},
+        'steps': [{'op': 'modify_event_value', 'mode': 'sub', 'value': 5}],
+    }}}])
+    paused = run_lab('1v1', **scenario)
+    assert paused['success'] and paused['pending'] == ['pending_v2_ui']
+    assert paused['after'][0]['health'] == paused['before'][0]['health']
+
+    report = run_lab('1v1', **scenario, actions=[
+        {'action': 'ui', 'seat': 0, 'input': {'button': 'cancel'}},
+    ])
+    assert report['success'] and not report['pending'], report['errors']
+    assert report['after'][0]['health'] == report['before'][0]['health'] - 3
+    assert any(item['event'] == 'on_damage_pre' and item['op'] == 'modify_event_value' for item in report['trace'])
 
 
 @pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])

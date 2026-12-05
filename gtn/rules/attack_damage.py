@@ -360,7 +360,9 @@ def settle_attack_hit(
         engine._record_achievement_damage_output(attacker_id, dmg)
         dmg = 0
     before_shields = max(0, int(dmg or 0))
-    dmg = engine._apply_universal_damage_shields(target_id, dmg, attacker_id, '攻击', DAMAGE_TYPE_PHYSICAL)
+    dmg = engine._apply_universal_damage_shields(
+        target_id, dmg, attacker_id, '攻击', DAMAGE_TYPE_PHYSICAL, damage_tag=DAMAGE_TAG_PHYSICAL,
+    )
     engine._record_achievement_damage_output(attacker_id, max(0, before_shields - dmg))
     if critical and crit_bonus_multiplier != 1.0:
         dmg = max(0, int(math.ceil(int(dmg) * crit_bonus_multiplier)))

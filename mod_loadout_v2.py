@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from gtn.rules.official_statuses import status_ids as official_status_ids
 from mod_spec_v2 import (
+    DAMAGE_PRE_EVENT,
     RESERVED_NAMESPACES,
     VALID_REGISTRY_KEYS,
     canonical_json,
@@ -501,6 +502,9 @@ def _apply_patch(patch: Dict[str, Any], result: LoadoutResult) -> bool:
         events = resource.setdefault("events", {})
         if not isinstance(events, dict):
             resource["events"] = events = {}
+        if event_name == DAMAGE_PRE_EVENT and registry_key == "cards" and event_name not in events:
+            result.errors.append(f"{target}.events.{event_name} 必须先声明 zone，才能追加结算步骤")
+            return False
         event_def = events.setdefault(event_name, {"steps": []})
         if not isinstance(event_def, dict):
             event_def = {"steps": []}

@@ -316,18 +316,9 @@ def test_custom_status_on_damage_pre_modifies_damage():
             'id': STATUS_ID,
             'stacking': 'stack',
             'events': {
-                'on_damage_pre': [
-                    {
-                        'op': 'set_var',
-                        'name': 'damage_amount',
-                        'value': {'op': 'max', 'values': [
-                            0,
-                            {'op': 'sub', 'values': [
-                                {'op': 'var', 'name': 'damage_amount'}, 2,
-                            ]},
-                        ]},
-                    }
-                ],
+                'on_damage_pre': {'steps': [
+                    {'op': 'modify_event_value', 'mode': 'sub', 'value': 2},
+                ]},
             },
         },
     }

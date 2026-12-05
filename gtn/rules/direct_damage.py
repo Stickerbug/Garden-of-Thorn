@@ -33,7 +33,7 @@ def apply_health_loss(engine: GameEngine, player: PlayerState, player_id: int, a
 
 def deal_direct_damage(
     engine: GameEngine, player_id: int, amount: int, source: str, source_id: int | None,
-    *, damage_type: str | None, damage_tag: str | None, silent: bool,
+    *, damage_type: str | None, damage_tag: str | None, silent: bool, reason: str = '',
 ) -> int:
     """Scale the incoming hit before checking for damage responses."""
     from gtn.rules.pending_card_effects import maybe_defer_direct_damage
@@ -44,18 +44,18 @@ def deal_direct_damage(
         if titan > 1.0:
             amount = int(round(amount * titan))
     if maybe_defer_direct_damage(
-        engine, player_id, amount, source, source_id, damage_type, damage_tag, silent=silent,
+        engine, player_id, amount, source, source_id, damage_type, damage_tag, silent=silent, reason=reason,
     ):
         return 0
     return settle_direct_damage(
         engine, player_id, amount, source, source_id,
-        damage_type=damage_type, damage_tag=damage_tag, silent=silent,
+        damage_type=damage_type, damage_tag=damage_tag, silent=silent, reason=reason,
     )
 
 
 def settle_direct_damage(
     engine: GameEngine, player_id: int, amount: int, source: str, source_id: int | None,
-    *, damage_type: str | None, damage_tag: str | None, silent: bool,
+    *, damage_type: str | None, damage_tag: str | None, silent: bool, reason: str = '',
 ) -> int:
     """Resolve a hit whose incoming amount is set, including hits resumed from a response."""
     from gtn.rules.declared_card_effects import blocks_special_effect_damage, try_declared_damage_absorb
@@ -119,7 +119,9 @@ def settle_direct_damage(
         engine._record_achievement_damage_output(source_id, actual)
         return 0
     before_shields = max(0, int(actual or 0))
-    actual = engine._apply_universal_damage_shields(player_id, actual, source_id, source, resolved_damage_type)
+    actual = engine._apply_universal_damage_shields(
+        player_id, actual, source_id, source, resolved_damage_type, damage_tag=resolved_damage_tag, reason=reason,
+    )
     engine._record_achievement_damage_output(source_id, max(0, before_shields - actual))
     if actual <= 0:
         return 0

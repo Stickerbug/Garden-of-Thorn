@@ -161,6 +161,7 @@ def _apply_deferred_damage(engine, event: dict) -> int:
             damage_type=event.get("damage_type"),
             damage_tag=event.get("damage_tag"),
             silent=bool(event.get("silent", False)),
+            reason=event.get("reason", ""),
         ) or 0)
     finally:
         engine._void_dlc_damage_resume_depth = depth
@@ -241,7 +242,8 @@ def _run_damage_queue(engine) -> dict:
 
 
 def maybe_defer_direct_damage(engine, target_id: int, amount: int, source: str,
-                              source_id: Any, damage_type: Any, damage_tag: Any, *, silent: bool = False) -> bool:
+                              source_id: Any, damage_type: Any, damage_tag: Any, *,
+                              silent: bool = False, reason: str = "") -> bool:
     if (
         max(0, int(getattr(engine, "_void_dlc_damage_resume_depth", 0) or 0)) > 0
         or int(amount or 0) <= 0
@@ -261,6 +263,8 @@ def maybe_defer_direct_damage(engine, target_id: int, amount: int, source: str,
     }
     if silent:
         event["silent"] = True
+    if reason:
+        event["reason"] = reason
     return _enqueue_damage_response(engine, **event)
 
 

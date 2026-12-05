@@ -137,7 +137,13 @@ EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
 EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
 EQUIPMENT_DAMAGE_TAKEN_EVENT = "on_damage_taken"
-HAND_DAMAGE_PRE_EVENT = "on_hand_damage_pre"
+DAMAGE_PRE_EVENT = "on_damage_pre"
+DAMAGE_PRE_CARD_ZONES = ("hand", "equipment")
+DAMAGE_PRE_STAGES = ("before_status", "after_status")
+DAMAGE_PRE_EVENT_FIELDS = {
+    "statuses": ("steps", "priority", "condition"),
+    "cards": ("steps", "priority", "condition", "zone", "stage", "group"),
+}
 PROMPT_STEP_OPS = ("request", "request_ui", "deck_catalog_pick")
 EQUIPMENT_CARD_EXILED_EVENT = "on_card_exiled"
 EQUIPMENT_LIMIT_EVENTS = (EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_CARD_EXILED_EVENT)
@@ -760,7 +766,7 @@ EVENT_HOOK_OPS = frozenset({
     "on_hand_owner_turn_start", "on_hand_owner_turn_end",
     "on_discard_owner_turn_start", "on_deck_owner_turn_start",
     # 区域流动
-    "enter_hand", "on_enter_hand", HAND_DAMAGE_PRE_EVENT, EQUIPMENT_CARD_EXILED_EVENT,
+    "enter_hand", "on_enter_hand", DAMAGE_PRE_EVENT, EQUIPMENT_CARD_EXILED_EVENT,
     # 受击 / 装备
     "damage_taken", EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipment_trigger", "on_equipment_trigger",
@@ -2043,7 +2049,10 @@ AUTHOR_SCHEMA = {
     "equipmentCardUsedEvent": EQUIPMENT_CARD_USED_EVENT,
     "equipmentHealthLossEvent": EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipmentDamageTakenEvent": EQUIPMENT_DAMAGE_TAKEN_EVENT,
-    "handDamagePreEvent": HAND_DAMAGE_PRE_EVENT,
+    "damagePreEvent": DAMAGE_PRE_EVENT,
+    "damagePreCardZones": list(DAMAGE_PRE_CARD_ZONES),
+    "damagePreStages": list(DAMAGE_PRE_STAGES),
+    "damagePreEventFields": {registry: list(fields) for registry, fields in DAMAGE_PRE_EVENT_FIELDS.items()},
     "promptStepOps": list(PROMPT_STEP_OPS),
     "equipmentCardExiledEvent": EQUIPMENT_CARD_EXILED_EVENT,
     "exileReasons": list(EXILE_REASONS),

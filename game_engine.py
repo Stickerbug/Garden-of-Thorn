@@ -24,7 +24,7 @@ from mod_spec_v2 import (
     HEALTH_MODES, RESOURCE_AMOUNT_FIELDS, SNAPSHOT_ACTIONS, STATUS_ACTIONS, TURN_CONTROL_MODES,
     VALUE_STEP_MODES, retired_step_message,
 )
-from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, declared_card_effects
+from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, damage_defenses, declared_card_effects
 from gtn.rules import equipment_draw_damage, official_statuses, player_snapshots, timed_effects
 from gtn.rules.card_declarations import (
     _get_choice_request, _would_heal,
@@ -53,6 +53,7 @@ from mod_runtime_v2 import (
     ZONE_NAMES,
     ZONE_POSITIONS,
     check_v2_condition,
+    eval_v2_value,
     normalize_zone_name,
     normalize_zone_names,
     listener_condition_from_params,
@@ -3279,13 +3280,13 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     def _deal_direct_damage(self, player_id: int, amount: int, source: str = '', source_id: int = None,
                             damage_type: Optional[str] = None, damage_tag: Optional[str] = None,
-                            silent: bool = False):
+                            silent: bool = False, *, reason: str = ''):
         player_id = self._normalize_damage_target(player_id)
         if player_id is None or not 0 <= player_id < len(self.players):
             return 0
         return deal_direct_damage(
             self, player_id, amount, source, source_id,
-            damage_type=damage_type, damage_tag=damage_tag, silent=silent,
+            damage_type=damage_type, damage_tag=damage_tag, silent=silent, reason=reason,
         )
 
     def _finish_direct_damage(self, player_id: int) -> None:
@@ -3583,44 +3584,7 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     # Round 102 / 批次 CX-2：``_merge_turn_regen_status`` 随 ``apply_turn_regen`` 一起删除——
     # "合并"（turns 相加 / power 取大）现在写在卡的步骤里（``status_stack`` + ``max``/``add``）。
-    def _apply_universal_damage_shields(self, target_id: int, damage: int, source_id: Optional[int], source: str, damage_type: str) -> int:
-        if damage <= 0 or not (0 <= target_id < len(self.players)):
-            return max(0, int(damage or 0))
-        ps = self.players[target_id]
-        if (source != '遗物转移'
-                and self._has_flag_equipment(target_id, 'transfer_damage_to_teammate')
-                and hasattr(self, 'get_teammate')):
-            try:
-                mate_id = self.get_teammate(target_id)
-            except Exception:
-                mate_id = -1
-            if 0 <= mate_id < len(self.players) and self.players[mate_id].health > 0:
-                transfer = int(math.floor(damage * 2 / 3))
-                kept = int(math.floor(damage / 3))
-                if transfer > 0:
-                    self.log_msg(f"{self.pn(target_id)}的遗物将{transfer}点伤害转给{self.pn(mate_id)}")
-                    self._deal_direct_damage(mate_id, transfer, '遗物转移', target_id, damage_type=damage_type, damage_tag=DAMAGE_TAG_DIRECT)
-                damage = max(0, kept)
-        # 护盾抵扣现在由 ``jungle:shield`` 的 ``events.on_damage_pre`` 执行；
-        # 其它状态也能在同一阶段读写 ``damage_amount``。
-        damage = self._run_declared_damage_pre(
-            target_id, damage, source_id, source, damage_type, '',
-        )
-        if damage > 0 and self._has_flag_equipment(target_id, 'absorb_damage_with_magic'):
-            magic = max(0, int(getattr(ps, 'magic', 0) or 0))
-            if magic > 0:
-                spent = min(magic, int(math.ceil(damage / 4)))
-                blocked = min(damage, spent * 4)
-                ps.magic -= spent
-                damage -= blocked
-                self.log_msg(f"{self.pn(target_id)}的魔法棉花消耗{spent}M抵扣{blocked}点伤害")
-        if damage > 0 and int(getattr(ps, 'turn_damage_taken', 0) or 0) >= 10:
-            scales = list(self._active_equipment_targeting_flag(target_id, 'halve_damage_per_copy'))
-            for _, _eq in scales:
-                before = damage
-                damage = max(0, int(math.floor(damage / 2)))
-                self.log_msg(f"{self.pn(target_id)}的鳞甲将{before}点伤害减半为{damage}点")
-        return card_events.run_hand_damage_modifiers(self, target_id, damage, source_id, source, damage_type)
+    _apply_universal_damage_shields = damage_defenses.apply_damage_modifiers
 
     _has_equipment = equipment_placement.has_equipment
 
@@ -7135,10 +7099,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 fn = getattr(self, f'_atomic_{et}', None)
                 finish_trace = trace_step(self, et, context_dict, card, player_id) if trace_step else None
                 try:
-                    tracks_stats = et not in stat_events.CONTAINER_EFFECTS
+                    defer_stats = context_dict.get('_defer_stat_events', False)
+                    tracks_stats = not defer_stats and et not in stat_events.CONTAINER_EFFECTS
                     before_stats = (
                         self._snapshot_player_stats()
-                        if tracks_stats or stat_events.needs_container_snapshot(self) else None
+                        if not defer_stats and (tracks_stats or stat_events.needs_container_snapshot(self)) else None
                     )
                     if callable(fn):
                         fn(player_id, card, pm, self._format_data_step_log(lg, player_id, card, pm, context_dict) if lg else lg, choice, context_dict)
@@ -9254,8 +9219,9 @@ class GameEngine(reality_events.RealityEngineMixin):
         if source is None:
             source = params.get('source', card.name_cn if card else '效果')
         source = str(source)
-        damage_type = params.get('damage_type')
+        damage_type = eval_v2_value(self, context or {}, params.get('damage_type'))
         damage_tag = params.get('damage_tag')
+        reason = {'reason': params['reason']} if params.get('reason') else {}
         # ``hits`` lets one data step resolve several independent damage
         # instances (e.g. a 5-hit electric discharge that follows 子瓣), with
         # per-hit ``on_hit`` callbacks exactly like ``deal_damage``.
@@ -9275,6 +9241,7 @@ class GameEngine(reality_events.RealityEngineMixin):
                 damage_type=damage_type,
                 damage_tag=damage_tag,
                 silent=silent_damage,
+                **reason,
             ) or 0))
             total += dealt
             if dealt > 0:

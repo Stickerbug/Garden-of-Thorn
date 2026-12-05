@@ -256,6 +256,18 @@ def normalize_zone_position(value, *, op: str = "", param: str = "position",
     return canonical
 
 
+def event_condition_allows(engine, context: Dict[str, Any], event_def: Any) -> bool:
+    if not isinstance(event_def, dict) or "condition" not in event_def:
+        return True
+    try:
+        return check_v2_condition(engine, context, event_def["condition"])
+    except ActionWorkBudgetExceeded:
+        raise
+    except Exception as exc:
+        _log_runtime_error(engine, context, str(context.get("current_event") or "v2_event"), exc)
+        return False
+
+
 def run_v2_event(engine, context: Dict[str, Any], event_def: Any):
     ctx = _prepare_context(context)
     try:
@@ -502,8 +514,9 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
         if source_text is None and not _looks_like_target_selector(raw_source):
             source_text = raw_source
         source_text = str(source_text or "效果")
-        damage_type = str(params.get("damage_type") or DAMAGE_TYPE_PHYSICAL)
+        damage_type = str(eval_v2_value(engine, context, params.get("damage_type")) or DAMAGE_TYPE_PHYSICAL)
         damage_tag = params.get("damage_tag")
+        reason = {"reason": params["reason"]} if params.get("reason") else {}
         hits = max(1, _to_int(eval_v2_value(engine, context, params.get("hits", 1))))
         if params.get("inherit_extra_hits", params.get("use_card_extra_hits", False)) is True:
             card = context.get("card")
@@ -539,8 +552,11 @@ def run_v2_step(engine, context: Dict[str, Any], step: Any):
                         damage_type=damage_type,
                         damage_tag=damage_tag,
                         silent=silent_damage,
+                        **reason,
                     )
                 except TypeError:
+                    if reason:
+                        raise
                     dealt = engine._deal_direct_damage(target_id, amount, source_text, source)
                 dealt = max(0, _to_int(dealt))
                 target_total += dealt
