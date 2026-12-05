@@ -1345,37 +1345,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _card_target_reaction_relation = card_events.card_target_reaction_relation
     _trigger_card_target_reactions = card_events.trigger_card_target_reactions
 
-    def _sewers_grow_clay_power(self, target_id: int, amount: int) -> None:
-        # Clay grows by 1 Power for every 6 actual damage its owner takes while
-        # it stays in hand, up to 18 Power gained this way.
-        try:
-            amount = int(amount or 0)
-        except (TypeError, ValueError):
-            amount = 0
-        if amount <= 0 or not (0 <= target_id < len(self.players)):
-            return
-        for hand_card in list(getattr(self.players[target_id], 'hand', []) or []):
-            if not self._card_has_mark(hand_card, 'sewers:clay'):
-                continue
-            vars_dict = hand_card.custom_vars if isinstance(hand_card.custom_vars, dict) else {}
-            gained = max(0, int(vars_dict.get('sewers_clay_power_gained', 0) or 0))
-            pending = max(0, int(vars_dict.get('sewers_clay_damage_progress', 0) or 0)) + amount
-            steps = pending // 6
-            if steps <= 0:
-                vars_dict['sewers_clay_damage_progress'] = pending
-                hand_card.custom_vars = vars_dict
-                continue
-            pending -= steps * 6
-            applied = min(steps, max(0, 18 - gained))
-            if applied > 0:
-                apply_card_power_value(
-                    hand_card,
-                    max(0, int(getattr(hand_card, 'power_value', 0) or 0)) + applied,
-                )
-                vars_dict['sewers_clay_power_gained'] = gained + applied
-            vars_dict['sewers_clay_damage_progress'] = pending
-            hand_card.custom_vars = vars_dict
-
     def _sewers_is_confusion_card(self, card: Optional[CardInstance]) -> bool:
         if card is None:
             return False
@@ -1501,14 +1470,18 @@ class GameEngine(reality_events.RealityEngineMixin):
         )
 
     def _record_damage(self, target_id, amount, source_id=None,
-                       damage_type: str = '', damage_tag: str = ''):
+                       damage_type: str = '', damage_tag: str = '', *,
+                       kind: str = '', health_lost: int = 0, source: str = ''):
         try:
             amount = int(amount)
         except Exception:
             amount = 0
         if amount <= 0:
             return
-        self._sewers_grow_clay_power(target_id, amount)
+        card_events.dispatch_damage_taken(
+            self, target_id, source_id, amount, kind=kind, damage_type=damage_type, damage_tag=damage_tag,
+            source=source, health_lost=health_lost, zone='hand', stage='record',
+        )
         if 0 <= target_id < len(self.players):
             target = self.players[target_id]
             target.turn_damage_taken += amount
@@ -9379,7 +9352,8 @@ class GameEngine(reality_events.RealityEngineMixin):
             value = min(builtin_cap, value)
         if prop in ('fusion_level', 'fission_level', 'extra_hits', 'mimic_discount', 'cost_e_override', 'cost_m_override',
                     'bonus_damage', 'return_to_hand_turns', 'held_turns', 'swift_value', 'magic_swift_value', 'heavy_value',
-                    'power_value', 'power_base', 'temp_swift_value', 'temp_heavy_value', 'temp_magic_heavy_value',
+                    'power_value', 'power_base', 'temp_power_value', 'temp_swift_value', 'temp_heavy_value',
+                    'temp_magic_heavy_value',
                     'charge_value', 'hand_blind_turns', 'blind_level', 'durability',
                     'play_count', 'equip_turns'):
             # 双加数体系：威力/裂变写入走路由（不灭标签的增量进基线），其余属性直写。
@@ -9952,8 +9926,8 @@ class GameEngine(reality_events.RealityEngineMixin):
                     self._record_achievement_damage_output(source_id, amount)
                     self.log_msg(f"{self.pn(tid)}无敌，免疫{source}伤害")
                     continue
-                apply_health_loss(self, ps, tid, amount)
-                self._record_damage(tid, amount, source_id)
+                health_lost = apply_health_loss(self, ps, tid, amount)
+                self._record_damage(tid, amount, source_id, kind='health_loss', health_lost=health_lost, source=source)
                 # 反馈 #178：``health_op(mode:"lose")`` 是「失去生命」——不受护甲/减伤影响，
                 # 战报也不该写成「受到…伤害」，否则玩家会以为它是一段无视护甲的伤害。
                 self.log_msg(log or f"{self.pn(tid)}因{source}失去{amount}H（H={ps.health}）")
@@ -10923,21 +10897,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 healed = max(0, int(getattr(target, 'health', 0) or 0) - before)
                 if healed > 0:
                     self.log_msg(f"{self.pn(owner_id)}的苦楝使{self.pn(target_id)}回复{healed}H")
-
-    def _sewers_grow_toilet_paper_power(self, target_id: int) -> None:
-        if not self._valid_player_id(target_id):
-            return
-        for hand_card in list(getattr(self.players[target_id], 'hand', []) or []):
-            if not self._card_has_flag(hand_card, 'grows_on_physical_damage'):
-                continue
-            custom = getattr(hand_card, 'custom_vars', {}) or {}
-            gained = max(0, int(custom.get('sewers_toilet_paper_power', 0) or 0))
-            if gained >= 24:
-                continue
-            custom['sewers_toilet_paper_power'] = gained + 1
-            hand_card.custom_vars = custom
-            hand_card.power_value = clamp_card_power(int(getattr(hand_card, 'power_value', 0) or 0) + 1)
-            hand_card.instance_flags.add('power')
 
     def _atomic_crit_multiplier_add(self, player_id, card, params, log, choice, context):
         amount = float(params.get('amount', 0.5) or 0.5)

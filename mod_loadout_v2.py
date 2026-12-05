@@ -4,9 +4,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
+from gtn.content.mod_validation import _validate_steps
 from gtn.rules.official_statuses import status_ids as official_status_ids
 from mod_spec_v2 import (
     DAMAGE_PRE_EVENT,
+    DAMAGE_TAKEN_EVENT,
     RESERVED_NAMESPACES,
     VALID_REGISTRY_KEYS,
     canonical_json,
@@ -509,6 +511,13 @@ def _apply_patch(patch: Dict[str, Any], result: LoadoutResult) -> bool:
         if not isinstance(event_def, dict):
             event_def = {"steps": []}
             events[event_name] = event_def
+        if event_name == DAMAGE_TAKEN_EVENT and event_def.get("zone") == "hand":
+            errors: list[str] = []
+            path = f"{owner} patch {target}.events.{event_name}.steps"
+            _validate_steps(steps, path, errors, depth=0, synchronous=True)
+            if errors:
+                result.errors.extend(errors)
+                return False
         existing = event_def.get("steps")
         if not isinstance(existing, list):
             existing = []

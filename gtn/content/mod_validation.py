@@ -20,16 +20,18 @@ from mod_spec_v2 import (
     CREATE_CARD_DUPLICATE_POLICIES,
     CREATE_CARD_FIELDS,
     CREATE_CARD_PROPERTIES,
-    DAMAGE_PRE_CARD_ZONES,
+    DAMAGE_CARD_ZONES,
     DAMAGE_PRE_EVENT,
     DAMAGE_PRE_EVENT_FIELDS,
     DAMAGE_PRE_STAGES,
+    DAMAGE_TAKEN_HAND_STAGES,
     DAMAGE_TYPES,
     DRAW_LOG_AMOUNTS,
     EQUIPMENT_ATTACK_DAMAGE_EVENT,
     EQUIPMENT_CARD_EXILED_EVENT,
     EQUIPMENT_CARD_USED_EVENT,
     EQUIPMENT_COMBINE_COPIES,
+    DAMAGE_TAKEN_EVENT,
     EQUIPMENT_DESTROY_FILTERS,
     EQUIPMENT_DESTROY_SCOPES,
     EQUIPMENT_DISPOSAL_PICKS,
@@ -64,6 +66,7 @@ from mod_spec_v2 import (
     RESERVED_NAMESPACES,
     RESOURCE_AMOUNT_FIELDS,
     RESOURCE_TRANSFER_FIELDS,
+    RESPONSE_AUTOMATIC,
     RESPONSE_REQUIRES_LETHAL,
     RETIRED_EQUIPMENT_TURN_START_EVENTS,
     SCHEDULE_EVENTS,
@@ -636,6 +639,14 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     errors.append(f"{event_path} 已移除，请使用 {DAMAGE_PRE_EVENT} 和 zone")
                 if event_name == DAMAGE_PRE_EVENT:
                     _validate_damage_pre_event(event_def, registry, event_path, errors)
+                hand_damage = event_name == DAMAGE_TAKEN_EVENT and event_def.get("zone") == "hand"
+                if registry == "cards" and event_name == DAMAGE_TAKEN_EVENT:
+                    if event_def.get("zone", "equipment") not in DAMAGE_CARD_ZONES:
+                        errors.append(f"{event_path}.zone 必须是 {' / '.join(DAMAGE_CARD_ZONES)}")
+                    if "stage" in event_def and (not hand_damage or event_def["stage"] not in DAMAGE_TAKEN_HAND_STAGES):
+                        errors.append(f"{event_path}.stage 只用于手牌，可选 {' / '.join(DAMAGE_TAKEN_HAND_STAGES)}")
+                elif event_name == DAMAGE_TAKEN_EVENT and {"zone", "stage"} & event_def.keys():
+                    errors.append(f"{event_path}.zone 和 stage 只用于卡牌")
                 requirement = event_def.get("require")
                 if isinstance(requirement, dict) and "exile_reason" in requirement:
                     path = f"{event_path}.require.exile_reason"
@@ -643,11 +654,13 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{path} 只能用于卡牌的 on_exile / {EQUIPMENT_CARD_EXILED_EVENT}")
                     else:
                         _validate_exile_reasons(requirement["exile_reason"], path, errors)
-                if RESPONSE_REQUIRES_LETHAL in event_def:
-                    field_path = f"{event_path}.{RESPONSE_REQUIRES_LETHAL}"
+                for field in (RESPONSE_REQUIRES_LETHAL, RESPONSE_AUTOMATIC):
+                    if field not in event_def:
+                        continue
+                    field_path = f"{event_path}.{field}"
                     if registry != "cards" or event_name != "on_response":
                         errors.append(f"{field_path} 只能用于卡牌的 on_response")
-                    elif not isinstance(event_def[RESPONSE_REQUIRES_LETHAL], bool):
+                    elif not isinstance(event_def[field], bool):
                         errors.append(f"{field_path} 必须是布尔值")
                 if EQUIPMENT_COMBINE_COPIES in event_def:
                     field_path = f"{event_path}.{EQUIPMENT_COMBINE_COPIES}"
@@ -683,7 +696,7 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{event_path}.limit 只能用于 {' / '.join(EQUIPMENT_LIMIT_EVENTS)}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0,
-                                        synchronous=event_name == DAMAGE_PRE_EVENT)
+                                        synchronous=event_name == DAMAGE_PRE_EVENT or hand_damage)
                 if total > MAX_EVENT_STEPS:
                     errors.append(f"{event_path} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
                 if "selection_price" in event_def:
@@ -717,6 +730,10 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
             _validate_play_requirements(resource["play_requires"], f"{label}.play_requires", errors)
         if "play_choice_request" in resource:
             _validate_play_choice_request(resource["play_choice_request"], f"{label}.play_choice_request", errors, warnings)
+        if "reset_variables" in resource:
+            names = resource["reset_variables"]
+            if not isinstance(names, list) or not all(isinstance(name, str) and name.strip() for name in names):
+                errors.append(f"{label}.reset_variables 必须是非空变量名的数组")
         tags = resource.get("tags", [])
         if tags is not None:
             if not isinstance(tags, list):
@@ -775,8 +792,8 @@ def _validate_damage_pre_event(event: dict, registry: str, path: str, errors: li
         return
     if registry == "cards":
         zone = event.get("zone")
-        if zone not in DAMAGE_PRE_CARD_ZONES:
-            errors.append(f"{path}.zone 必须是 {' / '.join(DAMAGE_PRE_CARD_ZONES)}")
+        if zone not in DAMAGE_CARD_ZONES:
+            errors.append(f"{path}.zone 必须是 {' / '.join(DAMAGE_CARD_ZONES)}")
         if "stage" in event and (zone != "equipment" or event["stage"] not in DAMAGE_PRE_STAGES):
             errors.append(f"{path}.stage 只用于装备，可选 {' / '.join(DAMAGE_PRE_STAGES)}")
         if "group" in event and not is_namespaced_id(event["group"]):

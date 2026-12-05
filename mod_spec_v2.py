@@ -136,9 +136,10 @@ EQUIPMENT_COMBINE_COPIES = "combine_copies"
 EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
 EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
-EQUIPMENT_DAMAGE_TAKEN_EVENT = "on_damage_taken"
+DAMAGE_TAKEN_EVENT = "on_damage_taken"
+DAMAGE_TAKEN_HAND_STAGES = ("record", "settled")
 DAMAGE_PRE_EVENT = "on_damage_pre"
-DAMAGE_PRE_CARD_ZONES = ("hand", "equipment")
+DAMAGE_CARD_ZONES = ("hand", "equipment")
 DAMAGE_PRE_STAGES = ("before_status", "after_status")
 DAMAGE_PRE_EVENT_FIELDS = {
     "statuses": ("steps", "priority", "condition"),
@@ -146,7 +147,7 @@ DAMAGE_PRE_EVENT_FIELDS = {
 }
 PROMPT_STEP_OPS = ("request", "request_ui", "deck_catalog_pick")
 EQUIPMENT_CARD_EXILED_EVENT = "on_card_exiled"
-EQUIPMENT_LIMIT_EVENTS = (EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_CARD_EXILED_EVENT)
+EQUIPMENT_LIMIT_EVENTS = (EQUIPMENT_CARD_USED_EVENT, DAMAGE_TAKEN_EVENT, EQUIPMENT_CARD_EXILED_EVENT)
 EFFECT_EXILE_REASON = "effect"
 VOID_EXILE_REASON = "void"
 EXILE_REASONS = (EFFECT_EXILE_REASON, VOID_EXILE_REASON)
@@ -154,6 +155,7 @@ EVENT_LIMIT_SCOPES = ("owner", "target")
 EVENT_LIMIT_RESETS = ("round_start", "turn_start", "turn_end")
 EVENT_LIMIT_MODES = ("1v1", "2v2")
 RESPONSE_REQUIRES_LETHAL = "requires_lethal"
+RESPONSE_AUTOMATIC = "automatic"
 EQUIPMENT_OP_MODES = (
     "armor", "destroy", "exile", "seal", "unprotect", "arm_draw_damage",
 )
@@ -768,7 +770,7 @@ EVENT_HOOK_OPS = frozenset({
     # 区域流动
     "enter_hand", "on_enter_hand", DAMAGE_PRE_EVENT, EQUIPMENT_CARD_EXILED_EVENT,
     # 受击 / 装备
-    "damage_taken", EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT,
+    "damage_taken", DAMAGE_TAKEN_EVENT, EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipment_trigger", "on_equipment_trigger",
     "equipment_triggered", "on_equipment_triggered",
     "equipment_destroy", "on_equipment_destroy",
@@ -2048,9 +2050,10 @@ AUTHOR_SCHEMA = {
     "equipmentCardSettledEvent": EQUIPMENT_CARD_SETTLED_EVENT,
     "equipmentCardUsedEvent": EQUIPMENT_CARD_USED_EVENT,
     "equipmentHealthLossEvent": EQUIPMENT_HEALTH_LOSS_EVENT,
-    "equipmentDamageTakenEvent": EQUIPMENT_DAMAGE_TAKEN_EVENT,
+    "damageTakenEvent": DAMAGE_TAKEN_EVENT,
+    "damageTakenHandStages": list(DAMAGE_TAKEN_HAND_STAGES),
     "damagePreEvent": DAMAGE_PRE_EVENT,
-    "damagePreCardZones": list(DAMAGE_PRE_CARD_ZONES),
+    "damageCardZones": list(DAMAGE_CARD_ZONES),
     "damagePreStages": list(DAMAGE_PRE_STAGES),
     "damagePreEventFields": {registry: list(fields) for registry, fields in DAMAGE_PRE_EVENT_FIELDS.items()},
     "promptStepOps": list(PROMPT_STEP_OPS),
@@ -2063,6 +2066,7 @@ AUTHOR_SCHEMA = {
         "modes": list(EVENT_LIMIT_MODES),
     },
     "responseRequiresLethal": RESPONSE_REQUIRES_LETHAL,
+    "responseAutomatic": RESPONSE_AUTOMATIC,
     "equipmentOpModes": list(EQUIPMENT_OP_MODES),
     "equipmentDisposalPicks": list(EQUIPMENT_DISPOSAL_PICKS),
     "equipmentDestroyScopes": list(EQUIPMENT_DESTROY_SCOPES),

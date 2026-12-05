@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from gtn.rules.card_events import dispatch_equipment_damage_taken, dispatch_equipment_health_loss
+from gtn.rules.card_events import dispatch_damage_taken, dispatch_equipment_health_loss
 from gtn.rules.damage_types import (
     DAMAGE_TAG_DIRECT,
     DAMAGE_TAG_FIRE,
     DAMAGE_TAG_POISON,
     DAMAGE_TYPE_MAGIC,
-    DAMAGE_TYPE_PHYSICAL,
     infer_damage_type,
     status_damage_tag,
 )
@@ -132,21 +131,26 @@ def settle_direct_damage(
     health_lost = apply_health_loss(engine, ps, player_id, actual)
     engine._record_damage(
         player_id, actual, source_id,
-        damage_type=resolved_damage_type, damage_tag=resolved_damage_tag,
+        damage_type=resolved_damage_type, damage_tag=resolved_damage_tag, kind='direct',
+        source=source, health_lost=health_lost,
     )
     if not silent:
         engine.log_msg(f"{engine.pn(player_id)}受到{actual}点{source}伤害（H={old_health}→{ps.health}）")
-    if resolved_damage_type == DAMAGE_TYPE_PHYSICAL and health_lost > 0:
-        engine._sewers_grow_toilet_paper_power(player_id)
+    dispatch_damage_taken(
+        engine, player_id, source_id, actual,
+        kind='direct', damage_type=resolved_damage_type, damage_tag=resolved_damage_tag,
+        source=source, health_lost=health_lost, zone='hand',
+    )
     if resolved_damage_tag == DAMAGE_TAG_POISON and health_lost > 0:
         engine._sewers_neem_after_poison_health_loss(player_id, health_lost)
     engine._run_v2_after_damage_hooks(damage_context, actual)
-    dispatch_equipment_damage_taken(
+    dispatch_damage_taken(
         engine, player_id, source_id, actual,
         kind='direct',
         damage_type=resolved_damage_type,
         damage_tag=resolved_damage_tag,
         source=source,
+        health_lost=health_lost,
     )
     if not getattr(engine, '_defer_turn_start_death_checks', False):
         engine._finish_direct_damage(player_id)

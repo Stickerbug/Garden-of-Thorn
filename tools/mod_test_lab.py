@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance
 from game_engine import GameEngine
 from game_engine_2v2 import GameEngine2v2
+from gtn.application.automatic_counter import settle_automatic_counter
 from gtn.application.mod_loadout_runtime import ModLoadoutRuntime
 from gtn.content.card_i18n import apply_card_i18n_defaults
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
@@ -215,9 +216,19 @@ def _play(engine: GameEngine, seat: int, card: CardInstance, target: int, choice
     return engine.play_card(seat, card.instance_id, choice)
 
 
-def _settle_forced_wait(engine: GameEngine, result: dict) -> dict:
-    while result.get('success') and (engine.pending_response or {}).get('forced_wait'):
-        result = engine.resolve_forced_response()
+def _settle_automatic_responses(engine: GameEngine, result: dict) -> dict:
+    mode = '2v2' if isinstance(engine, GameEngine2v2) else '1v1'
+    while result.get('success') and engine.pending_response:
+        automatic = settle_automatic_counter(engine, mode)
+        if automatic is not None:
+            if not automatic.get('success'):
+                break
+            engine._consume_action_work(250)
+            result = automatic
+        elif engine.pending_response.get('forced_wait'):
+            result = engine.resolve_forced_response()
+        else:
+            break
     return result
 
 
@@ -367,18 +378,18 @@ def _run_play(request: dict, loadout, registered: list[str]) -> dict:
     engine._begin_action_work_budget(100_000)
     try:
         with patch.object(mod_runtime_v2, 'run_v2_step', trace.wrap(mod_runtime_v2.run_v2_step)):
-            result = _settle_forced_wait(engine, _play(engine, 0, card, target, choice))
+            result = _settle_automatic_responses(engine, _play(engine, 0, card, target, choice))
             for step in actions:
                 if not result.get('success') or engine.game_over:
                     break
                 seat = _seat(engine, step.get('seat', engine.current_player))
-                result = _settle_forced_wait(engine, _action(engine, step, seat))
+                result = _settle_automatic_responses(engine, _action(engine, step, seat))
                 replay.append({'action': step.get('action'), 'seat': seat, 'success': result.get('success'),
                                'pending': _pending(engine), 'last_step': len(trace.rows)})
             for _ in range(turns):
                 if not result.get('success') or engine.game_over or _pending(engine):
                     break
-                result = _settle_forced_wait(engine, engine.end_turn(engine.current_player))
+                result = _settle_automatic_responses(engine, engine.end_turn(engine.current_player))
     except ActionWorkBudgetExceeded:
         result = {'success': False, 'error': '结算超过测试步数上限'}
     finally:

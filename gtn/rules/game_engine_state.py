@@ -23,7 +23,7 @@ from cards import (
     clamp_card_layer,
     clamp_card_power,
 )
-from gtn.rules.card_declarations import card_has_flag, card_identity, card_reset_properties
+from gtn.rules.card_declarations import card_has_flag, card_identity, card_reset_properties, declared_card_value
 from gtn.rules.card_flags import card_flags_include
 from gtn.rules import draw_damage_snapshot
 from gtn.rules.equipment_draw_damage import DRAW_DAMAGE_RECORD, DRAW_DAMAGE_TOTALS
@@ -362,7 +362,8 @@ def reset_card_after_play(card: CardInstance):
         if hasattr(card, countered_attr):
             delattr(card, countered_attr)
     if isinstance(getattr(card, 'custom_vars', None), dict):
-        card.custom_vars.pop('sewers_toilet_paper_power', None)
+        for name in declared_card_value(card, 'reset_variables', []):
+            card.custom_vars.pop(name, None)
         card.custom_vars.pop('_ocean_charge_resolved_this_play', None)
         card.custom_vars.pop('_once_per_play', None)
     if card.card_type == 'thorn':

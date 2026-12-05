@@ -18,12 +18,13 @@ from gtn.rules.equipment_placement import TRANSFORMED_EQUIPMENT_CARD_ID
 from gtn.rules.game_engine_state import apply_card_power_value
 from gtn.rules.timed_effects import run_scheduled_event
 from gtn.rules.runtime_inputs import (
-    PLAYER_TARGET_KEYS, choice_card_instance_ids, first_numeric_player_target, iter_live_cards_by_instance_id,
+    PLAYER_TARGET_KEYS, card_event_declaration, choice_card_instance_ids, first_numeric_player_target,
+    iter_live_cards_by_instance_id,
 )
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import (
     EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_EXILED_EVENT, EQUIPMENT_CARD_SETTLED_EVENT,
-    EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES, EQUIPMENT_DAMAGE_TAKEN_EVENT,
+    EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES, DAMAGE_TAKEN_EVENT,
     EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
 )
 
@@ -770,23 +771,42 @@ def dispatch_equipment_target_card_used(
         engine._run_card_event(owner, equipment_card, event, None, context)
 
 
-def dispatch_equipment_damage_taken(
+def dispatch_damage_taken(
     engine: GameEngine, player_id: int, source_id: int | None, damage: int, *,
-    kind: str, damage_type: str, damage_tag: str, source: str = '',
+    kind: str, damage_type: str, damage_tag: str, source: str = '', health_lost: int = 0,
+    zone: str = 'equipment', stage: str = 'settled',
 ) -> None:
-    if damage <= 0:
+    if damage <= 0 or not engine._valid_player_id(player_id):
         return
-    event = EQUIPMENT_DAMAGE_TAKEN_EVENT.removeprefix('on_')
+    hand_player = engine.players[player_id] if zone == 'hand' else None
+    hand_listeners = []
+    if hand_player is not None:
+        for card in hand_player.hand:
+            declaration = card_event_declaration(card.card_def, DAMAGE_TAKEN_EVENT)
+            if declaration and declaration.get('zone') == 'hand' and declaration.get('stage', 'settled') == stage:
+                hand_listeners.append(card)
+        if not hand_listeners:
+            return
+    event = DAMAGE_TAKEN_EVENT.removeprefix('on_')
     context = {
         'source_id': -1 if source_id is None else source_id,
         'target_id': player_id, 'damage': damage, 'damage_amount': damage,
         'damage_kind': kind, 'damage_type': damage_type, 'damage_tag': damage_tag,
+        'health_lost': health_lost,
     }
     if kind == 'direct':
         context['damage_source_name'] = source
     if isinstance(source_id, int) and source_id >= 0:
         context['event_source_name'] = engine.pn(source_id)
+    if hand_player is not None:
+        for card in hand_listeners:
+            if card in hand_player.hand:
+                engine._run_card_event(player_id, card, event, None, context)
+        return
     for owner, equipment in list(engine._iter_equipment_targeting_player(player_id)):
+        declaration = card_event_declaration(equipment.card_def, DAMAGE_TAKEN_EVENT)
+        if declaration and declaration.get('zone') == 'hand':
+            continue
         if engine._has_card_event(equipment.card_def, event):
             engine._run_card_event(player_id, equipment.card_instance, event, None, {
                 **context, 'selected_equipment_instance_id': equipment.card_instance.instance_id,

@@ -184,6 +184,14 @@ class CardInstance:
             self.def_id = ERROR_CARD_ID
 
     @property
+    def temp_power_value(self) -> int:
+        return self.power_value - self.power_base
+
+    @temp_power_value.setter
+    def temp_power_value(self, value: int) -> None:
+        self.power_value = clamp_card_power(self.power_base + value)
+
+    @property
     def card_def(self) -> CardDef:
         return CARD_DEFS.get(self.def_id) or CARD_DEFS[ERROR_CARD_ID]
 

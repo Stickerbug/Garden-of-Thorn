@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from cards import clamp_card_power, clamp_damage_hits
 from gtn.rules.card_declarations import equipment_projection_declaration
-from gtn.rules.card_events import dispatch_equipment_attack_damage, dispatch_equipment_damage_taken
+from gtn.rules.card_events import dispatch_damage_taken, dispatch_equipment_attack_damage
 from gtn.rules.damage_types import (
     DAMAGE_TAG_PHYSICAL, DAMAGE_TYPE_PHYSICAL, is_status_damage_tag,
 )
@@ -380,18 +380,21 @@ def settle_attack_hit(
         if try_declared_damage_absorb(engine, target_id, dmg, "attack"):
             engine._record_achievement_damage_output(attacker_id, dmg)
             return None
-    apply_health_loss(engine, ps, target_id, dmg)
+    health_lost = apply_health_loss(engine, ps, target_id, dmg)
     if dmg > 0:
         engine._last_positive_damage_hits[target_id] += 1
     engine._record_damage(
         target_id, dmg, attacker_id,
-        damage_type=DAMAGE_TYPE_PHYSICAL, damage_tag=DAMAGE_TAG_PHYSICAL,
+        damage_type=DAMAGE_TYPE_PHYSICAL, damage_tag=DAMAGE_TAG_PHYSICAL, kind='attack', health_lost=health_lost,
     )
     engine.log_msg(f"{engine.pn(target_id)}受到{dmg}点伤害（H={ps.health}）")
     if critical and dmg > 0:
         engine._hel_rebound_discard_after_crit(attacker_id, source_card)
     if dmg > 0:
-        engine._sewers_grow_toilet_paper_power(target_id)
+        dispatch_damage_taken(
+            engine, target_id, attacker_id, dmg, kind='attack', damage_type=DAMAGE_TYPE_PHYSICAL,
+            damage_tag=DAMAGE_TAG_PHYSICAL, health_lost=health_lost, zone='hand',
+        )
         dispatch_equipment_attack_damage(engine, attacker_id, target_id, source_card, dmg)
     engine._run_v2_after_damage_hooks(damage_context, dmg)
     # 血债走 ``on_damage_taken`` 状态事件，树根扣装备层走 Root 卡的
@@ -403,9 +406,9 @@ def settle_attack_hit(
     try:
         engine._resolve_fatal_reactions(target_id)
         if not is_battery:
-            dispatch_equipment_damage_taken(
+            dispatch_damage_taken(
                 engine, target_id, attacker_id, dmg,
-                kind='attack', damage_type=DAMAGE_TYPE_PHYSICAL, damage_tag=DAMAGE_TAG_PHYSICAL,
+                kind='attack', damage_type=DAMAGE_TYPE_PHYSICAL, damage_tag=DAMAGE_TAG_PHYSICAL, health_lost=health_lost,
             )
     finally:
         engine._game_over_defer_depth -= 1

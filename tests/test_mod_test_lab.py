@@ -913,6 +913,63 @@ def test_lab_keeps_the_damage_reason_across_a_response():
 
 
 @pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_uses_the_host_rule_to_settle_an_automatic_counter(mode, enemy):
+    report = run_lab(mode, card='vanilla:basic', steps=[],
+                     players=[{}] * enemy + [{'elixir': 7, 'hand': ['lab:automatic']}],
+                     extra_cards=[{'id': 'lab:automatic', 'cost_e': 1, 'card_type': 'guard',
+                                   'response_trigger': 'thorn', 'events': {'on_response': {
+                                       'automatic': True, 'steps': [{'op': 'log', 'message': '自动反制已执行'}],
+                                   }}}])
+    assert report['success'] and not report['pending'], report['errors']
+    assert report['after'][enemy]['elixir'] == 6
+    assert not report['after'][enemy]['hand']
+    assert report['log'].count('自动反制已执行') == 1
+    assert any(row['event'] == 'on_response' and row['op'] == 'log' for row in report['trace'])
+
+
+def test_lab_rejects_automatic_response_metadata_on_other_events():
+    report = run_lab('1v1', steps=[], event_fields={'automatic': True}, extra_cards=[{
+        'id': 'lab:invalid', 'card_type': 'guard', 'events': {'on_response': {'automatic': 'true'}},
+    }])
+    assert not report['success']
+    assert any('on_play.automatic' in error and 'on_response' in error for error in report['errors'])
+    assert any('on_response.automatic' in error and '布尔值' in error for error in report['errors'])
+
+
+def test_lab_traces_hand_recording_and_clears_declared_variables_on_play():
+    marker = {'ref': 'current_card'}
+    report = run_lab('1v1', steps=[
+        {'op': 'direct_damage', 'target': 1, 'amount': 6},
+    ], players=[{}, {'hand': ['lab:marker']}], extra_cards=[{
+        'id': 'lab:marker', 'card_type': 'thorn', 'reset_variables': ['accumulated'],
+        'events': {'on_damage_taken': {'zone': 'hand', 'stage': 'record', 'steps': [
+            {'op': 'card_var_change', 'card': marker, 'name': 'accumulated',
+             'value': {'op': 'event_value'}},
+        ]}},
+    }], actions=[
+        {'action': 'end_turn', 'seat': 0},
+        {'action': 'play', 'seat': 1, 'target': 0, 'index': 0},
+    ])
+    assert report['success'], report['errors']
+    marker_id = str(report['before'][1]['hand'][0]['instance_id'])
+    recorded, = [row for row in report['trace'] if row['event'] == 'on_damage_taken']
+    assert recorded['changes']['cards'][marker_id]['custom_vars']['accumulated']['after'] == 6
+    assert not report['after'][1]['discard'][0]['custom_vars']
+
+
+def test_lab_rejects_prompts_patched_into_hand_damage():
+    report = run_lab('1v1', steps=[], extra_cards=[{
+        'id': 'lab:marker', 'events': {'on_damage_taken': {'zone': 'hand', 'steps': []}},
+    }], patches=[{
+        'target': 'lab:marker', 'target_type': 'card', 'op': 'append_event_steps', 'event': 'on_damage_taken',
+        'steps': [{'op': 'request', 'type': 'target'}],
+    }])
+    assert not report['success']
+    assert any('lab:marker.events.on_damage_taken.steps' in error and '同步结算' in error
+               for error in report['errors'])
+
+
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
 def test_lab_resolves_exile_by_cause_then_notifies_equipment_in_order(mode, enemy):
     report = run_lab(mode, turns=2, steps=[
         {'op': 'create_card', 'card': 'lab:listener', 'zone': 'equipment', 'effect_target': enemy, 'amount': 2},

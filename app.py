@@ -10034,7 +10034,7 @@ def send_solo_state(sid, perspective=None, *, broadcast_spectators=True, force_f
     return True
 
 
-from gtn.application.automatic_counter import find_stand_ready_counter
+from gtn.application.automatic_counter import settle_automatic_counter
 from gtn.application.pending_response_projection import (
     PendingResponseProjection,
     _response_destroy_target_equipments,
@@ -10262,14 +10262,8 @@ def _fire_stand_ready_counters_for_engine(engine, mode='1v1', room_id=None):
 
     GB-400：此前只有房间（多人/联机）路径会自动打出，单人（训练场/AI 对局）
     的 pending_response 从不触发——玩家手里的导弹永远只弹响应窗。"""
-    pending = getattr(engine, 'pending_response', None) if engine is not None else None
-    if not isinstance(pending, dict) or getattr(engine, 'game_over', False):
-        return False
     try:
-        selected = find_stand_ready_counter(engine, pending, mode)
-        if selected is None:
-            return False
-        result = engine.handle_response(*selected)
+        result = settle_automatic_counter(engine, mode)
         return isinstance(result, dict) and bool(result.get('success'))
     except ActionWorkBudgetExceeded:
         raise
