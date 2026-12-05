@@ -5,6 +5,7 @@ import math
 from collections.abc import Callable
 
 from gtn.content.story.card_registry import STORY_CARDS
+from gtn.content.story.enchant_registry import card_use_rules
 from gtn.content.story.story_content import (
     STORY_PLAYER_ATTACK_EFFECT_TYPES,
     STORY_RELICS,
@@ -20,51 +21,29 @@ _STORY_SHIELD_EFFECT_TYPES = frozenset({
 })
 
 
-_ENCHANTMENT_POWER_FIELDS = ('damage_bonus', 'enchantment_power')
-_ENCHANTMENT_ADDITIONS = {
-    'damage_bonus': _ENCHANTMENT_POWER_FIELDS,
-    'shield_bonus_once': ('enchantment_shield_bonus_once',),
-    'swift': ('swift',),
-    'temporary_swift': ('swift', 'temporary_swift'),
-    'electric_damage': ('enchantment_electric_damage',),
-    'dense': _ENCHANTMENT_POWER_FIELDS,
-    'health_cost': ('enchantment_health_cost',),
-}
-_ENCHANTMENT_FLAGS = {
-    'remove_exile': ('remove_exile',),
-    'armor_break': ('enchantment_armor_break',),
-    'retain': ('retain',),
-    'exile_void': ('force_exile', 'force_void'),
-    'rebound': ('enchantment_rebound',),
-}
-_ENCHANTMENT_TAGS = {'wide': ('wide',)}
-_ENCHANTMENT_CLEARED_ON_USE = (
-    'shield_bonus_once', 'draw_to_full_once', 'disc_once', 'immunity_once', 'weak_once',
-    'repeat_once', 'power_once', 'impact_once', 'retrieve_once', 'reflection_once', 'vulnerable_once',
-)
-_ENCHANTMENT_CONDITIONAL = ('fire_on_hit_once', 'repeat_on_kill', 'double_reward_on_kill')
-_ENCHANTMENT_SET_ON_APPLY = frozenset((*_ENCHANTMENT_CLEARED_ON_USE, *_ENCHANTMENT_CONDITIONAL)) - {
-    'shield_bonus_once',
-}
-
-
 def apply_enchantment_modifiers(card, definition, book_id):
     script = str(definition.get('script') or '')
     modifiers = card.setdefault('modifiers', {})
     modifiers.setdefault('enchantment_labels', {})[script or book_id] = book_id
-    amount = max(0, int(definition.get('amount') or 0))
-    add = [(field, amount) for field in _ENCHANTMENT_ADDITIONS.get(script, ())]
-    assign = dict.fromkeys(_ENCHANTMENT_FLAGS.get(script, ()), True)
-    if script == 'dense':
-        heavy = max(0, int(definition.get('heavy') or 1))
-        add.extend((('cost_e_delta', heavy), ('temporary_heavy', heavy)))
-    elif script == 'health_cost':
-        cost_e = _card_values(card).get('cost_e')
-        field = 'cost_e_delta' if cost_e != 'X' and int(cost_e or 0) > 0 else 'cost_m_delta'
-        add.insert(0, (field, -1))
-    elif script in _ENCHANTMENT_SET_ON_APPLY:
-        assign['enchantment_' + script] = amount or True
-    modify_card(card, add=add, assign=assign, tags=_ENCHANTMENT_TAGS.get(script, ()))
+    change = definition.get('card_modifiers') or {}
+    parameters = {
+        key: max(0, int(definition.get(key) or default))
+        for key, default in {'amount': 0, **change.get('parameters', {})}.items()
+    }
+    add = [(field, parameters[value]) for field, value in change.get('add', ())]
+    if 'adjust_cost' in change:
+        delta, *costs = change['adjust_cost']
+        values = _card_values(card, read_only=True)
+        resource = next((
+            key for key in costs[:-1]
+            if values.get(key) != 'X' and int(values.get(key) or 0) > 0
+        ), costs[-1])
+        add.insert(0, (resource + '_delta', delta))
+    assign = {
+        field: (parameters[value] or True) if isinstance(value, str) else value
+        for field, value in change.get('assign', {}).items()
+    }
+    modify_card(card, add=add, assign=assign, tags=change.get('tags', ()))
 
 
 def clear_used_enchantment_modifiers(card, modifiers):
@@ -76,11 +55,12 @@ def clear_used_enchantment_modifiers(card, modifiers):
         else:
             modifiers.pop('damage_bonus', None)
     retrieve = bool(modifiers.get('enchantment_retrieve_once'))
-    for script in _ENCHANTMENT_CLEARED_ON_USE:
-        modifiers.pop('enchantment_' + script, None)
+    _, clear_on_use, hide_on_use = card_use_rules()
+    for field in clear_on_use:
+        modifiers.pop(field, None)
     labels = modifiers.get('enchantment_labels')
     if isinstance(labels, dict):
-        for script in (*_ENCHANTMENT_CLEARED_ON_USE, *_ENCHANTMENT_CONDITIONAL, 'damage_bonus'):
+        for script in hide_on_use:
             labels.pop(script, None)
         if not labels:
             modifiers.pop('enchantment_labels', None)

@@ -15,7 +15,6 @@ from gtn.content.story.story_content import (
     STORY_EASY_RELIC_IDS,
     STORY_ENCOUNTERS,
     STORY_ENEMIES,
-    STORY_ENCHANTMENT_BOOKS,
     STORY_EVENTS,
     STORY_PLAYER_ATTACK_EFFECT_TYPES,
     STORY_RELICS,
@@ -4639,12 +4638,14 @@ def _enchantment_schedule_retrieve(state, card, seed, events):
     return bool(state['combat'].get('pending_card_choice'))
 
 
-_ENCHANTMENT_TARGET_STATUSES = (
-    ('enchantment_weak_once', 'repel', ('weak',)),
-    ('enchantment_impact_once', 'impact', ('weak', 'vulnerable')),
-    ('enchantment_vulnerable_once', 'wind_blast', ('vulnerable',)),
-)
-_ENCHANTMENT_TARGET_KEYS = frozenset(key for key, _, _ in _ENCHANTMENT_TARGET_STATUSES)
+def _apply_enchantment_use_steps(state, modifiers, hooks, seed, events, target=None):
+    for field, book_id, steps in hooks:
+        amount = max(0, int(modifiers.get(field) or 0))
+        if amount:
+            apply_story_effects(
+                state, steps, events, source=book_id, target=target, seed=seed,
+                parameters={'amount': amount},
+            )
 
 
 def _apply_enchantment_post_card_use(
@@ -4686,8 +4687,9 @@ def _apply_enchantment_post_card_use(
     if not isinstance(modifiers, dict):
         return False
     electric = max(0, int(modifiers.get('enchantment_electric_damage') or 0))
+    hooks, _, _ = _enchant_registry.card_use_rules()
     targets = ()
-    if electric or not _ENCHANTMENT_TARGET_KEYS.isdisjoint(modifiers):
+    if electric or any(field in modifiers for field, _, _ in hooks['target']):
         target_id_set = {str(item) for item in target_ids or ()}
         targets = [
             enemy for enemy in combat.get('enemies', [])
@@ -4786,34 +4788,13 @@ def _apply_enchantment_post_card_use(
     for target in targets:
         if target is not combat and int(target.get('health') or 0) <= 0:
             continue
-        for key, status_source, statuses in _ENCHANTMENT_TARGET_STATUSES:
-            amount = max(0, int(modifiers.get(key) or 0))
-            if amount:
-                for status in statuses:
-                    _apply_status(state, target, status, amount, events, source=status_source)
+        _apply_enchantment_use_steps(state, modifiers, hooks['target'], seed, events, target)
 
     if modifiers.get('enchantment_disc_once'):
         # 摔落缓冲：下一次使用时获得一层圆盘，
         # 等同圆盘卡的效果（本回合受到的物理伤害向下取整减半）。
         combat['disc_active'] = True
-    player_effects = (
-        ('enchantment_immunity_once', 'negative_status_immunity', 'fire_protection'),
-        ('enchantment_power_once', 'power', 'strength'),
-        ('enchantment_reflection_once', 'reflection', 'thorns'),
-    )
-    for modifier_key, status, effect_source in player_effects:
-        amount = max(0, int(modifiers.get(modifier_key) or 0))
-        if amount:
-            _apply_status(state, combat, status, amount, events, source=effect_source)
-
-    draw_to_full = bool(modifiers.get('enchantment_draw_to_full_once'))
-    if draw_to_full:
-        _draw_cards(
-            state,
-            max(0, int(STORY_RULES['hand_limit']) - len(combat.get('hand', []))),
-            seed,
-            events,
-        )
+    _apply_enchantment_use_steps(state, modifiers, hooks['player'], seed, events)
 
     return clear_used_enchantment_modifiers(card, modifiers)
 

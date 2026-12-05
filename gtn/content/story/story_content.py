@@ -3508,8 +3508,10 @@ for _card_id, _image_url in STORY_CARD_IMAGE_URLS.items():
 
 
 def _enchantment_book(zh, en, description_zh, description_en, rarity, script,
-                      *, target='none', amount=0, character_id=None, image=''):
-    return {
+                      *, target='none', amount=0, character_id=None, image='',
+                      card_modifiers=None, marker=None, clear_on_use=False, hide_on_use=False,
+                      post_use=None):
+    book = {
         'name': {'zh': zh, 'en': en},
         'description': {'zh': description_zh, 'en': description_en},
         'rarity': rarity,
@@ -3519,37 +3521,116 @@ def _enchantment_book(zh, en, description_zh, description_en, rarity, script,
         'character_id': character_id,
         'image_url': f'/static/assets/story-enchantment-books/{image}',
     }
+    field = 'enchantment_' + script
+    if marker or post_use:
+        card_modifiers = dict(card_modifiers or {})
+        card_modifiers['assign'] = {**card_modifiers.get('assign', {}), field: 'amount'}
+    if card_modifiers:
+        book['card_modifiers'] = card_modifiers
+    if post_use:
+        book['post_use'] = post_use
+    # Conditional markers are consumed by their trigger after the label is hidden.
+    if clear_on_use or marker == 'use' or post_use:
+        book['clear_on_use'] = field
+    if hide_on_use or marker or 'clear_on_use' in book:
+        book['hide_on_use'] = True
+    return book
+
+
+def _book_statuses(target, order, *statuses):
+    return target, order, tuple({'type': 'status', 'status': status, 'amount': 'amount'} for status in statuses)
+
+
+_ENCHANTMENT_POWER_BONUS = (('damage_bonus', 'amount'), ('enchantment_power', 'amount'))
 
 
 STORY_ENCHANTMENT_BOOKS = {
-    'sharp': _enchantment_book('锋利', 'Sharpness', '选择一张手中的攻击牌，使其获得15层[[tag:power]]；该牌打出一次后失去这些威力。', 'Choose an Attack in hand. It gains 15 [[tag:power]], lost after that card is played once.', 'common', 'damage_bonus', target='attack_card', amount=15, image='sharp.svg'),
-    'protection': _enchantment_book('保护', 'Protection', '选择一张手中的技能牌，使其在本场战斗中获得8层[[tag:firmness]]；使用后清空。', 'Choose a Skill in hand. It gains 8 [[tag:firmness]] for this combat, cleared after use.', 'common', 'shield_bonus_once', target='skill_card', amount=8, image='defend.svg'),
-    'durability': _enchantment_book('耐久', 'Durability', '选择一张手中的[[tag:exile]]牌，使其在本场战斗中失去[[tag:exile]]。', 'Choose a card with [[tag:exile]] in hand. It loses [[tag:exile]] for this combat.', 'ultra', 'remove_exile', target='exile_card', image='durability.svg'),
-    'efficiency': _enchantment_book('效率', 'Efficiency', '选择一张手中的牌，使其在本场战斗中获得[[tag:swift]]1。', 'Choose a card in hand. It gains [[tag:swift]] 1 for this combat.', 'rare', 'swift', target='card', amount=1, image='efficiency.svg'),
-    'underwater_rapid_digging': _enchantment_book('水下速掘', 'Underwater Rapid Digging', '选择一张手中的牌，使其在本回合获得[[tag:temporary_swift]]3。', 'Choose a card in hand. It gains [[tag:temporary_swift]] 3 this turn.', 'rare', 'temporary_swift', target='card', amount=3, image='underwater rapid digging.svg'),
-    'sweeping_blade': _enchantment_book('横扫之刃', 'Sweeping Blade', '选择一张手中的攻击牌，使其在本场战斗中获得[[tag:wide]]。', 'Choose an Attack in hand. It gains [[tag:wide]] for this combat.', 'rare', 'wide', target='attack_card', image='sweeping blade.svg'),
-    'armor_break': _enchantment_book('破甲', 'Armor Break', '选择一张手中的攻击牌，使其在本场战斗中获得[[tag:armor_break]]：使用时先清除目标护盾，再结算后续效果。', 'Choose an Attack in hand. It gains [[tag:armor_break]] and clears the target Shield before resolving its effects.', 'rare', 'armor_break', target='attack_card', image='armor break.svg'),
-    'attract_lightning': _enchantment_book('引雷', 'Attract Lightning', '选择一张手中的攻击牌，使其在本场战斗中获得15层[[tag:electric_power]]。仅限魔法师。', 'Choose an Attack in hand. It gains 15 [[tag:electric_power]] for this combat. Mage only.', 'common', 'electric_damage', target='attack_card', amount=15, character_id='mage', image='attract lightning.svg'),
-    'binding_curse': _enchantment_book('绑定诅咒', 'Binding Curse', '选择3张手中的牌，使其在本场战斗中获得[[tag:retain]]。', 'Choose 3 cards in hand. They gain [[tag:retain]] for this combat.', 'rare', 'retain', target='three_cards', image='binding curse.svg'),
-    'vanishing_curse': _enchantment_book('消失诅咒', 'Vanishing Curse', '选择任意张手中的牌，使其在本场战斗中获得[[tag:exile]]与[[tag:void]]。', 'Choose any number of cards in hand. They gain [[tag:exile]] and [[tag:void]] for this combat.', 'rare', 'exile_void', target='any_cards', image='vanishing curse.svg'),
-    'dense': _enchantment_book('致密', 'Dense', '选择一张手中的攻击牌，使其在本回合获得[[tag:temporary_heavy]]1，并获得30层[[tag:power]]；该牌打出一次后失去这些威力。', 'Choose an Attack in hand. It gains [[tag:temporary_heavy]] 1 this turn and 30 [[tag:power]], lost after that card is played once.', 'rare', 'dense', target='attack_card', amount=30, image='dense.svg'),
-    'charge': _enchantment_book('突进', 'Charge', '选择一张手中的牌，使其下一次使用时抽牌至手牌满。', 'Choose a card in hand. The next time it is used, draw until the hand is full.', 'rare', 'draw_to_full_once', target='card', image='charge.svg'),
+    'sharp': _enchantment_book('锋利', 'Sharpness', '选择一张手中的攻击牌，使其获得15层[[tag:power]]；该牌打出一次后失去这些威力。', 'Choose an Attack in hand. It gains 15 [[tag:power]], lost after that card is played once.', 'common', 'damage_bonus', target='attack_card', amount=15, image='sharp.svg',
+        card_modifiers={'add': _ENCHANTMENT_POWER_BONUS}, hide_on_use=True,
+    ),
+    'protection': _enchantment_book('保护', 'Protection', '选择一张手中的技能牌，使其在本场战斗中获得8层[[tag:firmness]]；使用后清空。', 'Choose a Skill in hand. It gains 8 [[tag:firmness]] for this combat, cleared after use.', 'common', 'shield_bonus_once', target='skill_card', amount=8, image='defend.svg',
+        card_modifiers={'add': (('enchantment_shield_bonus_once', 'amount'),)}, clear_on_use=True,
+    ),
+    'durability': _enchantment_book('耐久', 'Durability', '选择一张手中的[[tag:exile]]牌，使其在本场战斗中失去[[tag:exile]]。', 'Choose a card with [[tag:exile]] in hand. It loses [[tag:exile]] for this combat.', 'ultra', 'remove_exile', target='exile_card', image='durability.svg',
+        card_modifiers={'assign': {'remove_exile': True}},
+    ),
+    'efficiency': _enchantment_book('效率', 'Efficiency', '选择一张手中的牌，使其在本场战斗中获得[[tag:swift]]1。', 'Choose a card in hand. It gains [[tag:swift]] 1 for this combat.', 'rare', 'swift', target='card', amount=1, image='efficiency.svg',
+        card_modifiers={'add': (('swift', 'amount'),)},
+    ),
+    'underwater_rapid_digging': _enchantment_book('水下速掘', 'Underwater Rapid Digging', '选择一张手中的牌，使其在本回合获得[[tag:temporary_swift]]3。', 'Choose a card in hand. It gains [[tag:temporary_swift]] 3 this turn.', 'rare', 'temporary_swift', target='card', amount=3, image='underwater rapid digging.svg',
+        card_modifiers={'add': (('swift', 'amount'), ('temporary_swift', 'amount'))},
+    ),
+    'sweeping_blade': _enchantment_book('横扫之刃', 'Sweeping Blade', '选择一张手中的攻击牌，使其在本场战斗中获得[[tag:wide]]。', 'Choose an Attack in hand. It gains [[tag:wide]] for this combat.', 'rare', 'wide', target='attack_card', image='sweeping blade.svg',
+        card_modifiers={'tags': ('wide',)},
+    ),
+    'armor_break': _enchantment_book('破甲', 'Armor Break', '选择一张手中的攻击牌，使其在本场战斗中获得[[tag:armor_break]]：使用时先清除目标护盾，再结算后续效果。', 'Choose an Attack in hand. It gains [[tag:armor_break]] and clears the target Shield before resolving its effects.', 'rare', 'armor_break', target='attack_card', image='armor break.svg',
+        card_modifiers={'assign': {'enchantment_armor_break': True}},
+    ),
+    'attract_lightning': _enchantment_book('引雷', 'Attract Lightning', '选择一张手中的攻击牌，使其在本场战斗中获得15层[[tag:electric_power]]。仅限魔法师。', 'Choose an Attack in hand. It gains 15 [[tag:electric_power]] for this combat. Mage only.', 'common', 'electric_damage', target='attack_card', amount=15, character_id='mage', image='attract lightning.svg',
+        card_modifiers={'add': (('enchantment_electric_damage', 'amount'),)},
+    ),
+    'binding_curse': _enchantment_book('绑定诅咒', 'Binding Curse', '选择3张手中的牌，使其在本场战斗中获得[[tag:retain]]。', 'Choose 3 cards in hand. They gain [[tag:retain]] for this combat.', 'rare', 'retain', target='three_cards', image='binding curse.svg',
+        card_modifiers={'assign': {'retain': True}},
+    ),
+    'vanishing_curse': _enchantment_book('消失诅咒', 'Vanishing Curse', '选择任意张手中的牌，使其在本场战斗中获得[[tag:exile]]与[[tag:void]]。', 'Choose any number of cards in hand. They gain [[tag:exile]] and [[tag:void]] for this combat.', 'rare', 'exile_void', target='any_cards', image='vanishing curse.svg',
+        card_modifiers={'assign': {'force_exile': True, 'force_void': True}},
+    ),
+    'dense': _enchantment_book('致密', 'Dense', '选择一张手中的攻击牌，使其在本回合获得[[tag:temporary_heavy]]1，并获得30层[[tag:power]]；该牌打出一次后失去这些威力。', 'Choose an Attack in hand. It gains [[tag:temporary_heavy]] 1 this turn and 30 [[tag:power]], lost after that card is played once.', 'rare', 'dense', target='attack_card', amount=30, image='dense.svg',
+        card_modifiers={
+            'add': (*_ENCHANTMENT_POWER_BONUS, ('cost_e_delta', 'heavy'), ('temporary_heavy', 'heavy')),
+            'parameters': {'heavy': 1},
+        },
+    ),
+    'charge': _enchantment_book('突进', 'Charge', '选择一张手中的牌，使其下一次使用时抽牌至手牌满。', 'Choose a card in hand. The next time it is used, draw until the hand is full.', 'rare', 'draw_to_full_once', target='card', image='charge.svg',
+        post_use=('player', 4, ({'type': 'draw', 'amount': {'hand_space': True}},)),
+    ),
     'magic_yggdrasil': _enchantment_book('魔法世界树之叶', 'Magic Yggdrasil Leaf', '受到致命伤害时自动消耗：免疫该次伤害，获得1层[[status:invincible]]并获得8层[[status:regeneration]]。', 'Automatically consumed on lethal damage: prevent it, gain 1 [[status:invincible]] and 8 [[status:regeneration]].', 'ultra', 'lethal_guard', amount=8, image='magic yggdrasil.svg'),
-    'fall_cushioning': _enchantment_book('摔落缓冲', 'Fall Cushioning', '选择一张手中的牌，使其下一次使用时获得1层[[status:disc]]。', 'Choose a card in hand. The next time it is used, gain 1 [[status:disc]].', 'common', 'disc_once', target='card', amount=1, image='fall cushioning.svg'),
-    'flame_bonus': _enchantment_book('火焰附加', 'Flame Bonus', '选择一张手中的攻击牌，使其下一次命中时施加8层[[status:fire]]。', 'Choose an Attack in hand. Its next hit applies 8 [[status:fire]].', 'rare', 'fire_on_hit_once', target='attack_card', amount=8, image='flame bonus.svg'),
-    'fire_protection': _enchantment_book('火焰保护', 'Fire Protection', '选择一张手中的牌，使其下一次使用时获得3层[[status:negative_status_immunity]]。', 'Choose a card in hand. The next time it is used, gain 3 [[status:negative_status_immunity]].', 'rare', 'immunity_once', target='card', amount=3, image='fire protection.svg'),
-    'puncture': _enchantment_book('穿刺', 'Puncture', '选择一张手中的攻击牌，使其在本场战斗中击杀敌人时随机对另一名敌人再使用一次。', 'Choose an Attack in hand. When it kills an enemy this combat, use it again on another random enemy.', 'rare', 'repeat_on_kill', target='attack_card', image='puncture.svg'),
+    'fall_cushioning': _enchantment_book('摔落缓冲', 'Fall Cushioning', '选择一张手中的牌，使其下一次使用时获得1层[[status:disc]]。', 'Choose a card in hand. The next time it is used, gain 1 [[status:disc]].', 'common', 'disc_once', target='card', amount=1, image='fall cushioning.svg',
+        marker='use',
+    ),
+    'flame_bonus': _enchantment_book('火焰附加', 'Flame Bonus', '选择一张手中的攻击牌，使其下一次命中时施加8层[[status:fire]]。', 'Choose an Attack in hand. Its next hit applies 8 [[status:fire]].', 'rare', 'fire_on_hit_once', target='attack_card', amount=8, image='flame bonus.svg',
+        marker='conditional',
+    ),
+    'fire_protection': _enchantment_book('火焰保护', 'Fire Protection', '选择一张手中的牌，使其下一次使用时获得3层[[status:negative_status_immunity]]。', 'Choose a card in hand. The next time it is used, gain 3 [[status:negative_status_immunity]].', 'rare', 'immunity_once', target='card', amount=3, image='fire protection.svg',
+        post_use=_book_statuses('player', 1, 'negative_status_immunity'),
+    ),
+    'puncture': _enchantment_book('穿刺', 'Puncture', '选择一张手中的攻击牌，使其在本场战斗中击杀敌人时随机对另一名敌人再使用一次。', 'Choose an Attack in hand. When it kills an enemy this combat, use it again on another random enemy.', 'rare', 'repeat_on_kill', target='attack_card', image='puncture.svg',
+        marker='conditional',
+    ),
     'unlimited': _enchantment_book('无限', 'Unlimited', '选择一本你持有的附魔书，获得它的复制。', 'Choose an enchantment book you own and gain a copy of it.', 'ultra', 'copy_book', target='book', image='unlimited.svg'),
-    'repel': _enchantment_book('击退', 'Repel', '选择一张手中的牌，使其下一次使用时对目标施加4层[[status:weak]]。', 'Choose a card in hand. The next time it is used, apply 4 [[status:weak]] to the target.', 'rare', 'weak_once', target='card', amount=4, image='repel.svg'),
-    'snatch': _enchantment_book('抢夺', 'Snatch', '选择一张手中的攻击牌，使其在本场战斗中击杀敌人时令战斗结束后的卡牌奖励翻倍。', 'Choose an Attack in hand. If it kills an enemy this combat, double the post-combat card reward.', 'ultra', 'double_reward_on_kill', target='attack_card', image='snatch.svg'),
-    'loyalty': _enchantment_book('忠诚', 'Loyalty', '选择一张手中的非0E0M牌，使其在本场战斗中获得[[tag:rebound]]。', 'Choose a non-zero-cost card in hand. It gains [[tag:rebound]] for this combat.', 'ultra', 'rebound', target='cost_card', image='loyalty.svg'),
-    'experience_patch': _enchantment_book('经验修补', 'Experience Patch', '选择一张手中的牌，使其在本场战斗中改为用1H支付一点花费。', 'Choose a card in hand. For this combat, pay 1 H for one point of its cost.', 'rare', 'health_cost', target='cost_card', amount=1, image='experience patch.svg'),
-    'multiple_shots': _enchantment_book('多重射击', 'Multiple Shots', '选择一张手中的牌，使其下一次使用时再使用一次。', 'Choose a card in hand. The next time it is used, use it one additional time.', 'ultra', 'repeat_once', target='card', amount=1, image='multiple shots.svg'),
-    'strength': _enchantment_book('力量', 'Strength', '选择一张手中的牌，使其下一次使用时获得3层[[status:power]]。', 'Choose a card in hand. The next time it is used, gain 3 [[status:power]].', 'rare', 'power_once', target='card', amount=3, image='strength.svg'),
-    'impact': _enchantment_book('冲击', 'Impact', '选择一张手中的牌，使其下一次使用时对目标施加2层[[status:weak]]和2层[[status:vulnerable]]。', 'Choose a card in hand. The next time it is used, apply 2 [[status:weak]] and 2 [[status:vulnerable]] to the target.', 'rare', 'impact_once', target='card', amount=2, image='impact.svg'),
-    'rapids': _enchantment_book('激流', 'Rapids', '选择一张手中的牌，使其下一次使用时从抽牌堆和弃牌堆分别选择1张牌加入手中。', 'Choose a card in hand. The next time it is used, choose 1 card each from draw and discard piles and add them to hand.', 'rare', 'retrieve_once', target='card', image='rapids.svg'),
-    'thorns': _enchantment_book('荆棘', 'Thorns', '选择一张手中的牌，使其下一次使用时获得3层[[status:reflection]]。', 'Choose a card in hand. The next time it is used, gain 3 [[status:reflection]].', 'rare', 'reflection_once', target='card', amount=3, image='thorns.svg'),
-    'wind_blast': _enchantment_book('风爆', 'Wind Blast', '选择一张手中的牌，使其下一次使用时对目标施加4层[[status:vulnerable]]。', 'Choose a card in hand. The next time it is used, apply 4 [[status:vulnerable]] to the target.', 'rare', 'vulnerable_once', target='card', amount=4, image='wind blast.svg'),
+    'repel': _enchantment_book('击退', 'Repel', '选择一张手中的牌，使其下一次使用时对目标施加4层[[status:weak]]。', 'Choose a card in hand. The next time it is used, apply 4 [[status:weak]] to the target.', 'rare', 'weak_once', target='card', amount=4, image='repel.svg',
+        post_use=_book_statuses('target', 1, 'weak'),
+    ),
+    'snatch': _enchantment_book('抢夺', 'Snatch', '选择一张手中的攻击牌，使其在本场战斗中击杀敌人时令战斗结束后的卡牌奖励翻倍。', 'Choose an Attack in hand. If it kills an enemy this combat, double the post-combat card reward.', 'ultra', 'double_reward_on_kill', target='attack_card', image='snatch.svg',
+        marker='conditional',
+    ),
+    'loyalty': _enchantment_book('忠诚', 'Loyalty', '选择一张手中的非0E0M牌，使其在本场战斗中获得[[tag:rebound]]。', 'Choose a non-zero-cost card in hand. It gains [[tag:rebound]] for this combat.', 'ultra', 'rebound', target='cost_card', image='loyalty.svg',
+        card_modifiers={'assign': {'enchantment_rebound': True}},
+    ),
+    'experience_patch': _enchantment_book('经验修补', 'Experience Patch', '选择一张手中的牌，使其在本场战斗中改为用1H支付一点花费。', 'Choose a card in hand. For this combat, pay 1 H for one point of its cost.', 'rare', 'health_cost', target='cost_card', amount=1, image='experience patch.svg',
+        card_modifiers={
+            'add': (('enchantment_health_cost', 'amount'),),
+            'adjust_cost': (-1, 'cost_e', 'cost_m'),
+        },
+    ),
+    'multiple_shots': _enchantment_book('多重射击', 'Multiple Shots', '选择一张手中的牌，使其下一次使用时再使用一次。', 'Choose a card in hand. The next time it is used, use it one additional time.', 'ultra', 'repeat_once', target='card', amount=1, image='multiple shots.svg',
+        marker='use',
+    ),
+    'strength': _enchantment_book('力量', 'Strength', '选择一张手中的牌，使其下一次使用时获得3层[[status:power]]。', 'Choose a card in hand. The next time it is used, gain 3 [[status:power]].', 'rare', 'power_once', target='card', amount=3, image='strength.svg',
+        post_use=_book_statuses('player', 2, 'power'),
+    ),
+    'impact': _enchantment_book('冲击', 'Impact', '选择一张手中的牌，使其下一次使用时对目标施加2层[[status:weak]]和2层[[status:vulnerable]]。', 'Choose a card in hand. The next time it is used, apply 2 [[status:weak]] and 2 [[status:vulnerable]] to the target.', 'rare', 'impact_once', target='card', amount=2, image='impact.svg',
+        post_use=_book_statuses('target', 2, 'weak', 'vulnerable'),
+    ),
+    'rapids': _enchantment_book('激流', 'Rapids', '选择一张手中的牌，使其下一次使用时从抽牌堆和弃牌堆分别选择1张牌加入手中。', 'Choose a card in hand. The next time it is used, choose 1 card each from draw and discard piles and add them to hand.', 'rare', 'retrieve_once', target='card', image='rapids.svg',
+        marker='use',
+    ),
+    'thorns': _enchantment_book('荆棘', 'Thorns', '选择一张手中的牌，使其下一次使用时获得3层[[status:reflection]]。', 'Choose a card in hand. The next time it is used, gain 3 [[status:reflection]].', 'rare', 'reflection_once', target='card', amount=3, image='thorns.svg',
+        post_use=_book_statuses('player', 3, 'reflection'),
+    ),
+    'wind_blast': _enchantment_book('风爆', 'Wind Blast', '选择一张手中的牌，使其下一次使用时对目标施加4层[[status:vulnerable]]。', 'Choose a card in hand. The next time it is used, apply 4 [[status:vulnerable]] to the target.', 'rare', 'vulnerable_once', target='card', amount=4, image='wind blast.svg',
+        post_use=_book_statuses('target', 3, 'vulnerable'),
+    ),
     'warp': _enchantment_book('传送器', 'Warp', '逃离一场非首领战斗，失去10H且不获得奖励。', 'Escape a non-boss combat, lose 10 H, and receive no reward.', 'rare', 'escape', amount=10, image='warp.svg'),
 }
 
