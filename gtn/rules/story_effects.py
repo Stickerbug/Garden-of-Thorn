@@ -7,9 +7,10 @@ from gtn.rules.pile_order import place_card_in_pile
 
 
 STORY_EFFECT_TYPES = frozenset({
-    'add', 'copy_card', 'damage_enemies', 'draw', 'elixir', 'enemy_gain', 'gain_card', 'gain_relic', 'gold',
+    'add', 'choose_cards', 'copy_card', 'damage_enemies', 'draw', 'elixir', 'enemy_gain',
+    'gain_book', 'gain_card', 'gain_relic', 'gold',
     'heal', 'health_loss', 'magic', 'move_cards', 'pay_gold', 'schedule',
-    'sequence', 'set', 'set_default', 'shield', 'shuffle_zone', 'status',
+    'sequence', 'set', 'set_default', 'shield', 'shuffle_zone', 'status', 'upgrade_cards',
 })
 
 
@@ -254,6 +255,153 @@ def _gain_cards(state, step, seed, events, source):
     return created
 
 
+def _copy_deck_cards(state, step, count, seed, events, source, card, rng):
+    from gtn.rules import story_engine as engine
+
+    if card is None:
+        rng = rng or engine._rng(state, seed, step.get('rng', 'copy_deck_cards'))
+        choices = list(state['player']['deck'])
+        if not choices and step.get('fallback_card'):
+            choices.append(engine._new_card(state, step['fallback_card']))
+        if not choices:
+            return []
+        card = rng.choice(choices)
+    return [
+        engine._gain_modified_deck_card(state, card, events, source)['instance_id']
+        for _ in range(count)
+    ]
+
+
+def _card_choice_options(state, step, seed):
+    from gtn.rules import story_engine as engine
+
+    combat = state['combat']
+    if 'sample' in step:
+        spec = step['sample']
+        pool = _combat_card_pool(state, spec)
+        selected = engine._rng(state, seed, spec['rng']).sample(pool, min(spec['count'], len(pool)))
+        return [
+            engine._new_card(state, card_id, bool(spec.get('upgraded') and engine.STORY_CARDS[card_id].get('upgrade')))
+            for card_id in selected
+        ]
+    if 'look' in step:
+        pile = combat['draw_pile']
+        count = min(max(0, step['look']), len(pile))
+        return [pile.pop() for _ in range(count)]
+    options = []
+    zones = step['zones']
+    for zone in zones:
+        for card in combat.get(zone, ()):
+            tag = step.get('exclude_tag')
+            if tag and engine._card_has_tag(card, tag):
+                continue
+            if step.get('filter') and not engine._draw_filter_matches(card, step['filter']):
+                continue
+            option = copy.deepcopy(card)
+            if len(zones) > 1:
+                option['source_pile'] = zone
+            options.append(option)
+    return options
+
+
+def _move_chosen_cards(state, options, selected_ids, plan, seed, events, source):
+    from gtn.rules import story_engine as engine
+
+    combat = state['combat']
+    by_id = {card['instance_id']: card for card in options}
+    zones = plan.get('zones', ())
+    target_zone = plan['zone']
+    if plan.get('one_per_zone') and (
+        {by_id[card_id]['source_pile'] for card_id in selected_ids}
+        != {card['source_pile'] for card in options}
+    ):
+        engine._fail('CARD_SELECTION_REQUIRED', plan['group_message'])
+    selected_set = set(selected_ids)
+    ordered = [card['instance_id'] for card in options] if plan.get('rest_zone') else selected_ids
+    if plan.get('reverse'):
+        ordered = reversed(ordered)
+    if plan.get('active_discard'):
+        hand = {card['instance_id']: card for card in combat.get('hand', ())}
+        if any(card_id not in hand for card_id in selected_ids):
+            engine._fail('INVALID_CARD_SELECTION', '所选卡牌已不在手牌中')
+        engine._actively_discard_cards(state, [hand[card_id] for card_id in selected_ids], seed, events, source=source)
+        return
+    for card_id in ordered:
+        option = by_id[card_id]
+        destination = target_zone if card_id in selected_set else plan['rest_zone']
+        if zones:
+            zone = option.get('source_pile') if len(zones) > 1 else zones[0]
+            if zone not in zones:
+                engine._fail('INVALID_CARD_SELECTION', '卡牌来源无效')
+            card = engine.card_in_zone(combat.get(zone, ()), card_id)
+            if card is None:
+                message = '所选卡牌已不在手牌中' if zone == 'hand' else '所选卡牌已不在牌堆中'
+                engine._fail('INVALID_CARD_SELECTION', message)
+            move_story_card(state, card, seed, events, origin=zone, destination=destination, position=plan.get('position'))
+        else:
+            modifiers = plan.get('modifiers', {})
+            minimums = plan.get('minimum_modifiers', {})
+            if modifiers or minimums:
+                existing = option.get('modifiers') or {}
+                assigned = {**modifiers, **{key: max(value, int(existing.get(key) or 0)) for key, value in minimums.items()}}
+                modify_card(option, assign=assigned)
+            place_story_card(state, option, events, zone=destination, position=plan.get('position'))
+
+
+def _choose_cards(state, step, amount, seed, events, source_card):
+    options = _card_choice_options(state, step, seed)
+    if not options:
+        return []
+    plan = {
+        **step['move'], 'zones': step.get('zones', ()),
+        'card_instance_id': (source_card or {}).get('instance_id'),
+    }
+    if plan.get('one_per_zone'):
+        amount = len({card['source_pile'] for card in options})
+    count = min(max(0, amount), len(options))
+    source_id = (source_card or {}).get('def_id')
+    if step.get('auto_all') and len(options) <= amount:
+        selected = [card['instance_id'] for card in options]
+        _move_chosen_cards(state, options, selected, plan, seed, events, source_id or 'card')
+        return selected
+    choice = {
+        'kind': step['kind'],
+        'title': {lang: label.format(count=count) for lang, label in step['title'].items()},
+        'minimum': count, 'maximum': count, 'cards': options, 'choice_move': plan,
+    }
+    choice.update(step.get('metadata', {}))
+    if step.get('show_source'):
+        choice['source'] = source_id
+    state['combat']['pending_card_choice'] = choice
+    return None
+
+
+def resolve_story_choice(state, choice, selected_ids, seed, events):
+    plan = choice['choice_move']
+    _move_chosen_cards(state, choice['cards'], selected_ids, plan, seed, events, choice.get('source') or 'card')
+    event = {'type': 'card_choice_resolved', 'kind': choice['kind'], 'selected_card_ids': selected_ids}
+    if plan.get('log_source'):
+        event['source'] = plan['log_source']
+    events.append(event)
+    tail = choice.get('effect_resume')
+    if tail:
+        results = tail['results']
+        if tail.get('save'):
+            results[tail['save']] = selected_ids
+        combat = state['combat']
+        targets = {enemy['id']: enemy for enemy in combat['enemies']}
+        targets['player'] = combat
+        if tail['steps']:
+            apply_story_effects(
+                state, tail['steps'], events, source=tail['source'], seed=seed,
+                target=targets.get(tail.get('target_id')), parameters=tail['parameters'],
+                stacks=tail['stacks'], autoplay_depth=tail['autoplay_depth'], source_card=tail['source_card'],
+                results=results, card_target=targets.get(tail.get('card_target_id')),
+            )
+        return results
+    return None
+
+
 def _effect_cards(combat, step, results, source_card, selected_cards):
     from gtn.rules import story_engine as engine
 
@@ -398,6 +546,19 @@ def apply_story_effects(
             card_ids = engine._draw_cards(
                 state, amount, seed, events, step.get('autoplay_depth', autoplay_depth), step.get('filter'),
             )
+        elif kind == 'choose_cards':
+            card_ids = _choose_cards(state, step, amount, seed, events, source_card)
+            if card_ids is None:
+                remaining = [*step.get('then', ()), *reversed(pending)]
+                if remaining or save:
+                    combat['pending_card_choice']['effect_resume'] = copy.deepcopy({
+                        'steps': remaining, 'save': save, 'results': results, 'source': source,
+                        'source_card': source_card, 'autoplay_depth': autoplay_depth,
+                        'target_id': (target.get('id') or 'player') if target is not None else None,
+                        'card_target_id': (card_target.get('id') or 'player') if card_target is not None else None,
+                        'parameters': parameters, 'stacks': stacks,
+                    })
+                return
         elif kind == 'schedule':
             if 'steps' in step:
                 entry = {'steps': step['steps'], 'turns': step.get('after_turns', 1),
@@ -417,6 +578,8 @@ def apply_story_effects(
         elif kind == 'damage_enemies':
             for enemy in engine._living_enemies(state['combat']):
                 engine._enemy_physical_damage(state, enemy, amount, step.get('hits', 1), events, source, seed=seed)
+        elif kind == 'copy_card' and step['zone'] == 'deck':
+            card_ids = _copy_deck_cards(state, step, amount, seed, events, source, source_card, rng)
         elif kind == 'copy_card':
             cards = (
                 _effect_cards(state['combat'], step, results, source_card, selected_cards)
@@ -452,6 +615,25 @@ def apply_story_effects(
             engine._pay_gold(state['player'], amount)
         elif kind == 'gain_card':
             card_ids = _gain_cards(state, step, seed, events, source)
+        elif kind == 'gain_book':
+            rarity = step.get('rarity')
+            pool = [book_id for book_id, book in engine.STORY_ENCHANTMENT_BOOKS.items()
+                    if not rarity or book.get('rarity') == rarity]
+            if amount and pool:
+                chooser = rng or engine._rng(state, seed, step.get('rng', 'gain_book'))
+                card_ids = [
+                    engine._gain_enchantment_book(state, chooser.choice(pool), events, source=source)['instance_id']
+                    for _ in range(amount)
+                ]
+        elif kind == 'upgrade_cards':
+            before = len(events)
+            if source_card is None:
+                engine._upgrade_random_cards(state, amount, seed, events, source)
+            else:
+                if not engine._card_is_upgradable(source_card):
+                    engine._fail('CARD_NOT_UPGRADABLE', '请选择一张可升级的牌')
+                engine._upgrade_cards(state, [source_card], seed, events, source)
+            card_ids = [event['card_instance_id'] for event in events[before:] if event['type'] == 'card_upgraded']
         elif kind == 'shuffle_zone':
             engine._rng(state, seed, step['rng']).shuffle(state['combat'][step['zone']])
         elif kind == 'gain_relic':

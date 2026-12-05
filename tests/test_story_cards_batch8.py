@@ -48,8 +48,9 @@ class Batch8CardTests(unittest.TestCase):
     def test_assembler_offers_three_generated_cards(self) -> None:
         base = card_runtime_v2.RUNTIME["assembler"]["effects"][0]
         upgraded = card_runtime_v2.RUNTIME["assembler"]["upgrade"]["effects"][0]
-        self.assertEqual(base, {"type": "choose_random_generated", "amount": 3})
-        self.assertTrue(upgraded.get("upgraded"))
+        self.assertEqual(base["type"], "choose_cards")
+        self.assertEqual((base["sample"]["count"], base["amount"]), (3, 1))
+        self.assertTrue(upgraded["sample"]["upgraded"])
 
     def test_dry_grass_triggers_a_hand_flash(self) -> None:
         effects = card_runtime_v2.RUNTIME["dry_grass"]["effects"]

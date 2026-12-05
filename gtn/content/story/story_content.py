@@ -9,7 +9,10 @@ from copy import deepcopy
 
 from gtn.rules.story_effects import STORY_EFFECT_TYPES, story_effect_steps
 
-from .card_steps import discard_choice
+from .card_steps import (
+    RETRIEVE_FROM_PILES, discard_choice, draw_and_discard, draw_and_topdeck,
+    inspect_top_cards, offer_generated_cards,
+)
 from .story_character_content import (
     STORY_CHARACTER_CARD_DESIGNS,
     STORY_CHARACTER_RELIC_DESIGNS,
@@ -1591,8 +1594,8 @@ STORY_CARDS = {
     ),
     'mage_compass': _character_card(
         'mage_compass',
-        effects=(_effect('retrieve_from_piles', 1),),
-        upgrade_effects=(_effect('retrieve_from_piles', 1),),
+        effects=(RETRIEVE_FROM_PILES,),
+        upgrade_effects=(RETRIEVE_FROM_PILES,),
         tags=('exile',),
         upgrade_tags=('exile', 'innate'),
     ),
@@ -1770,8 +1773,8 @@ STORY_CARDS = {
     ),
     'mage_balloon': _character_card(
         'mage_balloon',
-        effects=(_effect('draw_then_topdeck', 3, choose=2),),
-        upgrade_effects=(_effect('draw_then_topdeck', 4, choose=2),),
+        effects=(draw_and_topdeck(3, 2),),
+        upgrade_effects=(draw_and_topdeck(4, 2),),
     ),
     'mage_air': _character_card(
         'mage_air',
@@ -2392,10 +2395,10 @@ STORY_CARDS = {
     'assembler': _card(
         'Assembler', '重构机', 'Assembler', 2, 'bloom', 'ultra',
         '从3张完全随机的牌中选择1张加入手牌；其获得迅捷99、放逐与虚无。',
-        owner='neutral', effects=(_effect('choose_random_generated', 3),),
+        owner='neutral', effects=(offer_generated_cards(3),),
         upgrade={
             'description': {'zh': '从3张完全随机的已升级牌中选择1张加入手牌；其获得迅捷99、放逐与虚无。', 'en': 'Choose 1 of 3 fully random upgraded cards to add to hand with Swift 99, Exile, and Void.'},
-            'effects': (_effect('choose_random_generated', 3, upgraded=True),),
+            'effects': (offer_generated_cards(3, upgraded=True),),
         },
     ),
     'redemption_money': _card(
@@ -2415,10 +2418,10 @@ STORY_CARDS = {
     'antennae': _card(
         'Antennae', '触角', 'Antennae', 1, 'bloom', 'rare',
         '查看抽牌堆顶5张牌，选择其中2张加入手牌，其余置入弃牌堆。',
-        owner='neutral', tags=('exile',), effects=(_effect('inspect_draw_choose', 5, choose=2),),
+        owner='neutral', tags=('exile',), effects=(inspect_top_cards(5, 2),),
         upgrade={
             'description': {'zh': '查看抽牌堆顶6张牌，选择其中3张加入手牌，其余置入弃牌堆。', 'en': 'Look at the top 6 cards; put 3 into hand and the rest into discard.'},
-            'effects': (_effect('inspect_draw_choose', 6, choose=3),),
+            'effects': (inspect_top_cards(6, 3),),
         },
     ),
     'sunflower_card': _card(
@@ -2493,10 +2496,10 @@ STORY_CARDS = {
     'magic_chilly': _card(
         'Magic Chilly', '魔法辣椒', 'Magic Chilli', 1, 'bloom', 'rare',
         '抽4张牌，然后主动丢弃自己4张手牌；不足则全部丢弃。',
-        effects=(_effect('draw_then_discard', 4, discard=4),),
+        effects=(draw_and_discard(4, 4),),
         upgrade={
             'description': {'zh': '抽6张牌，然后主动丢弃自己5张手牌；不足则全部丢弃。', 'en': 'Draw 6, then actively discard 5 cards, or all of them if fewer are available.'},
-            'effects': (_effect('draw_then_discard', 6, discard=5),),
+            'effects': (draw_and_discard(6, 5),),
         },
     ),
     'mushroom': _card(
@@ -4907,11 +4910,10 @@ def validate_story_content():
     errors = []
     card_effect_types = {
         'decaying_shield',
-        'choose_random_generated', 'create_discard_copy',
-        'draw_then_discard', 'elixir_from_hand', 'equipment',
+        'create_discard_copy', 'elixir_from_hand', 'equipment',
         'elixir_if_active_discard',
         'first_use_power', 'next_attack_multiplier',
-        'immediate_extra_turn', 'inspect_draw_choose', 'lose_health', 'self_damage',
+        'immediate_extra_turn', 'lose_health', 'self_damage',
         'next_skill_repeats',
         'permanent_damage_growth', 'permanent_swift', 'power', 'self_swift',
         'random_damage_per_discards',
@@ -4921,10 +4923,10 @@ def validate_story_content():
         'temporary_effect',
         'conditional_magic', 'consume_magic_draw',
         'magic_extra_hits', 'magic_spent_damage',
-        'discard_nonmagic_draw_magic', 'draw_then_topdeck', 'electric_damage',
+        'discard_nonmagic_draw_magic', 'electric_damage',
         'magic_enemy_count', 'magic_overload',
         'multiply_shield', 'multiply_static', 'next_combat_magic', 'overload',
-        'retrieve_from_piles', 'self_magic_swift', 'shield_damage_halved',
+        'self_magic_swift', 'shield_damage_halved',
         'shield_remaining_magic', 'static', 'temporary_magic_heavy',
         'temporary_swap_costs', 'turn_damage_multiplier', 'untargetable',
         'magic_spend_shield_turn',

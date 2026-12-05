@@ -65,8 +65,7 @@ def test_petal_trigger_never_stalls(card_id, upgraded):
 def test_petal_effects_contain_no_choice_types(card_id, upgraded):
     """花瓣效果列表不应包含需要玩家交互的效果类型（防止未来新增卡破坏约束）。"""
     choice_types = {
-        'choose_effect', 'choose_random_generated', 'inspect_draw_choose',
-        'retrieve_from_piles',
+        'choose_effect', 'choose_cards',
     }
     state, petal, events = _trigger_petal(card_id, upgraded)
     types = {e.get('type') for e in petal.get('effects') or ()}

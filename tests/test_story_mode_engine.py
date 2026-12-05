@@ -1,4 +1,5 @@
 import copy
+import json
 from pathlib import Path
 from random import Random
 
@@ -90,6 +91,48 @@ def _inject_hand_card(state, def_id, upgraded=False):
     card = _new_card(state, def_id, upgraded)
     state['combat']['hand'].append(card)
     return card
+
+
+def test_story_choices_resume_remaining_steps_with_results_after_reload(monkeypatch):
+    seed = 'persisted-effect-choices'
+    state, _ = _begin_combat(seed)
+    combat = state['combat']
+    source = _new_card(state, 'rose')
+    first = _new_card(state, 'basic')
+    second = _new_card(state, 'rose')
+    drawn = _new_card(state, 'glass')
+    combat['hand'] = [source, first, second]
+    combat['draw_pile'] = [drawn]
+    monkeypatch.setitem(STORY_CARDS['rose'], 'effects', (
+        {'type': 'draw', 'amount': 1, 'save': 'drawn'},
+        {'type': 'choose_cards', 'kind': 'active_discard', 'amount': 1, 'zones': ('hand',),
+         'title': {'zh': '选择要弃掉的牌'},
+         'move': {'zone': 'discard_pile', 'active_discard': True}, 'save': 'discarded'},
+        {'type': 'choose_cards', 'kind': 'hand_to_draw_top', 'amount': 1, 'zones': ('hand',),
+         'title': {'zh': '选择放到牌堆顶的牌'},
+         'move': {'zone': 'draw_pile', 'position': 'top'}},
+        {'type': 'draw', 'amount': {'count': 'discarded'}},
+        {'type': 'elixir', 'amount': {'count': 'drawn'}},
+    ))
+    state, _ = apply_story_action(state, 'play_card', {'card_instance_id': source['instance_id']}, seed)
+    combat = state['combat']
+    old_elixir = combat['elixir']
+    assert combat['active_discards_this_turn'] == 0
+    assert combat['draw_pile'] == []
+
+    payload = {'selected_card_ids': [first['instance_id']]}
+    state, events = apply_story_action(json.loads(json.dumps(state)), 'resolve_card_choice', payload, seed)
+    assert any(event['type'] == 'card_discarded' for event in events)
+    assert state['combat']['pending_card_choice']['kind'] == 'hand_to_draw_top'
+    assert state['combat']['elixir'] == old_elixir
+
+    payload = {'selected_card_ids': [second['instance_id']]}
+    state, events = apply_story_action(json.loads(json.dumps(state)), 'resolve_card_choice', payload, seed)
+    assert not state['combat'].get('pending_card_choice')
+    assert state['combat']['hand'][-1]['instance_id'] == second['instance_id']
+    assert state['combat']['active_discards_this_turn'] == 1
+    assert state['combat']['elixir'] == old_elixir + 1
+    assert any(event['type'] == 'draw' for event in events)
 
 
 @pytest.mark.parametrize(

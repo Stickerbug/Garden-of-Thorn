@@ -12,7 +12,9 @@
 from typing import Any, Dict, List
 
 from gtn.content.story.card_catalog_v2 import CARDS, CARDS_BY_ID
-from gtn.content.story.card_steps import discard_choice
+from gtn.content.story.card_steps import (
+    RETRIEVE_FROM_PILES, discard_choice, inspect_top_cards, offer_generated_cards,
+)
 from gtn.content.story.story_content import STORY_TAGS
 
 
@@ -251,8 +253,8 @@ RUNTIME: Dict[str, Dict[str, Any]] = {'basic': {'target': 'enemy',
                                    'modifiers': {'force_exile': True, 'force_void': True},
                                    'selection': {'count': 1, 'exact': True, 'requires_available': True}}]}},
  'antennae': {'target': 'self',
-              'effects': [{'type': 'inspect_draw_choose', 'amount': 5, 'choose': 2}],
-              'upgrade': {'effects': [{'type': 'inspect_draw_choose', 'amount': 6, 'choose': 3}]}},
+              'effects': [inspect_top_cards(5, 2)],
+              'upgrade': {'effects': [inspect_top_cards(6, 3)]}},
  'mimic': {'target': 'self',
            'effects': [{'type': 'copy_card', 'from_zone': 'hand', 'zone': 'hand', 'modifiers': {'swift': 1},
                         'selection': {'count': 1, 'exact': True, 'manual': True}}],
@@ -260,10 +262,10 @@ RUNTIME: Dict[str, Dict[str, Any]] = {'basic': {'target': 'enemy',
                         'selection': {'count': 1, 'exact': True, 'manual': True}}]}},
  'chromosome': {'target': 'self',
                 'effects': [{'type': 'gain_shield', 'amount': 4},
-                            {'type': 'retrieve_from_piles', 'amount': 1}],
+                            RETRIEVE_FROM_PILES],
                 'upgrade': {'cost_e': 1,
                             'effects': [{'type': 'gain_shield', 'amount': 4},
-                                        {'type': 'retrieve_from_piles', 'amount': 1}]}},
+                                        RETRIEVE_FROM_PILES]}},
  'magic_acid': {'target': 'self',
                 'effects': [{'type': 'move_cards', 'from_zone': 'hand', 'zone': 'discard_pile',
                              'active_discard': True, 'exclude_tag': 'sublime'}],
@@ -448,10 +450,8 @@ RUNTIME: Dict[str, Dict[str, Any]] = {'basic': {'target': 'enemy',
           'effects': [{'type': 'replay_last_turn_cards', 'amount': 2}],
           'upgrade': {'effects': [{'type': 'replay_last_turn_cards', 'amount': 3}]}},
  'assembler': {'target': 'self',
-               'effects': [{'type': 'choose_random_generated', 'amount': 3}],
-               'upgrade': {'effects': [{'type': 'choose_random_generated',
-                                        'amount': 3,
-                                        'upgraded': True}]}},
+               'effects': [offer_generated_cards(3)],
+               'upgrade': {'effects': [offer_generated_cards(3, upgraded=True)]}},
  'dry_grass': {'target': 'self',
                'effects': [{'type': 'gain_shield', 'amount': 2}, {'type': 'trigger_hand_flash'}],
                'upgrade': {'effects': [{'type': 'gain_shield', 'amount': 2},

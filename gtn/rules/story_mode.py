@@ -63,7 +63,7 @@ def story_run_matches_rules(state, content_version):
 # rarity and other presentation-only content changes must NOT bump it.
 # Record each change in STORY_RULES_CHANGELOG. A new version starts fresh journeys
 # and preserves old runs in history.
-STORY_RULES_VERSION = 3
+STORY_RULES_VERSION = 4
 STORY_RULES_CHANGELOG = {
     1: {
         'note': 'Initial rules contract after separating presentation from rules versioning.',
@@ -73,6 +73,9 @@ STORY_RULES_CHANGELOG = {
     },
     3: {
         'note': 'Compose card effects from their actual results and complete Enchanted Amulet settlement.',
+    },
+    4: {
+        'note': 'Resume shared card effects from saved combat choices and reuse deck effects in story events.',
     },
 }
 

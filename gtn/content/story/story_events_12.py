@@ -36,7 +36,11 @@ STORY_EVENTS_12 = {
         },
         'speaker': {'zh': '裂解机', 'en': 'Crusher Machine'},
         'options': _opts(
-            ('copy_card', '分解一张卡牌', 'Decompose a Card', 'copy_card_many', True, 'copy', {
+            ('copy_card', '分解一张卡牌', 'Decompose a Card', (
+                {'type': 'copy_card', 'zone': 'deck', 'amount': 4, 'fallback_card': 'basic'},
+                {'type': 'gain_card', 'card': 'rose', 'count': 2},
+                {'type': 'gain_card', 'card': 'basic', 'count': 2},
+            ), True, 'copy', {
                 'zh': '选择1张牌复制4次，并获得2张玫瑰与2张基本',
                 'en': 'Choose a card, copy it 4 times, and gain 2 Rose and 2 Basic cards',
             }),
@@ -56,11 +60,11 @@ STORY_EVENTS_12 = {
         },
         'speaker': {'zh': '图书馆', 'en': 'Library'},
         'options': _opts(
-            ('take_books', '把书带走', 'Take the Books', 'gain_enchantment_books', False, '', {
+            ('take_books', '把书带走', 'Take the Books', ({'type': 'gain_book', 'amount': 2},), False, '', {
                 'zh': '获得2本随机附魔书',
                 'en': 'Gain 2 random enchantment books',
             }),
-            ('study', '研读书本', 'Study the Books', 'upgrade_random_cards', True, 'upgrade', {
+            ('study', '研读书本', 'Study the Books', ({'type': 'upgrade_cards', 'amount': 1},), True, 'upgrade', {
                 'zh': '选择一张牌升级',
                 'en': 'Upgrade a chosen card',
             }),
@@ -85,7 +89,7 @@ STORY_EVENTS_12 = {
                 'zh': '失去所有附魔书，每失去一本就升级一张牌',
                 'en': 'Spend all enchantment books and upgrade one card per book',
             }),
-            ('take_book', '带走一本书', 'Take a Book', 'gain_enchantment_books', False, '', {
+            ('take_book', '带走一本书', 'Take a Book', ({'type': 'gain_book', 'amount': 1, 'rarity': 'rare'},), False, '', {
                 'zh': '获得一本随机稀有附魔书',
                 'en': 'Gain a random rare enchantment book',
             }),
@@ -216,7 +220,7 @@ STORY_EVENTS_12 = {
                 'zh': '选取2张同类型的卡聚合为一张独特卡牌',
                 'en': 'Forge two same-type cards into one unique card',
             }),
-            ('hammer', '捶打', 'Hammer', 'upgrade_random_cards', True, '', {
+            ('hammer', '捶打', 'Hammer', ({'type': 'upgrade_cards', 'amount': 3},), True, '', {
                 'zh': '随机升级3张牌',
                 'en': 'Upgrade 3 random cards',
             }),
