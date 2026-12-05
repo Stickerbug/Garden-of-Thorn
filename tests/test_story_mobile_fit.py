@@ -12,7 +12,7 @@ STORY_TEMPLATE = ROOT / "templates" / "story.html"
 class StoryMobileCombatFitTest(unittest.TestCase):
     def test_first_combat_render_measures_after_showing_the_board(self):
         source = STORY_JS.read_text(encoding="utf-8")
-        self.assertIn("showView('story-combat');\n        fitVisibleStoryCombat();", source)
+        self.assertIn("showView('story-combat');\n        fitVisibleStoryCombat({ selectionOnly });", source)
 
     def test_crowded_combat_keeps_cards_and_enemies_reachable(self):
         try:
@@ -25,7 +25,7 @@ class StoryMobileCombatFitTest(unittest.TestCase):
         source = STORY_JS.read_text(encoding="utf-8")
         fitting = source[source.index("    function syncStoryEnemyGroupLayout()"):
                          source.index("    function ensureStorySummonedActor(")]
-        fitting += source[source.index("    function fitVisibleStoryCombat()"):
+        fitting += source[source.index("    function fitVisibleStoryCombat("):
                           source.index("    function scheduleStoryViewportLayout()")]
         template = STORY_TEMPLATE.read_text(encoding="utf-8")
         board = re.search(r'<section id="story-combat".*?</section>', template, re.S)[0]

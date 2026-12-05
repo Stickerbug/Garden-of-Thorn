@@ -1075,7 +1075,7 @@ def test_story_opening_lightning_stages_and_animates_combat_entrance():
 
 def test_story_enemy_lifecycle_uses_stable_summon_and_defeat_actors():
     assert 'function ensureStorySummonedActor(event, nextRun)' in STORY_JS
-    assert "const actor = createEnemyActor(enemy, '');" in STORY_JS
+    assert 'const actor = createEnemyActor(enemy);' in STORY_JS
     assert "actor.classList.add('is-presentation-spawn');" in STORY_JS
     assert "eventType === 'enemy_summoned'" in STORY_JS
     assert 'await animateEnemySummon(event, nextRun);' in STORY_JS
@@ -1321,7 +1321,7 @@ def test_story_scrollable_lists_keep_position_when_the_same_view_rerenders():
     )[0]
     assert 'list.dataset.storyScrollKey = scrollKey;' in list_renderer
     assert "scrollKey: 'codex-enemy-list'" in STORY_JS
-    assert "renderCombat(state, false);" in STORY_JS
+    assert 'renderCombat(state, { preserveScroll: false });' in STORY_JS
 
     for function_name in ('renderCombat', 'renderStoryCodex'):
         branch = STORY_JS.split(f'function {function_name}(', 1)[1]

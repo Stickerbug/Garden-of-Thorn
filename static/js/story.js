@@ -3610,26 +3610,34 @@
         const top = arenaRect.top + topPadding;
         const handBoundary = hand.getBoundingClientRect().top - 8;
         const bottom = Math.min(arenaRect.bottom - bottomPadding, handBoundary);
+        const toolbar = $('story-persistent-hud')?.querySelector('.story-persistent-actions')?.getBoundingClientRect();
+        const toolbarBottom = toolbar?.height && toolbar.right > groupRect.left && toolbar.left < groupRect.right
+            ? toolbar.bottom + 8 : -Infinity;
+        const visibleTop = Math.max(top, toolbarBottom);
+        const visibleRight = Math.min(groupRect.right, $('story-combat').getBoundingClientRect().right);
         let previousRight = groupRect.left;
         const fits = actors.every((actor) => {
             const rect = actor.getBoundingClientRect();
-            if (rect.left < previousRight - 1 || rect.right > groupRect.right + 1
-                || rect.top < top - 1 || rect.bottom > bottom + 1) return false;
+            if (rect.left < previousRight - 1 || rect.right > visibleRight + 1
+                || rect.top < visibleTop - 1 || rect.bottom > bottom + 1) return false;
             previousRight = rect.right;
             return true;
         });
         if (fits) return;
 
-        // Compact tiles can use the space below the arena row, up to the hand.
+        // Center compact tiles when there is room and keep them clear of the toolbar and hand.
         const gap = 4;
         const minColumn = actors.some((actor) => actor.classList.contains('has-mechanical-track')) ? 104 : 72;
         const capacity = Math.floor((available + gap) / (minColumn + gap));
         const columns = Math.max(1, Math.min(actors.length, capacity));
-        const topOffset = Math.min(0, 46 - topPadding);
+        const compactTop = Math.max(arenaRect.top + Math.min(topPadding, 46), toolbarBottom);
         group.style.setProperty('--story-enemy-columns', String(columns));
-        group.style.setProperty('--story-enemy-top-offset', `${topOffset}px`);
-        group.style.setProperty('--story-enemy-height', `${Math.max(0, handBoundary - top - topOffset)}px`);
+        group.style.setProperty('--story-enemy-height', `${Math.max(0, handBoundary - compactTop)}px`);
         group.classList.add('is-compact');
+        const height = group.getBoundingClientRect().height;
+        const centeredTop = (top + bottom - height) / 2;
+        const compactOffset = Math.max(compactTop, Math.min(handBoundary - height, centeredTop)) - top;
+        group.style.setProperty('--story-enemy-top-offset', `${compactOffset}px`);
         if (group.scrollHeight > group.clientHeight) {
             group.classList.add('is-scrollable');
             group.scrollTop = scrollTop;
@@ -3709,7 +3717,7 @@
             ...(eventEnemy || {}),
             intent: eventEnemy?.intent || nextEnemy?.intent,
         };
-        const actor = createEnemyActor(enemy, '');
+        const actor = createEnemyActor(enemy);
         actor.classList.add('is-presentation-spawn');
         $('story-enemy-group')?.append(actor);
         syncStoryEnemyGroupLayout();
@@ -5938,7 +5946,7 @@
         if (!selectedCombatCardId || !activeRun?.state) return false;
         const finish = () => {
             selectedCombatCardId = '';
-            renderCombat(activeRun.state);
+            renderCombat(activeRun.state, { selectionOnly: true });
         };
         if (withReturn && storyCursorCardMode(selectedCombatCard(activeRun.state))) returnStoryCursorCard(finish);
         else finish();
@@ -6088,11 +6096,11 @@
         });
     }
 
-    function fitVisibleStoryCombat() {
+    function fitVisibleStoryCombat({ selectionOnly = false } = {}) {
         const combatView = $('story-combat');
         if (!combatView || combatView.classList.contains('hidden')) return;
         fitStoryHandLayout();
-        syncStoryEnemyGroupLayout();
+        if (!selectionOnly) syncStoryEnemyGroupLayout();
     }
 
     function scheduleStoryViewportLayout() {
@@ -6120,7 +6128,7 @@
             if (storyCursorCardMode(card)) {
                 returnStoryCursorCard(() => {
                     selectedCombatCardId = '';
-                    renderCombat(state);
+                    renderCombat(state, { selectionOnly: true });
                 });
                 return;
             }
@@ -6128,7 +6136,7 @@
         } else {
             selectedCombatCardId = String(card.instance_id);
         }
-        renderCombat(state);
+        renderCombat(state, { selectionOnly: true });
     }
 
     function isStoryCardChoiceCandidate(item, sourceCard) {
@@ -11794,7 +11802,7 @@
         return item;
     }
 
-    function createEnemyActor(enemy, selectedTargetKind, selectableTargetIds = null) {
+    function createEnemyActor(enemy) {
         const definition = storyContent?.enemies?.[enemy?.def_id] || {};
         const actor = document.createElement('article');
         actor.className = 'story-actor story-actor-enemy classic-fighter';
@@ -11805,10 +11813,6 @@
         actor.dataset.targetKind = 'enemy';
         actor.dataset.targetId = String(enemy.id || '');
         actor.tabIndex = 0;
-        actor.classList.toggle(
-            'is-play-target',
-            selectedTargetKind === 'enemy' && selectableTargetIds?.has(String(enemy.id || '')),
-        );
 
         const name = document.createElement('div');
         name.className = 'story-actor-name classic-fighter-name';
@@ -11931,7 +11935,7 @@
         return actor;
     }
 
-    function renderCombat(state, preserveScroll = true) {
+    function renderCombat(state, { preserveScroll = true, selectionOnly = false } = {}) {
         const scrollPositions = preserveScroll ? captureStoryScrollPositions() : [];
         const combat = state.combat || {};
         const player = state.player || {};
@@ -11944,9 +11948,10 @@
         const selected = selectedCombatCard(state);
         const selectedValues = cardValues(previewedCombatCard(state));
         const blindActive = Boolean(combat.blind_active);
-        const selectedTargetKind = selected && !storyCursorCardMode(selected) ? cardTargetKind(selected) : '';
+        const targetKind = selected ? cardTargetKind(selected) : '';
+        const cursorMode = selected ? storyCursorCardMode(selected) : '';
         const selectableTargetIds = new Set(
-            selectedTargetKind === 'enemy'
+            !cursorMode && targetKind === 'enemy'
                 ? selectableStoryEnemies(state).map((enemy) => String(enemy.id || ''))
                 : [],
         );
@@ -11970,10 +11975,9 @@
         renderStoryOrbit(combat.orbit);
         renderStorySummons(combat.summons);
         const enemyGroup = $('story-enemy-group');
-        enemyGroup?.replaceChildren();
-        livingEnemies.forEach((enemyItem) => {
-            enemyGroup?.append(createEnemyActor(enemyItem, selectedTargetKind, selectableTargetIds));
-        });
+        if (enemyGroup && !selectionOnly) {
+            enemyGroup.replaceChildren(...livingEnemies.map(createEnemyActor));
+        }
         const hand = $('story-hand');
         hand?.replaceChildren();
         hand?.classList.toggle('has-selected-card', Boolean(selected));
@@ -12040,8 +12044,6 @@
             });
             hand?.append(wrapper);
         });
-        const targetKind = selected ? cardTargetKind(selected) : '';
-        const cursorMode = selected ? storyCursorCardMode(selected) : '';
         $('story-player-target')?.classList.toggle('is-play-target', !cursorMode && targetKind === 'self');
         document.querySelectorAll('.story-actor-enemy').forEach((actor) => {
             actor.classList.toggle(
@@ -12093,7 +12095,7 @@
             || coopMyReady
         );
         showView('story-combat');
-        fitVisibleStoryCombat();
+        fitVisibleStoryCombat({ selectionOnly });
         if (preserveScroll) restoreStoryScrollPositions(scrollPositions);
         syncStoryCursorCard(state);
         scheduleStoryAimUpdate(state);
@@ -13449,7 +13451,7 @@
         else if (state.phase === 'easy_relic') renderEasyRelicChoice(state);
         else if (state.phase === 'blessing') renderBlessing(state);
         else if (state.phase === 'combat' && state.combat) {
-            renderCombat(state, false);
+            renderCombat(state, { preserveScroll: false });
             if (STORY_COOP_DEMO) renderCoopAllySidebar(state);
         }
         else {
@@ -14379,7 +14381,7 @@
                     event.stopImmediatePropagation();
                     returnStoryCursorCard(() => {
                         selectedCombatCardId = '';
-                        renderCombat(activeRun.state);
+                        renderCombat(activeRun.state, { selectionOnly: true });
                     });
                 }
                 return;
