@@ -154,15 +154,36 @@ def apply_opening_deck(engine: GameEngine, player_id: int, deck: list[CardInstan
             engine.log_msg(engine._format_step_log(rule['partial_log'], source=engine.pn(player_id), count=len(moved)))
 
 
-def run_opening_event(engine: GameEngine, player_id: int, phase: str, value: int = 0) -> int | None:
-    """Settle one phase of the opening event that the player selected."""
+def apply_opening_setup(engine: GameEngine, player_id: int) -> None:
+    setup = opening_setup(engine, player_id)
+    player = engine.players[player_id]
+    health_delta = setup.get('health_delta', 0)
+    if health_delta:
+        player.health += health_delta
+        player.max_health += health_delta
+        player.base_max_health += health_delta
+        if health_delta < 0:
+            engine._note_achievement_health(player_id)
+    if initial := setup.get('initial_properties'):
+        targets = engine._opening_event_enemy_targets(player_id) if initial['target'] == 'random_enemy' else [player_id]
+        for target in targets:
+            for prop, amount in initial['add'].items():
+                current = engine._get_player_property_value(target, prop, include_suppressed=True)
+                engine._set_player_property_value(target, prop, current + amount)
+    apply_opening_deck(engine, player_id, player.deck)
+
+
+def _opening_rule(engine: GameEngine, player_id: int) -> dict:
     pick = engine.opening_event_picks[player_id]
     if pick is None:
-        return None
+        return {}
     pick = str(pick)
-    rule = _OFFICIAL_OPENING_RULES.get(pick) or (getattr(engine, 'v2_opening_event_defs', None) or {}).get(pick)
-    if not rule:
-        return None
+    return _OFFICIAL_OPENING_RULES.get(pick) or (getattr(engine, 'v2_opening_event_defs', None) or {}).get(pick, {})
+
+
+def run_opening_event(engine: GameEngine, player_id: int, phase: str, value: int = 0) -> int | None:
+    """Settle one phase of the opening event that the player selected."""
+    rule = _opening_rule(engine, player_id)
     event = rule.get('events', {}).get(phase)
     if not event:
         return None
@@ -187,6 +208,105 @@ def run_opening_event(engine: GameEngine, player_id: int, phase: str, value: int
     except (TypeError, ValueError, OverflowError):
         engine._log_mod_runtime_error(phase, ValueError('开局事件的 event_value 必须是数值'), player_id, None)
         return value
+
+
+def _payment_state_key(engine: GameEngine, player_id: int, rule: dict) -> str:
+    return opening_setup(engine, player_id).get('payment_state') or f"opening_payment:{rule['id']}"
+
+
+def _payment_keys(key: str) -> tuple[str, str, str, str, str]:
+    return (
+        f'{key}_play_count', f'{key}_last_before', f'{key}_last_gain',
+        f'{key}_last_instance_id', f'{key}_last_elixir_peak',
+    )
+
+
+def _payment_log(engine: GameEngine, player_id: int, bonus: dict, amount: int) -> str:
+    return engine._format_step_log(bonus.get('log', ''), source=engine.pn(player_id), amount=amount)
+
+
+def apply_opening_payment(engine: GameEngine, player_id: int, card: CardInstance) -> None:
+    rule = _opening_rule(engine, player_id)
+    if not (bonus := rule.get('payment_bonus')):
+        return
+    player = engine.players[player_id]
+    state = player.custom_vars
+    key = _payment_state_key(engine, player_id, rule)
+    count_key, before_key, gain_key, instance_key, peak_key = _payment_keys(key)
+    count = int(state.get(count_key, 0) or 0)
+    state.pop(peak_key, None)
+    context = {
+        'source_player': player_id,
+        'target_player': player_id,
+        'card': card,
+        'current_event': 'opening_event.payment_bonus',
+        'vars': {'opening_event_id': rule['id'], 'matched_plays': count + 1},
+    }
+    if not event_condition_allows(engine, context, bonus):
+        state.pop(before_key, None)
+        state.pop(gain_key, None)
+        state[instance_key] = -1
+        return
+
+    gained = 0
+    first = bonus.get('first', 1)
+    if count + 1 >= first and (count + 1 - first) % bonus.get('every', 1) == 0:
+        trace = getattr(engine, '_trace_rule_step', None)
+        finish = trace(engine, 'resource_op', context, card, player_id) if trace else None
+        try:
+            if bonus['resource'] == 'e':
+                resource, gain = 'elixir', player.gain_elixir
+                state[peak_key] = player.achievement_max_turn_elixir_gained
+            else:
+                resource, gain = 'magic', player.gain_magic
+            before = getattr(player, resource)
+            gain(bonus['amount'])
+            gained = max(0, getattr(player, resource) - before)
+            if gained and (message := _payment_log(engine, player_id, bonus, gained)):
+                engine.log_msg(message)
+        finally:
+            if finish:
+                finish()
+    state[count_key] = count + 1
+    state[before_key] = count
+    state[gain_key] = gained
+    state[instance_key] = card.instance_id
+
+
+def reset_opening_payment(engine: GameEngine, player_id: int) -> None:
+    rule = _opening_rule(engine, player_id)
+    if rule.get('payment_bonus'):
+        for field in _payment_keys(_payment_state_key(engine, player_id, rule)):
+            engine.players[player_id].custom_vars.pop(field, None)
+
+
+def undo_opening_payment(engine: GameEngine, player_id: int, card: CardInstance) -> None:
+    rule = _opening_rule(engine, player_id)
+    if not (bonus := rule.get('payment_bonus')):
+        return
+    player = engine.players[player_id]
+    state = player.custom_vars
+    key = _payment_state_key(engine, player_id, rule)
+    count_key, before_key, gain_key, instance_key, peak_key = _payment_keys(key)
+    if int(state.get(instance_key, -1) or -1) != card.instance_id:
+        return
+    state[count_key] = int(state.pop(before_key, 0) or 0)
+    gained = int(state.pop(gain_key, 0) or 0)
+    previous_elixir_peak = state.pop(peak_key, None)
+    state.pop(instance_key)
+    if gained > 0:
+        message = _payment_log(engine, player_id, bonus, gained)
+        for index in range(len(engine.log) - 1, -1, -1):
+            if engine.log[index] == message:
+                del engine.log[index]
+                break
+        resource = 'magic' if bonus['resource'] == 'm' else 'elixir'
+        setattr(player, resource, max(0, getattr(player, resource) - gained))
+        if previous_elixir_peak is not None:
+            player.achievement_turn_elixir_gained = max(0, player.achievement_turn_elixir_gained - gained)
+            player.achievement_max_turn_elixir_gained = max(
+                previous_elixir_peak, player.achievement_turn_elixir_gained,
+            )
 
 
 def _opening_event_weight(value: object) -> float:

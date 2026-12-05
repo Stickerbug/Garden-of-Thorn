@@ -55,8 +55,9 @@ def test_lab_pays_for_and_resolves_a_play_with_the_real_engine(mode, seats):
 def test_lab_runs_authored_opening_recovery_in_the_selected_seats_turn():
     event_id = 'lab:recovery'
     report = run_lab(
-        '1v1', steps=[], players=[{}, {'elixir': 2, 'opening_event': event_id}], turns=1,
-        opening_events=[{'id': event_id, 'events': {
+        '1v1', steps=[], players=[{}, {'elixir': 2, 'magic': 0, 'hand': ['vanilla:rose'], 'opening_event': event_id}],
+        actions=[{'action': 'end_turn', 'seat': 0}, {'action': 'play', 'seat': 1, 'target': 1, 'index': 0}],
+        opening_events=[{'id': event_id, 'payment_bonus': {'resource': 'm', 'amount': 2}, 'events': {
             'on_apply': {'steps': [{'op': 'log', 'message': '回能事件已应用'}]},
             'on_elixir_recovery': {
                 'condition': {'op': 'compare', 'a': {'op': 'event_value'}, 'operator': '=', 'b': 5},
@@ -65,9 +66,10 @@ def test_lab_runs_authored_opening_recovery_in_the_selected_seats_turn():
         }}],
     )
     assert report['success'], report['errors']
-    assert report['after'][1]['elixir'] == 9
-    assert [(step['event'], step['seat']) for step in report['trace']] == [
+    assert report['after'][1]['elixir'] == 8 and report['after'][1]['magic'] == 2
+    assert [(step['event'], step['seat']) for step in report['trace'] if step['event'].startswith('opening_event.')] == [
         ('opening_event.on_apply', 1), ('opening_event.on_elixir_recovery', 1),
+        ('opening_event.payment_bonus', 1),
     ]
 
 

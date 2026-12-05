@@ -10,6 +10,7 @@ import unittest
 
 import app  # noqa: F401  装载模组
 from game_engine import CardInstance, GameEngine
+from gtn.rules.match_opening import apply_opening_payment
 
 
 class MagicAccelerationTests(unittest.TestCase):
@@ -27,8 +28,6 @@ class MagicAccelerationTests(unittest.TestCase):
             player.deck = []
             player.discard = []
         engine.opening_event_picks[0] = 10
-        engine.players[0].custom_vars['setup_magic_acceleration'] = 1
-        engine.players[0].custom_vars['setup_magic_acceleration_play_count'] = 0
         return engine
 
     def test_odd_plays_gain_within_turn(self):
@@ -37,7 +36,7 @@ class MagicAccelerationTests(unittest.TestCase):
         card = CardInstance('Bone')
         gains = []
         for _ in range(4):
-            engine._apply_magic_acceleration_after_play(0, card)
+            apply_opening_payment(engine, 0, card)
             gains.append(engine.players[0].magic)
         self.assertEqual([1, 1, 2, 2], gains)
 
@@ -45,24 +44,18 @@ class MagicAccelerationTests(unittest.TestCase):
         """回合开始清零：新回合第 1 张又回魔。"""
         engine = self.build_engine()
         card = CardInstance('Bone')
-        engine._apply_magic_acceleration_after_play(0, card)  # +1
-        engine._apply_magic_acceleration_after_play(0, card)  # 不回
-        engine._reset_magic_acceleration_turn_count(0)
-        engine._apply_magic_acceleration_after_play(0, card)
+        apply_opening_payment(engine, 0, card)
+        apply_opening_payment(engine, 0, card)
+        engine._apply_turn_start_effects(0)
+        self.assertNotIn('setup_magic_acceleration_play_count', engine.players[0].custom_vars)
+        apply_opening_payment(engine, 0, card)
         self.assertEqual(2, engine.players[0].magic)
 
     def test_magic_cost_cards_do_not_count(self):
         engine = self.build_engine()
-        engine._apply_magic_acceleration_after_play(0, CardInstance('MagicPoisonStinger'))
+        apply_opening_payment(engine, 0, CardInstance('MagicPoisonStinger'))
         self.assertEqual(0, engine.players[0].custom_vars.get('setup_magic_acceleration_play_count', 0))
         self.assertEqual(0, engine.players[0].magic)
-
-    def test_turn_start_effect_resets_counter(self):
-        """_apply_turn_start_effects 挂钩清零（1v1 与 2v2 同）。"""
-        engine = self.build_engine()
-        engine.players[0].custom_vars['setup_magic_acceleration_play_count'] = 2
-        engine._apply_turn_start_effects(0)
-        self.assertNotIn('setup_magic_acceleration_play_count', engine.players[0].custom_vars)
 
     def test_event_text_updated(self):
         self.assertIn('第奇数张', GameEngine.OPENING_EVENTS[10]['desc'])

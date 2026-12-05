@@ -83,7 +83,20 @@
     "desc": "开局对随机1名敌方玩家施加3层灼烧",
     "position": 3,
     "order": 50,
-    "color": "#D96B3A"
+    "color": "#D96B3A",
+    "setup": {
+      "initial_properties": {
+        "target": "random_enemy",
+        "add": {"fire": 3}
+      }
+    },
+    "events": {
+      "on_apply": {
+        "steps": [
+          {"op": "log", "message": "{source}【烈焰预兆】：随机敌方+3灼烧"}
+        ]
+      }
+    }
   },
   "5": {
     "id": "vanilla:fated_draw",
@@ -163,7 +176,24 @@
     "desc": "每回合打出的第奇数张不消耗[[icon:M]]的牌，回复1[[icon:M]]",
     "position": 1,
     "order": 48,
-    "color": "#4E8FCF"
+    "color": "#4E8FCF",
+    "setup": {"payment_state": "setup_magic_acceleration"},
+    "payment_bonus": {
+      "resource": "m",
+      "amount": 1,
+      "every": 2,
+      "condition": {"op": "compare", "a": {"op": "card_prop", "property": "cost_m"}, "operator": "<=", "b": 0},
+      "log": "{source}【魔力加速】：+1M"
+    },
+    "events": {
+      "on_apply": {
+        "steps": [
+          {"op": "player_var_change", "mode": "set", "name": "setup_magic_acceleration", "value": 1},
+          {"op": "player_var_change", "mode": "set", "name": "setup_magic_acceleration_play_count", "value": 0},
+          {"op": "log", "message": "{source}【魔力加速】：每回合打出的第奇数张不消耗M的牌回复1M"}
+        ]
+      }
+    }
   },
   "11": {
     "id": "vanilla:floral_arrangement",

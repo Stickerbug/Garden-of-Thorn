@@ -11,6 +11,7 @@ from gtn.rules.card_events import dispatch_equipment_target_card_settled
 from gtn.rules.card_movement import discard_or_exile_after_play
 from gtn.rules.equipment_placement import equip_played_card
 from gtn.rules.game_engine_state import reset_card_after_play
+from gtn.rules.match_opening import apply_opening_payment
 from gtn.rules.pile_placement import reorder_deck
 from gtn.rules.runtime_inputs import card_event_declaration, choice_card_instance_ids, iter_live_cards_by_instance_id
 from mod_spec_v2 import SELECTION_PRICE_RESOURCES
@@ -498,7 +499,7 @@ def _run_card_payment_hooks(
 ) -> None:
     card._bio_pre_play_snapshot = card.to_dict()
     engine._bio_after_card_payment(player_id, card)
-    engine._apply_magic_acceleration_after_play(player_id, card)
+    apply_opening_payment(engine, player_id, card)
     engine._prepare_ocean_charge_for_play(card)
     engine._atomic_charge_self_damage(player_id, card, {}, '', choice, {'target_id': player_id})
     engine._trigger_card_target_reactions(player_id, card, choice)

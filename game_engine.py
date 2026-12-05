@@ -2583,61 +2583,6 @@ class GameEngine(reality_events.RealityEngineMixin):
 
     _opening_replacement_source_allowed = match_opening.opening_replacement_source_allowed
 
-    def _player_has_magic_acceleration_setup(self, player_id: int) -> bool:
-        if not (0 <= player_id < len(self.players)):
-            return False
-        ps = self.players[player_id]
-        custom_vars = getattr(ps, 'custom_vars', None)
-        if not isinstance(custom_vars, dict):
-            custom_vars = {}
-            ps.custom_vars = custom_vars
-        if int(custom_vars.get('setup_magic_acceleration', 0) or 0) > 0:
-            return True
-        picks = getattr(self, 'opening_event_picks', []) or []
-        if player_id >= len(picks) or str(picks[player_id]).strip() != '10':
-            return False
-        custom_vars['setup_magic_acceleration'] = 1
-        custom_vars.setdefault('setup_magic_acceleration_play_count', 0)
-        return True
-
-    def _apply_magic_acceleration_after_play(self, player_id: int, card: Optional[CardInstance] = None):
-        ps = self.players[player_id]
-        if not self._player_has_magic_acceleration_setup(player_id):
-            return
-        custom_vars = ps.custom_vars
-        if card is not None and int(getattr(card, 'cost_m', 0) or 0) > 0:
-            custom_vars.pop('setup_magic_acceleration_last_before', None)
-            custom_vars.pop('setup_magic_acceleration_last_gain', None)
-            custom_vars['setup_magic_acceleration_last_instance_id'] = -1
-            return
-        # 设计 2026-09-29：改为「每回合打出的第奇数张不消耗M的牌回1M」——
-        # 计数按本回合的无M费出牌计（回合开始清零），第1/3/5…张回魔。
-        previous_count = int(custom_vars.get('setup_magic_acceleration_play_count', 0) or 0)
-        next_count = previous_count + 1
-        gained = 0
-        if next_count % 2 == 1:
-            before_magic = ps.magic
-            ps.gain_magic(1)
-            gained = max(0, ps.magic - before_magic)
-            if gained:
-                self.log_msg(f"{self.pn(player_id)}【魔力加速】：+1M")
-        custom_vars['setup_magic_acceleration_play_count'] = next_count
-        custom_vars['setup_magic_acceleration_last_before'] = previous_count
-        custom_vars['setup_magic_acceleration_last_gain'] = gained
-        custom_vars['setup_magic_acceleration_last_instance_id'] = int(getattr(card, 'instance_id', 0) or 0)
-
-    def _reset_magic_acceleration_turn_count(self, player_id: int):
-        """每回合开始清零「本回合无M费出牌」计数（设计 2026-09-29）。"""
-        if not self._valid_player_id(player_id):
-            return
-        custom_vars = self.players[player_id].custom_vars
-        if not isinstance(custom_vars, dict):
-            return
-        custom_vars.pop('setup_magic_acceleration_play_count', None)
-        custom_vars.pop('setup_magic_acceleration_last_before', None)
-        custom_vars.pop('setup_magic_acceleration_last_gain', None)
-        custom_vars.pop('setup_magic_acceleration_last_instance_id', None)
-
     def _is_builtin_opening_event(self, event_id) -> bool:
         return isinstance(event_id, int) or (isinstance(event_id, str) and event_id.isdigit())
 
@@ -2665,32 +2610,11 @@ class GameEngine(reality_events.RealityEngineMixin):
                 },
                 None,
             )
-        ps = self.players[player_id]
         event_id = self.opening_event_picks[player_id]
         if self._is_builtin_opening_event(event_id):
-            event_id = int(event_id)
-            self.opening_event_picks[player_id] = event_id
-        health_delta = match_opening.opening_setup(self, player_id).get('health_delta', 0)
-        if health_delta:
-            ps.max_health += health_delta
-            ps.base_max_health += health_delta
-            ps.health += health_delta
-            if health_delta < 0:
-                self._note_achievement_health(player_id)
-        match_opening.apply_opening_deck(self, player_id, ps.deck)
-        if match_opening.run_opening_event(self, player_id, OPENING_APPLY_EVENT) is not None:
-            return
-        if event_id == 4:
-            target_ids = self._opening_event_enemy_targets(player_id)
-            for target_id in target_ids:
-                if self._status_application_blocked(target_id, 'fire'):
-                    continue
-                self.players[target_id].fire += 3
-            self.log_msg(f"{self.pn(player_id)}【烈焰预兆】：随机敌方+3灼烧")
-        elif event_id == 10:
-            ps.custom_vars['setup_magic_acceleration'] = 1
-            ps.custom_vars['setup_magic_acceleration_play_count'] = 0
-            self.log_msg(f"{self.pn(player_id)}【魔力加速】：每回合打出的第奇数张不消耗M的牌回复1M")
+            self.opening_event_picks[player_id] = int(event_id)
+        match_opening.apply_opening_setup(self, player_id)
+        match_opening.run_opening_event(self, player_id, OPENING_APPLY_EVENT)
 
     def _player_has_own_deck_order_visibility(self, player_id: int) -> bool:
         return bool(match_opening.opening_setup(self, player_id).get('show_deck_order'))
@@ -3820,30 +3744,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                         del played_ids[idx]
                         break
 
-    def _undo_magic_acceleration_after_pending_choice(self, player_id: int, card: Optional[CardInstance] = None):
-        ps = self.players[player_id]
-        if not self._player_has_magic_acceleration_setup(player_id):
-            return
-        custom_vars = ps.custom_vars
-        card_instance_id = int(getattr(card, 'instance_id', 0) or 0)
-        if int(custom_vars.get('setup_magic_acceleration_last_instance_id', -1) or -1) != card_instance_id:
-            return
-        custom_vars['setup_magic_acceleration_play_count'] = int(
-            custom_vars.get('setup_magic_acceleration_last_before', 0) or 0
-        )
-        gained = max(0, int(custom_vars.get('setup_magic_acceleration_last_gain', 0) or 0))
-        custom_vars.pop('setup_magic_acceleration_last_before', None)
-        custom_vars.pop('setup_magic_acceleration_last_gain', None)
-        custom_vars.pop('setup_magic_acceleration_last_instance_id', None)
-        if gained <= 0:
-            return
-        msg = f"{self.pn(player_id)}【魔力加速】：+1M"
-        for idx in range(len(self.log) - 1, -1, -1):
-            if self.log[idx] == msg:
-                del self.log[idx]
-                break
-        ps.magic = max(0, ps.magic - gained)
-
     def _remove_pending_choice_play_log(self, player_id: int, card: CardInstance, play_log_marker: Optional[int] = None):
         if play_log_marker is None:
             return
@@ -3860,7 +3760,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     ):
         ps = self.players[player_id]
         self._remove_pending_choice_play_log(player_id, card, play_log_marker)
-        self._undo_magic_acceleration_after_pending_choice(player_id, card)
+        match_opening.undo_opening_payment(self, player_id, card)
         if restore_to_hand and ps.find_hand_card(card.instance_id) is None:
             ps.hand.insert(0, card)
         self._refund_pending_choice_cost(player_id, card)

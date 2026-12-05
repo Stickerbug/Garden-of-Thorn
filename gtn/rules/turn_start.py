@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from cards import DRAW_PER_TURN, ELIXIR_RECOVERY
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
 from gtn.rules.damage_types import DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC
-from gtn.rules.match_opening import opening_setup, run_opening_event
+from gtn.rules.match_opening import opening_setup, reset_opening_payment, run_opening_event
 from gtn.rules.runtime_inputs import card_event_declaration
 from gtn.rules.timed_effects import reset_turn_player_vars
 from mod_spec_v2 import EQUIPMENT_TURN_START_EVENT, OPENING_ELIXIR_RECOVERY_EVENT
@@ -44,7 +44,7 @@ def prepare_turn_start(engine: GameEngine, player_id: int, *, run_reality_hooks:
         engine.reality_turn_start_before_recovery(player_id)
         engine.reality_turn_start_tokens(player_id)
         engine.reality_turn_reset_play_counter(player_id)
-    engine._reset_magic_acceleration_turn_count(player_id)
+    reset_opening_payment(engine, player_id)
     for expiring_id in engine._expiring_invincible_player_ids_on_turn_start(player_id):
         engine._clear_invincible_state(expiring_id)
         engine.log_msg(f"{engine.pn(expiring_id)}的无敌效果结束")

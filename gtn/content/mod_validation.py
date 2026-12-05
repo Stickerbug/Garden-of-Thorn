@@ -64,6 +64,8 @@ from mod_spec_v2 import (
     MOVE_CARD_ZONES,
     OPENING_EVENT_FIELDS,
     OPENING_EVENT_PHASES,
+    OPENING_PAYMENT_BONUS_FIELDS,
+    OPENING_PAYMENT_RESOURCES,
     PILE_POSITIONS,
     PILE_ZONES,
     PLAYER_VAR_RESETS,
@@ -602,6 +604,12 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                              errors: List[str], warnings: List[str]) -> None:
     if "legacy_id" in resource:
         errors.append(f"{label}.legacy_id 已移除，请使用完整资源 id")
+    if "payment_bonus" in resource:
+        path = f"{label}.payment_bonus"
+        if registry == "opening_events":
+            _validate_opening_payment_bonus(resource["payment_bonus"], path, errors)
+        else:
+            errors.append(f"{path} 只能用于开局事件")
     if TAG_TURN_START_AUTO_PLAY in resource:
         path = f"{label}.{TAG_TURN_START_AUTO_PLAY}"
         if registry != "tags":
@@ -858,6 +866,24 @@ def _is_condition(value: Any) -> bool:
     return isinstance(value, bool) or (
         isinstance(value, dict) and isinstance(value.get("op"), str) and value["op"] in CONDITION_OPS
     )
+
+
+def _validate_opening_payment_bonus(value: Any, path: str, errors: list[str]) -> None:
+    if not isinstance(value, dict):
+        errors.append(f"{path} 必须是对象")
+        return
+    for field in sorted(value.keys() - set(OPENING_PAYMENT_BONUS_FIELDS)):
+        errors.append(f"{path}.{field} 不是出牌奖励参数")
+    if value.get("resource") not in OPENING_PAYMENT_RESOURCES:
+        errors.append(f"{path}.resource 必须是 {' / '.join(OPENING_PAYMENT_RESOURCES)}")
+    for field, default in (("amount", None), ("first", 1), ("every", 1)):
+        number = value.get(field, default)
+        if type(number) is not int or number < 1:
+            errors.append(f"{path}.{field} 必须是正整数")
+    if "condition" in value and not _is_condition(value["condition"]):
+        errors.append(f"{path}.condition 必须是布尔值或条件表达式")
+    if "log" in value and not isinstance(value["log"], str):
+        errors.append(f"{path}.log 必须是字符串")
 
 
 def _validate_equipment_status_armor(value: Any, path: str, errors: list[str]) -> None:

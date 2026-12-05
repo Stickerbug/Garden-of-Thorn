@@ -147,6 +147,8 @@ OPENING_TURN_END_EVENT = "on_turn_end"
 OPENING_EVENT_PHASES = (OPENING_APPLY_EVENT, OPENING_ELIXIR_RECOVERY_EVENT, OPENING_TURN_END_EVENT)
 SYNCHRONOUS_OPENING_PHASES = (OPENING_ELIXIR_RECOVERY_EVENT, OPENING_TURN_END_EVENT)
 OPENING_EVENT_FIELDS = ("steps", "condition")
+OPENING_PAYMENT_BONUS_FIELDS = ("resource", "amount", "first", "every", "condition", "log")
+OPENING_PAYMENT_RESOURCES = ("e", "m")
 PLAYER_VAR_RESETS = ("turn_start",)
 EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
@@ -2074,6 +2076,8 @@ AUTHOR_SCHEMA = {
     "openingEventPhases": list(OPENING_EVENT_PHASES),
     "synchronousOpeningPhases": list(SYNCHRONOUS_OPENING_PHASES),
     "openingEventFields": list(OPENING_EVENT_FIELDS),
+    "openingPaymentBonusFields": list(OPENING_PAYMENT_BONUS_FIELDS),
+    "openingPaymentResources": list(OPENING_PAYMENT_RESOURCES),
     "playerVarResets": list(PLAYER_VAR_RESETS),
     "damageCardZones": list(DAMAGE_CARD_ZONES),
     "damagePreStages": list(DAMAGE_PRE_STAGES),
