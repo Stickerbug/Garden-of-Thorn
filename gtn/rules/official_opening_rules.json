@@ -88,7 +88,7 @@
   "5": {
     "id": "vanilla:fated_draw",
     "name": "命运抽签",
-    "desc": "少抽1张牌，然后从总抽牌库选择1张牌洗入牌库",
+    "desc": "常规选牌少选1张，再从总牌池选1张洗入牌库",
     "position": 3,
     "order": 60,
     "color": "#8B6FD8",
@@ -98,7 +98,7 @@
         "mode": "add",
         "selection": "add_def_ids",
         "limit": 1,
-        "log": "{source}【命运抽签】：少抽1张牌，{count}张牌洗入牌库"
+        "log": "{source}【命运抽签】：常规选牌少选1张，{count}张牌洗入牌库"
       }
     }
   },

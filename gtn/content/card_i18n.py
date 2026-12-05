@@ -260,7 +260,14 @@ OPENING_EVENT_I18N = {
     },
     5: {
         'name': _t('命运抽签', 'Fated Draw', 'Pioche du destin', 'Compra do Destino', 'Жребий судьбы', '運命のドロー'),
-        'desc': _t('少抽1张牌，然后从总抽牌库选择1张牌洗入牌库', 'Draw 1 fewer card, then choose 1 card from the full draft pool and shuffle it into your deck', 'Piochez 1 carte de moins, puis choisissez 1 carte dans la réserve complète et mélangez-la dans votre deck', 'Compre 1 carta a menos, depois escolha 1 carta do conjunto completo e embaralhe-a no seu deck', 'Возьмите на 1 карту меньше, затем выберите 1 карту из общего пула и замешайте её в колоду', '1枚少なく引き、その後全体カードプールから1枚を選んで山札に混ぜる'),
+        'desc': _t(
+            '常规选牌少选1张，再从总牌池选1张洗入牌库',
+            'Draft 1 fewer card, then shuffle 1 card of your choice from the full pool into your deck',
+            'Sélectionnez 1 carte de moins, puis choisissez 1 carte dans la réserve complète et mélangez-la dans votre deck',
+            'Escolha 1 carta a menos na seleção, depois escolha 1 carta do conjunto completo e embaralhe-a no seu deck',
+            'При наборе выберите на 1 карту меньше, затем замешайте в колоду 1 карту на выбор из общего пула',
+            'カード選択で1枚少なく選び、その後、全カードプールから1枚選んで山札に混ぜる',
+        ),
     },
     6: {
         'name': _t('能量涌动', 'Energy Surge', 'Poussée d’énergie', 'Surto de Energia', 'Всплеск энергии', 'エネルギー奔流'),
