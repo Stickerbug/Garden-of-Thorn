@@ -32962,7 +32962,7 @@ function appendStatusTagNodes(container, playerData, containerId = null) {
     }
     if (p.equipment_protection > 0) tags.push({ key: 'equip_protect', name: UI.status_equip_protect, abbr: 'EP', val: p.equipment_protection, fg: COLORS.indestructible, bg: COLORS.indestructible_bg });
     const statusImmune = customCount('status_immune', 'immune', '状态免疫');
-    if (statusImmune > 0) tags.push({ key: 'status_immune', name: UI.status_immune || '状态免疫', abbr: '免疫', val: '', fg: '#16A085', bg: '#E8F8F5' });
+    if (statusImmune > 0) tags.push({ key: 'status_immune', name: UI.status_immune || '状态免疫', abbr: '免疫', val: statusImmune, fg: '#16A085', bg: '#E8F8F5' });
     const stunnedStacks = Math.max(Number(p.skip_turn || 0), customCount('dizzy', 'stunned', 'skip_turn', '眩晕'));
     if (stunnedStacks > 0) tags.push({ key: 'stunned', name: UI.status_stunned, abbr: 'Stn', val: stunnedStacks, fg: COLORS.damage, bg: COLORS.damage_bg });
     const attackBlocked = Math.max(Number(p.attack_blocked || 0), customCount('attack_blocked', '禁攻'));

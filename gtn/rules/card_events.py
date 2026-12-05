@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 from cards import CardInstance
+from gtn.rules.card_declarations import card_resource_id
 from gtn.rules.damage_types import (
     DAMAGE_TAG_BATTERY, DAMAGE_TAG_FIRE, DAMAGE_TAG_PHYSICAL, DAMAGE_TAG_POISON,
     DAMAGE_TYPE_MAGIC, DAMAGE_TYPE_PHYSICAL,
@@ -102,7 +103,7 @@ def v2_hook_filter_matches(self: GameEngine, hook: dict, context: dict) -> bool:
             if str(expected) not in self._effective_card_flags(card):
                 return False
         elif key == 'card_id':
-            if not card or str(getattr(card, 'def_id', '')) != str(expected):
+            if not card or card_resource_id(card) != expected:
                 return False
         elif key == 'card_var':
             if expected not in (getattr(card, 'custom_vars', None) or {}):

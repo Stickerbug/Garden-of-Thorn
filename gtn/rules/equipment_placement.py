@@ -23,8 +23,6 @@ TRANSFORMED_EQUIPMENT_CARD_ID = '_transformed_equipment_card_id'
 # Keep the existing player-state keys used by snapshots and the wire format.
 _PROJECTED_ARMOR = 'desert_topaz_armor_applied'
 _STATUS_ARMOR = 'garden_magic_disc_armor_applied'
-_PROJECTED_IMMUNITY = 'desert_topaz_immunity_applied'
-_PREEXISTING_IMMUNITY = 'desert_topaz_had_external_immunity'
 _CAPACITY_TARGET = 'jurassic_magic_soil_applied_target'
 
 
@@ -38,6 +36,7 @@ def register_equipment(
     apply_scripted_rules: bool = True, position: str | int = 'bottom',
 ) -> None:
     place_card_in_pile(engine.players[owner_id].equipment, equipment, position, randint=random.randint)
+    refresh_equipment_immunity(engine, owner_id, equipment)
     engine._note_equipment_equipped(equipment.owner, equipment)
     if apply_scripted_rules and engine._equipment_uses_non_stack_rule(equipment):
         engine._ensure_non_stack_equipment_order(equipment)
@@ -200,13 +199,15 @@ def _while_equipped_projection(equipment: EquipmentInstance) -> dict:
     return values if isinstance(values, dict) else {}
 
 
-def has_projected_status_immunity(engine: GameEngine, target_id: int) -> bool:
-    if not (0 <= target_id < len(engine.players)):
-        return False
-    return bool(sum(
-        _while_equipped_projection(eq).get('status_immunity') is True
+def refresh_equipment_immunity(engine: GameEngine, owner_id: int, equipment: EquipmentInstance) -> None:
+    """Make the current total visible to listeners at an equipment zone boundary."""
+    if not _while_equipped_projection(equipment).get('status_immunity'):
+        return
+    target_id = engine._equipment_effect_target_id(equipment, owner_id)
+    engine.players[target_id].equipment_immunity_layers = sum(
+        _while_equipped_projection(eq).get('status_immunity', 0)
         for _, eq in engine._iter_equipment_targeting_player(target_id)
-    ))
+    )
 
 
 def _replace_projected_armor(player: PlayerState, key: str, amount: int, *, refill: bool = False) -> None:
@@ -220,31 +221,11 @@ def _replace_projected_armor(player: PlayerState, key: str, amount: int, *, refi
 
 
 def _refresh_projected_player_bonuses(
-    engine: GameEngine, armor_by_seat: Sequence[int], immunity_by_seat: Sequence[bool],
+    engine: GameEngine, armor_by_seat: Sequence[int], immunity_by_seat: Sequence[int],
 ) -> None:
     for target_id, ps in enumerate(engine.players):
-        custom_vars = ps.custom_vars
-        custom_statuses = getattr(ps, 'custom_statuses', {}) or {}
         _replace_projected_armor(ps, _PROJECTED_ARMOR, armor_by_seat[target_id], refill=True)
-
-        projected_immunity = bool(custom_vars.get(_PROJECTED_IMMUNITY))
-        if immunity_by_seat[target_id]:
-            if not projected_immunity:
-                custom_vars[_PREEXISTING_IMMUNITY] = any(
-                    int(custom_statuses.get(key, 0) or 0) > 0
-                    for key in ('status_immune', 'immune', '状态免疫')
-                )
-            custom_vars[_PROJECTED_IMMUNITY] = True
-            custom_statuses['status_immune'] = max(
-                1,
-                int(custom_statuses.get('status_immune', 0) or 0),
-            )
-        elif projected_immunity:
-            had_external = bool(custom_vars.pop(_PREEXISTING_IMMUNITY, False))
-            custom_vars.pop(_PROJECTED_IMMUNITY, None)
-            if not had_external and not engine._has_other_immunity_equipment_targeting(target_id):
-                engine._clear_status_immune_aliases(target_id)
-        ps.custom_statuses = custom_statuses
+        ps.equipment_immunity_layers = immunity_by_seat[target_id]
 
 
 def _apply_status_armor(
@@ -339,22 +320,19 @@ def refresh_equipment_derived_player_flags(engine: GameEngine, player_id: int = 
             sync_equipment_capacity(engine, owner_id, eq)
     seats = len(engine.players)
     armor_by_seat = [0] * seats
-    immunity_by_seat = [False] * seats
+    immunity_by_seat = [0] * seats
     rules_by_seat = [[] for _ in range(seats)]
     for _, target_id, equipment in _active_equipment_targets(engine):
         if not 0 <= target_id < seats:
             continue
         projection = _while_equipped_projection(equipment)
         armor_by_seat[target_id] += projection.get('armor', 0)
-        immunity_by_seat[target_id] |= projection.get('status_immunity') is True
+        immunity_by_seat[target_id] += projection.get('status_immunity', 0)
         rule = projection.get('armor_by_status')
         if rule:
             rules_by_seat[target_id].append(rule)
     _refresh_projected_player_bonuses(engine, armor_by_seat, immunity_by_seat)
     _apply_status_armor(engine, rules_by_seat)
 
-    # Pill applies status immunity through its card event to the chosen effect target.
-    # Equipment itself stays in the user's equipment area, so deriving the status from
-    # the equipment owner would incorrectly make both players immune.
     for pid in range(len(engine.players)):
         engine._hel_sync_crit_multiplier_display(pid)

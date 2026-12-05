@@ -1086,13 +1086,12 @@ class GameEngine(reality_events.RealityEngineMixin):
             ps.bleed = max(0, int(ps.bleed))
         elif status in ('fragment', 'fragment_stacks', '碎片'):
             ps.fragment_stacks = max(0, int(ps.fragment_stacks))
-        elif status in ('status_immune', 'immune', '状态免疫'):
-            ps.custom_statuses = getattr(ps, 'custom_statuses', {})
-            value = 1 if any(int(ps.custom_statuses.get(key, 0) or 0) > 0 for key in ('status_immune', 'immune', '状态免疫')) else 0
-            for key in ('status_immune', 'immune', '状态免疫'):
+        elif status in status_projection.STATUS_IMMUNITY_KEYS:
+            value = status_projection.stored_immunity_layers(ps.custom_statuses)
+            for key in status_projection.STATUS_IMMUNITY_KEYS:
                 ps.custom_statuses.pop(key, None)
-            if value > 0:
-                ps.custom_statuses['status_immune'] = 1
+            if value:
+                ps.custom_statuses['status_immune'] = value
         elif status:
             ps.custom_statuses = getattr(ps, 'custom_statuses', {})
             value = int(ps.custom_statuses.get(status, 0) or 0)
@@ -2068,6 +2067,7 @@ class GameEngine(reality_events.RealityEngineMixin):
         for ps in getattr(self, 'players', []):
             ps.extra_hand_limit_bonus = 0
             ps.external_zero_e_ignore_hand_limit = False
+            ps.external_m_cost_ignore_hand_limit = False
         for owner_id, owner_state in enumerate(getattr(self, 'players', []) or []):
             for eq in getattr(owner_state, 'equipment', []) or []:
                 if not self._equipment_runtime_active(eq):
@@ -2076,16 +2076,19 @@ class GameEngine(reality_events.RealityEngineMixin):
                     target_id = int(getattr(eq, 'effect_target', owner_id))
                 except Exception:
                     target_id = owner_id
+                card = getattr(eq, 'card_instance', None)
                 if target_id != owner_id and 0 <= target_id < len(self.players):
-                    if card_has_flag(getattr(eq, 'card_instance', None), 'hand_limit_bonus'):
+                    if card_has_flag(card, 'hand_limit_bonus'):
                         self.players[target_id].extra_hand_limit_bonus += 1
-                    if card_has_flag(getattr(eq, 'card_instance', None), 'zero_e_ignore_hand_limit'):
+                    if card_has_flag(card, 'zero_e_ignore_hand_limit'):
                         self.players[target_id].external_zero_e_ignore_hand_limit = True
-                if 0 <= target_id < len(self.players) and card_has_flag(getattr(eq, 'card_instance', None), 'hand_limit_penalty'):
+                    if card_has_flag(card, 'm_cost_ignore_hand_limit'):
+                        self.players[target_id].external_m_cost_ignore_hand_limit = True
+                if 0 <= target_id < len(self.players) and card_has_flag(card, 'hand_limit_penalty'):
                     # 惩罚层数来自牌面数据。只有标记的旧牌按 1 层计算。
                     penalty = 1
                     try:
-                        declared = declared_card_value(getattr(eq, 'card_instance', None), 'hand_limit_penalty', 1)
+                        declared = declared_card_value(card, 'hand_limit_penalty', 1)
                         penalty = max(1, int(declared or 1))
                     except (TypeError, ValueError):
                         penalty = 1
@@ -5753,23 +5756,7 @@ class GameEngine(reality_events.RealityEngineMixin):
     # ``remove_tag``（后者是超集：``add_tag`` 多支持 ``return_log`` / ``silent``），
     # 实现整体删除；旧名写出来会拿到 mod_spec_v2.REMOVED_ATOMIC_OPS 的显式报错。
     def _is_status_immune(self, player_id: int) -> bool:
-        if equipment_placement.has_projected_status_immunity(self, player_id):
-            return True
-        ps = self.players[player_id]
-        custom = getattr(ps, 'custom_statuses', None)
-        if not custom:
-            return False
-        for key in ('status_immune', 'immune', '状态免疫'):
-            raw = custom.get(key, 0)
-            if isinstance(raw, dict):
-                raw = raw.get('stacks', raw.get('stack', raw.get('value', raw.get('layers', 0))))
-            try:
-                if int(raw or 0) > 0:
-                    return True
-            except Exception:
-                if raw:
-                    return True
-        return False
+        return self.players[player_id].status_immunity_layers > 0
 
     def _is_suppressed_status_var(self, player_id: int, name: str) -> bool:
         """Return true when a custom variable is an alias for a suppressed built-in status."""
@@ -5881,14 +5868,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 self._discard_card(ps, rebound_card)
                 self.log_msg(f"{self.pn(player_id)}的{rebound_card.name_cn}因其他卡牌暴击进入弃牌堆")
 
-    def _clear_status_immune_aliases(self, player_id: int):
-        if not (0 <= player_id < len(self.players)):
-            return
-        ps = self.players[player_id]
-        ps.custom_statuses = getattr(ps, 'custom_statuses', {}) or {}
-        for key in ('status_immune', 'immune', '状态免疫'):
-            ps.custom_statuses.pop(key, None)
-
     def _equipment_effect_target_id(self, eq: EquipmentInstance, fallback_owner_id: int) -> int:
         try:
             target_id = int(getattr(eq, 'effect_target', fallback_owner_id))
@@ -5898,7 +5877,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             target_id = fallback_owner_id
         return target_id
 
-    _has_other_immunity_equipment_targeting = equipment_removal.has_other_immunity_equipment_targeting
     _has_other_sponge_targeting = equipment_removal.has_other_sponge_targeting
     _cleanup_equipment_derived_effects = equipment_removal.cleanup_equipment_derived_effects
     _destroy_equipment = equipment_removal.destroy_equipment
@@ -10832,7 +10810,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return None
         applied = int(after) - int(before)
         label = self._status_log_label(status)
-        immune_key = str(status).split(':')[-1] in ('status_immune', 'immune', '状态免疫')
         if isinstance(log_value, str):
             if action == 'remove':
                 return self._format_step_log(
@@ -10842,14 +10819,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             return self._format_step_log(
                 log_value, target=self.pn(target_id), amount=amount, status=label,
             )
-        if immune_key:
-            if action == 'set':
-                return f"{self.pn(target_id)}{'获得' if after > 0 else '失去'}状态免疫"
-            if applied > 0:
-                return f"{self.pn(target_id)}获得状态免疫"
-            if applied < 0:
-                return f"{self.pn(target_id)}失去状态免疫"
-            return None
         if action == 'set':
             return f"{self.pn(target_id)}的{label}变为{after}层"
         if not applied:
@@ -10941,14 +10910,15 @@ class GameEngine(reality_events.RealityEngineMixin):
             else:
                 value = max(0, current + layers)
             self._set_status_alias_value_for(target_id, declaration, value)
-        elif status_key in ('status_immune', 'immune', '状态免疫'):
-            ps.custom_statuses = getattr(ps, 'custom_statuses', {})
-            for key in ('status_immune', 'immune', '状态免疫'):
-                ps.custom_statuses.pop(key, None)
-            if mode in ('add', 'set') and layers > 0:
-                ps.custom_statuses['status_immune'] = 1
-            elif mode == 'remove' and before - layers > 0:
-                ps.custom_statuses['status_immune'] = 1
+        elif status_key in status_projection.STATUS_IMMUNITY_KEYS:
+            current = status_projection.stored_immunity_layers(ps.custom_statuses)
+            if mode == 'set':
+                value = max(0, layers)
+            elif mode == 'clear':
+                value = 0
+            else:
+                value = max(0, current + (layers if mode == 'add' else -layers))
+            self._set_custom_status_alias_group(target_id, 'status_immune', status_projection.STATUS_IMMUNITY_KEYS, value)
         elif status_key in ('invincible', 'invulnerable', '无敌'):
             # Round 103 / 批次 DD：无敌从 ``player_status_layers`` 并进 ``status_op``
             # （反馈 #177：两个原子功能几乎重复）。语义逐条照搬旧实现：

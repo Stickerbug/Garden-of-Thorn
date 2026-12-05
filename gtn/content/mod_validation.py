@@ -798,8 +798,6 @@ def _validate_while_equipped(value: Any, path: str, errors: list[str]) -> None:
             errors.append(f"{path}.{field} 不是装备持续效果参数")
         elif kind == "nonnegative_integer" and (type(setting) is not int or setting < 0):
             errors.append(f"{path}.{field} 必须是非负整数")
-        elif kind == "boolean" and not isinstance(setting, bool):
-            errors.append(f"{path}.{field} 必须是布尔值")
         elif kind == "status_armor":
             _validate_equipment_status_armor(setting, f"{path}.{field}", errors)
         elif kind == "card_filter":
@@ -1058,6 +1056,8 @@ def _validate_event_hooks(value: Any, errors: List[str], warnings: List[str]) ->
                 errors.append(f"{path} 只能用于 on_card_exiled")
             else:
                 _validate_exile_reasons(filter_spec["exile_reason"], path, errors)
+        if isinstance(filter_spec, dict) and "card_id" in filter_spec and not is_namespaced_id(filter_spec["card_id"]):
+            errors.append(f"event_hooks[{i}].filter.card_id 必须是完整卡牌 ID")
         if isinstance(filter_spec, dict) and "card_var" in filter_spec:
             name = filter_spec["card_var"]
             if not isinstance(name, str) or not name.strip():

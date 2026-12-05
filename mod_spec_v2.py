@@ -184,9 +184,8 @@ EQUIPMENT_STATUS_ARMOR_FIELDS = frozenset({"status", "present", "absent"})
 EQUIPMENT_DRAW_DAMAGE_FIELDS = frozenset({"amount", "damage_type", "damage_tag", "source_text"})
 DAMAGE_TYPES = (DAMAGE_TYPE_PHYSICAL, DAMAGE_TYPE_MAGIC)
 WHILE_EQUIPPED_FIELDS = {
-    **dict.fromkeys(("armor", *EQUIPMENT_CAPACITY_STATS), "nonnegative_integer"),
+    **dict.fromkeys(("armor", "status_immunity", *EQUIPMENT_CAPACITY_STATS), "nonnegative_integer"),
     "armor_by_status": "status_armor",
-    "status_immunity": "boolean",
     "block_attack": "card_filter",
 }
 

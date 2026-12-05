@@ -55,12 +55,30 @@ _LEGACY_BOOLEAN_NAMES = frozenset((
     'poison', 'burn', 'toxic', 'dodge', 'equip_protection', 'equipment_protection',
     '装备摧毁保护', '装备保护',
 ))
-_IMMUNITY_NAMES = ('status_immune', 'immune', '状态免疫')
+STATUS_IMMUNITY_KEYS = ('status_immune', 'immune', '状态免疫')
+
+
+def stored_immunity_layers(statuses: dict) -> int:
+    """Read the count once even if a snapshot has several spellings of the same status."""
+    if not statuses:
+        return 0
+    count = 0
+    for key in STATUS_IMMUNITY_KEYS:
+        value = statuses.get(key, 0)
+        if isinstance(value, dict):
+            value = value.get('stacks', value.get('stack', value.get('value', value.get('layers', 0))))
+        try:
+            count = max(count, int(value or 0))
+        except (TypeError, ValueError):
+            continue
+    return count
 
 
 def has_status_condition(self: GameEngine, target_id: int, status: str, *, named: bool) -> bool:
     """Keep the original named and bare condition spellings and immunity mask."""
-    if self._is_status_immune(target_id) and status not in _IMMUNITY_NAMES:
+    if status in STATUS_IMMUNITY_KEYS:
+        return self._is_status_immune(target_id)
+    if self._is_status_immune(target_id):
         return False
     if named:
         alias = self._status_alias_declaration(status)
@@ -93,8 +111,8 @@ def status_count(self: GameEngine, target_id: int, status: object) -> int:
     status = str(status or '').strip()
     if status in ('invincible', '无敌', 'invulnerable'):
         return int(bool(getattr(player, 'invincible', False)))
-    if status in _IMMUNITY_NAMES:
-        return 1 if self._is_status_immune(target_id) else 0
+    if status in STATUS_IMMUNITY_KEYS:
+        return player.status_immunity_layers
     if self._is_status_immune(target_id):
         return 0
     alias = self._status_alias_declaration(status)
@@ -138,9 +156,9 @@ def status_stack_value(self: GameEngine, target_id: int, status_id, *, ignore_im
     status_text = str(status_id or '').strip()
     if not status_text:
         return 0
-    immune_key = status_text.split(':')[-1] in _IMMUNITY_NAMES
+    immune_key = status_text.split(':')[-1] in STATUS_IMMUNITY_KEYS
     if immune_key:
-        return 1 if self._is_status_immune(target_id) else 0
+        return self.players[target_id].status_immunity_layers
     if self._is_status_immune(target_id) and not ignore_immunity:
         # 状态免疫只压制生效：写入照常，读取按 0 计（两条路径一致）。
         return 0
@@ -169,7 +187,8 @@ def canonical_status_entries(self: GameEngine, player_id: int) -> list[tuple[str
 
     if not (0 <= player_id < len(self.players)):
         return []
-    statuses = getattr(self.players[player_id], 'custom_statuses', {}) or {}
+    player = self.players[player_id]
+    statuses = player.visible_statuses() if player.equipment_immunity_layers else player.custom_statuses
     entries: Dict[str, int] = {}
     for key in list(statuses):
         definition = self._get_v2_status_def(key)

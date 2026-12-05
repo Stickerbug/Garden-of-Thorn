@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from gtn.rules.direct_damage import apply_health_loss
 from gtn.rules.equipment_draw_damage import remove_draw_damage
-from gtn.rules.equipment_placement import sync_equipment_capacity
+from gtn.rules.equipment_placement import refresh_equipment_immunity, sync_equipment_capacity
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -57,19 +57,9 @@ def _set_sealed_equipment_passives(
         return
     eq.custom_vars = custom
     target_id = engine._equipment_effect_target_id(eq, owner_id)
-    target = engine.players[target_id]
-
     sync_equipment_capacity(engine, owner_id, eq, inactive=suspend)
     from gtn.rules.declared_card_effects import apply_equipment_projection
     apply_equipment_projection(engine, owner_id, eq, 'suspend' if suspend else 'resume')
-    if engine._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment'):
-        if suspend:
-            if not engine._has_other_immunity_equipment_targeting(target_id, exclude_eq=eq):
-                engine._clear_status_immune_aliases(target_id)
-        else:
-            target.custom_statuses = getattr(target, 'custom_statuses', {}) or {}
-            target.custom_statuses['status_immune'] = max(1, int(target.custom_statuses.get('status_immune', 0) or 0))
-
     root_layers = max(0, int(custom.get('jungle_root_layers', 0) or 0))
     if root_layers > 0:
         _change_equipment_root_layers(engine, target_id, -root_layers if suspend else root_layers)
@@ -94,10 +84,10 @@ def apply_sealed_to_equipment(engine: GameEngine, owner_id: int, eq: EquipmentIn
     current = engine._equipment_sealed_layers(eq)
     if amount <= 0:
         return current
-    if current <= 0:
-        engine._suspend_sealed_equipment_passives(owner_id, eq)
     value = current + amount
     eq.custom_vars['sewers_sealed'] = value
+    if current <= 0:
+        engine._suspend_sealed_equipment_passives(owner_id, eq)
     return value
 
 
@@ -152,12 +142,6 @@ def _has_other_equipment_targeting(
     return False
 
 
-def has_other_immunity_equipment_targeting(
-    engine: GameEngine, target_id: int, exclude_eq: EquipmentInstance | None = None,
-) -> bool:
-    return _has_other_equipment_targeting(engine, target_id, 'status_immune_equipment', exclude_eq)
-
-
 def has_other_sponge_targeting(
     engine: GameEngine, target_id: int, exclude_eq: EquipmentInstance | None = None,
 ) -> bool:
@@ -178,7 +162,6 @@ def cleanup_equipment_derived_effects(
     apply_equipment_projection(engine, owner_id, eq, 'cleanup',
                                run_destroy_event=run_destroy_event,
                                was_sealed=was_sealed_suspended)
-    is_pill = engine._card_has_flag(getattr(eq, 'card_instance', None), 'status_immune_equipment')
     has_destroy_script = engine._has_card_event(eq.card_def, 'equipment_destroy')
     # Keep the legacy Sponge fallback when the script does not dispatch.
     if run_destroy_event and has_destroy_script and non_stack_active:
@@ -203,22 +186,6 @@ def cleanup_equipment_derived_effects(
         else:
             engine.log_msg("海绵被摧毁！无中毒层数")
 
-    if is_pill:
-        other_pill_covers_target = engine._has_other_immunity_equipment_targeting(
-            effect_target_id,
-            exclude_eq=eq,
-        )
-        if (
-            not (run_destroy_event and has_destroy_script)
-            and not other_pill_covers_target
-        ):
-            engine._clear_status_immune_aliases(effect_target_id)
-            engine.log_msg("药丸被摧毁！状态免疫失效")
-        # Clean up immunity that may have been applied to the equipment owner by older
-        # owner-derived Pill logic. Keep it if another active Pill still targets them.
-        if owner_id != effect_target_id and not engine._has_other_immunity_equipment_targeting(owner_id, exclude_eq=eq):
-            engine._clear_status_immune_aliases(owner_id)
-
     root_layers = 0
     try:
         root_layers = int((getattr(eq, 'custom_vars', {}) or {}).get('jungle_root_layers', 0) or 0)
@@ -242,6 +209,7 @@ def _settle_equipment_removal(
     engine._cleanup_equipment_derived_effects(owner_id, equipment, run_destroy_event=True)
     if not forced_exile or equipment in owner.equipment:
         owner.equipment.remove(equipment)
+    refresh_equipment_immunity(engine, owner_id, equipment)
     if forced_exile or 'exile' in engine._effective_card_flags(equipment.card_instance):
         engine._put_card_in_exile(owner_id, equipment.card_instance)
     else:

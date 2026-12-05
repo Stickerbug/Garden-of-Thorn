@@ -28,6 +28,7 @@ from gtn.rules.card_declarations import card_has_flag, card_identity, card_reset
 from gtn.rules.card_flags import card_flags_include
 from gtn.rules import draw_damage_snapshot
 from gtn.rules.equipment_draw_damage import DRAW_DAMAGE_RECORD, DRAW_DAMAGE_TOTALS
+from gtn.rules.status_projection import STATUS_IMMUNITY_KEYS, stored_immunity_layers
 from mod_runtime_v2 import LoopBreak, LoopContinue
 
 if TYPE_CHECKING:
@@ -548,6 +549,7 @@ class PlayerState:
             '\u4e09\u89d2\u5f62\u5c42\u6570': 0,
         }
         self.custom_statuses: Dict[str, int] = {}
+        self.equipment_immunity_layers = 0
         self.negate_next_skill: bool = False
         self.is_first_player: bool = False
         self._enter_hand_callback = None
@@ -562,6 +564,7 @@ class PlayerState:
     def __setstate__(self, state: dict) -> None:
         self.__dict__.update(state)
         draw_damage_snapshot.restore_player_vars(self.custom_vars)
+        self.__dict__.setdefault('equipment_immunity_layers', 0)
 
     def to_dict(self, include_private: bool = True) -> dict:
         d = {
@@ -684,9 +687,11 @@ class PlayerState:
                 else None
             ),
             'match_start_snapshot': dict(self.match_start_snapshot),
-            'custom_statuses': dict(self.custom_statuses),
+            'custom_statuses': self.visible_statuses(),
         }
         if include_private:
+            if self.equipment_immunity_layers:
+                d['equipment_immunity_layers'] = self.equipment_immunity_layers
             # 手牌卡带 owner_id：客户端按卡归属解析装备皮肤（GS-272 自己
             # 手牌此前缺 owner_id，playerCardSkinAt 解析不到→无皮肤）
             d['hand'] = [card_dict_with_owner(c, self.player_id) for c in self.hand]
@@ -858,7 +863,13 @@ class PlayerState:
             ps.custom_vars = dict(d.get('custom_vars') or {})
             draw_damage_snapshot.restore_player_vars(ps.custom_vars)
         if 'custom_statuses' in d:
-            ps.custom_statuses = d.get('custom_statuses', {})
+            ps.custom_statuses = dict(d.get('custom_statuses') or {})
+        ps.equipment_immunity_layers = max(0, int(d.get('equipment_immunity_layers') or 0))
+        if ps.equipment_immunity_layers:
+            granted = stored_immunity_layers(ps.custom_statuses) - ps.equipment_immunity_layers
+            ps.custom_statuses.pop('status_immune', None)
+            if granted > 0:
+                ps.custom_statuses['status_immune'] = granted
         ps.custom_vars.setdefault('\u5496\u5561\u9996\u6b21\u4f7f\u7528', 1 if ps.coffee_first_use else 0)
         return ps
 
@@ -1042,7 +1053,7 @@ class PlayerState:
     def heal(self, amount: int):
         before = self.health
         if amount > 0 and self.heal_block > 0:
-            if not self._is_status_immune_internal():
+            if not self.status_immunity_layers:
                 reduction = min(1.0, 0.5 * self.heal_block)
                 amount = max(0, int(amount * (1.0 - reduction)))
             self.heal_block = max(0, self.heal_block - 1)
@@ -1053,9 +1064,18 @@ class PlayerState:
         except Exception:
             pass
 
-    def _is_status_immune_internal(self) -> bool:
-        custom = getattr(self, 'custom_statuses', {}) or {}
-        return any(int(custom.get(key, 0) or 0) > 0 for key in ('status_immune', 'immune', '状态免疫'))
+    @property
+    def status_immunity_layers(self) -> int:
+        return self.equipment_immunity_layers + stored_immunity_layers(self.custom_statuses)
+
+    def visible_statuses(self) -> dict:
+        statuses = dict(self.custom_statuses)
+        layers = self.status_immunity_layers
+        if layers:
+            for alias in STATUS_IMMUNITY_KEYS:
+                statuses.pop(alias, None)
+            statuses['status_immune'] = layers
+        return statuses
 
     def gain_elixir(self, amount: int):
         before = self.elixir

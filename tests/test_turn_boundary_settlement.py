@@ -631,34 +631,52 @@ class TurnBoundarySettlementTests(unittest.TestCase):
                 player.exile = []
                 player.equipment = []
 
-            first = EquipmentInstance(CardInstance('Pill'), 0)
-            first.effect_target = 2
-            second = EquipmentInstance(CardInstance('Pill'), 0)
-            second.effect_target = 2
-            engine.players[0].equipment.extend([first, second])
-            engine.players[2].custom_statuses['status_immune'] = 1
+            engine.current_player = 0
+            engine.players[0].elixir = 20
+            cards = [CardInstance('Pill'), CardInstance('Pill')]
+            engine.players[0].hand = cards.copy()
+            target = engine.players[2]
+            for layers, card in enumerate(cards, start=1):
+                result = engine.play_card(0, card.instance_id, 2, {'target_player': 2})
+                self.assertTrue(result['success'], result)
+                self.assertEqual(engine._get_status_count(2, 'status_immune'), layers)
+                self.assertEqual(target.to_dict()['custom_statuses']['status_immune'], layers)
+                self.assertFalse(engine._is_status_immune(0))
 
-            # 两个药丸都指向玩家2，摧毁其中一个不应清除状态免疫。
-            engine._cleanup_equipment_derived_effects(
-                0,
-                first,
-                run_destroy_event=False,
-            )
-            self.assertEqual(engine.players[2].custom_statuses.get('status_immune'), 1)
-
-            # 移除另一个后，状态免疫才被清除。
-            engine.players[0].equipment.remove(first)
-            engine._cleanup_equipment_derived_effects(
-                0,
-                second,
-                run_destroy_event=False,
-            )
-            self.assertNotIn('status_immune', engine.players[2].custom_statuses)
+            first = engine.players[0].equipment[0]
+            self.assertTrue(engine._destroy_equipment(0, first, check_protection=False))
+            self.assertEqual(engine._get_status_count(2, 'status_immune'), 1)
+            engine._remove_card_from_current_zone(cards[1])
+            self.assertEqual(engine._get_status_count(2, 'status_immune'), 0)
+            self.assertNotIn('status_immune', target.to_dict()['custom_statuses'])
         finally:
             if previous is None:
                 CARD_DEFS.pop('Pill', None)
             else:
                 CARD_DEFS['Pill'] = previous
+
+    def test_magic_golden_leaf_exempts_the_effect_targets_magic_cost_cards(self):
+        vanilla = load_mod(str(ROOT / 'mods' / 'Vanilla Cards.gtnmod'))
+        definition = next(card.to_card_def() for card in vanilla.cards if card.id == 'MagicGoldenLeaf')
+        self.enterContext(patch.dict(CARD_DEFS, {'MagicGoldenLeaf': definition}))
+        engine = self._prime_1v1()
+        owner, target = engine.players
+        owner.elixir = owner.magic = 20
+        equipment = CardInstance('MagicGoldenLeaf')
+        free, magic = CardInstance('Basic'), CardInstance('Basic')
+        free.cost_e_override = free.cost_m_override = 0
+        magic.cost_e_override = magic.cost_m_override = 1
+        target.hand = [free, magic]
+        owner.hand = [equipment]
+
+        result = engine.play_card(0, equipment.instance_id, {'target_player': 1})
+        self.assertTrue(result['success'], result)
+        self.assertTrue(target.m_cost_cards_ignore_hand_limit())
+        self.assertFalse(target.zero_e_cards_ignore_hand_limit())
+        self.assertFalse(owner.m_cost_cards_ignore_hand_limit())
+        self.assertEqual(target.rule_hand_size(), 1)
+        self.assertTrue(engine._destroy_equipment(0, owner.equipment[0], check_protection=False))
+        self.assertEqual(target.rule_hand_size(), 2)
 
     def test_2v2_active_corruption_does_not_tick_unsourced_damage_at_turn_start(self):
         engine = GameEngine2v2()

@@ -326,16 +326,47 @@ class DesertNewCardsTests(unittest.TestCase):
         self.assertTrue(engine.play_card(0, first.instance_id, target_choice).get("success"))
         self.assertTrue(engine.play_card(0, second.instance_id, target_choice).get("success"))
         self.assertEqual(engine.players[1].armor, 8)
-        self.assertTrue(engine._is_status_immune(1))
+        self.assertEqual(engine._get_status_count(1, 'status_immune'), 2)
 
         first_eq = engine.players[0].equipment[0]
         self.assertTrue(engine._destroy_equipment(0, first_eq, check_protection=False))
         self.assertEqual(engine.players[1].armor, 4)
-        self.assertTrue(engine._is_status_immune(1))
+        self.assertEqual(engine._get_status_count(1, 'status_immune'), 1)
         second_eq = engine.players[0].equipment[0]
         self.assertTrue(engine._destroy_equipment(0, second_eq, check_protection=False))
         self.assertEqual(engine.players[1].armor, 0)
         self.assertFalse(engine._is_status_immune(1))
+
+    def test_topaz_and_pill_keep_layers_from_independent_sources(self):
+        vanilla = load_mod(str(ROOT / 'mods' / 'Vanilla Cards.gtnmod'))
+        pill_definition = next(card.to_card_def() for card in vanilla.cards if card.id == 'Pill')
+        self.enterContext(patch.dict(CARD_DEFS, {'Pill': pill_definition}))
+        engine = self.action_engine()
+        target = engine.players[1]
+        topaz, pill = CardInstance('Topaz'), CardInstance('Pill')
+        engine.players[0].hand = [topaz, pill]
+        for card in (topaz, pill):
+            result = engine.play_card(0, card.instance_id, {'target_player': 1})
+            self.assertTrue(result.get('success'), result)
+        engine._apply_status_op(0, {}, False, 'add', 1, 'status_immune', 2)
+        self.assertEqual(target.status_immunity_layers, 4)
+        restored = type(target).from_dict(target.to_dict())
+        self.assertEqual(restored.custom_statuses['status_immune'], 2)
+        self.assertEqual(restored.status_immunity_layers, 4)
+
+        equipment = engine.players[0].find_equipment(topaz.instance_id)
+        engine._apply_sealed_to_equipment(0, equipment, 1)
+        self.assertEqual(target.status_immunity_layers, 3)
+        self.assertEqual(target.armor, 0)
+        engine._start_new_turn_boundary()
+        engine._decay_sealed_equipment_for_owner_turn(0)
+        engine._finish_sealed_equipment_turn_start(0)
+        self.assertEqual(target.status_immunity_layers, 4)
+        self.assertEqual(target.armor, 4)
+        self.assertTrue(engine._destroy_equipment(0, equipment, check_protection=False))
+        self.assertEqual(target.status_immunity_layers, 3)
+        engine._apply_status_op(0, {}, False, 'remove', 1, 'status_immune', 1)
+        self.assertEqual(target.status_immunity_layers, 2)
 
     def test_citron_grants_temporary_precision_then_stealth(self):
         engine = self.action_engine()

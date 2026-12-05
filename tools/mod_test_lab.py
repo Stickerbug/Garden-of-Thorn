@@ -42,7 +42,7 @@ def _snapshot(engine: GameEngine) -> list[dict]:
     return [{
         'seat': player.player_id,
         **{stat: getattr(player, stat) for stat in _STATS},
-        'statuses': dict(player.custom_statuses),
+        'statuses': player.visible_statuses(),
         'equipment': [equipment.card_instance.to_dict() for equipment in player.equipment],
         **{zone: [card.to_dict() for card in getattr(player, zone)] for zone in PILE_ZONES},
     } for player in engine.players]
@@ -81,7 +81,7 @@ def _trace_state(engine: GameEngine, context: dict, source: CardInstance | None)
             **{key: value for key, value in vars(player).items()
                if isinstance(value, (int, float, str, bool))
                and not key.startswith(('_', 'achievement_'))},
-            'statuses': dict(player.custom_statuses),
+            'statuses': player.visible_statuses(),
             'variables': _trace_value(player.custom_vars),
         }
         for zone in (*PILE_ZONES, 'equipment'):

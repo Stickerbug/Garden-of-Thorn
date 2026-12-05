@@ -190,7 +190,7 @@ def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipm
     projections = {
         'lab:shield': {'armor': 3},
         'lab:ward': {
-            'armor': 2, 'status_immunity': True,
+            'armor': 2, 'status_immunity': 2,
             'max_health': 6, 'max_elixir': 2, 'max_magic': 4,
         },
     }
@@ -207,7 +207,7 @@ def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipm
     assert first['armor'] == {'before': 0, 'after': 3}
     assert 'statuses' not in first
     assert second['armor'] == {'before': 3, 'after': 5}
-    assert second['statuses']['status_immune'] == {'before': None, 'after': 1}
+    assert second['statuses']['status_immune'] == {'before': None, 'after': 2}
     for stat, amount in (('base_max_health', 6), ('max_health', 6), ('max_elixir', 2), ('max_magic', 4)):
         change = second[stat]
         assert change['after'] - change['before'] == amount
@@ -217,7 +217,7 @@ def test_lab_traces_stacking_armor_and_independent_immunity_from_authored_equipm
 def test_lab_reports_invalid_equipment_projection_fields_before_play():
     report = run_lab('1v1', 'vanilla:manaorb', extra_cards=[{
         'id': 'lab:ward', 'card_type': 'root', 'events': {'on_equipment_projection': {
-            'while_equipped': {'armor': -1, 'status_immunity': 1, 'unknown': False},
+            'while_equipped': {'armor': -1, 'status_immunity': True, 'unknown': False},
         }},
     }])
     assert not report['success']
@@ -1011,6 +1011,17 @@ def test_lab_validates_damage_scope_and_synchronous_package_hooks():
     assert not report['success']
     for detail in ('on_damage_taken.stage', 'on_damage_taken.scope', 'filter.card_var', '同步结算'):
         assert any(detail in error for error in report['errors']), report['errors']
+
+
+def test_lab_filters_builtin_card_hooks_by_full_resource_id():
+    hook = {'hook': 'after_play_card', 'filter': {'card_id': 'vanilla:basic'},
+            'steps': [{'op': 'log', 'message': '完整卡牌 ID 的钩子生效'}]}
+    report = run_lab('1v1', card='vanilla:basic', steps=[], hooks=[hook])
+    assert report['success'], report['errors']
+    assert '完整卡牌 ID 的钩子生效' in report['log']
+    invalid = run_lab('1v1', steps=[], hooks=[{**hook, 'filter': {'card_id': 'Basic'}}])
+    assert not invalid['success']
+    assert any('filter.card_id' in error for error in invalid['errors'])
 
 
 @pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])

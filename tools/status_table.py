@@ -55,10 +55,13 @@ def collect_references() -> tuple:
         for registry, resource in mod_atom_report.iter_registry_resources(payload):
             lists = []
             mod_atom_report.root_step_lists(resource, lists)
-            if not lists:
-                continue
             resource_id = str(resource.get("id") or "")
             names = set()
+            if registry == "cards":
+                settings = (resource.get("events") or {}).get("on_equipment_projection") or {}
+                projected = settings.get("while_equipped") or {}
+                if projected.get("status_immunity"):
+                    names.add("status_immune")
 
             def visit(step, op, _names=names):
                 if op not in mod_atom_report.STATUS_OPS and not any(
