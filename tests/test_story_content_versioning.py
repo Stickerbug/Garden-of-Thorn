@@ -46,7 +46,7 @@ def test_rules_version_bump_requires_one_explicit_compatibility_check():
     assert entry.get('note')
 
 
-def test_story_contract_display_update_preserves_solo_records_and_original_versions(
+def test_story_contract_display_update_preserves_records_and_original_versions(
     tmp_path,
     monkeypatch,
 ):
@@ -136,7 +136,7 @@ def test_story_contract_display_update_preserves_solo_records_and_original_versi
         assert conn.execute('SELECT COUNT(*) FROM story_runs').fetchone()[0] == 1
         assert conn.execute('SELECT COUNT(*) FROM story_coop_runs').fetchone()[0] == 1
 
-    db.init_db('story-redesign-10-solo-v2', 'story-redesign-10-coop-v1', 1)
+    db.init_db('story-redesign-10-solo-v2', 'story-redesign-10-coop-v2', 1)
     with db.get_db_connection() as conn:
         expected_counts = {
             'story_run_actions': 1,
@@ -177,7 +177,7 @@ def test_story_contract_display_update_preserves_solo_records_and_original_versi
         ).fetchone()
         assert tuple(contract) == (
             'story-redesign-10-solo-v2',
-            'story-redesign-10-coop-v1',
+            'story-redesign-10-coop-v2',
             1,
         )
 

@@ -61,17 +61,14 @@ def story_run_matches_rules(state, content_version):
 # Rules contract version.  Increment ONLY when a change can alter an active
 # run's generation, validation, or settlement semantics.  Text, names, images,
 # rarity and other presentation-only content changes must NOT bump it.
-# When you bump it, add an entry to STORY_RULES_CHANGELOG explaining whether the
-# new version is display/action compatible with the previous one; incompatible
-# changes preserve old runs but require the player's explicit replacement.
+# Record each change in STORY_RULES_CHANGELOG. A new version starts fresh journeys
+# and preserves old runs in history.
 STORY_RULES_VERSION = 2
 STORY_RULES_CHANGELOG = {
     1: {
-        'compatible_with': None,
         'note': 'Initial rules contract after separating presentation from rules versioning.',
     },
     2: {
-        'compatible_with': None,
         'note': 'Retire unfinished journeys from prior rules and keep their play history.',
     },
 }

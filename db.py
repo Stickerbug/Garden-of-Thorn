@@ -675,119 +675,23 @@ def _seed_builtin_user_roles(conn):
         _ensure_builtin_role_for_row(conn, row)
 
 
-_STORY_RULES_ERA_PREFIX = 'story-redesign-10-'
-
-
-def _relabel_coop_story_content_conn(conn, coop_version, rules_version):
-    relabeled = 0
-    coop_rows = conn.execute(
-        'SELECT id, content_version, state_json FROM story_coop_runs'
-    ).fetchall()
-    for row in coop_rows:
-        old_version = str(row['content_version'] or '')
-        if not old_version.startswith(_STORY_RULES_ERA_PREFIX):
-            continue
-        state = _parse_json_obj(row['state_json'])
-        if state is not None:
-            state['content_version'] = coop_version
-            state['rules_version'] = int(rules_version)
-            state_json = json.dumps(state, ensure_ascii=False)
-        else:
-            state_json = row['state_json']
-        conn.execute(
-            '''UPDATE story_coop_runs
-               SET content_version = ?, state_json = ?
-               WHERE id = ?''',
-            (coop_version, state_json, row['id']),
-        )
-        relabeled += 1
-    return relabeled
-
-
-def _parse_json_obj(raw):
-    if not raw:
-        return None
-    try:
-        value = json.loads(raw)
-    except (TypeError, ValueError, json.JSONDecodeError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def _migrate_story_data_for_contract_if_needed_conn(
+def _record_story_contract_conn(
     conn,
     story_content_version,
     coop_story_content_version,
     story_rules_version=None,
 ):
-    """Migrate story data instead of deleting it when content changes.
-
-    - Only the cooperative catalog retains presentation relabeling.
-    - Rules-contract changes preserve progress, runs, saves and the compendium;
-      runs that are no longer valid remain untouched and fail closed through the
-      existing old-version replacement flow instead of being wiped.
-    """
+    """Record the running contract and keep saved journeys at their original versions."""
 
     solo_version = str(story_content_version or '').strip()
     coop_version = str(coop_story_content_version or '').strip()
     if not solo_version or not coop_version:
-        return {'relabeled': 0, 'preserved_old_runs': 0}
+        return
     rules_version = (
         int(story_rules_version)
         if story_rules_version not in (None, '')
         else None
     )
-    now = utc_now()
-    current = conn.execute(
-        '''SELECT story_content_version, coop_story_content_version,
-                  story_rules_version
-           FROM story_data_contract_state WHERE id = 1'''
-    ).fetchone()
-    if current is None:
-        conn.execute(
-            '''INSERT INTO story_data_contract_state
-               (id, story_content_version, coop_story_content_version,
-                story_rules_version, reset_at)
-               VALUES (1, ?, ?, ?, ?)''',
-            (solo_version, coop_version, rules_version, now),
-        )
-        return {'relabeled': 0, 'preserved_old_runs': 0}
-
-    old_coop = str(current['coop_story_content_version'] or '')
-    old_rules = current['story_rules_version']
-    rules_before = int(old_rules) if old_rules not in (None, '') else None
-    display_changed = old_coop != coop_version
-    # First run after adding the rules column: treat existing redesign-era runs
-    # as display-compatible so the deployment does not strand current players.
-    if rules_before is None:
-        rules_before = rules_version
-    rules_changed = (
-        rules_before is not None
-        and rules_version is not None
-        and rules_before != rules_version
-    )
-    relabeled = 0
-    if display_changed and not rules_changed:
-        relabeled = _relabel_coop_story_content_conn(
-            conn,
-            coop_version,
-            rules_version if rules_version is not None else rules_before,
-        )
-    preserved_old_runs = 0
-    if rules_changed:
-        preserved_old_runs = int(
-            conn.execute(
-                '''SELECT COUNT(*) FROM story_runs
-                   WHERE status = ?''',
-                ('active',),
-            ).fetchone()[0]
-        ) + int(
-            conn.execute(
-                '''SELECT COUNT(*) FROM story_coop_runs
-                   WHERE status = ?''',
-                ('active',),
-            ).fetchone()[0]
-        )
     conn.execute(
         '''INSERT INTO story_data_contract_state
            (id, story_content_version, coop_story_content_version,
@@ -798,12 +702,8 @@ def _migrate_story_data_for_contract_if_needed_conn(
                coop_story_content_version = excluded.coop_story_content_version,
                story_rules_version = excluded.story_rules_version,
                reset_at = excluded.reset_at''',
-        (solo_version, coop_version, rules_version, now),
+        (solo_version, coop_version, rules_version, utc_now()),
     )
-    return {
-        'relabeled': relabeled,
-        'preserved_old_runs': preserved_old_runs,
-    }
 
 
 def _backfill_match_participants_conn(conn):
@@ -832,7 +732,7 @@ def init_db(
         backfill_ranks_from_season_gr=_backfill_ranks_from_season_gr,
         ensure_title_catalog_revision_state_conn=_ensure_title_catalog_revision_state_conn,
         migrate_paid_thorn_dew_to_golden_conn=_migrate_paid_thorn_dew_to_golden_conn,
-        migrate_story_data_for_contract_if_needed_conn=_migrate_story_data_for_contract_if_needed_conn,
+        record_story_contract_conn=_record_story_contract_conn,
         remove_legacy_role_titles_conn=_remove_legacy_role_titles_conn,
         seed_builtin_user_roles=_seed_builtin_user_roles,
         seed_title_shop_catalog_conn=_seed_title_shop_catalog_conn,

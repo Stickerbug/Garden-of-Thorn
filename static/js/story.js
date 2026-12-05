@@ -13606,22 +13606,20 @@
         const button = $('story-version-old-restart');
         if (button) button.disabled = true;
         try {
-            if (await abandonRun(false)) await startRun();
+            if (await abandonRun()) await startRun();
         } finally {
-            if (storyContent) renderStoryCharacterOptions();
-            else if (button) button.disabled = false;
+            if (button) button.disabled = false;
         }
     }
 
-    async function abandonRun(renderEmpty = true) {
+    async function abandonRun() {
         if (!activeRun) return true;
         try {
             await requestJson('/api/story/run/abandon', {
                 method: 'POST',
                 body: JSON.stringify({ run_id: activeRun.id }),
             });
-            activeRun = null;
-            if (renderEmpty) renderRun(null);
+            renderRun(null);
             return true;
         } catch (error) {
             if (error.message !== 'AUTH_REQUIRED') showToast(error.message);
@@ -13779,7 +13777,7 @@
     async function startNewJourney() {
         const button = $('story-terminal-new');
         if (button) button.disabled = true;
-        await abandonRun(true);
+        await abandonRun();
         if (button) button.disabled = false;
     }
 

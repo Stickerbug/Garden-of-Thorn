@@ -729,6 +729,8 @@ def abandon_story_run(
     open_connection: _OpenConnection,
     utc_now_iso: Callable[[], str],
 ) -> bool:
+    from gtn.storage.story_history import ensure_schema, record_run_summary_conn
+
     user_id = int(user_id)
     now = utc_now_iso()
     clauses = ["user_id = ?", "status = 'active'"]
@@ -736,51 +738,38 @@ def abandon_story_run(
     if run_id:
         clauses.append('id = ?')
         params.append(str(run_id))
+    where = ' AND '.join(clauses)
     with open_connection() as conn:
-        # 旅程历史（2026-10-09）：弃局前先落摘要——快照 phase=game_over 记为
-        # defeat（战败后重开/弃局都走这里），其余记为 abandoned。
+        ensure_schema(conn)
+        conn.execute('BEGIN IMMEDIATE')
         dev_run_ids = []
-        try:
-            import json as _json
-            from gtn.storage.story_history import record_run_summary_conn
-            from gtn.storage.story_history import ensure_schema as _history_ensure_schema
-            _history_ensure_schema(conn)
-            for row in conn.execute(
-                f"SELECT id, created_at, state_json FROM story_runs WHERE {' AND '.join(clauses)}",
-                params,
-            ).fetchall():
-                try:
-                    state = _json.loads(row['state_json'] or '{}')
-                except (TypeError, ValueError, _json.JSONDecodeError):
-                    state = {}
-                # 开发人员模式的旅程不写旅程记录，直接删除本次旅程及其动作日志，
-                # 不在服务端留下永久数据。
-                if state.get('dev_mode'):
-                    dev_run_ids.append(str(row['id']))
-                    continue
-                # 已有摘要（如通关后 UI 走 abandon 关闭旧局）不覆盖：
-                # victory 的记录以结算分支为准。
-                existing = conn.execute(
-                    'SELECT 1 FROM story_run_summaries WHERE run_id = ? LIMIT 1',
-                    (str(row['id']),),
-                ).fetchone()
-                if existing is not None:
-                    continue
+        for row in conn.execute(
+            f"""SELECT id, created_at, state_json,
+                       EXISTS (SELECT 1 FROM story_run_summaries WHERE run_id = story_runs.id) AS summarized
+                FROM story_runs WHERE {where}""",
+            params,
+        ).fetchall():
+            try:
+                state = json.loads(row['state_json'] or '{}')
+            except (TypeError, ValueError):
+                state = {}
+            if not isinstance(state, dict):
+                state = {}
+            if state.get('dev_mode'):
+                dev_run_ids.append(str(row['id']))
+            elif not row['summarized']:
                 record_run_summary_conn(
                     conn, row['id'], user_id, state,
                     started_at=row['created_at'], ended_at=now,
-                    result='defeat' if str(state.get('phase') or '') == 'game_over' else 'abandoned',
+                    result='defeat' if state.get('phase') == 'game_over' else 'abandoned',
                 )
-            for dev_run_id in dev_run_ids:
-                conn.execute('DELETE FROM story_run_actions WHERE run_id = ?', (dev_run_id,))
-                conn.execute('DELETE FROM story_manual_saves WHERE run_id = ?', (dev_run_id,))
-                conn.execute('DELETE FROM story_runs WHERE id = ?', (dev_run_id,))
-            conn.commit()
-        except Exception as exc:
-            print(f'[story] abandon history summary failed: {type(exc).__name__}: {exc}', flush=True)
+        for dev_run_id in dev_run_ids:
+            conn.execute('DELETE FROM story_run_actions WHERE run_id = ?', (dev_run_id,))
+            conn.execute('DELETE FROM story_manual_saves WHERE run_id = ?', (dev_run_id,))
+            conn.execute('DELETE FROM story_runs WHERE id = ?', (dev_run_id,))
         cursor = conn.execute(
             f"UPDATE story_runs SET status = 'abandoned', updated_at = ?, completed_at = ? "
-            f"WHERE {' AND '.join(clauses)}",
+            f"WHERE {where}",
             (now, now, *params),
         )
         conn.commit()

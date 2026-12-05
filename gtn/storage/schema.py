@@ -41,7 +41,7 @@ def init_db_schema(
     backfill_ranks_from_season_gr: Callable[[sqlite3.Connection], None],
     ensure_title_catalog_revision_state_conn: Callable[[sqlite3.Connection], None],
     migrate_paid_thorn_dew_to_golden_conn: Callable[[sqlite3.Connection], None],
-    migrate_story_data_for_contract_if_needed_conn: Callable[
+    record_story_contract_conn: Callable[
         [sqlite3.Connection, object, object, object], None
     ],
     remove_legacy_role_titles_conn: Callable[[sqlite3.Connection], None],
@@ -2385,7 +2385,7 @@ def init_db_schema(
             ''',
             (reputation_today, reputation_now),
         )
-        migrate_story_data_for_contract_if_needed_conn(
+        record_story_contract_conn(
             conn,
             story_content_version,
             coop_story_content_version,
