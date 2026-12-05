@@ -13,6 +13,7 @@ import unittest
 
 import app  # noqa: F401  装载模组
 from game_engine import CardInstance, GameEngine
+from gtn.rules.turn_end import settle_turn_end
 from mod_runtime_v2 import V2RuntimeError, validate_v2_ui_response
 
 
@@ -145,7 +146,7 @@ class BatteryPhysicalDamageTests(unittest.TestCase):
         engine = self.build_engine()
         self.equip_battery(engine, 0)
         engine.opening_event_picks = ['12', '1']
-        engine._apply_equal_suffering_turn_end(0)
+        settle_turn_end(engine, 0)
         # 自伤5 + 电池电自己3
         self.assertEqual(92, engine.players[0].health)
 

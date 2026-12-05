@@ -141,6 +141,12 @@ GAIN_PRE_EVENT_FIELDS = {
     "statuses": ("steps", "resource", "priority", "condition"),
     "cards": ("steps", "resource", "priority", "condition", EQUIPMENT_COMBINE_COPIES),
 }
+OPENING_APPLY_EVENT = "on_apply"
+OPENING_ELIXIR_RECOVERY_EVENT = "on_elixir_recovery"
+OPENING_TURN_END_EVENT = "on_turn_end"
+OPENING_EVENT_PHASES = (OPENING_APPLY_EVENT, OPENING_ELIXIR_RECOVERY_EVENT, OPENING_TURN_END_EVENT)
+SYNCHRONOUS_OPENING_PHASES = (OPENING_ELIXIR_RECOVERY_EVENT, OPENING_TURN_END_EVENT)
+OPENING_EVENT_FIELDS = ("steps", "condition")
 PLAYER_VAR_RESETS = ("turn_start",)
 EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
@@ -2065,6 +2071,9 @@ AUTHOR_SCHEMA = {
     "gainPreEvent": GAIN_PRE_EVENT,
     "gainPreResources": list(GAIN_PRE_RESOURCES),
     "gainPreEventFields": {registry: list(fields) for registry, fields in GAIN_PRE_EVENT_FIELDS.items()},
+    "openingEventPhases": list(OPENING_EVENT_PHASES),
+    "synchronousOpeningPhases": list(SYNCHRONOUS_OPENING_PHASES),
+    "openingEventFields": list(OPENING_EVENT_FIELDS),
     "playerVarResets": list(PLAYER_VAR_RESETS),
     "damageCardZones": list(DAMAGE_CARD_ZONES),
     "damagePreStages": list(DAMAGE_PRE_STAGES),

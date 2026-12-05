@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources, reset_event_uses
 from gtn.rules.effect_targets import ACTIVE_TARGET_EXCLUSIONS
+from gtn.rules.match_opening import run_opening_event
 from gtn.rules.queued_auto_play import HAND_AUTO_PLAY_QUEUE
-from mod_spec_v2 import VOID_EXILE_REASON
+from mod_spec_v2 import OPENING_TURN_END_EVENT, VOID_EXILE_REASON
 
 if TYPE_CHECKING:
     from cards import CardInstance
@@ -92,7 +93,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     drain_turn_boundary_sources(engine, player_id, _run_turn_end_event_pass)
     if engine.game_over or engine.pending_choice is not None or getattr(engine, 'pending_v2_ui', None):
         return False
-    engine._apply_equal_suffering_turn_end(player_id)
+    run_opening_event(engine, player_id, OPENING_TURN_END_EVENT)
     if engine.game_over:
         return False
     # Skipped turns also reach this pass once.

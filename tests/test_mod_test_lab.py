@@ -11,7 +11,7 @@ RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'mod_test_lab.py'
 
 def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
             card='lab:maker', players=None, actions=(), components=(), event_fields=None, extra_cards=(),
-            patches=(), hooks=(), tags=()):
+            patches=(), hooks=(), tags=(), opening_events=()):
     create = {'op': 'create_card', 'card': generated_card, 'zone': 'deck', 'position': 2,
               'tags': ['vanilla:exile'], 'properties': {'charge_value': 2}}
     step = {'op': 'schedule', 'event': 'target_turn_end', 'body': [create]} if delayed else create
@@ -24,7 +24,7 @@ def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
             'registries': {'cards': [{
                 'id': 'lab:maker', 'name_cn': '试作', 'cost_e': 2,
                 'events': {'on_play': {**(event_fields or {}), 'steps': [step] if steps is None else steps}},
-            }, *extra_cards], 'ui_components': components, 'tags': tags},
+            }, *extra_cards], 'ui_components': components, 'tags': tags, 'opening_events': opening_events},
             'patches': patches,
             'event_hooks': hooks,
         },
@@ -50,6 +50,25 @@ def test_lab_pays_for_and_resolves_a_play_with_the_real_engine(mode, seats):
     trace, = report['trace']
     assert (trace['event'], trace['op'], trace['seat'], trace['outcome']) == ('on_play', 'create_card', 0, 'settled')
     assert trace['changes']['cards'][str(orb['instance_id'])]['after']['id'] == 'vanilla:manaorb'
+
+
+def test_lab_runs_authored_opening_recovery_in_the_selected_seats_turn():
+    event_id = 'lab:recovery'
+    report = run_lab(
+        '1v1', steps=[], players=[{}, {'elixir': 2, 'opening_event': event_id}], turns=1,
+        opening_events=[{'id': event_id, 'events': {
+            'on_apply': {'steps': [{'op': 'log', 'message': '回能事件已应用'}]},
+            'on_elixir_recovery': {
+                'condition': {'op': 'compare', 'a': {'op': 'event_value'}, 'operator': '=', 'b': 5},
+                'steps': [{'op': 'modify_event_value', 'mode': 'add', 'value': 2}],
+            },
+        }}],
+    )
+    assert report['success'], report['errors']
+    assert report['after'][1]['elixir'] == 9
+    assert [(step['event'], step['seat']) for step in report['trace']] == [
+        ('opening_event.on_apply', 1), ('opening_event.on_elixir_recovery', 1),
+    ]
 
 
 def test_lab_creates_and_copies_equipment_at_an_instance_position():

@@ -62,6 +62,8 @@ from mod_spec_v2 import (
     MOVE_CARD_DESTINATION_FIELDS,
     MOVE_CARD_FIELDS,
     MOVE_CARD_ZONES,
+    OPENING_EVENT_FIELDS,
+    OPENING_EVENT_PHASES,
     PILE_POSITIONS,
     PILE_ZONES,
     PLAYER_VAR_RESETS,
@@ -83,6 +85,7 @@ from mod_spec_v2 import (
     STATUS_OP_RETIRED_FIELDS,
     STEP_BODY_FIELDS,
     STEP_BODY_WHEN_LIST,
+    SYNCHRONOUS_OPENING_PHASES,
     TAG_OP_ACTIONS,
     TAG_OP_RETIRED_FIELDS,
     TAG_TURN_START_AUTO_PLAY,
@@ -639,6 +642,15 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                 if not isinstance(event_def, dict):
                     errors.append(f"{event_path} 必须是对象，请把结算步骤写入 steps")
                     continue
+                synchronous_opening = registry == "opening_events" and event_name in SYNCHRONOUS_OPENING_PHASES
+                if registry == "opening_events":
+                    if event_name not in OPENING_EVENT_PHASES:
+                        errors.append(f"{event_path} 必须是 {' / '.join(OPENING_EVENT_PHASES)}")
+                        continue
+                    for field in sorted(event_def.keys() - set(OPENING_EVENT_FIELDS)):
+                        errors.append(f"{event_path}.{field} 不是 {event_name} 参数")
+                    if "condition" in event_def and not _is_condition(event_def["condition"]):
+                        errors.append(f"{event_path}.condition 必须是布尔值或条件表达式")
                 if "effects" in event_def:
                     errors.append(f"{event_path}.effects 已移除，请使用 steps")
                 if event_name == EQUIPMENT_TURN_START_CHOICE_EVENT:
@@ -717,7 +729,8 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                         errors.append(f"{event_path}.limit 只能用于 {' / '.join(EQUIPMENT_LIMIT_EVENTS)}")
                 steps = event_def.get("steps", [])
                 total = _validate_steps(steps, f"{event_path}.steps", errors, warnings, depth=0,
-                                        synchronous=event_name in (DAMAGE_PRE_EVENT, GAIN_PRE_EVENT) or synchronous_damage)
+                                        synchronous=(event_name in (DAMAGE_PRE_EVENT, GAIN_PRE_EVENT)
+                                                     or synchronous_damage or synchronous_opening))
                 if total > MAX_EVENT_STEPS:
                     errors.append(f"{event_path} 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
                 if "selection_price" in event_def:
@@ -993,13 +1006,21 @@ def _validate_patches(value: Any, mod_id: str, errors: List[str], warnings: List
             event = item.get("event", "on_play")
             if not isinstance(event, str) or not event.strip():
                 errors.append(f"{label}.event 必须是非空字符串")
-            elif event.strip() in RETIRED_EQUIPMENT_TURN_START_EVENTS:
-                errors.append(f"{label}.event 的 {event.strip()} 已移除，请使用 {EQUIPMENT_TURN_START_EVENT}")
+            else:
+                event = event.strip()
+                if event in RETIRED_EQUIPMENT_TURN_START_EVENTS:
+                    errors.append(f"{label}.event 的 {event} 已移除，请使用 {EQUIPMENT_TURN_START_EVENT}")
+            opening_patch = str(item.get("target_type") or "").strip() in ("opening_event", "opening_events", "event")
+            if opening_patch and event not in OPENING_EVENT_PHASES:
+                errors.append(f"{label}.event 必须是 {' / '.join(OPENING_EVENT_PHASES)}")
+            synchronous = event in (DAMAGE_PRE_EVENT, GAIN_PRE_EVENT) or (
+                opening_patch and event in SYNCHRONOUS_OPENING_PHASES
+            )
             steps = item.get("steps")
             if not isinstance(steps, list) or not steps:
                 errors.append(f"{label}.steps 必须是非空步骤数组")
             elif _validate_steps(steps, f"{label}.steps", errors, warnings, depth=0,
-                                 synchronous=event in (DAMAGE_PRE_EVENT, GAIN_PRE_EVENT)) > MAX_EVENT_STEPS:
+                                 synchronous=synchronous) > MAX_EVENT_STEPS:
                 errors.append(f"{label}.steps 递归步骤总数超过上限 {MAX_EVENT_STEPS}")
             if event in (DAMAGE_PRE_EVENT, GAIN_PRE_EVENT) and item.get("target_type") not in ("card", "cards", "status", "statuses"):
                 errors.append(f"{label}.event 的 {event} 只能用于卡牌和状态")

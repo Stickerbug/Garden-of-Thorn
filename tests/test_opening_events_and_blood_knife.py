@@ -10,7 +10,10 @@ from cards import CARD_DEFS, CardDef, CardInstance
 from gtn.content.card_i18n import CARD_I18N, OPENING_EVENT_I18N
 from game_engine import GameEngine, PlayerState
 from game_engine_2v2 import GameEngine2v2
+from gtn.rules.match_opening import run_opening_event
+from gtn.rules.turn_end import settle_turn_end
 from mod_loader import load_mod
+from mod_spec_v2 import OPENING_ELIXIR_RECOVERY_EVENT
 
 
 def make_card_def(def_id, card_type, *, flags=None, response_trigger='', cost_e=0, cost_m=0):
@@ -240,10 +243,10 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         player.elixir = 5
         player.health = 100
 
-        bonus = engine._opening_event_elixir_recovery_bonus(0)
+        recovery = run_opening_event(engine, 0, OPENING_ELIXIR_RECOVERY_EVENT, 5)
 
-        self.assertEqual(bonus, 2)  # 5 // 2
-        self.assertEqual(player.elixir, 5)  # 只返回加成值，不直接回复
+        self.assertEqual(recovery, 7)  # 5 + 5 // 2
+        self.assertEqual(player.elixir, 5)
         self.assertEqual(player.health, 100)
         self.assertFalse(any('反噬' in line for line in engine.log))
         self.assertTrue(any('回复前剩余5E' in line for line in engine.log))
@@ -254,11 +257,11 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         player = engine.players[0]
         player.elixir = 7  # 7 // 2 = 3
 
-        self.assertEqual(engine._opening_event_elixir_recovery_bonus(0), 3)
+        self.assertEqual(run_opening_event(engine, 0, OPENING_ELIXIR_RECOVERY_EVENT, 5), 8)
 
         player.elixir = 1  # 1 // 2 = 0
         engine.log.clear()
-        self.assertEqual(engine._opening_event_elixir_recovery_bonus(0), 0)
+        self.assertEqual(run_opening_event(engine, 0, OPENING_ELIXIR_RECOVERY_EVENT, 5), 5)
         self.assertFalse(any('能量涌动' in line for line in engine.log))
 
     def test_energy_surge_no_cross_turn_bookkeeping(self):
@@ -405,7 +408,7 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         engine.players[0].health = 100
         engine.players[1].health = 100
 
-        engine._apply_equal_suffering_turn_end(0)
+        settle_turn_end(engine, 0)
 
         self.assertEqual(engine.players[0].health, 95)
         self.assertEqual(engine.players[1].health, 92)
@@ -416,7 +419,7 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         engine.players[0].health = 5
         engine.players[1].health = 8
 
-        engine._apply_equal_suffering_turn_end(0)
+        settle_turn_end(engine, 0)
 
         self.assertEqual([player.health for player in engine.players], [0, 0])
         self.assertTrue(engine.game_over)
@@ -455,7 +458,7 @@ class OpeningEventsAndBloodKnifeTests(unittest.TestCase):
         for player in engine.players:
             player.health = 100
 
-        engine._apply_equal_suffering_turn_end(0)
+        settle_turn_end(engine, 0)
 
         self.assertEqual([player.health for player in engine.players], [95, 92, 92, 92])
 

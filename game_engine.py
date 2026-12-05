@@ -22,7 +22,7 @@ from gtn.infrastructure.runtime_errors import MOD_RUNTIME_ERROR_MESSAGE, record_
 from mod_spec_v2 import (
     EQUIPMENT_DESTROY_FILTERS, EQUIPMENT_DESTROY_SCOPES, EQUIPMENT_DISPOSAL_PICKS, EQUIPMENT_OP_MODES,
     HEALTH_MODES, RESOURCE_AMOUNT_FIELDS, SNAPSHOT_ACTIONS, STATUS_ACTIONS, STATUS_MERGE_STACKS, TURN_CONTROL_MODES,
-    VALUE_STEP_MODES, retired_step_message,
+    OPENING_APPLY_EVENT, VALUE_STEP_MODES, retired_step_message,
 )
 from gtn.rules import card_events, card_filters, card_flags, card_uniqueness, damage_defenses, declared_card_effects
 from gtn.rules import equipment_draw_damage, official_statuses, player_snapshots, timed_effects
@@ -2803,11 +2803,11 @@ class GameEngine(reality_events.RealityEngineMixin):
         ps = self.players[player_id]
         event_id = self.opening_event_picks[player_id]
         sub = self.opening_event_sub_choices[player_id]
-        if self._apply_v2_opening_event(player_id, event_id):
-            return
         if self._is_builtin_opening_event(event_id):
             event_id = int(event_id)
             self.opening_event_picks[player_id] = event_id
+        if match_opening.run_opening_event(self, player_id, OPENING_APPLY_EVENT) is not None:
+            return
         if event_id == 1:
             ps.max_health += 20
             ps.base_max_health += 20
@@ -2867,11 +2867,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             if added:
                 random.shuffle(ps.deck)
             self.log_msg(f"{self.pn(player_id)}【命运抽签】：少抽1张牌，{added}张牌洗入牌库")
-        elif event_id == 6:
-            self.log_msg(
-                f"{self.pn(player_id)}【能量涌动】：回合开始回复E时，"
-                "每剩余2E（回复前）额外回复1E"
-            )
         elif event_id == 7:
             self.log_msg(f"{self.pn(player_id)}【先手压制】：第一回合多4E，起手多1张牌")
         elif event_id == 8:
@@ -2915,40 +2910,6 @@ class GameEngine(reality_events.RealityEngineMixin):
                 if moved:
                     ps.deck[0:0] = moved
                 self.log_msg(f"{self.pn(player_id)}【花序编排】：{len(moved)}张牌移至抽牌堆顶")
-        elif event_id == 12:
-            self.log_msg(f"{self.pn(player_id)}【众生平等】：自己回合结束时，对自己造成5D，并对所有其他可选中玩家造成8D")
-
-    def _apply_equal_suffering_turn_end(self, player_id: int):
-        if not self._valid_player_id(player_id):
-            return
-        picks = getattr(self, 'opening_event_picks', []) or []
-        if player_id >= len(picks) or str(picks[player_id]) != '12':
-            return
-        alive_before = [player.health > 0 for player in self.players]
-        self._game_over_defer_depth += 1
-        try:
-            self.log_msg(f"{self.pn(player_id)}的众生平等生效")
-            if self.players[player_id].health > 0:
-                self.deal_attack_damage(
-                    player_id,
-                    5,
-                    attacker_id=player_id,
-                    source_card=None,
-                )
-            for target_id, target in enumerate(self.players):
-                if target_id == player_id or target.health <= 0:
-                    continue
-                if bool(getattr(target, 'untargetable', 0)) and not self._is_status_immune(target_id):
-                    continue
-                self.deal_attack_damage(
-                    target_id,
-                    8,
-                    attacker_id=player_id,
-                    source_card=None,
-                )
-        finally:
-            self._game_over_defer_depth = max(0, self._game_over_defer_depth - 1)
-        finish_deferred_card_deaths(self, alive_before)
 
     def _player_has_own_deck_order_visibility(self, player_id: int) -> bool:
         """花序编排（事件 11）：本局始终可见自己的抽牌堆顺序。"""
@@ -2958,53 +2919,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         if player_id >= len(picks):
             return False
         return picks[player_id] is not None and str(picks[player_id]) == '11'
-
-    def _opening_event_elixir_recovery_bonus(self, player_id: int) -> int:
-        """能量涌动（事件 6，平衡 2026-10-07）：本回合回复 E 时，按回复前
-        剩余 E 计算——每剩余 2E 额外多回 1E（例：回复前剩 3E，3//2=1，
-        本回合回复 5+1E；剩 4E 回复 5+2E）。不再跨回合记账。返还走
-        ``gain_elixir``，受 E 上限限制。
-        """
-        if not self._valid_player_id(player_id):
-            return 0
-        picks = getattr(self, 'opening_event_picks', []) or []
-        if player_id >= len(picks) or str(picks[player_id]) != '6':
-            return 0
-        ps = self.players[player_id]
-        remaining_now = max(0, int(getattr(ps, 'elixir', 0) or 0))
-        bonus = remaining_now // 2
-        if bonus > 0:
-            self.log_msg(
-                f"{self.pn(player_id)}【能量涌动】：回复前剩余{remaining_now}E，"
-                f"本回合额外回复{bonus}E"
-            )
-        return bonus
-
-    def _apply_v2_opening_event(self, player_id: int, event_id) -> bool:
-        if event_id is None:
-            return False
-        resource = (getattr(self, 'v2_opening_event_defs', {}) or {}).get(str(event_id))
-        if not isinstance(resource, dict):
-            return False
-        events = resource.get('events') if isinstance(resource.get('events'), dict) else {}
-        event_def = events.get('on_apply') if isinstance(events, dict) else None
-        if not event_def:
-            return True
-        context = {
-            'source_player': player_id,
-            'target_player': player_id,
-            'card': None,
-            'room': getattr(self, 'room', None),
-            'loadout': getattr(self, 'v2_loadout', None),
-            'vars': {'opening_event_id': str(event_id)},
-            'last_damage': 0,
-            'current_event': 'opening_event.on_apply',
-            'current_action': {'opening_event': str(event_id)},
-        }
-        result = run_v2_event(self, context, event_def)
-        if isinstance(result, dict) and result.get('needs_v2_ui'):
-            self._store_v2_ui_pause(result.get('v2_ui_pause') or {})
-        return True
 
     def _clear_turn_card_tracking(self, player_id: Optional[int] = None):
         if player_id is None:
@@ -8293,7 +8207,9 @@ class GameEngine(reality_events.RealityEngineMixin):
             params.get('precision_inherit') is not False and 'precision' in self._effective_card_flags(card)
         )
         amount = self._modified_attack_damage(amount, card)
-        self._incoming_damage_hint[target_id] = int(amount)
+        record_result = check_v2_condition(self, context or {}, params.get('record_result', True))
+        if record_result:
+            self._incoming_damage_hint[target_id] = int(amount)
         crit_bonus_multiplier = 1.0
         try:
             crit_bonus_multiplier = float(params.get('crit_bonus_multiplier', 1.0) or 1.0)
@@ -8310,7 +8226,6 @@ class GameEngine(reality_events.RealityEngineMixin):
         no_luck_crit = bool(params.get('no_luck_crit', False))
         old_force = getattr(card, '_hel_force_crit', False) if card is not None else False
         old_no_luck = getattr(card, '_hel_no_luck_crit', False) if card is not None else False
-        record_result = check_v2_condition(self, context or {}, params.get('record_result', True))
         prev_crit_hits = getattr(self, '_hel_current_crit_hits', 0)
         if card is not None:
             if force_crit:

@@ -24,6 +24,7 @@ from gtn.content.card_i18n import apply_card_i18n_defaults
 from gtn.infrastructure.runtime_budget import ActionWorkBudgetExceeded
 from gtn.rules.battle_log import strip_card_log_markers
 from gtn.rules.card_declarations import card_resource_id, registered_card_record_id
+from gtn.rules.match_opening import OFFICIAL_OPENING_EVENT_PICKS, _apply_opening_events
 import mod_loader
 import mod_runtime_v2
 from mod_loadout_v2 import build_v2_loadout
@@ -345,8 +346,15 @@ def _run_play(request: dict, loadout, registered: list[str]) -> dict:
         raise ValueError('初始玩家数量超出所选模式的席位')
     for player in engine.players:
         row = rows[player.player_id] if player.player_id < len(rows) else {}
-        if not isinstance(row, dict) or row.keys() - {*_STATS, *PILE_ZONES}:
-            raise ValueError('初始玩家仅接受生命、资源、状态层数及各牌区')
+        if not isinstance(row, dict) or row.keys() - {*_STATS, *PILE_ZONES, 'opening_event'}:
+            raise ValueError('初始玩家仅接受生命、资源、状态层数、各牌区及开局事件')
+        if 'opening_event' in row:
+            event_id = row['opening_event']
+            if not isinstance(event_id, str) or (
+                event_id not in OFFICIAL_OPENING_EVENT_PICKS and event_id not in engine.v2_opening_event_defs
+            ):
+                raise ValueError(f"players[{player.player_id}].opening_event 找不到开局事件 {event_id!r}")
+            engine.opening_event_picks[player.player_id] = OFFICIAL_OPENING_EVENT_PICKS.get(event_id, event_id)
         player.elixir = player.magic = 10
         for stat in _STATS:
             if stat in row:
@@ -378,7 +386,12 @@ def _run_play(request: dict, loadout, registered: list[str]) -> dict:
     engine._begin_action_work_budget(100_000)
     try:
         with patch.object(mod_runtime_v2, 'run_v2_step', trace.wrap(mod_runtime_v2.run_v2_step)):
-            result = _settle_automatic_responses(engine, _play(engine, 0, card, target, choice))
+            if any(pick is not None for pick in engine.opening_event_picks):
+                _apply_opening_events(engine, builtin=True)
+                _apply_opening_events(engine, builtin=False)
+            result = {'success': True} if _pending(engine) else _settle_automatic_responses(
+                engine, _play(engine, 0, card, target, choice),
+            )
             for step in actions:
                 if not result.get('success') or engine.game_over:
                     break

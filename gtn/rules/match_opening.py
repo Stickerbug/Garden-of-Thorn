@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import random
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cards import (
@@ -13,6 +15,7 @@ from cards import (
 )
 from gtn.rules.game_engine_state import PlayerState, recycle_discard_for_draw, reset_card_for_discard
 from gtn.rules.pile_placement import prepare_opening_exchange
+from mod_runtime_v2 import event_condition_allows, run_v2_event
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -58,6 +61,45 @@ OPENING_EVENT_COLORS = {
     11: '#6F8F5B',
     12: '#A34F5E',
 }
+
+# The numeric IDs are kept in public match data. Each rule has one resource ID.
+_OFFICIAL_OPENING_RULES = json.loads(Path(__file__).with_name('official_opening_rules.json').read_text(encoding='utf-8'))
+OFFICIAL_OPENING_EVENT_PICKS = {rule['id']: int(pick) for pick, rule in _OFFICIAL_OPENING_RULES.items()}
+
+
+def run_opening_event(engine: GameEngine, player_id: int, phase: str, value: int = 0) -> int | None:
+    """Settle one phase of the opening event that the player selected."""
+    pick = engine.opening_event_picks[player_id]
+    if pick is None:
+        return None
+    pick = str(pick)
+    rule = _OFFICIAL_OPENING_RULES.get(pick) or (getattr(engine, 'v2_opening_event_defs', None) or {}).get(pick)
+    if not rule:
+        return None
+    event = rule.get('events', {}).get(phase)
+    if not event:
+        return value
+    context = {
+        'source_player': player_id,
+        'target_player': player_id,
+        'card': None,
+        'room': getattr(engine, 'room', None),
+        'loadout': getattr(engine, 'v2_loadout', None),
+        'last_damage': 0,
+        'event_value': value,
+        'vars': {'opening_event_id': rule['id'], 'player_id': player_id, 'event_value': value},
+        'current_event': f'opening_event.{phase}',
+        'current_action': {'opening_event': rule['id'], 'amount': value},
+    }
+    if event_condition_allows(engine, context, event):
+        result = run_v2_event(engine, context, event)
+        if isinstance(result, dict) and result.get('needs_v2_ui'):
+            engine._store_v2_ui_pause(result.get('v2_ui_pause') or {})
+    try:
+        return int(context['event_value'])
+    except (TypeError, ValueError, OverflowError):
+        engine._log_mod_runtime_error(phase, ValueError('开局事件的 event_value 必须是数值'), player_id, None)
+        return value
 
 
 def _opening_event_weight(value: object) -> float:

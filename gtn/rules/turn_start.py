@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING
 from cards import DRAW_PER_TURN, ELIXIR_RECOVERY
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources
 from gtn.rules.damage_types import DAMAGE_TAG_FIRE, DAMAGE_TAG_POISON, DAMAGE_TYPE_MAGIC
+from gtn.rules.match_opening import run_opening_event
 from gtn.rules.runtime_inputs import card_event_declaration
 from gtn.rules.timed_effects import reset_turn_player_vars
-from mod_spec_v2 import EQUIPMENT_TURN_START_EVENT
+from mod_spec_v2 import EQUIPMENT_TURN_START_EVENT, OPENING_ELIXIR_RECOVERY_EVENT
 
 if TYPE_CHECKING:
     from game_engine import GameEngine
@@ -389,7 +390,9 @@ def _recover_turn_start_elixir(engine: GameEngine, player_id: int) -> None:
                     aura.log or '{target}获得{amount}层超载',
                     target=engine.pn(player_id), amount=aura.overload, player=engine.pn(player_id),
                 ))
-    elixir_recovery += engine._opening_event_elixir_recovery_bonus(player_id)
+    modified_recovery = run_opening_event(engine, player_id, OPENING_ELIXIR_RECOVERY_EVENT, elixir_recovery)
+    if modified_recovery is not None:
+        elixir_recovery = modified_recovery
     elixir_recovery = max(0, elixir_recovery + engine.reality_elixir_recovery_modifier(player_id))
     if engine.round_num <= 1:
         if player_id == engine.first_player:

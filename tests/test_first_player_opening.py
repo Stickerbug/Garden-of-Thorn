@@ -144,7 +144,7 @@ class OpeningPressure2v2Tests(unittest.TestCase):
                      'value': {'op': 'zone_count', 'zone': 'hand', 'target': 'self'}},
                     {'op': 'resource_op', 'resource': 'e', 'delta': 2, 'target': 'self'},
                 ]
-                engine.v2_opening_event_defs = {event_id: {'events': {'on_apply': {'steps': steps}}}}
+                engine.v2_opening_event_defs = {event_id: {'id': event_id, 'events': {'on_apply': {'steps': steps}}}}
                 opening = [7, event_id] + [1] * (len(engine.players) - 2)
 
                 _start_engine(opening, engine=engine, mulligan=True)

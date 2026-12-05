@@ -1,0 +1,85 @@
+{
+  "6": {
+    "id": "vanilla:energy_surge",
+    "events": {
+      "on_apply": {
+        "steps": [
+          {"op": "log", "message": "{source}【能量涌动】：回合开始回复E时，每剩余2E（回复前）额外回复1E"}
+        ]
+      },
+      "on_elixir_recovery": {
+        "steps": [
+          {
+            "op": "set_var",
+            "name": "remaining_elixir",
+            "value": {"op": "max", "values": [0, {"op": "player_stat", "target": "self", "stat": "elixir"}]}
+          },
+          {
+            "op": "set_var",
+            "name": "bonus_elixir",
+            "value": {"op": "floor", "value": {"op": "div", "values": [{"op": "var", "name": "remaining_elixir"}, 2]}}
+          },
+          {"op": "modify_event_value", "mode": "add", "value": {"op": "var", "name": "bonus_elixir"}},
+          {
+            "op": "log",
+            "run_if": {"op": "compare", "a": {"op": "var", "name": "bonus_elixir"}, "operator": ">", "b": 0},
+            "message": "{source}【能量涌动】：回复前剩余{remaining_elixir}E，本回合额外回复{bonus_elixir}E"
+          }
+        ]
+      }
+    }
+  },
+  "12": {
+    "id": "vanilla:equal_suffering",
+    "events": {
+      "on_apply": {
+        "steps": [
+          {"op": "log", "message": "{source}【众生平等】：自己回合结束时，对自己造成5D，并对所有其他可选中玩家造成8D"}
+        ]
+      },
+      "on_turn_end": {
+        "steps": [
+          {
+            "op": "defer_game_over",
+            "body": [
+              {"op": "log", "message": "{source}的众生平等生效"},
+              {
+                "op": "deal_damage",
+                "target": "self",
+                "amount": 5,
+                "inherit_extra_hits": false,
+                "precision_inherit": false,
+                "record_result": false,
+                "run_if": {"op": "compare", "a": {"op": "player_stat", "target": "self", "stat": "health"}, "operator": ">", "b": 0}
+              },
+              {
+                "op": "for_each",
+                "source": "all_players",
+                "as": "affected_seat",
+                "bind": "target",
+                "body": [
+                  {
+                    "op": "deal_damage",
+                    "target": "target",
+                    "amount": 8,
+                    "inherit_extra_hits": false,
+                    "precision_inherit": false,
+                    "record_result": false,
+                    "run_if": {
+                      "op": "and",
+                      "values": [
+                        {"op": "compare", "a": {"op": "var", "name": "affected_seat"}, "operator": "!=", "b": {"op": "var", "name": "player_id"}},
+                        {"op": "compare", "a": {"op": "player_stat", "target": "target", "stat": "health"}, "operator": ">", "b": 0},
+                        {"op": "not", "condition": {"op": "has_status", "target": "target", "status": "untargetable"}}
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
