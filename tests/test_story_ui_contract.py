@@ -818,8 +818,8 @@ def test_story_cards_use_rarity_frames_type_tints_and_blind_concealment():
     assert "appendStoryRichText(description, blinded ? '?' : localize(values.description));" in STORY_JS
 
 
-def test_empty_exact_exile_selection_skips_the_choice_dialog():
-    assert "type === 'choose_exile' && source.length === 0" in STORY_JS
+def test_empty_discard_pile_skips_optional_zone_choice():
+    assert 'if (selection.when_nonempty && pile.length === 0) continue;' in STORY_JS
     assert 'if (!spec.source.length && spec.minimum === 0) return false;' in STORY_JS
 
 
@@ -857,7 +857,7 @@ def test_story_card_choice_rules_cover_sewage_and_share_candidate_validation():
         1,
     )[0]
 
-    assert "['choose_exile', 'copy_hand_card', 'make_card_free', 'active_discard'].includes(type)" in selection_branch
+    assert 'const selection = effect?.selection;' in selection_branch
     assert "!(cardValues(item)?.tags || []).includes('sublime')" in selection_branch
     assert 'const spec = cardSelectionSpec(card, combat, values);' in playable_branch
     assert 'spec.source.length >= spec.minimum' in playable_branch
@@ -1498,17 +1498,9 @@ def test_story_blind_masks_piles_and_removes_damage_predictions():
 
 def test_optional_active_discard_selection_window_is_not_short_circuited():
     """2026-11-14：可选张数（exact 为假）的主动丢弃不能因为手牌少于请求上限就跳过选择窗。"""
-    assert 'const exactDiscard = Boolean(effect.exact);' in STORY_JS
-    assert (
-        'if (exactDiscard && source.length <= requested && !laterNeedsWindow) return null;'
-        in STORY_JS
-    )
-    assert 'if (source.length === 0 && !laterNeedsWindow) return null;' in STORY_JS
-    assert (
-        "if effect_type == 'active_discard' and exact and len(cards) <= requested:"
-        in STORY_ENGINE
-    )
-    assert "if not selected and effect.get('exact'):" in STORY_ENGINE
+    assert 'if (selection.take_all_if_few && source.length <= requested) continue;' in STORY_JS
+    assert 'if (!selection.exact && source.length === 0) continue;' in STORY_JS
+    assert "automatic = choice.get('take_all_if_few') and len(cards) <= count" in STORY_ENGINE
 
 
 def test_story_coop_demo_mode_does_not_stick_to_the_browser():

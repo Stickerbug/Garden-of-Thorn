@@ -19,7 +19,8 @@ from gtn.content.story.story_content import (
     STORY_RARITIES,
     STORY_TAGS,
 )
-from gtn.rules.story_engine import _STORY_CARD_SHARED_EFFECT_TYPES, apply_story_action
+from gtn.rules.story_effects import STORY_EFFECT_TYPES, story_effect_steps
+from gtn.rules.story_engine import apply_story_action
 from gtn.rules.story_mode import (
     STORY_CARD_RULES_VERSION,
     build_initial_story_state,
@@ -34,12 +35,12 @@ def _engine_ops():
 
     source = Path(__file__).resolve().parents[1] / "gtn" / "rules" / "story_engine.py"
     text = source.read_text(encoding="utf-8")
-    return set(re.findall(r"effect_type == '([a-z_]+)'", text)) | _STORY_CARD_SHARED_EFFECT_TYPES
+    return set(re.findall(r"effect_type == '([a-z_]+)'", text)) | STORY_EFFECT_TYPES
 
 
 def _collect_ops(effects):
     ops = set()
-    for effect in effects or ():
+    for effect in story_effect_steps(effects or ()):
         if isinstance(effect, dict) and effect.get("type"):
             ops.add(effect["type"])
     return ops

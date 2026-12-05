@@ -70,6 +70,7 @@ from gtn.rules.story_cards import (
 from gtn.rules import story_flash as flash_effects
 from gtn.rules import story_relics as relic_effects
 from gtn.rules.story_effects import (
+    STORY_EFFECT_TYPES,
     advance_counter,
     apply_queued_statuses,
     apply_story_effects,
@@ -77,7 +78,9 @@ from gtn.rules.story_effects import (
     modify_card,
     move_story_card,
     place_story_card,
-    place_story_copy,
+    resolve_delayed_copies,
+    resolve_turn_effects,
+    story_effect_value,
     take_turn_bonus,
 )
 from gtn.rules.story_errors import StoryActionError, _fail
@@ -100,9 +103,6 @@ from gtn.rules.story_journal import (
     _story_presentation_state,
     _story_term_name,
 )
-
-
-_STORY_CARD_SHARED_EFFECT_TYPES = frozenset({'shield', 'elixir', 'magic', 'heal', 'draw', 'schedule', 'copy_card'})
 
 
 # 开发表格14《爬塔怪物设计》R64：灵能绑定改写为「最大生命值减半、生命值不会低于1，
@@ -1489,6 +1489,8 @@ def _draw_filter_matches(card, filter_name):
         return _card_numeric_cost(_card_values(card, read_only=True).get('cost_e')) == 0
     if filter_name == 'positive_m':
         return _is_positive_card_cost(_card_values(card, read_only=True).get('cost_m'))
+    if filter_name == 'positive_e':
+        return _card_has_positive_e_cost(card)
     return False
 
 
@@ -1595,8 +1597,8 @@ def _play_ready_cards_in_hand(state, seed, events, autoplay_depth=0):
             ):
                 continue
             if any(
-                effect.get('type') in ('choose_exile', 'copy_hand_card', 'discard_to_draw_top')
-                for effect in values.get('effects') or ()
+                effect['selection'].get('manual')
+                for effect in _card_selection_effects(values)
             ):
                 skipped.add(card['instance_id'])
                 continue
@@ -2875,18 +2877,9 @@ def _is_card_playable(
     if locked and card in combat.get('hand', []):
         if combat['hand'].index(card) < locked:
             return False
-    for effect in values.get('effects') or ():
-        effect_type = str(effect.get('type') or '')
-        if (
-            effect_type in ('active_discard', 'random_active_discard')
-            and effect.get('exact')
-        ):
-            # Play stays legal even when fewer discardable cards are available;
-            # resolution discards whatever exists instead of blocking the play.
-            pass
-        if effect_type == 'recover_exiled' and not any(
-            not _card_has_tag(item, 'sublime')
-            for item in combat.get('exile_pile', [])
+    for effect in _card_selection_effects(values):
+        if effect['selection'].get('requires_available') and not _card_choice_candidates(
+            combat, card, effect['from_zone'],
         ):
             return False
     if combat.get('card_play_limit') is not None and int(combat.get('cards_played_this_turn') or 0) >= int(combat['card_play_limit']):
@@ -2943,152 +2936,73 @@ def _selected_cards(combat, payload, source_card, key='selected_card_ids', pile=
     return selected
 
 
+_CARD_SELECTION_KEYS = {
+    'hand': 'selected_card_ids',
+    'exile_pile': 'selected_exile_ids',
+    'discard_pile': 'selected_discard_ids',
+}
+
+
+def _card_selection_effects(values):
+    return (effect for effect in values.get('effects') or () if 'selection' in effect)
+
+
+def _card_choice_candidates(combat, card, zone):
+    return [
+        item for item in combat.get(zone, ())
+        if item is not card and not _card_has_tag(item, 'sublime')
+    ]
+
+
+def _card_choice_spec(combat, card, effect):
+    zone = effect['from_zone']
+    choice = effect['selection']
+    cards = _card_choice_candidates(combat, card, zone)
+    count = choice['count']
+    automatic = choice.get('take_all_if_few') and len(cards) <= count
+    empty_allowed = choice.get('when_nonempty') and not combat.get(zone)
+    minimum = count if choice.get('exact') and not (automatic or empty_allowed) else 0
+    return {
+        'possible': len(cards) >= minimum,
+        'payload_key': _CARD_SELECTION_KEYS[zone],
+        'minimum': minimum,
+        'maximum': 0 if automatic else min(count, len(cards)),
+        'cards': cards,
+        'automatic': automatic,
+    }
+
+
+def _selected_for_effect(combat, card, effect, payload):
+    zone = effect['from_zone']
+    return _selected_cards(combat, payload, card, key=_CARD_SELECTION_KEYS[zone], pile=zone)
+
+
 def _validate_card_selections(combat, card, values, payload):
-    for effect in values.get('effects') or ():
-        effect_type = effect.get('type')
-        if effect_type in ('choose_exile', 'copy_hand_card', 'make_card_free', 'active_discard'):
-            selected = _selected_cards(combat, payload, card)
-            maximum = max(1, int(effect.get('amount') or 1))
-            exact = effect_type in ('copy_hand_card', 'make_card_free') or bool(effect.get('exact'))
-            available = len([
-                item for item in combat['hand']
-                if item is not card and not _card_has_tag(item, 'sublime')
-            ])
-            if effect_type == 'choose_exile' and available == 0:
-                required = 0
-            elif effect_type == 'active_discard' and exact and available < maximum:
-                required = available
-            elif (
-                effect_type == 'active_discard'
-                and exact
-                and available == maximum
-                and not selected
-            ):
-                # 2026-10-24：剩余手牌刚好等于丢弃数——不弹选择窗，
-                # 结算分支直接丢弃全部剩余手牌（不足的情形上面已钳到 available）。
-                required = 0
-            else:
-                required = maximum
-            if exact and available < required:
-                _fail('CARD_NOT_PLAYABLE', '没有足够的可选择手牌')
-            if exact and len(selected) != required:
-                _fail('CARD_SELECTION_REQUIRED', f'请选择{required}张牌')
-            if len(selected) > maximum:
-                _fail('TOO_MANY_CARDS_SELECTED', '选择的牌过多')
-        elif effect_type == 'recover_exiled':
-            selected = _selected_cards(
-                combat,
-                payload,
-                card,
-                key='selected_exile_ids',
-                pile='exile_pile',
-            )
-            required = max(1, int(effect.get('amount') or 1))
-            if len(selected) != required:
-                _fail('CARD_SELECTION_REQUIRED', f'请选择{required}张放逐区牌')
-        elif effect_type == 'discard_to_draw_top':
-            selected = _selected_cards(combat, payload, card, key='selected_discard_ids', pile='discard_pile')
-            if combat['discard_pile'] and len(selected) != 1:
-                _fail('CARD_SELECTION_REQUIRED', '请选择1张弃牌')
-
-
-_REPEATED_CARD_SELECTION_KEYS = (
-    'selected_card_ids',
-    'selected_exile_ids',
-    'selected_discard_ids',
-)
+    for effect in _card_selection_effects(values):
+        spec = _card_choice_spec(combat, card, effect)
+        selected = _selected_for_effect(combat, card, effect, payload)
+        zone = effect['from_zone']
+        if zone == 'hand' and not spec['possible']:
+            _fail('CARD_NOT_PLAYABLE', '没有足够的可选择手牌')
+        required = len(spec['cards']) if spec['automatic'] and selected else spec['minimum']
+        if effect['selection'].get('exact') and len(selected) != required:
+            label = {'hand': '牌', 'exile_pile': '放逐区牌', 'discard_pile': '弃牌'}[zone]
+            _fail('CARD_SELECTION_REQUIRED', f'请选择{required}张{label}')
+        if len(selected) > effect['selection']['count']:
+            _fail('TOO_MANY_CARDS_SELECTED', '选择的牌过多')
 
 
 def _repeated_card_base_payload(payload):
     return {
         key: copy.deepcopy(value)
         for key, value in (payload or {}).items()
-        if key not in _REPEATED_CARD_SELECTION_KEYS
+        if key not in _CARD_SELECTION_KEYS.values()
     }
 
 
 def _repeated_card_selection_spec(combat, card, values):
-    for effect in values.get('effects') or ():
-        effect_type = str(effect.get('type') or '')
-        if effect_type in ('choose_exile', 'copy_hand_card', 'make_card_free', 'active_discard'):
-            cards = [
-                item for item in combat.get('hand', [])
-                if item is not card
-                and not _card_has_tag(item, 'sublime')
-            ]
-            requested = max(1, int(effect.get('amount') or 1))
-            exact = (
-                effect_type in ('copy_hand_card', 'make_card_free')
-                or bool(effect.get('exact'))
-            )
-            if effect_type == 'active_discard' and exact and len(cards) <= requested:
-                # 2026-10-24：固定张数的主动丢弃，剩余手牌不足/刚好等于丢弃数——
-                # 重复结算也不开窗，空选择由 active_discard 结算分支兜底全弃。
-                # 2026-11-14：可选张数的牌（如魔法酸 exact=False）必须保留选择窗，
-                # 不能因为手牌数小于请求上限就整手强制丢弃。
-                return {
-                    'possible': True,
-                    'payload_key': 'selected_card_ids',
-                    'minimum': 0,
-                    'maximum': 0,
-                    'cards': [],
-                }
-            required = (
-                0
-                if effect_type == 'choose_exile' and not cards
-                else (
-                    (requested if len(cards) >= requested else len(cards))
-                    if effect_type == 'active_discard' and exact
-                    else (requested if exact else 0)
-                )
-            )
-            return {
-                'possible': len(cards) >= required,
-                'payload_key': 'selected_card_ids',
-                'minimum': required,
-                'maximum': min(requested, len(cards)),
-                'cards': cards,
-            }
-        if effect_type == 'recover_exiled':
-            cards = [
-                item for item in combat.get('exile_pile', [])
-                if not _card_has_tag(item, 'sublime')
-            ]
-            requested = max(1, int(effect.get('amount') or 1))
-            return {
-                'possible': len(cards) >= requested,
-                'payload_key': 'selected_exile_ids',
-                'minimum': requested,
-                'maximum': min(requested, len(cards)),
-                'cards': cards,
-            }
-        if effect_type == 'discard_to_draw_top':
-            cards = [
-                item for item in combat.get('discard_pile', [])
-                if not _card_has_tag(item, 'sublime')
-            ]
-            required = 1 if combat.get('discard_pile') else 0
-            return {
-                'possible': len(cards) >= required,
-                'payload_key': 'selected_discard_ids',
-                'minimum': required,
-                'maximum': min(1, len(cards)),
-                'cards': cards,
-            }
-        if effect_type == 'random_active_discard' and effect.get('exact'):
-            cards = [
-                item for item in combat.get('hand', [])
-                if item is not card
-            ]
-            requested = max(0, int(effect.get('amount') or 0))
-            return {
-                'possible': True,
-                'payload_key': '',
-                'minimum': 0,
-                'maximum': 0,
-                'cards': [],
-            }
-    return None
+    effect = next(_card_selection_effects(values), None)
+    return _card_choice_spec(combat, card, effect) if effect is not None else None
 
 
 def _resolve_opening_redraw(state, payload, seed, events):
@@ -4115,23 +4029,31 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         return
     if effect_type in STORY_PLAYER_ATTACK_EFFECT_TYPES:
         _resolve_card_attack(state, targets, effect, values, context, seed, events)
-    elif effect_type == 'status':
+    elif effect_type == 'status' and effect.get('recipient') != 'self':
         hits = max(1, int(effect.get('hits') or 1))
         for target in targets:
             for _ in range(hits):
                 if isinstance(target, dict) and str(target.get('id') or '').startswith('enemy') and int(target.get('health') or 0) <= 0:
                     break
                 _apply_status(state, target, str(effect.get('status') or ''), int(amount), events)
-    elif effect_type == 'status_self':
-        apply_story_effects(
-            state, ({'type': 'status', 'status': str(effect.get('status') or ''), 'amount': amount},),
-            events, source='card',
-        )
-    elif effect_type in _STORY_CARD_SHARED_EFFECT_TYPES:
+    elif effect_type in STORY_EFFECT_TYPES:
+        selected_cards = []
+        choice = effect.get('selection')
+        if choice is not None:
+            if choice.get('reserve'):
+                selected_cards = context.get('reserved_cards', {}).get(effect['from_zone'], ())
+            else:
+                selected_cards = _selected_for_effect(combat, card, effect, payload)
+                if not selected_cards and choice.get('take_all_if_few'):
+                    spec = _card_choice_spec(combat, card, effect)
+                    if spec['automatic']:
+                        selected_cards = spec['cards']
         apply_story_effects(
             state, (effect,), events, seed=seed,
-            source=(card.get('def_id') or 'card') if effect_type == 'heal' else 'card',
+            source=effect.get('source') or ((card.get('def_id') or 'card') if effect_type == 'heal' else 'card'),
             autoplay_depth=context.get('autoplay_depth', 0), source_card=card,
+            results=context.setdefault('card_results', {}), card_target=targets[0] if targets else None,
+            selected_cards=selected_cards,
         )
     elif effect_type == 'power':
         combat['power'] = int(combat.get('power') or 0) + int(amount)
@@ -4140,133 +4062,9 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         used = combat.setdefault('card_use_counts', {}).get(card['def_id'], 0)
         if used == 0:
             combat['power'] = int(combat.get('power') or 0) + int(amount)
-    elif effect_type == 'draw_selected':
-        _draw_cards(
-            state,
-            max(0, int(context.get('selected_count') or 0) + int(amount or 0)),
-            seed,
-            events,
-            context.get('autoplay_depth', 0),
-            effect.get('filter'),
-        )
-    elif effect_type == 'draw_to_limit':
-        _draw_cards(state, max(0, int(STORY_RULES['hand_limit']) - len(combat['hand'])), seed, events, context.get('autoplay_depth', 0))
-    elif effect_type == 'draw_target_status':
-        target = targets[0]
-        _draw_cards(state, int(target.get(effect.get('status')) or 0), seed, events, context.get('autoplay_depth', 0))
     elif effect_type == 'shield_from_target_status':
         target = targets[0]
         _gain_shield(state, int(target.get(effect.get('status')) or 0) * int(amount), events)
-    elif effect_type == 'choose_exile':
-        selected = _selected_cards(combat, payload, card)
-        context['selected_count'] = len(selected)
-        for selected_card in selected:
-            move_story_card(state, selected_card, seed, events, origin='hand', destination='exile_pile')
-    elif effect_type == 'active_discard':
-        selected = _selected_cards(combat, payload, card)
-        if not selected and effect.get('exact'):
-            # 2026-10-24：固定张数的主动丢弃，剩余手牌不足/刚好等于丢弃数时不弹
-            # 选择窗，直接丢弃全部剩余手牌（与 draw_then_discard 同口径）。
-            # 2026-11-14：可选张数（exact=False）空选择就是「弃 0 张」，不兜底全弃。
-            candidates = [
-                item for item in combat['hand']
-                if item is not card and not _card_has_tag(item, 'sublime')
-            ]
-            requested = max(1, int(amount or 1))
-            if 0 < len(candidates) <= requested:
-                selected = candidates
-        discarded = _actively_discard_cards(
-            state,
-            selected,
-            seed,
-            events,
-            source=card.get('def_id') or 'card',
-        )
-        context['selected_count'] = len(discarded)
-    elif effect_type == 'random_active_discard':
-        candidates = [
-            item for item in combat['hand']
-            if item is not card and not _card_has_tag(item, 'sublime')
-        ]
-        requested = max(0, int(amount))
-        selected = _rng(state, seed, 'random_active_discard').sample(
-            candidates,
-            min(requested, len(candidates)),
-        )
-        discarded = _actively_discard_cards(
-            state,
-            selected,
-            seed,
-            events,
-            source=card.get('def_id') or 'card',
-        )
-        context['selected_count'] = len(discarded)
-    elif effect_type == 'active_discard_all':
-        candidates = [
-            item for item in list(combat['hand'])
-            if item is not card
-            and not _card_has_tag(item, 'sublime')
-            and (
-                effect.get('filter') != 'positive_e'
-                or _card_has_positive_e_cost(item)
-            )
-        ]
-        discarded = _actively_discard_cards(
-            state,
-            candidates,
-            seed,
-            events,
-            source=card.get('def_id') or 'card',
-        )
-        context['selected_count'] = len(discarded)
-    elif effect_type == 'shield_selected':
-        _gain_shield(
-            state,
-            max(0, int(context.get('selected_count') or 0)) * int(amount),
-            events,
-        )
-    elif effect_type == 'random_exile':
-        candidates = [item for item in combat['hand'] if item is not card]
-        for selected_card in _rng(state, seed, 'random_exile').sample(candidates, min(int(amount), len(candidates))):
-            move_story_card(state, selected_card, seed, events, origin='hand', destination='exile_pile')
-    elif effect_type == 'exile_hand_for_shield':
-        victims = [item for item in list(combat['hand']) if item is not card]
-        for selected_card in victims:
-            move_story_card(state, selected_card, seed, events, origin='hand', destination='exile_pile')
-        _gain_shield(state, len(victims) * int(amount), events)
-    elif effect_type == 'copy_hand_card':
-        selected = _selected_cards(combat, payload, card)
-        if selected:
-            copied = _new_card(
-                state,
-                selected[0]['def_id'],
-                selected[0].get('upgraded'),
-                selected[0].get('modifiers'),
-            )
-            if int(effect.get('swift') or 0) > 0:
-                copied.setdefault('modifiers', {})['swift'] = int(effect['swift'])
-            _put_in_hand(state, copied, events)
-    elif effect_type == 'recover_exiled':
-        selected = _selected_cards(
-            combat,
-            payload,
-            card,
-            key='selected_exile_ids',
-            pile='exile_pile',
-        )
-        for selected_card in selected:
-            combat['exile_pile'].remove(selected_card)
-            modify_card(selected_card, assign={'force_exile': True, 'force_void': True})
-            _put_in_hand(state, selected_card, events)
-    elif effect_type == 'make_card_free':
-        selected = _selected_cards(combat, payload, card)
-        if selected:
-            modify_card(selected[0], assign={'free_play': True, 'force_exile': True})
-            events.append({
-                'type': 'card_modified',
-                'card_instance_id': selected[0]['instance_id'],
-                'modifier': 'free_exile',
-            })
     elif effect_type == 'next_attack_multiplier':
         combat['next_attack_multiplier'] = max(float(combat.get('next_attack_multiplier') or 1), float(amount))
     elif effect_type == 'next_skill_repeats':
@@ -4284,50 +4082,10 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             if hand_card.get('instance_id')
         ]
         flash_effects.grant_threshold_bonus(combat, instance_ids, int(amount))
-    elif effect_type == 'conditional_power':
-        gained = max(0, int(amount))
-        combat['power'] = int(combat.get('power') or 0) + gained
-        if int(combat['power']) > int(effect.get('threshold') or 4):
-            bonus = max(0, int(effect.get('bonus') or 0))
-            combat['power'] = int(combat['power']) + bonus
-            events.append({
-                'type': 'conditional_bonus',
-                'card_instance_id': card.get('instance_id'),
-                'power_bonus': bonus,
-            })
-    elif effect_type == 'shield_with_power_and_endurance':
-        bonus = (
-            int(combat.get('power') or 0)
-            + int(combat.get('temporary_power') or 0)
-            + int(combat.get('endurance') or 0)
-        )
-        if effect.get('double'):
-            bonus = bonus * 2
-        _gain_shield(state, max(0, int(amount) + bonus), events)
     elif effect_type == 'cannot_draw':
         combat['cannot_draw'] = True
     elif effect_type == 'clear_cannot_draw':
         combat['cannot_draw'] = False
-    elif effect_type == 'copy_self_to_hand_penalty':
-        modifiers = {'force_exile': True}
-        swift = max(0, int(effect.get('swift') or 0))
-        if swift:
-            modifiers['temporary_swift'] = swift
-        penalty = max(0, int(effect.get('power') or 0))
-        if penalty:
-            modifiers['damage_bonus'] = -penalty
-        copied = _new_card(state, card['def_id'], card.get('upgraded'), modifiers)
-        _put_in_hand(state, copied, events)
-    elif effect_type == 'discard_all_for_shield':
-        hand = [item for item in combat.get('hand', ()) if item is not card]
-        count = len(hand)
-        if hand:
-            _actively_discard_cards(state, hand, seed, events, source='card')
-        if count:
-            _gain_shield(state, count * max(0, int(amount)), events)
-        draw_count = max(0, int(effect.get('draw') or 0))
-        if draw_count:
-            _draw_cards(state, draw_count, seed, events)
     elif effect_type == 'grant_draw_shield':
         # 魔法贝壳：本回合每抽 1 张牌获得 X 层护盾（不可叠加）。
         combat['draw_shield_amount'] = max(0, int(amount))
@@ -4364,51 +4122,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         delta = int(card.get('modifiers', {}).get('shield_value_delta') or 0)
         _gain_shield(state, max(0, int(amount) + delta), events)
         card.setdefault('modifiers', {})['shield_value_delta'] = delta - int(effect.get('decay') or 0)
-    elif effect_type == 'delayed_player_status':
-        apply_story_effects(
-            state, ({'type': 'status', 'status': str(effect.get('status') or ''),
-                     'amount': amount, 'timing': 'turn_start'},),
-            events, source='delayed',
-        )
-    elif effect_type == 'draw_attack_power':
-        drawn_ids = _draw_cards(
-            state,
-            int(amount),
-            seed,
-            events,
-            context.get('autoplay_depth', 0),
-        )
-        attacks = 0
-        if drawn_ids:
-            drawn_id_set = set(drawn_ids)
-            by_id = {
-                item['instance_id']: item
-                for pile_name in ('hand', 'discard_pile')
-                for item in combat.get(pile_name, [])
-                if item['instance_id'] in drawn_id_set
-            }
-            attacks = sum(
-                1 for instance_id in drawn_ids
-                if instance_id in by_id
-                and _card_values(by_id[instance_id], read_only=True).get('type') == 'thorn'
-            )
-        power = max(0, int(effect.get('power') or 0)) * (
-            attacks if int(amount) > 1 else 1
-        )
-        if power:
-            before = int(combat.get('temporary_power') or 0)
-            combat['temporary_power'] = before + power
-            events.append({
-                'type': 'status',
-                'target_id': 'player',
-                'status': 'temporary_power',
-                'amount': power,
-                'before': before,
-                'after': int(combat['temporary_power']),
-                'source': card.get('def_id'),
-            })
-        if attacks and int(effect.get('elixir') or 0):
-            _gain_elixir(state, int(effect['elixir']), events)
     elif effect_type == 'create_discard_copy':
         created = _copy_card_instance(state, card)
         combat['discard_pile'].append(created)
@@ -4579,10 +4292,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             'status': 'broken',
             'amount': int(amount),
         })
-    elif effect_type == 'discard_to_draw_top':
-        selected = context.get('reserved_discard_cards') or []
-        if selected:
-            place_story_card(state, selected[0], events, zone='draw_pile')
     elif effect_type == 'replay_last_turn_cards':
         previous = [
             def_id for def_id in (combat.get('last_turn_played_def_ids') or [])
@@ -4638,11 +4347,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             triggered.append(str(hand_card.get('instance_id') or ''))
         if triggered:
             events.append({'type': 'hand_flash_triggered', 'card_instance_ids': triggered})
-    elif effect_type == 'draw_and_power_from_selected':
-        count = max(0, int(context.get('selected_count') or 0))
-        if count:
-            _draw_cards(state, count, seed, events)
-            _gain_power(state, count, events)
     elif effect_type == 'damage_other_enemies_same':
         primary = target if isinstance(target, dict) else None
         for enemy in _living_enemies(combat):
@@ -4661,14 +4365,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
                 attack_multiplier=context.get('attack_multiplier', 1),
                 seed=seed,
             )
-    elif effect_type == 'discard_costly_draw_same':
-        costly = [
-            item for item in list(combat.get('hand') or [])
-            if item is not card and int(_card_values(item).get('cost_e') or 0) > 0
-        ]
-        if costly:
-            _actively_discard_cards(state, costly, seed, events, source=card.get('def_id') or 'card')
-            _draw_cards(state, len(costly), seed, events)
     elif effect_type == 'elixir_from_hand':
         _gain_elixir(state, math.ceil(len(combat['hand']) * float(amount)), events)
     elif effect_type == 'salt':
@@ -4728,10 +4424,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
                 events,
                 _localized(values.get('name')),
             )
-    elif effect_type == 'delayed_all_enemy_damage':
-        combat.setdefault('delayed_all_enemy_damages', []).append({
-            'amount': max(0, int(amount)),
-        })
     elif effect_type == 'static_hold_double_trigger':
         for target in targets:
             if target is not combat and int(target.get('health') or 0) > 0:
@@ -4800,27 +4492,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         _resolve_card_attack(
             state, targets, effect, values, context, seed, events, segment=(total_amount, 1),
         )
-    elif effect_type == 'create_draw_top_copies':
-        created = []
-        for _ in range(max(0, int(amount))):
-            modifiers = {'magic_swift': max(0, int(effect.get('magic_swift') or 0))}
-            if effect.get('force_void'):
-                modifiers['force_void'] = True
-            copy_card = _new_card(
-                state,
-                card['def_id'],
-                bool(effect.get('upgraded')),
-                modifiers,
-            )
-            combat['draw_pile'].append(copy_card)
-            created.append(copy_card['instance_id'])
-        if created:
-            events.append({
-                'type': 'cards_created',
-                'card_instance_ids': created,
-                'def_id': card['def_id'],
-                'destination': 'draw_pile',
-            })
     elif effect_type == 'retrieve_from_piles':
         options = []
         for pile_name in ('draw_pile', 'discard_pile'):
@@ -4858,29 +4529,6 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             else int(amount),
             events,
         )
-    elif effect_type == 'generate_magic_cards':
-        character_id = str(state.get('player', {}).get('character_id') or 'common_flower')
-        pool = [
-            card_id for card_id in story_shop_card_ids(character_id)
-            for definition in (STORY_CARDS[card_id],)
-            if (
-                definition.get('cost_m') in ('X', 'x')
-                or int(definition.get('cost_m') or 0) > 0
-            )
-            and definition.get('type') not in ('curse', 'infect')
-            and 'unplayable' not in set(definition.get('tags') or ())
-        ]
-        for _ in range(max(0, int(amount))):
-            if not pool:
-                break
-            generated_id = _rng(state, seed, 'mage_balsam').choice(pool)
-            generated = _new_card(
-                state,
-                generated_id,
-                bool(effect.get('upgraded') and STORY_CARDS[generated_id].get('upgrade')),
-                {'force_void': True, 'force_exile': True},
-            )
-            _put_in_hand(state, generated, events)
     elif effect_type == 'overload':
         before = max(0, int(combat.get('overload') or 0))
         combat['overload'] = before + max(0, int(amount))
@@ -5057,22 +4705,16 @@ def _resolve_card_effects_once(
     if validate_selections:
         _validate_card_selections(combat, card, values, payload)
     context = dict(base_context or {})
-    context.pop('selected_count', None)
-    reserved_discard_cards = []
-    if any(
-        effect.get('type') == 'discard_to_draw_top'
-        for effect in values.get('effects') or ()
-    ):
-        reserved_discard_cards = _selected_cards(
-            combat,
-            payload,
-            card,
-            key='selected_discard_ids',
-            pile='discard_pile',
-        )
-        for selected_card in reserved_discard_cards:
-            combat['discard_pile'].remove(selected_card)
-    context['reserved_discard_cards'] = reserved_discard_cards
+    context['card_results'] = {}
+    reserved_cards = {}
+    for effect in _card_selection_effects(values):
+        if effect['selection'].get('reserve'):
+            zone = effect['from_zone']
+            if zone not in reserved_cards:
+                reserved_cards[zone] = _selected_for_effect(combat, card, effect, payload)
+                for selected_card in reserved_cards[zone]:
+                    combat[zone].remove(selected_card)
+    context['reserved_cards'] = reserved_cards
     direct_target_ids = {
         str(target.get('id') or 'player')
         for target in targets
@@ -5112,6 +4754,8 @@ def _resolve_card_effects_once(
                     'parallel_group',
                     f'{group_prefix}:hit:{hit_index}' if hit_index else group_prefix,
                 )
+        if state.get('combat') is not combat:
+            break
     # 轨道卡打出后：效果结算完成，在其轨道末尾生成耐久为X的花瓣（表15）。
     if state.get('phase') == 'combat':
         orbit_value = values.get('orbit')
@@ -6864,7 +6508,7 @@ def _initial_seat_combat_fields(state, seed, seat, next_battle_weak=0):
         'opening_redraw_pending': _has_relic(state, 'cooldown'),
         'delayed_hand_charge': 0,
         'delayed_player_statuses': [],
-        'delayed_all_enemy_damages': [],
+        'turn_effects': [],
         'next_turn_draw_delta': 0,
         'sewage_active': False,
         'draw_phase_complete': False,
@@ -7399,13 +7043,15 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
                 apply_story_effects(state, (step,), events, source=enemy['def_id'])
     elif effect_type == 'add_draw_card':
         created_ids = []
-        for target_seat in _enemy_player_target_seats(state):
-            with (_seat_scope(state, target_seat) if target_seat is not None else nullcontext()):
-                for _ in range(amount):
-                    card = _new_card(state, effect.get('card_id'))
-                    place_story_card(state, card, events, zone='draw_pile')
-                    created_ids.append(card['instance_id'])
-                _rng(state, seed, 'enemy_add_draw').shuffle(combat['draw_pile'])
+        for seat in _enemy_player_target_seats(state):
+            with (_seat_scope(state, seat) if seat is not None else nullcontext()):
+                results = {}
+                apply_story_effects(state, (
+                    {'type': 'gain_card', 'card': effect['card_id'], 'count': amount,
+                     'zone': 'draw_pile', 'save': 'created'},
+                    {'type': 'shuffle_zone', 'zone': 'draw_pile', 'rng': 'enemy_add_draw'},
+                ), events, seed=seed, source=enemy['def_id'], results=results)
+                created_ids.extend(results['created'])
         if created_ids:
             events.append({
                 'type': 'enemy_card_added',
@@ -7678,9 +7324,7 @@ def _prepare_enemy_turn_defenses(combat):
 
 
 _MECHANICAL_TRACK_DRAW_EFFECTS = frozenset({
-    'draw', 'draw_attack_power', 'draw_selected', 'draw_target_status',
-    'draw_then_discard', 'draw_to_limit', 'inspect_draw_choose',
-    'swap_piles_draw',
+    'draw', 'draw_then_discard', 'inspect_draw_choose', 'swap_piles_draw',
 })
 
 
@@ -7689,11 +7333,11 @@ def _mechanical_track_recycles(values):
     can_draw = False
     for effect in values.get('effects') or ():
         effect_type = str(effect.get('type') or '')
-        amount = max(0, int(effect.get('amount') or 0))
         if effect_type in STORY_PLAYER_ATTACK_EFFECT_TYPES:
+            amount = max(0, int(effect.get('amount') or 0))
             total += amount * max(1, int(effect.get('hits') or 1))
         elif effect_type in {'shield', 'decaying_shield', 'shield_with_power'}:
-            total += amount
+            total += max(0, int(effect.get('amount') or 0))
         if effect_type in _MECHANICAL_TRACK_DRAW_EFFECTS:
             can_draw = True
     return total < 10 and not can_draw
@@ -7703,16 +7347,7 @@ def _mechanical_track_draw_rotations(state, effect):
     effect_type = str(effect.get('type') or '')
     if effect_type not in _MECHANICAL_TRACK_DRAW_EFFECTS:
         return 0
-    amount = max(0, int(effect.get('amount') or 0))
-    if effect_type == 'draw_to_limit':
-        amount = max(
-            0,
-            int(STORY_RULES['hand_limit'])
-            - len(state['combat'].get('hand') or ()),
-        )
-    elif effect_type == 'draw_target_status':
-        status = str(effect.get('status') or '')
-        amount = max(0, int(state['combat'].get(status) or 0))
+    amount = story_effect_value(state, effect.get('amount', 0), target=state['combat'])
     return max(0, amount - 1)
 
 
@@ -7744,9 +7379,8 @@ def _resolve_mechanical_track_card(state, enemy, card, seed, events, *, values=N
     for _ in range(repeats):
         for effect in values.get('effects') or ():
             effect_type = str(effect.get('type') or '')
-            rotations = _mechanical_track_draw_rotations(state, effect)
-            if rotations:
-                extra_rotations += rotations
+            if effect_type in _MECHANICAL_TRACK_DRAW_EFFECTS:
+                extra_rotations += _mechanical_track_draw_rotations(state, effect)
                 continue
             attack = _player_attack_effect_segment(state, effect, state['combat'], track_actor=enemy)
             if attack is not None:
@@ -7783,26 +7417,15 @@ def _resolve_mechanical_track_card(state, enemy, card, seed, events, *, values=N
                 )
             elif effect_type in ('power', 'elixir'):
                 _mechanical_track_gain_power(enemy, amount, events, card['def_id'])
-            elif effect_type == 'status':
+            elif effect_type == 'status' and not effect.get('timing'):
                 # 机械轨道是敌方在执行这张牌：对玩家施加的负面状态来源记为
                 # 该敌人（否则「药丸」的 source in STORY_ENEMIES 免疫判定
                 # 会漏过——如机械花通过玩家的毒刺给玩家上毒）。
+                self_target = effect.get('recipient') == 'self'
+                source = card['def_id'] if self_target or enemy.get('def_id') not in STORY_ENEMIES else enemy['def_id']
                 _apply_status(
-                    state,
-                    state['combat'],
-                    str(effect.get('status') or ''),
-                    amount,
-                    events,
-                    source=enemy['def_id'] if enemy.get('def_id') in STORY_ENEMIES else card['def_id'],
-                )
-            elif effect_type == 'status_self':
-                _apply_status(
-                    state,
-                    enemy,
-                    str(effect.get('status') or ''),
-                    amount,
-                    events,
-                    source=card['def_id'],
+                    state, enemy if self_target else state['combat'],
+                    str(effect.get('status') or ''), amount, events, source=source,
                 )
             elif effect_type == 'elixir_if_active_discard':
                 if int(state['combat'].get('active_discards_this_turn') or 0) > 0:
@@ -8423,20 +8046,9 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
         _player_raw_damage(state, int(combat['fire']), events, 'fire')
     combat['stagnation'] = max(0, int(combat.get('stagnation') or 0) - 1)
     apply_queued_statuses(state, events)
-    for delayed in list(combat.get('delayed_all_enemy_damages', [])):
-        amount = max(0, int(delayed.get('amount') or 0))
-        if amount:
-            for enemy in _living_enemies(combat):
-                _enemy_physical_damage(
-                    state,
-                    enemy,
-                    amount,
-                    1,
-                    events,
-                    'daisy',
-                    seed=seed,
-                )
-    combat['delayed_all_enemy_damages'] = []
+    resolve_turn_effects(state, seed, events)
+    if state.get('combat') is not combat:
+        return
     for enemy in _living_enemies(combat):
         if int(enemy.get('static_hold') or 0) > 0:
             enemy['static_hold'] = 0
@@ -8450,13 +8062,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
                     events,
                     source='magic_fractal_lightning',
                 )
-    for delayed in list(combat.get('delayed_copies', [])):
-        delayed['turns'] = int(delayed.get('turns') or 0) - 1
-        if delayed['turns'] <= 0:
-            place_story_copy(
-                state, delayed['card'], events, zone=delayed['zone'], position=delayed.get('position'),
-            )
-            combat['delayed_copies'].remove(delayed)
+    resolve_delayed_copies(state, seed, events)
     _check_combat_end(state, seed, events)
     if state.get('phase') != 'combat':
         return
@@ -11093,32 +10699,7 @@ def _resolve_authored_story_event(state, event_id, option_id, events):
     )
     if not isinstance(option, dict):
         _fail('INVALID_ROOM_OPTION', '故事事件选项已经失效')
-    player = state['player']
-    for effect in option.get('effects') or ():
-        effect_type = str(effect.get('type') or '')
-        amount = max(0, int(effect.get('amount') or 0))
-        if effect_type == 'heal':
-            _heal_player(state, amount, events, source=str(event_id))
-        elif effect_type == 'gold':
-            player['gold'] = int(player.get('gold') or 0) + amount
-            events.append({
-                'type': 'gold_gained',
-                'amount': amount,
-                'source': str(event_id),
-            })
-        elif effect_type == 'health_loss':
-            before = int(player.get('health') or 0)
-            after = before - amount
-            if effect.get('nonlethal'):
-                after = max(1, after)
-            player['health'] = after
-            events.append({
-                'type': 'player_health_lost',
-                'amount': max(0, before - after),
-                'source': str(event_id),
-            })
-        else:
-            _fail('UNSUPPORTED_EVENT_EFFECT', '故事事件包含未接入的效果')
+    apply_story_effects(state, option.get('effects') or (), events, source=str(event_id))
 
 
 def _event_random_card(state, seed, event_id, rarity=None, card_type=None):

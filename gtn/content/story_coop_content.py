@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 
+from gtn.content.story.card_steps import discard_choice
 from gtn.content.story.story_content import (
     STORY_REWARD_CARD_IDS,
     STORY_SHOP_CARD_IDS,
@@ -23,7 +24,7 @@ COOP_STARTER_CARD_IDS = ('basic', 'rose', 'amulet', 'mage_basic')
 COOP_CARD_EFFECT_TYPES = frozenset({
     'damage',
     'shield',
-    'active_discard',
+    'move_cards',
     'draw',
     'elixir',
     'heal',
@@ -160,6 +161,13 @@ def _validate_effect(effect):
     effect_type = str(effect.get('type') or '')
     if effect_type not in COOP_CARD_EFFECT_TYPES:
         return False
+    if effect_type == 'move_cards':
+        choice = effect.get('selection')
+        if not isinstance(choice, dict):
+            return False
+        count = choice.get('count')
+        exact = choice.get('exact')
+        return _strict_positive_int(count) and isinstance(exact, bool) and effect == discard_choice(count, exact=exact)
     if not _strict_nonnegative_int(effect.get('amount')):
         return False
     keys = set(effect)
@@ -169,9 +177,7 @@ def _validate_effect(effect):
         return 'hits' not in effect or _strict_positive_int(effect.get('hits'))
     if effect_type in {'shield', 'draw', 'elixir', 'heal', 'magic'}:
         return keys <= {'type', 'amount'}
-    if not keys <= {'type', 'amount', 'exact'}:
-        return False
-    return 'exact' not in effect or isinstance(effect.get('exact'), bool)
+    return False
 
 
 def _merged_card_variant(definition, upgraded):

@@ -7,6 +7,9 @@ but their balance and rules are independent.
 
 from copy import deepcopy
 
+from gtn.rules.story_effects import STORY_EFFECT_TYPES, story_effect_steps
+
+from .card_steps import discard_choice
 from .story_character_content import (
     STORY_CHARACTER_CARD_DESIGNS,
     STORY_CHARACTER_RELIC_DESIGNS,
@@ -1570,11 +1573,13 @@ STORY_CARDS = {
         'mage_coral',
         effects=(
             _effect('damage', 17),
-            _effect('create_draw_top_copies', 2, magic_swift=1, force_void=True),
+            _effect('copy_card', 2, zone='draw_pile', position='top', upgraded=False,
+                    preserve='none', modifiers={'magic_swift': 1, 'force_void': True}, batch=True),
         ),
         upgrade_effects=(
             _effect('damage', 22),
-            _effect('create_draw_top_copies', 2, magic_swift=1, upgraded=True),
+            _effect('copy_card', 2, zone='draw_pile', position='top', upgraded=True,
+                    preserve='none', modifiers={'magic_swift': 1}, batch=True),
         ),
         tags=('exile',),
     ),
@@ -1593,8 +1598,8 @@ STORY_CARDS = {
     ),
     'mage_blood_blade': _character_card(
         'mage_blood_blade',
-        effects=(_effect('magic', 2), _effect('status_self', 1, status='broken')),
-        upgrade_effects=(_effect('magic', 3), _effect('status_self', 1, status='broken')),
+        effects=(_effect('magic', 2), _effect('status', 1, status='broken', recipient='self')),
+        upgrade_effects=(_effect('magic', 3), _effect('status', 1, status='broken', recipient='self')),
         script='return_draw_top',
         upgrade_script='return_draw_top',
     ),
@@ -1673,8 +1678,12 @@ STORY_CARDS = {
     ),
     'mage_balsam': _character_card(
         'mage_balsam',
-        effects=(_effect('generate_magic_cards', 3),),
-        upgrade_effects=(_effect('generate_magic_cards', 3, upgraded=True),),
+        effects=(_effect('gain_card', count=3, zone='hand', positive_cost='cost_m',
+                         exclude_types=('curse', 'infect'), exclude_tags=('unplayable',),
+                         rng='mage_balsam', modifiers={'force_void': True, 'force_exile': True}),),
+        upgrade_effects=(_effect('gain_card', count=3, zone='hand', positive_cost='cost_m',
+                                 exclude_types=('curse', 'infect'), exclude_tags=('unplayable',),
+                                 rng='mage_balsam', modifiers={'force_void': True, 'force_exile': True}, upgraded=True),),
     ),
     'mage_lightning': _character_card(
         'mage_lightning',
@@ -1901,9 +1910,9 @@ STORY_CARDS = {
     ),
     'amulet': _card('Amulet', '护身符', 'Amulet', 2, 'thorn', 'primary',
                     '对目标造成16D；主动丢弃自己1张其他手牌。',
-                    effects=(_effect('damage', 16), _effect('active_discard', 1, exact=True)),
+                    effects=(_effect('damage', 16), discard_choice(1, exact=True)),
                     upgrade={'description': {'zh': '对目标造成20D；主动丢弃自己至多1张其他手牌。', 'en': 'Deal 20 D; actively discard up to 1 other card.'},
-                             'effects': (_effect('damage', 20), _effect('active_discard', 1, exact=False))}),
+                             'effects': (_effect('damage', 20), discard_choice(1))}),
     'enchanted_amulet': _card(
         None,
         '附魔护身符',
@@ -1914,8 +1923,8 @@ STORY_CARDS = {
         '对目标造成20D；主动丢弃自己至多2张其他手牌，然后抽等量的牌。',
         effects=(
             _effect('damage', 20),
-            _effect('active_discard', 2, exact=False),
-            _effect('draw_selected', 0),
+            discard_choice(2),
+            _effect('draw', {'count': 'discarded'}),
         ),
         upgrade={
             'description': {
@@ -1924,8 +1933,8 @@ STORY_CARDS = {
             },
             'effects': (
                 _effect('damage', 25),
-                _effect('active_discard', 3, exact=False),
-                _effect('draw_selected', 0),
+                discard_choice(3),
+                _effect('draw', {'count': 'discarded'}),
             ),
         },
     ),
@@ -1944,15 +1953,21 @@ STORY_CARDS = {
                           'effects': (_effect('damage', 11), _effect('status', 2, status='vulnerable'))}),
     'torch': _card('Torch', '火把', 'Torch', 1, 'thorn', 'common',
                    '对目标造成9D；主动丢弃自己1张其他手牌，然后抽1张牌。',
-                   effects=(_effect('damage', 9), _effect('active_discard', 1, exact=True), _effect('draw', 1)),
+                   effects=(_effect('damage', 9), discard_choice(1, exact=True), _effect('draw', 1)),
                    upgrade={'description': {'zh': '对目标造成11D；主动丢弃自己1张其他手牌，然后抽2张牌。', 'en': 'Deal 11 D; actively discard 1 other card, then draw 2.'},
-                            'effects': (_effect('damage', 11), _effect('active_discard', 1, exact=True), _effect('draw', 2))}),
+                            'effects': (_effect('damage', 11), discard_choice(1, exact=True), _effect('draw', 2))}),
     'antibody': _card('Antibody', '抗体', 'Antibody', 1, 'bloom', 'rare',
                       '对目标施加1层易伤，然后抽等同于其易伤层数的牌。',
-                      effects=(_effect('status', 1, status='vulnerable'), _effect('draw_target_status', status='vulnerable')),
+                      effects=(
+                          _effect('status', 1, status='vulnerable'),
+                          _effect('draw', {'fields': ('vulnerable',), 'unit': 'target'}),
+                      ),
                       target='enemy',
                       upgrade={'description': {'zh': '对目标施加2层易伤，然后抽等同于其易伤层数的牌。', 'en': 'Apply 2 Vulnerable, then draw that many cards.'},
-                               'effects': (_effect('status', 2, status='vulnerable'), _effect('draw_target_status', status='vulnerable'))}),
+                               'effects': (
+                                   _effect('status', 2, status='vulnerable'),
+                                   _effect('draw', {'fields': ('vulnerable',), 'unit': 'target'}),
+                               )}),
     'rock': _card('Rock', '岩石', 'Rock', 1, 'thorn', 'common',
                   '对目标造成9D，并施加1层虚弱。',
                   effects=(_effect('damage', 9), _effect('status', 1, status='weak')),
@@ -1977,18 +1992,32 @@ STORY_CARDS = {
                                 'effects': (_effect('damage', 5, hits=2),)}),
     'magic_torch': _card('Magic Torch', '魔法火把', 'Magic Torch', 2, 'bloom', 'ultra',
                          '主动丢弃全部其他手牌，每丢弃1张获得5层护盾。',
-                         effects=(_effect('active_discard_all'), _effect('shield_selected', 5)),
+                         effects=(
+                             _effect('move_cards', from_zone='hand', zone='discard_pile',
+                                     active_discard=True, exclude_tag='sublime', save='discarded'),
+                             _effect('sequence', steps=(_effect('shield', {'count': 'discarded', 'factor': 5}),)),
+                         ),
                          upgrade={'description': {'zh': '主动丢弃全部其他手牌，每丢弃1张获得7层护盾。', 'en': 'Actively discard your other hand; gain 7 Shield per card.'},
-                                  'effects': (_effect('active_discard_all'), _effect('shield_selected', 7))}),
+                                  'effects': (
+                                      _effect('move_cards', from_zone='hand', zone='discard_pile',
+                                              active_discard=True, exclude_tag='sublime', save='discarded'),
+                                      _effect('sequence', steps=(_effect('shield', {'count': 'discarded', 'factor': 7}),)),
+                                  )}),
     'sponge': _card('Sponge', '海绵', 'Sponge', 1, 'root', 'rare',
                     '目标受到伤害时，改为获得等同于伤害向下取整一半的中毒。',
                     target='self', effects=(_effect('equipment', script='sponge'),),
                     upgrade={'cost_e': 0}),
     'mimic': _card('Mimic', '拟态', 'Mimic', 0, 'bloom', 'ultra',
                    '选择自己1张其他手牌，将其复制加入手牌。',
-                   owner='neutral', tags=('exile',), effects=(_effect('copy_hand_card', 1),),
+                   owner='neutral', tags=('exile',), effects=(
+                       _effect('copy_card', 1, from_zone='hand', zone='hand',
+                               selection={'count': 1, 'exact': True, 'manual': True}),
+                   ),
                    upgrade={'description': {'zh': '选择自己1张其他手牌，将其带有迅捷1的复制加入手牌。', 'en': 'Copy another card in hand with Swift 1.'},
-                            'effects': (_effect('copy_hand_card', 1, swift=1),)}),
+                            'effects': (
+                                _effect('copy_card', 1, from_zone='hand', zone='hand', modifiers={'swift': 1},
+                                        selection={'count': 1, 'exact': True, 'manual': True}),
+                            )}),
     'light': _card('Light', '轻', 'Light', 0, 'thorn', 'ultra',
                    '对目标造成3D×2；若此牌无放逐，将1张带有放逐的复制洗入抽牌堆。',
                    effects=(_effect('damage', 3, hits=2),), script='light_sprout',
@@ -2015,9 +2044,9 @@ STORY_CARDS = {
                               'effects': (_effect('damage', 44),)}),
     'fries': _card('Fries', '薯条', 'Fries', 2, 'bloom', 'rare',
                    '获得14层护盾；主动丢弃自己1张其他手牌。',
-                   effects=(_effect('shield', 14), _effect('active_discard', 1, exact=True)),
+                   effects=(_effect('shield', 14), discard_choice(1, exact=True)),
                    upgrade={'description': {'zh': '获得18层护盾；主动丢弃自己至多1张其他手牌，然后抽1张牌。', 'en': 'Gain 18 Shield; actively discard up to 1 other card, then draw 1.'},
-                            'effects': (_effect('shield', 18), _effect('active_discard', 1, exact=False), _effect('draw', 1))}),
+                            'effects': (_effect('shield', 18), discard_choice(1), _effect('draw', 1))}),
     'heavy': _card('Heavy', '重', 'Heavy', 3, 'thorn', 'ultra',
                    '对目标造成26D；此牌受到的力量加成变为4倍。',
                    effects=(_effect('damage', 26, power_scale=4),),
@@ -2070,10 +2099,10 @@ STORY_CARDS = {
     'magic_acid': _card('Magic Acid', '魔法酸', 'Magic Acid', 0, 'bloom', 'rare',
                         '主动丢弃自己任意张其他手牌，然后抽等量的牌。',
                         tags=('exile',),
-                        effects=(_effect('active_discard', 99, exact=False), _effect('draw_selected', 0)),
+                        effects=(discard_choice(99), _effect('draw', {'count': 'discarded'})),
                         upgrade={'description': {'zh': '主动丢弃自己任意张其他手牌，然后抽等量的牌。', 'en': 'Actively discard any number of other cards, then draw the same number.'},
                                  'tags': (),
-                                 'effects': (_effect('active_discard', 99, exact=False), _effect('draw_selected', 0))}),
+                                 'effects': (discard_choice(99), _effect('draw', {'count': 'discarded'}))}),
     'azalea': _card('Azalea', '杜鹃花', 'Azalea', 1, 'bloom', 'common',
                     '获得7层护盾；被主动丢弃时获得4层护盾。',
                     effects=(_effect('shield', 7),), script='azalea',
@@ -2088,11 +2117,13 @@ STORY_CARDS = {
                         '获得7层护盾；抽1张牌。',
                         effects=(_effect('shield', 7), _effect('draw', 1)),
                         upgrade={'description': {'zh': '获得7层护盾；抽1张牌，然后将弃牌堆1张牌置于抽牌堆顶。', 'en': 'Gain 7 Shield; draw 1, then put a discard on top.'},
-                                 'effects': (_effect('shield', 7), _effect('draw', 1), _effect('discard_to_draw_top', 1))}),
+                                 'effects': (_effect('shield', 7), _effect('draw', 1), _effect('move_cards', from_zone='discard_pile', zone='draw_pile', position='top',
+                                             selection={'count': 1, 'exact': True, 'when_nonempty': True,
+                                                        'reserve': True, 'manual': True}))}),
     'dna': _card('DNA', 'DNA', 'DNA', 1, 'root', 'rare',
-                 '获得2层耐力。', effects=(_effect('status_self', 2, status='endurance'),),
+                 '获得2层耐力。', effects=(_effect('status', 2, status='endurance', recipient='self'),),
                  upgrade={'description': {'zh': '获得3层耐力。', 'en': 'Gain 3 Endurance.'},
-                          'effects': (_effect('status_self', 3, status='endurance'),)}),
+                          'effects': (_effect('status', 3, status='endurance', recipient='self'),)}),
     'moon_rock': _card('Moon Rock', '月石', 'Moon Rock', 2, 'bloom', 'rare',
                        '获得30层护盾；失去1层力量。',
                        effects=(_effect('shield', 30), _effect('power', -1)),
@@ -2165,7 +2196,7 @@ STORY_CARDS = {
                       '获得1层力量。', tags=('exile',), effects=(_effect('power', 1),),
                       upgrade={
                           'description': {'zh': '丢弃自己1张其他手牌；获得2层力量。', 'en': 'Discard another card; gain 2 Power.'},
-                          'effects': (_effect('active_discard', 1, exact=True), _effect('power', 2)),
+                          'effects': (discard_choice(1, exact=True), _effect('power', 2)),
                       }),
     'rice': _card('Rice', '米', 'Rice', 0, 'thorn', 'rare',
                   '对目标造成6D，然后将此牌置于抽牌堆顶。',
@@ -2174,9 +2205,9 @@ STORY_CARDS = {
                            'effects': (_effect('damage', 9),)}),
     'glass': _card('Glass', '玻璃', 'Glass', 0, 'thorn', 'rare',
                    '对目标造成3D；下回合开始时将1张复制加入手牌。',
-                   owner='neutral', effects=(_effect('damage', 3), _effect('copy_card', zone='hand', after_turns=1, preserve='tags')),
+                   owner='neutral', effects=(_effect('damage', 3), _effect('copy_card', 1, zone='hand', after_turns=1, preserve='tags')),
                    upgrade={'description': {'zh': '对目标造成5D；下回合开始时将1张复制加入手牌。', 'en': 'Deal 5 D; add a copy next turn.'},
-                            'effects': (_effect('damage', 5), _effect('copy_card', zone='hand', after_turns=1, preserve='tags'))}),
+                            'effects': (_effect('damage', 5), _effect('copy_card', 1, zone='hand', after_turns=1, preserve='tags'))}),
     'dust': _card('Dust', '灰尘', 'Dust', 0, 'thorn', 'rare',
                   '对目标造成3D；获得3层护盾。',
                   owner='neutral', effects=(_effect('damage', 3), _effect('shield', 3)),
@@ -2188,14 +2219,14 @@ STORY_CARDS = {
                            'effects': (_effect('shield', 7),)}),
     'acid': _card('Acid', '酸', 'Acid', 0, 'thorn', 'common',
                   '对目标造成7D；随机主动丢弃自己1张其他手牌。',
-                  effects=(_effect('damage', 7), _effect('random_active_discard', 1)),
+                  effects=(_effect('damage', 7), _effect('move_cards', 1, from_zone='hand', zone='discard_pile', active_discard=True, exclude_tag='sublime', random='random_active_discard')),
                   upgrade={'description': {'zh': '对目标造成10D；随机主动丢弃自己1张其他手牌。', 'en': 'Deal 10 D; randomly actively discard another card.'},
-                           'effects': (_effect('damage', 10), _effect('random_active_discard', 1))}),
+                           'effects': (_effect('damage', 10), _effect('move_cards', 1, from_zone='hand', zone='discard_pile', active_discard=True, exclude_tag='sublime', random='random_active_discard'))}),
     'pyrite': _card('Pyrite', '黄铁矿', 'Pyrite', 0, 'bloom', 'rare',
                     '回复自己2E；随机主动丢弃自己2张其他手牌。',
-                    effects=(_effect('elixir', 2), _effect('random_active_discard', 2, exact=True)),
+                    effects=(_effect('elixir', 2), _effect('move_cards', 2, from_zone='hand', zone='discard_pile', active_discard=True, exclude_tag='sublime', random='random_active_discard')),
                     upgrade={'description': {'zh': '回复自己2E；主动丢弃自己2张其他手牌。', 'en': 'Recover 2 E; actively discard 2 other cards.'},
-                             'effects': (_effect('elixir', 2), _effect('active_discard', 2, exact=True))}),
+                             'effects': (_effect('elixir', 2), discard_choice(2, exact=True))}),
     'feather': _card('Feather', '羽毛', 'Feather', 1, 'bloom', 'rare',
                      '抽3张牌。', effects=(_effect('draw', 3),),
                      upgrade={'description': {'zh': '抽4张牌。', 'en': 'Draw 4.'},
@@ -2211,7 +2242,7 @@ STORY_CARDS = {
                              'effects': (_effect('draw', 4),)}),
     'magic_bubble': _card('Magic Bubble', '魔法泡泡', 'Magic Bubble', 1, 'bloom', 'ultra',
                           '抽牌至手牌上限。', owner='neutral', tags=('exile',),
-                          effects=(_effect('draw_to_limit', 0),), upgrade={'cost_e': 0}),
+                          effects=(_effect('draw', {'hand_space': True}),), upgrade={'cost_e': 0}),
     'mark': _card('Mark', '标记', 'Mark', 2, 'bloom', 'super',
                   '将目标的下一次意图改为眩晕。', owner='neutral', tags=('exile', 'sublime'), target='enemy',
                   effects=(_effect('status', 1, status='stun'),), upgrade={'cost_e': 1}),
@@ -2259,10 +2290,16 @@ STORY_CARDS = {
     'chilly': _card(
         'Chilly', '辣椒', 'Chilli', 1, 'bloom', 'rare',
         '抽1张牌并获得3层暂时力量；若抽到攻击牌，回复自己1E。',
-        effects=(_effect('draw_attack_power', 1, power=3, elixir=1),),
+        effects=(_effect('draw', 1, save='drawn', then=(
+            _effect('add', 3, scope='combat', field='temporary_power', event='status'),
+            _effect('elixir', 1, when={'count': 'drawn', 'card_type': 'thorn', 'zones': ('hand', 'discard_pile')}),
+        )),),
         upgrade={
             'description': {'zh': '抽1张牌并获得4层暂时力量；若抽到攻击牌，回复自己1E。', 'en': 'Draw 1 and gain 4 Temporary Power; if it is an Attack, recover 1 E.'},
-            'effects': (_effect('draw_attack_power', 1, power=4, elixir=1),),
+            'effects': (_effect('draw', 1, save='drawn', then=(
+                _effect('add', 4, scope='combat', field='temporary_power', event='status'),
+                _effect('elixir', 1, when={'count': 'drawn', 'card_type': 'thorn', 'zones': ('hand', 'discard_pile')}),
+            )),),
         },
     ),
     'jelly': _card(
@@ -2271,13 +2308,13 @@ STORY_CARDS = {
         tags=('wide',),
         effects=(
             _effect('damage', 20),
-            _effect('delayed_player_status', 1, status='attack_blocked'),
+            _effect('status', 1, status='attack_blocked', recipient='self', timing='turn_start', source='delayed'),
         ),
         upgrade={
             'description': {'zh': '对目标造成24D；下回合开始时获得1层禁攻。', 'en': 'Deal 24 D; gain 1 Attack Blocked at the start of your next turn.'},
             'effects': (
                 _effect('damage', 24),
-                _effect('delayed_player_status', 1, status='attack_blocked'),
+                _effect('status', 1, status='attack_blocked', recipient='self', timing='turn_start', source='delayed'),
             ),
         },
     ),
@@ -2294,10 +2331,16 @@ STORY_CARDS = {
     'cogwheel': _card(
         'Cogwheel', '齿轮', 'Cogwheel', 1, 'bloom', 'rare',
         '抽2张牌；每抽到1张攻击牌，获得3层暂时力量。',
-        effects=(_effect('draw_attack_power', 2, power=3),),
+        effects=(_effect('draw', 2, save='drawn', then=(
+            _effect('add', {'count': 'drawn', 'card_type': 'thorn', 'zones': ('hand', 'discard_pile'), 'factor': 3},
+                    scope='combat', field='temporary_power', event='status', skip_zero=True),
+        )),),
         upgrade={
             'description': {'zh': '抽3张牌；每抽到1张攻击牌，获得3层暂时力量。', 'en': 'Draw 3; gain 3 Temporary Power for each Attack drawn.'},
-            'effects': (_effect('draw_attack_power', 3, power=3),),
+            'effects': (_effect('draw', 3, save='drawn', then=(
+                _effect('add', {'count': 'drawn', 'card_type': 'thorn', 'zones': ('hand', 'discard_pile'), 'factor': 3},
+                        scope='combat', field='temporary_power', event='status', skip_zero=True),
+            )),),
         },
     ),
     'chloroplast': _card(
@@ -2359,10 +2402,14 @@ STORY_CARDS = {
         'Redemption Money', '赎身钱', 'Ransom Money', 0, 'bloom', 'rare',
         '失去5H；选择放逐区1张牌加入手牌，使其获得虚无与放逐。',
         owner='neutral', tags=('exile',),
-        effects=(_effect('lose_health', 5), _effect('recover_exiled', 1, exact=True)),
+        effects=(_effect('lose_health', 5), _effect('move_cards', from_zone='exile_pile', zone='hand',
+                    modifiers={'force_exile': True, 'force_void': True},
+                    selection={'count': 1, 'exact': True, 'requires_available': True})),
         upgrade={
             'description': {'zh': '失去2H；选择放逐区1张牌加入手牌，使其获得虚无与放逐。', 'en': 'Lose 2 H; return 1 card from exile to hand with Void and Exile.'},
-            'effects': (_effect('lose_health', 2), _effect('recover_exiled', 1, exact=True)),
+            'effects': (_effect('lose_health', 2), _effect('move_cards', from_zone='exile_pile', zone='hand',
+                    modifiers={'force_exile': True, 'force_void': True},
+                    selection={'count': 1, 'exact': True, 'requires_available': True})),
         },
     ),
     'antennae': _card(
@@ -2377,19 +2424,27 @@ STORY_CARDS = {
     'sunflower_card': _card(
         'Sunflower', '向日葵', 'Sunflower', 2, 'bloom', 'rare',
         '获得12层护盾与1层坚固。',
-        effects=(_effect('shield', 12), _effect('status_self', 1, status='sturdy')),
+        effects=(_effect('shield', 12), _effect('status', 1, status='sturdy', recipient='self')),
         upgrade={
             'description': {'zh': '获得18层护盾与1层坚固。', 'en': 'Gain 18 Shield and 1 Sturdy.'},
-            'effects': (_effect('shield', 18), _effect('status_self', 1, status='sturdy')),
+            'effects': (_effect('shield', 18), _effect('status', 1, status='sturdy', recipient='self')),
         },
     ),
     'wind': _card(
         'Wind', '风', 'Wind', 0, 'bloom', 'rare',
         '主动丢弃自己所有当前E花费大于0的其他手牌，然后抽等量的当前0E牌。',
-        effects=(_effect('active_discard_all', filter='positive_e'), _effect('draw_selected', 0, filter='zero_e')),
+        effects=(
+            _effect('move_cards', from_zone='hand', zone='discard_pile', active_discard=True,
+                    exclude_tag='sublime', filter='positive_e', save='discarded'),
+            _effect('draw', {'count': 'discarded'}, filter='zero_e'),
+        ),
         upgrade={
             'description': {'zh': '主动丢弃自己所有当前E花费大于0的其他手牌，然后抽丢弃数量+1张当前0E牌。', 'en': 'Actively discard all other cards currently costing more than 0 E, then draw that many plus 1 cards currently costing 0 E.'},
-            'effects': (_effect('active_discard_all', filter='positive_e'), _effect('draw_selected', 1, filter='zero_e')),
+            'effects': (
+                _effect('move_cards', from_zone='hand', zone='discard_pile', active_discard=True,
+                        exclude_tag='sublime', filter='positive_e', save='discarded'),
+                _effect('draw', {'count': 'discarded', 'offset': 1}, filter='zero_e'),
+            ),
         },
     ),
     'ankh': _card(
@@ -2447,10 +2502,10 @@ STORY_CARDS = {
     'mushroom': _card(
         'Mushroom', '蘑菇', 'Mushroom', 2, 'bloom', 'rare',
         '获得30层护盾；下回合开始时获得12层中毒。',
-        effects=(_effect('shield', 30), _effect('delayed_player_status', 12, status='poison')),
+        effects=(_effect('shield', 30), _effect('status', 12, status='poison', recipient='self', timing='turn_start', source='delayed')),
         upgrade={
             'description': {'zh': '获得30层护盾；下回合开始时获得8层中毒。', 'en': 'Gain 30 Shield; gain 8 Poison at the start of your next turn.'},
-            'effects': (_effect('shield', 30), _effect('delayed_player_status', 8, status='poison')),
+            'effects': (_effect('shield', 30), _effect('status', 8, status='poison', recipient='self', timing='turn_start', source='delayed')),
         },
     ),
     'puppeteer': _card(
@@ -2543,7 +2598,7 @@ STORY_CARDS = {
         '对目标造成9D；下回合开始时，对所有生物造成18D。',
         effects=(
             _effect('damage', 9),
-            _effect('delayed_all_enemy_damage', 18),
+            _effect('schedule', source='daisy', steps=(_effect('damage_enemies', 18),)),
         ),
         upgrade={
             'description': {
@@ -2552,7 +2607,7 @@ STORY_CARDS = {
             },
             'effects': (
                 _effect('damage', 11),
-                _effect('delayed_all_enemy_damage', 22),
+                _effect('schedule', source='daisy', steps=(_effect('damage_enemies', 22),)),
             ),
         },
     ),
@@ -4851,27 +4906,23 @@ def story_content_payload(card_defs=None, asset_version=''):
 def validate_story_content():
     errors = []
     card_effect_types = {
-        'active_discard', 'active_discard_all',
-        'choose_exile', 'copy_hand_card', 'decaying_shield',
+        'decaying_shield',
         'choose_random_generated', 'create_discard_copy',
-        'copy_card', 'delayed_player_status', 'discard_to_draw_top',
-        'delayed_all_enemy_damage',
-        'draw', 'draw_attack_power', 'draw_target_status', 'draw_then_discard',
-        'draw_selected', 'draw_to_limit', 'elixir', 'elixir_from_hand', 'equipment',
+        'draw_then_discard', 'elixir_from_hand', 'equipment',
         'elixir_if_active_discard',
-        'exile_hand_for_shield', 'first_use_power', 'next_attack_multiplier',
-        'heal', 'immediate_extra_turn', 'inspect_draw_choose', 'lose_health', 'self_damage',
-        'magic', 'make_card_free', 'next_skill_repeats', 'schedule',
+        'first_use_power', 'next_attack_multiplier',
+        'immediate_extra_turn', 'inspect_draw_choose', 'lose_health', 'self_damage',
+        'next_skill_repeats',
         'permanent_damage_growth', 'permanent_swift', 'power', 'self_swift',
-        'random_active_discard', 'random_damage_per_discards', 'random_exile',
-        'recover_exiled', 'salt', 'shield', 'shield_from_target_status',
-        'shield_selected', 'shield_with_power', 'shuffle_hand_redraw',
-        'status', 'status_self', 'swap_piles_draw', 'temporary_cost_down',
+        'random_damage_per_discards',
+        'salt', 'shield_from_target_status',
+        'shield_with_power', 'shuffle_hand_redraw',
+        'swap_piles_draw', 'temporary_cost_down',
         'temporary_effect',
-        'conditional_magic', 'consume_magic_draw', 'create_draw_top_copies',
+        'conditional_magic', 'consume_magic_draw',
         'magic_extra_hits', 'magic_spent_damage',
         'discard_nonmagic_draw_magic', 'draw_then_topdeck', 'electric_damage',
-        'generate_magic_cards', 'magic_enemy_count', 'magic_overload',
+        'magic_enemy_count', 'magic_overload',
         'multiply_shield', 'multiply_static', 'next_combat_magic', 'overload',
         'retrieve_from_piles', 'self_magic_swift', 'shield_damage_halved',
         'shield_remaining_magic', 'static', 'temporary_magic_heavy',
@@ -4892,7 +4943,7 @@ def validate_story_content():
         'orbit_pick_and_rotate',
         'summon', 'order',
     }
-    card_effect_types.update(STORY_PLAYER_ATTACK_EFFECT_TYPES)
+    card_effect_types.update(STORY_PLAYER_ATTACK_EFFECT_TYPES, STORY_EFFECT_TYPES)
     card_scripts = {
         'azalea', 'azalea_plus', 'light_sprout', 'return_draw_top', 'slimed',
         'startled', 'static_electricity', 'unrelenting', 'corruption',
@@ -4979,7 +5030,7 @@ def validate_story_content():
             errors.append(f'{owner}: invalid {key} {value!r}')
 
     def validate_card_effects(owner, effects):
-        for index, effect in enumerate(effects or ()):
+        for index, effect in enumerate(story_effect_steps(effects or ())):
             effect_owner = f'{owner}.effects[{index}]'
             effect_type = effect.get('type')
             if effect_type not in card_effect_types:

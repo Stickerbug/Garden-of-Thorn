@@ -7,6 +7,7 @@ import unittest
 
 from gtn.content.story import card_catalog_v2, card_runtime_v2
 from gtn.rules import story_engine, story_flash
+from gtn.rules.story_mode import build_initial_story_state
 
 
 BATCH7 = (
@@ -23,9 +24,7 @@ BATCH7 = (
 )
 
 NEW_OPS = (
-    "draw_and_power_from_selected",
     "damage_other_enemies_same",
-    "discard_costly_draw_same",
 )
 
 
@@ -61,16 +60,26 @@ class Batch7CardTests(unittest.TestCase):
         self.assertEqual((upgraded["amount"], upgraded["power_scale"]), (36, 8))
 
     def test_enchanted_amulet_discards_then_scales(self) -> None:
-        effects = card_runtime_v2.RUNTIME["enchanted_amulet"]["effects"]
-        self.assertEqual([effect["type"] for effect in effects], [
-            "damage",
-            "active_discard",
-            "draw_and_power_from_selected",
-        ])
-        self.assertEqual(effects[1]["amount"], 3)
-        upgraded = card_runtime_v2.RUNTIME["enchanted_amulet"]["upgrade"]["effects"]
-        self.assertEqual(upgraded[0]["amount"], 25)
-        self.assertEqual(upgraded[1]["amount"], 4)
+        seed = "amulet-discards"
+        state = build_initial_story_state(seed, card_rules_version=2)
+        with story_engine.story_rules_context(state):
+            story_engine._start_combat(
+                state, {"type": "combat"}, seed, [], encounter_override=[{"def_id": "cactus"}],
+            )
+            combat = state["combat"]
+            amulet = story_engine._new_card(state, "enchanted_amulet")
+            others = [story_engine._new_card(state, "basic") for _ in range(3)]
+            combat["hand"] = [amulet, *others]
+            combat["draw_pile"] = [story_engine._new_card(state, "rose") for _ in range(2)]
+        enemy = combat["enemies"][0]
+        enemy.update(health=100, max_health=100)
+        state, events = story_engine.apply_story_action(state, "play_card", {
+            "card_instance_id": amulet["instance_id"], "target_id": enemy["id"],
+            "selected_card_ids": [card["instance_id"] for card in others[:2]],
+        }, seed)
+        self.assertEqual(state["combat"]["active_discards_this_turn"], 2)
+        self.assertEqual(state["combat"]["power"], 2)
+        self.assertEqual([event["count"] for event in events if event["type"] == "draw"], [2])
 
     def test_maple_caps_extra_hits(self) -> None:
         base = card_runtime_v2.RUNTIME["maple"]["effects"][1]
@@ -112,8 +121,8 @@ class Batch7FlashTests(unittest.TestCase):
         entry = story_flash.FLASH_TABLE["daisy"][0]
         self.assertEqual(entry["threshold"], 2)
         self.assertEqual(
-            entry["effects"][0],
-            {"type": "delayed_all_enemy_damage", "amount": 12},
+            entry["effects"][0]["steps"],
+            ({"type": "damage_enemies", "amount": 12},),
         )
 
     def test_saw_blade_hits_other_enemies_with_upgrade(self) -> None:
@@ -125,7 +134,8 @@ class Batch7FlashTests(unittest.TestCase):
     def test_wind_discards_costly_cards(self) -> None:
         entry = story_flash.FLASH_TABLE["wind"][0]
         self.assertEqual(entry["threshold"], 3)
-        self.assertEqual(entry["effects"][0], {"type": "discard_costly_draw_same"})
+        self.assertEqual(entry["effects"][0]["filter"], "positive_e")
+        self.assertEqual(entry["effects"][0]["then"][0]["amount"], {"count": "discarded"})
 
 
 if __name__ == "__main__":

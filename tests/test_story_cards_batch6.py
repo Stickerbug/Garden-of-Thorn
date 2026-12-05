@@ -25,11 +25,8 @@ BATCH6 = (
 )
 
 ENGINE_NEEDLES = (
-    "conditional_power",
     "copy_card",
-    "shield_with_power_and_endurance",
-    "copy_self_to_hand_penalty",
-    "discard_all_for_shield",
+    "move_cards",
 )
 
 
@@ -58,7 +55,7 @@ class Batch6RuntimeTests(unittest.TestCase):
         source = inspect.getsource(story_engine)
         missing = [
             name for name in ENGINE_NEEDLES
-            if name not in story_engine._STORY_CARD_SHARED_EFFECT_TYPES
+            if name not in story_engine.STORY_EFFECT_TYPES
             and f"effect_type == '{name}'" not in source
         ]
         self.assertEqual(missing, [])
@@ -67,30 +64,29 @@ class Batch6RuntimeTests(unittest.TestCase):
     def test_triangle_uses_conditional_power(self) -> None:
         effects = card_runtime_v2.RUNTIME["triangle"]["effects"]
         self.assertEqual(effects[0], {"type": "damage", "amount": 12})
-        self.assertEqual(
-            effects[1],
-            {"type": "conditional_power", "amount": 1, "bonus": 1, "threshold": 4},
-        )
+        self.assertEqual(effects[1]["amount"], 1)
+        self.assertEqual(effects[1]["then"][0]["when"], {"fields": ("power",), "offset": -4})
         upgraded = card_runtime_v2.RUNTIME["triangle"]["upgrade"]["effects"][1]
         self.assertEqual(upgraded["amount"], 2)
 
     def test_beeswax_doubles_only_when_upgraded(self) -> None:
         base = card_runtime_v2.RUNTIME["beeswax"]["effects"][0]
         upgraded = card_runtime_v2.RUNTIME["beeswax"]["upgrade"]["effects"][0]
-        self.assertEqual(base, {"type": "shield_with_power_and_endurance", "amount": 13})
-        self.assertTrue(upgraded.get("double"))
+        self.assertEqual(base["steps"][0]["amount"]["offset"], 13)
+        self.assertNotIn("factor", base["steps"][0]["amount"])
+        self.assertEqual(upgraded["steps"][0]["amount"]["factor"], 2)
 
     def test_magic_torch_scales_with_discarded_cards(self) -> None:
         base = card_runtime_v2.RUNTIME["magic_torch"]["effects"][0]
         upgraded = card_runtime_v2.RUNTIME["magic_torch"]["upgrade"]["effects"][0]
-        self.assertEqual((base["amount"], base["draw"]), (7, 2))
-        self.assertEqual((upgraded["amount"], upgraded["draw"]), (9, 3))
+        self.assertEqual((base["then"][0]["amount"]["factor"], base["then"][1]["amount"]), (7, 2))
+        self.assertEqual((upgraded["then"][0]["amount"]["factor"], upgraded["then"][1]["amount"]), (9, 3))
 
     def test_nuke_penalises_its_copy(self) -> None:
         effects = card_runtime_v2.RUNTIME["nuke"]["effects"]
         self.assertEqual(effects[0], {"type": "damage", "amount": 18})
-        self.assertEqual(effects[1]["type"], "copy_self_to_hand_penalty")
-        self.assertEqual(effects[1]["power"], 6)
+        self.assertEqual(effects[1]["type"], "copy_card")
+        self.assertEqual(effects[1]["modifiers"]["damage_bonus"], -6)
 
 
 class FlashUpgradeTests(unittest.TestCase):

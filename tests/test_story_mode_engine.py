@@ -1618,7 +1618,7 @@ def test_daisy_delayed_damage_settles_when_the_next_turn_starts():
         },
         seed,
     )
-    assert state['combat']['delayed_all_enemy_damages']
+    assert state['combat']['turn_effects']
 
     state, events = apply_story_action(state, 'end_turn', {}, f'{seed}:end')
     assert state['phase'] == 'combat'
@@ -1629,12 +1629,12 @@ def test_daisy_delayed_damage_settles_when_the_next_turn_starts():
         and event.get('amount') == 18
     ]
     assert delayed_hits
-    assert state['combat']['delayed_all_enemy_damages'] == []
+    assert not state['combat'].get('turn_effects')
 
 
 def test_magic_acid_is_a_bloom_skill_not_an_equipment():
     assert STORY_CARDS['magic_acid']['type'] == 'bloom'
-    assert STORY_CARDS['magic_acid']['effects'][0]['type'] == 'active_discard'
+    assert STORY_CARDS['magic_acid']['effects'][0]['active_discard']
     assert STORY_CARDS['magic_acid']['tags'] == ('exile',)
 
 

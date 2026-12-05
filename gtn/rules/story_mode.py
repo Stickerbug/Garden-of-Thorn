@@ -63,13 +63,16 @@ def story_run_matches_rules(state, content_version):
 # rarity and other presentation-only content changes must NOT bump it.
 # Record each change in STORY_RULES_CHANGELOG. A new version starts fresh journeys
 # and preserves old runs in history.
-STORY_RULES_VERSION = 2
+STORY_RULES_VERSION = 3
 STORY_RULES_CHANGELOG = {
     1: {
         'note': 'Initial rules contract after separating presentation from rules versioning.',
     },
     2: {
         'note': 'Retire unfinished journeys from prior rules and keep their play history.',
+    },
+    3: {
+        'note': 'Compose card effects from their actual results and complete Enchanted Amulet settlement.',
     },
 }
 

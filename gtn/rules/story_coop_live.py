@@ -11,6 +11,7 @@ from gtn.content.story.story_content import (
     STORY_RULES,
 )
 from gtn.content.story_coop_content import (
+    COOP_CARD_EFFECT_TYPES,
     COOP_CHEST_RELIC_IDS,
     COOP_CONTENT_FINGERPRINT,
     COOP_OPENING_BLESSING_IDS,
@@ -306,11 +307,7 @@ def _card_values(card):
     effects = values.get('effects')
     if not isinstance(effects, (list, tuple)):
         _fail('UNSUPPORTED_COOP_CARD', f'卡牌 {def_id} 缺少可执行效果')
-    allowed_effects = {
-        'damage', 'shield', 'active_discard', 'draw', 'elixir',
-        'heal', 'magic', 'electric_damage',
-    }
-    if any(str((effect or {}).get('type') or '') not in allowed_effects for effect in effects):
+    if any(str((effect or {}).get('type') or '') not in COOP_CARD_EFFECT_TYPES for effect in effects):
         _fail('UNSUPPORTED_COOP_CARD', f'卡牌 {def_id} 尚未接入协作首战')
     cost_e = values.get('cost_e', 0)
     cost_m = values.get('cost_m', 0)

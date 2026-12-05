@@ -1602,14 +1602,14 @@ def test_exact_active_discard_auto_discards_all_when_hand_insufficient_or_exact(
 
     torch_effects = [
         effect for effect in STORY_CARDS['torch'].get('effects') or ()
-        if effect.get('type') == 'active_discard'
+        if effect.get('active_discard')
     ]
-    assert torch_effects and torch_effects[0].get('exact') is True
+    assert torch_effects and torch_effects[0]['selection']['exact'] is True
     amulet_effects = [
         effect for effect in STORY_CARDS['enchanted_amulet'].get('effects') or ()
-        if effect.get('type') == 'active_discard'
+        if effect.get('active_discard')
     ]
-    assert amulet_effects and not amulet_effects[0].get('exact')
+    assert amulet_effects and not amulet_effects[0]['selection']['exact']
 
     # 1) 没有其他手牌：照常打出，不弹窗。
     state = _started_state('discard-none')

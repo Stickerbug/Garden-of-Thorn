@@ -66,13 +66,13 @@ def test_petal_effects_contain_no_choice_types(card_id, upgraded):
     """花瓣效果列表不应包含需要玩家交互的效果类型（防止未来新增卡破坏约束）。"""
     choice_types = {
         'choose_effect', 'choose_random_generated', 'inspect_draw_choose',
-        'choose_exile', 'active_discard', 'shield_selected', 'draw_selected',
         'retrieve_from_piles',
     }
     state, petal, events = _trigger_petal(card_id, upgraded)
     types = {e.get('type') for e in petal.get('effects') or ()}
     bad = types & choice_types
     assert not bad, f'{card_id}(up={upgraded}) 花瓣效果含交互类型 {bad}'
+    assert not any(e.get('selection') for e in petal.get('effects') or ())
 
 
 def test_upgraded_magic_shard_petal_uses_orbit_draw():

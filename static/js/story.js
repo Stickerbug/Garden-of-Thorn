@@ -6161,61 +6161,30 @@
         );
     }
 
+    const STORY_SELECTION_PAYLOAD_KEYS = {
+        hand: 'selected_card_ids',
+        exile_pile: 'selected_exile_ids',
+        discard_pile: 'selected_discard_ids',
+    };
+
     function cardSelectionSpec(card, combatState = activeRun?.state?.combat || {}, values = cardValues(card)) {
-        const effects = values?.effects || [];
         const combat = combatState || {};
-        for (const [effectIndex, effect] of effects.entries()) {
-            const type = String(effect?.type || '');
-            if (type === 'active_discard') {
-                // 2026-10-24：固定张数的主动丢弃，剩余手牌不足/刚好等于丢弃数——
-                // 不弹选择窗，直接打出（服务端结算分支丢弃全部剩余手牌）。
-                // 2026-11-14：可选张数的牌（如魔法酸 exact 为假）必须弹窗让玩家
-                // 自己选 0..N 张，不能因为手牌少于请求上限就整手强制丢弃。
-                const source = (combat.hand || []).filter((item) => isStoryCardChoiceCandidate(item, card));
-                const requested = Math.max(1, Number(effect.amount || 1));
-                const exactDiscard = Boolean(effect.exact);
-                const laterNeedsWindow = effects.slice(effectIndex + 1).some((other) => (
-                    ['choose_exile', 'copy_hand_card', 'make_card_free', 'active_discard', 'recover_exiled', 'discard_to_draw_top']
-                        .includes(String(other?.type || ''))
-                ));
-                if (source.length === 0 && !laterNeedsWindow) return null;
-                if (exactDiscard && source.length <= requested && !laterNeedsWindow) return null;
-            }
-            if (['choose_exile', 'copy_hand_card', 'make_card_free', 'active_discard'].includes(type)) {
-                const exact = ['copy_hand_card', 'make_card_free'].includes(type) || Boolean(effect.exact);
-                const source = (combat.hand || []).filter((item) => isStoryCardChoiceCandidate(item, card));
-                const requested = Math.max(1, Number(effect.amount || 1));
-                const maximum = Math.min(source.length, requested);
-                return {
-                    source,
-                    payloadKey: 'selected_card_ids',
-                    maximum,
-                    minimum: exact && !(type === 'choose_exile' && source.length === 0)
-                        ? requested
-                        : 0,
-                };
-            }
-            if (type === 'recover_exiled') {
-                const source = (combat.exile_pile || []).filter((item) => (
-                    isStoryCardChoiceCandidate(item, null)
-                ));
-                const requested = Math.max(1, Number(effect.amount || 1));
-                const maximum = Math.min(source.length, requested);
-                return {
-                    source,
-                    payloadKey: 'selected_exile_ids',
-                    maximum,
-                    minimum: requested,
-                };
-            }
-            if (type === 'discard_to_draw_top' && (combat.discard_pile || []).length) {
-                return {
-                    source: (combat.discard_pile || []).filter((item) => isStoryCardChoiceCandidate(item, null)),
-                    payloadKey: 'selected_discard_ids',
-                    maximum: 1,
-                    minimum: 1,
-                };
-            }
+        for (const effect of values?.effects || []) {
+            const selection = effect?.selection;
+            if (!selection) continue;
+            const zone = effect.from_zone;
+            const pile = combat[zone] || [];
+            const source = pile.filter((item) => isStoryCardChoiceCandidate(item, card));
+            const requested = selection.count;
+            if (selection.when_nonempty && pile.length === 0) continue;
+            if (selection.take_all_if_few && source.length <= requested) continue;
+            if (!selection.exact && source.length === 0) continue;
+            return {
+                source,
+                payloadKey: STORY_SELECTION_PAYLOAD_KEYS[zone],
+                maximum: Math.min(source.length, requested),
+                minimum: selection.exact ? requested : 0,
+            };
         }
         return null;
     }

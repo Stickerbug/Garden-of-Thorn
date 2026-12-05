@@ -44,7 +44,8 @@ def test_workbook_v7_card_and_relic_balance_values():
     assert jelly['tags'] == ('wide',)
     assert jelly['effects'] == (
         {'type': 'damage', 'amount': 20},
-        {'type': 'delayed_player_status', 'amount': 1, 'status': 'attack_blocked'},
+        {'type': 'status', 'recipient': 'self', 'timing': 'turn_start', 'source': 'delayed',
+         'amount': 1, 'status': 'attack_blocked'},
     )
     assert jelly['upgrade']['effects'][0]['amount'] == 24
 
@@ -123,12 +124,12 @@ def test_mechanical_track_uses_one_bone_and_draw_count_minus_one():
         state, {'type': 'draw', 'amount': 4},
     ) == 3
     assert _mechanical_track_draw_rotations(
-        state, {'type': 'draw_to_limit', 'amount': 0},
+        state, {'type': 'draw', 'amount': {'hand_space': True}},
     ) == 2
     state['combat']['vulnerable'] = 4
     assert _mechanical_track_draw_rotations(
         state,
-        {'type': 'draw_target_status', 'amount': 0, 'status': 'vulnerable'},
+        {'type': 'draw', 'amount': {'fields': ('vulnerable',), 'unit': 'target'}},
     ) == 3
 
     factory_state = build_initial_story_state('workbook-v7-track-start')

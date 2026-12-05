@@ -59,7 +59,7 @@ FLASH_TABLE: Dict[str, tuple] = {
     ),
     "daisy": (
         {"threshold": 2, "effects": (
-            {"type": "delayed_all_enemy_damage", "amount": 12},
+            {"type": "schedule", "source": "daisy", "steps": ({"type": "damage_enemies", "amount": 12},)},
         )},
     ),
     "vine": (
@@ -79,10 +79,14 @@ FLASH_TABLE: Dict[str, tuple] = {
         {"threshold": 2, "effects": ({"type": "draw", "amount": 2},)},
     ),
     "sunflower": (
-        {"threshold": 2, "effects": ({"type": "status_self", "status": "sturdy", "amount": 1},)},
+        {"threshold": 2, "effects": ({"type": "status", "recipient": "self", "status": "sturdy", "amount": 1},)},
     ),
     "wind": (
-        {"threshold": 3, "effects": ({"type": "discard_costly_draw_same"},)},
+        {"threshold": 3, "effects": (
+            {"type": "move_cards", "from_zone": "hand", "zone": "discard_pile",
+             "active_discard": True, "filter": "positive_e", "save": "discarded",
+             "then": ({"type": "draw", "amount": {"count": "discarded"}, "autoplay_depth": 0},)},
+        )},
     ),
 }
 

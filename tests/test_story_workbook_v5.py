@@ -94,19 +94,19 @@ def test_latest_workbook_card_changes_are_encoded_in_card_data():
     assert magic_acid['tags'] == ('exile',)
     assert magic_acid['upgrade']['tags'] == ()
     assert magic_acid['effects'][-1] == {
-        'type': 'draw_selected',
-        'amount': 0,
+        'type': 'draw',
+        'amount': {'count': 'discarded'},
     }
     assert magic_acid['upgrade']['effects'][-1] == {
-        'type': 'draw_selected',
-        'amount': 0,
+        'type': 'draw',
+        'amount': {'count': 'discarded'},
     }
 
     wind = STORY_CARDS['wind']
     assert wind['effects'][-1]['filter'] == 'zero_e'
-    assert wind['effects'][-1]['amount'] == 0
+    assert wind['effects'][-1]['amount'] == {'count': 'discarded'}
     assert wind['upgrade']['effects'][-1]['filter'] == 'zero_e'
-    assert wind['upgrade']['effects'][-1]['amount'] == 1
+    assert wind['upgrade']['effects'][-1]['amount'] == {'count': 'discarded', 'offset': 1}
 
 
 def test_wind_draws_only_cards_currently_costing_zero_elixir():
