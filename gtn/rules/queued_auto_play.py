@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Optional
 
 from cards import CardInstance
 from gtn.rules.card_movement import card_initial_properties
+from gtn.rules.game_engine_state import fresh_card_copy_from_dict
 from mod_spec_v2 import AUTO_PLAY_COST_PROPERTIES, AUTO_PLAY_SOURCE_ZONES, QUEUED_COPY_FIELDS
 
 if TYPE_CHECKING:

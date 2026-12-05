@@ -29,6 +29,7 @@ PACKAGES = {
     "Blood Dice": "Hel Cards Addition.gtnmod",
     "Magic Clover": "Hel Cards Addition.gtnmod",
     "Ankh": "Desert Cards Addition.gtnmod",
+    "Dizzy": "Desert Cards Addition.gtnmod",
     "Magic Pearl": "Ocean Cards Addition.gtnmod",
     "Magic Trident": "Ocean Cards Addition.gtnmod",
     "Fan": "Void Cards DLC.gtnmod",
@@ -101,23 +102,20 @@ class AllCardsBalance14Tests(unittest.TestCase):
             return engine.play_card(player_id, card.instance_id, target_id, choice or {})
         return engine.play_card(player_id, card.instance_id, choice or {})
 
-    # --------------------------------------------------------- Sewage GB-386
-    def test_sewage_logs_fallback_when_target_has_no_equipment(self):
-        # GB-386：目标没装备时不弹空选择窗、不静默作废——补「没有可摧毁的装备」。
+    def test_sewage_requires_equipment_before_spending_energy(self):
         engine = self.action_engine()
-        engine.players[1].equipment = []
         sewage = CardInstance("Sewage")
+        player = engine.players[0]
+        before = player.elixir
 
         result = self.play(engine, 0, sewage, self.target_choice(1))
 
-        self.assertTrue(result.get("success"), result)
-        if getattr(engine, "pending_response", None):
-            engine.resolve_forced_response()
-        self.assertIsNone(engine.pending_choice)  # 没有卡在空窗口上
-        self.assertTrue(
-            any("没有可摧毁的装备" in line for line in engine.log),
-            engine.log,
-        )
+        self.assertFalse(result.get("success"), result)
+        self.assertEqual("场上没有可摧毁的装备", result.get("error"))
+        self.assertIsNone(engine.pending_choice)
+        self.assertIsNone(engine.pending_response)
+        self.assertEqual(before, player.elixir)
+        self.assertIn(sewage, player.hand)
 
     def test_sewage_still_destroys_chosen_equipment(self):
         from game_engine import EquipmentInstance
@@ -542,7 +540,7 @@ class AllCardsBalance14Tests(unittest.TestCase):
                 pearl_locales[language]["cards"]["ocean:magic_pearl"]["effect_text"],
             )
 
-    def test_dizzy_text_follows_workbook_14(self):
+    def test_dizzy_text_matches_the_shipped_blindness_effect(self):
         import json
         import zipfile
 
@@ -556,12 +554,15 @@ class AllCardsBalance14Tests(unittest.TestCase):
             card for card in dizzy_spec["registries"]["cards"]
             if card["id"] == "desert_cards_addition:dizzy"
         )
-        self.assertIn("所有牌不可取消", dizzy["effect_text"])
-        self.assertNotIn("此牌", dizzy["effect_text"])
-        for language in ("zh", "en", "fr", "ja"):
+        self.assertIn("1层失明", dizzy["effect_text"])
+        self.assertEqual(dizzy["effect_text"], locales["zh"]["cards"][dizzy["id"]]["effect_text"])
+        for timing in ("on_play", "on_target_turn_start"):
+            blindness = dizzy["events"][timing]["steps"][0]
+            self.assertEqual(("status_op", "blind", 1), (blindness["op"], blindness["status"], blindness["amount"]))
+        for language, locale in locales.items():
             self.assertEqual(
-                dizzy["effect_text_i18n"][language],
-                locales[language]["cards"]["desert_cards_addition:dizzy"]["effect_text"],
+                self.card_defs["Dizzy"].effect_text_i18n[language],
+                locale["cards"][dizzy["id"]]["effect_text"],
             )
 
     # -------------------------------------------------------- Mecha Antennae
