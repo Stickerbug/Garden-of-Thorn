@@ -131,6 +131,15 @@ class BatteryPhysicalDamageTests(unittest.TestCase):
         self.assertEqual(93, engine.players[0].health)
         self.assertEqual(97, engine.players[1].health)
 
+    def test_physical_damage_without_a_source_has_no_retaliation_target(self):
+        engine = self.build_engine()
+        self.equip_battery(engine, 0)
+        errors = []
+        engine._log_mod_runtime_error = lambda op, error, *_: errors.append((op, error))
+        engine._deal_direct_damage(0, 7, '测试物理', damage_type='physical')
+        self.assertEqual([93, 100], [player.health for player in engine.players])
+        self.assertEqual([], errors)
+
     def test_equal_suffering_self_damage_zaps_self(self):
         """众生平等自伤（攻击路径，attacker=自己）→ 电池电自己。"""
         engine = self.build_engine()

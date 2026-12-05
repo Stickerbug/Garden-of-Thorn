@@ -774,7 +774,8 @@ def dispatch_equipment_damage_taken(
         return
     event = EQUIPMENT_DAMAGE_TAKEN_EVENT.removeprefix('on_')
     context = {
-        'source_id': source_id, 'target_id': player_id, 'damage': damage, 'damage_amount': damage,
+        'source_id': -1 if source_id is None else source_id,
+        'target_id': player_id, 'damage': damage, 'damage_amount': damage,
         'damage_kind': kind, 'damage_type': damage_type, 'damage_tag': damage_tag,
     }
     if kind == 'direct':
