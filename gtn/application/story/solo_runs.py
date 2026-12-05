@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, ParamSpec, Protocol, TypeVar
 
+from gtn.application.story.story_discovery import collect_story_discoveries
+
 from gtn.rules.story_verify import story_account_state, story_dew_spent
 
 
@@ -60,7 +62,8 @@ class SoloRunPorts:
     get_story_run_action: Callable[[int, str, str], _Payload | None]
     apply_story_action: Callable[[_State, str, _Payload, str], tuple[_State, list[_Payload]]]
     commit_story_run_action: Callable[
-        [int, str, int, str, str, _Payload, _State, int | None, int], tuple[_Run | None, _CommitOutcome],
+        [int, str, int, str, str, _Payload, _State, int | None, int, list[_Payload]],
+        tuple[_Run | None, _CommitOutcome],
     ]
     get_run_off_event_loop: Callable[[], _RunOffEventLoop]
 
@@ -203,9 +206,10 @@ class SoloStoryRuns:
             next_state['event_bank'] = max(0, int(bank_value or 0))
             if next_state['event_bank'] != bank_before:
                 bank_deposit = next_state['event_bank']
+        discoveries = [] if next_state.get('dev_mode') else collect_story_discoveries(next_state, events)
         updated, outcome = ports.commit_story_run_action(
             user_id, run_id, expected_version, action_id, action_type, payload, next_state,
-            bank_deposit, story_dew_spent(events),
+            bank_deposit, story_dew_spent(events), discoveries,
         )
         if outcome == 'not_found':
             return SoloRunRejection('RUN_NOT_FOUND')
@@ -217,8 +221,8 @@ class SoloStoryRuns:
             return SoloRunRejection('NOT_ENOUGH_DEW', {'run': ports.run_with_compatibility(updated)})
         if outcome == 'invalid_state':
             return SoloRunRejection('INVALID_STORY_STATE', {'run': ports.run_with_compatibility(updated)})
+        new_discoveries = (updated or {}).pop('new_discoveries', [])
         updated = ports.run_with_compatibility(updated)
-        new_discoveries = [] if outcome == 'duplicate' else ports.sync_story_discoveries(user_id, updated)
         return {
             'success': True,
             'duplicate': outcome == 'duplicate',

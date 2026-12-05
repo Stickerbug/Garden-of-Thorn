@@ -185,13 +185,12 @@ def _copy_story_state(state: Any) -> Any:
 
 
 def _checkpoint_snapshot(state):
-    # Exclude earlier checkpoints and events before copying the owned snapshot.
+    # Exclude earlier checkpoints before copying the owned snapshot.
     snapshot = {
-        key: [] if key == 'last_events' else value
+        key: value
         for key, value in state.items()
         if key not in ('recovery_checkpoint', 'floor_entry_checkpoint')
     }
-    snapshot.setdefault('last_events', [])
     return _copy_story_state(snapshot)
 
 

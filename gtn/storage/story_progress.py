@@ -262,6 +262,14 @@ def record_story_discoveries(
     utc_now_iso: Callable[[], str],
 ) -> list[dict[str, object]]:
     """Insert newly visible story content in one short write transaction."""
+    with open_connection() as conn:
+        inserted = record_story_discoveries_conn(conn, user_id, discoveries, run_id, now=utc_now_iso())
+        conn.commit()
+    return inserted
+
+
+def record_story_discoveries_conn(conn, user_id, discoveries, run_id, *, now):
+    """Record discoveries alongside the action that revealed them."""
     user_id = int(user_id)
     normalized: list[_DiscoveryKey] = []
     seen = set()
@@ -281,32 +289,30 @@ def record_story_discoveries(
     if not normalized:
         return []
 
-    now = utc_now_iso()
     run_id = str(run_id or '').strip() or None
-    with open_connection() as conn:
-        pending = _pending_discoveries(conn, user_id, normalized)
-        if not pending:
-            return []
+    pending = _pending_discoveries(conn, user_id, normalized)
+    if not pending:
+        return []
+    if not conn.in_transaction:
         conn.execute('BEGIN IMMEDIATE')
-        conn.executemany(
-            '''INSERT OR IGNORE INTO story_discoveries
-               (user_id, content_type, content_id, variant, first_run_id,
-                first_seen_at, last_seen_at, seen_count, viewed_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL)''',
-            [
-                (user_id, content_type, content_id, variant, run_id, now, now)
-                for content_type, content_id, variant in pending
-            ],
-        )
-        conn.commit()
-        inserted_rows = conn.execute(
-            '''SELECT user_id, content_type, content_id, variant, first_run_id,
-                      first_seen_at, last_seen_at, seen_count, viewed_at
-               FROM story_discoveries
-               WHERE user_id = ? AND first_seen_at = ?
-               ORDER BY content_type ASC, content_id ASC, variant ASC''',
-            (user_id, now),
-        ).fetchall()
+    conn.executemany(
+        '''INSERT OR IGNORE INTO story_discoveries
+           (user_id, content_type, content_id, variant, first_run_id,
+            first_seen_at, last_seen_at, seen_count, viewed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL)''',
+        [
+            (user_id, content_type, content_id, variant, run_id, now, now)
+            for content_type, content_id, variant in pending
+        ],
+    )
+    inserted_rows = conn.execute(
+        '''SELECT user_id, content_type, content_id, variant, first_run_id,
+                  first_seen_at, last_seen_at, seen_count, viewed_at
+           FROM story_discoveries
+           WHERE user_id = ? AND first_seen_at = ?
+           ORDER BY content_type ASC, content_id ASC, variant ASC''',
+        (user_id, now),
+    ).fetchall()
     inserted = {
         (row['content_type'], row['content_id'], row['variant']): dict(row)
         for row in inserted_rows

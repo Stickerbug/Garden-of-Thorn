@@ -1509,7 +1509,6 @@ def test_restart_floor_restores_the_immutable_node_entry_state_even_after_death(
         result.pop('floor_entry_checkpoint', None)
         result.pop('recovery_checkpoint', None)
         result.pop('presentation_event_counter', None)
-        result['last_events'] = []
         return result
 
     assert gameplay_state(state) == {**gameplay_state(entry), 'sl_used': True}

@@ -84,14 +84,12 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
             'player': player,
             'players': [player],
             'map': {'floors': [{'nodes': []}]},
-            'last_events': [{'type': 'old-event'}],
             'recovery_checkpoint': {'state': {'large': list(range(100))}},
             'floor_entry_checkpoint': {'state': {'large': list(range(100))}},
         }
         expected = copy.deepcopy(state)
         expected.pop('recovery_checkpoint', None)
         expected.pop('floor_entry_checkpoint', None)
-        expected['last_events'] = []
 
         with patch('gtn.rules.story_engine.copy.deepcopy', wraps=copy.deepcopy) as deepcopy_mock:
             snapshot = engine._checkpoint_snapshot(state)
@@ -99,7 +97,6 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         copied_input = deepcopy_mock.call_args_list[0].args[0]
         self.assertNotIn('recovery_checkpoint', copied_input)
         self.assertNotIn('floor_entry_checkpoint', copied_input)
-        self.assertEqual(copied_input['last_events'], [])
         self.assertEqual(snapshot, expected)
         self.assertIs(snapshot['player'], snapshot['players'][0])
         self.assertIsNot(snapshot['map'], state['map'])
@@ -113,7 +110,6 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
         state['combat']['opening_redraw_pending'] = False
         engine._capture_floor_entry_checkpoint(state)
         engine._capture_recovery_checkpoint(state, 'combat_entry')
-        state['last_events'] = [{'type': 'previous-event'}]
         before = copy.deepcopy(state)
 
         with patch.object(engine.copy, 'deepcopy', wraps=copy.deepcopy) as deepcopy_mock:
@@ -121,9 +117,9 @@ class StoryPerformanceHotspotTests(unittest.TestCase):
 
         copied_input = deepcopy_mock.call_args_list[0].args[0]
         self.assertIsNone(copied_input['recovery_checkpoint'])
-        self.assertEqual(copied_input['last_events'], [])
         self.assertEqual(state, before)
-        self.assertEqual(updated['last_events'], events)
+        self.assertTrue(events)
+        self.assertNotIn('last_events', updated)
         self.assertEqual(updated['recovery_checkpoint']['kind'], 'combat_progress')
         self.assertEqual(updated['floor_entry_checkpoint'], before['floor_entry_checkpoint'])
         self.assertIsNot(updated['floor_entry_checkpoint'], state['floor_entry_checkpoint'])

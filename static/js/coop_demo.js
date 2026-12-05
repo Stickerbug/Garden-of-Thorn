@@ -3,9 +3,10 @@ let snap = null;
 async function api(path, body) {
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   const j = await r.json();
-  if (!j.success) { log('⚠ ' + (j.error || '操作失败')); }
+  const error = document.getElementById('coop-demo-error');
+  error.textContent = j.success ? '' : (j.error || '操作失败');
+  error.hidden = Boolean(j.success);
   if (j.snapshot) { snap = j.snapshot; render(); }
-  if (j.events) log(j.events.join('\n'));
   return j;
 }
 const start = () => api('/api/coop-demo/start');
@@ -13,8 +14,6 @@ const switchSeat = () => api('/api/coop-demo/action', { type: 'switch' });
 const endTurn = () => api('/api/coop-demo/action', { type: 'end_turn' });
 const cancelReady = () => api('/api/coop-demo/action', { type: 'cancel_ready' });
 const play = (id) => api('/api/coop-demo/action', { type: 'play_card', card_instance_id: id });
-
-function log(t) { if (!t) return; const el = document.getElementById('log'); el.textContent = t + '\n' + el.textContent; }
 
 function render() {
   if (!snap) return;

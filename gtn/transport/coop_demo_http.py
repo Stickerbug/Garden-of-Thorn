@@ -22,7 +22,6 @@ class CoopDemoHttpPorts:
     COOP_DEMO_USER_ROOM: Callable[[], Any]
     STORY_CONTENT_VERSION: Callable[[], Any]
     coop_demo_allowed: Callable[..., Any]
-    coop_demo_event_lines: Callable[..., Any]
     coop_demo_seat_skins: Callable[..., Any]
     coop_demo_session_user: Callable[..., Any]
     coop_demo_snapshot: Callable[..., Any]
@@ -257,13 +256,11 @@ def install_coop_demo_api(app: Flask, *, ports: CoopDemoHttpPorts) -> None:
         state = _sm.build_initial_story_state(seed, 'common_flower')
         state['players'] = [_copy.deepcopy(state['player']), _copy.deepcopy(state['player'])]
         state['coord'] = {}
-        events = [{'type': 'combat_start', 'enemy_ids': []}]
         with ports.COOP_DEMO_LOCK():
             ports.COOP_DEMO_RUNS()[int(user['id'])] = {
                 'state': state, 'active_seat': 0, 'version': 1, 'seed': seed,
             }
-        return jsonify({'success': True, 'snapshot': ports.coop_demo_snapshot(user['id']),
-                        'events': ports.coop_demo_event_lines(events)})
+        return jsonify({'success': True, 'snapshot': ports.coop_demo_snapshot(user['id'])})
 
     @app.route('/api/coop-demo/action', methods=['POST'])
     def coop_demo_action():
@@ -284,23 +281,21 @@ def install_coop_demo_api(app: Flask, *, ports: CoopDemoHttpPorts) -> None:
             try:
                 if atype == 'switch':
                     entry['active_seat'] = 1 - active
-                    events = []
                 elif state.get('phase') != 'combat':
                     return ports.json_error('战斗已结束，请开新的一局', 400)
                 elif atype == 'play_card':
-                    state, events = apply_story_action(state, 'play_card', {
+                    state, _ = apply_story_action(state, 'play_card', {
                         'card_instance_id': payload.get('card_instance_id'),
                         'target_id': (combat.get('enemies') or [{}])[0].get('id'),
                     }, 'coop-demo')
                 elif atype == 'end_turn':
-                    state, events = apply_story_action(state, 'end_turn', {}, 'coop-demo')
+                    state, _ = apply_story_action(state, 'end_turn', {}, 'coop-demo')
                 elif atype == 'cancel_ready':
-                    state, events = apply_story_action(state, 'end_turn', {'cancel_ready': True}, 'coop-demo')
+                    state, _ = apply_story_action(state, 'end_turn', {'cancel_ready': True}, 'coop-demo')
                 else:
                     return ports.json_error('未知操作', 400)
             except StoryActionError as exc:
                 return jsonify({'success': False, 'error': str(exc)})
             entry['state'] = state
-        return jsonify({'success': True, 'snapshot': ports.coop_demo_snapshot(user['id']),
-                        'events': ports.coop_demo_event_lines(events)})
+        return jsonify({'success': True, 'snapshot': ports.coop_demo_snapshot(user['id'])})
 

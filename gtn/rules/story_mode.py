@@ -63,7 +63,7 @@ def story_run_matches_rules(state, content_version):
 # rarity and other presentation-only content changes must NOT bump it.
 # Record each change in STORY_RULES_CHANGELOG. A new version starts fresh journeys
 # and preserves old runs in history.
-STORY_RULES_VERSION = 4
+STORY_RULES_VERSION = 5
 STORY_RULES_CHANGELOG = {
     1: {
         'note': 'Initial rules contract after separating presentation from rules versioning.',
@@ -76,6 +76,9 @@ STORY_RULES_CHANGELOG = {
     },
     4: {
         'note': 'Resume shared card effects from saved combat choices and reuse deck effects in story events.',
+    },
+    5: {
+        'note': 'Remove action event history from saved states and record discoveries from accepted actions.',
     },
 }
 
@@ -415,7 +418,6 @@ def build_initial_story_state(seed, character_id='common_flower', card_rules_ver
         'shop_removals': 0,
         'shop_upgrades': 0,
         'completed': False,
-        'last_events': [],
         'recovery_checkpoint': None,
         'floor_entry_checkpoint': None,
         'presentation_event_counter': 0,

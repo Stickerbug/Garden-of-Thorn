@@ -21,7 +21,6 @@ HOST_STATE_KEYS = (
     'dev_mode',
     'event_bank',
     'sl_used',
-    'last_events',
     'floor_entry_checkpoint',
     'recovery_checkpoint',
 )
@@ -140,7 +139,8 @@ def replay_checkpoint(state, actions, seed, expected_digest=None, max_actions=MA
 
     Returns a dict with ``ok``, ``state``, ``digest``, ``actions`` (count),
     ``reason`` (``None`` when everything checks out) and ``error`` (a short
-    engine message for invalid actions). Never raises for client input.
+    engine message for invalid actions). Successful replays also return the
+    final action's events for discovery. Never raises for client input.
     """
     from gtn.rules.story_engine import StoryActionError, apply_story_action
 
@@ -157,6 +157,7 @@ def replay_checkpoint(state, actions, seed, expected_digest=None, max_actions=MA
 
     current = state
     dew_spent = 0
+    events = []
     for action in cleaned:
         try:
             current, events = apply_story_action(current, action['type'], action['payload'], seed)
@@ -198,4 +199,5 @@ def replay_checkpoint(state, actions, seed, expected_digest=None, max_actions=MA
         'digest': digest,
         'actions': len(cleaned),
         'dew_spent': dew_spent,
+        'events': events,
     }

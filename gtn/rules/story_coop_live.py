@@ -438,7 +438,6 @@ def prepare_coop_stage1_setup(source_state, *, available_difficulties=None):
     state['coordination']['combat_ready_round'] = None
     state['coordination']['map_vote'] = None
     state['coordination']['room_decision'] = None
-    state['last_events'] = []
     validate_coop_live_state(state)
     return state
 

@@ -12071,9 +12071,7 @@ def build_story_admin_jump_state(
             'node_id': target['id'],
         })
         events.capture_pending()
-        finalized = _finalize_story_events(state, events)
-        state['last_events'] = finalized[-40:]
-        return state, finalized
+        return state, _finalize_story_events(state, events)
 
     state['phase'] = 'map'
     target['status'] = 'available'
@@ -12111,9 +12109,6 @@ def _apply_story_action(source_state, action_type, payload, seed):
     action_type = str(action_type or '').strip().lower()
     if isinstance(source_state, dict):
         source_state = source_state.copy()
-        # This action records its own event journal.
-        if 'last_events' in source_state:
-            source_state['last_events'] = []
         # These actions rebuild recovery and damage predictions on success.
         if (
             action_type in ('opening_redraw', 'resolve_card_choice', 'play_card', 'end_turn')
@@ -12221,6 +12216,4 @@ def _apply_story_action(source_state, action_type, payload, seed):
     else:
         state.pop('recovery_checkpoint', None)
     events.capture_pending()
-    events = _finalize_story_events(state, events)
-    state['last_events'] = events[-40:]
-    return state, events
+    return state, _finalize_story_events(state, events)

@@ -69,7 +69,6 @@ class HostProjectionTests(unittest.TestCase):
     def test_host_fields_are_ignored_by_the_checkpoint_digest(self):
         base = {'phase': 'combat', 'current_floor': 3, 'player': {'hp': 20}}
         server = dict(base, dev_mode=False, event_bank=120, sl_used=True,
-                      last_events=[{'type': 'x'}],
                       floor_entry_checkpoint={'state': {'phase': 'room'}},
                       recovery_checkpoint={'state': {'phase': 'combat'}})
         self.assertEqual(story_verify.state_digest(base), story_verify.state_digest(server))

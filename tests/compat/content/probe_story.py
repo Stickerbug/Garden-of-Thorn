@@ -313,7 +313,6 @@ def _coop_journey(trace: Trace, coop: Any, combat_rules: Any, live: Any) -> dict
             events = live.finalize_coop_action_events([*events, *transition], receipt['action_sequence'])
         # 复用真实 resolver；按已保留 HTTP 适配器的持久化前形状构造投影。
         # 不绕开公开关闭开关，也不假装跑过合作 HTTP 写库。
-        state['last_events'] = deepcopy(events)
         state['coordination']['action_receipts'] = {}
         assert receipt['actor_seat'] == seat and receipt['action_sequence'] == seq + 1
         assert state['coordination']['action_sequence'] == seq + 1 and events

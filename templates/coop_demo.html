@@ -25,7 +25,6 @@
   button.act { background: #4a5a3e; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: 13px; }
   button.act:disabled { opacity: .4; }
   button.act.gold { background: #8a6d1c; }
-  #log { font-size: 12px; line-height: 1.6; opacity: .85; max-width: 640px; white-space: pre-wrap; }
   .enemy { text-align: center; }
   .enemy .hpbar { height: 10px; background: #444; border-radius: 5px; overflow: hidden; margin: 6px 0; }
   .enemy .hpbar i { display: block; height: 100%; background: #b03a2e; }
@@ -42,8 +41,7 @@
 </div>
 <div class="board" id="board"></div>
 <div class="hand" id="hand"></div>
-<h3 style="font-size:13px;margin-top:14px;">战斗记录</h3>
-<div id="log">点"新的战斗"开始……</div>
-<script src="/static/js/coop_demo.js"></script>
+<p id="coop-demo-error" role="alert" hidden></p>
+<script src="/static/js/coop_demo.js?v=2"></script>
 </body>
 </html>

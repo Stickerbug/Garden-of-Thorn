@@ -139,18 +139,18 @@ def _status_is_visible(value):
         return bool(value)
 
 
-def collect_story_discoveries(state):
-    """Return normalized discoveries that are currently visible in ``state``.
+def collect_story_discoveries(state, events=()):
+    """Return normalized discoveries visible in the state and the latest action.
 
     The extractor deliberately ignores the generated route map. Future rooms may
     already exist in the server state, but they have not been shown to the player.
     """
     state = state if isinstance(state, dict) else {}
     with story_rules_context(state):
-        return _collect_story_discoveries(state)
+        return _collect_story_discoveries(state, events)
 
 
-def _collect_story_discoveries(state):
+def _collect_story_discoveries(state, events):
     found = set()
     scanned_card_definitions = set()
     term_catalogs = {
@@ -368,8 +368,8 @@ def _collect_story_discoveries(state):
         )
 
     # Current event results may reveal generated content without adding it to
-    # the deck. Restrict this recursive scan to the active room and last events.
-    for visible in (room, state.get('last_events') or ()):
+    # the deck. Keep the same discovery window within each action.
+    for visible in (room, events[-40:]):
         for key, value in _walk_values(visible, _ACTIVE_REFERENCE_KINDS):
             kind = _ACTIVE_REFERENCE_KINDS[key]
             if kind == 'card':

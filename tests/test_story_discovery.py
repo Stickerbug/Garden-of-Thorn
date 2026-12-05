@@ -258,27 +258,27 @@ def test_repeated_card_definitions_keep_variant_and_instance_discoveries(monkeyp
     ]
 
 
-def test_repeated_description_parsing_keeps_live_terms_and_nested_legacy_events(monkeypatch):
+def test_repeated_description_parsing_keeps_live_terms_and_nested_action_events(monkeypatch):
     card_id = 'fixture_live_term_card'
     status_id = 'fixture_live_term'
     monkeypatch.setitem(STORY_CARDS, card_id, {'description': {'zh': f'[[status:{status_id}]]'}})
     state = {
         'player': {'deck': [{'def_id': card_id}]},
-        'last_events': [{'details': [None, {'after': {'to_def_id': 'rose', 'book_id': 'impact'}}]}],
         'map': {'hidden': {'card_id': 'basic'}},
     }
+    events = [{'details': [None, {'after': {'to_def_id': 'rose', 'book_id': 'impact'}}]}]
     term = ('term', f'status:{status_id}', 'base')
 
-    first = _keys(collect_story_discoveries(state))
+    first = _keys(collect_story_discoveries(state, events))
     assert term not in first
     assert ('card', 'rose', 'base') in first
     assert ('enchantment_book', 'impact', 'base') in first
     assert ('card', 'basic', 'base') not in first
 
     monkeypatch.setitem(STORY_STATUSES, status_id, {'name': {'zh': '新状态'}})
-    assert _keys(collect_story_discoveries(state)) == first | {term}
+    assert _keys(collect_story_discoveries(state, events)) == first | {term}
     monkeypatch.delitem(STORY_STATUSES, status_id)
-    assert _keys(collect_story_discoveries(state)) == first
+    assert _keys(collect_story_discoveries(state, events)) == first
 
 
 def test_story_discovery_storage_is_idempotent_and_can_mark_unread(tmp_path, monkeypatch):

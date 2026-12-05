@@ -16,8 +16,10 @@ import time
 
 import db
 from gtn.application.story.engine_package import story_engine_package
+from gtn.application.story.story_discovery import collect_story_discoveries
 from gtn.rules import story_mode
 from gtn.rules import story_verify
+from gtn.storage.story_progress import record_story_discoveries_conn
 from gtn.storage.story_runs import settle_story_account_conn
 
 ROLLOUT_ENV = 'GTN_STORY_LOCAL_MODE'
@@ -328,6 +330,11 @@ def submit_checkpoint(user_id, run_id, payload):
                 'client_digest': client_digest,
                 'server_digest': result['digest'],
             }, 409
+        discoveries = (
+            []
+            if base_state.get('dev_mode') or result['state'].get('dev_mode')
+            else collect_story_discoveries(result['state'], result['events'])
+        )
         conn.execute('BEGIN IMMEDIATE')
         current = _load_run(conn, user_id, run_id)
         if current is None or current['status'] != 'active':
@@ -379,6 +386,10 @@ def submit_checkpoint(user_id, run_id, payload):
             (json.dumps(result['state'], ensure_ascii=False, separators=(',', ':')),
              max(1, result['actions']), run_id),
         )
+        if discoveries:
+            record_story_discoveries_conn(
+                conn, user_id, discoveries, run_id, now=db.utc_iso(db.utc_now_dt()),
+            )
         conn.commit()
     finally:
         try:

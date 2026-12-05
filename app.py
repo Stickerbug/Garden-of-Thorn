@@ -11025,10 +11025,10 @@ _story_run_ports = SoloRunPorts(
     list_story_discoveries=lambda user_id: _list_story_discoveries_without_blocking(user_id),
     get_story_run_action=lambda user_id, run_id, action_id: get_story_run_action(user_id, run_id, action_id),
     apply_story_action=lambda state, action_type, payload, seed: apply_story_action(state, action_type, payload, seed),
-    commit_story_run_action=lambda user_id, run_id, version, action_id, action_type, payload, state, bank_deposit, dew_spent: (
+    commit_story_run_action=lambda user_id, run_id, version, action_id, action_type, payload, state, bank_deposit, dew_spent, discoveries: (
         commit_story_run_action(
             user_id, run_id, version, action_id, action_type, payload, state,
-            bank_deposit=bank_deposit, dew_spent=dew_spent,
+            bank_deposit=bank_deposit, dew_spent=dew_spent, discoveries=discoveries,
         )
     ),
     get_run_off_event_loop=lambda: run_off_event_loop,
@@ -17761,30 +17761,6 @@ def _coop_demo_snapshot(user_id):
     }
 
 
-def _coop_demo_event_lines(events):
-    lines = []
-    for e in events or []:
-        t = e.get('type')
-        if t == 'enemy_damage':
-            lines.append(f"⚔ 席{e.get('seat', '?')}打出的牌对敌造成 {e.get('amount')} 伤害")
-        elif t == 'player_damage':
-            seat_tag = f"席{e.get('seat')}" if e.get('seat') is not None else '?'
-            lines.append(f"💔 {seat_tag} 受到 {e.get('amount')} 伤害（剩 {e.get('after')}H）")
-        elif t == 'combat_seat_ready':
-            lines.append(f"席{e.get('seat')} {'就绪' if e.get('ready') else '撤回就绪'}" + ('——全员就绪，敌方回合！' if e.get('all_ready') else ''))
-        elif t == 'seat_downed':
-            lines.append(f"💀 席{e.get('seat')} 倒地！")
-        elif t == 'seat_revived':
-            lines.append(f"✨ 席{e.get('seat')} 胜利复活至 {e.get('after')}H")
-        elif t == 'enemy_skipped':
-            lines.append('💤 敌人被眩晕跳过')
-        elif t == 'combat_start':
-            lines.append('🏁 战斗开始')
-        elif t == 'game_over':
-            lines.append('💀 全席倒地，战斗失败')
-    return lines[-12:]
-
-
 def _coop_demo_seat_skins(entry, user_id):
     """各席账号身份投影：皮肤 + 称号/信誉/名字样式（前端队友克隆体按席位
     渲染真实身份；仅展示，不入引擎结算）。"""
@@ -17824,7 +17800,6 @@ _coop_http_ports = CoopDemoHttpPorts(
     COOP_DEMO_USER_ROOM=lambda: _COOP_DEMO_USER_ROOM,
     STORY_CONTENT_VERSION=lambda: STORY_CONTENT_VERSION,
     coop_demo_allowed=lambda *args, **kwargs: _coop_demo_allowed(*args, **kwargs),
-    coop_demo_event_lines=lambda *args, **kwargs: _coop_demo_event_lines(*args, **kwargs),
     coop_demo_seat_skins=lambda *args, **kwargs: _coop_demo_seat_skins(*args, **kwargs),
     coop_demo_session_user=lambda *args, **kwargs: _coop_demo_session_user(*args, **kwargs),
     coop_demo_snapshot=lambda *args, **kwargs: _coop_demo_snapshot(*args, **kwargs),

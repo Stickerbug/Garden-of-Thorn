@@ -3021,7 +3021,7 @@ def test_brutal_reuses_an_attack_after_it_kills_a_creature():
     high_health_before = int(high['health'])
     card = _inject_hand_card(state, 'basic')
 
-    state, _ = apply_story_action(
+    state, events = apply_story_action(
         state,
         'play_card',
         {'card_instance_id': card['instance_id'], 'target_id': low['id']},
@@ -3035,7 +3035,7 @@ def test_brutal_reuses_an_attack_after_it_kills_a_creature():
     assert any(
         event.get('type') == 'relic_repeat'
         and event.get('source') == 'brutal'
-        for event in state.get('last_events') or []
+        for event in events
     )
 
 

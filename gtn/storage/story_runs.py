@@ -11,6 +11,8 @@ from sqlite3 import Connection, Row
 from types import ModuleType
 from typing import Any, Literal, Protocol
 
+from gtn.storage.story_progress import record_story_discoveries_conn
+
 
 _OpenConnection = Callable[[], AbstractContextManager[Connection]]
 _RunPayload = dict[str, object]
@@ -127,7 +129,6 @@ def _story_manual_save_snapshot(
     json_module: Callable[[], ModuleType],
 ) -> _StoryState:
     snapshot = json_module().loads(json_module().dumps(state, ensure_ascii=False))
-    snapshot['last_events'] = []
     snapshot.pop('recovery_checkpoint', None)
     phase = str(snapshot.get('phase') or '')
     if phase in {'combat', 'room', 'reward'}:
@@ -447,6 +448,7 @@ def commit_story_run_action(
     *,
     bank_deposit: int | None = None,
     dew_spent: int = 0,
+    discoveries: list[_RunPayload] | None = None,
     open_connection: _OpenConnection,
     utc_now_iso: Callable[[], str],
     payload_from_row: _PayloadFromRow,
@@ -584,11 +586,18 @@ def commit_story_run_action(
                 conn, row, run_id, user_id, state,
                 now=now, result='defeat', award=action_type != 'surrender',
             )
+        new_discoveries = (
+            record_story_discoveries_conn(conn, user_id, discoveries, run_id, now=now)
+            if discoveries and not dev_run else []
+        )
         conn.commit()
         updated = conn.execute(
             'SELECT * FROM story_runs WHERE id = ?', (run_id,),
         ).fetchone()
-    return payload_from_row(updated), 'committed'
+    payload = payload_from_row(updated)
+    if new_discoveries and payload is not None:
+        payload['new_discoveries'] = new_discoveries
+    return payload, 'committed'
 
 
 def get_story_bank(

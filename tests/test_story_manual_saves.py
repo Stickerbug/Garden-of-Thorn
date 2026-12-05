@@ -59,7 +59,6 @@ def test_manual_story_saves_roll_three_slots_and_restore_rng(tmp_path, monkeypat
         'card_reward:combat': 2,
         'relic_reward': 1,
     }
-    original['last_events'] = [{'type': 'transient'}]
     original['recovery_checkpoint'] = {'kind': 'transient'}
     run, created = db.create_story_run(
         user['id'], seed, STORY_CONTENT_VERSION, original,
@@ -117,7 +116,7 @@ def test_manual_story_saves_roll_three_slots_and_restore_rng(tmp_path, monkeypat
         'card_reward:combat': 2,
         'relic_reward': 1,
     }
-    assert restored['state']['last_events'] == []
+    assert 'last_events' not in restored['state']
     assert 'recovery_checkpoint' not in restored['state']
     counted = db.get_active_story_run(user['id'])
     assert counted['manual_save_count'] == 3
@@ -174,7 +173,6 @@ def test_manual_story_save_and_load_work_across_committed_ui_phases(tmp_path, mo
     combat_state.update({
         'phase': 'combat',
         'combat': {'id': 'manual-combat', 'turn': 'player'},
-        'last_events': [{'type': 'enemy_damage', 'amount': 3}],
     })
     run, outcome = db.commit_story_run_action(
         user['id'], run['id'], 1, 'phase-test', 'test', {}, combat_state,
@@ -210,10 +208,11 @@ def test_manual_story_save_and_load_work_across_committed_ui_phases(tmp_path, mo
     )
     assert outcome == 'loaded'
     assert current['state']['phase'] == 'combat'
-    assert current['state']['last_events'] == []
+    assert 'last_events' not in current['state']
     checkpoint = current['state']['recovery_checkpoint']
     assert checkpoint['kind'] == 'manual_combat'
     assert checkpoint['state']['phase'] == 'combat'
+    assert 'last_events' not in checkpoint['state']
     assert 'recovery_checkpoint' not in checkpoint['state']
 
 
