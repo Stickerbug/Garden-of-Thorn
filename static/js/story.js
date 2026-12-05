@@ -25,8 +25,8 @@
     try { localStorage.removeItem('gtv_coop_demo'); } catch (quotaErr) { /* 隐私模式忽略 */ }
     const STORY_LOCAL_MODE = new URLSearchParams(location.search).get('local') === '1';
     if (STORY_LOCAL_MODE) { try { sessionStorage.setItem('gtv_story_local', '1'); } catch (quotaErr) { /* 隐私模式忽略 */ } }
-    const storyLocalActive = () => STORY_LOCAL_MODE
-        || Boolean(window.GtnStoryLocal && window.GtnStoryLocal.isActive());
+    const storyLocalActive = () => Boolean(window.GtnStoryLocal?.isActive()
+        && window.GtnStoryLocal.currentRun()?.id === activeRun?.id);
     const storyRunApiUrl = () => {
         if (!STORY_COOP_DEMO) return '/api/story/run';
         const seat = storyCoopDemoSeat();
@@ -63,6 +63,7 @@
     let storyContent = null;
     let storyProgress = null;
     let contentVersion = '';
+    let redesignedContentVersion = '';
     let selectedStoryCharacterId = 'common_flower';
     let storyLoadInFlight = false;
     let actionInFlight = false;
@@ -411,6 +412,19 @@
         S: '/static/assets/status-icons/shield.svg',
         G: '/static/assets/story-ui-icons/gold.svg',
         electric_damage: '/static/assets/ui-icons/electric_damage.svg',
+    });
+
+    const STORY_INTENT_ICONS = Object.freeze({
+        card: '/static/assets/story-intent/card.svg',
+        debuff: '/static/assets/story-intent/debuff.svg',
+        buff: '/static/assets/story-intent/buff.svg',
+        shield: '/static/assets/story-intent/shield.svg',
+        stun: '/static/assets/story-intent/stun.svg',
+        charge: '/static/assets/story-intent/charge.svg',
+        special: '/static/assets/story-intent/special.svg',
+        'attack-light': '/static/assets/story-intent/attack-light.svg',
+        'attack-normal': '/static/assets/story-intent/attack-normal.svg',
+        'attack-heavy': '/static/assets/story-intent/attack-heavy.svg',
     });
 
     const STORY_STATUS_ICONS = Object.freeze({
@@ -4394,6 +4408,8 @@
             }
             return result;
         } catch (error) {
+            const verifiedRun = window.GtnStoryLocal?.currentRun();
+            if (verifiedRun && verifiedRun.id === activeRun?.id) renderRun(verifiedRun);
             showToast(error.message || t.requestFailed);
             return null;
         } finally {
@@ -7659,6 +7675,13 @@
         return `/static/assets/status-icons/${STORY_STATUS_ICONS[key] || key}.svg`;
     }
 
+    function storyTraitDangerLevel(enemyId, traitId) {
+        const table = storyContent?.enemy_danger_traits || {};
+        const entry = table[String(enemyId || '')];
+        if (!entry) return '';
+        return String(entry[String(traitId || '')] || '');
+    }
+
     function storyTraitDefinition(traitKey) {
         return storyContent?.traits?.[String(traitKey || '')] || null;
     }
@@ -9317,12 +9340,18 @@
         if ((definition.traits || []).length) {
             const traits = document.createElement('div');
             traits.className = 'story-codex-enemy-traits';
-            definition.traits.forEach((traitId) => {
+            const traitIds = definition.traits || [];
+            traitIds.forEach((traitId) => {
                 const traitDefinition = storyTraitDefinition(traitId);
                 if (!traitDefinition) return;
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.className = 'story-codex-trait';
+                button.className = 'story-codex-trait story-effect story-trait';
+                const traitDanger = storyTraitDangerLevel(record.id, traitId);
+                if (traitDanger) {
+                    button.classList.add('has-danger', `is-danger-${traitDanger}`);
+                    button.dataset.traitDanger = traitDanger;
+                }
                 const icon = document.createElement('img');
                 icon.src = storyTraitIconUrl(traitId);
                 icon.alt = '';
@@ -11521,7 +11550,14 @@
             const zeroVisible = new Set(storyContent?.trait_zero_visible || ['bandage', 'miracle']);
             if (effectKey && value <= 0 && !zeroVisible.has(key)) return;
             const chip = createStoryTraitChip(key, value, staticTraitKeys.has(key));
-            if (chip) container.append(chip);
+            if (chip) {
+                const danger = storyTraitDangerLevel(actor?.def_id, key);
+                if (danger) {
+                    chip.classList.add('has-danger', `is-danger-${danger}`);
+                    chip.dataset.traitDanger = danger;
+                }
+                container.append(chip);
+            }
         });
     }
 
@@ -11569,17 +11605,125 @@
         }[key] || (lang === 'zh' ? '特殊效果' : key.replaceAll('_', ' '));
     }
 
+    function storyIntentCategory(entry) {
+        const kind = String(entry?.kind || 'special');
+        const amount = Math.max(0, Number(entry?.amount) || 0);
+        const hits = Math.max(1, Number(entry?.hits) || 1);
+        if (kind === 'attack' || kind === 'self_damage') {
+            if (entry?.lethal) return 'attack-heavy';
+            const total = amount * hits;
+            if (total <= 10) return 'attack-light';
+            if (total <= 30) return 'attack-normal';
+            return 'attack-heavy';
+        }
+        if (kind === 'defend') return 'shield';
+        if (kind === 'heal' || kind === 'buff' || kind === 'resource') return 'buff';
+        if (kind === 'clear_status') return 'buff';
+        if (kind === 'status') {
+            if (String(entry?.status || '') === 'stun') return 'stun';
+            const target = String(entry?.target || 'self');
+            return ['self', 'allies', 'ally', 'all_enemies', 'named_enemy',
+                'lowest_ally_shield', 'adjacent_shield'].includes(target)
+                ? 'buff'
+                : 'debuff';
+        }
+        if (kind === 'card') {
+            const effectType = String(entry?.effect_type || '');
+            if (effectType === 'all_cards_charge'
+                || effectType === 'delayed_hand_charge') return 'buff';
+            if (effectType === 'mechanical_track') return 'special';
+            return 'card';
+        }
+        if (kind === 'charge' || kind === 'charging') return 'charge';
+        if (kind === 'summon' || kind === 'consume'
+            || kind === 'consume_status') return 'special';
+        return 'special';
+    }
+
+    function storyIntentEntryLabel(entry) {
+        const kind = String(entry?.kind || '');
+        const amount = Math.max(0, Number(entry?.amount) || 0);
+        const hits = Math.max(1, Number(entry?.hits) || 1);
+        if (kind === 'attack' || kind === 'self_damage') {
+            if (entry?.lethal) return lang === 'zh' ? '死亡' : 'Defeat self';
+            return `${amount}${hits > 1 ? `×${hits}` : ''}`;
+        }
+        if (kind === 'defend' || kind === 'buff') {
+            return `${storyIntentStatusLabel(entry?.stat || 'shield')} +${amount}`;
+        }
+        if (kind === 'status') {
+            return `${storyIntentStatusLabel(entry?.status)} +${amount}`;
+        }
+        if (kind === 'heal') return entry?.full ? (lang === 'zh' ? '回满' : 'Full') : `+${amount}`;
+        if (kind === 'card') {
+            const cardName = localize(storyContent?.cards?.[entry?.card_id]?.name);
+            return cardName ? `+${amount} ${cardName}` : t.addCard;
+        }
+        return localize(entry?.label) || storyIntentStatusLabel(entry?.status)
+            || (lang === 'zh' ? '特殊行动' : 'Special');
+    }
+
+    const STORY_DANGER_ICONS = {
+        light: '/static/assets/story-intent/danger-light.svg',
+        heavy: '/static/assets/story-intent/danger-heavy.svg',
+    };
+
+    function storyDangerIconUrl(level) {
+        return STORY_DANGER_ICONS[String(level || '')] || '';
+    }
+
+    function createStoryIntentHead(entries, options = {}) {
+        const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+        if (!list.length) return null;
+        const head = document.createElement('div');
+        head.className = 'story-intent-head';
+        list.forEach((entry) => {
+            const category = storyIntentCategory(entry);
+            const item = document.createElement('span');
+            item.className = `story-intent-head-item is-${category}`;
+            item.dataset.intentCategory = category;
+            const icon = document.createElement('img');
+            icon.src = STORY_INTENT_ICONS[category] || STORY_INTENT_ICONS.special;
+            icon.alt = '';
+            icon.setAttribute('aria-hidden', 'true');
+            item.append(icon);
+            const label = storyIntentEntryLabel(entry);
+            const strong = document.createElement('strong');
+            strong.textContent = label;
+            item.append(strong);
+            item.title = label;
+            head.append(item);
+        });
+        const actionDanger = String(options?.danger || '');
+        if (actionDanger) {
+            const badge = document.createElement('span');
+            badge.className = `story-intent-head-danger is-${actionDanger}`;
+            badge.dataset.intentDanger = actionDanger;
+            const icon = document.createElement('img');
+            icon.src = storyDangerIconUrl(actionDanger);
+            icon.alt = '';
+            icon.setAttribute('aria-hidden', 'true');
+            badge.append(icon);
+            badge.title = actionDanger === 'heavy'
+                ? (lang === 'zh' ? '重度危险' : 'High danger')
+                : (lang === 'zh' ? '轻度危险' : 'Mild danger');
+            head.append(badge);
+        }
+        return head;
+    }
+
     function createStoryIntentEntry(entry) {
         const item = document.createElement('span');
         const kind = String(entry?.kind || 'special');
+        const category = storyIntentCategory(entry);
         item.className = `story-intent-entry is-${kind}`;
         item.dataset.intentKind = kind;
+        item.dataset.intentCategory = category;
         const amount = Math.max(0, Number(entry?.amount) || 0);
         const hits = Math.max(1, Number(entry?.hits) || 1);
         let label = '';
-        let iconUrl = '';
+        let iconUrl = STORY_INTENT_ICONS[category] || STORY_INTENT_ICONS.special;
         if (kind === 'attack' || kind === 'self_damage') {
-            iconUrl = STORY_INLINE_ICONS.D;
             label = entry?.lethal
                 ? (lang === 'zh' ? '死亡' : 'Defeat self')
                 : `${amount}${hits > 1 ? `×${hits}` : ''}`;
@@ -11760,7 +11904,7 @@
             { key: 'static', label: '静电', value: enemy.static },
             { key: 'magic_shield_disabled', label: '魔力护盾失效', value: enemy.magic_shield_disabled },
         ]);
-        renderTraitsInto(effects, definition.traits, enemy);
+        renderTraitsInto(effects, definition.traits || [], enemy);
 
         const intent = document.createElement('div');
         intent.className = 'story-intent';
@@ -11794,6 +11938,8 @@
             intentEntries.append(fallback);
         }
         intent.append(intentLabel, intentEntries);
+        const intentHead = createStoryIntentHead(structuredEntries, { danger: enemy.intent?.danger });
+        if (intentHead) actor.append(intentHead);
         actor.append(name, portrait, health, effects, intent);
         const previewPrediction = () => setStoryPredictionTarget(enemy.id);
         const clearPrediction = (event) => {
@@ -12017,6 +12163,24 @@
         if (!container) return;
         container.classList.remove('is-journey-setup');
         container.classList.toggle('story-room-card-grid', mode === 'cards');
+    }
+
+    const STORY_DEW_PER_GOLD = 10;
+
+    function storyHasTalent(player, talentId) {
+        return Array.isArray(player?.relics) && player.relics.includes(talentId);
+    }
+
+    function storyDewBalance(player) {
+        return Math.max(0, Number(player?.dew || 0));
+    }
+
+    // 「操控现实」让金币不足时按 10 荆露 = 1 金币抵扣，所以判定要看「金币 + 荆露折算」。
+    function storyGoldAffordable(player, price, options = {}) {
+        const cost = Number(price || 0);
+        if (Number(player?.gold || 0) >= cost) return true;
+        if (!options.allowDew || !storyHasTalent(player, 'reality_control')) return false;
+        return Number(player.gold || 0) + Math.floor(storyDewBalance(player) / STORY_DEW_PER_GOLD) >= cost;
     }
 
     function appendStoryRoomEmpty(container, message) {
@@ -12414,21 +12578,48 @@
         } else if (room.type === 'shop') {
             setText('story-room-title', t.shopTitle);
             setText('story-room-copy', t.shopCopy);
+            const allowDew = storyHasTalent(player, 'reality_control');
+            if (allowDew) {
+                const dewHint = document.createElement('p');
+                dewHint.className = 'story-room-empty story-shop-dew-hint';
+                dewHint.textContent = lang === 'zh'
+                    ? `金币不足时可按 ${STORY_DEW_PER_GOLD} 荆露 = 1 金币抵扣；当前荆露 ${storyDewBalance(player)}。`
+                    : `Short on gold? ${STORY_DEW_PER_GOLD} dew buys 1 gold (dew: ${storyDewBalance(player)}).`;
+                container?.append(dewHint);
+            }
             renderStoryRoomTabs(state, [
                 {
                     id: 'shop-refresh',
                     label: lang === 'zh' ? '刷新商店' : 'Refresh Shop',
                     mode: 'choices',
-                    render: (target) => target.append(choiceButton(
-                        `${lang === 'zh' ? '刷新' : 'Refresh'} · ${Number(room.refresh_price || 0)}G`,
-                        () => storyAction('resolve_room', { option: 'refresh' }),
-                        {
-                            description: lang === 'zh'
-                                ? '重新生成商店的卡牌、天赋与附魔书。'
-                                : 'Regenerate shop cards, talents, and enchantment books.',
-                            disabled: Number(player.gold || 0) < Number(room.refresh_price || 0),
-                        },
-                    )),
+                    render: (target) => {
+                        const goldPrice = Number(room.refresh_price || 0);
+                        const dewPrice = Number(room.refresh_price_dew || 0);
+                        const canPayGold = Number(player.gold || 0) >= goldPrice;
+                        const canPayDew = allowDew && dewPrice > 0 && storyDewBalance(player) >= dewPrice;
+                        target.append(choiceButton(
+                            `${lang === 'zh' ? '刷新' : 'Refresh'} · ${goldPrice}G`,
+                            () => storyAction('resolve_room', { option: 'refresh' }),
+                            {
+                                description: lang === 'zh'
+                                    ? '重新生成商店的卡牌、天赋与附魔书。'
+                                    : 'Regenerate shop cards, talents, and enchantment books.',
+                                disabled: !canPayGold && !canPayDew,
+                            },
+                        ));
+                        if (allowDew && dewPrice > 0 && !canPayGold) {
+                            target.append(choiceButton(
+                                `${lang === 'zh' ? '用荆露刷新' : 'Refresh with dew'} · ${dewPrice} 荆露`,
+                                () => storyAction('resolve_room', { option: 'refresh' }),
+                                {
+                                    description: lang === 'zh'
+                                        ? `花 ${dewPrice} 荆露重新生成货架，不消耗金币。`
+                                        : `Spend ${dewPrice} dew to refresh without gold.`,
+                                    disabled: !canPayDew,
+                                },
+                            ));
+                        }
+                    },
                 },
                 {
                     id: 'shop-cards',
@@ -12441,7 +12632,7 @@
                             const card = { instance_id: item.id, def_id: item.card_id, upgraded: false };
                             target.append(createStoryCard(card, {
                                 compact: true,
-                                disabled: Number(player.gold || 0) < Number(item.price || 0),
+                                disabled: !storyGoldAffordable(player, item.price, { allowDew }),
                                 note: `${Number(item.price || 0)}G`,
                                 onClick: () => storyAction('resolve_room', {
                                     option: 'buy_card',
@@ -12468,7 +12659,7 @@
                                 }),
                                 {
                                     description: localize(relic?.description),
-                                    disabled: Number(player.gold || 0) < Number(item.price || 0),
+                                    disabled: !storyGoldAffordable(player, item.price, { allowDew }),
                                 },
                             ));
                         });
@@ -12490,7 +12681,7 @@
                             buy.type = 'button';
                             buy.className = 'story-command story-command-primary';
                             buy.textContent = `${t.claim} · ${Number(item.price || 0)}G`;
-                            buy.disabled = Number(player.gold || 0) < Number(item.price || 0);
+                            buy.disabled = !storyGoldAffordable(player, item.price, { allowDew });
                             buy.addEventListener('click', () => chooseStoryEnchantmentBookReplacement(
                                 (replaceId) => storyAction('resolve_room', {
                                     option: 'buy_enchantment_book',
@@ -12516,7 +12707,7 @@
                             const eternal = cardValues(card)?.tags?.includes('eternal');
                             target.append(createStoryCard(card, {
                                 compact: true,
-                                disabled: eternal || Number(player.gold || 0) < Number(room.remove_price || 0),
+                                disabled: eternal || !storyGoldAffordable(player, room.remove_price, { allowDew }),
                                 note: eternal ? t.cannotRemove : `${t.remove} · ${room.remove_price}G`,
                                 onClick: () => openStoryDeckChange({
                                     kind: 'remove',
@@ -12543,7 +12734,7 @@
                         if (!upgradableCards.length) appendStoryRoomEmpty(target, t.noUpgradableCards);
                         upgradableCards.forEach((card) => target.append(createStoryCard(card, {
                             compact: true,
-                            disabled: Number(player.gold || 0) < Number(room.upgrade_price || 0),
+                            disabled: !storyGoldAffordable(player, room.upgrade_price, { allowDew }),
                             note: `${t.upgrade} · ${room.upgrade_price}G`,
                             previewUpgradeOnHover: true,
                             onClick: () => openStoryDeckChange({
@@ -13186,8 +13377,41 @@
     window.addEventListener('pointerup', unlockStoryMusic, { passive: true });
     window.addEventListener('keydown', unlockStoryMusic);
 
+    let storyCardTables = [];
+
+    function rememberStoryCardTables(payload) {
+        const content = payload?.content;
+        if (!content) return;
+        const tables = ['rules', 'cards', 'relics', 'enemies', 'enchantment_books'];
+        storyCardTables = tables.map((key) => {
+            const original = content[key];
+            let redesigned = content[key + '_v2'];
+            if (redesigned && (key === 'relics' || key === 'enemies')) {
+                redesigned = { ...original, ...redesigned };
+            }
+            return { key, original, redesigned };
+        });
+    }
+
+    function applyStoryCardTables(version) {
+        if (!storyContent) return;
+        for (const {key, original, redesigned} of storyCardTables) {
+            storyContent[key] = Number(version) === 2 && redesigned ? redesigned : original;
+        }
+    }
+
+    function storyExpectedContentVersion(run) {
+        return Number(run?.state?.card_rules_version) === 2 ? redesignedContentVersion : contentVersion;
+    }
+
+    function storyRunIsIncompatible(run) {
+        const expected = storyExpectedContentVersion(run);
+        return run?.compatible === false || Boolean(expected && run?.content_version !== expected);
+    }
+
     function renderRun(run) {
         const scrollPositions = captureStoryScrollPositions();
+        applyStoryCardTables(run?.state?.card_rules_version);
         // 归一协调态字段名（GET/动作响应带 coop_coord，轮询路径已预映射）。
         activeRun = run && typeof run === 'object'
             ? { ...run, coopCoord: run.coopCoord || run.coop_coord || null }
@@ -13214,8 +13438,7 @@
             restoreStoryScrollPositions(scrollPositions);
             return;
         }
-        const incompatible = run.compatible === false
-            || Boolean(contentVersion && run.content_version !== contentVersion);
+        const incompatible = storyRunIsIncompatible(run);
         if (incompatible) {
             selectedCombatCardId = '';
             renderStoryPersistentHud(null);
@@ -13231,7 +13454,7 @@
             setText('story-version-old-copy', copy);
             setText(
                 'story-version-old-detail',
-                `${run.content_version || '--'} → ${run.expected_content_version || contentVersion || '--'}`,
+                `${run.content_version || '--'} → ${run.expected_content_version || storyExpectedContentVersion(run) || '--'}`,
             );
             showView('story-version-old');
             restoreStoryScrollPositions(scrollPositions);
@@ -13276,9 +13499,20 @@
             ]);
             storyContent = contentPayload.content || {};
             contentVersion = contentPayload.content_version || '';
+            redesignedContentVersion = contentPayload.content_version_v2 || '';
+            rememberStoryCardTables(contentPayload);
             ingestStoryDiscoveryPayload(contentPayload);
             ingestStoryDiscoveryPayload(runPayload);
-            renderRun(runPayload.run || null);
+            let run = runPayload.run;
+            if (STORY_LOCAL_MODE && run?.local_mode && run.compatible !== false && window.GtnStoryLocal) {
+                try {
+                    const resumed = await window.GtnStoryLocal.restore(run.id);
+                    run = { ...run, ...resumed.run, state: resumed.state };
+                } catch (error) {
+                    console.warn('[story-local] using server actions', error);
+                }
+            }
+            renderRun(run || null);
         } catch (error) {
             if (error.message === 'AUTH_REQUIRED') return;
             if (STORY_COOP_DEMO && error.status === 403) {
@@ -13302,6 +13536,8 @@
                 const contentPayload = await requestStoryLoadJson('/api/story/content');
                 storyContent = contentPayload.content || {};
                 contentVersion = contentPayload.content_version || '';
+                redesignedContentVersion = contentPayload.content_version_v2 || '';
+                rememberStoryCardTables(contentPayload);
                 ingestStoryDiscoveryPayload(contentPayload);
             }
             if (STORY_COOP_DEMO) {
@@ -13317,16 +13553,13 @@
                 return;
             }
             if (STORY_LOCAL_MODE && window.GtnStoryLocal) {
-                const started = await window.GtnStoryLocal.start(selectedStoryCharacterId);
-                renderRun({
-                    id: started.run.id,
-                    seed: started.run.seed,
-                    state: started.state,
-                    state_version: 1,
-                    content_version: started.run.content_version,
-                    created_at: new Date().toISOString(),
-                });
-                return;
+                try {
+                    const started = await window.GtnStoryLocal.start(selectedStoryCharacterId);
+                    renderRun({ ...started.run, state: started.state, created_at: new Date().toISOString() });
+                    return;
+                } catch (error) {
+                    console.warn('[story-local] using server actions', error);
+                }
             }
             const payload = await requestJson(storyRunApiUrl(), {
                 method: 'POST',
@@ -13353,10 +13586,7 @@
     }
 
     async function replaceLegacyRun() {
-        if (!activeRun || !(
-            activeRun.compatible === false
-            || Boolean(contentVersion && activeRun.content_version !== contentVersion)
-        )) return;
+        if (!activeRun || !storyRunIsIncompatible(activeRun)) return;
         const message = {
             zh: '确定结束这段旧版本旅程并开始新旅程吗？旧旅程会保留为已结束记录。',
             en: 'End this old-version journey and start a new one? The old journey remains as an ended record.',

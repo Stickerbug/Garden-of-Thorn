@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_图层_1" data-name="图层_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 283.46 283.46">
+  <!-- Generator: Adobe Illustrator 29.0.0, SVG Export Plug-In . SVG Version: 2.1.0 Build 186)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #c7b898;
+        stroke: #9f8a5d;
+      }
+
+      .st0, .st1, .st2 {
+        stroke-miterlimit: 10;
+      }
+
+      .st0, .st2 {
+        stroke-width: 7px;
+      }
+
+      .st1 {
+        fill: #f5eb5d;
+        stroke: #e94d39;
+        stroke-width: 10px;
+      }
+
+      .st2 {
+        fill: #a36323;
+        stroke: #995524;
+      }
+    </style>
+  </defs>
+  <polygon class="st1" points="141.51 70.87 129.2 112.71 153.83 112.71 141.51 70.87"/>
+  <g>
+    <polygon class="st2" points="152.63 200.61 129.97 200.61 123.43 130.01 159.6 130.01 152.63 200.61"/>
+    <polygon class="st0" points="131.53 212.6 130.4 201.69 152.63 201.69 151.42 212.6 131.53 212.6"/>
+    <polygon class="st0" points="123.71 130.01 121.68 119.98 161.34 119.98 159.19 130.01 123.71 130.01"/>
+    <polygon class="st0" points="120.97 119.98 112.75 109.96 170.71 109.96 161.9 119.98 120.97 119.98"/>
+  </g>
+</svg>

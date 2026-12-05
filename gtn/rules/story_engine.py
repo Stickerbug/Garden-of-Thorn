@@ -11,7 +11,6 @@ from gtn.content.story.story_content import (
     STORY_BIOMES,
     STORY_BOSS_RELIC_IDS,
     STORY_CARD_IMAGE_URLS,
-    STORY_CARDS,
     STORY_EASY_RELIC_IDS,
     STORY_ENCOUNTERS,
     STORY_ENEMIES,
@@ -30,6 +29,19 @@ from gtn.content.story.story_content import (
     story_shop_card_ids,
 )
 from gtn.content.story import story_events_12 as events12
+from gtn.content.story import card_registry as _card_registry
+from gtn.content.story import enchant_registry as _enchant_registry
+from gtn.content.story import relic_registry as _relic_registry
+from gtn.content.story import enemy_registry as _enemy_registry
+from gtn.content.story import enemy_danger as _enemy_danger
+
+# 天赋表按 `card_rules_version` 切换（v1 只有旧表，v2 是「旧表 ∪ 新表」的合并视图）。
+STORY_CARDS = _card_registry.STORY_CARDS
+STORY_RELICS = _relic_registry.STORY_RELICS
+# 怪物表同理：v2 只覆盖花园 / 丛林 / 工厂 45 只的血量与技能数值。
+STORY_ENEMIES = _enemy_registry.ENEMIES
+# 附魔书表同理：v2 是数值改版后的 29 本，id 与旧表一致。
+STORY_ENCHANTMENT_BOOKS = _enchant_registry.BOOKS
 from gtn.rules.story_cards import (
     _STORY_SHIELD_EFFECT_TYPES as _STORY_SHIELD_EFFECT_TYPES,
     _card_def,
@@ -51,6 +63,8 @@ from gtn.rules.story_cards import (
     _relic_count,
     _relic_multiplier,
 )
+from gtn.rules import story_flash as flash_effects
+from gtn.rules import story_relics as relic_effects
 from gtn.rules.story_errors import StoryActionError, _fail
 from gtn.rules.story_journal import (
     _capture_floor_entry_checkpoint,
@@ -356,6 +370,9 @@ def _remove_enchantment_book(state, instance_id, events, reason='used'):
         'book_instance_id': book['instance_id'],
         'reason': str(reason or 'used'),
     })
+    if str(reason or 'used') in ('used', 'triggered'):
+        # 附魔师：真正用掉一本书时回血；槽位替换（replaced）不算使用。
+        relic_effects.emit(state, 'on_use_enchant', events=events)
     return book
 
 
@@ -525,12 +542,13 @@ def _use_enchantment_book(state, payload, seed, events):
             modifiers['force_void'] = True
         elif script == 'dense':
             modifiers['damage_bonus'] = int(modifiers.get('damage_bonus') or 0) + amount
-            # 致密给的 30 层威力同样是卡牌威力，打出后清除。
+            # 致密给的威力是卡牌威力，打出后清除；改版把沉重提到 2 层。
             modifiers['enchantment_power'] = (
                 int(modifiers.get('enchantment_power') or 0) + amount
             )
-            modifiers['cost_e_delta'] = int(modifiers.get('cost_e_delta') or 0) + 1
-            modifiers['temporary_heavy'] = int(modifiers.get('temporary_heavy') or 0) + 1
+            heavy = max(0, int(definition.get('heavy') or 1))
+            modifiers['cost_e_delta'] = int(modifiers.get('cost_e_delta') or 0) + heavy
+            modifiers['temporary_heavy'] = int(modifiers.get('temporary_heavy') or 0) + heavy
         elif script == 'health_cost':
             values = _card_values(card)
             if values.get('cost_e') != 'X' and int(values.get('cost_e') or 0) > 0:
@@ -1249,11 +1267,18 @@ def _status_count(unit):
 
 def _apply_status(state, target, status, amount, events, source='card'):
     amount = int(amount)
+    if status == 'stun' and amount > 0 and _card_registry.active_version() == 2:
+        amount = min(amount, max(0, 1 - int(target.get('stun') or 0)))
     if not status or not amount:
         return
-    if _has_relic(state, 'story_pill') and not target.get('id'):
+    if (
+        _has_relic(state, 'story_pill')
+        and not target.get('id')
+        and status not in ('shield',)
+    ):
         # 药丸（2026-10-12 终版）：玩家免疫任何来源的状态；
         # 对敌方目标施加状态（如玩家上毒）不受影响。
+        # 2026-12-05：护盾不是「被施加的状态」而是资源，必须照常获得。
         events.append({
             'type': 'status_blocked',
             'target_id': 'player',
@@ -1310,6 +1335,9 @@ def _apply_status(state, target, status, amount, events, source='card'):
         _apply_enemy_poison_hook(state, target, seed=str(state.get('seed') or 'status'), events=events)
     if status == 'vulnerable' and target_id != 'player':
         for _, effect in _equipment_effects(state['combat'], 'vulnerable_shield'):
+            _gain_shield(state, int(effect.get('amount') or 0), events)
+    if status in ('vulnerable', 'weak') and str(target_id).startswith('enemy'):
+        for _, effect in _equipment_effects(state['combat'], 'rna_debuff_shield'):
             _gain_shield(state, int(effect.get('amount') or 0), events)
 
 
@@ -1419,6 +1447,15 @@ def _actively_discard_cards(state, cards, seed, events, source='card'):
                         values={'power_scale': 0},
                         seed=seed,
                     )
+            elif equipment_script == 'dead_branch':
+                hand_ids = [
+                    str(hand_card.get('instance_id') or '')
+                    for hand_card in combat.get('hand', ())
+                    if hand_card.get('instance_id')
+                ]
+                flash_effects.grant_threshold_bonus(
+                    combat, hand_ids, max(1, int(effect.get('amount') or 1)),
+                )
             elif equipment_script == 'magic_pearl':
                 _gain_shield(
                     state,
@@ -1648,14 +1685,11 @@ def _draw_cards(state, count, seed, events, autoplay_depth=0, card_filter=None):
         _apply_active_turn_card_modifiers(state, card)
         combat['hand'].append(card)
         drawn.append(card['instance_id'])
-        if combat.get('draw_phase_complete'):
-            _apply_machine_learning_void(
-                state,
-                card,
-                events,
-                'machine_learning_draw',
-            )
+        if combat.get('draw_phase_complete') and _card_registry.active_version() < 2:
+            _apply_machine_learning_void(state, card, events, 'machine_learning_draw')
         _on_card_drawn(state, card, seed, events, autoplay_depth)
+        if state.get('combat') is combat and _card_registry.active_version() == 2:
+            _run_draw_equipment(state, events)
         if state.get('combat') is not combat:
             # 2026-11-14：抽到「就绪」牌会立即自动打出，可能直接结束这场战斗
             # （最后一名敌人死亡 / 玩家死亡）。此时 state['combat'] 已被清空，
@@ -1824,7 +1858,7 @@ def _mitigate_player_damage(state, amount, events, source, *, physical=False):
     amount -= blocked
     dealt, magic_blocked = _player_magic_shield(state, amount, events, source)
     if physical and _equipment_effects(combat, 'sponge'):
-        poison = math.floor(dealt / 2)
+        poison = dealt // (3 if _card_registry.active_version() == 2 else 2)
         if poison:
             _apply_status(state, combat, 'poison', poison, events, source='sponge')
         dealt = 0
@@ -1907,6 +1941,8 @@ def _player_raw_damage(state, amount, events, source, victim_seat=None):
 
     amount = max(0, int(amount))
     combat = state['combat']
+    if _card_registry.active_version() == 2 and combat.get('disc_active'):
+        amount //= 2
     dealt, blocked = _mitigate_player_damage(state, amount, events, source)
     before = int(state['player']['health'])
     state['player']['health'] = before - dealt
@@ -1985,6 +2021,16 @@ def _player_damage(state, amount, hits, events, source, attacker=None, victim_se
             **({'seat': int((state.get('combat') or {}).get('mounted_seat') or 0)} if _seat_count(state) > 1 else {}),
         })
         if attacker and int(attacker.get('health') or 0) > 0:
+            if _enemy_has_trait(attacker, 'enrage') and not dealt:
+                attacker['power'] = int(attacker.get('power') or 0) + 1
+                events.append({
+                    'type': 'enemy_power_gained',
+                    'enemy_id': attacker.get('id'),
+                    'amount': 1,
+                    'source': 'enrage',
+                })
+            if _enemy_has_trait(attacker, 'sacrifice_strike') and dealt > 0:
+                _enemy_raw_damage(state, attacker, dealt, events, 'sacrifice_strike')
             for equipment, effect in _equipment_effects(state['combat'], 'static_on_attacked'):
                 _apply_static(
                     state,
@@ -2082,6 +2128,9 @@ def _apply_enemy_lethal_rules(state, enemy, before, dealt, events):
                 'enemy_id': enemy['id'],
                 'source': 'psionic_sustain',
             })
+            # 表5《怪物》R99：护巢本能——每有敌人触发[假死]时，白蚁丘获得 1 层狂暴。
+            if _enemy_registry.active_version() == 2:
+                _gain_nest_instinct_rage(state, enemy, events)
         return max(0, before - 1)
     if after > 0:
         enemy['health'] = after
@@ -2333,6 +2382,27 @@ def _enemy_raw_damage(
         return _damage_connected_enemies(
             state, connected, amount, events, source, player_caused=player_caused,
         )
+    if not propagate and not _enemy_has_trait(enemy, 'sacrifice_guard'):
+        guardian = None
+        for candidate in _living_enemies_with_trait(state['combat'], 'sacrifice_guard'):
+            if candidate.get('id') == enemy.get('id'):
+                continue
+            if int(candidate.get('health') or 0) <= 0:
+                continue
+            if str(candidate.get('id') or '') in (state['combat'].get('sacrifice_guard_used') or {}):
+                continue
+            guardian = candidate
+            break
+        if guardian is not None:
+            used = state['combat'].setdefault('sacrifice_guard_used', {})
+            used[str(guardian.get('id') or '')] = 1
+            events.append({
+                'type': 'sacrifice_guard',
+                'enemy_id': guardian.get('id'),
+                'protected_id': enemy.get('id'),
+                'amount': amount,
+            })
+            return _enemy_raw_damage(state, guardian, amount, events, source, player_caused=player_caused)
     if int(enemy.get('invincible') or 0) > 0:
         health = int(enemy['health'])
         _append_enemy_damage_event(events, enemy['id'], source, 0, health, health, max(0, amount))
@@ -2344,7 +2414,9 @@ def _enemy_raw_damage(
         return dealt
     _after_enemy_health_damage(state, enemy, dealt, events)
     if dealt and STORY_ENEMIES[enemy['def_id']].get('script') == 'swell':
-        enemy['temporary_power'] = int(enemy.get('temporary_power') or 0) + 1
+        # 表5《卡牌》R16：每受到 1 次攻击，获得等同于[胀大]层数的[暂时力量]。
+        swell = max(1, int(enemy.get('swell') or 1)) if _enemy_registry.active_version() == 2 else 1
+        enemy['temporary_power'] = int(enemy.get('temporary_power') or 0) + swell
     if not propagate:
         _propagate_centipede_linked(state, enemy, dealt, events)
     return dealt
@@ -2630,7 +2702,9 @@ def _enemy_special_damage_amount(enemy, amount, consume=False, *, eye_state=None
         amount = max(0, amount - hard_shell)
     disc = max(0, int(enemy.get('disc') or 0))
     if disc:
-        amount = math.floor(amount / disc)
+        # 表20 R38 + 表5《卡牌》R29：圆盘统一为「受到的伤害减半（向下取整）」，
+        # 层数只决定持续回合数（每回合结束 -1 层），不再按层数做除法。
+        amount //= 2 if _enemy_registry.active_version() == 2 else disc
     return amount
 
 
@@ -2663,7 +2737,8 @@ def _trigger_enemy_attack_reactions(state, enemy, amount, events, source):
             'after': int(enemy['magic_reflection']),
             'source': 'magic_reflection',
         })
-    if _enemy_has_trait(enemy, 'nest_instinct'):
+
+    if _enemy_registry.active_version() < 2 and _enemy_has_trait(enemy, 'nest_instinct'):
         for ally in _living_enemies(combat):
             before = int(ally.get('temporary_power') or 0)
             ally['temporary_power'] = before + 1
@@ -2710,6 +2785,8 @@ def _enemy_physical_damage(
             break
         hit_amount = first_hit_amount if hit_index == 1 else base_hit_amount
         evade = max(0, int(enemy.get('evade') or 0))
+        if precise and _card_registry.active_version() == 2:
+            evade = 0
         if evade > 0:
             enemy['evade'] = evade - 1
             if precise:
@@ -2762,7 +2839,9 @@ def _enemy_physical_damage(
         return total
     definition = STORY_ENEMIES[enemy['def_id']]
     if 'swell' in definition.get('traits', ()):
-        enemy['temporary_power'] = int(enemy.get('temporary_power') or 0) + 1
+        # 表5《卡牌》R16：同上，按[胀大]层数叠加。
+        swell = max(1, int(enemy.get('swell') or 1)) if _enemy_registry.active_version() == 2 else 1
+        enemy['temporary_power'] = int(enemy.get('temporary_power') or 0) + swell
     if 'charged' in definition.get('traits', ()):
         charge = max(0, int(enemy.get('charged') or 0))
         if charge:
@@ -4356,6 +4435,77 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             int(combat.get('magic_spend_shield_turn') or 0),
             max(0, int(amount)),
         )
+    elif effect_type == 'grant_flash_bonus':
+        instance_ids = [
+            str(hand_card.get('instance_id') or '')
+            for hand_card in combat.get('hand', ())
+            if hand_card.get('instance_id')
+        ]
+        flash_effects.grant_threshold_bonus(combat, instance_ids, int(amount))
+    elif effect_type == 'conditional_power':
+        gained = max(0, int(amount))
+        combat['power'] = int(combat.get('power') or 0) + gained
+        if int(combat['power']) > int(effect.get('threshold') or 4):
+            bonus = max(0, int(effect.get('bonus') or 0))
+            combat['power'] = int(combat['power']) + bonus
+            events.append({
+                'type': 'conditional_bonus',
+                'card_instance_id': card.get('instance_id'),
+                'power_bonus': bonus,
+            })
+    elif effect_type == 'copy_self_to_draw_pile':
+        copied = _new_card(state, card['def_id'], card.get('upgraded'), dict(card.get('modifiers') or {}))
+        combat['draw_pile'].append(copied)
+        events.append({
+            'type': 'card_created',
+            'card_instance_id': copied['instance_id'],
+            'def_id': copied['def_id'],
+            'destination': 'draw_pile',
+            'actor_id': 'player',
+            'source_card_instance_id': card.get('instance_id'),
+        })
+    elif effect_type == 'shield_with_power_and_endurance':
+        bonus = (
+            int(combat.get('power') or 0)
+            + int(combat.get('temporary_power') or 0)
+            + int(combat.get('endurance') or 0)
+        )
+        if effect.get('double'):
+            bonus = bonus * 2
+        _gain_shield(state, max(0, int(amount) + bonus), events)
+    elif effect_type == 'cannot_draw':
+        combat['cannot_draw'] = True
+    elif effect_type == 'clear_cannot_draw':
+        combat['cannot_draw'] = False
+    elif effect_type == 'copy_self_to_hand_penalty':
+        modifiers = {'force_exile': True}
+        swift = max(0, int(effect.get('swift') or 0))
+        if swift:
+            modifiers['temporary_swift'] = swift
+        penalty = max(0, int(effect.get('power') or 0))
+        if penalty:
+            modifiers['damage_bonus'] = -penalty
+        copied = _new_card(state, card['def_id'], card.get('upgraded'), modifiers)
+        _put_in_hand(state, copied, events)
+    elif effect_type == 'discard_all_for_shield':
+        hand = [item for item in combat.get('hand', ()) if item is not card]
+        count = len(hand)
+        if hand:
+            _actively_discard_cards(state, hand, seed, events, source='card')
+        if count:
+            _gain_shield(state, count * max(0, int(amount)), events)
+        draw_count = max(0, int(effect.get('draw') or 0))
+        if draw_count:
+            _draw_cards(state, draw_count, seed, events)
+    elif effect_type == 'grant_draw_shield':
+        # 魔法贝壳：本回合每抽 1 张牌获得 X 层护盾（不可叠加）。
+        combat['draw_shield_amount'] = max(0, int(amount))
+    elif effect_type == 'swift_all_hand':
+        for hand_card in combat.get('hand', ()):
+            modifiers = hand_card.setdefault('modifiers', {})
+            modifiers['temporary_swift'] = int(modifiers.get('temporary_swift') or 0) + max(1, int(amount))
+    elif effect_type == 'self_to_draw_top':
+        card.setdefault('modifiers', {})['to_draw_top'] = True
     elif effect_type == 'temporary_effect':
         script = str(effect.get('script') or '')
         if script == 'sewage':
@@ -4494,6 +4644,8 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
             int(combat.get('active_discards_this_turn') or 0)
             / max(1, int(effect.get('divisor') or 1))
         )
+        if effect.get('max_hits'):
+            hits = min(hits, max(1, int(effect['max_hits'])))
         _resolve_card_attack(
             state, _random_living_targets(state, combat, hits, seed, 'maple_random_target'), effect, values,
             context, seed, events, segment=(int(amount), 1),
@@ -4615,6 +4767,92 @@ def _resolve_effect(state, card, values, effect, targets, payload, seed, events,
         selected = context.get('reserved_discard_cards') or []
         if selected:
             combat['draw_pile'].append(selected[0])
+    elif effect_type == 'replay_last_turn_cards':
+        previous = [
+            def_id for def_id in (combat.get('last_turn_played_def_ids') or [])
+            if def_id in STORY_CARDS
+        ]
+        picked = list(reversed(previous))[: max(0, int(amount or 0))]
+        for def_id in reversed(picked):
+            replay = _new_card(state, def_id, False)
+            replay_values = _card_values(replay)
+            replay_targets = _card_targets(combat, replay_values, {})
+            try:
+                _resolve_card_effects_once(
+                    state,
+                    replay,
+                    replay_values,
+                    replay_targets,
+                    {},
+                    seed,
+                    events,
+                    {'replay_source': 'ankh'},
+                    0,
+                    validate_selections=False,
+                )
+            except Exception as exc:  # noqa: BLE001 - 重放失败不影响本牌结算
+                events.append({
+                    'type': 'card_replay_failed',
+                    'def_id': def_id,
+                    'error': str(exc),
+                })
+            events.append({'type': 'card_replayed', 'def_id': def_id, 'source': 'ankh'})
+    elif effect_type == 'trigger_hand_flash':
+        selected = _selected_cards(combat, payload, card)
+        triggered = []
+        for hand_card in selected:
+            entries = flash_effects.flash_entries(str(hand_card.get('def_id') or ''))
+            if not entries:
+                continue
+            hand_values = _card_values(hand_card)
+            hand_targets = _card_targets(combat, hand_values, {})
+            for entry in entries:
+                for flash_effect in entry.get('effects') or ():
+                    _resolve_effect(
+                        state,
+                        hand_card,
+                        hand_values,
+                        flash_effect,
+                        hand_targets,
+                        {},
+                        seed,
+                        events,
+                        dict(context),
+                    )
+            triggered.append(str(hand_card.get('instance_id') or ''))
+        if triggered:
+            events.append({'type': 'hand_flash_triggered', 'card_instance_ids': triggered})
+    elif effect_type == 'draw_and_power_from_selected':
+        count = max(0, int(context.get('selected_count') or 0))
+        if count:
+            _draw_cards(state, count, seed, events)
+            _gain_power(state, count, events)
+    elif effect_type == 'damage_other_enemies_same':
+        primary = target if isinstance(target, dict) else None
+        for enemy in _living_enemies(combat):
+            if primary is not None and enemy is primary:
+                continue
+            if int(enemy.get('health') or 0) <= 0:
+                continue
+            _enemy_physical_damage(
+                state,
+                enemy,
+                int(amount),
+                1,
+                events,
+                _localized(values.get('name')),
+                values=values,
+                attack_multiplier=context.get('attack_multiplier', 1),
+                seed=seed,
+            )
+    elif effect_type == 'discard_costly_draw_same':
+        costly = [
+            item for item in list(combat.get('hand') or [])
+            if item is not card and int(_card_values(item).get('cost_e') or 0) > 0
+        ]
+        if costly:
+            _actively_discard_cards(state, costly, seed, events, source=card.get('def_id') or 'card')
+            _draw_cards(state, len(costly), seed, events)
     elif effect_type == 'elixir_from_hand':
         _gain_elixir(state, math.ceil(len(combat['hand']) * float(amount)), events)
     elif effect_type == 'salt':
@@ -5338,7 +5576,7 @@ def _apply_enchantment_post_card_use(
 
 def _finalize_played_card(
         state, card, values, seed, events, base_context,
-        sewage_was_active):
+        sewage_was_active, target_ids):
     combat = state['combat']
     instance_id = str(card.get('instance_id') or '')
     if (
@@ -5365,6 +5603,7 @@ def _finalize_played_card(
             'source_definition_id': card['def_id'],
         })
 
+    _apply_machine_learning_played(state, card, values, events)
     destination_event_start = len(events)
     destination = _destination_for_card(values, card)
     if destination == 'equipment':
@@ -5382,6 +5621,17 @@ def _finalize_played_card(
             combat[destination].append(card)
         if destination == 'exile_pile':
             _notify_exiled(state, card, events, seed)
+    if (card.get('modifiers') or {}).get('to_draw_top') and state.get('combat') is combat:
+        for pile_name in ('discard_pile', 'hand', 'exile_pile'):
+            pile = combat.get(pile_name) or []
+            if card in pile:
+                pile.remove(card)
+        combat['draw_pile'].append(card)
+        events.append({
+            'type': 'card_to_draw_top',
+            'card_instance_id': card['instance_id'],
+            'def_id': card['def_id'],
+        })
     for event in events[destination_event_start:]:
         event.setdefault('actor_id', 'player')
         event.setdefault('source_card_instance_id', instance_id)
@@ -5396,6 +5646,55 @@ def _finalize_played_card(
             _apply_status(state, enemy, 'poison', cancer_poison, events, source='cancer_cell')
     counts = combat.setdefault('card_use_counts', {})
     counts[card['def_id']] = int(counts.get(card['def_id']) or 0) + 1
+    if _card_registry.active_version() == 2:
+        combat.setdefault('played_this_turn_def_ids', []).append(str(card.get('def_id') or ''))
+    # [闪击]（2026-12-03 卡牌改版）：主效果结算完、本回合出牌计数 +1 之后触发；
+    # 命中阈值 = 本回合打出的第 N 张（从 1 起算，含自身）。
+    # 只有载入改版卡表（state['card_rules_version'] == 2）时生效，旧内容保持原样。
+    if state.get('phase') == 'combat' and int(state.get('card_rules_version') or 0) >= 2:
+        try:
+            flash_targets = _targets_from_repeat_ids(combat, target_ids)
+            for flash_entry in flash_effects.pending(combat, card):
+                if flash_entry.get('repeat'):
+                    _resolve_card_effects_once(
+                        state,
+                        card,
+                        values,
+                        flash_targets,
+                        {},
+                        seed,
+                        events,
+                        base_context,
+                        1,
+                        validate_selections=False,
+                    )
+                else:
+                    for flash_effect in flash_entry.get('effects') or ():
+                        _resolve_effect(
+                            state,
+                            card,
+                            values,
+                            flash_effect,
+                            flash_targets,
+                            {},
+                            seed,
+                            events,
+                            dict(base_context or {}),
+                        )
+                events.append({
+                    'type': 'flash_triggered',
+                    'card_instance_id': instance_id,
+                    'def_id': card.get('def_id'),
+                    'threshold': int(flash_entry.get('threshold') or 0),
+                    'position': int(flash_entry.get('position') or 0),
+                })
+                _run_flash_equipment(state, card, seed, events)
+        except Exception as flash_error:  # 闪击异常不允许打断整次出牌
+            events.append({
+                'type': 'flash_error',
+                'def_id': card.get('def_id'),
+                'error': str(flash_error),
+            })
     if values.get('type') == 'thorn' and int(combat.get('bleed') or 0) > 0:
         bleed = int(combat['bleed'])
         _player_raw_damage(state, bleed, events, 'bleed')
@@ -5566,6 +5865,7 @@ def _continue_repeated_card_play(
         events,
         base_context,
         sewage_was_active,
+        target_ids,
     )
 
 
@@ -6100,6 +6400,14 @@ def _enemy_intent(state, enemy, *, living=None):
                 'target': 'all_enemies',
             })
             parts.append(f"全体生物+{amount}{_story_term_name(stats[effect_type])}")
+        elif effect_type == 'allies_heal_percent':
+            entries.append({
+                'kind': 'heal',
+                'target': 'all_enemies',
+                'amount': amount,
+                'percent': True,
+            })
+            parts.append(f'全体生物回复{amount}%H')
         elif effect_type == 'allies_status':
             status = str(effect.get('status') or '')
             entries.append({
@@ -6243,11 +6551,15 @@ def _enemy_intent(state, enemy, *, living=None):
                 'label': label,
             })
             parts.append(label['zh'])
+    # 危险度（表11 的（轻度/重度）危险）：意图里一律按行动级展示，图标追加在整行末尾。
+    danger = _enemy_danger.move_danger(enemy['def_id'], move_index)
+    action_danger = str(danger.get('level') or '')
     return {
         'move_index': move_index,
         'name': move['name'],
         'entries': entries,
         'summary': '；'.join(parts),
+        **({'danger': action_danger} if _enemy_registry.active_version() == 2 else {}),
         # 多席位：本轮受害席（纯哈希锁，与敌方结算一致；单人 None）。
         'target_seat': None,
         # 合作（2026-10-12）：敌方攻击同时命中全部存活席，意图展示全员目标。
@@ -6288,6 +6600,8 @@ def _card_damage_prediction(
     dodge = max(0, int(enemy.get('evade') or 0))
     if precise is None:
         precise = _has_card_value_tag(values, 'precise')
+    if precise and _card_registry.active_version() == 2:
+        dodge = 0
     for effect in values.get('effects') or ():
         segment = _player_attack_effect_segment(state, effect, enemy, context)
         if segment is None:
@@ -6536,7 +6850,10 @@ def _initialize_mechanical_track(state, enemy, events):
     if isinstance(enemy.get('mechanical_track'), list):
         return
     track = []
-    for card_id in ('mjolnir', 'cogwheel', 'bone'):
+    # 表11《爬塔怪物设计改版》R104：轨道初始只有 1 张[骨头]与 1 张[三角形]，
+    # 这两张是初始牌，不会因为轨道消耗。
+    starter_cards = ('bone', 'triangle') if _enemy_registry.active_version() == 2 else ('mjolnir', 'cogwheel', 'bone')
+    for card_id in starter_cards:
         card = _new_card(state, card_id)
         card['track_persistent'] = True
         track.append(card)
@@ -6585,12 +6902,38 @@ def _machine_learning_turn_start(state, seed, events):
         )
 
 
+
+def _apply_machine_learning_played(state, card, values, events):
+    """机器学习（表11 R103）：玩家每回合打出的前 2 张牌被放逐并进入[机械轨道]。
+
+    旧实现是回合开始时随机标记 2 张手牌，和表格「打出的 2 张」不符，已改为
+    在出牌结算时按本回合出牌计数判定。
+    """
+    if int(state.get('card_rules_version') or 0) < 2:
+        return False
+    combat = state.get('combat') or {}
+    if not _mechanical_flowers(combat):
+        return False
+    if str(values.get('type') or '') == 'root':
+        return False
+    if int(combat.get('cards_played_this_turn') or 0) >= 2:
+        return False
+    if not _apply_machine_learning_void(state, card, events, 'machine_learning_played'):
+        return False
+    # 表11 R103：「被放逐」——打出的牌立刻进放逐区，而不是留在弃牌堆等回合结束。
+    card.setdefault('modifiers', {})['force_exile'] = True
+    return True
+
+
+_TURN_RELIC_STATUSES = (
+    ('dizzy_relic', 'blind', 1),
+    ('uranium', 'poison', 4),
+    ('pollen_relic', 'broken', 1),
+)
+
+
 def _apply_turn_relic_statuses(state, combat, events, *, opening=False):
-    for relic, status, amount in (
-        ('dizzy_relic', 'blind', 1),
-        ('uranium', 'poison', 4),
-        ('pollen_relic', 'broken', 1),
-    ):
+    for relic, status, amount in _TURN_RELIC_STATUSES:
         if not _has_relic(state, relic):
             continue
         _apply_status(state, combat, status, amount * _relic_count(state, relic), events, source=relic)
@@ -6772,7 +7115,12 @@ def _apply_combat_start_seat_effects(state, seed, events):
             'after': next_battle_weak,
             'source': 'next_battle',
         })
-    combat['elixir'] = _turn_elixir_baseline(state, combat)
+    # 开局不单独写死能量：先清零，下面按「回合开始」的同一套判定回费
+    # （_turn_elixir_baseline + _gain_elixir，和 _turn_boundary 完全同一条路径）。
+    redesigned = _card_registry.active_version() == 2
+    combat['elixir'] = 0 if redesigned else _turn_elixir_baseline(state, combat)
+    # 新遗物层（relic_catalog）的战斗开始钩子。
+    relic_effects.emit(state, 'on_combat_start', events=events, seed=seed)
     if _has_relic(state, 'magic_source'):
         _gain_magic(state, _relic_amount(state, 'magic_source'), events)
     if _has_relic(state, 'easy_godhood'):
@@ -6818,7 +7166,12 @@ def _apply_combat_start_seat_effects(state, seed, events):
             for event in events[event_offset:]:
                 if event.get('type') == 'enemy_damage':
                     event['parallel_group'] = 'opening_lightning'
+    # 开局的能量是一次真正的「回合开始」判定：先跑回合开始钩子，再按基础回复入账。
+    if redesigned:
+        relic_effects.emit(state, 'on_turn_start', events=events, seed=seed)
+        _gain_elixir(state, _turn_elixir_baseline(state, combat), events)
     draw_count = int(STORY_RULES['draw_per_turn']) + int(state['player'].get('opening_draw_bonus') or 0)
+    draw_count += max(0, int(state['combat'].get('draw_bonus_first') or 0))
     if _has_relic(state, 'prepared'):
         draw_count += _relic_amount(state, 'prepared')
     if _has_relic(state, 'first_strike'):
@@ -6845,8 +7198,10 @@ def _apply_combat_start_seat_effects(state, seed, events):
             events,
         )
     _draw_cards(state, draw_count, seed, events)
-    _machine_learning_turn_start(state, seed, events)
+    if not redesigned and state.get('combat') is combat:
+        _machine_learning_turn_start(state, seed, events)
     combat['draw_phase_complete'] = True
+    # 表5《卡牌》R50：五彩石只在打出时按[闪击]结算，抽牌阶段结束不再自动弃置。
 
 
 _ANT_COLONY_IDS = frozenset({'soldier_ant', 'young_ant', 'worker_ant', 'ant_queen'})
@@ -7109,7 +7464,61 @@ def _summon_enemy(
         'source_definition_id': source_definition_id,
     })
     _resolve_enemy_entrance(state, enemy, events)
+    _apply_summon_traits(state, enemy, events, actor_id=actor_id)
     return enemy
+
+
+def _apply_summon_traits(state, enemy, events, actor_id=None):
+    """愤怒蜂群：召唤物初始 4 层凋萎；蜂巢狂暴越高，召唤物额外获得护盾/力量。"""
+    if int(state.get('card_rules_version') or 0) < 2:
+        return
+    combat = state['combat']
+    summoner = None
+    if actor_id:
+        for item in combat.get('enemies') or ():
+            if item.get('id') == actor_id:
+                summoner = item
+                break
+    if summoner is None:
+        return
+    if _enemy_has_trait(summoner, 'angry_swarm'):
+        enemy['wither'] = int(enemy.get('wither') or 0) + 4
+        events.append({
+            'type': 'enemy_status_gained',
+            'enemy_id': enemy['id'],
+            'status': 'wither',
+            'amount': 4,
+            'source': summoner['def_id'],
+        })
+    frenzy = int(summoner.get('frenzy') or 0)
+    if summoner.get('def_id') == 'spider_cave' and frenzy and not int(enemy.get('power') or 0):
+        # 狂暴（蜘蛛洞）：每层让召唤物初始获得 1 层力量。
+        enemy['power'] = frenzy
+    frenzy_buff = _enemy_has_trait(summoner, 'angry_swarm')
+    if frenzy_buff and frenzy >= 1:
+        before = int(enemy.get('shield') or 0)
+        enemy['shield'] = before + 30
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': enemy['id'],
+            'effect_kind': 'shield',
+            'amount': 30,
+            'before': before,
+            'after': int(enemy['shield']),
+            'source': summoner['def_id'],
+        })
+    if frenzy_buff and frenzy >= 2:
+        before = int(enemy.get('power') or 0)
+        enemy['power'] = before + 10
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': enemy['id'],
+            'effect_kind': 'power',
+            'amount': 10,
+            'before': before,
+            'after': int(enemy['power']),
+            'source': summoner['def_id'],
+        })
 
 
 def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
@@ -7217,6 +7626,10 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
     elif effect_type == 'allies_heal':
         for ally in _living_enemies(combat):
             _heal_enemy(ally, amount, events, max_health=int(ally['max_health']))
+    elif effect_type == 'allies_heal_percent':
+        for ally in _living_enemies(combat):
+            cap = max(1, int(ally.get('max_health') or 1))
+            _heal_enemy(ally, math.ceil(cap * amount / 100), events, max_health=cap)
     elif effect_type == 'lowest_ally_shield':
         living = _living_enemies(combat)
         if living:
@@ -7316,13 +7729,11 @@ def _resolve_enemy_effect(state, enemy, effect, move, seed, events):
         })
     elif effect_type == 'summon':
         for _ in range(amount):
-            frenzy = (
-                max(0, int(enemy.get('frenzy') or 0))
-                if enemy.get('def_id') == 'hive'
-                else 0
-            )
+            # 蜂巢的召唤加成统一由 `_apply_summon_traits` 按 v2 特性结算，
+            # 这里不再重复给护盾/力量（表5《怪物》R17：狂暴≥1 给 30 盾，≥2 给 10 力量）。
             summon_initial = {}
-            if enemy.get('def_id') == 'hive':
+            if _enemy_registry.active_version() < 2 and enemy.get('def_id') == 'hive':
+                frenzy = max(0, int(enemy.get('frenzy') or 0))
                 summon_initial = {
                     'shield': 20 if frenzy >= 1 else 0,
                     'power': 10 if frenzy >= 2 else 0,
@@ -7717,6 +8128,9 @@ def _mechanical_flower_turn(state, enemy, seed, events):
         if recycled:
             _mechanical_track_gain_power(enemy, 1, events, 'recycling')
             pending_rotations += 1
+            # 表11 R104：骨头/三角形是初始牌，回收也不能把它们从轨道里消耗掉。
+            if _enemy_registry.active_version() == 2 and card.get('track_persistent'):
+                track.append(card)
             events.append({
                 'type': 'mechanical_track_recycled',
                 'enemy_id': enemy['id'],
@@ -8036,6 +8450,78 @@ def _clear_temporary_card_modifiers(combat):
                 card.pop('modifiers', None)
 
 
+STORY_EQUIPMENT_V2_SCRIPTS = (
+    "silk_thread",
+    "pig_iron",
+    "dead_branch",
+    "azalea5",
+    "azalea6",
+)
+
+
+def _run_draw_equipment(state, events):
+    """抽牌触发的装备（改版卡牌：魔法贝壳 / 三叉戟）。"""
+
+    combat = state['combat']
+    shield = int(combat.get('draw_shield_amount') or 0)
+    if shield:
+        _gain_shield(state, shield, events, source='draw_shield')
+    for equipment, effect in _equipment_effects(combat, 'draw_power_every'):
+        every = max(1, int(effect.get('every') or 5))
+        counter = int(equipment.get('draw_counter') or 0) + 1
+        equipment['draw_counter'] = counter
+        if counter % every:
+            continue
+        gained = max(1, int(effect.get('amount') or 1))
+        combat['power'] = int(combat.get('power') or 0) + gained
+        events.append({
+            'type': 'equipment_triggered',
+            'card_instance_id': equipment.get('instance_id'),
+            'def_id': equipment.get('def_id'),
+            'power_gained': gained,
+        })
+
+
+def _run_combat_end_equipment(state, events):
+    """战斗胜利时结算的装备（改版卡牌：人民币）。"""
+
+    combat = state.get('combat') or {}
+    for equipment, effect in list(_equipment_effects(combat)):
+        if str(effect.get('script') or '') != 'combat_end_gold':
+            continue
+        amount = max(0, int(effect.get('amount') or 0))
+        if not amount:
+            continue
+        player = state['player']
+        player['gold'] = int(player.get('gold') or 0) + amount
+        events.append({
+            'type': 'gold_gained',
+            'amount': amount,
+            'source': str(equipment.get('def_id') or 'rmb'),
+        })
+
+
+def _run_flash_equipment(state, card, seed, events):
+    """2026-12-03 装备：在闪击触发时结算（丝绸、生铁）。"""
+    combat = state['combat']
+    values = _card_values(card)
+    card_type = str(values.get('type') or '')
+    for equipment, effect in list(_equipment_effects(combat)):
+        script = str(effect.get('script') or '')
+        if script == 'silk_thread':
+            _draw_cards(state, max(1, int(effect.get('amount') or 1)), seed, events)
+        elif script == 'pig_iron':
+            if card_type == 'thorn':
+                _apply_status(
+                    state, combat, 'temporary_power',
+                    max(1, int(effect.get('amount') or 2)), events, source='pig_iron',
+                )
+            else:
+                _apply_status(
+                    state, combat, 'endurance', 1, events, source='pig_iron',
+                )
+
+
 def _run_turn_start_equipment(state, seed, events):
     combat = state['combat']
     for equipment, effect in _equipment_effects(combat):
@@ -8107,6 +8593,8 @@ def _activate_player_blind(combat, events):
 
 def _settle_enemy_round_boundary(state, events):
     combat = state['combat']
+    if _enemy_registry.active_version() == 2:
+        combat['sacrifice_guard_used'] = {}
     for enemy in combat['enemies']:
         enemy['temporary_power'] = 0
         for status in _TURN_START_DECAY_STATUSES:
@@ -8116,6 +8604,7 @@ def _settle_enemy_round_boundary(state, events):
             if enemy['wither'] <= 0:
                 enemy['health'] = 0
                 events.append({'type': 'enemy_withered', 'enemy_id': enemy['id']})
+                _apply_nourish(state, enemy, events)
         # 中毒已改为敌人行动前结算（_enemy_turn 开头），此处不再重复结算。
         if int(enemy.get('fire') or 0) > 0 and int(enemy.get('health') or 0) > 0:
             _enemy_raw_damage(
@@ -8195,7 +8684,10 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
         if skip_player_weak_decay and status == 'weak':
             continue
         combat[status] = max(0, int(combat.get(status) or 0) - 1)
+    if _card_registry.active_version() == 2:
+        combat['draw_shield_amount'] = 0
     if not extra:
+        relic_effects.emit(state, 'on_turn_start', events=events, seed=seed)
         _apply_turn_relic_statuses(state, combat, events)
         if _has_relic(state, 'cognitive_bias'):
             combat['cognitive_bias_loss'] = (
@@ -8271,6 +8763,9 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
     combat['turn_kind'] = 'extra' if extra else 'normal'
     combat['cards_played_this_turn'] = 0
     combat['active_discards_this_turn'] = 0
+    if _card_registry.active_version() == 2:
+        combat['last_turn_played_def_ids'] = list(combat.get('played_this_turn_def_ids') or [])
+        combat['played_this_turn_def_ids'] = []
     # 轨道：回合开始的每回合计数重置。
     orbit_state = _orbit(combat)
     orbit_state['rotations_this_turn'] = 0
@@ -8403,7 +8898,8 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
                     'amount': _relic_count(state, 'nimble'),
                     'source': 'nimble',
                 })
-    _machine_learning_turn_start(state, seed, events)
+    if _card_registry.active_version() < 2:
+        _machine_learning_turn_start(state, seed, events)
     combat['draw_phase_complete'] = True
     if _has_relic(state, 'web_relic'):
         combat['cannot_draw'] = True
@@ -8429,6 +8925,7 @@ def _turn_boundary(state, seed, events, extra=False, advance_round=True):
 def _prepare_player_turn_end(state, seed, events, reason=None):
     combat = state['combat']
     combat['blind_active'] = False
+    relic_effects.emit(state, 'on_turn_end', events=events, seed=seed)
     # 轨道（表15 天赋表）：回合结束不自动旋转；环绕轨道天赋与魔法齿轮的
     # 回合结束旋转统一移到弃牌之后（2026-10-11 调整，见函数收尾处）。
     combat.pop('orbit_cancer_poison', None)
@@ -8623,14 +9120,25 @@ def _reward_choices(state, seed, room_type='combat', count=3):
 
 def _natural_relic_pool(state, rarity=None, for_shop=False):
     character_id = str(state.get('player', {}).get('character_id') or 'common_flower')
+    if _relic_registry.active_version() >= 2:
+        # 新表按 `pool` 分池，`rarity` 只用于展示。
+        candidates = _relic_registry.natural_pool_ids()
+    else:
+        candidates = [
+            relic_id
+            for relic_id, relic in STORY_RELICS.items()
+            if relic.get('rarity') != 'special'
+        ]
     pool = [
         relic_id
-        for relic_id, relic in STORY_RELICS.items()
-        if relic.get('rarity') != 'special'
-        and (rarity is None or relic.get('rarity') == rarity)
-        and not (for_shop and relic.get('shop_excluded'))
+        for relic_id in candidates
+        if (rarity is None or STORY_RELICS[relic_id].get('rarity') == rarity)
+        and not (for_shop and STORY_RELICS[relic_id].get('shop_excluded'))
         # 表15：召唤师限定天赋不进其他角色的天赋池。
-        and not (relic.get('character_id') and relic.get('character_id') != character_id)
+        and not (
+            STORY_RELICS[relic_id].get('character_id')
+            and STORY_RELICS[relic_id].get('character_id') != character_id
+        )
     ]
     # 普通天赋每个旅程只能获得一次；全部获取后返回空池，由调用方给安慰奖励。
     # 可重复获取的是特殊天赋（首领/Boss 与指定事件池），不走普通天赋池。
@@ -8660,7 +9168,7 @@ def _boss_relic_choices(state, seed, count=3):
         if _has_relic(state, relic_id)
     }
     pool = [
-        relic_id for relic_id in STORY_BOSS_RELIC_IDS
+        relic_id for relic_id in _relic_registry.boss_pool_ids()
         if relic_id not in owned_single_layer
         if not (
             relic_id == 'peaceful_mind'
@@ -8763,7 +9271,12 @@ def _gain_relic(state, relic_id, seed, events):
         return
     relic = STORY_RELICS[relic_id]
     player['relics'].append(relic_id)
-    script = relic.get('script')
+    # 新表里已有本层处理器的条目，不再套用旧脚本，否则「获得时」效果会结算两次。
+    handler_owned = (
+        relic_id in relic_effects.HANDLED
+        and int(state.get('card_rules_version') or 0) >= 2
+    )
+    script = None if handler_owned else relic.get('script')
     raw_amount = relic.get('amount') or 0
     amount = int(raw_amount)
     if script == 'gain_gold':
@@ -8785,6 +9298,7 @@ def _gain_relic(state, relic_id, seed, events):
                 ) * multiplier
     operation = _queue_relic_operation(state, relic_id)
     events.append({'type': 'relic_gained', 'relic_id': relic_id})
+    relic_effects.emit(state, 'on_gain', gained_id=relic_id, events=events, seed=seed)
     if operation:
         events.append({
             'type': 'deck_operation_required',
@@ -8893,6 +9407,8 @@ def _complete_combat_without_reward(state, seed, events, source):
 
 
 def _finish_combat(state, seed, events):
+    if int(state.get('card_rules_version') or 0) >= 2:
+        _run_combat_end_equipment(state, events)
     # 多席位（合作）：胜利时倒地席复活到 ceil(20% 最大生命)。
     if _seat_count(state) > 1:
         for seat in range(_seat_count(state)):
@@ -9047,11 +9563,62 @@ def _enemy_defeat_context(events, enemy_id):
     return {}
 
 
+def _apply_nourish(state, fallen, events):
+    """供养：友方因凋萎死亡时，持有该特性的蜂巢回复 40 生命。"""
+    if int(state.get('card_rules_version') or 0) < 2:
+        return
+    combat = state.get('combat') or {}
+    for ally in _living_enemies(combat):
+        if ally.get('id') == fallen.get('id'):
+            continue
+        if not _enemy_has_trait(ally, 'nourish'):
+            continue
+        before = int(ally.get('health') or 0)
+        cap = int(ally.get('max_health') or before)
+        ally['health'] = min(cap, before + 40)
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': ally['id'],
+            'effect_kind': 'health',
+            'amount': int(ally['health']) - before,
+            'before': before,
+            'after': int(ally['health']),
+            'source': 'nourish',
+        })
+
+
+def _apply_loyalty(state, fallen, events):
+    """忠诚：其他白蚁死亡时，持有该特性的蚁后获得 1 层力量。"""
+    if int(state.get('card_rules_version') or 0) < 2:
+        return
+    def_id = str(fallen.get('def_id') or '')
+    if not def_id.startswith('termite_') or def_id == 'termite_overmind':
+        return
+    combat = state.get('combat') or {}
+    for queen in _living_enemies(combat):
+        if queen.get('def_id') != 'termite_overmind':
+            continue
+        if not _enemy_has_trait(queen, 'loyalty'):
+            continue
+        before = int(queen.get('power') or 0)
+        queen['power'] = before + 1
+        events.append({
+            'type': 'enemy_gain',
+            'enemy_id': queen['id'],
+            'effect_kind': 'power',
+            'amount': 1,
+            'before': before,
+            'after': int(queen['power']),
+            'source': 'loyalty',
+        })
+
+
 def _emit_enemy_defeat(state, enemy, events, parallel_group=None):
     if enemy.get('defeat_event_emitted'):
         return
     context = _enemy_defeat_context(events, enemy['id'])
     enemy['defeat_event_emitted'] = True
+    _apply_loyalty(state, enemy, events)
     events.append({
         'type': 'enemy_defeated',
         'enemy_id': enemy['id'],
@@ -9142,7 +9709,8 @@ def _resolve_enemy_death_hooks(state, seed, events):
         defeat_group = f'enemy-defeat:{len(events)}' if len(newly_defeated) > 1 else None
         for enemy in newly_defeated:
             _emit_enemy_defeat(state, enemy, events, defeat_group)
-            _gain_nest_instinct_rage(state, enemy, events)
+            if _enemy_registry.active_version() < 2:
+                _gain_nest_instinct_rage(state, enemy, events)
             poison = max(0, int(enemy.get('poison') or 0))
             if poison:
                 for mushroom in _living_enemies_with_trait(combat, 'toxic_conversion'):
@@ -9351,6 +9919,8 @@ def _complete_current_node(state, events, seed=None):
     nodes = _node_lookup(state)
     node = nodes[state['current_node_id']]
     node['status'] = 'completed'
+    # 新遗物层（relic_catalog）的过层钩子：每通过 1 层回复 / 上限加成等。
+    relic_effects.emit(state, 'on_floor', events=events, seed=seed)
     for relic_id in state.get('player', {}).get('relics', []):
         relic = STORY_RELICS.get(relic_id) or {}
         amount = max(0, int(relic.get('amount') or 0))
@@ -9525,7 +10095,7 @@ def _prepare_blessing(state, seed, namespace):
 
 
 def _prepare_easy_relic_choice(state, seed):
-    options = list(STORY_EASY_RELIC_IDS)
+    options = list(_relic_registry.pool_ids('easy'))
     _rng(state, seed, 'easy_relic_options').shuffle(options)
     state['easy_relic_options'] = options[:3]
     state['phase'] = 'easy_relic'
@@ -9629,7 +10199,7 @@ def _choose_easy_relic(state, payload, seed, events):
         _fail('NO_EASY_RELIC_CHOICE', '当前不在简单难度天赋选择阶段')
     relic_id = str(payload.get('relic_id') or '')
     offered = state.get('easy_relic_options')
-    if relic_id not in STORY_EASY_RELIC_IDS or relic_id not in (offered or []):
+    if relic_id not in set(_relic_registry.pool_ids('easy')) or relic_id not in (offered or []):
         _fail('EASY_RELIC_NOT_OFFERED', '该天赋不在本次选项中')
     _gain_relic(state, relic_id, seed, events)
     state.pop('easy_relic_options', None)
@@ -9797,7 +10367,7 @@ def _make_shop(state, seed):
     ]
     if not _has_relic(state, 'grab_every_card'):
         options.insert(2, 'remove_card')
-    if _has_relic(state, 'shop_refresh'):
+    if _has_relic(state, 'shop_refresh') or _has_relic(state, 'reality_control'):
         options.insert(0, 'refresh')
     return {
         'type': 'shop',
@@ -9817,6 +10387,9 @@ def _make_shop(state, seed):
         )),
         'service_used': False,
         'refresh_price': 25 if _has_relic(state, 'shop_refresh') else None,
+        # 「操控现实」用荆露刷新货架；金额固定，不随刷新次数递增。
+        **({'refresh_price_dew': max(1, int(relic_effects.params_for('reality_control').get('refresh_cost') or 200))}
+           if _has_relic(state, 'reality_control') else {}),
     }
 
 
@@ -11947,7 +12520,7 @@ def _resolve_room(state, payload, seed, events):
             item = next((item for item in room['cards'] if item['id'] == payload.get('item_id') and not item.get('sold')), None)
             if not item:
                 _fail('INVALID_SHOP_CARD', '商店中没有这张牌')
-            _pay_gold(player, item['price'])
+            _pay_shop_price(state, player, item['price'], events)
             _gain_deck_card(state, item['card_id'], events, source='shop')
             item['sold'] = True
             _restock_shop_item(state, item, seed, events, 'card')
@@ -11955,7 +12528,7 @@ def _resolve_room(state, payload, seed, events):
             item = next((item for item in room['relics'] if item['id'] == payload.get('item_id') and not item.get('sold')), None)
             if not item:
                 _fail('INVALID_SHOP_RELIC', '商店中没有该遗物')
-            _pay_gold(player, item['price'])
+            _pay_shop_price(state, player, item['price'], events)
             purchased_relic_id = item['relic_id']
             _gain_relic(state, purchased_relic_id, seed, events)
             item['sold'] = True
@@ -11976,7 +12549,7 @@ def _resolve_room(state, payload, seed, events):
                 and _book_instance(state, replacement_id) is None
             ):
                 _fail('ENCHANTMENT_BOOK_SLOTS_FULL', '附魔书槽已满，请选择要丢弃的附魔书')
-            _pay_gold(player, item['price'])
+            _pay_shop_price(state, player, item['price'], events)
             _gain_enchantment_book(
                 state,
                 item['book_id'],
@@ -11991,7 +12564,7 @@ def _resolve_room(state, payload, seed, events):
             price_key = 'remove_price' if option == 'remove_card' else 'upgrade_price'
             if option == 'remove_card' and _has_relic(state, 'grab_every_card'):
                 _fail('CARD_REMOVAL_DISABLED', '见牌就抓使你无法删除牌')
-            _pay_gold(player, int(room[price_key]))
+            _pay_shop_price(state, player, int(room[price_key]), events)
             card = _deck_card(player, payload)
             if option == 'remove_card':
                 _ensure_card_removable(card)
@@ -12006,16 +12579,35 @@ def _resolve_room(state, payload, seed, events):
             room['service_used'] = True
         elif option == 'refresh':
             price = max(0, int(room.get('refresh_price') or 25))
-            _pay_gold(player, price)
-            refreshed = _make_shop(state, seed)
-            refreshed['refresh_price'] = price + 25
-            state['room'] = refreshed
-            room = refreshed
-            events.append({
-                'type': 'shop_refreshed',
-                'price': price,
-                'next_price': price + 25,
-            })
+            dew_price = max(0, int(room.get('refresh_price_dew') or 0))
+            use_dew = (
+                dew_price > 0
+                and _has_relic(state, 'reality_control')
+                and (not _has_relic(state, 'shop_refresh') or int(player.get('gold') or 0) < price)
+            )
+            if use_dew:
+                _spend_dew(player, dew_price, events, source='refresh')
+                refreshed = _make_shop(state, seed)
+                refreshed['refresh_price_dew'] = dew_price
+                state['room'] = refreshed
+                room = refreshed
+                events.append({
+                    'type': 'shop_refreshed',
+                    'price': 0,
+                    'dew_price': dew_price,
+                    'next_price': price,
+                })
+            else:
+                _pay_gold(player, price)
+                refreshed = _make_shop(state, seed)
+                refreshed['refresh_price'] = price + 25
+                state['room'] = refreshed
+                room = refreshed
+                events.append({
+                    'type': 'shop_refreshed',
+                    'price': price,
+                    'next_price': price + 25,
+                })
             complete = False
     if state.get('room') is not None and state['room'].pop('keep_open', False):
         complete = False
@@ -12039,6 +12631,42 @@ def _pay_gold(player, price):
     if int(player.get('gold') or 0) < int(price):
         _fail('NOT_ENOUGH_GOLD', '金币不足')
     player['gold'] -= int(price)
+
+
+def _spend_dew(player, amount, events, source='reality_control'):
+    """扣除随身携带的荆露镜像；真正的账户扣款由应用层结算。"""
+    import math
+
+    cost = max(0, int(math.ceil(float(amount or 0))))
+    if cost <= 0:
+        return 0
+    if int(player.get('dew') or 0) < cost:
+        _fail('NOT_ENOUGH_DEW', '荆露不足')
+    player['dew'] = int(player.get('dew') or 0) - cost
+    events.append({'type': 'dew_spent', 'amount': cost, 'source': source})
+    return cost
+
+
+def _pay_shop_price(state, player, price, events):
+    """商店结账：金币优先；持有「操控现实」且金币不足时按 10:1 用荆露补差额。"""
+    price = max(0, int(price))
+    gold = int(player.get('gold') or 0)
+    if gold >= price:
+        player['gold'] = gold - price
+        return
+    if not _has_relic(state, 'reality_control'):
+        _fail('NOT_ENOUGH_GOLD', '金币不足')
+    params = relic_effects.params_for('reality_control')
+    per_gold = max(1, int(params.get('dew_per_gold') or 10))
+    shortfall = price - gold
+    dew_cost = shortfall * per_gold
+    _spend_dew(player, dew_cost, events, source='exchange')
+    player['gold'] = gold + shortfall - price
+    events.append({
+        'type': 'dew_exchanged',
+        'dew': dew_cost,
+        'gold': shortfall,
+    })
 
 
 def _choose_reward(state, payload, seed, events):
@@ -12475,7 +13103,28 @@ def build_story_admin_jump_state(
     return jumped, events
 
 
+@contextmanager
+def story_rules_context(state):
+    version = (state or {}).get('card_rules_version')
+    card_token = _card_registry.activate(version)
+    relic_token = _relic_registry.activate(version)
+    enchant_token = _enchant_registry.activate(version)
+    enemy_token = _enemy_registry.activate(version)
+    try:
+        yield
+    finally:
+        _enemy_registry.deactivate(enemy_token)
+        _enchant_registry.deactivate(enchant_token)
+        _relic_registry.deactivate(relic_token)
+        _card_registry.deactivate(card_token)
+
+
 def apply_story_action(source_state, action_type, payload, seed):
+    with story_rules_context(source_state):
+        return _apply_story_action(source_state, action_type, payload, seed)
+
+
+def _apply_story_action(source_state, action_type, payload, seed):
     action_type = str(action_type or '').strip().lower()
     if isinstance(source_state, dict):
         source_state = source_state.copy()

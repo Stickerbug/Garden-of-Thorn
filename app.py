@@ -245,8 +245,11 @@ from gtn.application.story.story_discovery import collect_story_discoveries
 from gtn.rules.story_engine import StoryActionError, apply_story_action
 from gtn.rules.story_mode import (
     STORY_CONTENT_VERSION,
+    STORY_REDESIGN_CONTENT_VERSION,
     STORY_RULES_VERSION,
     build_initial_story_state,
+    card_rules_version_for as story_card_rules_version_for,
+    story_content_version_for_state,
 )
 from gtn.application.story.story_admin import (
     execute_story_admin_command,
@@ -10915,11 +10918,12 @@ def _story_run_with_compatibility(run):
     state_content_version = (
         str(state.get('content_version') or '') if isinstance(state, dict) else ''
     )
+    expected_version = story_content_version_for_state(state if isinstance(state, dict) else None)
     payload['compatible'] = (
-        stored_version == STORY_CONTENT_VERSION
+        stored_version == expected_version
         and state_content_version == stored_version
     )
-    payload['expected_content_version'] = STORY_CONTENT_VERSION
+    payload['expected_content_version'] = expected_version or STORY_CONTENT_VERSION
     return payload
 
 
@@ -11013,18 +11017,23 @@ _story_run_ports = SoloRunPorts(
     ),
     new_seed=lambda: secrets.token_hex(16),
     dev_tools_allowed=lambda user_id: _story_dev_tools_allowed(user_id),
-    build_initial_state=lambda seed, character_id: build_initial_story_state(seed, character_id=character_id),
-    content_version=lambda: STORY_CONTENT_VERSION,
+    build_initial_state=lambda seed, character_id: build_initial_story_state(
+        seed,
+        character_id=character_id,
+        card_rules_version=story_card_rules_version_for(character_id),
+    ),
     get_story_bank=lambda user_id: get_story_bank(user_id),
+    dew_balance=lambda user_id: max(0, int((get_user_thorn_dew(user_id) or {}).get('free') or 0)),
     create_story_run=lambda user_id, seed, version, state: create_story_run(user_id, seed, version, state),
     record_story_play=lambda user_id, character_id: record_story_play(user_id, character_id),
     sync_story_discoveries=lambda user_id, run: _sync_story_discoveries(user_id, run),
     list_story_discoveries=lambda user_id: _list_story_discoveries_without_blocking(user_id),
     get_story_run_action=lambda user_id, run_id, action_id: get_story_run_action(user_id, run_id, action_id),
     apply_story_action=lambda state, action_type, payload, seed: apply_story_action(state, action_type, payload, seed),
-    commit_story_run_action=lambda user_id, run_id, version, action_id, action_type, payload, state, bank_deposit: (
+    commit_story_run_action=lambda user_id, run_id, version, action_id, action_type, payload, state, bank_deposit, dew_spent: (
         commit_story_run_action(
-            user_id, run_id, version, action_id, action_type, payload, state, bank_deposit=bank_deposit,
+            user_id, run_id, version, action_id, action_type, payload, state,
+            bank_deposit=bank_deposit, dew_spent=dew_spent,
         )
     ),
     get_run_off_event_loop=lambda: run_off_event_loop,
@@ -11055,7 +11064,7 @@ def _story_content_cached_prefix() -> tuple[bytes, str]:
     except Exception as exc:
         admin_event('error', f'failed to reload mod card defs for story content: {exc}')
     story_version, static_version = STORY_CONTENT_VERSION, GTN_STATIC_VERSION
-    key = (story_version, static_version, _MODS_SIGNATURE)
+    key = (story_version, STORY_REDESIGN_CONTENT_VERSION, static_version, _MODS_SIGNATURE)
     cached = _STORY_CONTENT_CACHE
     if cached.get('key') == key and cached.get('prefix'):
         return cached['prefix'], cached['etag']
@@ -11064,9 +11073,10 @@ def _story_content_cached_prefix() -> tuple[bytes, str]:
     etag = hashlib.sha256(content).hexdigest()[:32]
     prefix = (
         b'{"success":true,"content_version":' + json.dumps(story_version).encode('utf-8')
+        + b',"content_version_v2":' + json.dumps(STORY_REDESIGN_CONTENT_VERSION).encode('utf-8')
         + b',"content":' + content
     )
-    if key == (STORY_CONTENT_VERSION, GTN_STATIC_VERSION, _MODS_SIGNATURE):
+    if key == (STORY_CONTENT_VERSION, STORY_REDESIGN_CONTENT_VERSION, GTN_STATIC_VERSION, _MODS_SIGNATURE):
         _STORY_CONTENT_CACHE = {'key': key, 'prefix': prefix, 'etag': etag}
     return prefix, etag
 

@@ -15,8 +15,10 @@ import threading
 import time
 
 import db
+from gtn.application.story.engine_package import story_engine_package
 from gtn.rules import story_mode
 from gtn.rules import story_verify
+from gtn.storage.story_runs import settle_story_account_conn
 
 ROLLOUT_ENV = 'GTN_STORY_LOCAL_MODE'
 RATE_WINDOW_SECONDS = 60
@@ -93,6 +95,12 @@ def set_rollout_mode(mode):
             handle.write(value + '\n')
     except OSError:
         return '', 'write_failed'
+    with _mode_file_lock:
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            mtime = -1.0
+        _mode_file_cache.update({'path': path, 'mtime': mtime, 'value': value})
     return value, ''
 
 
@@ -193,14 +201,43 @@ def _load_run(conn, user_id, run_id):
     ).fetchone()
 
 
-def start_run(user_id, character_id='common_flower'):
+def _with_account(state, user_id):
+    if state.get('dev_mode'):
+        return state
+    dew = None
+    if state.get('card_rules_version') == story_mode.STORY_CARD_RULES_VERSION:
+        dew = db.get_user_thorn_dew(user_id)['free']
+    return story_verify.story_account_state(state, db.get_story_bank(user_id), dew)
+
+
+def _checkpoint_base(row, last):
+    if last and int(row['state_version']) == 1:
+        # Older local runs stored their progress only in the checkpoint table.
+        return last['state']
+    return json.loads(row['state_json'] or '{}')
+
+
+def _compatible_state(row, state):
+    return state.get('content_version') == row['content_version'] == story_mode.story_content_version_for_state(state)
+
+
+def start_run(user_id, character_id='common_flower', engine_digest=None):
     """开始一局本地模式：下发 seed 与初始状态。"""
     if not user_in_rollout(user_id):
         return {'error': 'local_mode_disabled'}, 403
+    digest = story_engine_package()[1]
+    if engine_digest is not None and engine_digest != digest:
+        return {'error': 'STORY_RULES_PACKAGE_CHANGED'}, 409
     seed = secrets.token_hex(16)
-    state = story_mode.build_initial_story_state(seed, character_id)
+    # 玩家入口按角色决定卡表版本：花花已迁到新表，其余角色等职业专属卡重做。
+    state = story_mode.build_initial_story_state(
+        seed,
+        character_id,
+        card_rules_version=story_mode.card_rules_version_for(character_id),
+    )
     state['dev_mode'] = False
-    run, created = db.create_story_run(user_id, seed, story_mode.STORY_CONTENT_VERSION, state)
+    state = _with_account(state, user_id)
+    run, created = db.create_story_run(user_id, seed, state['content_version'], state)
     if not run:
         return {'error': 'run_create_failed'}, 500
     with db.get_db_connection() as conn:
@@ -210,6 +247,7 @@ def start_run(user_id, character_id='common_flower'):
     return {
         'success': True,
         'created': bool(created),
+        'engine_digest': digest,
         'run': {'id': run['id'], 'seed': run['seed'], 'content_version': run['content_version']},
         'state': run.get('state') or state,
     }, 200
@@ -222,6 +260,9 @@ def submit_checkpoint(user_id, run_id, payload):
     if _rate_limited(user_id):
         return {'error': 'STORY_CHECKPOINT_RATE_LIMIT'}, 429
     payload = payload if isinstance(payload, dict) else {}
+    engine_digest = payload.get('engine_digest')
+    if engine_digest is not None and engine_digest != story_engine_package()[1]:
+        return {'error': 'STORY_RULES_PACKAGE_CHANGED'}, 409
     try:
         seq = int(payload.get('seq') or 0)
         floor = int(payload.get('floor') or 0)
@@ -243,14 +284,22 @@ def submit_checkpoint(user_id, run_id, payload):
             return {'error': 'run_not_active', 'status': row['status']}, 409
         last = db.latest_story_checkpoint(run_id, verified_only=True)
         if last and last['seq'] == seq:
-            return {'success': True, 'duplicate': True, 'seq': seq}, 200
+            if last['server_digest'] != client_digest:
+                return {'error': 'STATE_VERSION_OLD'}, 409
+            return {
+                'success': True, 'duplicate': True, 'seq': seq,
+                'server_digest': last['server_digest'], 'checkpoint': last,
+            }, 200
         expected_seq = (last['seq'] if last else 0) + 1
         if seq != expected_seq:
             return {'error': 'STORY_CHECKPOINT_OUT_OF_ORDER', 'expected_seq': expected_seq}, 409
         expected_prev = last['server_digest'] if last else ''
         if prev_digest and expected_prev and prev_digest != expected_prev:
             return {'error': 'STORY_CHECKPOINT_CHAIN_MISMATCH'}, 409
-        base_state = last['state'] if last else json.loads(row['state_json'] or '{}')
+        base_state = _checkpoint_base(row, last)
+        if not _compatible_state(row, base_state):
+            return {'error': 'STORY_CONTENT_VERSION_OLD'}, 409
+        base_state = _with_account(base_state, user_id)
         started = time.time()
         result = story_verify.replay_checkpoint(
             base_state, actions, row['seed'], expected_digest=client_digest
@@ -281,7 +330,6 @@ def submit_checkpoint(user_id, run_id, payload):
                 (db.utc_iso(db.utc_now_dt()), row['id']),
             )
             conn.commit()
-            conn.close()
             return {
                 'error': 'STORY_CHECKPOINT_MISMATCH',
                 'reason': result['reason'],
@@ -289,6 +337,31 @@ def submit_checkpoint(user_id, run_id, payload):
                 'client_digest': client_digest,
                 'server_digest': result['digest'],
             }, 409
+        conn.execute('BEGIN IMMEDIATE')
+        current = _load_run(conn, user_id, run_id)
+        if current is None or current['status'] != 'active':
+            conn.rollback()
+            return {'error': 'run_not_active'}, 409
+        if int(current['last_verified_seq'] or 0) == seq:
+            conn.rollback()
+            if current['state_digest'] != client_digest:
+                return {'error': 'STATE_VERSION_OLD'}, 409
+            return {'success': True, 'duplicate': True, 'seq': seq, 'server_digest': current['state_digest']}, 200
+        if current['state_version'] != row['state_version'] or current['last_verified_seq'] != row['last_verified_seq']:
+            conn.rollback()
+            return {'error': 'STATE_VERSION_OLD'}, 409
+
+        bank_before = int(base_state.get('event_bank') or 0)
+        bank_after = max(0, int(result['state'].get('event_bank', bank_before) or 0))
+        if not base_state.get('dev_mode') and not settle_story_account_conn(
+            conn, user_id, dew_spent=result['dew_spent'],
+            bank_deposit=bank_after if bank_after != bank_before else None,
+            source_id=f"{run_id}:checkpoint:{seq}", now=db.utc_iso(db.utc_now_dt()),
+        ):
+            conn.rollback()
+            return {'error': 'NOT_ENOUGH_DEW'}, 409
+
+        floor = int(result['state'].get('current_floor') or 0)
         saved, store_status = db.commit_story_checkpoint(
             conn,
             run_id=row['id'],
@@ -307,9 +380,14 @@ def submit_checkpoint(user_id, run_id, payload):
             state=result['state'],
             verified_floor=floor,
         )
-        if store_status == 'run_missing':
+        if store_status != 'stored':
             conn.rollback()
-            return {'error': 'run_not_found'}, 404
+            return {'error': 'STORY_CHECKPOINT_OUT_OF_ORDER'}, 409
+        conn.execute(
+            'UPDATE story_runs SET state_json = ?, state_version = state_version + ? WHERE id = ?',
+            (json.dumps(result['state'], ensure_ascii=False, separators=(',', ':')),
+             max(1, result['actions']), run_id),
+        )
         conn.commit()
     finally:
         try:
@@ -333,22 +411,22 @@ def resume_run(user_id, run_id):
         if row is None:
             return {'error': 'run_not_found'}, 404
         last = db.latest_story_checkpoint(run_id, verified_only=True)
-        if last is None:
-            return {
-                'success': True,
-                'run': {'id': row['id'], 'seed': row['seed'], 'content_version': row['content_version']},
-                'checkpoint': None,
-                'state': json.loads(row['state_json'] or '{}'),
-            }, 200
+        state = _checkpoint_base(row, last)
+        if not _compatible_state(row, state):
+            return {'error': 'STORY_CONTENT_VERSION_OLD'}, 409
         return {
             'success': True,
-            'run': {'id': row['id'], 'seed': row['seed'], 'content_version': row['content_version']},
+            'engine_digest': story_engine_package()[1],
+            'run': {
+                'id': row['id'], 'seed': row['seed'], 'content_version': row['content_version'],
+                'state_version': row['state_version'],
+            },
             'checkpoint': {
                 'seq': last['seq'],
                 'floor': last['floor'],
                 'server_digest': last['server_digest'],
-            },
-            'state': last['state'],
+            } if last else None,
+            'state': _with_account(state, user_id),
         }, 200
 
 
@@ -360,7 +438,7 @@ def finish_run(user_id, run_id):
         if row is None:
             return {'error': 'run_not_found'}, 404
         last = db.latest_story_checkpoint(run_id, verified_only=True)
-        state = last['state'] if last else json.loads(row['state_json'] or '{}')
+        state = _checkpoint_base(row, last)
         now = db.utc_iso(db.utc_now_dt())
         conn.execute(
             "UPDATE story_runs SET status = 'completed', state_json = ?, updated_at = ? WHERE id = ?",

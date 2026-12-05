@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_图层_1" data-name="图层_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 283.46 283.46">
+  <!-- Generator: Adobe Illustrator 29.0.0, SVG Export Plug-In . SVG Version: 2.1.0 Build 186)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #d3d3d4;
+      }
+
+      .st0, .st1 {
+        stroke: #d3d3d4;
+        stroke-miterlimit: 10;
+        stroke-width: 10px;
+      }
+
+      .st1 {
+        fill: none;
+      }
+    </style>
+  </defs>
+  <circle class="st0" cx="141.73" cy="141.73" r="14.17"/>
+  <line class="st1" x1="52.94" y1="52.94" x2="118.53" y2="118.53"/>
+  <polyline class="st1" points="51.55 79.89 51.55 51.55 79.89 51.55"/>
+  <line class="st1" x1="230.53" y1="230.53" x2="164.93" y2="164.93"/>
+  <polyline class="st1" points="231.92 203.57 231.92 231.92 203.57 231.92"/>
+</svg>

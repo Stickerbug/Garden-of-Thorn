@@ -3,7 +3,7 @@ import json
 import pytest
 
 import db
-from gtn.rules import story_verify
+from gtn.rules import story_mode, story_verify
 from gtn.application.story import story_local
 
 def _start_action(state):
@@ -62,7 +62,8 @@ def test_rollout_percent_is_stable(monkeypatch, tmp_path):
 def test_start_run_returns_seed_and_state(monkeypatch, tmp_path):
     payload = _start(monkeypatch, tmp_path)
     assert payload['run']['seed']
-    assert payload['run']['content_version'].startswith('story-redesign-10-')
+    assert payload['run']['content_version'] == story_mode.STORY_REDESIGN_CONTENT_VERSION
+    assert payload['state']['card_rules_version'] == 2
     assert payload['state']['phase']
     with db.get_db_connection() as conn:
         row = conn.execute('SELECT * FROM story_runs WHERE id = ?', (payload['run']['id'],)).fetchone()
@@ -87,7 +88,7 @@ def test_checkpoint_accepts_a_matching_digest(monkeypatch, tmp_path):
         row = conn.execute('SELECT * FROM story_runs WHERE id = ?', (run_id,)).fetchone()
         checkpoint = db.latest_story_checkpoint(run_id)
     assert row['last_verified_seq'] == 1
-    assert row['last_verified_floor'] == 2
+    assert row['last_verified_floor'] == result['state']['current_floor']
     assert row['state_digest'] == result['digest']
     assert checkpoint['verify_status'] == 'verified'
 
@@ -162,10 +163,10 @@ def test_resume_and_finish_use_the_last_verified_checkpoint(monkeypatch, tmp_pat
     resumed, resume_status = story_local.resume_run(1, run_id)
     assert resume_status == 200
     assert resumed['checkpoint']['seq'] == 1
-    assert resumed['checkpoint']['floor'] == 4
+    assert resumed['checkpoint']['floor'] == result['state']['current_floor']
     finished, finish_status = story_local.finish_run(1, run_id)
     assert finish_status == 200
-    assert finished['last_verified_floor'] == 4
+    assert finished['last_verified_floor'] == result['state']['current_floor']
     with db.get_db_connection() as conn:
         row = conn.execute('SELECT status FROM story_runs WHERE id = ?', (run_id,)).fetchone()
     assert row['status'] == 'completed'

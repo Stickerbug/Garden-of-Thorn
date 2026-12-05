@@ -5,13 +5,13 @@ from functools import lru_cache
 
 from gtn.content.story.story_content import (
     STORY_BLESSINGS,
-    STORY_CARDS,
-    STORY_ENEMIES,
-    STORY_ENCHANTMENT_BOOKS,
-    STORY_RELICS,
     STORY_STATUSES,
     STORY_TAGS,
     STORY_TRAITS,
+    STORY_TRAITS_V2,
+)
+from gtn.rules.story_engine import (
+    STORY_CARDS, STORY_ENEMIES, STORY_ENCHANTMENT_BOOKS, STORY_RELICS, story_rules_context,
 )
 
 
@@ -146,12 +146,17 @@ def collect_story_discoveries(state):
     already exist in the server state, but they have not been shown to the player.
     """
     state = state if isinstance(state, dict) else {}
+    with story_rules_context(state):
+        return _collect_story_discoveries(state)
+
+
+def _collect_story_discoveries(state):
     found = set()
     scanned_card_definitions = set()
     term_catalogs = {
         'tag': STORY_TAGS,
         'status': STORY_STATUSES,
-        'trait': STORY_TRAITS,
+        'trait': STORY_TRAITS | STORY_TRAITS_V2 if state.get('card_rules_version') == 2 else STORY_TRAITS,
         'resource': _RESOURCE_TERMS,
     }
 

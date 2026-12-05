@@ -1,13 +1,53 @@
 import hashlib
+import json
 import random
 
-from gtn.content.story.story_content import initial_story_player
+from gtn.content.story import card_registry, enchant_registry, enemy_registry, relic_registry
+from gtn.content.story.story_content import STORY_RULES_V2, initial_story_player
 from gtn.content.story.story_content_model import STORY_CONTENT_FINGERPRINT
 
 
 STORY_SCHEMA_VERSION = 9
 STORY_CONTENT_VERSION = f'story-redesign-10-{STORY_CONTENT_FINGERPRINT[:12]}'
 STORY_FLOOR_COUNT = 16
+
+# 新卡表（96 张）只在「整副起始牌组都在新表里」的角色上可用；职业专属牌组
+# （法师/轨道使等）暂时仍走旧表，直到它们的专属卡也按新表重做。
+STORY_CARD_RULES_VERSION = 2
+STORY_CARD_RULES_CHARACTERS = frozenset({'common_flower'})
+
+def _redesign_version():
+    content = (
+        STORY_CONTENT_FINGERPRINT,
+        STORY_RULES_V2,
+        card_registry.redesigned_cards(),
+        enchant_registry.redesigned_books(),
+        enemy_registry.redesigned_enemies(),
+        relic_registry.redesigned_relics(),
+    )
+    encoded = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return 'story-reset-2-' + hashlib.sha256(encoded.encode('utf-8')).hexdigest()[:12]
+
+
+STORY_REDESIGN_CONTENT_VERSION = _redesign_version()
+
+
+def card_rules_version_for(character_id):
+    """该角色的新卡表是否已就绪（不代表默认启用）。"""
+
+    if str(character_id or 'common_flower') in STORY_CARD_RULES_CHARACTERS:
+        return STORY_CARD_RULES_VERSION
+    return 1
+
+
+def story_content_version_for_state(state):
+    version = (state or {}).get('card_rules_version') or 1
+    if version == 1:
+        return STORY_CONTENT_VERSION
+    if version == STORY_CARD_RULES_VERSION:
+        return STORY_REDESIGN_CONTENT_VERSION
+    return None
+
 
 # Rules contract version.  Increment ONLY when a change can alter an active
 # run's generation, validation, or settlement semantics.  Text, names, images,
@@ -289,8 +329,16 @@ def generate_boss_rush_map(seed, block=1, biome='garden', difficulty='normal'):
     }
 
 
-def build_initial_story_state(seed, character_id='common_flower'):
+def build_initial_story_state(seed, character_id='common_flower', card_rules_version=None):
     character_id = str(character_id or 'common_flower')
+    card_rules_version = int(1 if card_rules_version is None else card_rules_version)
+    if card_rules_version not in (1, STORY_CARD_RULES_VERSION):
+        raise ValueError('UNKNOWN_STORY_CARD_RULES_VERSION')
+    redesigned = card_rules_version == STORY_CARD_RULES_VERSION
+    if redesigned and card_rules_version_for(character_id) != card_rules_version:
+        # 新表的初始牌组只覆盖花花；其他角色的职业专属卡还没重做，宁可报错也不要
+        # 抛一个难以理解的「初始牌组无效」。
+        raise ValueError('STORY_CARD_RULES_NOT_READY')
     story_map = generate_story_map(
         seed,
         stage=1,
@@ -298,10 +346,22 @@ def build_initial_story_state(seed, character_id='common_flower'):
         difficulty='normal',
     )
     first_node = story_map['floors'][0]['nodes'][0]
+    token = card_registry.activate(card_rules_version)
+    relic_token = relic_registry.activate(card_rules_version)
+    try:
+        player = initial_story_player(character_id, rules=STORY_RULES_V2 if redesigned else None)
+        if redesigned:
+            player['dew'] = 0
+            # 新表用新 id；角色表里仍是旧 id，这里换成同义条目后再开局。
+            player['relics'] = relic_registry.initial_relics_for(player['relics'])
+    finally:
+        relic_registry.deactivate(relic_token)
+        card_registry.deactivate(token)
     state = {
         'schema_version': STORY_SCHEMA_VERSION,
-        'content_version': STORY_CONTENT_VERSION,
+        'content_version': STORY_REDESIGN_CONTENT_VERSION if redesigned else STORY_CONTENT_VERSION,
         'rules_version': STORY_RULES_VERSION,
+        **({'card_rules_version': card_rules_version} if redesigned else {}),
         'journey_seed': seed,
         'character_id': character_id,
         'phase': 'journey_setup',
@@ -313,7 +373,7 @@ def build_initial_story_state(seed, character_id='common_flower'):
         'current_node_id': first_node['id'],
         'available_stages': list(STORY_STAGES),
         'map': story_map,
-        'player': initial_story_player(character_id),
+        'player': player,
         'combat': None,
         'room': {
             'type': 'journey_setup',

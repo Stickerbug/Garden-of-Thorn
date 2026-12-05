@@ -17,26 +17,28 @@ from gtn.rules.story_engine import (
     _resolve_enemy_effect,
     _start_combat,
     apply_story_action,
+    story_rules_context,
 )
 from gtn.rules.story_mode import build_initial_story_state, generate_boss_rush_map
 
 
-def _factory_combat(enemy_ids, seed='factory-v6'):
-    state = build_initial_story_state(seed)
+def _factory_combat(enemy_ids, seed='factory-v6', *, version=1):
+    state = build_initial_story_state(seed, card_rules_version=version)
     state['stage'] = 3
     state['biome'] = 'factory'
     state['difficulty'] = 'normal'
     events = []
-    _start_combat(
-        state,
-        {'type': 'combat'},
-        seed,
-        events,
-        encounter_override=[
-            enemy_id if isinstance(enemy_id, dict) else {'def_id': enemy_id}
-            for enemy_id in enemy_ids
-        ],
-    )
+    with story_rules_context(state):
+        _start_combat(
+            state,
+            {'type': 'combat'},
+            seed,
+            events,
+            encounter_override=[
+                enemy_id if isinstance(enemy_id, dict) else {'def_id': enemy_id}
+                for enemy_id in enemy_ids
+            ],
+        )
     return state, events
 
 
@@ -219,11 +221,12 @@ def test_generator_charges_cards_in_every_player_pile():
 
 
 def test_mechanical_flower_captures_void_cards_and_recycles_weak_cards():
-    state, _ = _factory_combat(['mechanical_flower'], 'mechanical-track')
+    state, _ = _factory_combat(['mechanical_flower'], 'mechanical-track', version=2)
     combat = state['combat']
     flower = _enemy(state, 'mechanical_flower')
+    # 表11 R104：轨道初始只有 1 张[骨头]与 1 张[三角形]，且不会被轨道消耗。
     assert [card['def_id'] for card in flower['mechanical_track']] == [
-        'mjolnir', 'cogwheel', 'bone',
+        'bone', 'triangle',
     ]
 
     captured = _new_card(state, 'basic')
@@ -241,42 +244,71 @@ def test_mechanical_flower_captures_void_cards_and_recycles_weak_cards():
     assert flower['shield'] == 7
     assert state['player']['health'] == health_before - 7
 
-    _mechanical_flower_turn(state, flower, 'mechanical-track', events)
+    with story_rules_context(state):
+        _mechanical_flower_turn(state, flower, 'mechanical-track', events)
     assert captured not in flower['mechanical_track']
-    assert [card['def_id'] for card in flower['mechanical_track']] == [
-        'mjolnir', 'cogwheel', 'bone',
+    # 两张初始牌都还在（顺序会随旋转变化）。
+    assert sorted(card['def_id'] for card in flower['mechanical_track']) == [
+        'bone', 'triangle',
     ]
     assert flower['power'] >= 1
     assert any(event.get('type') == 'mechanical_track_recycled' for event in events)
 
-    combat['hand'] = []
-    combat['draw_pile'] = [_new_card(state, 'rose')]
-    combat['draw_phase_complete'] = True
-    _draw_cards(state, 1, 'mechanical-track-draw', events)
-    assert combat['hand'][0]['modifiers']['force_void'] is True
 
-
-def test_mechanical_flower_marks_normal_draw_and_captures_two_cards():
+def test_machine_learning_exiles_the_first_two_cards_played_each_turn():
     seed = 'mechanical-track-normal-draw'
-    state, _ = _factory_combat(['mechanical_flower'], seed)
+    state, _ = _factory_combat(['mechanical_flower'], seed, version=2)
     combat = state['combat']
-    marked = [
+    flower = _enemy(state, 'mechanical_flower')
+    assert state['card_rules_version'] == 2
+    assert [
         card for card in combat['hand']
         if (card.get('modifiers') or {}).get('force_void')
-    ]
-    assert len(combat['hand']) == 5
-    assert len(marked) == 2
+    ] == []
 
-    marked_ids = {card['instance_id'] for card in marked}
-    next_state, events = apply_story_action(state, 'end_turn', {}, seed)
-    captured_ids = {
-        event['card_instance_id']
-        for event in events
-        if event.get('type') == 'mechanical_track_captured'
+    # 表11 R103：机器学习＝玩家每回合打出的前 2 张牌被放逐进轨道。
+    first_two = [
+        card for card in combat['hand']
+        if STORY_CARDS[card['def_id']].get('type') != 'root'
+    ][:2]
+    played = []
+    captured = []
+    for index, card in enumerate(first_two):
+        state, events = apply_story_action(
+            state,
+            'play_card',
+            {'card_instance_id': card['instance_id']},
+            f'{seed}:{index}',
+        )
+        played.append(card['instance_id'])
+        captured.extend(
+            event['card_instance_id']
+            for event in events
+            if event.get('type') == 'mechanical_track_captured'
+        )
+
+    combat = state['combat']
+    flower = _enemy(state, 'mechanical_flower')
+    assert captured == played
+    assert flower['mechanical_track'][0]['instance_id'] == played[-1]
+    assert not set(played) & {
+        card['instance_id'] for card in combat['exile_pile']
     }
-    assert captured_ids == marked_ids
-    assert not marked_ids.intersection(
-        card['instance_id'] for card in next_state['combat']['exile_pile']
+
+    # 第 3 张不再被放逐。
+    third = next(
+        card for card in combat['hand']
+        if STORY_CARDS[card['def_id']].get('type') != 'root'
+    )
+    state, events = apply_story_action(
+        state,
+        'play_card',
+        {'card_instance_id': third['instance_id']},
+        f'{seed}:3',
+    )
+    assert not any(
+        event.get('type') == 'mechanical_track_captured'
+        for event in events
     )
 
 

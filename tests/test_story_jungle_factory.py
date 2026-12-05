@@ -12,20 +12,22 @@ from gtn.rules.story_engine import (
     _selectable_enemy_targets,
     _start_combat,
     _turn_elixir_baseline,
+    story_rules_context,
 )
 from gtn.rules.story_mode import build_initial_story_state
 
 
-def _combat(seed, *enemy_ids):
-    state = build_initial_story_state(seed)
+def _combat(seed, *enemy_ids, version=1):
+    state = build_initial_story_state(seed, card_rules_version=version)
     events = []
-    _start_combat(
-        state,
-        {'type': 'combat'},
-        seed,
-        events,
-        encounter_override=[{'def_id': enemy_id} for enemy_id in enemy_ids],
-    )
+    with story_rules_context(state):
+        _start_combat(
+            state,
+            {'type': 'combat'},
+            seed,
+            events,
+            encounter_override=[{'def_id': enemy_id} for enemy_id in enemy_ids],
+        )
     return state, events
 
 
@@ -284,18 +286,19 @@ def test_psionic_sustain_revival_heals_to_full_and_gains_the_mounds_rage():
     )
 
 
-def test_nest_instinct_gives_the_mound_rage_when_an_enemy_dies():
-    """开发表格14 R64 护巢本能：所有敌方死亡时，白蚁丘增加1层狂暴。"""
-    state, _ = _combat('nest-instinct', 'jungle_fly', 'termite_mound')
+def test_nest_instinct_gives_the_mound_rage_when_a_termite_falls_into_fake_death():
+    """开发表格14 R64 护巢本能：每有敌人触发[假死]时，白蚁丘增加1层狂暴。"""
+    state, _ = _combat('nest-instinct', 'termite_soldier', 'termite_mound', version=2)
     mound = _enemy(state, 'termite_mound')
-    fly = _enemy(state, 'jungle_fly')
-    fly['shield'] = 0
+    soldier = _enemy(state, 'termite_soldier')
+    soldier.update({'health': 11, 'shield': 0, 'power': 5})
     events = []
 
-    _enemy_raw_damage(state, fly, fly['health'], events, 'death-test')
-    _resolve_enemy_death_hooks(state, 'nest-instinct', events)
+    with story_rules_context(state):
+        _enemy_physical_damage(state, soldier, 9, 1, events, 'nest-instinct-test')
 
-    assert fly['health'] <= 0
+    assert soldier['health'] == 1
+    assert soldier['psionic_sustain_revive_pending'] is True
     assert mound['frenzy'] == 1
     assert any(
         event.get('type') == 'enemy_gain'
@@ -303,6 +306,22 @@ def test_nest_instinct_gives_the_mound_rage_when_an_enemy_dies():
         and event.get('enemy_id') == mound['id']
         for event in events
     )
+
+
+def test_nest_instinct_ignores_plain_deaths():
+    """表格只写了[假死]触发的狂暴；普通阵亡不应再加狂暴。"""
+    state, _ = _combat('nest-instinct-death', 'jungle_fly', 'termite_mound', version=2)
+    mound = _enemy(state, 'termite_mound')
+    fly = _enemy(state, 'jungle_fly')
+    fly['shield'] = 0
+    events = []
+
+    with story_rules_context(state):
+        _enemy_raw_damage(state, fly, fly['health'], events, 'death-test')
+        _resolve_enemy_death_hooks(state, 'nest-instinct-death', events)
+
+    assert fly['health'] <= 0
+    assert int(mound.get('frenzy') or 0) == 0
 
 
 def test_termite_mound_death_rewrites_intents_instead_of_resolving_now():

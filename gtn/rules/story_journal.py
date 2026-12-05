@@ -3,10 +3,11 @@
 import copy
 from typing import Any
 
+from gtn.content.story.card_registry import STORY_CARDS
 from gtn.content.story.story_content import (
-    STORY_CARDS,
     STORY_STATUSES,
     STORY_TRAITS,
+    STORY_TRAITS_V2,
     STORY_TRAIT_VALUE_KEYS,
 )
 from gtn.rules.story_errors import _fail
@@ -287,7 +288,7 @@ def _localized(value, lang='zh'):
 
 def _story_term_name(key, lang='zh'):
     key = str(key or '')
-    for registry in (STORY_STATUSES, STORY_TRAITS):
+    for registry in (STORY_STATUSES, STORY_TRAITS, STORY_TRAITS_V2):
         definition = registry.get(key)
         if definition:
             name = _localized(definition.get('name'), lang)
@@ -299,7 +300,7 @@ def _story_term_name(key, lang='zh'):
     for trait_id, value_key in STORY_TRAIT_VALUE_KEYS.items():
         if value_key != key:
             continue
-        definition = STORY_TRAITS.get(trait_id)
+        definition = STORY_TRAITS_V2.get(trait_id) or STORY_TRAITS.get(trait_id)
         if definition:
             name = _localized(definition.get('name'), lang)
             if name:

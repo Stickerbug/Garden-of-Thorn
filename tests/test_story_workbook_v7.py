@@ -141,7 +141,7 @@ def test_mechanical_track_uses_one_bone_and_draw_count_minus_one():
         encounter_override=[{'def_id': 'mechanical_flower'}],
     )
     track = factory_state['combat']['enemies'][0]['mechanical_track']
-    assert [card['def_id'] for card in track] == ['mjolnir', 'cogwheel', 'bone']
+    assert [card['def_id'] for card in track] == ['bone', 'triangle']
 
 
 def test_rat_hiding_trait_and_room_weights_match_workbook():

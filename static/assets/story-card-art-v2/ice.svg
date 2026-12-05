@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_图层_1" data-name="图层_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 283.46 283.46">
+  <!-- Generator: Adobe Illustrator 29.0.0, SVG Export Plug-In . SVG Version: 2.1.0 Build 186)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #bee3ec;
+        stroke: #69c7e5;
+        stroke-miterlimit: 10;
+        stroke-width: 5px;
+      }
+    </style>
+  </defs>
+  <path class="st0" d="M132.78,70.87l-58.13,35.03s.8,68.68,0,70.07,68.08,36.63,68.08,36.63l64.5-52.55,1.59-67.28-76.04-21.9Z"/>
+  <polyline class="st0" points="74.65 105.9 143.93 134.57 208.82 92.76"/>
+  <line class="st0" x1="143.93" y1="134.57" x2="142.73" y2="212.6"/>
+</svg>

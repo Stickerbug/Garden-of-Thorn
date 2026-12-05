@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_图层_1" data-name="图层_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="22.32 35.18 240.74 193.18">
+  <!-- Generator: Adobe Illustrator 30.2.1, SVG Export Plug-In . SVG Version: 2.1.1 Build 1)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #3a8bcb;
+        stroke: #2678bf;
+      }
+
+      .st0, .st1, .st2 {
+        font-family: Ubuntu-Bold, Ubuntu;
+        font-size: 111.46px;
+        font-weight: 700;
+        stroke-miterlimit: 10;
+        stroke-width: 7px;
+      }
+
+      .st1 {
+        fill: #f5ed4c;
+        stroke: #dfd11e;
+      }
+
+      .st2 {
+        fill: #e41d12;
+        stroke: #bd1b21;
+      }
+    </style>
+  </defs>
+  <text class="st1" transform="translate(116.96 166.19)"><tspan x="0" y="0">?</tspan></text>
+  <text class="st2" transform="translate(94.27 186.7) rotate(-30)"><tspan x="0" y="0">?</tspan></text>
+  <text class="st0" transform="translate(145.34 163.67) rotate(30)"><tspan x="0" y="0">?</tspan></text>
+</svg>

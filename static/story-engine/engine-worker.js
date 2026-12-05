@@ -8,26 +8,22 @@
  */
 
 const PYODIDE_URL = '/static/pyodide/';
-const SOURCE_FILES = [
-  'story_verify.py',
-  'story_content_model.py',
-  'story_character_content.py',
-  'story_events_12.py',
-  'story_content.py',
-  'story_engine.py',
-  'story_mode.py',
-];
+const RULES_URL = '/api/story/engine.zip';
 
 const REPLAY_SCRIPT = `
 import json, time
-from story_engine import apply_story_action
-from story_mode import build_initial_story_state
-import story_verify
+from gtn.rules import story_verify
+from gtn.rules.story_engine import apply_story_action
+from gtn.rules.story_mode import build_initial_story_state, story_content_version_for_state
 
 def replay_for_worker(raw):
     payload = json.loads(raw)
     started = time.perf_counter()
-    state = build_initial_story_state(payload['seed'], character_id=payload['character_id'])
+    state = build_initial_story_state(
+        payload['seed'],
+        character_id=payload['character_id'],
+        card_rules_version=payload.get('card_rules_version'),
+    )
     state['event_bank'] = int(payload.get('event_bank') or 0)
     for action in payload['actions']:
         state, _events = apply_story_action(state, action['type'], action.get('payload') or {}, payload['seed'])
@@ -42,12 +38,15 @@ def replay_for_worker(raw):
 
 const APPLY_SCRIPT = `
 import json
-import story_verify
-from story_engine import apply_story_action
+from gtn.rules import story_verify
+from gtn.rules.story_engine import apply_story_action
+from gtn.rules.story_mode import story_content_version_for_state
 
 def step_in_worker(raw):
     payload = json.loads(raw)
     state = payload['state']
+    if story_content_version_for_state(state) != state.get('content_version'):
+        raise ValueError('STORY_CONTENT_VERSION_OLD')
     new_state, events = apply_story_action(
         state,
         payload['action_type'],
@@ -71,15 +70,17 @@ async function boot() {
   importScripts(PYODIDE_URL + 'pyodide.js');
   const pyodide = await loadPyodide({ indexURL: PYODIDE_URL });
   const bootMs = Math.round(performance.now() - started);
-  for (const name of SOURCE_FILES) {
-    const response = await fetch('/static/story-engine/src/' + name);
-    if (!response.ok) throw new Error('fetch failed: ' + name + ' ' + response.status);
-    pyodide.FS.writeFile('/home/pyodide/' + name, await response.text());
-  }
-  pyodide.runPython("import sys\nif '/home/pyodide' not in sys.path:\n    sys.path.insert(0, '/home/pyodide')");
+  const response = await fetch(RULES_URL, { cache: 'no-cache' });
+  if (!response.ok) throw new Error('story rules unavailable: ' + response.status);
+  pyodide.FS.writeFile('/story-rules.zip', new Uint8Array(await response.arrayBuffer()));
+  const engineDigest = pyodide.runPython(
+    "import hashlib, sys\nsys.path.insert(0, '/story-rules.zip')\n"
+    + "with open('/story-rules.zip', 'rb') as archive:\n    engine_digest = hashlib.sha256(archive.read()).hexdigest()\n"
+    + "engine_digest"
+  );
   pyodide.runPython(REPLAY_SCRIPT);
   pyodide.runPython(APPLY_SCRIPT);
-  return { pyodide, bootMs };
+  return { pyodide, bootMs, engineDigest };
 }
 
 async function step(request) {
@@ -112,8 +113,8 @@ self.onmessage = async (event) => {
   try {
     if (message.type === 'boot') {
       const ready = pyodideReady || (pyodideReady = boot());
-      const { bootMs } = await ready;
-      self.postMessage({ type: 'ready', bootMs });
+      const { bootMs, engineDigest } = await ready;
+      self.postMessage({ type: 'ready', id: message.id, bootMs, engineDigest });
       return;
     }
     if (message.type === 'step') {

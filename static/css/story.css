@@ -6426,6 +6426,18 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   font: 600 11px/1 var(--font-main);
   cursor: pointer;
 }
+.story-codex-enemy-traits .story-effect.story-trait {
+  padding: 3px 9px 3px 4px;
+  border-radius: 999px;
+  border-color: rgba(255, 255, 255, .18);
+  background: rgba(24, 33, 30, .9);
+  color: #cfe3d3;
+  font: 600 11px/1 var(--font-main);
+}
+.story-codex-enemy-traits .story-effect.story-trait img {
+  width: 18px;
+  height: 18px;
+}
 .story-codex-trait img { width: 20px; height: 20px; object-fit: contain; }
 
 .story-codex-intents { padding: 4px 26px 24px; }
@@ -7271,4 +7283,195 @@ body[data-action-in-flight='true'] #story-end-turn { pointer-events: none; }
   display: inline-block;
   vertical-align: -0.2em;
   object-fit: contain;
+}
+
+.story-coop-shop-relic img {
+  width: 44px;
+  height: 44px;
+  display: block;
+  object-fit: contain;
+  justify-self: center;
+}
+/* 2026-12-05：怪物出招提示——头顶依次显示每个效果（图标见 static/assets/story-intent/） */
+.story-intent-head {
+  justify-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  max-width: 240px;
+}
+.story-intent-head-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 3px;
+  border: 1px solid rgba(28, 40, 52, .2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .9);
+  box-shadow: 0 2px 6px rgba(28, 40, 52, .12);
+}
+.story-intent-head-item img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(28, 40, 52, .28));
+}
+.story-intent-head-item strong {
+  font: 800 12px/1 var(--font-main);
+  color: #243042;
+  white-space: nowrap;
+}
+.story-intent-head-item.is-attack-light,
+.story-intent-head-item.is-attack-normal,
+.story-intent-head-item.is-attack-heavy {
+  border-color: rgba(191, 45, 41, .38);
+  background: rgba(255, 236, 232, .94);
+}
+.story-intent-head-item.is-debuff {
+  border-color: rgba(104, 70, 150, .34);
+  background: rgba(244, 238, 252, .94);
+}
+.story-intent-head-item.is-buff {
+  border-color: rgba(49, 142, 87, .34);
+  background: rgba(236, 249, 240, .94);
+}
+.story-intent-head-item.is-shield {
+  border-color: rgba(49, 104, 169, .34);
+  background: rgba(233, 243, 254, .94);
+}
+.story-intent-head-item.is-stun {
+  border-color: rgba(197, 139, 56, .4);
+  background: rgba(255, 247, 232, .94);
+}
+.story-intent-head-item.is-charge,
+.story-intent-head-item.is-special {
+  border-color: rgba(28, 40, 52, .24);
+  background: rgba(242, 244, 246, .94);
+}
+.story-intent-entry[data-intent-category="attack-light"],
+.story-intent-entry[data-intent-category="attack-normal"],
+.story-intent-entry[data-intent-category="attack-heavy"] {
+  border-color: rgba(191, 45, 41, .42);
+  background: rgba(255, 118, 51, .12);
+}
+.story-intent-entry[data-intent-category="debuff"] {
+  border-color: rgba(104, 70, 150, .38);
+  background: rgba(150, 105, 203, .11);
+}
+.story-intent-entry[data-intent-category="buff"] {
+  border-color: rgba(49, 142, 87, .38);
+  background: rgba(91, 195, 126, .12);
+}
+.story-intent-entry[data-intent-category="shield"] {
+  border-color: rgba(49, 104, 169, .38);
+  background: rgba(88, 157, 230, .12);
+}
+.story-intent-entry[data-intent-category="stun"] {
+  border-color: rgba(197, 139, 56, .42);
+  background: rgba(255, 190, 92, .14);
+}
+.story-intent-entry[data-intent-category="card"],
+.story-intent-entry[data-intent-category="charge"],
+.story-intent-entry[data-intent-category="special"] {
+  border-color: rgba(28, 40, 52, .26);
+  background: rgba(240, 243, 246, .8);
+}
+@media (max-width: 980px) {
+  .story-intent-head-item img { width: 17px; height: 17px; }
+  .story-intent-head-item strong { font-size: 11px; }
+  .story-intent-head { max-width: 200px; }
+}
+
+/* 危险度：效果级图标做在该条目的背景里，行动级图标追加在整行末尾。 */
+.story-intent-head-item.has-danger {
+    position: relative;
+    overflow: hidden;
+    padding-right: 21px;
+}
+
+.story-intent-head-item.has-danger::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-repeat: no-repeat;
+    background-position: right 3px center;
+    background-size: 17px 17px;
+    opacity: 0.95;
+    pointer-events: none;
+}
+
+.story-intent-head-item.has-danger.is-danger-light::after {
+    background-image: url("/static/assets/story-intent/danger-light.svg");
+}
+
+.story-intent-head-item.has-danger.is-danger-heavy::after {
+    background-image: url("/static/assets/story-intent/danger-heavy.svg");
+}
+
+.story-intent-head-item.has-danger img,
+.story-intent-head-item.has-danger strong {
+    position: relative;
+    z-index: 1;
+}
+
+.story-intent-head-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: 2px;
+    flex: 0 0 auto;
+}
+
+.story-intent-head-danger img {
+    width: 22px;
+    height: 22px;
+    display: block;
+}
+
+/* 特性级危险度：图标压在该特性图标的背景里。 */
+.story-codex-trait.has-danger img {
+    padding: 2px;
+    border-radius: 6px;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 100% 100%;
+    opacity: 0.96;
+}
+
+.story-codex-trait.has-danger.is-danger-light img {
+    background-image: url("/static/assets/story-intent/danger-light.svg");
+}
+
+.story-codex-trait.has-danger.is-danger-heavy img {
+    background-image: url("/static/assets/story-intent/danger-heavy.svg");
+}
+
+/* 效果条里的特性：危险图标同样挂在该效果图标的背景上。 */
+.story-effect.story-trait.has-danger img {
+    padding: 2px;
+    border-radius: 6px;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 130% 130%;
+}
+
+.story-effect.story-trait.has-danger.is-danger-light img {
+    background-image: url("/static/assets/story-intent/danger-light.svg");
+}
+
+.story-effect.story-trait.has-danger.is-danger-heavy img {
+    background-image: url("/static/assets/story-intent/danger-heavy.svg");
+}
+
+/* 出招提示：整行按中线对齐，警示图标随文字上移居中。 */
+.story-intent-head {
+    align-items: center;
+}
+
+.story-intent-head-danger {
+    align-self: center;
+    margin-top: -1px;
 }

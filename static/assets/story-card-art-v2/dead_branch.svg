@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_图层_1" data-name="图层_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 283.46 283.46">
+  <!-- Generator: Adobe Illustrator 30.2.1, SVG Export Plug-In . SVG Version: 2.1.1 Build 1)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #7b5324;
+        opacity: .85;
+      }
+
+      .st0, .st1, .st2, .st3, .st4 {
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+
+      .st0, .st3 {
+        stroke: #6c5524;
+      }
+
+      .st1 {
+        fill: #afa417;
+        stroke: #969525;
+      }
+
+      .st2 {
+        fill: #8e7f29;
+        stroke: #877f2b;
+      }
+
+      .st3 {
+        fill: #775725;
+      }
+
+      .st4 {
+        fill: #7c722b;
+        stroke: #6c6c2c;
+      }
+    </style>
+  </defs>
+  <rect class="st1" x="179.3" y="47.78" width="10.86" height="87.01" transform="translate(60.33 -72.98) rotate(26.57)"/>
+  <rect class="st4" x="167.9" y="69.73" width="10.86" height="113.88" transform="translate(213.73 -84.18) rotate(64.69)"/>
+  <rect class="st0" x="124.14" y="138.24" width="10.86" height="82.23" transform="translate(268.8 7.38) rotate(74.84)"/>
+  <rect class="st2" x="121.14" y="81.78" width="10.86" height="61.58" transform="translate(6.05 -6.45) rotate(2.99)"/>
+  <rect class="st3" x="89.54" y="127.86" width="10.86" height="113.88" transform="translate(130.46 -19.92) rotate(37.03)"/>
+</svg>

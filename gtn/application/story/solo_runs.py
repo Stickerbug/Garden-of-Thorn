@@ -6,16 +6,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, ParamSpec, Protocol, TypeVar
 
+from gtn.rules.story_verify import story_account_state, story_dew_spent
+
 
 _Payload = dict[str, object]
 # Legacy persisted state is intentionally not normalized at this boundary.
 _Run = dict[str, Any]
 _State = dict[str, Any]
-_CommitOutcome = Literal['not_found', 'version', 'content_version', 'invalid_state', 'duplicate', 'committed']
+_CommitOutcome = Literal['not_found', 'version', 'content_version', 'invalid_state', 'duplicate', 'insufficient_dew', 'committed']
 _RejectionCode = Literal[
     'UNKNOWN_STORY_CHARACTER', 'STORY_CHARACTER_NOT_READY', 'STORY_CHARACTER_LOCKED',
     'RUN_NOT_FOUND', 'STORY_CONTENT_VERSION_OLD', 'STATE_VERSION_OLD',
-    'STORY_DIFFICULTY_LOCKED', 'DEV_TOOLS_DISABLED', 'INVALID_STORY_STATE',
+    'STORY_DIFFICULTY_LOCKED', 'DEV_TOOLS_DISABLED', 'INVALID_STORY_STATE', 'NOT_ENOUGH_DEW',
 ]
 _P = ParamSpec('_P')
 _T = TypeVar('_T')
@@ -49,8 +51,8 @@ class SoloRunPorts:
     new_seed: Callable[[], str]
     dev_tools_allowed: Callable[[int], bool]
     build_initial_state: Callable[[str, str], _State]
-    content_version: Callable[[], str]
     get_story_bank: Callable[[int], int]
+    dew_balance: Callable[[int], int]
     create_story_run: Callable[[int, str, str, _State], tuple[_Run | None, bool]]
     record_story_play: Callable[[int, str], bool]
     sync_story_discoveries: Callable[[int, _Run | None], list[_Payload]]
@@ -58,7 +60,7 @@ class SoloRunPorts:
     get_story_run_action: Callable[[int, str, str], _Payload | None]
     apply_story_action: Callable[[_State, str, _Payload, str], tuple[_State, list[_Payload]]]
     commit_story_run_action: Callable[
-        [int, str, int, str, str, _Payload, _State, int | None], tuple[_Run | None, _CommitOutcome],
+        [int, str, int, str, str, _Payload, _State, int | None, int], tuple[_Run | None, _CommitOutcome],
     ]
     get_run_off_event_loop: Callable[[], _RunOffEventLoop]
 
@@ -107,7 +109,9 @@ class SoloStoryRuns:
         state = ports.build_initial_state(seed, character_id)
         state['dev_mode'] = dev_mode
         state['event_bank'] = 0 if dev_mode else ports.get_story_bank(user_id)
-        run, created = ports.create_story_run(user_id, seed, ports.content_version(), state)
+        if not dev_mode and state.get('card_rules_version') == 2:
+            state['player']['dew'] = ports.dew_balance(user_id)
+        run, created = ports.create_story_run(user_id, seed, state['content_version'], state)
         if created and not dev_mode:
             # Starting a journey counts toward unlocking the next character.
             try:
@@ -183,11 +187,12 @@ class SoloStoryRuns:
         if action_type.startswith('dev_') and not run_state.get('dev_mode'):
             return SoloRunRejection('DEV_TOOLS_DISABLED')
 
-        state = dict(run_state)
+        state = run_state
         bank_before = None
         if not run_state.get('dev_mode'):
             bank_before = ports.get_story_bank(user_id)
-            state['event_bank'] = bank_before
+            dew = ports.dew_balance(user_id) if run_state.get('card_rules_version') == 2 else None
+            state = story_account_state(run_state, bank_before, dew)
         next_state, events = ports.apply_story_action(state, action_type, payload, run.get('seed') or '')
         bank_deposit = None
         if bank_before is not None and not next_state.get('dev_mode'):
@@ -199,7 +204,8 @@ class SoloStoryRuns:
             if next_state['event_bank'] != bank_before:
                 bank_deposit = next_state['event_bank']
         updated, outcome = ports.commit_story_run_action(
-            user_id, run_id, expected_version, action_id, action_type, payload, next_state, bank_deposit,
+            user_id, run_id, expected_version, action_id, action_type, payload, next_state,
+            bank_deposit, story_dew_spent(events),
         )
         if outcome == 'not_found':
             return SoloRunRejection('RUN_NOT_FOUND')
@@ -207,6 +213,8 @@ class SoloStoryRuns:
             return SoloRunRejection('STATE_VERSION_OLD', {'run': ports.run_with_compatibility(updated)})
         if outcome == 'content_version':
             return SoloRunRejection('STORY_CONTENT_VERSION_OLD', {'run': ports.run_with_compatibility(updated)})
+        if outcome == 'insufficient_dew':
+            return SoloRunRejection('NOT_ENOUGH_DEW', {'run': ports.run_with_compatibility(updated)})
         if outcome == 'invalid_state':
             return SoloRunRejection('INVALID_STORY_STATE', {'run': ports.run_with_compatibility(updated)})
         updated = ports.run_with_compatibility(updated)

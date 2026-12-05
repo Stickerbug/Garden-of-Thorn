@@ -16,7 +16,7 @@ _OpenConnection = Callable[[], AbstractContextManager[Connection]]
 _RunPayload = dict[str, object]
 _PayloadFromRow = Callable[[Row | None], _RunPayload | None]
 _StoryState = dict[str, Any]
-_CommitOutcome = Literal['not_found', 'duplicate', 'invalid_state', 'content_version', 'version', 'committed']
+_CommitOutcome = Literal['not_found', 'duplicate', 'invalid_state', 'content_version', 'version', 'insufficient_dew', 'committed']
 _ManualSavePayload = dict[str, object]
 _ListManualSaves = Callable[[int, str], list[_ManualSavePayload]]
 _SnapshotState = Callable[[_StoryState], _StoryState]
@@ -63,7 +63,22 @@ def get_active_story_run(
                ORDER BY updated_at DESC LIMIT 1''',
             (int(user_id),),
         ).fetchone()
-    return payload_from_row(row)
+        payload = payload_from_row(row)
+        if row and row['state_version'] == 1 and 'last_verified_seq' in row.keys() and row['last_verified_seq']:
+            # Runs from the first Worker implementation only saved progress in checkpoints.
+            checkpoint = conn.execute(
+                "SELECT state_json FROM story_run_checkpoints WHERE run_id = ? AND seq = ? "
+                "AND verify_status = 'verified'",
+                (row['id'], row['last_verified_seq']),
+            ).fetchone()
+            if checkpoint and checkpoint['state_json'] and payload is not None:
+                try:
+                    state = json.loads(checkpoint['state_json'])
+                except (TypeError, ValueError):
+                    state = None
+                if isinstance(state, dict) and state.get('content_version') == row['content_version']:
+                    payload['state'] = state
+    return payload
 
 
 def get_story_run_action(
@@ -446,6 +461,7 @@ def commit_story_run_action(
     next_state: _StoryState | None,
     *,
     bank_deposit: int | None = None,
+    dew_spent: int = 0,
     open_connection: _OpenConnection,
     utc_now_iso: Callable[[], str],
     payload_from_row: _PayloadFromRow,
@@ -520,6 +536,13 @@ def commit_story_run_action(
             conn.rollback()
             return payload_from_row(row), 'version'
 
+        if not dev_run and not settle_story_account_conn(
+            conn, user_id, dew_spent=dew_spent, bank_deposit=bank_deposit,
+            source_id=run_id + ':' + action_id, now=now,
+        ):
+            conn.rollback()
+            return payload_from_row(row), 'insufficient_dew'
+
         sequence_row = conn.execute(
             'SELECT COALESCE(MAX(sequence), 0) + 1 AS next_sequence '
             'FROM story_run_actions WHERE run_id = ?',
@@ -538,9 +561,6 @@ def commit_story_run_action(
                WHERE id = ? AND user_id = ? AND status = 'active' ''',
             (state_json, now, run_id, user_id),
         )
-        if bank_deposit is not None and not dev_run:
-            # The account and the run commit together. Victory can then clear the account.
-            _set_story_bank_conn(conn, user_id, bank_deposit, now)
         if (
             not already_complete
             and not dev_run
@@ -626,6 +646,37 @@ def set_story_bank(
     with get_db_connection() as conn:
         _set_story_bank_conn(conn, user_id, deposit, utc_now())
     return deposit
+
+
+def _spend_story_dew_conn(conn: Connection, user_id: int, amount: int, source_id: str, now: str) -> bool:
+    """Debit ordinary dew and write its receipt in the caller's write transaction."""
+    updated = conn.execute(
+        'UPDATE users SET thorn_dew_free = thorn_dew_free - ? WHERE id = ? AND thorn_dew_free >= ?',
+        (amount, user_id, amount),
+    )
+    if updated.rowcount != 1:
+        return False
+    conn.execute(
+        """INSERT INTO user_currency_transactions (
+            user_id, currency, free_delta, paid_delta, reason, source_type, source_id,
+            balance_free_after, balance_paid_after, admin_username, created_at
+        )
+        SELECT id, 'thorn_dew', ?, 0, '操控现实', 'story_reality_control', ?,
+            thorn_dew_free, thorn_dew_paid, '', ?
+        FROM users WHERE id = ?""",
+        (-amount, source_id, now, user_id),
+    )
+    return True
+
+
+def settle_story_account_conn(
+    conn: Connection, user_id: int, *, dew_spent: int, bank_deposit: int | None, source_id: str, now: str,
+) -> bool:
+    if dew_spent > 0 and not _spend_story_dew_conn(conn, user_id, dew_spent, source_id, now):
+        return False
+    if bank_deposit is not None:
+        _set_story_bank_conn(conn, user_id, bank_deposit, now)
+    return True
 
 
 def _set_story_bank_conn(conn: Connection, user_id: int, deposit: int, updated_at: str) -> None:

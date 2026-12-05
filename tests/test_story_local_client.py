@@ -20,7 +20,7 @@ class StoryLocalClientContractTests(unittest.TestCase):
 
     def test_story_actions_route_through_the_local_module(self):
         self.assertIn("const STORY_LOCAL_MODE = new URLSearchParams(location.search).get('local') === '1';", STORY_JS)
-        self.assertIn('const storyLocalActive = () => STORY_LOCAL_MODE', STORY_JS)
+        self.assertIn('window.GtnStoryLocal.currentRun()?.id === activeRun?.id', STORY_JS)
         self.assertIn('async function localStoryAction(', STORY_JS)
         self.assertIn('if (storyLocalActive()) return localStoryAction(', STORY_JS)
         self.assertIn('window.GtnStoryLocal.start(', STORY_JS)

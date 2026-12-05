@@ -10,11 +10,13 @@ from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from functools import lru_cache, wraps
+from io import BytesIO
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Protocol, TypeVar, cast
 
-from flask import Flask, jsonify, request, session
+from flask import Flask, jsonify, request, send_file, session
 from flask.typing import ResponseReturnValue
 
+from gtn.application.story.engine_package import story_engine_package
 from gtn.application.story.solo_runs import SoloRunRejection, SoloRunReply, SoloStoryRuns
 
 if TYPE_CHECKING:
@@ -36,7 +38,7 @@ class _RunOffEventLoop(Protocol):
 
 
 class _StoryLocalService(Protocol):
-    def start_run(self, user_id: int, character_id: str, /) -> tuple[_Payload, int]: ...
+    def start_run(self, user_id: int, character_id: str, engine_digest: str | None, /) -> tuple[_Payload, int]: ...
     def submit_checkpoint(self, user_id: int, run_id: str, data: _Payload, /) -> tuple[_Payload, int]: ...
     def resume_run(self, user_id: int, run_id: str, /) -> tuple[_Payload, int]: ...
     def finish_run(self, user_id: int, run_id: str, /) -> tuple[_Payload, int]: ...
@@ -188,12 +190,18 @@ def install_story_live_routes(app: Flask, *, ports: StoryLiveHttpPorts) -> None:
                 return _story_records_unavailable(ports.json_error)
             raise
 
+    @app.get('/api/story/engine.zip')
+    def api_story_engine_package() -> ResponseReturnValue:
+        data, digest = ports.get_run_off_event_loop()(story_engine_package)
+        return send_file(BytesIO(data), mimetype='application/zip', etag=digest, max_age=0)
+
     @app.route('/api/story/run/local/start', methods=['POST'])
     @account_required
     def api_story_local_start(user_id: int) -> ResponseReturnValue:
         data = request.get_json(silent=True) or {}
         character_id = str(data.get('character_id') or 'common_flower')[:32]
-        payload, status = ports.get_run_off_event_loop()(ports.story_local().start_run, user_id, character_id)
+        digest = data.get('engine_digest')
+        payload, status = ports.get_run_off_event_loop()(ports.story_local().start_run, user_id, character_id, digest)
         return jsonify(payload), status
 
     @app.route('/api/story/run/local/checkpoint', methods=['POST'])
@@ -250,6 +258,7 @@ _RUN_REJECTION_RESPONSES = {
     'STORY_DIFFICULTY_LOCKED': ('该角色尚未解锁此难度或旅程模式', 409),
     'DEV_TOOLS_DISABLED': ('未找到此功能', 404),
     'INVALID_STORY_STATE': ('当前故事存档已损坏，无法继续操作', 400),
+    'NOT_ENOUGH_DEW': ('荆露不足', 409),
 }
 
 

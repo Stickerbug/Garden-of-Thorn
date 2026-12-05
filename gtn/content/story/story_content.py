@@ -152,6 +152,9 @@ STORY_BIOMES = {
     },
 }
 
+STORY_RULES_V2 = {**STORY_RULES, 'starting_elixir': 5}
+
+
 STORY_DIFFICULTIES = {
     'easy': {
         'name': {'zh': '简单', 'en': 'Easy'},
@@ -1056,6 +1059,54 @@ STORY_TRAITS.update({
         'image_url': '/static/assets/story-trait-icons/draw-card-next-turn.svg',
     },
 })
+
+STORY_TRAITS_V2 = {
+    'enrage': {
+        'name': {'zh': '激怒', 'en': 'Enraged'},
+        'description': {'zh': '每段攻击未对玩家造成生命值伤害时，获得1层力量。', 'en': 'Each attack segment that deals no health damage grants 1 Power.'},
+        'image_url': '/static/assets/story-trait-icons/enrage.svg',
+    },
+    'loyalty': {
+        'name': {'zh': '忠诚', 'en': 'Loyal'},
+        'description': {'zh': '其他白蚁死亡时，白蚁主宰者获得1层力量。', 'en': 'When another termite dies, the Overmind gains 1 Power.'},
+        'image_url': '/static/assets/story-trait-icons/loyalty.svg',
+    },
+    'for_the_queen': {
+        'name': {'zh': '为了女王', 'en': 'For the Queen'},
+        'description': {'zh': '生命低于40%时，蚁后对自己使用滋养。', 'en': 'Below 40% health the Queen nourishes herself.'},
+        'image_url': '/static/assets/story-trait-icons/for-the-queen.svg',
+    },
+    'angry_swarm': {
+        'name': {'zh': '愤怒蜂群', 'en': 'Angry Swarm'},
+        'description': {'zh': '召唤物初始获得4层凋萎；狂暴≥1时额外获得30护盾，≥2时再获得10力量。', 'en': 'Summons start with 4 Wither; at 1+ Frenzied they gain 30 Shield, at 2+ also 10 Power.'},
+        'image_url': '/static/assets/story-trait-icons/angry-swarm.svg',
+    },
+    'sacrifice_strike': {
+        'name': {'zh': '舍身突击', 'en': 'Sacrifice Strike'},
+        'description': {'zh': '攻击造成生命值伤害时，对自己造成等量伤害。', 'en': 'Dealing health damage with an attack damages this creature for the same amount.'},
+        'image_url': '/static/assets/story-trait-icons/sacrifice-strike.svg',
+    },
+    'sacrifice_guard': {
+        'name': {'zh': '舍身护卫', 'en': 'Sacrifice Guard'},
+        'description': {'zh': '每回合首次有其他友方受到伤害时，由自己代为承受。', 'en': 'The first time another ally would be damaged each turn, this creature takes it instead.'},
+        'image_url': '/static/assets/story-trait-icons/sacrifice-guard.svg',
+    },
+    'deflagrate': {
+        'name': {'zh': '爆燃', 'en': 'Deflagrate'},
+        'description': {'zh': '死亡时对所有敌人造成伤害。', 'en': 'On death, deal damage to every enemy.'},
+        'image_url': '/static/assets/story-trait-icons/deflagrate.svg',
+    },
+    'stress_response': {
+        'name': {'zh': '应激反应', 'en': 'Stress Response'},
+        'description': {'zh': '受到伤害时触发一次强力反应。', 'en': 'Trigger a strong reaction when damaged.'},
+        'image_url': '/static/assets/story-trait-icons/stress-response.svg',
+    },
+    'light': {
+        'name': {'zh': '轻盈', 'en': 'Lightfooted'},
+        'description': {'zh': '移动或替换行动时不受阻碍。', 'en': 'Moves and action swaps are never hindered.'},
+        'image_url': '/static/assets/story-trait-icons/light.svg',
+    },
+}
 
 STORY_TRAIT_VALUE_KEYS = {
     'sturdy': 'sturdy',
@@ -3463,11 +3514,20 @@ STORY_SHOP_CARD_IDS = tuple(
 )
 
 
+def _active_story_cards():
+    """当前卡牌规则版本对应的卡表（见 card_registry）。"""
+
+    from .card_registry import active_cards
+
+    return active_cards()
+
+
 def story_reward_card_ids(character_id='common_flower'):
     owner = 'primary' if str(character_id or 'common_flower') == 'common_flower' else str(character_id)
+    cards = _active_story_cards()
     return tuple(
         card_id
-        for card_id, definition in STORY_CARDS.items()
+        for card_id, definition in cards.items()
         if definition['rarity'] in ('common', 'rare', 'ultra')
         and definition['type'] not in ('curse', 'infect')
         and definition.get('owner') == owner
@@ -3476,9 +3536,10 @@ def story_reward_card_ids(character_id='common_flower'):
 
 def story_shop_card_ids(character_id='common_flower'):
     owner = 'primary' if str(character_id or 'common_flower') == 'common_flower' else str(character_id)
+    cards = _active_story_cards()
     return tuple(
         card_id
-        for card_id, definition in STORY_CARDS.items()
+        for card_id, definition in cards.items()
         if definition['rarity'] in ('common', 'rare', 'ultra')
         and definition['type'] not in ('curse', 'infect')
         and definition.get('owner') in (owner, 'neutral')
@@ -4548,7 +4609,7 @@ STORY_ENCOUNTERS = {
 }
 
 
-def initial_story_player(character_id='common_flower'):
+def initial_story_player(character_id='common_flower', *, rules=None):
     character_id = str(character_id or 'common_flower')
     character = STORY_CHARACTERS.get(character_id)
     if not isinstance(character, dict):
@@ -4556,15 +4617,17 @@ def initial_story_player(character_id='common_flower'):
     if character.get('implementation_status') != 'playable':
         raise ValueError('STORY_CHARACTER_NOT_READY')
     deck_ids = []
+    active_cards = _active_story_cards()
     for entry in character.get('starter_deck') or ():
         card_id = str(
             entry.get('card_id') or entry.get('character_card_id') or ''
         )
         count = max(0, int(entry.get('count') or 0))
-        if not card_id or card_id not in STORY_CARDS or count <= 0:
+        if not card_id or card_id not in active_cards or count <= 0:
             raise ValueError('INVALID_STORY_CHARACTER_LOADOUT')
         deck_ids.extend([card_id] * count)
     starter_relics = list(character.get('starter_relics') or ())
+    rules = STORY_RULES if rules is None else rules
     if not deck_ids or any(relic_id not in STORY_RELICS for relic_id in starter_relics):
         raise ValueError('INVALID_STORY_CHARACTER_LOADOUT')
     deck = [
@@ -4574,8 +4637,8 @@ def initial_story_player(character_id='common_flower'):
     return {
         'health': STORY_RULES['starting_health'],
         'max_health': STORY_RULES['starting_health'],
-        'elixir': STORY_RULES['starting_elixir'],
-        'max_elixir': STORY_RULES['starting_elixir'],
+        'elixir': rules['starting_elixir'],
+        'max_elixir': rules['starting_elixir'],
         'magic': STORY_RULES['starting_magic'],
         'max_magic': STORY_RULES['max_magic'],
         'gold': 99,
@@ -4695,6 +4758,31 @@ def _append_story_asset_versions(value, asset_version):
             _append_story_asset_versions(item, asset_version)
 
 
+def _enemy_danger_traits():
+    try:
+        from gtn.content.story import enemy_danger as _enemy_danger
+    except Exception:
+        return {}
+    # 新版特性 id 与内容表的旧 id 对齐；对不上且内容表没有的特性没有图标可挂，直接跳过。
+    alias = {
+        'psionic_binding': 'psionic_sustain',
+        'recycle': 'recycling',
+        'reconstruct': 'reconstruction',
+        'summon_when_hurt': 'injured_summon',
+        'rage': 'frenzied',
+    }
+    payload = {}
+    for enemy_id, entry in _enemy_danger.DANGER.items():
+        traits = {}
+        for trait_id, level in (entry.get('traits') or {}).items():
+            content_id = alias.get(trait_id, trait_id)
+            if content_id in STORY_TRAITS or content_id in STORY_TRAITS_V2:
+                traits[content_id] = level
+        if traits:
+            payload[enemy_id] = traits
+    return payload
+
+
 def story_content_payload(card_defs=None, asset_version=''):
     cards = deepcopy(STORY_CARDS)
     if card_defs:
@@ -4722,8 +4810,12 @@ def story_content_payload(card_defs=None, asset_version=''):
     relics_payload = deepcopy(STORY_RELICS)
     for _relic_id, _relic_image_url in STORY_RELIC_IMAGE_URLS.items():
         relics_payload[_relic_id]['image_url'] = _relic_image_url
+    from gtn.content.story import card_registry, enchant_registry, enemy_registry, relic_registry
+
+    redesigned_relics = deepcopy(relic_registry.redesigned_relics())
     payload = {
         'rules': deepcopy(STORY_RULES),
+        'rules_v2': deepcopy(STORY_RULES_V2),
         'characters': deepcopy(STORY_CHARACTERS),
         'character_cards': deepcopy(STORY_CHARACTER_CARD_DESIGNS),
         'character_relics': deepcopy(STORY_CHARACTER_RELIC_DESIGNS),
@@ -4733,18 +4825,23 @@ def story_content_payload(card_defs=None, asset_version=''):
         'card_types': deepcopy(STORY_CARD_TYPES),
         'tags': deepcopy(STORY_TAGS),
         'statuses': deepcopy(STORY_STATUSES),
-        'traits': deepcopy(STORY_TRAITS),
+        'traits': deepcopy(STORY_TRAITS | STORY_TRAITS_V2),
         'trait_value_keys': deepcopy(STORY_TRAIT_VALUE_KEYS),
         'trait_zero_visible': sorted(STORY_TRAIT_ZERO_VISIBLE),
         'blessings': deepcopy(STORY_BLESSINGS),
         'events': deepcopy(STORY_EVENTS),
         'events12': deepcopy(STORY_EVENTS_12_SOURCE),
         'cards': cards,
+        'cards_v2': deepcopy(card_registry.redesigned_cards()),
         'relics': relics_payload,
+        'relics_v2': redesigned_relics,
         'boss_relic_ids': list(STORY_BOSS_RELIC_IDS),
         'easy_relic_ids': list(STORY_EASY_RELIC_IDS),
         'enemies': deepcopy(STORY_ENEMIES),
+        'enemies_v2': deepcopy(enemy_registry.redesigned_enemies()),
+        'enemy_danger_traits': _enemy_danger_traits(),
         'enchantment_books': deepcopy(STORY_ENCHANTMENT_BOOKS),
+        'enchantment_books_v2': deepcopy(enchant_registry.redesigned_books()),
         'summons': deepcopy(STORY_SUMMONS),
     }
     _append_story_asset_versions(payload, asset_version)

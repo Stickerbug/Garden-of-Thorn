@@ -38,11 +38,34 @@ def canonical_json(value):
     )
 
 
+def story_account_state(state, bank, dew=None):
+    mounted = {**state, 'event_bank': bank}
+    if dew is not None:
+        player = {**(state.get('player') or {}), 'dew': max(0, int(dew))}
+        mounted['player'] = player
+        if state.get('players'):
+            mounted['players'] = [player, *state['players'][1:]]
+    return mounted
+
+
+def story_dew_spent(events):
+    return sum(int(event['amount']) for event in events if event.get('type') == 'dew_spent')
+
+
 def gameplay_state(state):
     """Projection of a story state that only the deterministic engine owns."""
     if not isinstance(state, dict):
         return {}
-    return {key: value for key, value in state.items() if key not in HOST_STATE_KEYS}
+    projected = {key: value for key, value in state.items() if key not in HOST_STATE_KEYS}
+    player = projected.get('player')
+    if isinstance(player, dict) and 'dew' in player:
+        projected['player'] = {key: value for key, value in player.items() if key != 'dew'}
+    if projected.get('players'):
+        projected['players'] = [
+            {key: value for key, value in player.items() if key != 'dew'}
+            for player in projected['players']
+        ]
+    return projected
 
 
 def state_digest(state, include_host=False):
@@ -119,8 +142,6 @@ def replay_checkpoint(state, actions, seed, expected_digest=None, max_actions=MA
     ``reason`` (``None`` when everything checks out) and ``error`` (a short
     engine message for invalid actions). Never raises for client input.
     """
-    # Imported lazily: the browser worker imports this module before the engine
-    # sources exist, and the server must not pay the engine import cost twice.
     from gtn.rules.story_engine import StoryActionError, apply_story_action
 
     cleaned, error = normalize_actions(actions, max_actions=max_actions)
@@ -135,9 +156,11 @@ def replay_checkpoint(state, actions, seed, expected_digest=None, max_actions=MA
         }
 
     current = state
+    dew_spent = 0
     for action in cleaned:
         try:
-            current, _events = apply_story_action(current, action['type'], action['payload'], seed)
+            current, events = apply_story_action(current, action['type'], action['payload'], seed)
+            dew_spent += story_dew_spent(events)
         except StoryActionError as exc:
             return {
                 'ok': False,
@@ -174,4 +197,5 @@ def replay_checkpoint(state, actions, seed, expected_digest=None, max_actions=MA
         'state': current,
         'digest': digest,
         'actions': len(cleaned),
+        'dew_spent': dew_spent,
     }

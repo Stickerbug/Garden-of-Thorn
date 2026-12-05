@@ -1269,12 +1269,14 @@ def commit_story_run_action(
     next_state,
     *,
     bank_deposit=None,
+    dew_spent=0,
 ):
     """Persist one story action exactly once with optimistic concurrency."""
     return _story_runs_storage.commit_story_run_action(
         user_id, run_id, expected_state_version, action_id, action_type,
         action_payload, next_state,
         bank_deposit=bank_deposit,
+        dew_spent=dew_spent,
         open_connection=lambda: closing(get_db_connection()),
         utc_now_iso=lambda: utc_iso(utc_now_dt()),
         payload_from_row=lambda row: _story_run_payload(row),
