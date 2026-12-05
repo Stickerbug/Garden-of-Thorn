@@ -10279,22 +10279,6 @@ class GameEngine(reality_events.RealityEngineMixin):
             ]
         return []
 
-    def _consume_jungle_root_layer_from_equipment(self, owner_id: int):
-        if not (0 <= owner_id < len(self.players)):
-            return
-        for equip_owner_id, owner_state in enumerate(self.players):
-            for eq in owner_state.equipment:
-                layers = int(eq.custom_vars.get('jungle_root_layers', 0) or 0)
-                if layers <= 0:
-                    continue
-                try:
-                    effect_target = int(getattr(eq, 'effect_target', equip_owner_id))
-                except (TypeError, ValueError):
-                    effect_target = equip_owner_id
-                if effect_target == owner_id:
-                    eq.custom_vars['jungle_root_layers'] = layers - 1
-                    return
-
     # Round 43 / 批次 AG：``plank_immunity`` 已删除——它的实现就是 ``return None``
     # （空步骤），木板真正的机制是装备标签 ``blocks_cheap_attacks``：
     # ``_deal_attack_damage`` 在每段伤害前调
@@ -10360,28 +10344,12 @@ class GameEngine(reality_events.RealityEngineMixin):
             damage_tag=DAMAGE_TAG_BATTERY,
         )
 
-    def _apply_ocean_blood_debt_after_physical_damage(self, target_id: int, attacker_id: int):
-        if not (self._valid_player_id(target_id) and self._valid_player_id(attacker_id)):
-            return
-        stacks = self._custom_status_value(target_id, 'ocean:blood_debt', 'blood_debt', '血债')
-        if stacks <= 0:
-            return
-        self._set_custom_status_alias_group(target_id, 'ocean:blood_debt', ('ocean:blood_debt', 'blood_debt', '血债'), 0)
-        self.players[attacker_id].gain_elixir(stacks)
-        self.log_msg(f"{self.pn(target_id)}的血债解除，{self.pn(attacker_id)}获得{stacks}E")
-
     AUTO_PLAY_QUEUE_KEY = queued_auto_play.AUTO_PLAY_QUEUE_KEY
     AUTO_PLAY_QUEUE_LEGACY_KEYS = queued_auto_play.AUTO_PLAY_QUEUE_LEGACY_KEYS
     AUTO_PLAY_QUEUE_MARKER = queued_auto_play.AUTO_PLAY_QUEUE_MARKER
     AUTO_PLAY_QUEUE_MAX_ENTRIES = queued_auto_play.AUTO_PLAY_QUEUE_MAX_ENTRIES
     AUTO_PLAY_DYNAMIC_TARGETS = queued_auto_play.AUTO_PLAY_DYNAMIC_TARGETS
     _auto_play_queue_payload = queued_auto_play.register_turn_start_auto_play
-
-    def _void_add_card_to_deck_random(self, target_id: int, card: CardInstance):
-        if not self._valid_player_id(target_id) or card is None:
-            return
-        deck = self.players[target_id].deck
-        deck.insert(random.randint(0, len(deck)) if deck else 0, card)
 
     def _weighted_card_id(self, card_type: Optional[str] = None, exclude: Optional[Set[str]] = None) -> Optional[str]:
         return choose_weighted_card_id(
