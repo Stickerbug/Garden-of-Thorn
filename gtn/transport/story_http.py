@@ -253,7 +253,7 @@ _RUN_REJECTION_RESPONSES = {
     'STORY_CHARACTER_NOT_READY': ('这名角色还没准备好呢\n请期待开发组更新', 409),
     'STORY_CHARACTER_LOCKED': ('请先使用前一名角色，以任意难度完成1局对局', 409),
     'RUN_NOT_FOUND': ('没有进行中的故事旅程', 404),
-    'STORY_CONTENT_VERSION_OLD': ('检测到未完成迁移的旧版故事数据，请刷新页面', 409),
+    'STORY_CONTENT_VERSION_OLD': ('游戏规则已更新，请重新开始新一轮故事模式旅程', 409),
     'STATE_VERSION_OLD': ('故事状态已更新', 409),
     'STORY_DIFFICULTY_LOCKED': ('该角色尚未解锁此难度或旅程模式', 409),
     'DEV_TOOLS_DISABLED': ('未找到此功能', 404),

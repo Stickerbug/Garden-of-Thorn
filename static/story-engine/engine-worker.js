@@ -14,7 +14,7 @@ const REPLAY_SCRIPT = `
 import json, time
 from gtn.rules import story_verify
 from gtn.rules.story_engine import apply_story_action
-from gtn.rules.story_mode import build_initial_story_state, story_content_version_for_state
+from gtn.rules.story_mode import build_initial_story_state
 
 def replay_for_worker(raw):
     payload = json.loads(raw)
@@ -40,12 +40,12 @@ const APPLY_SCRIPT = `
 import json
 from gtn.rules import story_verify
 from gtn.rules.story_engine import apply_story_action
-from gtn.rules.story_mode import story_content_version_for_state
+from gtn.rules.story_mode import story_run_matches_rules
 
 def step_in_worker(raw):
     payload = json.loads(raw)
     state = payload['state']
-    if story_content_version_for_state(state) != state.get('content_version'):
+    if not story_run_matches_rules(state, state.get('content_version')):
         raise ValueError('STORY_CONTENT_VERSION_OLD')
     new_state, events = apply_story_action(
         state,

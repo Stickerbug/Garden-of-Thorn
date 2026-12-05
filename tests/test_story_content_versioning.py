@@ -46,7 +46,7 @@ def test_rules_version_bump_requires_one_explicit_compatibility_check():
     assert entry.get('note')
 
 
-def test_story_contract_display_update_preserves_rows_and_relabels_runs(
+def test_story_contract_display_update_preserves_solo_records_and_original_versions(
     tmp_path,
     monkeypatch,
 ):
@@ -156,17 +156,15 @@ def test_story_contract_display_update_preserves_rows_and_relabels_runs(
             'SELECT content_version, state_json FROM story_runs WHERE id = ?',
             (run_id,),
         ).fetchone()
-        assert run_row['content_version'] == 'story-redesign-10-solo-v2'
-        assert json.loads(run_row['state_json'])['content_version'] == (
-            'story-redesign-10-solo-v2'
-        )
+        assert run_row['content_version'] == 'story-redesign-10-solo-v1'
+        assert json.loads(run_row['state_json'])['content_version'] == 'story-redesign-10-solo-v1'
         save_state = json.loads(
             conn.execute(
                 'SELECT state_json FROM story_manual_saves WHERE run_id = ?',
                 (run_id,),
             ).fetchone()['state_json']
         )
-        assert save_state['content_version'] == 'story-redesign-10-solo-v2'
+        assert save_state['content_version'] == 'story-redesign-10-solo-v1'
         coop_row = conn.execute(
             'SELECT content_version FROM story_coop_runs WHERE id = ?',
             (coop_run_id,),
@@ -302,7 +300,10 @@ def test_solo_run_requires_row_and_state_content_versions_to_match():
 
 def test_old_solo_run_rejects_new_actions_but_preserves_state():
     client = gtn.app.test_client()
-    run = gtn._story_run_with_compatibility(_legacy_run())
+    previous_run = _legacy_run()
+    previous_run['content_version'] = previous_run['state']['content_version'] = STORY_CONTENT_VERSION
+    previous_run['state']['rules_version'] = STORY_RULES_VERSION - 1
+    run = gtn._story_run_with_compatibility(previous_run)
     with (
         mock.patch.object(gtn, '_require_account_json', return_value=(41, 'StoryTester', None)),
         mock.patch.object(gtn, 'get_story_run_action', return_value=None),
@@ -320,6 +321,7 @@ def test_old_solo_run_rejects_new_actions_but_preserves_state():
     assert response.status_code == 409
     payload = response.get_json()
     assert payload['code'] == 'STORY_CONTENT_VERSION_OLD'
+    assert payload['error'] == '游戏规则已更新，请重新开始新一轮故事模式旅程'
     assert payload['run']['id'] == run['id']
     assert payload['run']['compatible'] is False
     assert payload['run']['state_version'] == 7
@@ -452,6 +454,8 @@ def test_story_ui_uses_explicit_old_version_replacement():
     assert 'id="story-version-old"' in template
     assert 'id="story-version-old-restart"' in template
     assert "'story-version-old'" in script
-    assert 'run.compatible === false' in script
+    assert 'storyRunIsIncompatible(activeRun)' in script
+    assert '游戏规则已更新' in template
+    assert '请重新开始新一轮故事模式旅程。' in template
     assert 'resetMap(true)' not in script
     assert "addEventListener('click', replaceLegacyRun)" in script

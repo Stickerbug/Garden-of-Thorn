@@ -63,22 +63,7 @@ def get_active_story_run(
                ORDER BY updated_at DESC LIMIT 1''',
             (int(user_id),),
         ).fetchone()
-        payload = payload_from_row(row)
-        if row and row['state_version'] == 1 and 'last_verified_seq' in row.keys() and row['last_verified_seq']:
-            # Runs from the first Worker implementation only saved progress in checkpoints.
-            checkpoint = conn.execute(
-                "SELECT state_json FROM story_run_checkpoints WHERE run_id = ? AND seq = ? "
-                "AND verify_status = 'verified'",
-                (row['id'], row['last_verified_seq']),
-            ).fetchone()
-            if checkpoint and checkpoint['state_json'] and payload is not None:
-                try:
-                    state = json.loads(checkpoint['state_json'])
-                except (TypeError, ValueError):
-                    state = None
-                if isinstance(state, dict) and state.get('content_version') == row['content_version']:
-                    payload['state'] = state
-    return payload
+    return payload_from_row(row)
 
 
 def get_story_run_action(

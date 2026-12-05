@@ -250,6 +250,7 @@ from gtn.rules.story_mode import (
     build_initial_story_state,
     card_rules_version_for as story_card_rules_version_for,
     story_content_version_for_state,
+    story_run_matches_rules,
 )
 from gtn.application.story.story_admin import (
     execute_story_admin_command,
@@ -10915,14 +10916,8 @@ def _story_run_with_compatibility(run):
     payload = dict(run)
     stored_version = str(payload.get('content_version') or '')
     state = payload.get('state')
-    state_content_version = (
-        str(state.get('content_version') or '') if isinstance(state, dict) else ''
-    )
     expected_version = story_content_version_for_state(state if isinstance(state, dict) else None)
-    payload['compatible'] = (
-        stored_version == expected_version
-        and state_content_version == stored_version
-    )
+    payload['compatible'] = story_run_matches_rules(state, stored_version)
     payload['expected_content_version'] = expected_version or STORY_CONTENT_VERSION
     return payload
 

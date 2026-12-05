@@ -257,69 +257,9 @@ def _effect_hits(state, effect):
     return max(1, int(effect.get('hits') or 1))
 
 
-def _normalize_legacy_story_state(state):
-    state.setdefault('journey_mode', 'standard')
-    state['rng_version'] = 2
-    if not isinstance(state.get('rng_streams'), dict):
-        state['rng_streams'] = {}
-    try:
-        pity_offset = float(
-            state.get('rare_card_pity_offset', STORY_RULES['rare_card_pity_initial'])
-        )
-    except (TypeError, ValueError):
-        pity_offset = float(STORY_RULES['rare_card_pity_initial'])
-    state['rare_card_pity_offset'] = min(
-        float(STORY_RULES['rare_card_pity_cap']),
-        max(
-            float(STORY_RULES['rare_card_pity_initial']),
-            pity_offset,
-        ),
-    )
-    for player in _seat_players(state):
-        if not isinstance(player, dict) or not player:
-            continue
-        raw_books = player.get('enchantment_books')
-        raw_books = raw_books if isinstance(raw_books, list) else []
-        normalized_books = []
-        seen_instances = set()
-        next_serial = max(1, int(player.get('next_enchantment_book_serial') or 1))
-        for raw_book in raw_books[:_enchantment_slot_limit(state)]:
-            if isinstance(raw_book, dict):
-                book_id = str(raw_book.get('book_id') or '')
-                instance_id = str(raw_book.get('instance_id') or '')
-            else:
-                book_id = str(raw_book or '')
-                instance_id = ''
-            if book_id not in STORY_ENCHANTMENT_BOOKS:
-                continue
-            if not instance_id or instance_id in seen_instances:
-                instance_id = f'seb-{next_serial:05d}'
-                next_serial += 1
-            seen_instances.add(instance_id)
-            normalized_books.append({
-                'instance_id': instance_id,
-                'book_id': book_id,
-            })
-        player['enchantment_books'] = normalized_books
-        player['next_enchantment_book_serial'] = next_serial
-    state.pop('curses', None)
-    room = state.get('room')
-    if isinstance(room, dict) and room.get('type') == 'journey_setup':
-        room.setdefault('modes', ['standard', 'boss_rush'])
-    if isinstance(room, dict) and room.get('type') == 'stage_choice':
-        room.pop('curses', None)
-        room.pop('allow_repeated_curses', None)
+def _bind_story_seats(state):
+    """Restore seat aliases after deserializing the current run."""
     combat = state.get('combat')
-    if isinstance(combat, dict):
-        legacy_locked = combat.pop('locked', None)
-        if legacy_locked:
-            combat['blockade'] = max(0, int(combat.get('blockade') or 0)) + max(
-                0,
-                int(legacy_locked),
-            )
-    # 席位化：v9 存量战斗的扁平玩家键收进 seat_states[当前席] 并完成挂载。
-    # 扁平键对挂载席永远是权威值（无论来自内存还是 JSON 反序列化），因此
-    # 无条件从扁平键重建 seat_states[mounted]。
     players = _seat_players(state)
     if isinstance(combat, dict):
         if not isinstance(combat.get('seat_states'), dict):
@@ -334,7 +274,7 @@ def _normalize_legacy_story_state(state):
         # 无战斗阶段：保留现有别名指向（apply_coop_action 已挂载行动席——
         # 2026-10-12 修复：此前无条件绑回 players[0]，导致合作模式席1在
         # 奖励/赐福/商店等旅程阶段的卡组与数值变更写进席0）。
-        # 别名不在 players 内（旧档反序列化/损坏）时才回退席0（单人语义）。
+        # JSON 反序列化会打破单人状态中的 player 别名。
         current = state.get('player')
         if not any(current is player for player in players):
             state['player'] = players[0]
@@ -12995,7 +12935,7 @@ def build_story_admin_jump_state(
     from gtn.rules.story_mode import STORY_STAGES
 
     state = copy.deepcopy(source_state or {})
-    _normalize_legacy_story_state(state)
+    _bind_story_seats(state)
     journey_mode = str(state.get('journey_mode') or 'standard')
     target_stage = int(stage if stage is not None else state.get('stage') or 1)
     if target_stage < 1 or target_stage > len(STORY_STAGES):
@@ -13143,7 +13083,7 @@ def _apply_story_action(source_state, action_type, payload, seed):
                 source_state['combat'] = {**combat, 'damage_predictions': {}}
     state = _copy_story_state(source_state or {})
     del source_state
-    _normalize_legacy_story_state(state)
+    _bind_story_seats(state)
     payload = payload if isinstance(payload, dict) else {}
     events = _StoryEventList(state)
     # 开发人员模式按“旅程”开启：只有开始新旅程时勾选了开发模式的存档
@@ -13207,7 +13147,7 @@ def _apply_story_action(source_state, action_type, payload, seed):
         _fail('UNKNOWN_ACTION', '未知故事操作')
     handler()
     # A checkpoint restored by this action can itself come from an older run.
-    _normalize_legacy_story_state(state)
+    _bind_story_seats(state)
     _refresh_combat_projections(state)
     # 反馈 #363：卡组变化日志只记旅程级变化。战斗内的获取/放逐（虚无放逐、
     # 魔法球等临时入手牌）是战斗机制，写进去会把 20 条上限刷爆，真正有用

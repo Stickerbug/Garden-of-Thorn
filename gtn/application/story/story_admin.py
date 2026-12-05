@@ -478,9 +478,9 @@ def _next_book(player, book_id):
 
 
 def _repair_state(state, row):
-    from gtn.rules.story_engine import _normalize_legacy_story_state
+    from gtn.rules.story_engine import _bind_story_seats
 
-    _normalize_legacy_story_state(state)
+    _bind_story_seats(state)
     player = state.setdefault('player', {})
     for key, (minimum, maximum) in _RESOURCE_LIMITS.items():
         value = player.get(key)

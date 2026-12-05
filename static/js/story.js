@@ -4408,9 +4408,15 @@
             }
             return result;
         } catch (error) {
-            const verifiedRun = window.GtnStoryLocal?.currentRun();
-            if (verifiedRun && verifiedRun.id === activeRun?.id) renderRun(verifiedRun);
-            showToast(error.message || t.requestFailed);
+            const code = error.payload?.error;
+            if (code === 'STORY_CONTENT_VERSION_OLD' || code === 'STORY_RULES_PACKAGE_CHANGED'
+                || String(error.message).includes('STORY_CONTENT_VERSION_OLD')) {
+                await loadRun();
+            } else {
+                const verifiedRun = window.GtnStoryLocal?.currentRun();
+                if (verifiedRun && verifiedRun.id === activeRun?.id) renderRun(verifiedRun);
+                showToast(error.message || t.requestFailed);
+            }
             return null;
         } finally {
             actionInFlight = false;
@@ -13445,17 +13451,20 @@
             destroyStoryCursorCard();
             $('story-aim-layer')?.classList.add('hidden');
             $('story-hud-surrender')?.classList.add('hidden');
-            const copy = {
-                zh: '这段旅程不会被自动重置。结束旧旅程后，才能按当前内容版本开始新旅程。',
-                en: 'This journey will not be reset automatically. End it explicitly before starting with the current content version.',
-                fr: 'Ce voyage ne sera pas réinitialisé automatiquement. Terminez-le explicitement avant de commencer avec la version actuelle.',
-                ja: 'この旅は自動的にリセットされません。現在の内容で始める前に、明示的に終了してください。',
-            }[lang];
-            setText('story-version-old-copy', copy);
-            setText(
-                'story-version-old-detail',
-                `${run.content_version || '--'} → ${run.expected_content_version || storyExpectedContentVersion(run) || '--'}`,
-            );
+            const titles = {
+                zh: '游戏规则已更新',
+                en: 'The game rules have changed',
+                fr: 'Les règles du jeu ont changé',
+                ja: 'ゲームルールが更新されました',
+            };
+            const messages = {
+                zh: '请重新开始新一轮故事模式旅程。',
+                en: 'Start a new Story Mode journey.',
+                fr: 'Commencez un nouveau voyage en mode Histoire.',
+                ja: 'ストーリーモードで新しい旅を始めてください。',
+            };
+            setText('story-version-old-title', titles[lang] || titles.zh);
+            setText('story-version-old-copy', messages[lang] || messages.zh);
             showView('story-version-old');
             restoreStoryScrollPositions(scrollPositions);
             return;

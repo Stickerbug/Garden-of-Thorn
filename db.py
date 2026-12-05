@@ -678,51 +678,8 @@ def _seed_builtin_user_roles(conn):
 _STORY_RULES_ERA_PREFIX = 'story-redesign-10-'
 
 
-def _relabel_story_content_conn(conn, solo_version, coop_version, rules_version):
-    """Relabel runs whose content differs only in the presentation layer.
-
-    Rule-compatible runs keep their map, deck and action history and simply
-    receive the new content/display version so the player can continue.
-    """
-
+def _relabel_coop_story_content_conn(conn, coop_version, rules_version):
     relabeled = 0
-    rows = conn.execute(
-        'SELECT id, content_version, state_json FROM story_runs'
-    ).fetchall()
-    for row in rows:
-        old_version = str(row['content_version'] or '')
-        if not old_version.startswith(_STORY_RULES_ERA_PREFIX):
-            continue
-        state = _parse_json_obj(row['state_json'])
-        if state is None:
-            continue
-        state['content_version'] = solo_version
-        state['rules_version'] = int(rules_version)
-        conn.execute(
-            '''UPDATE story_runs
-               SET content_version = ?, state_json = ?
-               WHERE id = ?''',
-            (solo_version, json.dumps(state, ensure_ascii=False), row['id']),
-        )
-        relabeled += 1
-
-    save_rows = conn.execute(
-        'SELECT id, state_json FROM story_manual_saves'
-    ).fetchall()
-    for row in save_rows:
-        state = _parse_json_obj(row['state_json'])
-        if state is None:
-            continue
-        old_version = str(state.get('content_version') or '')
-        if not old_version.startswith(_STORY_RULES_ERA_PREFIX):
-            continue
-        state['content_version'] = solo_version
-        state['rules_version'] = int(rules_version)
-        conn.execute(
-            'UPDATE story_manual_saves SET state_json = ? WHERE id = ?',
-            (json.dumps(state, ensure_ascii=False), row['id']),
-        )
-
     coop_rows = conn.execute(
         'SELECT id, content_version, state_json FROM story_coop_runs'
     ).fetchall()
@@ -765,7 +722,7 @@ def _migrate_story_data_for_contract_if_needed_conn(
 ):
     """Migrate story data instead of deleting it when content changes.
 
-    - Presentation/display changes relabel compatible runs and keep every row.
+    - Only the cooperative catalog retains presentation relabeling.
     - Rules-contract changes preserve progress, runs, saves and the compendium;
       runs that are no longer valid remain untouched and fail closed through the
       existing old-version replacement flow instead of being wiped.
@@ -796,11 +753,10 @@ def _migrate_story_data_for_contract_if_needed_conn(
         )
         return {'relabeled': 0, 'preserved_old_runs': 0}
 
-    old_solo = str(current['story_content_version'] or '')
     old_coop = str(current['coop_story_content_version'] or '')
     old_rules = current['story_rules_version']
     rules_before = int(old_rules) if old_rules not in (None, '') else None
-    display_changed = old_solo != solo_version or old_coop != coop_version
+    display_changed = old_coop != coop_version
     # First run after adding the rules column: treat existing redesign-era runs
     # as display-compatible so the deployment does not strand current players.
     if rules_before is None:
@@ -812,9 +768,8 @@ def _migrate_story_data_for_contract_if_needed_conn(
     )
     relabeled = 0
     if display_changed and not rules_changed:
-        relabeled = _relabel_story_content_conn(
+        relabeled = _relabel_coop_story_content_conn(
             conn,
-            solo_version,
             coop_version,
             rules_version if rules_version is not None else rules_before,
         )
