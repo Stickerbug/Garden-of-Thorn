@@ -133,7 +133,11 @@ EQUIPMENT_CARD_SETTLED_EVENT = "on_target_card_settled"
 EQUIPMENT_CARD_USED_EVENT = "on_target_card_used"
 EQUIPMENT_HEALTH_LOSS_EVENT = "on_target_health_lost"
 EQUIPMENT_DAMAGE_TAKEN_EVENT = "on_damage_taken"
-EQUIPMENT_LIMIT_EVENTS = (EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_DAMAGE_TAKEN_EVENT)
+EQUIPMENT_CARD_EXILED_EVENT = "on_card_exiled"
+EQUIPMENT_LIMIT_EVENTS = (EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_CARD_EXILED_EVENT)
+EFFECT_EXILE_REASON = "effect"
+VOID_EXILE_REASON = "void"
+EXILE_REASONS = (EFFECT_EXILE_REASON, VOID_EXILE_REASON)
 EVENT_LIMIT_SCOPES = ("owner", "target")
 EVENT_LIMIT_RESETS = ("round_start", "turn_start", "turn_end")
 EVENT_LIMIT_MODES = ("1v1", "2v2")
@@ -749,7 +753,7 @@ EVENT_HOOK_OPS = frozenset({
     "on_hand_owner_turn_start", "on_hand_owner_turn_end",
     "on_discard_owner_turn_start", "on_deck_owner_turn_start",
     # 区域流动
-    "enter_hand", "on_enter_hand",
+    "enter_hand", "on_enter_hand", EQUIPMENT_CARD_EXILED_EVENT,
     # 受击 / 装备
     "damage_taken", EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipment_trigger", "on_equipment_trigger",
@@ -2030,6 +2034,8 @@ AUTHOR_SCHEMA = {
     "equipmentCardUsedEvent": EQUIPMENT_CARD_USED_EVENT,
     "equipmentHealthLossEvent": EQUIPMENT_HEALTH_LOSS_EVENT,
     "equipmentDamageTakenEvent": EQUIPMENT_DAMAGE_TAKEN_EVENT,
+    "equipmentCardExiledEvent": EQUIPMENT_CARD_EXILED_EVENT,
+    "exileReasons": list(EXILE_REASONS),
     "equipmentEventLimit": {
         "events": list(EQUIPMENT_LIMIT_EVENTS),
         "scopes": list(EVENT_LIMIT_SCOPES),

@@ -22,8 +22,9 @@ from gtn.rules.runtime_inputs import (
 )
 from mod_runtime_v2 import run_v2_event
 from mod_spec_v2 import (
-    EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_SETTLED_EVENT, EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES,
-    EQUIPMENT_DAMAGE_TAKEN_EVENT, EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
+    EQUIPMENT_ATTACK_DAMAGE_EVENT, EQUIPMENT_CARD_EXILED_EVENT, EQUIPMENT_CARD_SETTLED_EVENT,
+    EQUIPMENT_CARD_USED_EVENT, EQUIPMENT_COMBINE_COPIES, EQUIPMENT_DAMAGE_TAKEN_EVENT,
+    EQUIPMENT_HEALTH_LOSS_EVENT, VALID_EVENT_HOOKS,
 )
 
 if TYPE_CHECKING:
@@ -89,6 +90,9 @@ def v2_hook_filter_matches(self: GameEngine, hook: dict, context: dict) -> bool:
                 return False
         elif key in ('damage_kind', 'kind'):
             if str(action.get('damage_kind') or '') != str(expected):
+                return False
+        elif key == 'exile_reason':
+            if not self._event_requirement_matches({key: expected}, action):
                 return False
         elif key == 'card_type':
             if not card or str(getattr(card, 'card_type', '')) != str(expected):
@@ -188,7 +192,7 @@ def run_v2_event_hooks(self: GameEngine, hook_name: str, context: dict | None = 
 
 def dispatch_zone_entry_hook(
     self: GameEngine, hook_name: str, owner_id: int,
-    subject: CardInstance | EquipmentInstance | None, *, equipment: bool = False,
+    subject: CardInstance | EquipmentInstance | None, *, equipment: bool = False, **fields: Any,
 ) -> None:
     """Publish the original zone hook payload after the card enters the zone."""
     if not getattr(self, 'v2_event_hooks', None):
@@ -201,8 +205,8 @@ def dispatch_zone_entry_hook(
         {
             'source_player': owner_id,
             'target_player': owner_id,
-            'vars': {subject_key: subject, 'def_id': def_id, 'owner': owner_id},
-            'current_action': {'def_id': def_id},
+            'vars': {subject_key: subject, 'def_id': def_id, 'owner': owner_id, **fields},
+            'current_action': {'def_id': def_id, **fields},
         },
         def_id,
     )
@@ -797,6 +801,25 @@ def dispatch_equipment_health_loss(engine: GameEngine, player_id: int, amount: i
     context = {'source_id': player_id, 'target_id': player_id, 'health_lost': amount}
     for owner, equipment, _ in _target_equipment_listeners(engine, player_id, EQUIPMENT_HEALTH_LOSS_EVENT):
         engine._run_card_event(owner, equipment.card_instance, event, None, context)
+
+
+def dispatch_equipment_card_exiled(
+    engine: GameEngine, player_id: int, card: CardInstance, reason: str,
+) -> None:
+    """Notify equipped listeners after a card's own exile event."""
+    event = EQUIPMENT_CARD_EXILED_EVENT.removeprefix('on_')
+    for owner_id, player in enumerate(engine.players):
+        for equipment in list(player.equipment):
+            if not engine._card_has_v2_event(equipment.card_def, EQUIPMENT_CARD_EXILED_EVENT):
+                continue
+            if not engine._non_stack_equipment_is_active(equipment):
+                continue
+            target_id = int(getattr(equipment, 'effect_target', owner_id))
+            if engine._valid_player_id(target_id):
+                context = _listener_context(
+                    player_id, target_id, card, equipment, owner_id, None, {'exile_reason': reason},
+                )
+                engine._run_card_event(owner_id, equipment.card_instance, event, None, context)
 
 
 def dispatch_equipment_target_card_settled(engine: GameEngine, player_id: int, card: CardInstance) -> None:

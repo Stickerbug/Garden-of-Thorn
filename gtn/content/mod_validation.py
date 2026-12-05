@@ -22,6 +22,7 @@ from mod_spec_v2 import (
     DAMAGE_TYPES,
     DRAW_LOG_AMOUNTS,
     EQUIPMENT_ATTACK_DAMAGE_EVENT,
+    EQUIPMENT_CARD_EXILED_EVENT,
     EQUIPMENT_CARD_USED_EVENT,
     EQUIPMENT_COMBINE_COPIES,
     EQUIPMENT_DESTROY_FILTERS,
@@ -38,6 +39,7 @@ from mod_spec_v2 import (
     EVENT_LIMIT_RESETS,
     EVENT_LIMIT_SCOPES,
     EVENT_HOOK_OPS,
+    EXILE_REASONS,
     EXPRESSION_OPS,
     FIRST_DRAFT_OFFER,
     FORMAT_VERSION,
@@ -603,6 +605,9 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
         elif isinstance(events, dict):
             for event_name, event_def in events.items():
                 event_path = f"{label}.events.{event_name}"
+                if event_name == "on_void_exile":
+                    errors.append(f"{event_path} 已移除，请使用 on_exile.require.exile_reason = void")
+                    continue
                 if registry == "cards" and event_name in RETIRED_EQUIPMENT_TURN_START_EVENTS:
                     errors.append(f"{event_path} 已移除，请使用 {EQUIPMENT_TURN_START_EVENT} 和 timing")
                     continue
@@ -611,6 +616,15 @@ def _validate_resource_shape(registry: str, resource: Dict[str, Any], label: str
                     continue
                 if "effects" in event_def:
                     errors.append(f"{event_path}.effects 已移除，请使用 steps")
+                if registry != "cards" and event_name == EQUIPMENT_CARD_EXILED_EVENT:
+                    errors.append(f"{event_path} 只能用于卡牌")
+                requirement = event_def.get("require")
+                if isinstance(requirement, dict) and "exile_reason" in requirement:
+                    path = f"{event_path}.require.exile_reason"
+                    if registry != "cards" or event_name not in ("on_exile", EQUIPMENT_CARD_EXILED_EVENT):
+                        errors.append(f"{path} 只能用于卡牌的 on_exile / {EQUIPMENT_CARD_EXILED_EVENT}")
+                    else:
+                        _validate_exile_reasons(requirement["exile_reason"], path, errors)
                 if RESPONSE_REQUIRES_LETHAL in event_def:
                     field_path = f"{event_path}.{RESPONSE_REQUIRES_LETHAL}"
                     if registry != "cards" or event_name != "on_response":
@@ -930,6 +944,13 @@ def _validate_event_hooks(value: Any, errors: List[str], warnings: List[str]) ->
         hook_name = row.get("hook")
         if hook_name not in VALID_EVENT_HOOKS:
             errors.append(f"event_hooks[{i}].hook 不在白名单中: {hook_name}")
+        filter_spec = row.get("filter")
+        if isinstance(filter_spec, dict) and "exile_reason" in filter_spec:
+            path = f"event_hooks[{i}].filter.exile_reason"
+            if hook_name != "on_card_exiled":
+                errors.append(f"{path} 只能用于 on_card_exiled")
+            else:
+                _validate_exile_reasons(filter_spec["exile_reason"], path, errors)
         priority = row.get("priority", 0)
         if not isinstance(priority, int):
             errors.append(f"event_hooks[{i}].priority 必须是整数")
@@ -1274,6 +1295,12 @@ def _validate_create_card(step: dict, label: str, errors: list[str]) -> None:
     if not (type(amount) is int and amount >= 0 or isinstance(amount, dict)):
         errors.append(f"{label}.amount 必须是非负整数或数值表达式")
     _validate_card_destination(step, label, errors, zone=step.get("zone"))
+
+
+def _validate_exile_reasons(value: Any, path: str, errors: list[str]) -> None:
+    reasons = value if isinstance(value, list) else [value]
+    if not reasons or any(reason not in EXILE_REASONS for reason in reasons):
+        errors.append(f"{path} 必须是以下原因之一或非空数组 {' / '.join(EXILE_REASONS)}")
 
 
 def _validate_event_limit(limit: Any, path: str, errors: list[str]) -> None:

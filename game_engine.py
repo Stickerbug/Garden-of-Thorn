@@ -4774,7 +4774,6 @@ class GameEngine(reality_events.RealityEngineMixin):
     _discard_card = card_movement.discard_card
     _note_equipment_equipped = card_events.note_equipment_equipped
     _put_card_in_exile = card_movement.put_card_in_exile
-    _handle_card_exiled = card_movement.handle_card_exiled
     _record_ocean_active_discard = card_movement.record_ocean_active_discard
     _discard_card_and_note = card_movement.discard_card_and_note
     _note_active_discard = card_movement.note_active_discard

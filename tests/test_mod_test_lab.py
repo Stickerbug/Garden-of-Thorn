@@ -11,7 +11,7 @@ RUNNER = Path(__file__).resolve().parents[1] / 'tools' / 'mod_test_lab.py'
 
 def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
             card='lab:maker', players=None, actions=(), components=(), event_fields=None, extra_cards=(),
-            patches=()):
+            patches=(), hooks=()):
     create = {'op': 'create_card', 'card': generated_card, 'zone': 'deck', 'position': 2,
               'tags': ['vanilla:exile'], 'properties': {'charge_value': 2}}
     step = {'op': 'schedule', 'event': 'target_turn_end', 'body': [create]} if delayed else create
@@ -26,6 +26,7 @@ def run_lab(mode, generated_card=None, *, delayed=False, turns=0, steps=None,
                 'events': {'on_play': {**(event_fields or {}), 'steps': [step] if steps is None else steps}},
             }, *extra_cards], 'ui_components': components},
             'patches': patches,
+            'event_hooks': hooks,
         },
     }
     completed = subprocess.run([sys.executable, '-I', '-B', str(RUNNER)], input=json.dumps(request),
@@ -823,6 +824,56 @@ def test_lab_rejects_invalid_event_limits_and_damage_result_condition():
     assert not report['success']
     for field in ('on_play.limit', 'limit.key', 'limit.scope', 'limit.count', 'limit.reset', 'record_result'):
         assert any(f'.{field} ' in error for error in report['errors'])
+
+
+@pytest.mark.parametrize('mode, enemy', [('1v1', 1), ('2v2', 2)])
+def test_lab_resolves_exile_by_cause_then_notifies_equipment_in_order(mode, enemy):
+    report = run_lab(mode, turns=2, steps=[
+        {'op': 'create_card', 'card': 'lab:listener', 'zone': 'equipment', 'effect_target': enemy, 'amount': 2},
+        {'op': 'create_card', 'card': 'lab:subject', 'target': enemy, 'zone': 'hand'},
+        {'op': 'move_card', 'card': {'ref': 'last_created_card'}, 'target': enemy, 'zone': 'exile'},
+        {'op': 'create_card', 'card': 'lab:subject', 'target': enemy, 'zone': 'hand'},
+    ], extra_cards=[{
+        'id': 'lab:subject', 'name_cn': '待放逐牌', 'flags': ['void'], 'events': {'on_exile': {
+            'require': {'exile_reason': 'void'},
+            'steps': [{'op': 'log', 'message': '牌自身的放逐效果'}],
+        }},
+    }, {
+        'id': 'lab:listener', 'card_type': 'root', 'events': {'on_card_exiled': {
+            'require': {'exile_reason': ['void']},
+            'limit': {'scope': 'owner', 'key': 'lab:exile', 'count': 1, 'reset': ['turn_start']},
+            'steps': [
+                {'op': 'move_card', 'card': {'ref': 'event_card'}, 'target': 'event_source', 'zone': 'discard', 'log': False},
+                {'op': 'log', 'message': '{target}的装备响应放逐'},
+            ],
+        }},
+    }], hooks=[{
+        'hook': 'on_card_exiled',
+        'filter': {'exile_reason': reason},
+        'steps': [{'op': 'log', 'message': message}],
+    } for reason, message in [('effect', '包级普通放逐'), ('void', '包级虚无放逐')]])
+
+    assert report['success'], report['errors']
+    assert [card['def_id'] for card in report['after'][enemy]['exile']] == ['lab:subject']
+    assert [card['def_id'] for card in report['after'][enemy]['discard']] == ['lab:subject']
+    messages = ['包级普通放逐', '包级虚无放逐', '牌自身的放逐效果', f'玩家{enemy + 1}的装备响应放逐']
+    assert [line for line in report['log'] if line in messages] == messages
+    assert [item['op'] for item in report['trace'] if item['event'] == 'on_exile'] == ['log']
+    assert [item['op'] for item in report['trace'] if item['event'] == 'on_card_exiled'] == [
+        'log', 'log', 'move_card', 'log',
+    ]
+
+
+def test_lab_rejects_retired_exile_events_and_unknown_exile_reasons():
+    report = run_lab('1v1', steps=[], extra_cards=[{'id': 'lab:listener', 'card_type': 'root', 'events': {
+        'on_void_exile': {'steps': []},
+        'on_exile': {'require': {'exile_reason': 'unknown'}, 'steps': []},
+        'on_card_exiled': {'require': {'exile_reason': []}, 'steps': []},
+    }}], hooks=[{'hook': 'after_play_card', 'filter': {'exile_reason': 'void'}, 'steps': []}])
+    assert not report['success']
+    for field in ('on_void_exile', 'on_exile.require.exile_reason', 'on_card_exiled.require.exile_reason',
+                  'event_hooks[0].filter.exile_reason'):
+        assert any(field in error for error in report['errors'])
 
 
 def test_lab_traces_executed_branches_bindings_and_skipped_steps():

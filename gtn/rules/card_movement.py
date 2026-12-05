@@ -7,7 +7,7 @@ from typing import Any, TYPE_CHECKING
 
 from cards import CARD_DEFS, ERROR_CARD_ID, CardInstance, clamp_card_extra_hits, clamp_card_layer, clamp_card_power
 from gtn.rules.card_declarations import registered_card_record_id
-from gtn.rules.card_events import dispatch_zone_entry_hook
+from gtn.rules.card_events import dispatch_equipment_card_exiled, dispatch_zone_entry_hook
 from gtn.rules.card_flags import normalize_card_flags
 from gtn.rules.card_transform import transform_card
 from gtn.rules.equipment_placement import initialize_equipment_durability, place_equipment, register_equipment
@@ -19,7 +19,8 @@ from gtn.rules.runtime_inputs import choice_card_instance_ids, iter_live_cards_b
 from mod_runtime_v2 import STEP_BUDGET, V2ZoneError, collection_source_items
 from mod_spec_v2 import (
     CARD_ZONES, COPY_CARD_BASES, COPY_SCALE_PROPERTIES, CREATE_CARD_DUPLICATE_POLICIES,
-    CREATE_CARD_PROPERTIES, HAND_OVERFLOW, MOVE_CARD_ZONES, PILE_POSITIONS, PILE_ZONES, is_namespaced_id,
+    CREATE_CARD_PROPERTIES, EFFECT_EXILE_REASON, HAND_OVERFLOW,
+    MOVE_CARD_ZONES, PILE_POSITIONS, PILE_ZONES, VOID_EXILE_REASON, is_namespaced_id,
 )
 
 if TYPE_CHECKING:
@@ -196,21 +197,25 @@ def discard_or_exile_after_play(
 
 
 def put_card_in_exile(self: GameEngine, owner_id: int, card: CardInstance | None, trigger: bool = True,
-                      *, position: str | int = 'bottom') -> None:
+                      *, position: str | int = 'bottom', reason: str = EFFECT_EXILE_REASON) -> None:
     if card is None or not self._valid_player_id(owner_id):
         return
     ps = self.players[owner_id]
     if card in ps.exile:
         return
     place_card_in_pile(ps.exile, card, position, randint=random.randint)
-    if trigger:
-        self._handle_card_exiled(owner_id, card)
-    dispatch_zone_entry_hook(self, 'on_card_exiled', owner_id, card)
-
-
-def handle_card_exiled(self: GameEngine, owner_id: int, card: CardInstance) -> None:
-    if self._card_has_v2_event(card.card_def, 'on_exile'):
-        self._run_card_event(owner_id, card, 'exile', None, {'source_id': owner_id, 'target_id': owner_id})
+    by_void = reason == VOID_EXILE_REASON
+    if by_void:
+        # Turn-end Void publishes entry before its announcement and the card's own effect.
+        dispatch_zone_entry_hook(self, 'on_card_exiled', owner_id, card, exile_reason=reason)
+        self.log_msg(f"{self.pn(owner_id)}的{card.name_cn}因虚无被放逐")
+    if trigger and self._card_has_v2_event(card.card_def, 'on_exile'):
+        self._run_card_event(owner_id, card, 'exile', None, {
+            'source_id': owner_id, 'target_id': owner_id, 'exile_reason': reason,
+        })
+    if not by_void:
+        dispatch_zone_entry_hook(self, 'on_card_exiled', owner_id, card, exile_reason=reason)
+    dispatch_equipment_card_exiled(self, owner_id, card, reason)
 
 
 def record_ocean_active_discard(self: GameEngine, player_id: int, amount: int = 1) -> None:

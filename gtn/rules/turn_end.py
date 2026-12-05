@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from gtn.rules.card_events import dispatch_zone_owner_events, drain_turn_boundary_sources, reset_event_uses
-from gtn.rules.damage_types import DAMAGE_TAG_BATTERY, DAMAGE_TYPE_MAGIC
 from gtn.rules.effect_targets import ACTIVE_TARGET_EXCLUSIONS
+from mod_spec_v2 import VOID_EXILE_REASON
 
 if TYPE_CHECKING:
     from cards import CardInstance
@@ -24,43 +24,6 @@ def _has_turn_end_exile_flag(card: CardInstance) -> bool:
 def run_hand_owner_turn_end_events(engine: GameEngine, player_id: int) -> None:
     dispatch_zone_owner_events(engine, player_id, (('hand', 'hand_owner_turn_end'),))
 
-
-def _void_exile_card(self: GameEngine, owner_id: int, card: CardInstance) -> None:
-    if not (0 <= owner_id < len(self.players)) or card is None:
-        return
-    ps = self.players[owner_id]
-    already_exiled = card in ps.exile
-    self._put_card_in_exile(owner_id, card, trigger=False)
-    self.log_msg(f"{self.pn(owner_id)}的{card.name_cn}因虚无被放逐")
-    if not already_exiled:
-        self._handle_card_exiled(owner_id, card)
-    context = {
-        'event': 'void_exile',
-        'current_event': 'void_exile',
-        'source_id': owner_id,
-        'target_id': owner_id,
-        'void_exiled_card': card,
-    }
-    if self._has_card_event(getattr(card, 'card_def', None), 'on_void_exile'):
-        self._run_card_event(owner_id, card, 'on_void_exile', None, context)
-    # Singularity listens globally for cards exiled by Void.
-    for eq_owner_id, owner in enumerate(getattr(self, 'players', []) or []):
-        for eq in list(getattr(owner, 'equipment', []) or []):
-            if not self._card_has_flag(getattr(eq, 'card_instance', None), 'punish_void_exile'):
-                continue
-            if not self._non_stack_equipment_is_active(eq):
-                continue
-            target_id = int(getattr(eq, 'effect_target', eq_owner_id))
-            if not self._valid_player_id(target_id):
-                continue
-            self._deal_direct_damage(
-                target_id,
-                2,
-                '奇点',
-                eq_owner_id,
-                damage_type=DAMAGE_TYPE_MAGIC,
-                damage_tag=DAMAGE_TAG_BATTERY,
-            )
 
 def run_equipment_turn_end(engine: GameEngine, player_id: int, event_name: str) -> None:
     if not engine._valid_player_id(player_id):
@@ -172,7 +135,7 @@ def settle_turn_end(engine: GameEngine, player_id: int) -> bool:
     void_cards = [card for card in player.hand if _has_turn_end_exile_flag(card)]
     for card in void_cards:
         player.hand.remove(card)
-        _void_exile_card(engine, player_id, card)
+        engine._put_card_in_exile(player_id, card, reason=VOID_EXILE_REASON)
     engine._decay_action_limit_status(player_id, 'attack_blocked', 'attack_blocked', '禁攻')
     engine._decay_action_limit_status(player_id, 'attack_only', 'attack_only', '仅攻击')
     engine._decay_action_limit_status(
